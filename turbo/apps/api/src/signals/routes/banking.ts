@@ -9,7 +9,7 @@ import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { command, computed } from "ccstate";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindOrgAuth, orgSessionRoute } from "../auth/auth-route";
 import { request$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
@@ -135,18 +135,10 @@ const transactionsInner$ = command(
   },
 );
 
-const bankingAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
+const bankingRoute = bindOrgAuth({
   requiredCapability: "banking:read",
   accept: ["agent"],
-} as const;
-
-const bankingUserAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  accept: ["session"],
-} as const;
+});
 
 const bankingOwner$ = computed((get) => {
   const auth = get(organizationAuthContext$);
@@ -280,34 +272,19 @@ const finicityWebhook$ = command(
 );
 
 export const bankingRoutes: readonly RouteEntry[] = [
-  {
-    route: bankingContract.accounts,
-    handler: authRoute(bankingAuth, accountsInner$),
-  },
-  {
-    route: bankingContract.balances,
-    handler: authRoute(bankingAuth, balancesInner$),
-  },
-  {
-    route: bankingContract.transactions,
-    handler: authRoute(bankingAuth, transactionsInner$),
-  },
-  {
-    route: bankingWorkspaceContract.accessRequestStatus,
-    handler: authRoute(bankingUserAuth, accessRequestStatus$),
-  },
-  {
-    route: bankingWorkspaceContract.createConnectSession,
-    handler: authRoute(bankingUserAuth, connectSession$),
-  },
-  {
-    route: bankingWorkspaceContract.saveGrant,
-    handler: authRoute(bankingUserAuth, saveGrant$),
-  },
-  {
-    route: bankingWorkspaceContract.revokeGrant,
-    handler: authRoute(bankingUserAuth, revokeGrant$),
-  },
+  bankingRoute(bankingContract.accounts, accountsInner$),
+  bankingRoute(bankingContract.balances, balancesInner$),
+  bankingRoute(bankingContract.transactions, transactionsInner$),
+  orgSessionRoute(
+    bankingWorkspaceContract.accessRequestStatus,
+    accessRequestStatus$,
+  ),
+  orgSessionRoute(
+    bankingWorkspaceContract.createConnectSession,
+    connectSession$,
+  ),
+  orgSessionRoute(bankingWorkspaceContract.saveGrant, saveGrant$),
+  orgSessionRoute(bankingWorkspaceContract.revokeGrant, revokeGrant$),
   {
     route: bankingPublicContract.connectReturn,
     handler: connectReturn$,

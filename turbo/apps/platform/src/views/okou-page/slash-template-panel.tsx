@@ -229,12 +229,7 @@ function SlashPanelShowMore({
       onClick={onExpand}
     >
       <SlashQuietRowContent icon={<ChevronDown size={16} aria-hidden />}>
-        {t(
-          ($) => {
-            return $.chat.composer.workflows.showMore;
-          },
-          { total: hiddenCount },
-        )}
+        {t("chat.composer.workflows.showMore", { total: hiddenCount })}
       </SlashQuietRowContent>
     </button>
   );

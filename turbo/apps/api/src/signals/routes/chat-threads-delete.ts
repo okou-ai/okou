@@ -4,7 +4,7 @@ import { command } from "ccstate";
 import { chatThreadByIdContract } from "@okouai/api-contracts/contracts/chat-threads";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { orgRoute } from "../auth/auth-route";
 import { pathParamsOf, queryOf } from "../context/request";
 import { waitUntil } from "../context/wait-until";
 import {
@@ -131,11 +131,5 @@ const deleteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 export const chatThreadDeleteRoutes: readonly RouteEntry[] = [
-  {
-    route: chatThreadByIdContract.delete,
-    handler: authRoute(
-      { requireOrganization: true, missingOrganizationStatus: 401 },
-      deleteInner$,
-    ),
-  },
+  orgRoute(chatThreadByIdContract.delete, deleteInner$),
 ];

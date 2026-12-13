@@ -154,12 +154,9 @@ function DomainSetup({
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                {t(
-                  ($) => {
-                    return $.artifacts.customDomain.configureProvider;
-                  },
-                  { provider: setup.data.providerName },
-                )}
+                {t("artifacts.customDomain.configureProvider", {
+                  provider: setup.data.providerName,
+                })}
                 <ExternalLink size={12} />
               </a>
             )}
@@ -171,14 +168,9 @@ function DomainSetup({
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  {t(
-                    ($) => {
-                      return $.artifacts.customDomain.openDns;
-                    },
-                    {
-                      provider: setup.data.providerName,
-                    },
-                  )}
+                  {t("artifacts.customDomain.openDns", {
+                    provider: setup.data.providerName,
+                  })}
                   <ExternalLink size={12} />
                 </a>
               )}
@@ -597,12 +589,9 @@ export function HostedSiteDomainRemoveDialog({
           <DialogTitle>{t("artifacts.customDomain.removeTitle")}</DialogTitle>
           <DialogDescription>
             {managedId === configuration.selectedDomainId
-              ? t(
-                  ($) => {
-                    return $.artifacts.customDomain.removeConfirm;
-                  },
-                  { url: configuration.defaultUrl },
-                )
+              ? t("artifacts.customDomain.removeConfirm", {
+                  url: configuration.defaultUrl,
+                })
               : t("artifacts.customDomain.disconnectConfirm")}
           </DialogDescription>
         </DialogHeader>

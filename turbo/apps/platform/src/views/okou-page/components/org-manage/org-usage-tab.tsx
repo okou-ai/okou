@@ -217,12 +217,7 @@ export function CreditAdditionTable({
                       </div>
                       <div className="mt-0.5 text-muted-foreground">
                         {expiryDate
-                          ? t(
-                              ($) => {
-                                return $.billing.usage.expires;
-                              },
-                              { date: expiryDate },
-                            )
+                          ? t("billing.usage.expires", { date: expiryDate })
                           : expiryText}
                       </div>
                     </TooltipContent>

@@ -2,7 +2,7 @@ import { command } from "ccstate";
 import { billingPortalContract } from "@okouai/api-contracts/contracts/billing";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { orgRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { optionalEnv } from "../../lib/env";
 import { billingRedirectAllowed } from "../../lib/billing-redirect";
@@ -51,11 +51,5 @@ const portalInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 export const billingPortalRoutes: readonly RouteEntry[] = [
-  {
-    route: billingPortalContract.create,
-    handler: authRoute(
-      { requireOrganization: true, missingOrganizationStatus: 401 },
-      portalInner$,
-    ),
-  },
+  orgRoute(billingPortalContract.create, portalInner$),
 ];

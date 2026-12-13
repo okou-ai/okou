@@ -3,7 +3,7 @@ import { integrationsGithubUploadInitContract } from "@okouai/api-contracts/cont
 
 import { sanitizeArtifactFilename } from "../../lib/file-url";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindOrgAuth } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { generatePresignedPutUrl, s3MetadataHeaders } from "../external/s3";
 import { allocateUploadedArtifact$ } from "../services/uploaded-artifact.service";
@@ -61,15 +61,8 @@ const init$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-const githubWriteAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  requiredCapability: "github:write",
-} as const;
+const githubWriteRoute = bindOrgAuth({ requiredCapability: "github:write" });
 
 export const integrationsGithubUploadInitRoutes: readonly RouteEntry[] = [
-  {
-    route: integrationsGithubUploadInitContract.init,
-    handler: authRoute(githubWriteAuth, init$),
-  },
+  githubWriteRoute(integrationsGithubUploadInitContract.init, init$),
 ];

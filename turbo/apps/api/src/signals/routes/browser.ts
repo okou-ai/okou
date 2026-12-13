@@ -3,7 +3,7 @@ import { command, computed } from "ccstate";
 import { constrainBrowserDisplay } from "@okouai/core/browser-display";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindAuth } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import { setResHeader$ } from "../context/hono";
 import type { RouteEntry } from "../route-entry";
@@ -183,63 +183,56 @@ const getBrowserInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     : { status: 200 as const, body: result.value };
 });
 
-const browserReadAuth = Object.freeze({
-  requireOrganization: true,
-  missingOrganizationStatus: 401 as const,
-  requiredCapability: "browser:read" as const,
-  accept: Object.freeze(["session", "agent"] as const),
-});
+const browserReadRoute = bindAuth(
+  Object.freeze({
+    requireOrganization: true,
+    missingOrganizationStatus: 401 as const,
+    requiredCapability: "browser:read" as const,
+    accept: Object.freeze(["session", "agent"] as const),
+  }),
+);
 
-const browserWriteAuth = Object.freeze({
-  requireOrganization: true,
-  missingOrganizationStatus: 401 as const,
-  requiredCapability: "browser:write" as const,
-  accept: Object.freeze(["agent"] as const),
-});
+const browserWriteRoute = bindAuth(
+  Object.freeze({
+    requireOrganization: true,
+    missingOrganizationStatus: 401 as const,
+    requiredCapability: "browser:write" as const,
+    accept: Object.freeze(["agent"] as const),
+  }),
+);
 
 // Keeping a browser alive and restarting a suspended one are viewer actions, so
 // the signed-in owner may call them without a live run.
-const browserViewerWriteAuth = Object.freeze({
-  requireOrganization: true,
-  missingOrganizationStatus: 401 as const,
-  requiredCapability: "browser:write" as const,
-  accept: Object.freeze(["session", "agent"] as const),
-});
+const browserViewerWriteRoute = bindAuth(
+  Object.freeze({
+    requireOrganization: true,
+    missingOrganizationStatus: 401 as const,
+    requiredCapability: "browser:write" as const,
+    accept: Object.freeze(["session", "agent"] as const),
+  }),
+);
 
-const browserCurrentAuth = Object.freeze({
-  requireOrganization: true,
-  missingOrganizationStatus: 401 as const,
-  requiredCapability: "browser:read" as const,
-  accept: Object.freeze(["agent"] as const),
-});
+const browserCurrentRoute = bindAuth(
+  Object.freeze({
+    requireOrganization: true,
+    missingOrganizationStatus: 401 as const,
+    requiredCapability: "browser:read" as const,
+    accept: Object.freeze(["agent"] as const),
+  }),
+);
 
 export const browserRoutes: readonly RouteEntry[] = [
-  {
-    route: browserContract.lease,
-    handler: authRoute(browserWriteAuth, leaseBrowserInner$),
-  },
-  {
-    route: browserContract.leaseByThread,
-    handler: authRoute(browserViewerWriteAuth, leaseBrowserByThreadInner$),
-  },
-  {
-    route: browserContract.open,
-    handler: authRoute(browserViewerWriteAuth, openBrowserInner$),
-  },
-  {
-    route: browserContract.close,
-    handler: authRoute(browserViewerWriteAuth, closeBrowserInner$),
-  },
-  {
-    route: browserContract.resizeByThread,
-    handler: authRoute(browserViewerWriteAuth, resizeBrowserByThreadInner$),
-  },
-  {
-    route: browserContract.current,
-    handler: authRoute(browserCurrentAuth, currentBrowserInner$),
-  },
-  {
-    route: browserContract.get,
-    handler: authRoute(browserReadAuth, getBrowserInner$),
-  },
+  browserWriteRoute(browserContract.lease, leaseBrowserInner$),
+  browserViewerWriteRoute(
+    browserContract.leaseByThread,
+    leaseBrowserByThreadInner$,
+  ),
+  browserViewerWriteRoute(browserContract.open, openBrowserInner$),
+  browserViewerWriteRoute(browserContract.close, closeBrowserInner$),
+  browserViewerWriteRoute(
+    browserContract.resizeByThread,
+    resizeBrowserByThreadInner$,
+  ),
+  browserCurrentRoute(browserContract.current, currentBrowserInner$),
+  browserReadRoute(browserContract.get, getBrowserInner$),
 ];

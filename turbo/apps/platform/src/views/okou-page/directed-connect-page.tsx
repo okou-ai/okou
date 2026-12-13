@@ -565,18 +565,11 @@ function DirectedConnectCardContent({
       icon={icon}
       title={
         isConnected
-          ? t(
-              ($) => {
-                return $.connectors.directed.connected;
-              },
-              { connector: connectorLabel },
-            )
-          : t(
-              ($) => {
-                return $.connectors.directed.needsConnector;
-              },
-              { assistantName, connector: connectorLabel },
-            )
+          ? t("connectors.directed.connected", { connector: connectorLabel })
+          : t("connectors.directed.needsConnector", {
+              assistantName,
+              connector: connectorLabel,
+            })
       }
       description={connectorDescription}
       isLoading={isLoading}

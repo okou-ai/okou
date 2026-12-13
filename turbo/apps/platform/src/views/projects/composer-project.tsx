@@ -228,12 +228,7 @@ function ComposerSegmentedProjectChip({
   const mountRemoteDirectory = useSet(mountRemoteDeviceDirectory$);
   const resolved = resolveLocalFolderDevice(devices, connectionId, now());
   const folderName = folderBasename(path);
-  const removeLabel = t(
-    ($) => {
-      return $.projects.removeFromNewChat;
-    },
-    { name: project.name },
-  );
+  const removeLabel = t("projects.removeFromNewChat", { name: project.name });
   return (
     <>
       <div className="h-5 w-px shrink-0 bg-divider/60" aria-hidden />
@@ -327,12 +322,7 @@ function ComposerProjectChip({
         icon={<ProjectFolderIcon name={current.name} />}
         label={projectNameParts(current.name).text}
         labelClassName="max-w-40 truncate"
-        removeLabel={t(
-          ($) => {
-            return $.projects.removeFromNewChat;
-          },
-          { name: current.name },
-        )}
+        removeLabel={t("projects.removeFromNewChat", { name: current.name })}
         onRemove={onRemove}
       />
     </>

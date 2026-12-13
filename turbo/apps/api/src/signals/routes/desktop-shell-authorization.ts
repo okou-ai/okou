@@ -1,6 +1,6 @@
 import { computed } from "ccstate";
 import { desktopShellAuthorizationContract as contract } from "@okouai/api-contracts/contracts/desktop-shell-authorization";
-import { authRoute } from "../auth/auth-route";
+import { orgSessionRoute } from "../auth/auth-route";
 import type { RouteEntry } from "../route-entry";
 
 // Installed iOS clients still read and act on Shell cards. Retire these
@@ -14,14 +14,9 @@ const unavailable$ = computed(() => {
   };
 });
 
-const human = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  accept: ["session"],
-} as const;
 export const desktopShellAuthorizationRoutes: readonly RouteEntry[] = [
-  { route: contract.get, handler: authRoute(human, unavailable$) },
-  { route: contract.approve, handler: authRoute(human, unavailable$) },
-  { route: contract.deny, handler: authRoute(human, unavailable$) },
-  { route: contract.revoke, handler: authRoute(human, unavailable$) },
+  orgSessionRoute(contract.get, unavailable$),
+  orgSessionRoute(contract.approve, unavailable$),
+  orgSessionRoute(contract.deny, unavailable$),
+  orgSessionRoute(contract.revoke, unavailable$),
 ];

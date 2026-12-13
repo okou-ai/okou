@@ -157,12 +157,7 @@ function useFooterNavItems() {
   return FOOTER_NAV.map((item) => {
     return {
       ...item,
-      label: t(
-        ($) => {
-          return $.appShell.sidebar.navigation.works;
-        },
-        { assistantName },
-      ),
+      label: t("appShell.sidebar.navigation.works", { assistantName }),
     };
   });
 }

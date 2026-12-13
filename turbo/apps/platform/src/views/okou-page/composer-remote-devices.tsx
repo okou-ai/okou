@@ -373,14 +373,9 @@ export function ComposerRemoteDevicesMenu({
                 <span className="min-w-0 flex-1 truncate">{title}</span>
                 {allowed && (
                   <span className="shrink-0 text-xs text-muted-foreground">
-                    {t(
-                      ($) => {
-                        return $.remoteDevices.authorizedCount;
-                      },
-                      {
-                        value: allowed.length,
-                      },
-                    )}
+                    {t("remoteDevices.authorizedCount", {
+                      value: allowed.length,
+                    })}
                   </span>
                 )}
                 <ChevronRight

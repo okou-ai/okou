@@ -237,12 +237,7 @@ function MeNavigation({
         </MeLink>
       )}
       <MeLink icon={LayoutGrid} pathname={ROUTES.works}>
-        {t(
-          ($) => {
-            return $.appShell.sidebar.navigation.works;
-          },
-          { assistantName },
-        )}
+        {t("appShell.sidebar.navigation.works", { assistantName })}
       </MeLink>
       {profile.labEnabled && (
         <MeAction

@@ -10,7 +10,7 @@ import { and, asc, desc, eq, gt, isNotNull, or } from "drizzle-orm";
 import { object, string } from "zod";
 import { badRequestMessage, notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindOrgAuth } from "../auth/auth-route";
 import { queryOf } from "../context/request";
 import {
   getAgentPhoneGroupConversation,
@@ -194,16 +194,8 @@ const listGroups$ = command(async ({ get }, signal: AbortSignal) => {
   };
 });
 
+const listGroupsRoute = bindOrgAuth({ requiredCapability: "phone:read" });
+
 export const integrationsAgentPhoneGroupRoutes: readonly RouteEntry[] = [
-  {
-    route: integrationsAgentPhoneContract.listGroups,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "phone:read",
-      },
-      listGroups$,
-    ),
-  },
+  listGroupsRoute(integrationsAgentPhoneContract.listGroups, listGroups$),
 ];

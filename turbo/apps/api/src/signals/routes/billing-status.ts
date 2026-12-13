@@ -3,7 +3,7 @@ import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
 
 import { optionalEnv } from "../../lib/env";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindOrgAuth } from "../auth/auth-route";
 import {
   getStripeClient,
   isStripeResourceMissingError,
@@ -78,16 +78,10 @@ const getBillingStatusInner$ = computed(async (get) => {
   };
 });
 
+const getBillingStatusRoute = bindOrgAuth({
+  requiredCapability: "billing:read",
+});
+
 export const billingStatusRoutes: readonly RouteEntry[] = [
-  {
-    route: billingStatusContract.get,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "billing:read",
-      },
-      getBillingStatusInner$,
-    ),
-  },
+  getBillingStatusRoute(billingStatusContract.get, getBillingStatusInner$),
 ];

@@ -66,18 +66,8 @@ function JsonRow({
   const indent = INDENTS[Math.min(row.depth, INDENTS.length - 1)];
   const container = node.type === "object" || node.type === "array";
   const label = row.expanded
-    ? t(
-        ($) => {
-          return $.artifacts.jsonPreview.collapse;
-        },
-        { label: node.label },
-      )
-    : t(
-        ($) => {
-          return $.artifacts.jsonPreview.expand;
-        },
-        { label: node.label },
-      );
+    ? t("artifacts.jsonPreview.collapse", { label: node.label })
+    : t("artifacts.jsonPreview.expand", { label: node.label });
   const literal = signals.source.text.slice(
     node.offset,
     node.offset + node.length,
@@ -124,22 +114,12 @@ function JsonRow({
                   : "[…]"}
             </span>{" "}
             {node.type === "object"
-              ? t(
-                  ($) => {
-                    return $.artifacts.jsonPreview.objectCount;
-                  },
-                  {
-                    formattedCount: numberFormat.format(node.children.length),
-                  },
-                )
-              : t(
-                  ($) => {
-                    return $.artifacts.jsonPreview.arrayCount;
-                  },
-                  {
-                    formattedCount: numberFormat.format(node.children.length),
-                  },
-                )}
+              ? t("artifacts.jsonPreview.objectCount", {
+                  formattedCount: numberFormat.format(node.children.length),
+                })
+              : t("artifacts.jsonPreview.arrayCount", {
+                  formattedCount: numberFormat.format(node.children.length),
+                })}
           </span>
         ) : (
           <span
@@ -158,14 +138,9 @@ function JsonRow({
       <CopyButton
         text={literal}
         showTooltip={false}
-        aria-label={t(
-          ($) => {
-            return $.artifacts.jsonPreview.copyNode;
-          },
-          {
-            label: node.label,
-          },
-        )}
+        aria-label={t("artifacts.jsonPreview.copyNode", {
+          label: node.label,
+        })}
         className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
       />
     </div>

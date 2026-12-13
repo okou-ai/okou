@@ -14,7 +14,7 @@ import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { and, eq, isNotNull } from "drizzle-orm";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindAuth } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { logger } from "../../lib/log";
 import type { RouteEntry } from "../route-entry";
@@ -453,22 +453,12 @@ const postImageInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
 });
 
+const fileWriteRoute = bindAuth({
+  requireOrganization: true,
+  requiredCapability: "file:write",
+});
+
 export const imageIoGenerateRoutes: readonly RouteEntry[] = [
-  {
-    route: imageIoGenerateContract.postPrivate,
-    handler: authRoute(
-      { requireOrganization: true, requiredCapability: "file:write" },
-      postImageInner$,
-    ),
-  },
-  {
-    route: imageIoGenerateContract.post,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        requiredCapability: "file:write",
-      },
-      postImageInner$,
-    ),
-  },
+  fileWriteRoute(imageIoGenerateContract.postPrivate, postImageInner$),
+  fileWriteRoute(imageIoGenerateContract.post, postImageInner$),
 ];

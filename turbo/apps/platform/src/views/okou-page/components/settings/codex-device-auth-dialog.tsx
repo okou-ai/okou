@@ -139,12 +139,7 @@ function CodexDeviceAuthBody({
     <div className="space-y-3">
       <div className="rounded-lg border border-border bg-muted/30 p-3 text-xs leading-5 text-muted-foreground">
         <p>
-          {t(
-            ($) => {
-              return $.settings.models.deviceAuth.codex.instructions;
-            },
-            { brandName },
-          )}
+          {t("settings.models.deviceAuth.codex.instructions", { brandName })}
         </p>
       </div>
       <div className="rounded-lg border border-border bg-muted/30 p-3">

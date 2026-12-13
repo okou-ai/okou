@@ -16,7 +16,7 @@ import type { ConnectorOauthCallbackResult } from "@okouai/api-contracts/contrac
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindOrgAuth } from "../auth/auth-route";
 import { request$, setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import { writeDb$ } from "../external/db";
@@ -763,18 +763,10 @@ const callbackOAuth2$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 200 as const, body: callbackResultFromRedirect(response) };
 });
 
+const startOAuth2Route = bindOrgAuth({ requiredCapability: "connector:write" });
+
 export const customConnectorOAuth2Routes: readonly RouteEntry[] = [
-  {
-    route: customConnectorOAuth2Contract.start,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "connector:write",
-      },
-      startOAuth2Inner$,
-    ),
-  },
+  startOAuth2Route(customConnectorOAuth2Contract.start, startOAuth2Inner$),
   {
     route: customConnectorOAuth2Contract.callback,
     handler: callbackOAuth2$,

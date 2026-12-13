@@ -4,7 +4,7 @@ import { integrationsPhoneUploadInitContract } from "@okouai/api-contracts/contr
 
 import { sanitizeArtifactFilename } from "../../lib/file-url";
 import { authContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindAuth } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { generatePresignedPutUrl, s3MetadataHeaders } from "../external/s3";
 import { allocateUploadedArtifact$ } from "../services/uploaded-artifact.service";
@@ -63,9 +63,8 @@ const init$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
+const initRoute = bindAuth({ requiredCapability: "phone:write" });
+
 export const integrationsPhoneUploadInitRoutes: readonly RouteEntry[] = [
-  {
-    route: integrationsPhoneUploadInitContract.init,
-    handler: authRoute({ requiredCapability: "phone:write" }, init$),
-  },
+  initRoute(integrationsPhoneUploadInitContract.init, init$),
 ];

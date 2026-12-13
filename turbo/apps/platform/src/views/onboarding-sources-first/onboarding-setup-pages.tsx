@@ -150,24 +150,18 @@ function SubscriptionConnectNote({
   if (status === "failed") {
     return (
       <ConnectNoteLine>
-        {t(
-          ($) => {
-            return $.onboarding.sourcesFirst.subscription.failedNote;
-          },
-          { provider: providerName },
-        )}
+        {t("onboarding.sourcesFirst.subscription.failedNote", {
+          provider: providerName,
+        })}
       </ConnectNoteLine>
     );
   }
   if (status === "unconfirmed") {
     return (
       <ConnectNoteLine>
-        {t(
-          ($) => {
-            return $.onboarding.sourcesFirst.subscription.unconfirmedNote;
-          },
-          { provider: providerName },
-        )}
+        {t("onboarding.sourcesFirst.subscription.unconfirmedNote", {
+          provider: providerName,
+        })}
       </ConnectNoteLine>
     );
   }
@@ -189,12 +183,9 @@ function SubscriptionConnectLabel({
   if (status === "connecting") {
     return t("onboarding.sourcesFirst.subscription.connecting");
   }
-  return t(
-    ($) => {
-      return $.onboarding.sourcesFirst.subscription.connect;
-    },
-    { provider: providerName },
-  );
+  return t("onboarding.sourcesFirst.subscription.connect", {
+    provider: providerName,
+  });
 }
 
 /**
@@ -302,12 +293,9 @@ function SubscriptionPlanCard({
       }
       title={providerName}
       description={t("onboarding.sourcesFirst.subscription.rowCopy")}
-      mobileTitle={t(
-        ($) => {
-          return $.onboarding.sourcesFirst.mobile.existingPlan;
-        },
-        { provider: providerName },
-      )}
+      mobileTitle={t("onboarding.sourcesFirst.mobile.existingPlan", {
+        provider: providerName,
+      })}
       mobileDescription={t("onboarding.sourcesFirst.mobile.planCopy")}
     />
   );

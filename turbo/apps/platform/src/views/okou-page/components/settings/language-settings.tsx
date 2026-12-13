@@ -158,12 +158,9 @@ export function LanguageSettings() {
       <PreferenceCardRow
         icon={Globe}
         title={t("settings.preferences.language.title")}
-        description={t(
-          ($) => {
-            return $.settings.preferences.language.description;
-          },
-          { brandName },
-        )}
+        description={t("settings.preferences.language.description", {
+          brandName,
+        })}
       >
         <div className="w-full shrink-0 sm:w-40">
           <Select

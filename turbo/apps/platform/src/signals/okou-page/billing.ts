@@ -126,22 +126,14 @@ function downgradeSuccessToastMessage(
   const effectiveDate = formatEffectiveDate(effectiveDateValue, dateFormat);
   if (targetTier === "limited-free-1") {
     return effectiveDate
-      ? i18n.t(
-          ($) => {
-            return $.billing.toasts.cancellationScheduledDate;
-          },
-          { date: effectiveDate },
-        )
+      ? i18n.t("billing.toasts.cancellationScheduledDate", {
+          date: effectiveDate,
+        })
       : i18n.t("billing.toasts.cancellationScheduledPeriod");
   }
 
   return effectiveDate
-    ? i18n.t(
-        ($) => {
-          return $.billing.toasts.downgradeScheduledDate;
-        },
-        { date: effectiveDate },
-      )
+    ? i18n.t("billing.toasts.downgradeScheduledDate", { date: effectiveDate })
     : i18n.t("billing.toasts.downgradeScheduledPeriod");
 }
 
@@ -614,12 +606,7 @@ export const handleBillingRedirect$ = command(
           ? i18n.t("billing.plans.pro.name")
           : i18n.t("billing.plans.team.name");
       toast.success(
-        i18n.t(
-          ($) => {
-            return $.billing.toasts.checkoutCompleted;
-          },
-          { plan: label },
-        ),
+        i18n.t("billing.toasts.checkoutCompleted", { plan: label }),
       );
       set(reloadBillingStatus$);
     }
@@ -1463,12 +1450,9 @@ export const cancelConcurrencySubscription$ = command(
     );
     toast.success(
       effectiveDate
-        ? i18n.t(
-            ($) => {
-              return $.billing.toasts.concurrencyCanceledDate;
-            },
-            { date: effectiveDate },
-          )
+        ? i18n.t("billing.toasts.concurrencyCanceledDate", {
+            date: effectiveDate,
+          })
         : i18n.t("billing.toasts.concurrencyCanceled"),
     );
   },

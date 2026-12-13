@@ -340,12 +340,7 @@ function ThreadMailSelection({
         {t("chat.mail.manager.selectAll")}
       </label>
       <span className="ml-auto text-xs text-muted-foreground">
-        {t(
-          ($) => {
-            return $.chat.mail.manager.selected;
-          },
-          { quantity: selected.size },
-        )}
+        {t("chat.mail.manager.selected", { quantity: selected.size })}
       </span>
     </div>
   );
@@ -615,12 +610,7 @@ function ThreadMailRow({
             className="ml-2"
             checked={selected.has(mail.mailDraftId)}
             disabled={pending !== null}
-            aria-label={t(
-              ($) => {
-                return $.chat.mail.manager.selectEmail;
-              },
-              { subject },
-            )}
+            aria-label={t("chat.mail.manager.selectEmail", { subject })}
             onCheckedChange={(checked) => {
               select(mail.mailDraftId, checked);
             }}
@@ -640,12 +630,7 @@ function ThreadMailRow({
           buttonVariants({ variant: "quiet" }),
           "h-auto min-w-0 flex-1 justify-start gap-3 rounded-lg px-2 py-3 text-left",
         )}
-        aria-label={t(
-          ($) => {
-            return $.chat.mail.manager.openEmail;
-          },
-          { subject },
-        )}
+        aria-label={t("chat.mail.manager.openEmail", { subject })}
       >
         <div className="min-w-0 flex-1 space-y-1">
           <p className="truncate text-sm font-medium">{subject}</p>
@@ -702,33 +687,13 @@ function ThreadMailConfirmation({
         <DialogHeader>
           <DialogTitle>
             {sending
-              ? t(
-                  ($) => {
-                    return $.chat.mail.manager.sendTitle;
-                  },
-                  { quantity: count },
-                )
-              : t(
-                  ($) => {
-                    return $.chat.mail.manager.deleteTitle;
-                  },
-                  { quantity: count },
-                )}
+              ? t("chat.mail.manager.sendTitle", { quantity: count })
+              : t("chat.mail.manager.deleteTitle", { quantity: count })}
           </DialogTitle>
           <DialogDescription>
             {sending
-              ? t(
-                  ($) => {
-                    return $.chat.mail.manager.sendDescription;
-                  },
-                  { quantity: count },
-                )
-              : t(
-                  ($) => {
-                    return $.chat.mail.manager.deleteDescription;
-                  },
-                  { quantity: count },
-                )}
+              ? t("chat.mail.manager.sendDescription", { quantity: count })
+              : t("chat.mail.manager.deleteDescription", { quantity: count })}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>

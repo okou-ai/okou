@@ -259,15 +259,10 @@ function typeFilterLabel(
   if (selectedTypes.length === 1) {
     return selectedTypes[0] ?? i18n.t("activity.network.filter.allTypes");
   }
-  return i18n.t(
-    ($) => {
-      return $.activity.network.filter.selectedTypes;
-    },
-    {
-      count: selectedTypes.length,
-      formattedCount: numberFormat.format(selectedTypes.length),
-    },
-  );
+  return i18n.t("activity.network.filter.selectedTypes", {
+    count: selectedTypes.length,
+    formattedCount: numberFormat.format(selectedTypes.length),
+  });
 }
 
 function TypeFilter({

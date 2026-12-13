@@ -77,12 +77,9 @@ export const mobileBreadcrumb$ = computed(
 
     if (route === "works") {
       return {
-        section: i18n.t(
-          ($) => {
-            return $.appShell.sidebar.navigation.works;
-          },
-          { assistantName: get(assistantName$) },
-        ),
+        section: i18n.t("appShell.sidebar.navigation.works", {
+          assistantName: get(assistantName$),
+        }),
         sectionPath: ROUTES.works,
       };
     }

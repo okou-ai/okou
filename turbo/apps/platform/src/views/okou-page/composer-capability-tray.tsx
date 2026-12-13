@@ -807,10 +807,7 @@ function HomeWorkflowSuggestions({
                     prepare({
                       template: null,
                       prompt: t(
-                        ($) => {
-                          return $.chat.capabilityHome.workflow.scheduled
-                            .prompt;
-                        },
+                        "chat.capabilityHome.workflow.scheduled.prompt",
                         { task: title },
                       ),
                     });

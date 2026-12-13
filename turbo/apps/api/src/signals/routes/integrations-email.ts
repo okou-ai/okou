@@ -6,7 +6,7 @@ import {
   emailUserLinks,
 } from "@okouai/db/schema/email-integration";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindAuth } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { writeDb$ } from "../external/db";
 import { clerk$ } from "../external/clerk";
@@ -244,10 +244,12 @@ const auth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
 } as const;
+const memberRoute = bindAuth(auth);
+
 export const integrationsEmailRoutes: readonly RouteEntry[] = [
-  { route: contract.createLinkCode, handler: authRoute(auth, createLinkCode$) },
-  { route: contract.connectAddress, handler: authRoute(auth, connectAddress$) },
-  { route: contract.getLinkStatus, handler: authRoute(auth, getLinkStatus$) },
-  { route: contract.connect, handler: authRoute(auth, connect$) },
-  { route: contract.unlink, handler: authRoute(auth, unlink$) },
+  memberRoute(contract.createLinkCode, createLinkCode$),
+  memberRoute(contract.connectAddress, connectAddress$),
+  memberRoute(contract.getLinkStatus, getLinkStatus$),
+  memberRoute(contract.connect, connect$),
+  memberRoute(contract.unlink, unlink$),
 ];

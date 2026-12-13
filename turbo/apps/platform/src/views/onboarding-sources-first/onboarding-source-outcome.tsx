@@ -96,15 +96,10 @@ function OutcomeFigure({
   return (
     <figure
       className="@container min-w-0 wrap-anywhere text-[#242121]"
-      aria-label={t(
-        ($) => {
-          return $.onboarding.sourcesFirst.outcomes.accessibleLabel;
-        },
-        {
-          title: copy.industries[industry].title,
-          source: connector.label,
-        },
-      )}
+      aria-label={t("onboarding.sourcesFirst.outcomes.accessibleLabel", {
+        title: copy.industries[industry].title,
+        source: connector.label,
+      })}
     >
       <div
         className={cn(

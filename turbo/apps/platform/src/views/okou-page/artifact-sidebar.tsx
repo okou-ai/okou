@@ -971,14 +971,9 @@ function ArtifactMarkdownBody({
       <ArtifactStageShell>
         <ArtifactStageCard>
           <ArtifactBodyError
-            message={t(
-              ($) => {
-                return $.artifacts.preview.unavailable;
-              },
-              {
-                kind: t("artifacts.kinds.markdown"),
-              },
-            )}
+            message={t("artifacts.preview.unavailable", {
+              kind: t("artifacts.kinds.markdown"),
+            })}
           />
         </ArtifactStageCard>
       </ArtifactStageShell>
@@ -1020,22 +1015,12 @@ function ArtifactPlainTextBody({
                 <ArtifactBodyError
                   message={
                     kind === "json"
-                      ? t(
-                          ($) => {
-                            return $.artifacts.preview.unavailable;
-                          },
-                          {
-                            kind: t("artifacts.kinds.json"),
-                          },
-                        )
-                      : t(
-                          ($) => {
-                            return $.artifacts.preview.unavailable;
-                          },
-                          {
-                            kind: t("artifacts.kinds.text"),
-                          },
-                        )
+                      ? t("artifacts.preview.unavailable", {
+                          kind: t("artifacts.kinds.json"),
+                        })
+                      : t("artifacts.preview.unavailable", {
+                          kind: t("artifacts.kinds.text"),
+                        })
                   }
                 />
               </ArtifactStageCard>
@@ -1088,14 +1073,9 @@ function ArtifactCsvBody({ text$ }: { text$: TextPreviewComputed }) {
             <ArtifactStageShell>
               <ArtifactStageCard>
                 <ArtifactBodyError
-                  message={t(
-                    ($) => {
-                      return $.artifacts.preview.unavailable;
-                    },
-                    {
-                      kind: t("artifacts.kinds.csv"),
-                    },
-                  )}
+                  message={t("artifacts.preview.unavailable", {
+                    kind: t("artifacts.kinds.csv"),
+                  })}
                 />
               </ArtifactStageCard>
             </ArtifactStageShell>
@@ -1218,12 +1198,7 @@ function ArtifactVideoBody({
             controls
             playsInline
             className="block aspect-[var(--artifact-video-aspect-ratio,16/9)] h-auto w-[min(100cqw,calc(100cqh*var(--artifact-video-aspect-ratio,16/9)))] rounded-xl border border-border/70 bg-black object-contain shadow-sm"
-            aria-label={t(
-              ($) => {
-                return $.artifacts.preview.videoLabel;
-              },
-              { filename },
-            )}
+            aria-label={t("artifacts.preview.videoLabel", { filename })}
             data-testid="artifact-sidebar-body-video"
           />
         )}
@@ -1250,12 +1225,7 @@ function ArtifactAudioBody({
             controls
             preload="metadata"
             className="w-full"
-            aria-label={t(
-              ($) => {
-                return $.artifacts.preview.audioLabel;
-              },
-              { filename },
-            )}
+            aria-label={t("artifacts.preview.audioLabel", { filename })}
             data-testid="artifact-sidebar-body-audio"
           />
         )}
@@ -1296,12 +1266,7 @@ function ArtifactIframeBody({
         focusKey={`${resourceUrl}:${fullscreen ? "fullscreen" : "sidebar"}`}
         focusOnMount={fullscreen && !isPresentationHtml}
         src={resourceUrl}
-        title={t(
-          ($) => {
-            return $.artifacts.preview.dialogLabel;
-          },
-          { filename },
-        )}
+        title={t("artifacts.preview.dialogLabel", { filename })}
         sandbox="allow-same-origin allow-scripts"
         tabIndex={isPresentationHtml ? -1 : undefined}
         className="h-full w-full border-0 bg-background"
@@ -1325,12 +1290,7 @@ function ArtifactIframeBody({
       <div className="flex h-full min-h-0 w-full flex-1 overflow-hidden rounded-xl border border-border/70 bg-background shadow-sm">
         <iframe
           src={src}
-          title={t(
-            ($) => {
-              return $.artifacts.preview.dialogLabel;
-            },
-            { filename },
-          )}
+          title={t("artifacts.preview.dialogLabel", { filename })}
           className="h-full min-h-0 w-full border-0 bg-background"
           data-testid={`artifact-sidebar-body-${kind}`}
         />

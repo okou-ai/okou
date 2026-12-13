@@ -451,14 +451,9 @@ function PaidToolsContent({
             {workspace.state === "hasData" && workspace.data && (
               <>
                 <span>
-                  {t(
-                    ($) => {
-                      return $.settings.paidTools.scope;
-                    },
-                    {
-                      workspace: workspace.data.name,
-                    },
-                  )}
+                  {t("settings.paidTools.scope", {
+                    workspace: workspace.data.name,
+                  })}
                 </span>{" "}
               </>
             )}

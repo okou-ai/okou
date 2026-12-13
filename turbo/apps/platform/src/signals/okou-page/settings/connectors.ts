@@ -417,22 +417,16 @@ export function builtinConnectorExpiryCountdownText(
   }
   const remainingMs = tokenExpiresAtMs - nowMs;
   if (remainingMs >= DAY_MS) {
-    return i18n.t(
-      ($) => {
-        return $.connectors.expiration.inDays;
-      },
-      { count: Math.ceil(remainingMs / DAY_MS) },
-    );
+    return i18n.t("connectors.expiration.inDays", {
+      count: Math.ceil(remainingMs / DAY_MS),
+    });
   }
   if (remainingMs < HOUR_MS) {
     return i18n.t("connectors.expiration.lessThanHour");
   }
-  return i18n.t(
-    ($) => {
-      return $.connectors.expiration.inHours;
-    },
-    { count: Math.ceil(remainingMs / HOUR_MS) },
-  );
+  return i18n.t("connectors.expiration.inHours", {
+    count: Math.ceil(remainingMs / HOUR_MS),
+  });
 }
 
 /**
@@ -897,12 +891,9 @@ const finishConnectorConnection$ = command(
     if (options.toastMessage !== null) {
       toast.success(
         options.toastMessage ??
-          i18n.t(
-            ($) => {
-              return $.connectors.toasts.connected;
-            },
-            { connector: options.connectorLabel ?? connectorSlug },
-          ),
+          i18n.t("connectors.toasts.connected", {
+            connector: options.connectorLabel ?? connectorSlug,
+          }),
         {
           id: `connector-connected-${connectorSlug}`,
         },
@@ -1751,12 +1742,7 @@ export const connectBuiltinConnectorExternalCode$ =
   connectConnectorExternalCodeCommand$;
 
 function connectorExternalCodeRequiredMessage(connector: string): string {
-  return i18n.t(
-    ($) => {
-      return $.connectors.connectDialog.errors.codeRequired;
-    },
-    { connector },
-  );
+  return i18n.t("connectors.connectDialog.errors.codeRequired", { connector });
 }
 
 const completeConnectorExternalCode$ = command(

@@ -93,12 +93,7 @@ function CustomTemplateDeleteConfirm({
             {t("templates.delete.title")}
           </DialogTitle>
           <DialogDescription className="break-words">
-            {t(
-              ($) => {
-                return $.templates.delete.description;
-              },
-              { title },
-            )}
+            {t("templates.delete.description", { title })}
           </DialogDescription>
         </DialogHeader>
         {deleteLoadable.state === "hasError" ? (

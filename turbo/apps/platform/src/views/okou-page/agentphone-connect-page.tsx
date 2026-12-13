@@ -268,10 +268,7 @@ function PhoneMismatchState({
       <CenterText
         title={t("connectors.providerConnect.agentphone.phoneMismatchTitle")}
         body={t(
-          ($) => {
-            return $.connectors.providerConnect.agentphone
-              .phoneMismatchDescription;
-          },
+          "connectors.providerConnect.agentphone.phoneMismatchDescription",
           { currentPhone, requestedPhone },
         )}
       />
@@ -281,24 +278,18 @@ function PhoneMismatchState({
         primary={
           <ConnectSubmitButton
             connecting={connecting}
-            label={t(
-              ($) => {
-                return $.connectors.providerConnect.agentphone.switchPhone;
-              },
-              { phone: requestedPhone },
-            )}
+            label={t("connectors.providerConnect.agentphone.switchPhone", {
+              phone: requestedPhone,
+            })}
             onConnect={onSwitch}
             spinnerClassName="animate-spin mr-2"
           />
         }
         secondary={
           <SettingsBackLink
-            label={t(
-              ($) => {
-                return $.connectors.providerConnect.agentphone.keepPhone;
-              },
-              { phone: currentPhone },
-            )}
+            label={t("connectors.providerConnect.agentphone.keepPhone", {
+              phone: currentPhone,
+            })}
           />
         }
       />

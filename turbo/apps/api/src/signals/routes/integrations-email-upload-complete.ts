@@ -9,7 +9,7 @@ import {
   resourceUnavailable,
 } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindOrgAuth } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { waitUntil } from "../context/wait-until";
 import { sendEmail$ } from "../services/email-common.service";
@@ -91,16 +91,8 @@ const complete$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
+const completeRoute = bindOrgAuth({ requiredCapability: "email:write" });
+
 export const integrationsEmailUploadCompleteRoutes: readonly RouteEntry[] = [
-  {
-    route: integrationsEmailUploadContract.complete,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "email:write",
-      },
-      complete$,
-    ),
-  },
+  completeRoute(integrationsEmailUploadContract.complete, complete$),
 ];

@@ -197,12 +197,9 @@ function ConnectorOverviewRow({
       <span className="min-w-0 flex-1 truncate text-sm">{entry.label}</span>
       {entry.accounts.length > 1 && (
         <span className="shrink-0 text-xs text-muted-foreground">
-          {t(
-            ($) => {
-              return $.connectorChatAccess.totalAccounts;
-            },
-            { value: entry.accounts.length },
-          )}
+          {t("connectorChatAccess.totalAccounts", {
+            value: entry.accounts.length,
+          })}
         </span>
       )}
     </>
@@ -485,12 +482,7 @@ export function SidebarConnectors({
       {!loading && !failed && filtered.length === 0 && (
         <p className="break-words px-2 py-3 text-sm text-muted-foreground">
           {term
-            ? t(
-                ($) => {
-                  return $.connectors.catalog.empty.search;
-                },
-                { search },
-              )
+            ? t("connectors.catalog.empty.search", { search })
             : t("connectors.catalog.empty.connected")}
         </p>
       )}

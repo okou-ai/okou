@@ -29,7 +29,7 @@ import { and, eq, lt, or, sql } from "drizzle-orm";
 import { badRequestMessage, notFound } from "../../lib/error";
 import { nowDate } from "../../lib/time";
 import { authContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindAuth } from "../auth/auth-route";
 import { waitUntil } from "../context/wait-until";
 import { runnerAuth$, type RunnerAuthContext } from "../auth/runner-auth";
 import { authorization$, request$, setResHeader$ } from "../context/hono";
@@ -538,25 +538,18 @@ const declareSteeredInputInner$ = command(
   },
 );
 
+const sandboxRoute = bindAuth({
+  accept: ["sandbox"],
+  acceptAnySandboxCapability: true,
+});
+
 export const runnersRoutes: readonly RouteEntry[] = [
   {
     route: runnersHeartbeatContract.heartbeat,
     handler: heartbeatInner$,
   },
-  {
-    route: runnersSteerContract.next,
-    handler: authRoute(
-      { accept: ["sandbox"], acceptAnySandboxCapability: true },
-      nextSteerableInputInner$,
-    ),
-  },
-  {
-    route: runnersSteerContract.steered,
-    handler: authRoute(
-      { accept: ["sandbox"], acceptAnySandboxCapability: true },
-      declareSteeredInputInner$,
-    ),
-  },
+  sandboxRoute(runnersSteerContract.next, nextSteerableInputInner$),
+  sandboxRoute(runnersSteerContract.steered, declareSteeredInputInner$),
   {
     route: runnersConnectorRuntimeSyncContract.sync,
     handler: connectorRuntimeSyncInner$,

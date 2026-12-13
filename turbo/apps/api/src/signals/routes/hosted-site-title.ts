@@ -2,7 +2,7 @@ import { command } from "ccstate";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import { notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindOrgAuth } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { updateHostedSiteTitle$ } from "../services/hosted-site-title.service";
@@ -36,16 +36,8 @@ const update$ = command(async ({ get, set }, signal: AbortSignal) => {
     : notFound("Hosted site not found");
 });
 
+const updateRoute = bindOrgAuth({ requiredCapability: "host:write" });
+
 export const hostedSiteTitleRoutes: readonly RouteEntry[] = [
-  {
-    route: hostContract.updateSiteTitle,
-    handler: authRoute(
-      {
-        requiredCapability: "host:write",
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-      },
-      update$,
-    ),
-  },
+  updateRoute(hostContract.updateSiteTitle, update$),
 ];

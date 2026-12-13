@@ -3,7 +3,7 @@ import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/cha
 
 import { notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { orgSessionRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import { publishConnectorAccountAccessChangedSafely } from "../external/realtime";
@@ -16,11 +16,6 @@ import {
   updateConnectorAccountPolicy$,
 } from "../services/chat-connector-access.service";
 
-const ownerAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  accept: ["session"],
-} as const;
 const missing = notFound("Chat or connector account not found");
 const owner$ = computed((get) => {
   const auth = get(organizationAuthContext$);
@@ -151,36 +146,33 @@ const retiredAccessWrite$ = command(({ set }) => {
 });
 
 export const chatConnectorAccessRoutes: readonly RouteEntry[] = [
-  {
-    route: chatConnectorAccessContract.approveAccount,
-    handler: authRoute(ownerAuth, approveAccountHandler$),
-  },
-  {
-    route: chatConnectorAccessContract.accountPolicies,
-    handler: authRoute(ownerAuth, readPoliciesHandler$),
-  },
-  {
-    route: chatConnectorAccessContract.updateAccountPolicy,
-    handler: authRoute(ownerAuth, updatePolicyHandler$),
-  },
-  {
-    route: chatConnectorAccessContract.accountDefaults,
-    handler: authRoute(ownerAuth, defaultsHandler$),
-  },
-  {
-    route: chatConnectorAccessContract.updateAccountDefault,
-    handler: authRoute(ownerAuth, retiredAccessWrite$),
-  },
-  {
-    route: chatConnectorAccessContract.getThread,
-    handler: authRoute(ownerAuth, threadHandler$),
-  },
-  {
-    route: chatConnectorAccessContract.setThreadOverride,
-    handler: authRoute(ownerAuth, retiredAccessWrite$),
-  },
-  {
-    route: chatConnectorAccessContract.setThreadCurrent,
-    handler: authRoute(ownerAuth, currentHandler$),
-  },
+  orgSessionRoute(
+    chatConnectorAccessContract.approveAccount,
+    approveAccountHandler$,
+  ),
+  orgSessionRoute(
+    chatConnectorAccessContract.accountPolicies,
+    readPoliciesHandler$,
+  ),
+  orgSessionRoute(
+    chatConnectorAccessContract.updateAccountPolicy,
+    updatePolicyHandler$,
+  ),
+  orgSessionRoute(
+    chatConnectorAccessContract.accountDefaults,
+    defaultsHandler$,
+  ),
+  orgSessionRoute(
+    chatConnectorAccessContract.updateAccountDefault,
+    retiredAccessWrite$,
+  ),
+  orgSessionRoute(chatConnectorAccessContract.getThread, threadHandler$),
+  orgSessionRoute(
+    chatConnectorAccessContract.setThreadOverride,
+    retiredAccessWrite$,
+  ),
+  orgSessionRoute(
+    chatConnectorAccessContract.setThreadCurrent,
+    currentHandler$,
+  ),
 ];

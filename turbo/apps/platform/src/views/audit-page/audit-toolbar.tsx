@@ -392,12 +392,9 @@ function SecondaryFilterRow({
               return (
                 <SelectItem key={option.key} value={option.key}>
                   {option.deleted
-                    ? t(
-                        ($) => {
-                          return $.auditHistory.filters.deletedResourceOption;
-                        },
-                        { name: option.label },
-                      )
+                    ? t("auditHistory.filters.deletedResourceOption", {
+                        name: option.label,
+                      })
                     : option.label}
                 </SelectItem>
               );
@@ -443,12 +440,9 @@ export function AuditToolbar({
             {filters.threadId !== null && (
               <Badge className="gap-1.5 text-xs text-foreground">
                 <span>
-                  {t(
-                    ($) => {
-                      return $.auditHistory.filters.threadChip;
-                    },
-                    { id: formatShortId(filters.threadId, 4, 4) },
-                  )}
+                  {t("auditHistory.filters.threadChip", {
+                    id: formatShortId(filters.threadId, 4, 4),
+                  })}
                 </span>
                 <button
                   type="button"
@@ -465,12 +459,9 @@ export function AuditToolbar({
             {filters.runId !== null && (
               <Badge className="gap-1.5 font-mono text-xs text-foreground">
                 <span>
-                  {t(
-                    ($) => {
-                      return $.auditHistory.filters.runChip;
-                    },
-                    { id: formatShortId(filters.runId, 4, 4) },
-                  )}
+                  {t("auditHistory.filters.runChip", {
+                    id: formatShortId(filters.runId, 4, 4),
+                  })}
                 </span>
                 <button
                   type="button"

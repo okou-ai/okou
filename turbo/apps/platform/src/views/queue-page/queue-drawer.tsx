@@ -129,12 +129,7 @@ function useUpgradePath(tier: string): UpgradePath | undefined {
     available: !startsPro || starterPack !== undefined,
     description:
       base.targetTier === "pro" && starterPack
-        ? t(
-            ($) => {
-              return $.queue.upgrade.proDescription;
-            },
-            { price },
-          )
+        ? t("queue.upgrade.proDescription", { price })
         : startsPro
           ? ""
           : t("queue.upgrade.teamDescription"),
@@ -142,23 +137,13 @@ function useUpgradePath(tier: string): UpgradePath | undefined {
       ...(startsPro
         ? starterPack
           ? [
-              t(
-                ($) => {
-                  return $.queue.upgrade.features.creditsPerMonth;
-                },
-                {
-                  credits: numberFormat.format(starterPack.totalCredits),
-                },
-              ),
+              t("queue.upgrade.features.creditsPerMonth", {
+                credits: numberFormat.format(starterPack.totalCredits),
+              }),
             ]
           : []
         : [t("queue.upgrade.features.keepUsagePacks")]),
-      t(
-        ($) => {
-          return $.queue.concurrentRuns;
-        },
-        { count: base.concurrentRuns },
-      ),
+      t("queue.concurrentRuns", { count: base.concurrentRuns }),
       support,
     ],
   };
@@ -205,12 +190,10 @@ function CurrentPlanStatus({
   const hasUsageDetails = memberUsage.length > 0;
   const numberFormat = useGet(numberFormat$);
   const slotCountLabel = (count: number): string => {
-    return t(
-      ($) => {
-        return $.billing.concurrency.slot;
-      },
-      { count, value: numberFormat.format(count) },
-    );
+    return t("billing.concurrency.slot", {
+      count,
+      value: numberFormat.format(count),
+    });
   };
 
   return (
@@ -230,16 +213,11 @@ function CurrentPlanStatus({
         })}
       </div>
       <p className="text-lg font-medium text-foreground">
-        {t(
-          ($) => {
-            return $.queue.status.inUse;
-          },
-          {
-            active: concurrency.active,
-            count: concurrency.limit,
-            limit: concurrency.limit,
-          },
-        )}
+        {t("queue.status.inUse", {
+          active: concurrency.active,
+          count: concurrency.limit,
+          limit: concurrency.limit,
+        })}
       </p>
       <div className="mt-3">
         {hasUsageDetails && (
@@ -310,12 +288,7 @@ function UpgradeCard({
       </div>
 
       <p className="text-lg font-medium text-foreground mb-1">
-        {t(
-          ($) => {
-            return $.queue.concurrentRuns;
-          },
-          { count: upgrade.concurrentRuns },
-        )}
+        {t("queue.concurrentRuns", { count: upgrade.concurrentRuns })}
       </p>
       {upgrade.available ? (
         <p className="text-[13px] font-light text-muted-foreground leading-relaxed mb-4">
@@ -359,12 +332,7 @@ function UpgradeCard({
         >
           {loading
             ? t("queue.redirecting")
-            : t(
-                ($) => {
-                  return $.queue.upgrade.action;
-                },
-                { plan: upgrade.targetLabel },
-              )}
+            : t("queue.upgrade.action", { plan: upgrade.targetLabel })}
         </Button>
       </div>
     </div>
@@ -500,12 +468,7 @@ function ConcurrencyPurchaseCard({
       </div>
 
       <p className="text-lg font-medium text-foreground mb-1">
-        {t(
-          ($) => {
-            return $.queue.purchase.subscription;
-          },
-          { count: effectiveQuantity },
-        )}
+        {t("queue.purchase.subscription", { count: effectiveQuantity })}
       </p>
       <p className="text-[13px] font-light text-muted-foreground leading-relaxed mb-4">
         {t("queue.purchase.description")}
@@ -518,14 +481,7 @@ function ConcurrencyPurchaseCard({
       />
 
       <p className="mt-4 text-sm font-medium text-foreground">
-        {monthlyTotal
-          ? t(
-              ($) => {
-                return $.queue.pricePerMonth;
-              },
-              { price: monthlyTotal },
-            )
-          : "—"}
+        {monthlyTotal ? t("queue.pricePerMonth", { price: monthlyTotal }) : "—"}
       </p>
 
       <ul className="flex flex-col gap-2 mt-4">
@@ -558,12 +514,7 @@ function ConcurrencyPurchaseCard({
               ? t("billing.common.updating")
               : t("queue.redirecting")
             : monthlyTotal
-              ? t(
-                  ($) => {
-                    return $.queue.purchase.buy;
-                  },
-                  { price: monthlyTotal },
-                )
+              ? t("queue.purchase.buy", { price: monthlyTotal })
               : t("billing.concurrency.buyButton")}
         </Button>
       </div>

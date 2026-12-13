@@ -46,12 +46,7 @@ export function TailscaleCredentials({
           id="tailscale-tailscaleClientId-help"
           className={compact ? "sr-only" : "text-xs text-muted-foreground"}
         >
-          {t(
-            ($) => {
-              return $.remoteNetworkGuide.clientIdHelp;
-            },
-            { provider: "Tailscale" },
-          )}
+          {t("remoteNetworkGuide.clientIdHelp", { provider: "Tailscale" })}
         </p>
       </div>
       <div className="grid gap-2">
@@ -76,12 +71,7 @@ export function TailscaleCredentials({
           id="tailscale-tailscaleClientSecret-help"
           className={compact ? "sr-only" : "text-xs text-muted-foreground"}
         >
-          {t(
-            ($) => {
-              return $.remoteNetworkGuide.clientSecretHelp;
-            },
-            { provider: "Tailscale" },
-          )}
+          {t("remoteNetworkGuide.clientSecretHelp", { provider: "Tailscale" })}
         </p>
       </div>
     </fieldset>

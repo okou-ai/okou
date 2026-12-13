@@ -3,7 +3,7 @@ import { personalModelProvidersMainContract } from "@okouai/api-contracts/contra
 import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindAuth } from "../auth/auth-route";
 import { queryOf } from "../context/request";
 import { refreshPersonalModelProviderSubscriptionUsage$ } from "../services/model-provider-subscription-usage.service";
 import { personalModelProviderAccountsWithUsageCache } from "../services/model-provider-account.service";
@@ -59,19 +59,20 @@ const listAuthOptions = {
   requiredCapability: "subscription:read",
 } as const;
 
+const listProvidersRoute = bindAuth(listAuthOptions);
+
 export const meModelProvidersListRoutes: readonly RouteEntry[] = [
-  {
-    route: personalModelProvidersMainContract.list,
-    handler: authRoute(listAuthOptions, listInner$),
-  },
+  listProvidersRoute(personalModelProvidersMainContract.list, listInner$),
 ];
 
+const listSubscriptionsRoute = bindAuth({
+  ...listAuthOptions,
+  oauthScope: "okou:subscription:read",
+});
+
 export const meThirdPartySubscriptionsListRoutes: readonly RouteEntry[] = [
-  {
-    route: thirdPartySubscriptionsMainContract.list,
-    handler: authRoute(
-      { ...listAuthOptions, oauthScope: "okou:subscription:read" },
-      listSubscriptionsInner$,
-    ),
-  },
+  listSubscriptionsRoute(
+    thirdPartySubscriptionsMainContract.list,
+    listSubscriptionsInner$,
+  ),
 ];

@@ -237,12 +237,7 @@ export function RemoteDeviceApprovalCard({
     return null;
   }
   const title = device
-    ? t(
-        ($) => {
-          return $.remoteDevices.approvalTitle;
-        },
-        { device: device.displayName },
-      )
+    ? t("remoteDevices.approvalTitle", { device: device.displayName })
     : t("remoteDevices.approval");
   const canApprove = !allowed && device !== undefined;
   const loading = load.state === "loading";

@@ -320,12 +320,7 @@ function ExchangedChatRow({
           className="absolute top-1/2 left-1.5 size-6 -translate-y-1/2 text-muted-foreground hover:bg-state-hover hover:text-foreground [&_svg]:size-3.5"
           aria-expanded={expanded}
           aria-controls={expanded ? messagesId : undefined}
-          aria-label={t(
-            ($) => {
-              return $.chat.relations.toggleMessages;
-            },
-            { title: titleText },
-          )}
+          aria-label={t("chat.relations.toggleMessages", { title: titleText })}
           onClick={() => {
             toggle(chat.threadId);
           }}

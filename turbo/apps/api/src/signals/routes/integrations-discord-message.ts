@@ -6,7 +6,7 @@ import {
   type SendDiscordMessageResponse,
 } from "@okouai/api-contracts/contracts/integrations-discord-message";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindOrgAuth } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { discordClient } from "../external/discord-client";
 import {
@@ -203,16 +203,11 @@ const sendMessage$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 200 as const, body: { messages } };
 });
 
+const sendMessageRoute = bindOrgAuth({ requiredCapability: "discord:write" });
+
 export const integrationsDiscordMessageRoutes: readonly RouteEntry[] = [
-  {
-    route: integrationsDiscordMessageContract.sendMessage,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "discord:write",
-      },
-      sendMessage$,
-    ),
-  },
+  sendMessageRoute(
+    integrationsDiscordMessageContract.sendMessage,
+    sendMessage$,
+  ),
 ];

@@ -106,12 +106,9 @@ export const handleInvitationRedirect$ = command(
     });
 
     if (membership) {
-      const title = i18n.t(
-        ($) => {
-          return $.invitationRedirect.success.title;
-        },
-        { workspace: membership.organization.name },
-      );
+      const title = i18n.t("invitationRedirect.success.title", {
+        workspace: membership.organization.name,
+      });
 
       if (clerk.organization?.id === redirect.organizationId) {
         toast.success(title);

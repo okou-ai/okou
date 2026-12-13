@@ -234,12 +234,7 @@ export function AccessCredentialFields({
           id="cloudflare-clientId-help"
           className={compact ? "sr-only" : "text-xs text-muted-foreground"}
         >
-          {t(
-            ($) => {
-              return $.remoteNetworkGuide.clientIdHelp;
-            },
-            { provider: "Cloudflare" },
-          )}
+          {t("remoteNetworkGuide.clientIdHelp", { provider: "Cloudflare" })}
         </p>
       </div>
       <div className="grid gap-2">
@@ -266,12 +261,7 @@ export function AccessCredentialFields({
           id="cloudflare-clientSecret-help"
           className={compact ? "sr-only" : "text-xs text-muted-foreground"}
         >
-          {t(
-            ($) => {
-              return $.remoteNetworkGuide.clientSecretHelp;
-            },
-            { provider: "Cloudflare" },
-          )}
+          {t("remoteNetworkGuide.clientSecretHelp", { provider: "Cloudflare" })}
         </p>
       </div>
     </>

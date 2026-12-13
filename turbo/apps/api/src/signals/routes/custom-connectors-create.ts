@@ -2,7 +2,7 @@ import { command } from "ccstate";
 import { customConnectorsContract } from "@okouai/api-contracts/contracts/custom-connectors";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindOrgAuth } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import {
   createCustomConnector$,
@@ -49,16 +49,8 @@ const createInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
+const createRoute = bindOrgAuth({ requiredCapability: "connector:write" });
+
 export const customConnectorsCreateRoutes: readonly RouteEntry[] = [
-  {
-    route: customConnectorsContract.create,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "connector:write",
-      },
-      createInner$,
-    ),
-  },
+  createRoute(customConnectorsContract.create, createInner$),
 ];

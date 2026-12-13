@@ -116,12 +116,9 @@ function getPlanPrice(
   tier: "limited-free-1" | "pro",
   usdWholeFormat: Intl.NumberFormat,
 ): string {
-  return i18n.t(
-    ($) => {
-      return $.billing.plans.pricePerMonth;
-    },
-    { price: usdWholeFormat.format(tier === "pro" ? 20 : 0) },
-  );
+  return i18n.t("billing.plans.pricePerMonth", {
+    price: usdWholeFormat.format(tier === "pro" ? 20 : 0),
+  });
 }
 
 function isPaidTier(tier: BillingTier): boolean {
@@ -247,12 +244,7 @@ function DowngradeConfirmDialogContent({
           <DialogTitle>{i18n.t("billing.downgrade.title")}</DialogTitle>
           <DialogDescription>
             {isTeam && isLockedTarget
-              ? i18n.t(
-                  ($) => {
-                    return $.billing.downgrade.confirmTarget;
-                  },
-                  { plan: targetLabel },
-                )
+              ? i18n.t("billing.downgrade.confirmTarget", { plan: targetLabel })
               : isTeam
                 ? i18n.t("billing.downgrade.chooseTarget")
                 : i18n.t("billing.downgrade.confirmProCancellation")}
@@ -261,12 +253,7 @@ function DowngradeConfirmDialogContent({
 
         {isTeam && isLockedTarget && (
           <p className="text-sm text-amber-600 dark:text-amber-400 mt-2">
-            {i18n.t(
-              ($) => {
-                return $.billing.downgrade.teamWarning;
-              },
-              { plan: targetLabel },
-            )}
+            {i18n.t("billing.downgrade.teamWarning", { plan: targetLabel })}
           </p>
         )}
 
@@ -279,21 +266,13 @@ function DowngradeConfirmDialogContent({
         {paidConcurrency > 0 && (
           <p className="text-sm text-amber-600 dark:text-amber-400 mt-2">
             {periodEnd
-              ? i18n.t(
-                  ($) => {
-                    return $.billing.downgrade.concurrencyEndsDate;
-                  },
-                  {
-                    quantity: slotCountLabel(paidConcurrency, numberFormat),
-                    date: dateFormat.format(new Date(periodEnd)),
-                  },
-                )
-              : i18n.t(
-                  ($) => {
-                    return $.billing.downgrade.concurrencyEndsPeriod;
-                  },
-                  { quantity: slotCountLabel(paidConcurrency, numberFormat) },
-                )}
+              ? i18n.t("billing.downgrade.concurrencyEndsDate", {
+                  quantity: slotCountLabel(paidConcurrency, numberFormat),
+                  date: dateFormat.format(new Date(periodEnd)),
+                })
+              : i18n.t("billing.downgrade.concurrencyEndsPeriod", {
+                  quantity: slotCountLabel(paidConcurrency, numberFormat),
+                })}
           </p>
         )}
 
@@ -357,12 +336,7 @@ function DowngradeConfirmDialogContent({
               ? i18n.t("billing.downgrade.inProgress")
               : downgradeTarget === "limited-free-1"
                 ? i18n.t("billing.downgrade.cancelSubscription")
-                : i18n.t(
-                    ($) => {
-                      return $.billing.plans.downgradeTo;
-                    },
-                    { plan: targetLabel },
-                  )}
+                : i18n.t("billing.plans.downgradeTo", { plan: targetLabel })}
           </Button>
         </div>
       </DialogContent>
@@ -417,28 +391,18 @@ function RestorePlanConfirmDialogContent({
   const changeDate = scheduledEffectiveDate(scheduledChange, periodEnd);
   const description =
     scheduledChange?.type === "downgrade"
-      ? i18n.t(
-          ($) => {
-            return $.billing.restore.downgradeDescription;
-          },
-          {
-            target: scheduledTargetLabel(scheduledChange),
-            plan: planLabel,
-          },
-        )
+      ? i18n.t("billing.restore.downgradeDescription", {
+          target: scheduledTargetLabel(scheduledChange),
+          plan: planLabel,
+        })
       : changeDate
-        ? i18n.t(
-            ($) => {
-              return $.billing.restore.cancellationDescriptionDate;
-            },
-            { plan: planLabel, date: dateFormat.format(new Date(changeDate)) },
-          )
-        : i18n.t(
-            ($) => {
-              return $.billing.restore.cancellationDescription;
-            },
-            { plan: planLabel },
-          );
+        ? i18n.t("billing.restore.cancellationDescriptionDate", {
+            plan: planLabel,
+            date: dateFormat.format(new Date(changeDate)),
+          })
+        : i18n.t("billing.restore.cancellationDescription", {
+            plan: planLabel,
+          });
 
   const handleConfirm = () => {
     detach(restore(pageSignal), Reason.DomCallback);
@@ -454,24 +418,16 @@ function RestorePlanConfirmDialogContent({
       <DialogContent smMaxWidth={440}>
         <DialogHeader>
           <DialogTitle>
-            {i18n.t(
-              ($) => {
-                return $.billing.restore.title;
-              },
-              { plan: planLabel },
-            )}
+            {i18n.t("billing.restore.title", { plan: planLabel })}
           </DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
 
         {paidConcurrency > 0 && (
           <p className="text-sm font-semibold text-foreground">
-            {i18n.t(
-              ($) => {
-                return $.billing.restore.concurrencyContinues;
-              },
-              { quantity: slotCountLabel(paidConcurrency, numberFormat) },
-            )}
+            {i18n.t("billing.restore.concurrencyContinues", {
+              quantity: slotCountLabel(paidConcurrency, numberFormat),
+            })}
           </p>
         )}
 
@@ -610,12 +566,7 @@ function currentPlanNameLabel(currentTier: BillingTier): string {
   if (isNoActivePlanTier(currentTier)) {
     return i18n.t("billing.plans.noActivePlan");
   }
-  return i18n.t(
-    ($) => {
-      return $.billing.plans.namedPlan;
-    },
-    { plan: planName(currentTier) },
-  );
+  return i18n.t("billing.plans.namedPlan", { plan: planName(currentTier) });
 }
 
 function currentPlanStatusLabel(periodLabel: string | null): string {
@@ -639,15 +590,10 @@ function billingPeriodLabel(args: {
     migration.effectiveAt &&
     migration.status === "scheduled"
   ) {
-    return i18n.t(
-      ($) => {
-        return $.billing.plans.usagePacks.migration.switchesOn;
-      },
-      {
-        plan: planName(migration.targetTier),
-        date: dateFormat.format(new Date(migration.effectiveAt)),
-      },
-    );
+    return i18n.t("billing.plans.usagePacks.migration.switchesOn", {
+      plan: planName(migration.targetTier),
+      date: dateFormat.format(new Date(migration.effectiveAt)),
+    });
   }
 
   const changeDate = scheduledEffectiveDate(scheduledChange, periodEnd);
@@ -657,27 +603,15 @@ function billingPeriodLabel(args: {
 
   const date = dateFormat.format(new Date(changeDate));
   if (scheduledChange?.type === "cancel") {
-    return i18n.t(
-      ($) => {
-        return $.billing.plans.endsOn;
-      },
-      { date },
-    );
+    return i18n.t("billing.plans.endsOn", { date });
   }
   if (scheduledChange?.type === "downgrade") {
-    return i18n.t(
-      ($) => {
-        return $.billing.plans.downgradesOn;
-      },
-      { plan: scheduledTargetLabel(scheduledChange), date },
-    );
+    return i18n.t("billing.plans.downgradesOn", {
+      plan: scheduledTargetLabel(scheduledChange),
+      date,
+    });
   }
-  return i18n.t(
-    ($) => {
-      return $.billing.plans.renews;
-    },
-    { date },
-  );
+  return i18n.t("billing.plans.renews", { date });
 }
 
 const HIDDEN_BILLING_CONTROLS = Object.freeze({
@@ -704,24 +638,20 @@ function cancellationNoticeText(
   dateFormat: Intl.DateTimeFormat,
 ): string {
   const formattedDate = dateFormat.format(new Date(changeDate));
-  return i18n.t(
-    ($) => {
-      return $.billing.plans.cancellationNotice;
-    },
-    { plan: planName(tier), date: formattedDate },
-  );
+  return i18n.t("billing.plans.cancellationNotice", {
+    plan: planName(tier),
+    date: formattedDate,
+  });
 }
 
 function slotCountLabel(
   count: number,
   numberFormat: Intl.NumberFormat,
 ): string {
-  return i18n.t(
-    ($) => {
-      return $.billing.concurrency.slot;
-    },
-    { count, value: numberFormat.format(count) },
-  );
+  return i18n.t("billing.concurrency.slot", {
+    count,
+    value: numberFormat.format(count),
+  });
 }
 
 /** Formatters for {@link concurrencyMonthlyPrice}. */
@@ -739,16 +669,11 @@ function concurrencyMonthlyPrice(
     return null;
   }
   const amountCents = quantity * unitAmountCents;
-  return i18n.t(
-    ($) => {
-      return $.billing.plans.pricePerMonth;
-    },
-    {
-      price: (amountCents % 100 === 0 ? formats.usdWhole : formats.usd).format(
-        amountCents / 100,
-      ),
-    },
-  );
+  return i18n.t("billing.plans.pricePerMonth", {
+    price: (amountCents % 100 === 0 ? formats.usdWhole : formats.usd).format(
+      amountCents / 100,
+    ),
+  });
 }
 
 type ConcurrencySubscription =
@@ -769,18 +694,8 @@ function concurrencySubscriptionPeriodLabel(
 
   const date = dateFormat.format(new Date(endAt));
   return ending
-    ? i18n.t(
-        ($) => {
-          return $.billing.concurrency.activeUntil;
-        },
-        { date },
-      )
-    : i18n.t(
-        ($) => {
-          return $.billing.plans.renews;
-        },
-        { date },
-      );
+    ? i18n.t("billing.concurrency.activeUntil", { date })
+    : i18n.t("billing.plans.renews", { date });
 }
 
 function ConcurrencyQuantityControl({
@@ -932,20 +847,13 @@ function ConcurrencySubscriptionRow({
         subscription.scheduledQuantity !== undefined &&
         subscription.scheduledChangeAt ? (
           <p className="mt-0.5 text-[13px] text-amber-600 dark:text-amber-400">
-            {i18n.t(
-              ($) => {
-                return $.billing.concurrency.scheduledChange;
-              },
-              {
-                quantity: slotCountLabel(
-                  subscription.scheduledQuantity,
-                  numberFormat,
-                ),
-                date: dateFormat.format(
-                  new Date(subscription.scheduledChangeAt),
-                ),
-              },
-            )}
+            {i18n.t("billing.concurrency.scheduledChange", {
+              quantity: slotCountLabel(
+                subscription.scheduledQuantity,
+                numberFormat,
+              ),
+              date: dateFormat.format(new Date(subscription.scheduledChangeAt)),
+            })}
           </p>
         ) : null}
       </div>
@@ -999,12 +907,9 @@ function concurrencyConfirmCopy(
   if (action === "restore") {
     return {
       title: i18n.t("billing.concurrency.restoreTitle"),
-      description: i18n.t(
-        ($) => {
-          return $.billing.concurrency.restoreQuantityDescription;
-        },
-        { quantity: currentQuantityLabel },
-      ),
+      description: i18n.t("billing.concurrency.restoreQuantityDescription", {
+        quantity: currentQuantityLabel,
+      }),
     };
   }
   if (changeMode === "cancel") {
@@ -1165,12 +1070,9 @@ function ConcurrencyChangeReview({
       </div>
       {preview.effectiveAt ? (
         <p className="py-3 text-muted-foreground">
-          {i18n.t(
-            ($) => {
-              return $.billing.plans.usagePacks.management.scheduledFor;
-            },
-            { date: dateFormat.format(new Date(preview.effectiveAt)) },
-          )}
+          {i18n.t("billing.plans.usagePacks.management.scheduledFor", {
+            date: dateFormat.format(new Date(preview.effectiveAt)),
+          })}
         </p>
       ) : null}
       <div className="flex items-center justify-between gap-4 py-3">
@@ -1178,14 +1080,9 @@ function ConcurrencyChangeReview({
           {i18n.t("billing.concurrency.monthlyTotal")}
         </span>
         <span className="font-medium tabular-nums text-foreground">
-          {i18n.t(
-            ($) => {
-              return $.billing.plans.pricePerMonth;
-            },
-            {
-              price: usdFormat.format(preview.nextRecurringAmountCents / 100),
-            },
-          )}
+          {i18n.t("billing.plans.pricePerMonth", {
+            price: usdFormat.format(preview.nextRecurringAmountCents / 100),
+          })}
         </span>
       </div>
       {preview.immediateAmountCents > 0 && (
@@ -1490,12 +1387,7 @@ function ConcurrencyPurchaseDialog({
     : reviewAvailable
       ? i18n.t("billing.concurrency.reviewPurchase")
       : monthlyPrice
-        ? i18n.t(
-            ($) => {
-              return $.billing.concurrency.buyAmount;
-            },
-            { amount: monthlyPrice },
-          )
+        ? i18n.t("billing.concurrency.buyAmount", { amount: monthlyPrice })
         : i18n.t("billing.concurrency.buyButton");
 
   return (
@@ -1600,15 +1492,10 @@ function ConcurrencyBillingSection({
       <div className="overflow-hidden rounded-xl bg-card border border-surface-border">
         <div className="px-5 py-4">
           <p className="text-2xl font-medium tracking-tight text-foreground tabular-nums">
-            {i18n.t(
-              ($) => {
-                return $.billing.concurrency.concurrentRun;
-              },
-              {
-                count: concurrencyLimit,
-                value: numberFormat.format(concurrencyLimit),
-              },
-            )}
+            {i18n.t("billing.concurrency.concurrentRun", {
+              count: concurrencyLimit,
+              value: numberFormat.format(concurrencyLimit),
+            })}
           </p>
           <p className="mt-1 flex flex-wrap items-center gap-x-1 text-[13px] text-muted-foreground">
             <span className="tabular-nums">
@@ -1682,12 +1569,9 @@ function usagePackMigrationStatusLabel(
   dateFormat: Intl.DateTimeFormat,
 ): string {
   if (migration.status === "scheduled" && migration.effectiveAt) {
-    return i18n.t(
-      ($) => {
-        return $.billing.plans.usagePacks.migration.scheduled;
-      },
-      { date: dateFormat.format(new Date(migration.effectiveAt)) },
-    );
+    return i18n.t("billing.plans.usagePacks.migration.scheduled", {
+      date: dateFormat.format(new Date(migration.effectiveAt)),
+    });
   }
   return i18n.t("billing.plans.usagePacks.migration.processing");
 }
@@ -1711,12 +1595,9 @@ function UsagePackMigrationAvailability({
           {i18n.t("billing.plans.usagePacks.migration.title")}
         </h3>
         <p className="mt-0.5 text-[13px] text-muted-foreground">
-          {i18n.t(
-            ($) => {
-              return $.billing.plans.usagePacks.migration.description;
-            },
-            { plan: planName(migration.tier) },
-          )}
+          {i18n.t("billing.plans.usagePacks.migration.description", {
+            plan: planName(migration.tier),
+          })}
         </p>
       </div>
       <div className="flex items-center justify-between gap-4 rounded-xl bg-card px-5 py-4 border border-surface-border">
@@ -2110,16 +1991,11 @@ export function OrgBillingTab({
                   <div className="h-0 border-t border-t-gray-400 mx-5" />
                   <div className="px-5 py-3">
                     <p className="text-[13px] text-amber-600 dark:text-amber-400">
-                      {t(
-                        ($) => {
-                          return $.billing.plans.downgradeNotice;
-                        },
-                        {
-                          currentPlan: planName(currentTier),
-                          targetPlan: scheduledTargetLabel(scheduledChange),
-                          date: dateFormat.format(new Date(changeDate)),
-                        },
-                      )}
+                      {t("billing.plans.downgradeNotice", {
+                        currentPlan: planName(currentTier),
+                        targetPlan: scheduledTargetLabel(scheduledChange),
+                        date: dateFormat.format(new Date(changeDate)),
+                      })}
                     </p>
                   </div>
                 </>

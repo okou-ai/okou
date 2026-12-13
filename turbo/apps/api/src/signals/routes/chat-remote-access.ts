@@ -3,7 +3,7 @@ import { command } from "ccstate";
 
 import { notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { orgSessionRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { clerk$ } from "../external/clerk";
@@ -17,12 +17,6 @@ import {
 } from "../services/chat-remote-access.service";
 import { hasCurrentVncMembership } from "../services/vnc-owner-lifecycle.service";
 import { remoteDeviceMode$ } from "../services/remote-device-access";
-
-const ownerAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  accept: ["session"],
-} as const;
 
 const unavailable = notFound("Remote access is not available");
 const missingHost = notFound("Remote access host not found");
@@ -168,24 +162,18 @@ const clearThreadOverride$ = command(
 );
 
 export const chatRemoteAccessRoutes: readonly RouteEntry[] = [
-  {
-    route: chatRemoteAccessContract.listHostDefaults,
-    handler: authRoute(ownerAuth, listHostDefaults$),
-  },
-  {
-    route: chatRemoteAccessContract.updateHostDefault,
-    handler: authRoute(ownerAuth, updateHostDefault$),
-  },
-  {
-    route: chatRemoteAccessContract.listThreadAccess,
-    handler: authRoute(ownerAuth, listThreadAccess$),
-  },
-  {
-    route: chatRemoteAccessContract.setThreadOverride,
-    handler: authRoute(ownerAuth, setThreadOverride$),
-  },
-  {
-    route: chatRemoteAccessContract.clearThreadOverride,
-    handler: authRoute(ownerAuth, clearThreadOverride$),
-  },
+  orgSessionRoute(chatRemoteAccessContract.listHostDefaults, listHostDefaults$),
+  orgSessionRoute(
+    chatRemoteAccessContract.updateHostDefault,
+    updateHostDefault$,
+  ),
+  orgSessionRoute(chatRemoteAccessContract.listThreadAccess, listThreadAccess$),
+  orgSessionRoute(
+    chatRemoteAccessContract.setThreadOverride,
+    setThreadOverride$,
+  ),
+  orgSessionRoute(
+    chatRemoteAccessContract.clearThreadOverride,
+    clearThreadOverride$,
+  ),
 ];

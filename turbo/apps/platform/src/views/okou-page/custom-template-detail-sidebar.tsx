@@ -59,12 +59,7 @@ export function SharedByLabel({
     <>
       {ownerDisplayName === null
         ? t("templates.sharedByMember")
-        : t(
-            ($) => {
-              return $.templates.sharedBy;
-            },
-            { owner: ownerDisplayName },
-          )}
+        : t("templates.sharedBy", { owner: ownerDisplayName })}
     </>
   );
 }
@@ -261,12 +256,9 @@ export function CustomTemplateDetailSidebar({
     <div className="-mx-2 flex min-h-0 flex-col gap-5 px-2 lg:overflow-y-auto">
       {detail.kind === "presentation" ? (
         <p className="text-sm text-muted-foreground">
-          {t(
-            ($) => {
-              return $.artifacts.templates.importedSlides;
-            },
-            { count: detail.pageUrls.length },
-          )}
+          {t("artifacts.templates.importedSlides", {
+            count: detail.pageUrls.length,
+          })}
         </p>
       ) : null}
       {detail.canManage ? (

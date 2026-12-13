@@ -68,12 +68,9 @@ function HostOption({
             <span>{host.displayName}</span>
           </div>
           <div className="mt-0.5 text-xs text-muted-foreground">
-            {t(
-              ($) => {
-                return $.authorization.computerUse.lastSeen;
-              },
-              { date: dateTimeFormat.format(new Date(host.lastSeenAt)) },
-            )}
+            {t("authorization.computerUse.lastSeen", {
+              date: dateTimeFormat.format(new Date(host.lastSeenAt)),
+            })}
           </div>
         </div>
       </div>
@@ -121,12 +118,9 @@ function EmptyHosts() {
           {t("authorization.computerUse.noHostsTitle")}
         </h2>
         <p className="text-sm leading-5 text-muted-foreground">
-          {t(
-            ($) => {
-              return $.authorization.computerUse.noHostsDescription;
-            },
-            { desktopApplicationName },
-          )}
+          {t("authorization.computerUse.noHostsDescription", {
+            desktopApplicationName,
+          })}
         </p>
         <p className="text-sm leading-5 text-muted-foreground">
           {t("authorization.computerUse.macRequirement")}
@@ -215,12 +209,9 @@ export function ComputerUseAuthorizationPage() {
               {t("authorization.computerUse.title")}
             </h1>
             <p className="mx-auto max-w-md text-sm leading-5 text-muted-foreground">
-              {t(
-                ($) => {
-                  return $.authorization.computerUse.description;
-                },
-                { source: sourceLabel(request.source) },
-              )}
+              {t("authorization.computerUse.description", {
+                source: sourceLabel(request.source),
+              })}
             </p>
           </div>
         </div>
@@ -269,12 +260,9 @@ export function ComputerUseAuthorizationPage() {
 
         <div className="flex flex-col gap-3 border-t border-border pt-5">
           <div className="text-xs text-muted-foreground">
-            {t(
-              ($) => {
-                return $.authorization.computerUse.linkExpires;
-              },
-              { date: dateTimeFormat.format(new Date(request.expiresAt)) },
-            )}
+            {t("authorization.computerUse.linkExpires", {
+              date: dateTimeFormat.format(new Date(request.expiresAt)),
+            })}
           </div>
         </div>
       </div>

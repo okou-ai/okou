@@ -2,7 +2,7 @@ import { command } from "ccstate";
 import { integrationsSlackUploadMaterializeContract } from "@okouai/api-contracts/contracts/integrations";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindOrgAuth } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import { deliverCanonicalSlackAsset$ } from "../services/canonical-slack-asset-delivery.service";
@@ -69,15 +69,11 @@ const serverDeliver$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-const slackWriteAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  requiredCapability: "slack:write",
-} as const;
+const slackWriteRoute = bindOrgAuth({ requiredCapability: "slack:write" });
 
 export const integrationsSlackUploadMaterializeRoutes: readonly RouteEntry[] = [
-  {
-    route: integrationsSlackUploadMaterializeContract.deliver,
-    handler: authRoute(slackWriteAuth, serverDeliver$),
-  },
+  slackWriteRoute(
+    integrationsSlackUploadMaterializeContract.deliver,
+    serverDeliver$,
+  ),
 ];

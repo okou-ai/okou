@@ -45,12 +45,9 @@ export function OnboardingSkillsPage() {
           ? t("onboarding.sourcesFirst.skills.importedTitle")
           : t("onboarding.sourcesFirst.skills.title")
       }
-      description={t(
-        ($) => {
-          return $.onboarding.sourcesFirst.skills.copy;
-        },
-        { provider: providerName },
-      )}
+      description={t("onboarding.sourcesFirst.skills.copy", {
+        provider: providerName,
+      })}
       mobileTitle={
         imported
           ? t("onboarding.sourcesFirst.skills.importedTitle")
@@ -59,14 +56,9 @@ export function OnboardingSkillsPage() {
       mobileDescription={
         imported
           ? ""
-          : t(
-              ($) => {
-                return $.onboarding.sourcesFirst.mobile.skillsCopy;
-              },
-              {
-                provider: providerName,
-              },
-            )
+          : t("onboarding.sourcesFirst.mobile.skillsCopy", {
+              provider: providerName,
+            })
       }
       primaryAction={
         mobile && !imported ? (

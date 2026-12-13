@@ -1269,12 +1269,10 @@ function useChatThreadsFilteredTitleLabel() {
   if (filterLabel === null) {
     return titleLabel;
   }
-  return t(
-    ($) => {
-      return $.chat.sidebar.filteredTitle;
-    },
-    { filter: filterLabel, title: titleLabel },
-  );
+  return t("chat.sidebar.filteredTitle", {
+    filter: filterLabel,
+    title: titleLabel,
+  });
 }
 
 function NewChatThreadButton() {

@@ -52,12 +52,9 @@ export function EmailSubscriptionSettings() {
   };
 
   const description = preference?.email
-    ? t(
-        ($) => {
-          return $.settings.preferences.emailSubscription.descriptionWithEmail;
-        },
-        { email: preference.email },
-      )
+    ? t("settings.preferences.emailSubscription.descriptionWithEmail", {
+        email: preference.email,
+      })
     : t("settings.preferences.emailSubscription.description");
 
   return (

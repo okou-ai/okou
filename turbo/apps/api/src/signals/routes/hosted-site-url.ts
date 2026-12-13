@@ -1,7 +1,7 @@
 import { command } from "ccstate";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindOrgAuth } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import { setResHeader$ } from "../context/hono";
 import {
@@ -88,17 +88,10 @@ const resolve$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   return { status: 200 as const, body: { pointer } };
 });
-const auth = {
-  requiredCapability: "host:write",
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-} as const;
+const hostWriteRoute = bindOrgAuth({ requiredCapability: "host:write" });
 export const hostedSiteUrlRoutes: readonly RouteEntry[] = [
   { route: hostContract.resolveAlias, handler: resolve$ },
-  { route: hostContract.siteUrl, handler: authRoute(auth, siteUrl$) },
-  {
-    route: hostContract.siteUrlAvailability,
-    handler: authRoute(auth, availability$),
-  },
-  { route: hostContract.updateSiteUrl, handler: authRoute(auth, update$) },
+  hostWriteRoute(hostContract.siteUrl, siteUrl$),
+  hostWriteRoute(hostContract.siteUrlAvailability, availability$),
+  hostWriteRoute(hostContract.updateSiteUrl, update$),
 ];

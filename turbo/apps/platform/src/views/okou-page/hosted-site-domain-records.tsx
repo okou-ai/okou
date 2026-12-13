@@ -76,18 +76,14 @@ function DomainRecord({
                 showTooltip={false}
                 aria-label={
                   field === "name"
-                    ? t(
-                        ($) => {
-                          return $.artifacts.customDomain.copyRecordName;
-                        },
-                        { type: record.type, name: record.name },
-                      )
-                    : t(
-                        ($) => {
-                          return $.artifacts.customDomain.copyRecordValue;
-                        },
-                        { type: record.type, name: record.name },
-                      )
+                    ? t("artifacts.customDomain.copyRecordName", {
+                        type: record.type,
+                        name: record.name,
+                      })
+                    : t("artifacts.customDomain.copyRecordValue", {
+                        type: record.type,
+                        name: record.name,
+                      })
                 }
                 copyAction={() => {
                   return copy(record[field], signal);

@@ -3,7 +3,7 @@ import { slackChannelsContract } from "@okouai/api-contracts/contracts/slack-cha
 
 import { listSharedSlackChannels } from "../../lib/slack-client";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { orgRoute } from "../auth/auth-route";
 import { slackUserInstallation } from "../services/slack-data.service";
 import type { RouteEntry } from "../route-entry";
 
@@ -40,11 +40,5 @@ const getSlackChannelsInner$ = computed(async (get) => {
 });
 
 export const slackChannelsRoutes: readonly RouteEntry[] = [
-  {
-    route: slackChannelsContract.list,
-    handler: authRoute(
-      { requireOrganization: true, missingOrganizationStatus: 401 },
-      getSlackChannelsInner$,
-    ),
-  },
+  orgRoute(slackChannelsContract.list, getSlackChannelsInner$),
 ];

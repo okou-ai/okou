@@ -8,7 +8,7 @@ import {
 import { command, computed } from "ccstate";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindAuth } from "../auth/auth-route";
 import { pathParamsOf, queryOf } from "../context/request";
 import { db$ } from "../external/db";
 import { setResHeader$ } from "../context/hono";
@@ -386,43 +386,39 @@ const getConnectorCatalogReleaseInner$ = command(
   },
 );
 
+const connectorCatalogRoute = bindAuth(connectorCatalogAuth);
+
 export const connectorCatalogRoutes: readonly RouteEntry[] = [
-  {
-    route: connectorCatalogContract.list,
-    handler: authRoute(connectorCatalogAuth, listConnectorCatalogInner$),
-  },
-  {
-    route: connectorCatalogContract.status,
-    handler: authRoute(connectorCatalogAuth, listConnectorCatalogStatusInner$),
-  },
-  {
-    route: connectorCatalogContract.discovery,
-    handler: authRoute(connectorCatalogAuth, discoverConnectorCatalogInner$),
-  },
-  {
-    route: connectorCatalogContract.oneClick,
-    handler: authRoute(
-      connectorCatalogAuth,
-      listOneClickConnectorCatalogInner$,
-    ),
-  },
-  {
-    route: connectorCatalogContract.release,
-    handler: authRoute(connectorCatalogAuth, getConnectorCatalogReleaseInner$),
-  },
-  {
-    route: connectorCatalogContract.get,
-    handler: authRoute(connectorCatalogAuth, getConnectorCatalogInner$),
-  },
+  connectorCatalogRoute(
+    connectorCatalogContract.list,
+    listConnectorCatalogInner$,
+  ),
+  connectorCatalogRoute(
+    connectorCatalogContract.status,
+    listConnectorCatalogStatusInner$,
+  ),
+  connectorCatalogRoute(
+    connectorCatalogContract.discovery,
+    discoverConnectorCatalogInner$,
+  ),
+  connectorCatalogRoute(
+    connectorCatalogContract.oneClick,
+    listOneClickConnectorCatalogInner$,
+  ),
+  connectorCatalogRoute(
+    connectorCatalogContract.release,
+    getConnectorCatalogReleaseInner$,
+  ),
+  connectorCatalogRoute(
+    connectorCatalogContract.get,
+    getConnectorCatalogInner$,
+  ),
   {
     route: connectorCatalogContract.icon,
     handler: getConnectorCatalogIcon$,
   },
-  {
-    route: connectorCatalogContract.permissions,
-    handler: authRoute(
-      connectorCatalogAuth,
-      getConnectorCatalogPermissionsInner$,
-    ),
-  },
+  connectorCatalogRoute(
+    connectorCatalogContract.permissions,
+    getConnectorCatalogPermissionsInner$,
+  ),
 ];

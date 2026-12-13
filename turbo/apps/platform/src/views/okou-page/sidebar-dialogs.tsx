@@ -532,12 +532,7 @@ export function ThreeColumnSearchDialog({
         {trimmedQuery && (
           <>
             <span role="status" className="sr-only">
-              {t(
-                ($) => {
-                  return $.sidebar.resultCount;
-                },
-                { count: resultCount },
-              )}
+              {t("sidebar.resultCount", { count: resultCount })}
             </span>
             <SpotlightSearchResults
               threads={threadMatches}

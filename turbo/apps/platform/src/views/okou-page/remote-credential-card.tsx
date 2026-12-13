@@ -188,12 +188,7 @@ export function RemoteCredentialCard({
         <span className="inline-flex items-center gap-1.5">
           <Link2 size={14} aria-hidden />
           {count
-            ? t(
-                ($) => {
-                  return $.remoteDevices.connectionCount;
-                },
-                { count },
-              )
+            ? t("remoteDevices.connectionCount", { count })
             : t("remoteCredentials.unused")}
         </span>
       }

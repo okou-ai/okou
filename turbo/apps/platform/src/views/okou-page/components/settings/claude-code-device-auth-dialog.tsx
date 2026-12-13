@@ -191,12 +191,7 @@ function ClaudeCodeDeviceAuthPendingForm({
       <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3 text-xs leading-5 text-muted-foreground">
         <p>{t("settings.models.deviceAuth.claude.usageNotice")}</p>
         <p>
-          {t(
-            ($) => {
-              return $.settings.models.deviceAuth.claude.instructions;
-            },
-            { brandName },
-          )}
+          {t("settings.models.deviceAuth.claude.instructions", { brandName })}
         </p>
       </div>
       <a

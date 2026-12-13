@@ -183,14 +183,9 @@ function StatusText({
 
   if (viewState === "download") {
     const description = data?.job?.expiresAt
-      ? t(
-          ($) => {
-            return $.settings.export.status.downloadExpires;
-          },
-          {
-            duration: duration(data.job.expiresAt),
-          },
-        )
+      ? t("settings.export.status.downloadExpires", {
+          duration: duration(data.job.expiresAt),
+        })
       : t("settings.export.status.downloadNoExpiry");
     return (
       <StatusCopy
@@ -220,14 +215,9 @@ function StatusText({
 
   if (viewState === "rate-limited") {
     const description = data?.nextExportAt
-      ? t(
-          ($) => {
-            return $.settings.export.status.rateLimitedUntil;
-          },
-          {
-            duration: duration(data.nextExportAt),
-          },
-        )
+      ? t("settings.export.status.rateLimitedUntil", {
+          duration: duration(data.nextExportAt),
+        })
       : t("settings.export.status.rateLimitedFallback");
     return (
       <StatusCopy

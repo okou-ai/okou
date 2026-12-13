@@ -203,17 +203,13 @@ function TableExportMenu({
 function TableDimensionsLabel({ rows, columns }: TableDimensions) {
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
-  return `${t(
-    ($) => {
-      return $.markdown.tableExport.rows;
-    },
-    { count: rows, formattedCount: numberFormat.format(rows) },
-  )} · ${t(
-    ($) => {
-      return $.markdown.tableExport.columns;
-    },
-    { count: columns, formattedCount: numberFormat.format(columns) },
-  )}`;
+  return `${t("markdown.tableExport.rows", {
+    count: rows,
+    formattedCount: numberFormat.format(rows),
+  })} · ${t("markdown.tableExport.columns", {
+    count: columns,
+    formattedCount: numberFormat.format(columns),
+  })}`;
 }
 
 function ExportableTable({

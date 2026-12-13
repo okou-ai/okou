@@ -279,9 +279,7 @@ function ClaudeCodeSteps({ first }: { readonly first: number }) {
         note={t("onboarding.sourcesFirst.skills.guide.claudeCode.openAppNote")}
       >
         {withControl(
-          t(($) => {
-            return $.onboarding.sourcesFirst.skills.guide.claudeCode.openApp;
-          }, slot),
+          t("onboarding.sourcesFirst.skills.guide.claudeCode.openApp", slot),
           <GuideControl
             icon={Code}
             highlighted
@@ -296,9 +294,7 @@ function ClaudeCodeSteps({ first }: { readonly first: number }) {
         )}
       >
         {withControl(
-          t(($) => {
-            return $.onboarding.sourcesFirst.skills.guide.claudeCode.stayLocal;
-          }, slot),
+          t("onboarding.sourcesFirst.skills.guide.claudeCode.stayLocal", slot),
           <GuideControl
             icon={Laptop}
             label={t("onboarding.sourcesFirst.skills.guide.controls.local")}
@@ -323,9 +319,7 @@ function CodexSteps({ first }: { readonly first: number }) {
         note={t("onboarding.sourcesFirst.skills.guide.codex.openAppNote")}
       >
         {withControl(
-          t(($) => {
-            return $.onboarding.sourcesFirst.skills.guide.codex.openApp;
-          }, slot),
+          t("onboarding.sourcesFirst.skills.guide.codex.openApp", slot),
           <GuideControl
             icon={SquarePen}
             highlighted

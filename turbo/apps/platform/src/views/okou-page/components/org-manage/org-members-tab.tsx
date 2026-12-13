@@ -764,25 +764,15 @@ function InvitePurchaseConfirmationDialogContent() {
   const confirming = confirmationLoadable.state === "loading";
   const error = confirmationLoadable.state === "hasError";
   const inviteAsSummary = preview
-    ? t(
-        ($) => {
-          return $.settings.workspace.members.invite.purchase.inviteAsSummary;
-        },
-        {
-          role:
-            preview.role === "admin"
-              ? t("settings.workspace.members.admin")
-              : t("settings.workspace.members.member"),
-          credits: t(
-            ($) => {
-              return $.billing.plans.usagePacks.packCredits;
-            },
-            {
-              credits: numberFormat.format(preview.payment.totalCredits),
-            },
-          ),
-        },
-      )
+    ? t("settings.workspace.members.invite.purchase.inviteAsSummary", {
+        role:
+          preview.role === "admin"
+            ? t("settings.workspace.members.admin")
+            : t("settings.workspace.members.member"),
+        credits: t("billing.plans.usagePacks.packCredits", {
+          credits: numberFormat.format(preview.payment.totalCredits),
+        }),
+      })
     : null;
 
   return (
@@ -911,39 +901,26 @@ function UsagePackCell({
     downgradeTarget === null
       ? null
       : effectiveAt
-        ? t(
-            ($) => {
-              return $.billing.plans.usagePacks.management.downgradesToDate;
-            },
-            {
-              package:
-                downgradeTarget === 0
-                  ? t("billing.plans.usagePacks.noPackage")
-                  : usdWholeFormat.format(downgradeTarget),
-              date: dateFormat.format(new Date(effectiveAt)),
-            },
-          )
-        : t(
-            ($) => {
-              return $.billing.plans.usagePacks.management.downgradesToPeriod;
-            },
-            {
-              package:
-                downgradeTarget === 0
-                  ? t("billing.plans.usagePacks.noPackage")
-                  : usdWholeFormat.format(downgradeTarget),
-            },
-          );
+        ? t("billing.plans.usagePacks.management.downgradesToDate", {
+            package:
+              downgradeTarget === 0
+                ? t("billing.plans.usagePacks.noPackage")
+                : usdWholeFormat.format(downgradeTarget),
+            date: dateFormat.format(new Date(effectiveAt)),
+          })
+        : t("billing.plans.usagePacks.management.downgradesToPeriod", {
+            package:
+              downgradeTarget === 0
+                ? t("billing.plans.usagePacks.noPackage")
+                : usdWholeFormat.format(downgradeTarget),
+          });
 
   return (
     <div className="min-w-0 tabular-nums">
       <div className="text-[13px] text-muted-foreground">
-        {t(
-          ($) => {
-            return $.billing.plans.pricePerMonth;
-          },
-          { price: usdWholeFormat.format(allocation.usagePackUsd) },
-        )}
+        {t("billing.plans.pricePerMonth", {
+          price: usdWholeFormat.format(allocation.usagePackUsd),
+        })}
       </div>
       {downgradeSummary && (
         <p className="mt-0.5 text-[11px] font-medium leading-4 text-yellow-700 dark:text-yellow-300">
@@ -1110,14 +1087,9 @@ function SelfDemoteAction({
           render={
             <Button
               showTooltip
-              aria-label={t(
-                ($) => {
-                  return $.settings.workspace.members.actionsFor;
-                },
-                {
-                  email,
-                },
-              )}
+              aria-label={t("settings.workspace.members.actionsFor", {
+                email,
+              })}
               variant="quiet"
               size="icon-xs"
             />
@@ -1221,14 +1193,9 @@ function MemberActions({
           render={
             <Button
               showTooltip
-              aria-label={t(
-                ($) => {
-                  return $.settings.workspace.members.actionsFor;
-                },
-                {
-                  email: member.email,
-                },
-              )}
+              aria-label={t("settings.workspace.members.actionsFor", {
+                email: member.email,
+              })}
               disabled={changingRole}
               variant="quiet"
               size="icon-xs"
@@ -1273,14 +1240,9 @@ function MemberActions({
             {t("settings.workspace.members.remove.title")}
           </DialogTitle>
           <DialogDescription>
-            {t(
-              ($) => {
-                return $.settings.workspace.members.remove.confirmDescription;
-              },
-              {
-                email: member.email,
-              },
-            )}
+            {t("settings.workspace.members.remove.confirmDescription", {
+              email: member.email,
+            })}
           </DialogDescription>
         </DialogHeader>
         {hasUsagePack && (
@@ -1371,12 +1333,9 @@ function PendingInvitationRow({
         <div className="text-[13px] text-muted-foreground tabular-nums">
           {invitation.usagePackUsd === undefined
             ? "—"
-            : t(
-                ($) => {
-                  return $.billing.plans.pricePerMonth;
-                },
-                { price: usdWholeFormat.format(invitation.usagePackUsd) },
-              )}
+            : t("billing.plans.pricePerMonth", {
+                price: usdWholeFormat.format(invitation.usagePackUsd),
+              })}
         </div>
       )}
       <div>
@@ -1400,12 +1359,9 @@ function PendingInvitationRow({
                 render={
                   <Button
                     showTooltip
-                    aria-label={t(
-                      ($) => {
-                        return $.settings.workspace.members.actionsFor;
-                      },
-                      { email: invitation.email },
-                    )}
+                    aria-label={t("settings.workspace.members.actionsFor", {
+                      email: invitation.email,
+                    })}
                     variant="quiet"
                     size="icon-xs"
                   />
@@ -1435,13 +1391,9 @@ function PendingInvitationRow({
                   {t("settings.workspace.members.revoke.title")}
                 </DialogTitle>
                 <DialogDescription>
-                  {t(
-                    ($) => {
-                      return $.settings.workspace.members.revoke
-                        .confirmDescription;
-                    },
-                    { email: invitation.email },
-                  )}
+                  {t("settings.workspace.members.revoke.confirmDescription", {
+                    email: invitation.email,
+                  })}
                 </DialogDescription>
               </DialogHeader>
               <DialogFooter>

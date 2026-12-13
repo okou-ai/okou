@@ -11,7 +11,7 @@ import {
   readSlackRepliesPage,
 } from "../../lib/slack-client";
 import { OFFICIAL_SLACK_APP_NAME } from "../../lib/slack-official-app";
-import { authRoute } from "../auth/auth-route";
+import { bindOrgAuth } from "../auth/auth-route";
 import { queryOf } from "../context/request";
 import { resolveSlackReadInstallation$ } from "../services/slack-read-access.service";
 import type { RouteEntry } from "../route-entry";
@@ -335,23 +335,10 @@ const replies$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-const slackReadAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  requiredCapability: "slack:read",
-} as const;
+const slackReadRoute = bindOrgAuth({ requiredCapability: "slack:read" });
 
 export const integrationsSlackReadRoutes: readonly RouteEntry[] = [
-  {
-    route: integrationsSlackReadContract.listChannels,
-    handler: authRoute(slackReadAuth, listChannels$),
-  },
-  {
-    route: integrationsSlackReadContract.history,
-    handler: authRoute(slackReadAuth, history$),
-  },
-  {
-    route: integrationsSlackReadContract.replies,
-    handler: authRoute(slackReadAuth, replies$),
-  },
+  slackReadRoute(integrationsSlackReadContract.listChannels, listChannels$),
+  slackReadRoute(integrationsSlackReadContract.history, history$),
+  slackReadRoute(integrationsSlackReadContract.replies, replies$),
 ];

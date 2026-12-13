@@ -34,12 +34,7 @@ function OnboardingStepProgress({
       aria-valuenow={current}
       aria-valuemin={1}
       aria-valuemax={total}
-      aria-label={t(
-        ($) => {
-          return $.onboarding.common.stepProgress;
-        },
-        { current, total },
-      )}
+      aria-label={t("onboarding.common.stepProgress", { current, total })}
     >
       <span
         data-testid="onboarding-progress-fill"

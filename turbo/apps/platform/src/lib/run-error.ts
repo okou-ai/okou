@@ -91,14 +91,9 @@ function localizedRunErrorText(message: string): string | undefined {
     default: {
       const suffix = ` ${CLAUDE_PROVIDER_OVERLOADED_GUIDANCE}`;
       if (message.endsWith(suffix)) {
-        return i18n.t(
-          ($) => {
-            return $.runErrors.overloaded;
-          },
-          {
-            model: message.slice(0, -suffix.length),
-          },
-        );
+        return i18n.t("runErrors.overloaded", {
+          model: message.slice(0, -suffix.length),
+        });
       }
       return (
         localizedCredentialError(message) ?? localizedModelAvailability(message)

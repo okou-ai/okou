@@ -4,7 +4,7 @@ import { integrationsSlackUploadInitContract } from "@okouai/api-contracts/contr
 import { badRequestMessage, notFound } from "../../lib/error";
 import { isAllowedUploadType } from "../../lib/uploads-constants";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindOrgAuth } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { MAX_SLACK_FILE_SIZE_BYTES } from "../external/slack-file-fetcher";
 import { createSlackClient } from "../external/slack-message-client";
@@ -138,15 +138,8 @@ const initInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-const slackWriteAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  requiredCapability: "slack:write",
-} as const;
+const slackWriteRoute = bindOrgAuth({ requiredCapability: "slack:write" });
 
 export const integrationsSlackUploadInitRoutes: readonly RouteEntry[] = [
-  {
-    route: integrationsSlackUploadInitContract.init,
-    handler: authRoute(slackWriteAuth, initInner$),
-  },
+  slackWriteRoute(integrationsSlackUploadInitContract.init, initInner$),
 ];

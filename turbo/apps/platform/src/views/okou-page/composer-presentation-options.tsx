@@ -133,14 +133,9 @@ function PresentationSlideCountSelect({
       label:
         value === "auto"
           ? t("chat.composer.create.slideCountAuto")
-          : t(
-              ($) => {
-                return $.chat.composer.create.slideCountRange;
-              },
-              {
-                range: value.replace("-", "–"),
-              },
-            ),
+          : t("chat.composer.create.slideCountRange", {
+              range: value.replace("-", "–"),
+            }),
     };
   });
 
@@ -157,12 +152,9 @@ function PresentationSlideCountSelect({
         className={TRIGGER_CLASS}
       >
         <SelectValue
-          placeholder={t(
-            ($) => {
-              return $.chat.composer.create.slideCountRange;
-            },
-            { range: "8" },
-          )}
+          placeholder={t("chat.composer.create.slideCountRange", {
+            range: "8",
+          })}
         />
       </SelectTrigger>
       <SelectContent side="top" align="start">

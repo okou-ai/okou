@@ -35,12 +35,9 @@ function PayAsYouGoSummary({
     <div className="grid min-w-0 gap-2">
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-4 text-2xl leading-8 font-medium tracking-tight text-foreground tabular-nums max-[360px]:text-[22px]">
         <p className="min-w-0 break-words">
-          {t(
-            ($) => {
-              return $.billing.plans.usagePacks.packCredits;
-            },
-            { credits: numberFormat.format(credits) },
-          )}
+          {t("billing.plans.usagePacks.packCredits", {
+            credits: numberFormat.format(credits),
+          })}
         </p>
         <p className="whitespace-nowrap text-right">{amount}</p>
       </div>
@@ -152,12 +149,7 @@ export function PayAsYouGoDialog({
             onContinue(event.metaKey || event.ctrlKey);
           }}
         >
-          {t(
-            ($) => {
-              return $.chat.billing.payAsYouGo.continue;
-            },
-            { amount },
-          )}
+          {t("chat.billing.payAsYouGo.continue", { amount })}
         </DialogClose>
         <PayAsYouGoProOption onComparePlans={onComparePlans} />
         {/* The close control sits on artwork that stays light in both themes. */}

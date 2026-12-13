@@ -2,7 +2,7 @@ import { computed } from "ccstate";
 import { voiceIoQuotaContract } from "@okouai/api-contracts/contracts/voice-io-quota";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { orgRoute } from "../auth/auth-route";
 import type { RouteEntry } from "../route-entry";
 import { audioInputQuota } from "../services/voice-io.service";
 
@@ -17,14 +17,5 @@ const getVoiceIoQuotaInner$ = computed(async (get): Promise<unknown> => {
 });
 
 export const voiceIoQuotaRoutes: readonly RouteEntry[] = [
-  {
-    route: voiceIoQuotaContract.get,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-      },
-      getVoiceIoQuotaInner$,
-    ),
-  },
+  orgRoute(voiceIoQuotaContract.get, getVoiceIoQuotaInner$),
 ];

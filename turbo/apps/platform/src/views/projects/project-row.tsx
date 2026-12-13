@@ -193,14 +193,9 @@ function ProjectMenu({
               "group/project-menu pointer-events-auto shrink-0",
               touch && "min-h-11 min-w-11",
             )}
-            aria-label={t(
-              ($) => {
-                return $.projects.options;
-              },
-              {
-                name: project.name,
-              },
-            )}
+            aria-label={t("projects.options", {
+              name: project.name,
+            })}
           />
         }
       >
@@ -290,12 +285,7 @@ function ProjectActions({
   // The state glyph stands where the menu dots would, so it keeps the menu
   // visible at rest and only the other actions wait for hover or focus.
   const resting = indicator !== null;
-  const label = t(
-    ($) => {
-      return $.projects.openHome;
-    },
-    { name: project.name },
-  );
+  const label = t("projects.openHome", { name: project.name });
   return (
     <div
       className={cn(
@@ -373,12 +363,7 @@ function ProjectTrigger({
       type="button"
       data-project-trigger=""
       aria-expanded={expanded}
-      aria-label={t(
-        ($) => {
-          return $.projects.toggle;
-        },
-        { name: project.name },
-      )}
+      aria-label={t("projects.toggle", { name: project.name })}
       aria-describedby={indicator !== null ? stateId : undefined}
       aria-keyshortcuts={shortcut.ariaKeyShortcuts}
       onClick={() => {

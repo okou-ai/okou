@@ -43,12 +43,9 @@ function AuthorizationDescription({
       : completed
         ? t("authorization.computerUse.authorizedDescription")
         : empty
-          ? t(
-              ($) => {
-                return $.authorization.computerUse.noHostsDescription;
-              },
-              { desktopApplicationName },
-            )
+          ? t("authorization.computerUse.noHostsDescription", {
+              desktopApplicationName,
+            })
           : t("authorization.computerUse.cardDescription");
   return (
     <p

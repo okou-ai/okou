@@ -16,7 +16,7 @@ import { and, eq } from "drizzle-orm";
 import { command, computed } from "ccstate";
 
 import { badRequestMessage, notFound } from "../../lib/error";
-import { authRoute } from "../auth/auth-route";
+import { authRoute, bindAuth, bindOrgAuth } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import { nowDate } from "../../lib/time";
 import { activeMemberConnectorPermissionCondition } from "../services/member-connector-selection";
@@ -200,12 +200,10 @@ const select$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
   return { status: 200 as const, body: body.data };
 });
-const runAuth = {
+const runRoute = bindOrgAuth({
   accept: ["agent"],
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
   requiredCapability: "connector-account:switch",
-} as const;
+});
 
 const ownerAuth = {
   accept: ["session"],
@@ -240,15 +238,11 @@ const approveMember$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
   return { status: 200 as const, body: body.data };
 });
+const ownerRoute = bindAuth(ownerAuth);
+
 export const runConnectorAccountRoutes: readonly RouteEntry[] = [
-  {
-    route: runConnectorAccountsContract.list,
-    handler: authRoute(runAuth, list$),
-  },
-  {
-    route: runConnectorAccountsContract.select,
-    handler: authRoute(runAuth, select$),
-  },
+  runRoute(runConnectorAccountsContract.list, list$),
+  runRoute(runConnectorAccountsContract.select, select$),
   {
     route: runConnectorAccountsContract.approve,
     // Old approval links only authorized a single Chat (#50170).
@@ -259,8 +253,5 @@ export const runConnectorAccountRoutes: readonly RouteEntry[] = [
       }),
     ),
   },
-  {
-    route: runConnectorAccountsContract.approveMember,
-    handler: authRoute(ownerAuth, approveMember$),
-  },
+  ownerRoute(runConnectorAccountsContract.approveMember, approveMember$),
 ];

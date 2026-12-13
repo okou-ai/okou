@@ -515,12 +515,9 @@ function CustomConnectorConnectHeader({
           size={20}
         />
         <DialogTitle>
-          {t(
-            ($) => {
-              return $.connectors.custom.connect.title;
-            },
-            { connector: connector.displayName },
-          )}
+          {t("connectors.custom.connect.title", {
+            connector: connector.displayName,
+          })}
         </DialogTitle>
       </div>
     </DialogHeader>

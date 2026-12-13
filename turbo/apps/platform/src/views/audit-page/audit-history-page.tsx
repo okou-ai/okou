@@ -68,12 +68,7 @@ function ScopeIndicator({ orgName }: { readonly orgName: string | undefined }) {
       <LockKeyhole className="size-3.5 shrink-0" aria-hidden="true" />
       {orgName ? (
         <span>
-          {t(
-            ($) => {
-              return $.auditHistory.scope.inWorkspace;
-            },
-            { workspace: orgName },
-          )}
+          {t("auditHistory.scope.inWorkspace", { workspace: orgName })}
         </span>
       ) : (
         <span>{t("auditHistory.scope.currentWorkspace")}</span>

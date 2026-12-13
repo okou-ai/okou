@@ -5,7 +5,7 @@ import { command } from "ccstate";
 
 import { badRequestMessage, notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { orgRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import {
@@ -16,11 +16,6 @@ import {
   startAntigravityDeviceAuth$,
 } from "../services/antigravity-device-auth.service";
 import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
-
-const modelProviderWriteAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-} as const;
 
 const startBody$ = bodyResultOf(contract.start);
 const completeBody$ = bodyResultOf(contract.complete);
@@ -153,16 +148,7 @@ const cancel$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 export const antigravityDeviceAuthRoutes: readonly RouteEntry[] = [
-  {
-    route: contract.start,
-    handler: authRoute(modelProviderWriteAuth, start$),
-  },
-  {
-    route: contract.complete,
-    handler: authRoute(modelProviderWriteAuth, complete$),
-  },
-  {
-    route: contract.cancel,
-    handler: authRoute(modelProviderWriteAuth, cancel$),
-  },
+  orgRoute(contract.start, start$),
+  orgRoute(contract.complete, complete$),
+  orgRoute(contract.cancel, cancel$),
 ];

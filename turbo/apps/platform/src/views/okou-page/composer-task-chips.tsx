@@ -92,12 +92,7 @@ function ComposerTemplateCover({
     <ComposerTemplateSuggestion title={title} onPreview={onPreview}>
       <TemplateCard
         title={title}
-        label={t(
-          ($) => {
-            return $.chat.composer.slashPanel.useTemplate;
-          },
-          { title },
-        )}
+        label={t("chat.composer.slashPanel.useTemplate", { title })}
         ratio={ratio}
         onSelect={onSelect}
       >

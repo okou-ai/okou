@@ -6,7 +6,7 @@ import { composerDrafts } from "@okouai/db/schema/composer-draft";
 import { and, eq } from "drizzle-orm";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { authRoute, bindAuth } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
 import { nowDate } from "../../lib/time";
@@ -103,14 +103,13 @@ const auth = {
   accept: ["session"],
 } as const;
 
+const sessionRoute = bindAuth(auth);
+
 export const composerDraftRoutes: readonly RouteEntry[] = [
   {
     route: composerDraftContract.get,
     handler: authRoute(auth, getComposerDraft$),
     responseTransforms: composerDraftArtifactTransforms,
   },
-  {
-    route: composerDraftContract.patch,
-    handler: authRoute(auth, patchComposerDraft$),
-  },
+  sessionRoute(composerDraftContract.patch, patchComposerDraft$),
 ];

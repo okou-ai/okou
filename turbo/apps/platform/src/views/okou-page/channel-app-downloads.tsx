@@ -36,21 +36,11 @@ function IosDownload() {
       <PopoverContent
         align="start"
         className="w-64"
-        aria-label={t(
-          ($) => {
-            return $.works.apps.ios.qrTitle;
-          },
-          { brandName },
-        )}
+        aria-label={t("works.apps.ios.qrTitle", { brandName })}
       >
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-sm font-medium">
-            {t(
-              ($) => {
-                return $.works.apps.ios.qrTitle;
-              },
-              { brandName },
-            )}
+            {t("works.apps.ios.qrTitle", { brandName })}
           </h3>
           <PopoverClose
             render={
@@ -136,12 +126,7 @@ export function ChannelAppDownloads() {
 
   return (
     <section
-      aria-label={t(
-        ($) => {
-          return $.works.apps.title;
-        },
-        { brandName },
-      )}
+      aria-label={t("works.apps.title", { brandName })}
       className={surfaceVariants({
         className:
           "flex flex-col justify-between overflow-hidden bg-gray-50 lg:flex-row",
@@ -158,12 +143,7 @@ export function ChannelAppDownloads() {
         <div className="flex min-w-0 flex-col justify-between gap-1 self-stretch">
           <div className="flex min-h-6 min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <h2 className="text-sm font-medium">
-              {t(
-                ($) => {
-                  return $.works.apps.ios.title;
-                },
-                { brandName },
-              )}
+              {t("works.apps.ios.title", { brandName })}
             </h2>
             <Badge className="text-xs text-muted-foreground">
               {t("works.apps.ios.beta")}
@@ -188,12 +168,7 @@ export function ChannelAppDownloads() {
         <div className="flex min-w-0 flex-col justify-between gap-1 self-stretch">
           <div className="flex min-h-6 min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <h2 className="text-sm font-medium">
-              {t(
-                ($) => {
-                  return $.works.apps.desktop.title;
-                },
-                { brandName },
-              )}
+              {t("works.apps.desktop.title", { brandName })}
             </h2>
             <span className="text-xs text-muted-foreground">
               {t("works.apps.desktop.requirement")}

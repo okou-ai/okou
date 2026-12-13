@@ -9,7 +9,7 @@ import {
 import { command } from "ccstate";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { orgSessionRoute } from "../auth/auth-route";
 import { request$ } from "../context/hono";
 import type { RouteEntry } from "../route-entry";
 import { audioInputLifetimeQuota } from "../services/voice-io.service";
@@ -224,15 +224,5 @@ const voiceIoTranscribeHandler$ = command(
 );
 
 export const voiceIoTranscribeRoutes: readonly RouteEntry[] = [
-  {
-    route: voiceIoTranscribeContract.segment,
-    handler: authRoute(
-      {
-        accept: ["session"],
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-      },
-      voiceIoTranscribeHandler$,
-    ),
-  },
+  orgSessionRoute(voiceIoTranscribeContract.segment, voiceIoTranscribeHandler$),
 ];

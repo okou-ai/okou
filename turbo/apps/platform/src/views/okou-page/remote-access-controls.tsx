@@ -460,25 +460,10 @@ function VncHostChoiceRow({
             )}
             <span className="min-w-0 break-words">
               {needsSshAccess
-                ? t(
-                    ($) => {
-                      return $.chat.remoteAccess.sshDisabled;
-                    },
-                    { name },
-                  )
+                ? t("chat.remoteAccess.sshDisabled", { name })
                 : sshHost?.enabled === true
-                  ? t(
-                      ($) => {
-                        return $.chat.remoteAccess.sshEnabled;
-                      },
-                      { name },
-                    )
-                  : t(
-                      ($) => {
-                        return $.chat.remoteAccess.requiresSsh;
-                      },
-                      { name },
-                    )}
+                  ? t("chat.remoteAccess.sshEnabled", { name })
+                  : t("chat.remoteAccess.requiresSsh", { name })}
             </span>
             {needsSshAccess && sshHost && (
               <Button
@@ -487,12 +472,7 @@ function VncHostChoiceRow({
                 pending={choiceActions.busy}
                 disabled={choiceActions.readOnly}
                 focusableWhenDisabled
-                aria-label={t(
-                  ($) => {
-                    return $.chat.remoteAccess.enableSsh;
-                  },
-                  { name },
-                )}
+                aria-label={t("chat.remoteAccess.enableSsh", { name })}
                 className="h-auto min-h-8 max-w-full whitespace-normal py-1.5 text-xs"
                 onClick={onDomEventFn(async () => {
                   await choiceActions.onChange("ssh", connectionId, true);
@@ -593,12 +573,7 @@ function OwnerThreadRemoteAccessSection({
             />
           )
         ) : (
-          t(
-            ($) => {
-              return $.chat.remoteAccess.enabledCount;
-            },
-            { count: enabledCount },
-          )
+          t("chat.remoteAccess.enabledCount", { count: enabledCount })
         )}
       </span>
       <ChevronRight size={14} className="shrink-0 text-muted-foreground" />

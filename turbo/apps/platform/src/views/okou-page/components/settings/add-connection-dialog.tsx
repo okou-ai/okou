@@ -115,19 +115,13 @@ function connectedStatusText(item: PlatformConnectorCatalogStatusItem): string {
   }
   if (item.connection?.externalUsername) {
     if (item.connection.externalUsername.startsWith("arn:")) {
-      return i18n.t(
-        ($) => {
-          return $.connectors.connectDialog.connectedAs;
-        },
-        { username: item.connection.externalUsername },
-      );
+      return i18n.t("connectors.connectDialog.connectedAs", {
+        username: item.connection.externalUsername,
+      });
     }
-    return i18n.t(
-      ($) => {
-        return $.connectors.connectDialog.connectedAs;
-      },
-      { username: `@${item.connection.externalUsername}` },
-    );
+    return i18n.t("connectors.connectDialog.connectedAs", {
+      username: `@${item.connection.externalUsername}`,
+    });
   }
   return i18n.t("connectors.card.connected");
 }
@@ -403,14 +397,9 @@ function OAuthAuthCodeConnectMethodContent({
         {accountMode?.kind === "reconnect" || reconnectAuthMethod !== undefined
           ? t("connectors.actions.reconnect")
           : tabbed
-            ? t(
-                ($) => {
-                  return $.connectors.connectDialog.methods.continueTo;
-                },
-                {
-                  connector: item.label,
-                },
-              )
+            ? t("connectors.connectDialog.methods.continueTo", {
+                connector: item.label,
+              })
             : t("connectors.actions.connect")}
         {tabbed && <ArrowUpRight aria-hidden />}
       </Button>
@@ -580,9 +569,7 @@ function OAuthDeviceAuthStartOptionsForm({
               <SelectTrigger id={inputId} className="h-9">
                 <SelectValue
                   placeholder={t(
-                    ($) => {
-                      return $.connectors.connectDialog.device.selectOption;
-                    },
+                    "connectors.connectDialog.device.selectOption",
                     { option: option.label },
                   )}
                 />
@@ -656,12 +643,9 @@ function OAuthDeviceAuthStartContent({
       >
         {starting
           ? t("connectors.connectDialog.device.starting")
-          : t(
-              ($) => {
-                return $.connectors.connectDialog.device.connect;
-              },
-              { connector: connectorLabel },
-            )}
+          : t("connectors.connectDialog.device.connect", {
+              connector: connectorLabel,
+            })}
       </Button>
     </div>
   );
@@ -833,12 +817,9 @@ function ExternalCodeStartContent({
       >
         {starting
           ? t("connectors.connectDialog.device.starting")
-          : t(
-              ($) => {
-                return $.connectors.connectDialog.external.start;
-              },
-              { connector: connectorLabel },
-            )}
+          : t("connectors.connectDialog.external.start", {
+              connector: connectorLabel,
+            })}
       </Button>
     </div>
   );
@@ -867,12 +848,9 @@ function ExternalCodePendingContent({
       {method.description && <ConnectorHelpText text={method.description} />}
       {!method.description && (
         <p className="text-sm text-muted-foreground">
-          {t(
-            ($) => {
-              return $.connectors.connectDialog.external.description;
-            },
-            { connector: connectorLabel },
-          )}
+          {t("connectors.connectDialog.external.description", {
+            connector: connectorLabel,
+          })}
         </p>
       )}
       <div className="flex items-center gap-2">
@@ -882,12 +860,9 @@ function ExternalCodePendingContent({
           className="min-w-0 flex-1"
           onClick={onOpen}
         >
-          {t(
-            ($) => {
-              return $.connectors.connectDialog.external.open;
-            },
-            { connector: connectorLabel },
-          )}
+          {t("connectors.connectDialog.external.open", {
+            connector: connectorLabel,
+          })}
         </Button>
         <CopyButton
           type="button"
@@ -1075,12 +1050,9 @@ function NoAuthConnectMethodContent(props: ConnectMethodContentProps) {
       >
         {operation.state === "loading"
           ? t("connectors.connectDialog.noAuth.enabling")
-          : t(
-              ($) => {
-                return $.connectors.connectDialog.noAuth.enable;
-              },
-              { connector: props.item.label },
-            )}
+          : t("connectors.connectDialog.noAuth.enable", {
+              connector: props.item.label,
+            })}
       </Button>
     </div>
   );
@@ -1157,18 +1129,10 @@ function methodPresentation(
   const recommended = label !== method.label;
   if (method.grantKind === "auth-code" && method.id === "oauth") {
     return {
-      label: i18n.t(
-        ($) => {
-          return $.connectors.connectDialog.methods.via;
-        },
-        { connector },
-      ),
-      heading: i18n.t(
-        ($) => {
-          return $.connectors.connectDialog.methods.authorizeOn;
-        },
-        { connector },
-      ),
+      label: i18n.t("connectors.connectDialog.methods.via", { connector }),
+      heading: i18n.t("connectors.connectDialog.methods.authorizeOn", {
+        connector,
+      }),
       Icon: AppWindow,
       recommended,
     };
@@ -1367,12 +1331,7 @@ export function ConnectModal({
             </div>
             <DialogTitle>
               {entries.length > 1
-                ? t(
-                    ($) => {
-                      return $.connectors.card.connectAria;
-                    },
-                    { connector: title },
-                  )
+                ? t("connectors.card.connectAria", { connector: title })
                 : title}
             </DialogTitle>
           </div>

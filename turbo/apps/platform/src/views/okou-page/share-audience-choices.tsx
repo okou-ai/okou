@@ -28,12 +28,9 @@ function useAudienceOptions(organizationName: string | null) {
       description:
         organizationName === null
           ? t("artifacts.people.workspaceDescriptionUnnamed")
-          : t(
-              ($) => {
-                return $.artifacts.people.workspaceDescription;
-              },
-              { organization: organizationName },
-            ),
+          : t("artifacts.people.workspaceDescription", {
+              organization: organizationName,
+            }),
     },
     {
       value: "public",

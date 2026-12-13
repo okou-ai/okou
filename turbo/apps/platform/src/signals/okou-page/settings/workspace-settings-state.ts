@@ -614,12 +614,7 @@ export const inviteMember$ = command(
     );
     signal.throwIfAborted();
     toast.success(
-      i18n.t(
-        ($) => {
-          return $.settings.workspace.toasts.invitationSent;
-        },
-        { email },
-      ),
+      i18n.t("settings.workspace.toasts.invitationSent", { email }),
     );
     set(refreshOrgMembers$);
     set(internalInviteDialogOpen$, false);
@@ -663,12 +658,9 @@ export const confirmInvitePurchase$ = command(
       preview.attribution,
     );
     toast.success(
-      i18n.t(
-        ($) => {
-          return $.settings.workspace.toasts.invitationSent;
-        },
-        { email: preview.email },
-      ),
+      i18n.t("settings.workspace.toasts.invitationSent", {
+        email: preview.email,
+      }),
     );
     set(internalInvitePurchasePreview$, null);
     set(internalInviteEmail$, "");
@@ -692,14 +684,7 @@ export const changeRole$ = command(
       [200],
     );
     signal.throwIfAborted();
-    toast.success(
-      i18n.t(
-        ($) => {
-          return $.settings.workspace.toasts.roleUpdated;
-        },
-        { email },
-      ),
-    );
+    toast.success(i18n.t("settings.workspace.toasts.roleUpdated", { email }));
     const clerk = await get(clerk$);
     signal.throwIfAborted();
     await clerk.session?.getToken({ skipCache: true });
@@ -728,14 +713,7 @@ export const removeMember$ = command(
       [200],
     );
     signal.throwIfAborted();
-    toast.success(
-      i18n.t(
-        ($) => {
-          return $.settings.workspace.toasts.memberRemoved;
-        },
-        { email },
-      ),
-    );
+    toast.success(i18n.t("settings.workspace.toasts.memberRemoved", { email }));
     set(refreshOrgMembers$);
     set(reloadBillingStatus$);
     set(reloadUsagePackManagement$);

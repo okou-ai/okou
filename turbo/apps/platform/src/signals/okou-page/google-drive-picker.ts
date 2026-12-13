@@ -51,18 +51,10 @@ async function loadDriveFile(
   const { name: filename } = googleDriveAttachmentMetadata(file);
   toast.error(
     result.status === "fulfilled"
-      ? i18n.t(
-          ($) => {
-            return $.chat.attachments.fileTooLarge;
-          },
-          { filename },
-        )
-      : i18n.t(
-          ($) => {
-            return $.chat.attachments.googleDrivePicker.downloadFailed;
-          },
-          { filename },
-        ),
+      ? i18n.t("chat.attachments.fileTooLarge", { filename })
+      : i18n.t("chat.attachments.googleDrivePicker.downloadFailed", {
+          filename,
+        }),
   );
   return null;
 }

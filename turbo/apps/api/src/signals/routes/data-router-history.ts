@@ -3,7 +3,7 @@ import { dataRouterRequests } from "@okouai/db/schema/data-router-request";
 import { command } from "ccstate";
 import { and, desc, eq } from "drizzle-orm";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindAuth } from "../auth/auth-route";
 import { db$ } from "../external/db";
 import type { RouteEntry } from "../route-entry";
 
@@ -33,12 +33,11 @@ const list$ = command(async ({ get }, signal: AbortSignal) => {
   };
 });
 
+const listRoute = bindAuth({
+  requireOrganization: true,
+  requiredCapability: "data-search:read",
+});
+
 export const dataRouterHistoryRoutes: readonly RouteEntry[] = [
-  {
-    route: dataRouterHistoryContract.list,
-    handler: authRoute(
-      { requireOrganization: true, requiredCapability: "data-search:read" },
-      list$,
-    ),
-  },
+  listRoute(dataRouterHistoryContract.list, list$),
 ];

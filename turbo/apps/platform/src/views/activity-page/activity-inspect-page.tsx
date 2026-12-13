@@ -220,21 +220,13 @@ function StepsTab({
           </span>
           <span className="text-sm text-muted-foreground whitespace-nowrap">
             {stepSearch.trim()
-              ? t(
-                  ($) => {
-                    return $.activity.detail.steps.matched;
-                  },
-                  {
-                    matched: numberFormat.format(groups.length),
-                    total: numberFormat.format(visibleGroups.length),
-                  },
-                )
-              : t(
-                  ($) => {
-                    return $.activity.detail.steps.total;
-                  },
-                  { total: numberFormat.format(visibleGroups.length) },
-                )}
+              ? t("activity.detail.steps.matched", {
+                  matched: numberFormat.format(groups.length),
+                  total: numberFormat.format(visibleGroups.length),
+                })
+              : t("activity.detail.steps.total", {
+                  total: numberFormat.format(visibleGroups.length),
+                })}
           </span>
         </div>
         <div className="flex items-center gap-2 sm:gap-3">

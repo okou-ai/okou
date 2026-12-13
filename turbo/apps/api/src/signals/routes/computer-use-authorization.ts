@@ -3,7 +3,7 @@ import { computerUseAuthorizationRequestsContract } from "@okouai/api-contracts/
 import { COMPUTER_USE_REMOTE_DEVICE_GUIDANCE } from "@okouai/api-contracts/contracts/errors";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindAuth } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import {
   applyComputerUseAuthorizationRequest$,
@@ -44,11 +44,11 @@ const computerUseAuthorizationAuthOptions = {
   missingOrganizationStatus: 401,
 } as const;
 
-const computerUseAuthorizationCreateAuthOptions = {
+const computerUseAuthorizationCreateRoute = bindAuth({
   ...computerUseAuthorizationAuthOptions,
   acceptAnySandboxCapability: true,
   accept: ["agent", "sandbox"],
-} as const;
+});
 
 const createAuthorizationRequestInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
@@ -191,26 +191,21 @@ const applyAuthorizationRequestInner$ = command(
   },
 );
 
+const computerUseAuthorizationRoute = bindAuth(
+  computerUseAuthorizationAuthOptions,
+);
+
 export const computerUseAuthorizationRoutes: readonly RouteEntry[] = [
-  {
-    route: computerUseAuthorizationRequestsContract.create,
-    handler: authRoute(
-      computerUseAuthorizationCreateAuthOptions,
-      createAuthorizationRequestInner$,
-    ),
-  },
-  {
-    route: computerUseAuthorizationRequestsContract.get,
-    handler: authRoute(
-      computerUseAuthorizationAuthOptions,
-      getAuthorizationRequestInner$,
-    ),
-  },
-  {
-    route: computerUseAuthorizationRequestsContract.apply,
-    handler: authRoute(
-      computerUseAuthorizationAuthOptions,
-      applyAuthorizationRequestInner$,
-    ),
-  },
+  computerUseAuthorizationCreateRoute(
+    computerUseAuthorizationRequestsContract.create,
+    createAuthorizationRequestInner$,
+  ),
+  computerUseAuthorizationRoute(
+    computerUseAuthorizationRequestsContract.get,
+    getAuthorizationRequestInner$,
+  ),
+  computerUseAuthorizationRoute(
+    computerUseAuthorizationRequestsContract.apply,
+    applyAuthorizationRequestInner$,
+  ),
 ];

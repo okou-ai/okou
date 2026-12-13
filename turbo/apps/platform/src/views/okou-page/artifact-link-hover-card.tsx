@@ -94,12 +94,7 @@ function ArtifactHoverCardImageThumbnail({
     <button
       type="button"
       onClick={onOpenPreview}
-      aria-label={t(
-        ($) => {
-          return $.chat.attachments.previewFile;
-        },
-        { filename: title },
-      )}
+      aria-label={t("chat.attachments.previewFile", { filename: title })}
       data-testid="artifact-hover-card-thumbnail"
       className="relative m-1 mb-0 block aspect-[16/10] overflow-hidden rounded-lg bg-nested-fill text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >

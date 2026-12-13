@@ -112,23 +112,13 @@ function useBatchCardBadge(
   }
   if (drafts > 0) {
     return {
-      badge: t(
-        ($) => {
-          return $.chat.mail.batch.draftCount;
-        },
-        { count: drafts },
-      ),
+      badge: t("chat.mail.batch.draftCount", { count: drafts }),
       badgeStatus: "draft",
     };
   }
   if (queued > 0) {
     return {
-      badge: t(
-        ($) => {
-          return $.chat.mail.batch.queuedCount;
-        },
-        { count: queued },
-      ),
+      badge: t("chat.mail.batch.queuedCount", { count: queued }),
       badgeStatus: "queued",
     };
   }
@@ -148,12 +138,7 @@ function useBatchCardBouncedCount(
   if (bounced === 0 || count === undefined || count < 2) {
     return null;
   }
-  return t(
-    ($) => {
-      return $.chat.mail.batch.bouncedCount;
-    },
-    { count: bounced },
-  );
+  return t("chat.mail.batch.bouncedCount", { count: bounced });
 }
 
 function useBatchCardLabels(
@@ -173,30 +158,14 @@ function useBatchCardLabels(
     bounced,
   );
   const progress = [
-    count !== undefined &&
-      t(
-        ($) => {
-          return $.chat.mail.batch.emailCount;
-        },
-        { count },
-      ),
+    count !== undefined && t("chat.mail.batch.emailCount", { count }),
     sent > 0 &&
       sent !== count &&
-      t(
-        ($) => {
-          return $.chat.mail.batch.sentCount;
-        },
-        { count: sent },
-      ),
+      t("chat.mail.batch.sentCount", { count: sent }),
     queued > 0 &&
       queued !== count &&
       drafts > 0 &&
-      t(
-        ($) => {
-          return $.chat.mail.batch.queuedCount;
-        },
-        { count: queued },
-      ),
+      t("chat.mail.batch.queuedCount", { count: queued }),
   ]
     .filter(Boolean)
     .join(" · ");

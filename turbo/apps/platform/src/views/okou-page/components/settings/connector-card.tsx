@@ -195,18 +195,10 @@ function DirectoryConnectorCard({
       data-connector-slug={connector.slug}
       aria-label={
         connected
-          ? t(
-              ($) => {
-                return $.chat.connectors.directory.openDetailAria;
-              },
-              { connector: connector.label },
-            )
-          : t(
-              ($) => {
-                return $.connectors.card.connectAria;
-              },
-              { connector: connector.label },
-            )
+          ? t("chat.connectors.directory.openDetailAria", {
+              connector: connector.label,
+            })
+          : t("connectors.card.connectAria", { connector: connector.label })
       }
       className={cn(
         DIRECTORY_SURFACE,
@@ -350,18 +342,12 @@ function AccountsConnectorCard({
             type="button"
             aria-label={
               canManage
-                ? t(
-                    ($) => {
-                      return $.connectors.accounts.managerTitle;
-                    },
-                    { connector: connector.label },
-                  )
-                : t(
-                    ($) => {
-                      return $.connectors.card.connectAria;
-                    },
-                    { connector: connector.label },
-                  )
+                ? t("connectors.accounts.managerTitle", {
+                    connector: connector.label,
+                  })
+                : t("connectors.card.connectAria", {
+                    connector: connector.label,
+                  })
             }
             className="absolute inset-0 z-10 rounded-[inherit] border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             disabled={blocked}

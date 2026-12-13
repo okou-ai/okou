@@ -2,7 +2,7 @@ import { command, computed } from "ccstate";
 import { userExportContract } from "@okouai/api-contracts/contracts/user-export";
 
 import { authContext$, organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindAuth, orgRoute } from "../auth/auth-route";
 import type { RouteEntry } from "../route-entry";
 import {
   startUserExport$,
@@ -48,16 +48,9 @@ const postUserExportInner$ = command(
   },
 );
 
+const getUserExportRoute = bindAuth({});
+
 export const userExportRoutes: readonly RouteEntry[] = [
-  {
-    route: userExportContract.get,
-    handler: authRoute({}, getUserExportInner$),
-  },
-  {
-    route: userExportContract.post,
-    handler: authRoute(
-      { requireOrganization: true, missingOrganizationStatus: 401 },
-      postUserExportInner$,
-    ),
-  },
+  getUserExportRoute(userExportContract.get, getUserExportInner$),
+  orgRoute(userExportContract.post, postUserExportInner$),
 ];

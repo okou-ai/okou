@@ -269,14 +269,9 @@ function hostedSiteSubtitle(
   meta: ArtifactTitleMetadata,
   generatedTime: Intl.DateTimeFormat,
 ): string {
-  const updated = i18n.t(
-    ($) => {
-      return $.artifacts.metadata.updated;
-    },
-    {
-      date: generatedTime.format(new Date(meta.createdAt)),
-    },
-  );
+  const updated = i18n.t("artifacts.metadata.updated", {
+    date: generatedTime.format(new Date(meta.createdAt)),
+  });
   // The artifact is recorded when the site is published, so its creation time
   // is when this version went live. Byte size says nothing useful about a site.
   return hostedSiteLink(meta.aliasUrl)
@@ -303,14 +298,9 @@ export function artifactTitleSubtitle(
     parts.push(formatArtifactBytes(meta.size, formats.bytes));
   }
   parts.push(
-    i18n.t(
-      ($) => {
-        return $.artifacts.metadata.generated;
-      },
-      {
-        date: formats.generatedTime.format(new Date(meta.createdAt)),
-      },
-    ),
+    i18n.t("artifacts.metadata.generated", {
+      date: formats.generatedTime.format(new Date(meta.createdAt)),
+    }),
   );
   return parts.join(" · ");
 }
@@ -331,12 +321,7 @@ export function artifactCompactSubtitle(
   if (
     artifactTitleKind(kind, meta.filename, meta.artifactKind) === "hosted-site"
   ) {
-    return i18n.t(
-      ($) => {
-        return $.artifacts.metadata.updated;
-      },
-      { date },
-    );
+    return i18n.t("artifacts.metadata.updated", { date });
   }
   const format = artifactFormat(meta);
   return [

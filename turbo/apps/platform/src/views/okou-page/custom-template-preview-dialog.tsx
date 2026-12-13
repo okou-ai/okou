@@ -86,12 +86,7 @@ function CustomTemplateGallery({
     <>
       <div
         role="group"
-        aria-label={t(
-          ($) => {
-            return $.artifacts.templates.slidePreview;
-          },
-          { title },
-        )}
+        aria-label={t("artifacts.templates.slidePreview", { title })}
         tabIndex={0}
         onKeyDown={handleKeyDown}
         className={TEMPLATE_DETAIL_STAGE}
@@ -142,12 +137,9 @@ function CustomTemplateSourcePreview({
   readonly detail: UserTemplateDetail;
 }) {
   const { t } = useTranslation();
-  const title = t(
-    ($) => {
-      return $.artifacts.preview.dialogLabel;
-    },
-    { filename: detail.sourceFilename },
-  );
+  const title = t("artifacts.preview.dialogLabel", {
+    filename: detail.sourceFilename,
+  });
   return (
     <div className="relative min-h-80 min-w-0 flex-1 overflow-hidden rounded-xl border border-border bg-background">
       {isOfficeFilePreview(detail.sourceFilename) ? (
@@ -197,12 +189,7 @@ function CustomTemplatePreviewBody({
           title={detail.title}
           pictures={detail.pageUrls}
           pictureLabel={(index) => {
-            return t(
-              ($) => {
-                return $.templates.detail.page;
-              },
-              { number: index + 1 },
-            );
+            return t("templates.detail.page", { number: index + 1 });
           }}
         />
       );

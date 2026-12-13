@@ -46,18 +46,8 @@ export function useChatThreadsTitleLabels() {
   const { t } = useTranslation();
   const assistantName = useGet(assistantName$);
   return {
-    titleLabel: t(
-      ($) => {
-        return $.chat.sidebar.chatsWith;
-      },
-      { assistantName },
-    ),
-    newChatAriaLabel: t(
-      ($) => {
-        return $.chat.sidebar.newChatWith;
-      },
-      { assistantName },
-    ),
+    titleLabel: t("chat.sidebar.chatsWith", { assistantName }),
+    newChatAriaLabel: t("chat.sidebar.newChatWith", { assistantName }),
   };
 }
 

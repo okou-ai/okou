@@ -138,9 +138,7 @@ export function OrgInvoicesTab() {
                                 rel="noopener noreferrer"
                                 className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-state-hover transition-colors"
                                 aria-label={t(
-                                  ($) => {
-                                    return $.billing.invoices.downloadInvoice;
-                                  },
+                                  "billing.invoices.downloadInvoice",
                                   { month: invoiceMonth },
                                 )}
                               >
@@ -150,12 +148,9 @@ export function OrgInvoicesTab() {
                           />
                           <TooltipContent side="bottom">
                             <p className="text-xs">
-                              {t(
-                                ($) => {
-                                  return $.billing.invoices.downloadInvoice;
-                                },
-                                { month: invoiceMonth },
-                              )}
+                              {t("billing.invoices.downloadInvoice", {
+                                month: invoiceMonth,
+                              })}
                             </p>
                           </TooltipContent>
                         </Tooltip>

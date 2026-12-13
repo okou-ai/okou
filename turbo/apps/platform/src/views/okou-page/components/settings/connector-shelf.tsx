@@ -50,12 +50,10 @@ function ConnectorShelfTail({
         })}
       </span>
       <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-        {t(
-          ($) => {
-            return $.connectors.catalog.shelf.seeMore;
-          },
-          { names, count: shelf.remaining },
-        )}
+        {t("connectors.catalog.shelf.seeMore", {
+          names,
+          count: shelf.remaining,
+        })}
       </span>
       <ChevronRight
         size={14}

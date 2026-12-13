@@ -280,12 +280,7 @@ function useArtifactPreview(artifact: CatalogArtifact) {
   const signal = useGet(pageSignal$);
   const rememberTrigger = useSet(rememberArtifactCatalogTrigger$);
   return {
-    label: t(
-      ($) => {
-        return $.artifacts.catalog.cardPreview;
-      },
-      { title: artifact.title },
-    ),
+    label: t("artifacts.catalog.cardPreview", { title: artifact.title }),
     open: (trigger: HTMLElement) => {
       rememberTrigger(trigger);
       detach(

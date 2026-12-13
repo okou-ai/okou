@@ -497,18 +497,11 @@ function usagePackCreditsLabel(
   const discount = Math.round((item.bonusCredits / item.totalCredits) * 100);
   const credits = formats.number.format(item.totalCredits);
   return discount > 0
-    ? i18n.t(
-        ($) => {
-          return $.billing.plans.usagePacks.packCreditsDiscount;
-        },
-        { credits, discount },
-      )
-    : i18n.t(
-        ($) => {
-          return $.billing.plans.usagePacks.packCredits;
-        },
-        { credits },
-      );
+    ? i18n.t("billing.plans.usagePacks.packCreditsDiscount", {
+        credits,
+        discount,
+      })
+    : i18n.t("billing.plans.usagePacks.packCredits", { credits });
 }
 
 function LedgerPlanRow({ plan }: { readonly plan: UsagePackPlan }) {
@@ -525,12 +518,7 @@ function LedgerPlanRow({ plan }: { readonly plan: UsagePackPlan }) {
         </span>
         <span className="contents md:block md:min-w-0">
           <span className="col-start-1 row-start-1 block min-w-0 truncate text-sm font-medium leading-5 text-foreground">
-            {i18n.t(
-              ($) => {
-                return $.billing.plans.namedPlan;
-              },
-              { plan: planName(plan.tier) },
-            )}
+            {i18n.t("billing.plans.namedPlan", { plan: planName(plan.tier) })}
           </span>
           <span className="col-span-2 row-start-2 block min-w-0 text-[13px] leading-5 text-muted-foreground md:truncate">
             {i18n.t("billing.plans.usagePacks.memberExclusive")}
@@ -563,21 +551,13 @@ function LedgerTotalRow({
       </span>
       <span className="col-span-2 row-start-2 min-w-0 text-[13px] leading-5 text-muted-foreground md:col-span-1 md:row-auto md:truncate md:px-3 md:text-sm md:text-foreground">
         {bonusCredits > 0
-          ? i18n.t(
-              ($) => {
-                return $.billing.plans.usagePacks.totalCreditsWithBonus;
-              },
-              {
-                bonus: numberFormat.format(bonusCredits),
-                credits: numberFormat.format(credits),
-              },
-            )
-          : i18n.t(
-              ($) => {
-                return $.billing.plans.usagePacks.packCredits;
-              },
-              { credits: numberFormat.format(credits) },
-            )}
+          ? i18n.t("billing.plans.usagePacks.totalCreditsWithBonus", {
+              bonus: numberFormat.format(bonusCredits),
+              credits: numberFormat.format(credits),
+            })
+          : i18n.t("billing.plans.usagePacks.packCredits", {
+              credits: numberFormat.format(credits),
+            })}
       </span>
       <div className="col-start-2 row-start-1 text-right md:col-auto md:row-auto">
         {comparisonRows ? (
@@ -614,29 +594,19 @@ function MemberUsageRow({
   const labelFormats = { number: numberFormat, usdWhole: usdWholeFormat };
   const downgradeSummary = downgrade
     ? downgrade.effectiveAt
-      ? i18n.t(
-          ($) => {
-            return $.billing.plans.usagePacks.management.downgradesToDate;
-          },
-          {
-            package:
-              downgrade.targetUsagePackUsd === 0
-                ? i18n.t("billing.plans.usagePacks.noPackage")
-                : usdWholeFormat.format(downgrade.targetUsagePackUsd),
-            date: dateFormat.format(new Date(downgrade.effectiveAt)),
-          },
-        )
-      : i18n.t(
-          ($) => {
-            return $.billing.plans.usagePacks.management.downgradesToPeriod;
-          },
-          {
-            package:
-              downgrade.targetUsagePackUsd === 0
-                ? i18n.t("billing.plans.usagePacks.noPackage")
-                : usdWholeFormat.format(downgrade.targetUsagePackUsd),
-          },
-        )
+      ? i18n.t("billing.plans.usagePacks.management.downgradesToDate", {
+          package:
+            downgrade.targetUsagePackUsd === 0
+              ? i18n.t("billing.plans.usagePacks.noPackage")
+              : usdWholeFormat.format(downgrade.targetUsagePackUsd),
+          date: dateFormat.format(new Date(downgrade.effectiveAt)),
+        })
+      : i18n.t("billing.plans.usagePacks.management.downgradesToPeriod", {
+          package:
+            downgrade.targetUsagePackUsd === 0
+              ? i18n.t("billing.plans.usagePacks.noPackage")
+              : usdWholeFormat.format(downgrade.targetUsagePackUsd),
+        })
     : null;
   return (
     <div className={LEDGER_ROW}>
@@ -655,12 +625,9 @@ function MemberUsageRow({
         >
           <SelectTrigger
             className="h-9 w-full text-sm"
-            aria-label={i18n.t(
-              ($) => {
-                return $.billing.plans.usagePacks.selectUsage;
-              },
-              { name: member.name },
-            )}
+            aria-label={i18n.t("billing.plans.usagePacks.selectUsage", {
+              name: member.name,
+            })}
           >
             {/* The price lives in its own column, so the trigger only carries
                 what the package buys. */}
@@ -858,57 +825,41 @@ function PlanPrice({
         {usdWholeFormat.format(basePriceUsd + lowestPackageUsd)}
         <span className="text-sm font-normal text-muted-foreground">
           {i18n.t("billing.plans.perMonth")}
-          {` · ${i18n.t(
-            ($) => {
-              return $.billing.plans.usagePacks.packCredits;
-            },
-            { credits: numberFormat.format(lowestPackage.totalCredits) },
-          )}`}
+          {` · ${i18n.t("billing.plans.usagePacks.packCredits", {
+            credits: numberFormat.format(lowestPackage.totalCredits),
+          })}`}
         </span>
       </p>
       {tier === "pro" && (
         <p className="mt-2 text-xs leading-snug text-muted-foreground">
-          {i18n.t(
-            ($) => {
-              return $.billing.plans.usagePacks.taskEstimate;
-            },
-            {
-              everyday: numberFormat.format(
-                Math.floor(
-                  lowestPackage.purchasedCredits /
-                    ESTIMATED_CREDITS_PER_EVERYDAY_TASK,
-                ),
+          {i18n.t("billing.plans.usagePacks.taskEstimate", {
+            everyday: numberFormat.format(
+              Math.floor(
+                lowestPackage.purchasedCredits /
+                  ESTIMATED_CREDITS_PER_EVERYDAY_TASK,
               ),
-              research: numberFormat.format(
-                Math.floor(
-                  lowestPackage.purchasedCredits /
-                    ESTIMATED_CREDITS_PER_RESEARCH_TASK,
-                ),
+            ),
+            research: numberFormat.format(
+              Math.floor(
+                lowestPackage.purchasedCredits /
+                  ESTIMATED_CREDITS_PER_RESEARCH_TASK,
               ),
-            },
-          )}
+            ),
+          })}
         </p>
       )}
       {tier === "team" && (
         <p className="mt-2 text-xs leading-snug text-muted-foreground">
-          {i18n.t(
-            ($) => {
-              return $.billing.plans.usagePacks.teamCapacitySummary;
-            },
-            { plan: planName("pro") },
-          )}
+          {i18n.t("billing.plans.usagePacks.teamCapacitySummary", {
+            plan: planName("pro"),
+          })}
         </p>
       )}
       <p className="mt-auto pt-2 text-sm leading-snug text-muted-foreground">
-        {i18n.t(
-          ($) => {
-            return $.billing.plans.usagePacks.memberPackageRange;
-          },
-          {
-            highest: usdWholeFormat.format(highestPackageUsd),
-            lowest: usdWholeFormat.format(lowestPackageUsd),
-          },
-        )}
+        {i18n.t("billing.plans.usagePacks.memberPackageRange", {
+          highest: usdWholeFormat.format(highestPackageUsd),
+          lowest: usdWholeFormat.format(lowestPackageUsd),
+        })}
       </p>
     </div>
   );
@@ -923,12 +874,7 @@ function planHighlights(
   const slots = numberFormat.format(planConcurrentSlots(tier));
   if (tier === "team") {
     return [
-      i18n.t(
-        ($) => {
-          return $.billing.plans.highlights.teamCloudComputers;
-        },
-        { slots },
-      ),
+      i18n.t("billing.plans.highlights.teamCloudComputers", { slots }),
       i18n.t("billing.plans.highlights.addOnConcurrency"),
       i18n.t("billing.plans.highlights.sharedWorkflows"),
       i18n.t("billing.plans.highlights.memberManagement"),
@@ -938,12 +884,7 @@ function planHighlights(
     ];
   }
   return [
-    i18n.t(
-      ($) => {
-        return $.billing.plans.highlights.cloudComputers;
-      },
-      { slots },
-    ),
+    i18n.t("billing.plans.highlights.cloudComputers", { slots }),
     i18n.t("billing.plans.highlights.create"),
     i18n.t("billing.plans.highlights.templates"),
     i18n.t("billing.plans.highlights.research"),
@@ -963,22 +904,15 @@ function planDetails(
     requests: numberFormat.format(planVoiceRequests(tier)),
   };
   return tier === "pro"
-    ? i18n.t(($) => {
-        return $.billing.plans.highlights.proDetails;
-      }, limits)
-    : i18n.t(($) => {
-        return $.billing.plans.highlights.voiceInput;
-      }, limits);
+    ? i18n.t("billing.plans.highlights.proDetails", limits)
+    : i18n.t("billing.plans.highlights.voiceInput", limits);
 }
 
 function planHighlightsLabel(tier: UsagePackPlanTier): string {
   return tier === "team"
-    ? i18n.t(
-        ($) => {
-          return $.billing.plans.highlights.everythingInBuiltForTeams;
-        },
-        { plan: planName("pro") },
-      )
+    ? i18n.t("billing.plans.highlights.everythingInBuiltForTeams", {
+        plan: planName("pro"),
+      })
     : i18n.t("billing.plans.highlights.advancedTools");
 }
 
@@ -1045,20 +979,10 @@ function PlanSelectionCard({
             ? i18n.t("billing.plans.upgrade")
             : action === "downgrade"
               ? i18n.t("billing.plans.downgrade")
-              : i18n.t(
-                  ($) => {
-                    return $.billing.plans.usagePacks.selectPlan;
-                  },
-                  { plan: name },
-                );
+              : i18n.t("billing.plans.usagePacks.selectPlan", { plan: name });
   return (
     <article
-      aria-label={i18n.t(
-        ($) => {
-          return $.billing.plans.namedPlan;
-        },
-        { plan: name },
-      )}
+      aria-label={i18n.t("billing.plans.namedPlan", { plan: name })}
       className={`flex flex-col p-6 sm:row-span-5 sm:grid sm:grid-rows-subgrid ${
         divided
           ? "border-t border-[hsl(var(--gray-200))] sm:border-l sm:border-t-0"
@@ -1149,12 +1073,7 @@ function PricingStepIndicator({
 }) {
   return (
     <span className="shrink-0 text-sm text-muted-foreground">
-      {i18n.t(
-        ($) => {
-          return $.billing.plans.usagePacks.stepOfTotal;
-        },
-        { current, total },
-      )}
+      {i18n.t("billing.plans.usagePacks.stepOfTotal", { current, total })}
     </span>
   );
 }
@@ -1323,12 +1242,7 @@ function OrderSummary({
           ? i18n.t("billing.common.redirecting")
           : configuresGrantedPlan
             ? i18n.t("billing.plans.usagePacks.configurePackages")
-            : i18n.t(
-                ($) => {
-                  return $.billing.plans.upgradeTo;
-                },
-                { plan: planName(plan.tier) },
-              )}
+            : i18n.t("billing.plans.upgradeTo", { plan: planName(plan.tier) })}
       </Button>
     </section>
   );
@@ -1623,21 +1537,11 @@ function ManagedSubscriptionSummaryDetails({
       />
       <ReviewRow
         rule="strong"
-        label={i18n.t(
-          ($) => {
-            return $.billing.plans.namedPlan;
-          },
-          { plan: planName(plan.tier) },
-        )}
-        meta={i18n.t(
-          ($) => {
-            return $.billing.concurrency.concurrentRun;
-          },
-          {
-            count: concurrentSlots,
-            value: numberFormat.format(concurrentSlots),
-          },
-        )}
+        label={i18n.t("billing.plans.namedPlan", { plan: planName(plan.tier) })}
+        meta={i18n.t("billing.concurrency.concurrentRun", {
+          count: concurrentSlots,
+          value: numberFormat.format(concurrentSlots),
+        })}
         amount={usdWholeFormat.format(plan.basePriceUsd)}
       />
       <ReviewRow
@@ -1648,12 +1552,9 @@ function ManagedSubscriptionSummaryDetails({
         label={i18n.t("billing.plans.usagePacks.credits")}
         {...(totals.bonusCredits > 0
           ? {
-              meta: i18n.t(
-                ($) => {
-                  return $.billing.plans.usagePacks.bonusIncluded;
-                },
-                { credits: numberFormat.format(totals.bonusCredits) },
-              ),
+              meta: i18n.t("billing.plans.usagePacks.bonusIncluded", {
+                credits: numberFormat.format(totals.bonusCredits),
+              }),
             }
           : {})}
         amount={numberFormat.format(totals.totalCredits)}
@@ -1728,18 +1629,12 @@ function managedSubscriptionComparisonRows({
     },
     {
       label: i18n.t("billing.plans.usagePacks.monthlyTotal"),
-      current: i18n.t(
-        ($) => {
-          return $.billing.plans.pricePerMonth;
-        },
-        { price: formats.usdWhole.format(currentMonthlyTotalUsd) },
-      ),
-      next: i18n.t(
-        ($) => {
-          return $.billing.plans.pricePerMonth;
-        },
-        { price: formats.usdWhole.format(nextMonthlyTotalUsd) },
-      ),
+      current: i18n.t("billing.plans.pricePerMonth", {
+        price: formats.usdWhole.format(currentMonthlyTotalUsd),
+      }),
+      next: i18n.t("billing.plans.pricePerMonth", {
+        price: formats.usdWhole.format(nextMonthlyTotalUsd),
+      }),
       changed: currentMonthlyTotalUsd !== nextMonthlyTotalUsd,
     },
   ];
@@ -1756,12 +1651,9 @@ function ManagedSubscriptionComparisonTooltip({
   const comparisonTitle = i18n.t(
     "billing.plans.usagePacks.management.comparisonTitle",
   );
-  const totalLabel = i18n.t(
-    ($) => {
-      return $.billing.plans.pricePerMonth;
-    },
-    { price: usdWholeFormat.format(totalUsd) },
-  );
+  const totalLabel = i18n.t("billing.plans.pricePerMonth", {
+    price: usdWholeFormat.format(totalUsd),
+  });
   return (
     <TooltipProvider delay={200}>
       <Tooltip>
@@ -1957,12 +1849,9 @@ function SubscriptionChangeNotice({
         <>
           <span>{description}</span>{" "}
           <span className="font-medium">
-            {i18n.t(
-              ($) => {
-                return $.billing.plans.usagePacks.management.scheduledFor;
-              },
-              { date: dateFormat.format(new Date(effectiveAt)) },
-            )}
+            {i18n.t("billing.plans.usagePacks.management.scheduledFor", {
+              date: dateFormat.format(new Date(effectiveAt)),
+            })}
           </span>
         </>
       }
@@ -1988,10 +1877,7 @@ function UsagePackDowngradeNotice({
       className={className}
       title={title}
       description={i18n.t(
-        ($) => {
-          return $.billing.plans.usagePacks.management
-            .scheduledDowngradeDescription;
-        },
+        "billing.plans.usagePacks.management.scheduledDowngradeDescription",
         { date: dateFormat.format(new Date(effectiveAt)) },
       )}
     />
@@ -2051,12 +1937,9 @@ function UsagePackChangeCharges({
           {...(grant.expiresAt === undefined
             ? {}
             : {
-                meta: i18n.t(
-                  ($) => {
-                    return $.billing.usage.expires;
-                  },
-                  { date: dateFormat.format(new Date(grant.expiresAt)) },
-                ),
+                meta: i18n.t("billing.usage.expires", {
+                  date: dateFormat.format(new Date(grant.expiresAt)),
+                }),
               })}
           amount={`+${numberFormat.format(grant.totalCredits)}`}
         />
@@ -2917,18 +2800,12 @@ function migrationPlanComparisonRows({
     },
     {
       label: i18n.t("billing.plans.usagePacks.monthlyTotal"),
-      current: i18n.t(
-        ($) => {
-          return $.billing.plans.pricePerMonth;
-        },
-        { price: formats.usdWhole.format(currentAmountCents / 100) },
-      ),
-      next: i18n.t(
-        ($) => {
-          return $.billing.plans.pricePerMonth;
-        },
-        { price: formats.usdWhole.format(nextAmountCents / 100) },
-      ),
+      current: i18n.t("billing.plans.pricePerMonth", {
+        price: formats.usdWhole.format(currentAmountCents / 100),
+      }),
+      next: i18n.t("billing.plans.pricePerMonth", {
+        price: formats.usdWhole.format(nextAmountCents / 100),
+      }),
       changed: currentAmountCents !== nextAmountCents,
     },
   ];

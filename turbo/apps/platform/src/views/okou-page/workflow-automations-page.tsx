@@ -160,12 +160,10 @@ function cronRuleLabel(
       Number.isInteger(numericDay) && shiftedDay >= 1 && shiftedDay <= 31
         ? String(shiftedDay)
         : dayOfMonth;
-    return i18n.t(
-      ($) => {
-        return $.workflows.automations.schedule.everyMonthAt;
-      },
-      { day: displayDay, time },
-    );
+    return i18n.t("workflows.automations.schedule.everyMonthAt", {
+      day: displayDay,
+      time,
+    });
   }
   const shiftedDays =
     dayOfWeek === "*"
@@ -177,12 +175,7 @@ function cronRuleLabel(
       return day === index + 1;
     })
   ) {
-    return i18n.t(
-      ($) => {
-        return $.workflows.automations.schedule.everyWeekdayAt;
-      },
-      { time },
-    );
+    return i18n.t("workflows.automations.schedule.everyWeekdayAt", { time });
   }
   if (dayOfWeek !== "*") {
     const days =
@@ -192,25 +185,10 @@ function cronRuleLabel(
         })
         .join(", ") ?? "";
     return days
-      ? i18n.t(
-          ($) => {
-            return $.workflows.automations.schedule.everyWeekOn;
-          },
-          { days, time },
-        )
-      : i18n.t(
-          ($) => {
-            return $.workflows.automations.schedule.everyWeekAt;
-          },
-          { time },
-        );
+      ? i18n.t("workflows.automations.schedule.everyWeekOn", { days, time })
+      : i18n.t("workflows.automations.schedule.everyWeekAt", { time });
   }
-  return i18n.t(
-    ($) => {
-      return $.workflows.automations.schedule.everyDayAt;
-    },
-    { time },
-  );
+  return i18n.t("workflows.automations.schedule.everyDayAt", { time });
 }
 
 function quote(value: string): string {
@@ -226,23 +204,17 @@ function notionReadableAutomationRuleLabel(
   if (automation.eventType === "notion-child-page-created") {
     const title = automation.eventConfig.parentPage.title;
     return title
-      ? i18n.t(
-          ($) => {
-            return $.workflows.automations.notion.childPageRule;
-          },
-          { title: quote(title) },
-        )
+      ? i18n.t("workflows.automations.notion.childPageRule", {
+          title: quote(title),
+        })
       : i18n.t("workflows.automations.notion.childPageRuleGeneric");
   }
   if (automation.eventType === "notion-database-item-created") {
     const title = automation.eventConfig.dataSource.title;
     return title
-      ? i18n.t(
-          ($) => {
-            return $.workflows.automations.notion.databaseItemRule;
-          },
-          { title: quote(title) },
-        )
+      ? i18n.t("workflows.automations.notion.databaseItemRule", {
+          title: quote(title),
+        })
       : i18n.t("workflows.automations.notion.databaseItemRuleGeneric");
   }
   if (automation.eventType !== "notion-page-content-updated") {
@@ -251,22 +223,16 @@ function notionReadableAutomationRuleLabel(
   if (automation.eventConfig.scope.type === "page") {
     const title = automation.eventConfig.scope.page.title;
     return title
-      ? i18n.t(
-          ($) => {
-            return $.workflows.automations.notion.pageUpdatedRule;
-          },
-          { title: quote(title) },
-        )
+      ? i18n.t("workflows.automations.notion.pageUpdatedRule", {
+          title: quote(title),
+        })
       : i18n.t("workflows.automations.notion.pageUpdatedRuleGeneric");
   }
   const title = automation.eventConfig.scope.dataSource.title;
   return title
-    ? i18n.t(
-        ($) => {
-          return $.workflows.automations.notion.databaseUpdatedRule;
-        },
-        { title: quote(title) },
-      )
+    ? i18n.t("workflows.automations.notion.databaseUpdatedRule", {
+        title: quote(title),
+      })
     : i18n.t("workflows.automations.notion.databaseUpdatedRuleGeneric");
 }
 
@@ -274,53 +240,31 @@ function githubAutomationRuleLabel(
   automation: Extract<WorkflowAutomationSummary, { readonly kind: "event" }>,
 ): string | null {
   if (automation.eventType === "github-pull-request") {
-    return i18n.t(
-      ($) => {
-        return $.workflows.automations.github.pullRequestRule;
-      },
-      {
-        action: automation.eventConfig.action,
-        repository: automation.eventConfig.repository,
-      },
-    );
+    return i18n.t("workflows.automations.github.pullRequestRule", {
+      action: automation.eventConfig.action,
+      repository: automation.eventConfig.repository,
+    });
   }
   if (automation.eventType === "github-workflow-run-completed") {
     const workflows = automation.eventConfig.filters.workflows;
     const conclusions = automation.eventConfig.filters.conclusions;
     const conclusionText = conclusions
-      ? i18n.t(
-          ($) => {
-            return $.workflows.automations.github.withConclusions;
-          },
-          {
-            values: conclusions
-              .map(githubAutomationFilterValueLabel)
-              .join(", "),
-          },
-        )
+      ? i18n.t("workflows.automations.github.withConclusions", {
+          values: conclusions.map(githubAutomationFilterValueLabel).join(", "),
+        })
       : "";
-    return i18n.t(
-      ($) => {
-        return $.workflows.automations.github.workflowRunRule;
-      },
-      {
-        workflows:
-          workflows?.join(", ") ??
-          i18n.t("workflows.automations.github.aWorkflow"),
-        conclusions: conclusionText,
-      },
-    );
+    return i18n.t("workflows.automations.github.workflowRunRule", {
+      workflows:
+        workflows?.join(", ") ??
+        i18n.t("workflows.automations.github.aWorkflow"),
+      conclusions: conclusionText,
+    });
   }
   if (automation.eventType === "github-workflow-job-completed") {
     const jobs = automation.eventConfig.filters.jobs;
-    return i18n.t(
-      ($) => {
-        return $.workflows.automations.github.workflowJobRule;
-      },
-      {
-        jobs: jobs?.join(", ") ?? i18n.t("workflows.automations.github.aJob"),
-      },
-    );
+    return i18n.t("workflows.automations.github.workflowJobRule", {
+      jobs: jobs?.join(", ") ?? i18n.t("workflows.automations.github.aJob"),
+    });
   }
   if (automation.eventType === "github-pull-request-review-submitted") {
     return i18n.t("workflows.automations.github.reviewRule");
@@ -342,36 +286,24 @@ function googleAutomationRuleLabel(
   }
   switch (automation.eventType) {
     case "google-calendar-event-created": {
-      return i18n.t(
-        ($) => {
-          return $.workflows.automations.calendar.createdRule;
-        },
-        { calendar: quote(automation.eventConfig.calendarId) },
-      );
+      return i18n.t("workflows.automations.calendar.createdRule", {
+        calendar: quote(automation.eventConfig.calendarId),
+      });
     }
     case "google-calendar-event-updated": {
-      return i18n.t(
-        ($) => {
-          return $.workflows.automations.calendar.updatedRule;
-        },
-        { calendar: quote(automation.eventConfig.calendarId) },
-      );
+      return i18n.t("workflows.automations.calendar.updatedRule", {
+        calendar: quote(automation.eventConfig.calendarId),
+      });
     }
     case "google-calendar-event-cancelled": {
-      return i18n.t(
-        ($) => {
-          return $.workflows.automations.calendar.cancelledRule;
-        },
-        { calendar: quote(automation.eventConfig.calendarId) },
-      );
+      return i18n.t("workflows.automations.calendar.cancelledRule", {
+        calendar: quote(automation.eventConfig.calendarId),
+      });
     }
     case "google-forms-response-submitted": {
-      return i18n.t(
-        ($) => {
-          return $.workflows.automations.forms.rule;
-        },
-        { form: quote(automation.eventConfig.form.title) },
-      );
+      return i18n.t("workflows.automations.forms.rule", {
+        form: quote(automation.eventConfig.form.title),
+      });
     }
     case "google-meet-transcript-generated": {
       return i18n.t("workflows.automations.meet.rule");
@@ -396,29 +328,19 @@ export function humanReadableAutomationRuleLabel(
   if (automation.kind === "schedule") {
     const schedule = automation.schedule;
     if (schedule.type === "loop") {
-      return i18n.t(
-        ($) => {
-          return $.workflows.automations.schedule.repeatEvery;
-        },
-        {
-          interval: formatWorkflowIntervalSeconds(schedule.intervalSeconds),
-        },
-      );
+      return i18n.t("workflows.automations.schedule.repeatEvery", {
+        interval: formatWorkflowIntervalSeconds(schedule.intervalSeconds),
+      });
     }
     if (schedule.type === "once") {
       const { hour, minute } = atTimeInTimezone(
         schedule.atTime,
         format.displayTimezone,
       );
-      return i18n.t(
-        ($) => {
-          return $.workflows.automations.schedule.onceOn;
-        },
-        {
-          date: format.date.format(new Date(schedule.atTime)),
-          time: formatClockTime(format.time, hour, minute),
-        },
-      );
+      return i18n.t("workflows.automations.schedule.onceOn", {
+        date: format.date.format(new Date(schedule.atTime)),
+        time: formatClockTime(format.time, hour, minute),
+      });
     }
     return cronRuleLabel(schedule.cronExpression, schedule.timezone, format);
   }
@@ -429,21 +351,13 @@ export function humanReadableAutomationRuleLabel(
       "workflows.automations.gmail.allInboundMessages",
     );
     return summary && summary !== allInboundMessages
-      ? i18n.t(
-          ($) => {
-            return $.workflows.automations.gmail.messageMatchesRule;
-          },
-          { summary },
-        )
+      ? i18n.t("workflows.automations.gmail.messageMatchesRule", { summary })
       : i18n.t("workflows.automations.gmail.anyMessageRule");
   }
   if (automation.eventType === "gmail-label-applied") {
-    return i18n.t(
-      ($) => {
-        return $.workflows.automations.gmail.labelAppliedRule;
-      },
-      { label: quote(automation.eventConfig.labelName) },
-    );
+    return i18n.t("workflows.automations.gmail.labelAppliedRule", {
+      label: quote(automation.eventConfig.labelName),
+    });
   }
   const githubLabel = githubAutomationRuleLabel(automation);
   if (githubLabel) {
@@ -632,18 +546,8 @@ export function WorkflowAutomationEnabledSwitch({
       size={size}
       aria-label={
         entry.automation.enabled
-          ? t(
-              ($) => {
-                return $.workflows.automations.common.disable;
-              },
-              { title },
-            )
-          : t(
-              ($) => {
-                return $.workflows.automations.common.enable;
-              },
-              { title },
-            )
+          ? t("workflows.automations.common.disable", { title })
+          : t("workflows.automations.common.enable", { title })
       }
       className="data-checked:bg-primary data-unchecked:bg-muted"
       onCheckedChange={(enabled) => {

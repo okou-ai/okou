@@ -324,14 +324,9 @@ function WebsiteDomainChoices({
                   type="button"
                   variant="quiet"
                   className="h-auto w-full justify-start gap-3 whitespace-normal rounded-xl py-3 pl-3 pr-14 text-left text-foreground"
-                  aria-label={t(
-                    ($) => {
-                      return $.artifacts.customDomain.manage;
-                    },
-                    {
-                      hostname: domain.hostname,
-                    },
-                  )}
+                  aria-label={t("artifacts.customDomain.manage", {
+                    hostname: domain.hostname,
+                  })}
                   aria-current={selected ? "true" : undefined}
                   disabled={saving || domain.removing}
                   onClick={() => {
@@ -354,12 +349,9 @@ function WebsiteDomainChoices({
                 </Button>
                 <IconButton
                   className="absolute right-2 top-1/2 -translate-y-1/2"
-                  aria-label={t(
-                    ($) => {
-                      return $.artifacts.customDomain.removeHostname;
-                    },
-                    { hostname: domain.hostname },
-                  )}
+                  aria-label={t("artifacts.customDomain.removeHostname", {
+                    hostname: domain.hostname,
+                  })}
                   disabled={saving}
                   onClick={() => {
                     return requestRemoval(domain.id);

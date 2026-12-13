@@ -133,12 +133,9 @@ function DocumentPreviewStage({
           key={url}
           className="max-h-full max-w-full object-contain"
           src={url}
-          alt={t(
-            ($) => {
-              return $.documentTemplates.page;
-            },
-            { page: numberFormat.format(page + 1) },
-          )}
+          alt={t("documentTemplates.page", {
+            page: numberFormat.format(page + 1),
+          })}
           onError={() => {
             failImage(url);
           }}
@@ -173,15 +170,10 @@ function DocumentPreviewStage({
             aria-live="polite"
             className="pointer-events-none absolute bottom-3 right-3 z-50 rounded-md bg-[rgb(0_0_0_/_0.55)] px-2 py-0.5 text-xs font-medium tabular-nums text-[#ffffff]"
           >
-            {t(
-              ($) => {
-                return $.artifacts.templates.slideCounter;
-              },
-              {
-                current: numberFormat.format(page + 1),
-                total: numberFormat.format(total),
-              },
-            )}
+            {t("artifacts.templates.slideCounter", {
+              current: numberFormat.format(page + 1),
+              total: numberFormat.format(total),
+            })}
           </span>
         </>
       ) : null}

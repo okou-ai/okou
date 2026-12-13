@@ -8,7 +8,7 @@ import { eq } from "drizzle-orm";
 
 import { resourceUnavailable } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { orgSessionRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
 import type { RouteEntry } from "../route-entry";
@@ -70,19 +70,7 @@ const updatePreset$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 200 as const, body: body.data };
 });
 
-const authOptions = {
-  accept: ["session"],
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-} as const;
-
 export const orgOpenrouterPresetRoutes: readonly RouteEntry[] = [
-  {
-    route: orgOpenrouterPresetContract.get,
-    handler: authRoute(authOptions, getPreset$),
-  },
-  {
-    route: orgOpenrouterPresetContract.update,
-    handler: authRoute(authOptions, updatePreset$),
-  },
+  orgSessionRoute(orgOpenrouterPresetContract.get, getPreset$),
+  orgSessionRoute(orgOpenrouterPresetContract.update, updatePreset$),
 ];

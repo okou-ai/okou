@@ -66,12 +66,7 @@ function EmailAddressRow({
           size="icon-sm"
           variant="quiet"
           showTooltip
-          aria-label={t(
-            ($) => {
-              return $.works.email.deleteAria;
-            },
-            { email },
-          )}
+          aria-label={t("works.email.deleteAria", { email })}
           disabled={operation.state === "loading"}
           onClick={() => {
             detach(remove(email, signal), Reason.DomCallback);
@@ -287,9 +282,7 @@ function EmailConnectionCodePanel({
             text={code.code}
             showTooltip={false}
             aria-label={t(
-              ($) => {
-                return $.connectors.providerSettings.agentphone.copyCodeAria;
-              },
+              "connectors.providerSettings.agentphone.copyCodeAria",
               { code: code.code },
             )}
           />
@@ -314,12 +307,7 @@ function EmailConnectionCodePanel({
             href={`mailto:${address}`}
             className="break-all underline-offset-4 hover:text-foreground hover:underline"
           >
-            {t(
-              ($) => {
-                return $.works.email.sendTo;
-              },
-              { address },
-            )}
+            {t("works.email.sendTo", { address })}
           </a>
           <time dateTime={code.expiresAt}>
             {t("connectors.providerSettings.agentphone.codeExpiry")}

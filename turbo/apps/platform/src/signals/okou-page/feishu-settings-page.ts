@@ -97,12 +97,9 @@ export const setupFeishuSetupPage$ = command(
     set(updatePage$, createElement(FeishuSetupPage), "sidebar");
     set(
       updateDocumentTitle$,
-      i18n.t(
-        ($) => {
-          return $.connectors.providerSettings.feishuLark.addDialogTitle;
-        },
-        { provider: feishuPlatformName(platform) },
-      ),
+      i18n.t("connectors.providerSettings.feishuLark.addDialogTitle", {
+        provider: feishuPlatformName(platform),
+      }),
     );
     await set(hideAppSkeleton$, signal);
     const installations = await get(feishuInstallations$);

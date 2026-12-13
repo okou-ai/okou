@@ -140,12 +140,9 @@ function UsagePackSegmentBar({
         {segments.map((segment) => {
           const formattedCredits = numberFormat.format(segment.credits);
           const expiryLabel = segment.expiresAt
-            ? t(
-                ($) => {
-                  return $.billing.usage.expires;
-                },
-                { date: dateFormat.format(new Date(segment.expiresAt)) },
-              )
+            ? t("billing.usage.expires", {
+                date: dateFormat.format(new Date(segment.expiresAt)),
+              })
             : undefined;
           const accessibleLabel = expiryLabel
             ? `${segment.label} — ${formattedCredits}. ${expiryLabel}`

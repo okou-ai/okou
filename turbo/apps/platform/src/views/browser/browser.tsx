@@ -939,12 +939,7 @@ function BrowserTab({
       <IconButton
         type="button"
         data-close-target={target.id}
-        aria-label={t(
-          ($) => {
-            return $.browserViewer.closeTab;
-          },
-          { title: name },
-        )}
+        aria-label={t("browserViewer.closeTab", { title: name })}
         disabled={!canMutateTabs || closing || selecting}
         className={cn(
           "size-6 shrink-0 rounded-md text-muted-foreground hover:bg-transparent",

@@ -161,12 +161,7 @@ export function ToolSummary({
         <div className="flex-1 min-w-0 space-y-1">
           {durationText && (
             <div className="text-xs text-muted-foreground">
-              {t(
-                ($) => {
-                  return $.activity.events.duration;
-                },
-                { duration: durationText },
-              )}
+              {t("activity.events.duration", { duration: durationText })}
             </div>
           )}
 
@@ -425,15 +420,10 @@ function ToolResultDetails({
           data-testid="tool-result-expand"
         >
           <summary className="list-none cursor-default text-xs text-muted-foreground hover:text-foreground">
-            {t(
-              ($) => {
-                return $.activity.events.remainingLines;
-              },
-              {
-                count: remainingLines,
-                formattedCount: numberFormat.format(remainingLines),
-              },
-            )}
+            {t("activity.events.remainingLines", {
+              count: remainingLines,
+              formattedCount: numberFormat.format(remainingLines),
+            })}
             {formattedBytes ? ` (${formattedBytes})` : ""}
           </summary>
           <pre className="text-xs text-foreground whitespace-pre-wrap break-all">

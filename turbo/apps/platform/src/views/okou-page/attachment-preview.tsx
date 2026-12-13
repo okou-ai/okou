@@ -176,15 +176,10 @@ function AttachmentAnchorChip({
           pageSignal,
         );
       }}
-      aria-label={t(
-        ($) => {
-          return $.artifacts.preview.openKind;
-        },
-        {
-          kind: kindLabel,
-          filename,
-        },
-      )}
+      aria-label={t("artifacts.preview.openKind", {
+        kind: kindLabel,
+        filename,
+      })}
       className="group/doc-preview inline-flex w-fit self-start align-top text-left no-underline"
     >
       <AttachmentCardArtwork
@@ -292,12 +287,7 @@ export function SitePreviewViewport({
     >
       <iframe
         src={src}
-        title={t(
-          ($) => {
-            return $.artifacts.preview.dialogLabel;
-          },
-          { filename: title },
-        )}
+        title={t("artifacts.preview.dialogLabel", { filename: title })}
         sandbox="allow-same-origin allow-scripts"
         tabIndex={-1}
         loading="lazy"
@@ -361,15 +351,10 @@ function HtmlSitePreviewCard({
           pageSignal,
         );
       }}
-      ariaLabel={t(
-        ($) => {
-          return $.artifacts.preview.openKind;
-        },
-        {
-          kind: t("artifacts.preview.openKinds.html"),
-          filename,
-        },
-      )}
+      ariaLabel={t("artifacts.preview.openKind", {
+        kind: t("artifacts.preview.openKinds.html"),
+        filename,
+      })}
       title={title}
     >
       <SitePreviewContent
@@ -456,18 +441,8 @@ function FileThumbnailPreview({
       data-testid="attachment-preview-file"
       aria-label={
         previewSupported
-          ? t(
-              ($) => {
-                return $.chat.attachments.previewFile;
-              },
-              { filename },
-            )
-          : t(
-              ($) => {
-                return $.artifacts.attachments.download;
-              },
-              { filename },
-            )
+          ? t("chat.attachments.previewFile", { filename })
+          : t("artifacts.attachments.download", { filename })
       }
       className="group/doc-preview inline-flex w-fit self-start align-top text-left"
     >
@@ -522,15 +497,10 @@ function AudioPreview({
         );
       }}
       disabled={lightboxOpen}
-      aria-label={t(
-        ($) => {
-          return $.artifacts.preview.openKind;
-        },
-        {
-          kind: t("artifacts.preview.openKinds.audio"),
-          filename,
-        },
-      )}
+      aria-label={t("artifacts.preview.openKind", {
+        kind: t("artifacts.preview.openKinds.audio"),
+        filename,
+      })}
       data-testid="attachment-preview-audio"
       className={`${lightboxOpen ? "" : "group/doc-preview"} inline-flex w-fit self-start align-top text-left disabled:pointer-events-none`}
     >
@@ -576,15 +546,10 @@ function VideoThumbnailPreview({
         );
       }}
       disabled={lightboxOpen}
-      aria-label={t(
-        ($) => {
-          return $.artifacts.preview.openKind;
-        },
-        {
-          kind: t("artifacts.preview.openKinds.video"),
-          filename,
-        },
-      )}
+      aria-label={t("artifacts.preview.openKind", {
+        kind: t("artifacts.preview.openKinds.video"),
+        filename,
+      })}
       data-testid="attachment-preview-video"
       className={`${
         lightboxOpen

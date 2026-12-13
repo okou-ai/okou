@@ -173,18 +173,13 @@ function SubscriptionTokenChartTooltip({
         <span className="font-medium text-foreground">{bucket.label}</span>
         <span className="flex items-baseline gap-1.5 font-mono tabular-nums">
           <span className="font-medium text-foreground">
-            {t(
-              ($) => {
-                return $.usage.subscriptionTokens.tokenCount;
-              },
-              {
-                value: formatTokenCount(
-                  bucket.totalTokens,
-                  compactFormat,
-                  numberFormat,
-                ),
-              },
-            )}
+            {t("usage.subscriptionTokens.tokenCount", {
+              value: formatTokenCount(
+                bucket.totalTokens,
+                compactFormat,
+                numberFormat,
+              ),
+            })}
           </span>
           {bucketCacheHitRate !== null && (
             <>
@@ -192,14 +187,9 @@ function SubscriptionTokenChartTooltip({
                 {"·"}
               </span>
               <span className="text-muted-foreground">
-                {t(
-                  ($) => {
-                    return $.usage.subscriptionTokens.cacheHitRateShort;
-                  },
-                  {
-                    rate: percentFormat.format(bucketCacheHitRate),
-                  },
-                )}
+                {t("usage.subscriptionTokens.cacheHitRateShort", {
+                  rate: percentFormat.format(bucketCacheHitRate),
+                })}
               </span>
             </>
           )}
@@ -240,14 +230,9 @@ function SubscriptionTokenChartTooltip({
                     <>
                       <span aria-hidden="true">{"·"}</span>
                       <span>
-                        {t(
-                          ($) => {
-                            return $.usage.subscriptionTokens.cacheHitRateShort;
-                          },
-                          {
-                            rate: percentFormat.format(entryCacheHitRate),
-                          },
-                        )}
+                        {t("usage.subscriptionTokens.cacheHitRateShort", {
+                          rate: percentFormat.format(entryCacheHitRate),
+                        })}
                       </span>
                     </>
                   )}
@@ -611,31 +596,21 @@ function SubscriptionTokenModelList({
             </span>
             <span className="flex shrink-0 items-baseline gap-1.5 font-mono text-muted-foreground tabular-nums">
               <span>
-                {t(
-                  ($) => {
-                    return $.usage.subscriptionTokens.tokenCount;
-                  },
-                  {
-                    value: formatTokenCount(
-                      model.totalTokens,
-                      compactFormat,
-                      numberFormat,
-                    ),
-                  },
-                )}
+                {t("usage.subscriptionTokens.tokenCount", {
+                  value: formatTokenCount(
+                    model.totalTokens,
+                    compactFormat,
+                    numberFormat,
+                  ),
+                })}
               </span>
               {cacheHitRate !== null && (
                 <>
                   <span aria-hidden="true">{"·"}</span>
                   <span>
-                    {t(
-                      ($) => {
-                        return $.usage.subscriptionTokens.cacheHitRateShort;
-                      },
-                      {
-                        rate: percentFormat.format(cacheHitRate),
-                      },
-                    )}
+                    {t("usage.subscriptionTokens.cacheHitRateShort", {
+                      rate: percentFormat.format(cacheHitRate),
+                    })}
                   </span>
                 </>
               )}
@@ -686,24 +661,19 @@ function SubscriptionTokenUsageHeader({
           </span>
         </p>
         <p className="font-mono text-xs text-muted-foreground tabular-nums">
-          {t(
-            ($) => {
-              return $.usage.subscriptionTokens.breakdownShort;
-            },
-            {
-              input: formatTokenCount(
-                data.totals.inputTokens,
-                compactFormat,
-                numberFormat,
-              ),
-              output: formatTokenCount(
-                data.totals.outputTokens,
-                compactFormat,
-                numberFormat,
-              ),
-              cache: formatTokenCount(cacheTokens, compactFormat, numberFormat),
-            },
-          )}
+          {t("usage.subscriptionTokens.breakdownShort", {
+            input: formatTokenCount(
+              data.totals.inputTokens,
+              compactFormat,
+              numberFormat,
+            ),
+            output: formatTokenCount(
+              data.totals.outputTokens,
+              compactFormat,
+              numberFormat,
+            ),
+            cache: formatTokenCount(cacheTokens, compactFormat, numberFormat),
+          })}
         </p>
       </div>
 
@@ -718,23 +688,18 @@ function SubscriptionTokenUsageHeader({
           {formatCacheHitRate(cacheHitRate, percentFormat)}
         </p>
         <p className="font-mono text-xs text-muted-foreground tabular-nums">
-          {t(
-            ($) => {
-              return $.usage.subscriptionTokens.cacheHitRateSummary;
-            },
-            {
-              cacheRead: formatTokenCount(
-                data.totals.cacheReadTokens,
-                compactFormat,
-                numberFormat,
-              ),
-              totalInput: formatTokenCount(
-                totalInput,
-                compactFormat,
-                numberFormat,
-              ),
-            },
-          )}
+          {t("usage.subscriptionTokens.cacheHitRateSummary", {
+            cacheRead: formatTokenCount(
+              data.totals.cacheReadTokens,
+              compactFormat,
+              numberFormat,
+            ),
+            totalInput: formatTokenCount(
+              totalInput,
+              compactFormat,
+              numberFormat,
+            ),
+          })}
         </p>
       </div>
     </div>

@@ -2,7 +2,7 @@ import { command } from "ccstate";
 import { browserAuthorizationRequestsContract } from "@okouai/api-contracts/contracts/browser";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindAuth } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import {
   applyBrowserAuthorizationRequest$,
@@ -38,11 +38,11 @@ const browserAuthorizationAuthOptions = {
   missingOrganizationStatus: 401,
 } as const;
 
-const browserAuthorizationCreateAuthOptions = {
+const createRoute = bindAuth({
   ...browserAuthorizationAuthOptions,
   acceptAnySandboxCapability: true,
   accept: ["agent", "sandbox"],
-} as const;
+});
 
 const createAuthorizationRequestInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
@@ -149,26 +149,19 @@ const applyAuthorizationRequestInner$ = command(
   },
 );
 
+const requestRoute = bindAuth(browserAuthorizationAuthOptions);
+
 export const browserAuthorizationRoutes: readonly RouteEntry[] = [
-  {
-    route: browserAuthorizationRequestsContract.create,
-    handler: authRoute(
-      browserAuthorizationCreateAuthOptions,
-      createAuthorizationRequestInner$,
-    ),
-  },
-  {
-    route: browserAuthorizationRequestsContract.get,
-    handler: authRoute(
-      browserAuthorizationAuthOptions,
-      getAuthorizationRequestInner$,
-    ),
-  },
-  {
-    route: browserAuthorizationRequestsContract.apply,
-    handler: authRoute(
-      browserAuthorizationAuthOptions,
-      applyAuthorizationRequestInner$,
-    ),
-  },
+  createRoute(
+    browserAuthorizationRequestsContract.create,
+    createAuthorizationRequestInner$,
+  ),
+  requestRoute(
+    browserAuthorizationRequestsContract.get,
+    getAuthorizationRequestInner$,
+  ),
+  requestRoute(
+    browserAuthorizationRequestsContract.apply,
+    applyAuthorizationRequestInner$,
+  ),
 ];

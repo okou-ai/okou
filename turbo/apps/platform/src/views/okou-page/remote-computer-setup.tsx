@@ -187,12 +187,7 @@ export function ComputerNetworkSummary() {
     <p className="flex items-center gap-2 text-sm text-muted-foreground">
       <Network size={16} className="shrink-0" aria-hidden />
       <span>
-        {t(
-          ($) => {
-            return $.remoteComputerSetup.usingNetwork;
-          },
-          { name: selected.name },
-        )}
+        {t("remoteComputerSetup.usingNetwork", { name: selected.name })}
       </span>
     </p>
   );

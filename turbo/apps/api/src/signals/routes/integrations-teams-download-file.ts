@@ -8,7 +8,7 @@ import { inferMimetype } from "../../lib/mimetype";
 import { isAllowedTeamsDownloadUrl } from "../../lib/teams-file-url";
 import type { AuthContext } from "../../types/auth";
 import { authContext$, organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindOrgAuth } from "../auth/auth-route";
 import { queryOf } from "../context/request";
 import { db$ } from "../external/db";
 import { fetchTeamsFile } from "../external/teams-bot-client";
@@ -339,15 +339,8 @@ const download$ = command(async ({ get, set }, signal: AbortSignal) => {
   });
 });
 
-const teamsWriteAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  requiredCapability: "teams:write",
-} as const;
+const teamsWriteRoute = bindOrgAuth({ requiredCapability: "teams:write" });
 
 export const integrationsTeamsDownloadFileRoutes: readonly RouteEntry[] = [
-  {
-    route: integrationsTeamsDownloadFileContract.download,
-    handler: authRoute(teamsWriteAuth, download$),
-  },
+  teamsWriteRoute(integrationsTeamsDownloadFileContract.download, download$),
 ];

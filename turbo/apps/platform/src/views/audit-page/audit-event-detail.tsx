@@ -106,27 +106,17 @@ function AuditEventAccessRows({
                   key={`${grant.permission}:${grant.action}:${grant.expiresAt ?? ""}`}
                   className="font-mono"
                 >
-                  {t(
-                    ($) => {
-                      return $.auditHistory.detail.permissionGrantItem;
-                    },
-                    {
-                      permission: grant.permission,
-                      action: auditPermissionActionText(grant.action),
-                    },
-                  )}
+                  {t("auditHistory.detail.permissionGrantItem", {
+                    permission: grant.permission,
+                    action: auditPermissionActionText(grant.action),
+                  })}
                   {grant.expiresAt && (
                     <span className="mt-0.5 block text-muted-foreground">
-                      {t(
-                        ($) => {
-                          return $.auditHistory.detail.expiresAt;
-                        },
-                        {
-                          date: formatters.fullDateTime.format(
-                            new Date(grant.expiresAt),
-                          ),
-                        },
-                      )}
+                      {t("auditHistory.detail.expiresAt", {
+                        date: formatters.fullDateTime.format(
+                          new Date(grant.expiresAt),
+                        ),
+                      })}
                     </span>
                   )}
                 </li>
@@ -144,16 +134,11 @@ function AuditEventAccessRows({
           </span>
           {details.expiresAt && (
             <span className="mt-1 block text-muted-foreground">
-              {t(
-                ($) => {
-                  return $.auditHistory.detail.expiresAt;
-                },
-                {
-                  date: formatters.fullDateTime.format(
-                    new Date(details.expiresAt),
-                  ),
-                },
-              )}
+              {t("auditHistory.detail.expiresAt", {
+                date: formatters.fullDateTime.format(
+                  new Date(details.expiresAt),
+                ),
+              })}
             </span>
           )}
         </DetailRow>
@@ -228,12 +213,9 @@ function AuditEventTraceRows({
   const threadLabel =
     event.threadTitle?.trim() ||
     (event.threadId
-      ? t(
-          ($) => {
-            return $.auditHistory.fallbacks.conversation;
-          },
-          { id: formatShortId(event.threadId, 4, 4) },
-        )
+      ? t("auditHistory.fallbacks.conversation", {
+          id: formatShortId(event.threadId, 4, 4),
+        })
       : null);
 
   return (
@@ -340,12 +322,9 @@ export function AuditEventDetailPanel({
             )}
             {resource.kindLabel && (
               <span className="mt-0.5 block text-muted-foreground">
-                {t(
-                  ($) => {
-                    return $.auditHistory.detail.connectionSubtitle;
-                  },
-                  { kind: resource.kindLabel },
-                )}
+                {t("auditHistory.detail.connectionSubtitle", {
+                  kind: resource.kindLabel,
+                })}
               </span>
             )}
             {resource.deleted && (

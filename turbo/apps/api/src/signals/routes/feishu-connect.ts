@@ -13,7 +13,7 @@ import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installatio
 
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindAuth } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import { db$ } from "../external/db";
 import { InvalidFeishuCredentialsError } from "../external/feishu-client";
@@ -354,42 +354,20 @@ const auth = {
   missingOrganizationStatus: 401,
 } as const;
 
+const memberRoute = bindAuth(auth);
+
 function connectRoutes(
   contract: typeof feishuConnectContract | typeof larkConnectContract,
 ): readonly RouteEntry[] {
   return [
-    {
-      route: contract.getStatus,
-      handler: authRoute(auth, getStatus$),
-    },
-    {
-      route: contract.checkAppId,
-      handler: authRoute(auth, checkAppId$),
-    },
-    {
-      route: contract.setup,
-      handler: authRoute(auth, setup$),
-    },
-    {
-      route: contract.updateInstallation,
-      handler: authRoute(auth, updateInstallation$),
-    },
-    {
-      route: contract.removeInstallation,
-      handler: authRoute(auth, removeInstallation$),
-    },
-    {
-      route: contract.disconnectInstallation,
-      handler: authRoute(auth, disconnectInstallation$),
-    },
-    {
-      route: contract.remove,
-      handler: authRoute(auth, remove$),
-    },
-    {
-      route: contract.disconnect,
-      handler: authRoute(auth, disconnect$),
-    },
+    memberRoute(contract.getStatus, getStatus$),
+    memberRoute(contract.checkAppId, checkAppId$),
+    memberRoute(contract.setup, setup$),
+    memberRoute(contract.updateInstallation, updateInstallation$),
+    memberRoute(contract.removeInstallation, removeInstallation$),
+    memberRoute(contract.disconnectInstallation, disconnectInstallation$),
+    memberRoute(contract.remove, remove$),
+    memberRoute(contract.disconnect, disconnect$),
   ];
 }
 export const feishuConnectRoutes: readonly RouteEntry[] = [

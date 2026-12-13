@@ -4,18 +4,13 @@ import { builtinConnectorOauthDeviceAuthSessionContract } from "@okouai/api-cont
 import { command } from "ccstate";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { orgRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import {
   pollBuiltinConnectorOauthDeviceAuthSession$,
   startBuiltinConnectorOauthDeviceAuthSession$,
 } from "../services/builtin-connector-oauth-device-auth.service";
-
-const connectorWriteAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-} as const;
 
 const startBuiltinConnectorOauthDeviceAuthSessionInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
@@ -83,18 +78,12 @@ const pollBuiltinConnectorOauthDeviceAuthSessionInner$ = command(
 );
 
 export const builtinConnectorsOauthDeviceAuthRoutes: readonly RouteEntry[] = [
-  {
-    route: builtinConnectorOauthDeviceAuthSessionContract.create,
-    handler: authRoute(
-      connectorWriteAuth,
-      startBuiltinConnectorOauthDeviceAuthSessionInner$,
-    ),
-  },
-  {
-    route: builtinConnectorOauthDeviceAuthSessionContract.poll,
-    handler: authRoute(
-      connectorWriteAuth,
-      pollBuiltinConnectorOauthDeviceAuthSessionInner$,
-    ),
-  },
+  orgRoute(
+    builtinConnectorOauthDeviceAuthSessionContract.create,
+    startBuiltinConnectorOauthDeviceAuthSessionInner$,
+  ),
+  orgRoute(
+    builtinConnectorOauthDeviceAuthSessionContract.poll,
+    pollBuiltinConnectorOauthDeviceAuthSessionInner$,
+  ),
 ];

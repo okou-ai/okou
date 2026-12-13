@@ -58,28 +58,13 @@ export function getWorkflowIntervalSecondOptions(
 export function formatWorkflowIntervalSeconds(seconds: number): string {
   if (seconds % 3600 === 0) {
     const hours = seconds / 3600;
-    return i18n.t(
-      ($) => {
-        return $.workflows.automations.duration.hour;
-      },
-      { count: hours },
-    );
+    return i18n.t("workflows.automations.duration.hour", { count: hours });
   }
   if (seconds % 60 === 0) {
     const minutes = seconds / 60;
-    return i18n.t(
-      ($) => {
-        return $.workflows.automations.duration.minute;
-      },
-      { count: minutes },
-    );
+    return i18n.t("workflows.automations.duration.minute", { count: minutes });
   }
-  return i18n.t(
-    ($) => {
-      return $.workflows.automations.duration.second;
-    },
-    { count: seconds },
-  );
+  return i18n.t("workflows.automations.duration.second", { count: seconds });
 }
 
 export function automationKindLabel(
@@ -328,42 +313,34 @@ function textMatcherParts(
   const fieldLabel = fieldOption.label.toLocaleLowerCase(currentLocale());
   if (matcher.contains) {
     parts.push(
-      i18n.t(
-        ($) => {
-          return $.workflows.automations.gmail.summary.contains;
-        },
-        { field: fieldLabel, value: quote(matcher.contains) },
-      ),
+      i18n.t("workflows.automations.gmail.summary.contains", {
+        field: fieldLabel,
+        value: quote(matcher.contains),
+      }),
     );
   }
   if (matcher.containsAny) {
     parts.push(
-      i18n.t(
-        ($) => {
-          return $.workflows.automations.gmail.summary.containsAny;
-        },
-        { field: fieldLabel, value: quoteList(matcher.containsAny) },
-      ),
+      i18n.t("workflows.automations.gmail.summary.containsAny", {
+        field: fieldLabel,
+        value: quoteList(matcher.containsAny),
+      }),
     );
   }
   if (matcher.doesNotContain) {
     parts.push(
-      i18n.t(
-        ($) => {
-          return $.workflows.automations.gmail.summary.doesNotContain;
-        },
-        { field: fieldLabel, value: quote(matcher.doesNotContain) },
-      ),
+      i18n.t("workflows.automations.gmail.summary.doesNotContain", {
+        field: fieldLabel,
+        value: quote(matcher.doesNotContain),
+      }),
     );
   }
   if (matcher.doesNotContainAny) {
     parts.push(
-      i18n.t(
-        ($) => {
-          return $.workflows.automations.gmail.summary.doesNotContainAny;
-        },
-        { field: fieldLabel, value: quoteList(matcher.doesNotContainAny) },
-      ),
+      i18n.t("workflows.automations.gmail.summary.doesNotContainAny", {
+        field: fieldLabel,
+        value: quoteList(matcher.doesNotContainAny),
+      }),
     );
   }
   return parts;
@@ -372,12 +349,9 @@ function textMatcherParts(
 function formatGmailMatchSummary(config: GmailNewMessageEventConfig): string {
   const parts: string[] = config.threadId
     ? [
-        i18n.t(
-          ($) => {
-            return $.workflows.automations.gmail.summary.threadId;
-          },
-          { value: quote(config.threadId) },
-        ),
+        i18n.t("workflows.automations.gmail.summary.threadId", {
+          value: quote(config.threadId),
+        }),
       ]
     : [];
   const match = config.match;
@@ -507,12 +481,9 @@ export function gmailAutomationSummary(
     return chatRunFinishedAutomationSummary(automation.eventConfig);
   }
   if (automation.eventType === "gmail-label-applied") {
-    return i18n.t(
-      ($) => {
-        return $.workflows.automations.gmail.labelSummary;
-      },
-      { label: quote(automation.eventConfig.labelName) },
-    );
+    return i18n.t("workflows.automations.gmail.labelSummary", {
+      label: quote(automation.eventConfig.labelName),
+    });
   }
   if (automation.eventType === "gmail-new-message") {
     return formatGmailMatchSummary(automation.eventConfig);
@@ -526,20 +497,14 @@ export function gmailAutomationSummary(
     automation.eventType === "google-calendar-event-updated" ||
     automation.eventType === "google-calendar-event-cancelled"
   ) {
-    return i18n.t(
-      ($) => {
-        return $.workflows.automations.calendar.summary;
-      },
-      { calendar: quote(automation.eventConfig.calendarId) },
-    );
+    return i18n.t("workflows.automations.calendar.summary", {
+      calendar: quote(automation.eventConfig.calendarId),
+    });
   }
   if (automation.eventType === "google-forms-response-submitted") {
-    return i18n.t(
-      ($) => {
-        return $.workflows.automations.forms.summary;
-      },
-      { form: quote(automation.eventConfig.form.title) },
-    );
+    return i18n.t("workflows.automations.forms.summary", {
+      form: quote(automation.eventConfig.form.title),
+    });
   }
   if (automation.eventType === "google-meet-transcript-generated") {
     return i18n.t("workflows.automations.meet.summary");
@@ -547,45 +512,33 @@ export function gmailAutomationSummary(
   if (automation.eventType === "notion-child-page-created") {
     const title = automation.eventConfig.parentPage.title;
     return title
-      ? i18n.t(
-          ($) => {
-            return $.workflows.automations.notion.parentPageSummary;
-          },
-          { title: quote(title) },
-        )
+      ? i18n.t("workflows.automations.notion.parentPageSummary", {
+          title: quote(title),
+        })
       : i18n.t("workflows.automations.notion.configuredParentPage");
   }
   if (automation.eventType === "notion-database-item-created") {
     const title = automation.eventConfig.dataSource.title;
     return title
-      ? i18n.t(
-          ($) => {
-            return $.workflows.automations.notion.databaseSummary;
-          },
-          { title: quote(title) },
-        )
+      ? i18n.t("workflows.automations.notion.databaseSummary", {
+          title: quote(title),
+        })
       : i18n.t("workflows.automations.notion.configuredDatabase");
   }
   if (automation.eventType === "notion-page-content-updated") {
     if (automation.eventConfig.scope.type === "page") {
       const title = automation.eventConfig.scope.page.title;
       return title
-        ? i18n.t(
-            ($) => {
-              return $.workflows.automations.notion.pageSummary;
-            },
-            { title: quote(title) },
-          )
+        ? i18n.t("workflows.automations.notion.pageSummary", {
+            title: quote(title),
+          })
         : i18n.t("workflows.automations.notion.configuredPage");
     }
     const title = automation.eventConfig.scope.dataSource.title;
     return title
-      ? i18n.t(
-          ($) => {
-            return $.workflows.automations.notion.databaseSummary;
-          },
-          { title: quote(title) },
-        )
+      ? i18n.t("workflows.automations.notion.databaseSummary", {
+          title: quote(title),
+        })
       : i18n.t("workflows.automations.notion.configuredDatabase");
   }
   return null;

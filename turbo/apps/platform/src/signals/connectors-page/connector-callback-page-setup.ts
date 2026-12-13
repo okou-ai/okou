@@ -73,12 +73,7 @@ function connectorLabel(connectorSlug: ConnectorCallbackSlug | null): string {
 }
 
 function connectorCallbackDocumentTitle(label: string): string {
-  return i18n.t(
-    ($) => {
-      return $.connectors.callback.documentTitle;
-    },
-    { connector: label },
-  );
+  return i18n.t("connectors.callback.documentTitle", { connector: label });
 }
 
 function addConnectorIconSearchParams(

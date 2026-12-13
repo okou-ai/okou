@@ -3,7 +3,7 @@ import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onbo
 
 import { logger } from "../../lib/log";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { orgRoute } from "../auth/auth-route";
 import { deleteOnboardingDraft$ } from "../services/onboarding-draft.service";
 import { tapError } from "../utils";
 import { completeOnboarding$ } from "../services/onboarding.service";
@@ -47,11 +47,5 @@ const completeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 export const onboardingCompleteRoutes: readonly RouteEntry[] = [
-  {
-    route: onboardingCompleteContract.complete,
-    handler: authRoute(
-      { requireOrganization: true, missingOrganizationStatus: 401 },
-      completeInner$,
-    ),
-  },
+  orgRoute(onboardingCompleteContract.complete, completeInner$),
 ];

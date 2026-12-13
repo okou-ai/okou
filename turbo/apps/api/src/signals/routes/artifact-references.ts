@@ -24,7 +24,7 @@ import {
 import { logger } from "../../lib/log";
 import { notFound } from "../../lib/error";
 import { authContext$, organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { authRoute, bindOrgAuth } from "../auth/auth-route";
 import {
   authorization$,
   requestLogContext$,
@@ -503,18 +503,10 @@ const authorizedArtifactResolve$ = authRoute(
   resolve$,
 );
 
+const eventReadRoute = bindOrgAuth({ requiredCapability: "chat-event:read" });
+
 export const artifactReferenceRoutes: readonly RouteEntry[] = [
-  {
-    route: artifactReferencesContract.byUrl,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "chat-event:read",
-      },
-      byUrl$,
-    ),
-  },
+  eventReadRoute(artifactReferencesContract.byUrl, byUrl$),
   {
     route: artifactReferencesContract.driveStatus,
     handler: authRoute(
@@ -544,17 +536,7 @@ export const artifactReferenceRoutes: readonly RouteEntry[] = [
       }),
     ),
   },
-  {
-    route: artifactReferencesContract.ownerArtifact,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "chat-event:read",
-      },
-      ownerArtifact$,
-    ),
-  },
+  eventReadRoute(artifactReferencesContract.ownerArtifact, ownerArtifact$),
   {
     route: artifactReferencesContract.read,
     handler: command(async ({ set }, signal: AbortSignal) => {

@@ -389,41 +389,21 @@ function PendingItemsStrip({ signals }: { signals: ComposerSignals }) {
     return event.kind === "automation";
   });
   const count = queued.length + events.length;
-  const messageLabel = t(
-    ($) => {
-      return $.chat.queue.message;
-    },
-    {
-      count: queued.length,
-    },
-  );
-  const eventLabel = t(
-    ($) => {
-      return $.chat.queue.event;
-    },
-    {
-      count: events.length,
-    },
-  );
+  const messageLabel = t("chat.queue.message", {
+    count: queued.length,
+  });
+  const eventLabel = t("chat.queue.event", {
+    count: events.length,
+  });
   const label =
     queued.length > 0 && events.length > 0
-      ? t(
-          ($) => {
-            return $.chat.queue.itemsWaitingTogether;
-          },
-          {
-            messages: messageLabel,
-            events: eventLabel,
-          },
-        )
-      : t(
-          ($) => {
-            return $.chat.queue.itemsWaiting;
-          },
-          {
-            items: queued.length > 0 ? messageLabel : eventLabel,
-          },
-        );
+      ? t("chat.queue.itemsWaitingTogether", {
+          messages: messageLabel,
+          events: eventLabel,
+        })
+      : t("chat.queue.itemsWaiting", {
+          items: queued.length > 0 ? messageLabel : eventLabel,
+        });
   if (count === 0) {
     return null;
   }
@@ -1261,12 +1241,10 @@ function TemplatePreviewPage({
                     html={documents?.[slideIndex]?.html ?? null}
                     frameRef={setThemedFrameRef}
                     loading="lazy"
-                    title={t(
-                      ($) => {
-                        return $.artifacts.templates.slideThumbnail;
-                      },
-                      { title: item.title, slideNumber: slideIndex + 1 },
-                    )}
+                    title={t("artifacts.templates.slideThumbnail", {
+                      title: item.title,
+                      slideNumber: slideIndex + 1,
+                    })}
                   />
                 </>
               );
@@ -1285,14 +1263,9 @@ function TemplatePreviewPage({
         <Button
           type="button"
           size="lg"
-          aria-label={t(
-            ($) => {
-              return $.artifacts.templates.selectTemplate;
-            },
-            {
-              title: item.title,
-            },
-          )}
+          aria-label={t("artifacts.templates.selectTemplate", {
+            title: item.title,
+          })}
           onClick={() => {
             setTheme(item.slug, selectedTheme.id);
             onSelect(item, presentationTemplateColorSystemId(selectedTheme.id));
@@ -1334,12 +1307,7 @@ function TemplateDetailStage({
     <div
       ref={focusRef}
       role="group"
-      aria-label={t(
-        ($) => {
-          return $.artifacts.templates.slidePreview;
-        },
-        { title },
-      )}
+      aria-label={t("artifacts.templates.slidePreview", { title })}
       tabIndex={0}
       onKeyDown={onKeyDown}
       className={TEMPLATE_DETAIL_STAGE}
@@ -1365,18 +1333,11 @@ function TemplateDetailStage({
             frameRef={frameRef}
             title={
               active
-                ? t(
-                    ($) => {
-                      return $.artifacts.templates.htmlPreview;
-                    },
-                    { title },
-                  )
-                : t(
-                    ($) => {
-                      return $.artifacts.templates.slideThumbnail;
-                    },
-                    { title, slideNumber: slideIndex + 1 },
-                  )
+                ? t("artifacts.templates.htmlPreview", { title })
+                : t("artifacts.templates.slideThumbnail", {
+                    title,
+                    slideNumber: slideIndex + 1,
+                  })
             }
             dataTestId={active ? `${title} detail HTML preview` : undefined}
             className={cn("z-40", !active && "invisible")}
@@ -1456,12 +1417,7 @@ function TemplateDetailThemeOptions({
             <button
               key={theme.id}
               type="button"
-              aria-label={t(
-                ($) => {
-                  return $.artifacts.templates.selectStyle;
-                },
-                { style: name },
-              )}
+              aria-label={t("artifacts.templates.selectStyle", { style: name })}
               aria-pressed={active}
               onClick={() => {
                 onSelect(theme);
@@ -2158,12 +2114,9 @@ function formatVoiceMessageClock(elapsedTime: number): ReactNode {
   if (remaining > VOICE_MESSAGE_TIME_LEFT_NOTICE_MS) {
     return formatVoiceRecordingDuration(elapsedTime);
   }
-  const timeLeft = i18n.t(
-    ($) => {
-      return $.chat.voice.timeLeft;
-    },
-    { time: formatVoiceClock(Math.max(0, Math.ceil(remaining / 1000))) },
-  );
+  const timeLeft = i18n.t("chat.voice.timeLeft", {
+    time: formatVoiceClock(Math.max(0, Math.ceil(remaining / 1000))),
+  });
   return remaining <= VOICE_MESSAGE_TIME_LEFT_WARNING_MS ? (
     <span className="text-destructive">{timeLeft}</span>
   ) : (
@@ -2797,14 +2750,7 @@ function useComposerFileUpload(
   const { t } = useTranslation();
   return (file) => {
     if (file.size > MAX_ATTACHMENT_UPLOAD_BYTES) {
-      toast.error(
-        t(
-          ($) => {
-            return $.chat.attachments.fileTooLarge;
-          },
-          { filename: file.name },
-        ),
-      );
+      toast.error(t("chat.attachments.fileTooLarge", { filename: file.name }));
       return false;
     }
     detach(uploadAttachment(file, rootSignal), Reason.DomCallback);

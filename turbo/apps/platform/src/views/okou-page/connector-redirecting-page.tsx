@@ -36,33 +36,18 @@ export function ConnectorRedirectingPage({
       connectorIcon={connectorIcon}
       title={
         hasError
-          ? t(
-              ($) => {
-                return $.connectors.redirect.errorTitle;
-              },
-              { connector: connectorLabel },
-            )
-          : t(
-              ($) => {
-                return $.connectors.redirect.redirectTitle;
-              },
-              { connector: connectorLabel },
-            )
+          ? t("connectors.redirect.errorTitle", { connector: connectorLabel })
+          : t("connectors.redirect.redirectTitle", {
+              connector: connectorLabel,
+            })
       }
       description={
         hasError
-          ? t(
-              ($) => {
-                return $.connectors.redirect.errorDescription;
-              },
-              { brandName },
-            )
-          : t(
-              ($) => {
-                return $.connectors.redirect.redirectDescription;
-              },
-              { connector: connectorLabel, brandName },
-            )
+          ? t("connectors.redirect.errorDescription", { brandName })
+          : t("connectors.redirect.redirectDescription", {
+              connector: connectorLabel,
+              brandName,
+            })
       }
     >
       <div className="flex flex-col items-center gap-4">
@@ -79,12 +64,10 @@ export function ConnectorRedirectingPage({
         )}
         {!hasError && showMobileHint && (
           <p className="w-72 max-w-full text-sm text-muted-foreground">
-            {t(
-              ($) => {
-                return $.connectors.redirect.mobileWarning;
-              },
-              { connector: connectorLabel, brandName },
-            )}
+            {t("connectors.redirect.mobileWarning", {
+              connector: connectorLabel,
+              brandName,
+            })}
           </p>
         )}
         <Link
@@ -92,12 +75,7 @@ export function ConnectorRedirectingPage({
           className={buttonVariants({ variant: "outline" })}
         >
           <ArrowLeft size={16} aria-hidden="true" />
-          {t(
-            ($) => {
-              return $.connectors.redirect.back;
-            },
-            { brandName },
-          )}
+          {t("connectors.redirect.back", { brandName })}
         </Link>
       </div>
       {connectorSlug === "mercury" ? (

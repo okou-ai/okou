@@ -2,7 +2,7 @@ import { command } from "ccstate";
 import { personalModelProvidersByTypeContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { orgRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { isNotFoundResponse, notFound } from "../../lib/error";
 import { consumePersonalCodexRateLimitResetCredit$ } from "../services/model-provider-subscription-usage.service";
@@ -60,11 +60,8 @@ const resetSubscriptionUsageInner$ = command(
 );
 
 export const meModelProvidersResetSubscriptionRoutes: readonly RouteEntry[] = [
-  {
-    route: personalModelProvidersByTypeContract.resetSubscriptionUsage,
-    handler: authRoute(
-      { requireOrganization: true, missingOrganizationStatus: 401 },
-      resetSubscriptionUsageInner$,
-    ),
-  },
+  orgRoute(
+    personalModelProvidersByTypeContract.resetSubscriptionUsage,
+    resetSubscriptionUsageInner$,
+  ),
 ];

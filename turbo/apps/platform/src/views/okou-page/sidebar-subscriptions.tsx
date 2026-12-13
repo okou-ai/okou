@@ -191,12 +191,9 @@ function AccountMenuSubscriptionProviderSection({
       ? t("settings.accountMenu.subscriptions.fiveHourLimit")
       : t("settings.accountMenu.subscriptions.weeklyLimit");
   };
-  const usageLabel = t(
-    ($) => {
-      return $.settings.accountMenu.subscriptions.usage;
-    },
-    { provider: label },
-  );
+  const usageLabel = t("settings.accountMenu.subscriptions.usage", {
+    provider: label,
+  });
 
   return (
     <section
@@ -457,22 +454,17 @@ function AccountMenuSubscriptionUsageBar({
             ? t("settings.accountMenu.subscriptions.limitReached")
             : displayPercent === null
               ? "—"
-              : t(
-                  ($) => {
-                    return $.settings.models.personal.status.left;
-                  },
-                  { percent: displayPercent },
-                )}
+              : t("settings.models.personal.status.left", {
+                  percent: displayPercent,
+                })}
         </span>
       </div>
       <span
         role="meter"
-        aria-label={t(
-          ($) => {
-            return $.settings.accountMenu.subscriptions.usageRemaining;
-          },
-          { provider: providerLabel, window: windowLabel },
-        )}
+        aria-label={t("settings.accountMenu.subscriptions.usageRemaining", {
+          provider: providerLabel,
+          window: windowLabel,
+        })}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={remainingPercent ?? undefined}

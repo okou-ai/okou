@@ -81,20 +81,14 @@ function codexDeviceAuthErrorMessage(
   brandName: BrandName,
 ): string {
   if (error.code === "CODEX_AUTH_JSON_SHAPE_INVALID") {
-    return i18n.t(
-      ($) => {
-        return $.settings.models.deviceAuth.codex.invalidTokenFormat;
-      },
-      { brandName },
-    );
+    return i18n.t("settings.models.deviceAuth.codex.invalidTokenFormat", {
+      brandName,
+    });
   }
   if (error.code === "CODEX_FREE_PLAN_REJECTED") {
-    return i18n.t(
-      ($) => {
-        return $.settings.models.deviceAuth.codex.freePlanRejected;
-      },
-      { brandName },
-    );
+    return i18n.t("settings.models.deviceAuth.codex.freePlanRejected", {
+      brandName,
+    });
   }
   return error.message;
 }

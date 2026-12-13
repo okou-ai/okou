@@ -192,12 +192,9 @@ function MailReconnectButton({
       {reconnecting ? <Loader2 size={15} className="animate-spin" /> : null}
       {reconnecting
         ? t("chat.mail.reconnecting")
-        : t(
-            ($) => {
-              return $.chat.mail.reconnectProvider;
-            },
-            { provider: provider === "gmail" ? "Gmail" : "Outlook" },
-          )}
+        : t("chat.mail.reconnectProvider", {
+            provider: provider === "gmail" ? "Gmail" : "Outlook",
+          })}
     </Button>
   );
 }
@@ -273,14 +270,9 @@ function MailMessageHeader({
           </div>
           <div className="mt-0.5 min-w-0 break-words text-xs leading-5 text-muted-foreground">
             <span>
-              {t(
-                ($) => {
-                  return $.chat.mail.recipientsLine;
-                },
-                {
-                  recipients: draft.to.join(", ") || "—",
-                },
-              )}
+              {t("chat.mail.recipientsLine", {
+                recipients: draft.to.join(", ") || "—",
+              })}
             </span>
             {draft.cc.length > 0 ? (
               <>
@@ -379,12 +371,7 @@ function MailBounceSummary({
     <p className="flex min-w-0 items-start gap-1.5 text-foreground">
       <CircleAlert aria-hidden="true" className={BOUNCE_ICON_CLASS_NAME} />
       <span className="min-w-0 break-words">
-        {t(
-          ($) => {
-            return $.chat.mail.bounceAll;
-          },
-          { count: bounces.length },
-        )}
+        {t("chat.mail.bounceAll", { count: bounces.length })}
         {sameReason ? (
           <>
             {" · "}
@@ -440,12 +427,7 @@ export function MailBounceNotice({
           <span className="group-open:hidden">
             {everyone
               ? t("chat.mail.bounceShowAddresses")
-              : t(
-                  ($) => {
-                    return $.chat.mail.bounceMore;
-                  },
-                  { count: folded.length },
-                )}
+              : t("chat.mail.bounceMore", { count: folded.length })}
           </span>
           <span className="hidden group-open:inline">
             {t("chat.mail.bounceShowLess")}
@@ -581,12 +563,7 @@ function MailMediaAttachmentPreview({
     <button
       type="button"
       onClick={onPreview}
-      aria-label={t(
-        ($) => {
-          return $.chat.attachments.previewFile;
-        },
-        { filename },
-      )}
+      aria-label={t("chat.attachments.previewFile", { filename })}
       className="group relative aspect-[10/9] w-[50px] max-w-full overflow-hidden rounded-lg border border-foreground/10 bg-muted/30 shadow-sm transition-all duration-200 hover:scale-[1.015] hover:border-foreground/20 hover:shadow-lg hover:shadow-black/10 dark:hover:shadow-black/30"
     >
       {kind === "image" ? (
@@ -625,14 +602,9 @@ function MailDraftInlineImage({
   if (imageUrl === undefined) {
     return (
       <span
-        aria-label={t(
-          ($) => {
-            return $.chat.attachments.loadingFile;
-          },
-          {
-            filename: image.alt,
-          },
-        )}
+        aria-label={t("chat.attachments.loadingFile", {
+          filename: image.alt,
+        })}
         className="my-2 inline-block aspect-video w-full rounded-lg bg-muted/50 align-middle animate-pulse"
       />
     );
@@ -640,14 +612,9 @@ function MailDraftInlineImage({
   if (imageUrl === null) {
     return (
       <span className="text-sm text-muted-foreground">
-        {t(
-          ($) => {
-            return $.chat.attachments.imageUnavailable;
-          },
-          {
-            filename: image.alt,
-          },
-        )}
+        {t("chat.attachments.imageUnavailable", {
+          filename: image.alt,
+        })}
       </span>
     );
   }
@@ -1346,12 +1313,7 @@ function MailDraftActions({
             className={buttonVariants({ variant: "outline", size: "sm" })}
           >
             <ExternalLink size={15} />
-            {t(
-              ($) => {
-                return $.chat.mail.openInProvider;
-              },
-              { provider: providerName },
-            )}
+            {t("chat.mail.openInProvider", { provider: providerName })}
           </a>
         ) : null}
         {active ? (
@@ -1446,15 +1408,10 @@ export function MailDraftPanel({
       <UnavailableMailDraftSidebar
         close={onClose}
         showCloseButton={showCloseButton}
-        message={t(
-          ($) => {
-            return $.chat.mail.reconnectDescription;
-          },
-          {
-            provider:
-              draftLoadable.data.provider === "gmail" ? "Gmail" : "Outlook",
-          },
-        )}
+        message={t("chat.mail.reconnectDescription", {
+          provider:
+            draftLoadable.data.provider === "gmail" ? "Gmail" : "Outlook",
+        })}
         action={
           <MailReconnectButton
             provider={draftLoadable.data.provider}

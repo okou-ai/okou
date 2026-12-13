@@ -83,15 +83,10 @@ function formatCreditBalance(
   credits: number,
   numberFormat: Intl.NumberFormat,
 ): string {
-  return i18n.t(
-    ($) => {
-      return $.settings.accountMenu.creditBalance;
-    },
-    {
-      count: credits,
-      value: numberFormat.format(credits),
-    },
-  );
+  return i18n.t("settings.accountMenu.creditBalance", {
+    count: credits,
+    value: numberFormat.format(credits),
+  });
 }
 
 function useAccountSessions() {

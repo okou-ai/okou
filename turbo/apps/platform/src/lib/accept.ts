@@ -75,12 +75,9 @@ function localizedApiError(code: string): string | undefined {
 function presentAcceptError(detail: AcceptErrorDetail): string | undefined {
   let message = detail.message;
   if (detail.kind === "http-status") {
-    message = i18n.t(
-      ($) => {
-        return $.global.errors.httpStatus;
-      },
-      { status: detail.status ?? 0 },
-    );
+    message = i18n.t("global.errors.httpStatus", {
+      status: detail.status ?? 0,
+    });
   } else if (detail.kind === "request-failed") {
     message = i18n.t("global.errors.requestFailed");
   } else if (detail.code) {

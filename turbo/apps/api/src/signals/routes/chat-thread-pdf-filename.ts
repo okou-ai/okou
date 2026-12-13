@@ -3,7 +3,7 @@ import { command } from "ccstate";
 
 import { badRequestMessage, notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindOrgAuth } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
@@ -34,16 +34,8 @@ const generate$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 200 as const, body: result.filename };
 });
 
+const generateRoute = bindOrgAuth({ requiredCapability: "chat-event:read" });
+
 export const chatThreadPdfFilenameRoutes: readonly RouteEntry[] = [
-  {
-    route: chatThreadPdfFilenameContract.generate,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "chat-event:read",
-      },
-      generate$,
-    ),
-  },
+  generateRoute(chatThreadPdfFilenameContract.generate, generate$),
 ];

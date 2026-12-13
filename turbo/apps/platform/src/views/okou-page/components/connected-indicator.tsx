@@ -31,12 +31,7 @@ export function ConnectedIndicator({
       ) : null}
       <span className={cn("min-w-0", wrap ? "break-all" : "truncate")}>
         {connectedDetail
-          ? t(
-              ($) => {
-                return $.works.connectedWithDetail;
-              },
-              { detail: connectedDetail },
-            )
+          ? t("works.connectedWithDetail", { detail: connectedDetail })
           : t("works.connected")}
       </span>
     </span>

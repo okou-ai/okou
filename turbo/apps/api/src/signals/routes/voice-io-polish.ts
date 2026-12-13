@@ -1,7 +1,7 @@
 import { voiceIoPolishSegmentsContract } from "@okouai/api-contracts/contracts/voice-io-polish";
 import { command } from "ccstate";
 
-import { authRoute } from "../auth/auth-route";
+import { orgSessionRoute } from "../auth/auth-route";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import {
   audioInputLifetimeQuota,
@@ -47,15 +47,5 @@ const postVoiceIoPolish$ = command(
 );
 
 export const voiceIoPolishRoutes: readonly RouteEntry[] = [
-  {
-    route: voiceIoPolishSegmentsContract.post,
-    handler: authRoute(
-      {
-        accept: ["session"],
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-      },
-      postVoiceIoPolish$,
-    ),
-  },
+  orgSessionRoute(voiceIoPolishSegmentsContract.post, postVoiceIoPolish$),
 ];

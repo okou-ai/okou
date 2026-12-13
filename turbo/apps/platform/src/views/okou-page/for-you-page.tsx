@@ -250,9 +250,7 @@ function ForYouCover() {
                     <Radio
                       value={option.id}
                       aria-label={t(
-                        ($) => {
-                          return $.chat.agentSuggestions.forYou.cover.option;
-                        },
+                        "chat.agentSuggestions.forYou.cover.option",
                         { index: index + 1 },
                       )}
                       className="absolute top-1.5 right-1.5 focus-visible:ring-0"
@@ -387,14 +385,9 @@ function ForYouHeader({
         )}
         <span role="status" className="sr-only">
           {remaining !== undefined
-            ? t(
-                ($) => {
-                  return $.chat.agentSuggestions.forYou.remaining;
-                },
-                {
-                  total: remaining,
-                },
-              )
+            ? t("chat.agentSuggestions.forYou.remaining", {
+                total: remaining,
+              })
             : null}
         </span>
       </div>

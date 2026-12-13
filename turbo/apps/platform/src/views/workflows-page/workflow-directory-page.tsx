@@ -76,12 +76,7 @@ function WorkflowRow({
         <Link
           pathname={ROUTES.workflowDetailAutomations}
           options={{ pathParams: { workflowId: workflow.id } }}
-          aria-label={i18n.t(
-            ($) => {
-              return $.workflows.list.open;
-            },
-            { title },
-          )}
+          aria-label={i18n.t("workflows.list.open", { title })}
           className="flex min-w-0 flex-1 basis-full items-center gap-3 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring sm:basis-auto"
         >
           <WorkflowRowIcon entries={entries} />
@@ -105,12 +100,7 @@ function WorkflowRow({
             </span>
             {!workflow.shadowedBy ? (
               <span className="truncate text-xs text-muted-foreground">
-                {i18n.t(
-                  ($) => {
-                    return $.workflows.workspace.usedFor;
-                  },
-                  { name: workflow.name },
-                )}
+                {i18n.t("workflows.workspace.usedFor", { name: workflow.name })}
               </span>
             ) : null}
           </span>

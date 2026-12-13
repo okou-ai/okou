@@ -2,19 +2,13 @@ import { emailSubscriptionContract } from "@okouai/api-contracts/contracts/email
 import { command } from "ccstate";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { orgSessionRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import {
   emailSubscription$,
   updateEmailSubscription$,
 } from "../services/email-subscription.service";
-
-const emailSubscriptionAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  accept: ["session"],
-} as const;
 
 const getEmailSubscription$ = command(
   async ({ get, set }, signal: AbortSignal) => {
@@ -46,12 +40,6 @@ const putEmailSubscription$ = command(
 );
 
 export const emailSubscriptionRoutes: readonly RouteEntry[] = [
-  {
-    route: emailSubscriptionContract.get,
-    handler: authRoute(emailSubscriptionAuth, getEmailSubscription$),
-  },
-  {
-    route: emailSubscriptionContract.update,
-    handler: authRoute(emailSubscriptionAuth, putEmailSubscription$),
-  },
+  orgSessionRoute(emailSubscriptionContract.get, getEmailSubscription$),
+  orgSessionRoute(emailSubscriptionContract.update, putEmailSubscription$),
 ];

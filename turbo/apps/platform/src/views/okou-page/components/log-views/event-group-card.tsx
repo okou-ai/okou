@@ -330,15 +330,10 @@ function TaskEventGroupCard({
             )}
             {toolCount > 0 && (
               <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground shrink-0">
-                {t(
-                  ($) => {
-                    return $.activity.events.steps;
-                  },
-                  {
-                    count: toolCount,
-                    formattedCount: numberFormat.format(toolCount),
-                  },
-                )}
+                {t("activity.events.steps", {
+                  count: toolCount,
+                  formattedCount: numberFormat.format(toolCount),
+                })}
               </span>
             )}
             <span className="flex-1" />
@@ -626,12 +621,7 @@ function getTodoOperationErrors(group: EventGroup): {
 
     const content =
       operation.result.content.trim() ||
-      i18n.t(
-        ($) => {
-          return $.activity.events.toolFailed;
-        },
-        { toolName: operation.toolName },
-      );
+      i18n.t("activity.events.toolFailed", { toolName: operation.toolName });
     return [
       {
         content,
@@ -860,34 +850,19 @@ function CollapsedToolGroup({
   const count = group.operations.length;
   const label =
     group.toolName === "Read"
-      ? t(
-          ($) => {
-            return $.activity.events.files;
-          },
-          {
+      ? t("activity.events.files", {
+          count,
+          formattedCount: numberFormat.format(count),
+        })
+      : group.toolName === "Grep"
+        ? t("activity.events.searches", {
             count,
             formattedCount: numberFormat.format(count),
-          },
-        )
-      : group.toolName === "Grep"
-        ? t(
-            ($) => {
-              return $.activity.events.searches;
-            },
-            {
-              count,
-              formattedCount: numberFormat.format(count),
-            },
-          )
-        : t(
-            ($) => {
-              return $.activity.events.calls;
-            },
-            {
-              count,
-              formattedCount: numberFormat.format(count),
-            },
-          );
+          })
+        : t("activity.events.calls", {
+            count,
+            formattedCount: numberFormat.format(count),
+          });
   const operationKeyCounts = new Map<string, number>();
 
   return (

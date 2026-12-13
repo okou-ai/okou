@@ -77,14 +77,9 @@ export function SubscriptionUsageRing({
                 ? t("settings.accountMenu.subscriptions.limitReached")
                 : remaining === null
                   ? "—"
-                  : t(
-                      ($) => {
-                        return $.settings.models.personal.status.left;
-                      },
-                      {
-                        percent: percentFormat.format(remaining / 100),
-                      },
-                    );
+                  : t("settings.models.personal.status.left", {
+                      percent: percentFormat.format(remaining / 100),
+                    });
             return `${label}: ${value}`;
           })
           .join("; ")}

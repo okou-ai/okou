@@ -872,14 +872,9 @@ function CredentialImpact({
       <p>
         {credential.hosts.length === 0
           ? t("ssh.credential.unused")
-          : t(
-              ($) => {
-                return $.ssh.credential.sharedHelp;
-              },
-              {
-                count: credential.hosts.length,
-              },
-            )}
+          : t("ssh.credential.sharedHelp", {
+              count: credential.hosts.length,
+            })}
       </p>
       {credential.hosts.length > 0 && (
         <ul className="grid list-disc gap-1 pl-5 leading-6 marker:text-muted-foreground">
@@ -1622,12 +1617,7 @@ function TailscaleHostLabel({
   return (
     <p className="text-sm text-muted-foreground">
       {config
-        ? t(
-            ($) => {
-              return $.tailscale.protectedHost;
-            },
-            { name: config.name },
-          )
+        ? t("tailscale.protectedHost", { name: config.name })
         : t("tailscale.title")}
     </p>
   );

@@ -1,7 +1,7 @@
 import { command } from "ccstate";
 import { iosLiveActivitiesContract } from "@okouai/api-contracts/contracts/ios-live-activities";
 import { authContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindAuth } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 
@@ -41,13 +41,9 @@ const end$ = command(async ({ get }, signal: AbortSignal) => {
   return { status: 200 as const, body: { success: true as const } };
 });
 
+const liveActivityRoute = bindAuth({});
+
 export const iosLiveActivitiesRoutes: readonly RouteEntry[] = [
-  {
-    route: iosLiveActivitiesContract.register,
-    handler: authRoute({}, register$),
-  },
-  {
-    route: iosLiveActivitiesContract.end,
-    handler: authRoute({}, end$),
-  },
+  liveActivityRoute(iosLiveActivitiesContract.register, register$),
+  liveActivityRoute(iosLiveActivitiesContract.end, end$),
 ];

@@ -9,7 +9,7 @@ import { createErrorResponse } from "@okouai/api-contracts/contracts/errors";
 import { badRequestMessage, notFound } from "../../lib/error";
 import { isAllowedUploadType } from "../../lib/uploads-constants";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindAuth } from "../auth/auth-route";
 import { bodyResultOf, queryOf } from "../context/request";
 import { discordClient } from "../external/discord-client";
 import {
@@ -210,19 +210,15 @@ const writeAuth = {
   missingOrganizationStatus: 401,
   requiredCapability: "discord:write",
 } as const;
-const readAuth = { ...writeAuth, requiredCapability: "discord:read" } as const;
+const readRoute = bindAuth({
+  ...writeAuth,
+  requiredCapability: "discord:read",
+});
+
+const writeRoute = bindAuth(writeAuth);
 
 export const integrationsDiscordFileRoutes: readonly RouteEntry[] = [
-  {
-    route: integrationsDiscordUploadInitContract.init,
-    handler: authRoute(writeAuth, init$),
-  },
-  {
-    route: integrationsDiscordUploadCompleteContract.complete,
-    handler: authRoute(writeAuth, complete$),
-  },
-  {
-    route: integrationsDiscordDownloadFileContract.fileUrl,
-    handler: authRoute(readAuth, fileUrl$),
-  },
+  writeRoute(integrationsDiscordUploadInitContract.init, init$),
+  writeRoute(integrationsDiscordUploadCompleteContract.complete, complete$),
+  readRoute(integrationsDiscordDownloadFileContract.fileUrl, fileUrl$),
 ];

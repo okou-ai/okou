@@ -39,18 +39,11 @@ function ChatShareSelectionControls({
         role="status"
       >
         {phase === "created"
-          ? t(
-              ($) => {
-                return $.chat.sharing.linkCreated;
-              },
-              { count: selectedCount },
-            )
-          : t(
-              ($) => {
-                return $.chat.sharing.selectedOfTotal;
-              },
-              { count: selectedCount, total: selectableCount },
-            )}
+          ? t("chat.sharing.linkCreated", { count: selectedCount })
+          : t("chat.sharing.selectedOfTotal", {
+              count: selectedCount,
+              total: selectableCount,
+            })}
       </span>
       {phase === "selecting" ? (
         <Button

@@ -41,12 +41,7 @@ export function EmailUnsubscribePage() {
               {t("lifecycle.emailUnsubscribe.doneTitle")}
             </h1>
             <p className="text-sm text-muted-foreground">
-              {t(
-                ($) => {
-                  return $.lifecycle.emailUnsubscribe.body;
-                },
-                { brandName },
-              )}
+              {t("lifecycle.emailUnsubscribe.body", { brandName })}
             </p>
           </div>
         ) : (
@@ -56,12 +51,7 @@ export function EmailUnsubscribePage() {
                 {t("lifecycle.emailUnsubscribe.confirmTitle")}
               </h1>
               <p className="text-sm text-muted-foreground">
-                {t(
-                  ($) => {
-                    return $.lifecycle.emailUnsubscribe.body;
-                  },
-                  { brandName },
-                )}
+                {t("lifecycle.emailUnsubscribe.body", { brandName })}
               </p>
             </div>
             <Button

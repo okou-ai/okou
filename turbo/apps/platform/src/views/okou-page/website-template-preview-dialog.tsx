@@ -79,14 +79,9 @@ function WebsiteTemplatePreviewDialog({
               }`}
             />
             <iframe
-              title={t(
-                ($) => {
-                  return $.artifacts.templates.fullPreview;
-                },
-                {
-                  title: item.title,
-                },
-              )}
+              title={t("artifacts.templates.fullPreview", {
+                title: item.title,
+              })}
               src={item.previewUrl}
               sandbox="allow-same-origin allow-scripts"
               className="h-full w-full border-0 bg-background"

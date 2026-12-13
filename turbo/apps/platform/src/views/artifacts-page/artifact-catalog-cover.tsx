@@ -110,12 +110,7 @@ export function useArtifactKindLabel(kind: ArtifactDisplayKind): string {
 function useArtifactKindIconLabel(kind: ArtifactCatalogKind): string {
   const { t } = useTranslation();
   const kindLabel = useArtifactKindLabel(kind);
-  return t(
-    ($) => {
-      return $.artifacts.catalog.kindIcon;
-    },
-    { kind: kindLabel },
-  );
+  return t("artifacts.catalog.kindIcon", { kind: kindLabel });
 }
 
 function ArtifactKindIcon({ kind }: { readonly kind: ArtifactCatalogKind }) {

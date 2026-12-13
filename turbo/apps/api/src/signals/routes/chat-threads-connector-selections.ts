@@ -5,7 +5,7 @@ import { chatThreadConnectorSelectionContract } from "@okouai/api-contracts/cont
 
 import { badRequestMessage, notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindOrgAuth } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { publishChatThreadDetailChangedSafely } from "../external/realtime";
 
@@ -85,29 +85,15 @@ const clearSelectionInner$ = command(
   },
 );
 
-const readAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  requiredCapability: "chat-thread:read",
-} as const;
+const readRoute = bindOrgAuth({ requiredCapability: "chat-thread:read" });
 
-const writeAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  requiredCapability: "chat-thread:write",
-} as const;
+const writeRoute = bindOrgAuth({ requiredCapability: "chat-thread:write" });
 
 export const chatThreadConnectorSelectionRoutes: readonly RouteEntry[] = [
-  {
-    route: chatThreadConnectorSelectionContract.get,
-    handler: authRoute(readAuth, getSelectionsInner$),
-  },
-  {
-    route: chatThreadConnectorSelectionContract.update,
-    handler: authRoute(writeAuth, updateSelectionInner$),
-  },
-  {
-    route: chatThreadConnectorSelectionContract.clear,
-    handler: authRoute(writeAuth, clearSelectionInner$),
-  },
+  readRoute(chatThreadConnectorSelectionContract.get, getSelectionsInner$),
+  writeRoute(
+    chatThreadConnectorSelectionContract.update,
+    updateSelectionInner$,
+  ),
+  writeRoute(chatThreadConnectorSelectionContract.clear, clearSelectionInner$),
 ];

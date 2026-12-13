@@ -1,4 +1,4 @@
-import type { Namespace, SelectorParam } from "i18next";
+import type { Namespace, SelectorParam, TOptions } from "i18next";
 import type common from "./locales/en-US/common.json";
 
 // Derive the same paths as the selector API. Plain leaves are strings,
@@ -13,6 +13,16 @@ type LabelPaths<T, Plural extends boolean> = {
 
 type Labels = Parameters<SelectorParam<"common">>[0];
 
+// Direct keys use the shipped namespace and return text, even with interpolation.
+type LabelOptions = TOptions & {
+  defaultValue?: string;
+  keyPrefix?: never;
+  keySeparator?: ".";
+  nsSeparator?: ":";
+  returnDetails?: false;
+  returnObjects?: false;
+};
+
 declare module "i18next" {
   interface CustomTypeOptions {
     enableSelector: true;
@@ -26,10 +36,11 @@ declare module "i18next" {
   interface TFunction<Ns extends Namespace, KPrefix> {
     (
       key: KPrefix extends undefined ? LabelPaths<Labels, false> : never,
+      options?: LabelOptions,
     ): string;
     (
       key: KPrefix extends undefined ? LabelPaths<Labels, true> : never,
-      options: { count: number; returnDetails?: false },
+      options: LabelOptions & { count: number },
     ): string;
   }
 }

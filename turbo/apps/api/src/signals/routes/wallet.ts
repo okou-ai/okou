@@ -6,7 +6,7 @@ import {
 import { command, computed } from "ccstate";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
+import { bindOrgAuth, orgSessionRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import { setResHeader$ } from "../context/hono";
 import type { RouteEntry } from "../route-entry";
@@ -499,96 +499,36 @@ const userInfo$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-const readAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
+const readRoute = bindOrgAuth({
   acceptAnySandboxCapability: true,
   accept: ["agent"],
-} as const;
-const agentAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
+});
+const agentRoute = bindOrgAuth({
   requiredCapability: "wallet:write",
   accept: ["agent"],
-} as const;
-const userAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  accept: ["session"],
-} as const;
+});
 
 export const walletRoutes: readonly RouteEntry[] = [
-  {
-    route: walletUserContract.paymentMethods,
-    handler: authRoute(userAuth, userPaymentMethods$),
-  },
-  {
-    route: walletUserContract.spendStatus,
-    handler: authRoute(userAuth, spendStatus$),
-  },
-  {
-    route: walletUserContract.activity,
-    handler: authRoute(userAuth, userActivity$),
-  },
-  {
-    route: walletUserContract.transactions,
-    handler: authRoute(userAuth, userTransactions$),
-  },
-  {
-    route: walletUserContract.status,
-    handler: authRoute(userAuth, userStatus$),
-  },
-  {
-    route: walletUserContract.connect,
-    handler: authRoute(userAuth, userConnect$),
-  },
-  {
-    route: walletUserContract.disconnect,
-    handler: authRoute(userAuth, userDisconnect$),
-  },
-  {
-    route: walletContract.listSpends,
-    handler: authRoute(readAuth, listSpends$),
-  },
-  {
-    route: walletContract.transactions,
-    handler: authRoute(readAuth, transactions$),
-  },
-  {
-    route: walletContract.paymentMethods,
-    handler: authRoute(readAuth, paymentMethods$),
-  },
-  {
-    route: walletContract.paymentMethod,
-    handler: authRoute(readAuth, paymentMethod$),
-  },
-  { route: walletContract.userInfo, handler: authRoute(readAuth, userInfo$) },
-  {
-    route: walletUserContract.connectStatus,
-    handler: authRoute(userAuth, connectStatus$),
-  },
-  { route: walletContract.status, handler: authRoute(readAuth, status$) },
-  { route: walletContract.connect, handler: authRoute(readAuth, connect$) },
-  {
-    route: walletContract.disconnect,
-    handler: authRoute(readAuth, disconnect$),
-  },
-  {
-    route: walletContract.createSpend,
-    handler: authRoute(agentAuth, createSpend$),
-  },
-  { route: walletContract.getSpend, handler: authRoute(readAuth, getSpend$) },
-  {
-    route: walletContract.cancelSpend,
-    handler: authRoute(agentAuth, cancelSpend$),
-  },
-  {
-    route: walletContract.spendCredentials,
-    handler: authRoute(agentAuth, spendCredentials$),
-  },
+  orgSessionRoute(walletUserContract.paymentMethods, userPaymentMethods$),
+  orgSessionRoute(walletUserContract.spendStatus, spendStatus$),
+  orgSessionRoute(walletUserContract.activity, userActivity$),
+  orgSessionRoute(walletUserContract.transactions, userTransactions$),
+  orgSessionRoute(walletUserContract.status, userStatus$),
+  orgSessionRoute(walletUserContract.connect, userConnect$),
+  orgSessionRoute(walletUserContract.disconnect, userDisconnect$),
+  readRoute(walletContract.listSpends, listSpends$),
+  readRoute(walletContract.transactions, transactions$),
+  readRoute(walletContract.paymentMethods, paymentMethods$),
+  readRoute(walletContract.paymentMethod, paymentMethod$),
+  readRoute(walletContract.userInfo, userInfo$),
+  orgSessionRoute(walletUserContract.connectStatus, connectStatus$),
+  readRoute(walletContract.status, status$),
+  readRoute(walletContract.connect, connect$),
+  readRoute(walletContract.disconnect, disconnect$),
+  agentRoute(walletContract.createSpend, createSpend$),
+  readRoute(walletContract.getSpend, getSpend$),
+  agentRoute(walletContract.cancelSpend, cancelSpend$),
+  agentRoute(walletContract.spendCredentials, spendCredentials$),
   // Register this literal before the generic /connectors/:connectorSlug/callback.
-  {
-    route: walletCallbackContract.callback,
-    handler: authRoute(userAuth, callback$),
-  },
+  orgSessionRoute(walletCallbackContract.callback, callback$),
 ];
