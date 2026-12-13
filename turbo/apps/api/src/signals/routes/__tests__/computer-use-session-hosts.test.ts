@@ -1132,6 +1132,24 @@ describe("Native Computer Use session authentication", () => {
         topic: computerUseAccessChangedEvent,
       }),
     ).toBe(5);
+    // Shortening the approval must terminate sessions carrying a later deadline.
+    await accept(
+      remoteDevices.setAccess({
+        headers: sessionHeaders,
+        params: { deviceId: device.id },
+        body: {
+          mode: "until",
+          expiresAt: new Date(nowDate().getTime() + 60_000).toISOString(),
+        },
+      }),
+      [200],
+    );
+    expect(
+      countPublishedTo(context.mocks, {
+        channel,
+        topic: computerUseAccessRevokedEvent,
+      }),
+    ).toBe(2);
   });
 
   it("enforces macOS Desktop and Linux okou-gateway minimum supported versions independently", async () => {

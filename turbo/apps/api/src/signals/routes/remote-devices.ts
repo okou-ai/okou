@@ -24,6 +24,7 @@ import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { and, eq, exists, isNull, ne, or, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { badRequestMessage, notFound } from "../../lib/error";
+import { pgBooleanDecoder } from "../../lib/db-structured-result";
 import { nowDate } from "../../lib/time";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { bindAuth } from "../auth/auth-route";
@@ -256,12 +257,29 @@ const setAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const allowed = body.data.mode !== "denied";
   const db = set(writeDb$);
+  // Serialize grant changes on this registration and compare with the policy
+  // being replaced. Only a shorter deadline or a denial cuts live sessions.
+  const previous = db.$with("previous_access").as(
+    db
+      .select({
+        shortened: sql`${remoteDevices.accessAllowed}
+        AND (${remoteDevices.accessExpiresAt} IS NULL OR
+          ${remoteDevices.accessExpiresAt} > ${sql.param(expiresAt, remoteDevices.accessExpiresAt)}::timestamp)`
+          .mapWith(pgBooleanDecoder)
+          .as("shortened"),
+      })
+      .from(remoteDevices)
+      .where(ownedConnection(remoteDevices, owner, deviceId))
+      .for("update"),
+  );
   const [changed] = await db
+    .with(previous)
     .update(remoteDevices)
     .set({
       accessAllowed: allowed,
       accessExpiresAt: expiresAt,
     })
+    .from(previous)
     .where(
       and(
         ownedConnection(remoteDevices, owner, deviceId),
@@ -273,6 +291,7 @@ const setAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
     )
     .returning({
       ...remoteDeviceFields,
+      shortened: previous.shortened,
       auditEventId: deviceAudit(remoteDevices, "device.access_changed").as(
         "audit_event_id",
       ),
@@ -294,8 +313,12 @@ const setAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (changed || body.data.mode === "denied") {
     await set(
       notifyDesktopHostsAccessChanged$,
-      // A finite replacement may shorten an outstanding tunnel ticket.
-      { owner, deviceId, revoked: !allowed || expiresAt !== null },
+      {
+        owner,
+        deviceId,
+        revoked:
+          !allowed || (expiresAt !== null && changed?.shortened === true),
+      },
       signal,
     );
   }

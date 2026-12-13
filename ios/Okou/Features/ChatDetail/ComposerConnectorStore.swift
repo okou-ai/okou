@@ -22,9 +22,7 @@ final class ComposerConnectorStore {
     var connectors: [ChatComposerConnector] { connectedServices ?? [] }
     fileprivate var reconnectIDs: Set<String> = []
     fileprivate(set) var remotes: ChatRemotesOverview?
-    fileprivate(set) var threadAccess: ChatThreadRemoteAccess?
     fileprivate(set) var currentComputerAccess: ChatComputerAccess?
-    fileprivate(set) var vncConnections: [ChatVncConnection] = []
     /// Distinguishes composers whose snapshots reach the same revision.
     fileprivate let origin = UUID()
     fileprivate var revision = 0
@@ -36,12 +34,6 @@ final class ComposerConnectorStore {
     /// Only offer reconnect for an inspected account that is still in this overview.
     func reconnectAccountIDs(for connector: ChatComposerConnector) -> [String] {
       connector.access.accounts.compactMap { reconnectIDs.contains($0.id) ? $0.id : nil }
-    }
-
-    /// A chat's own hosts, or the workspace's before the chat exists.
-    func hosts(_ protocol: ChatRemoteProtocol) -> [ChatRemoteHost] {
-      if let threadAccess { return `protocol` == .ssh ? threadAccess.ssh : threadAccess.vnc }
-      return (`protocol` == .ssh ? remotes?.sshHosts : remotes?.vncHosts) ?? []
     }
   }
   private let snapshotState = CCState.State(Snapshot())
@@ -114,7 +106,6 @@ final class ComposerConnectorStore {
   }
   var connectors: [ChatComposerConnector] { snapshot.connectors }
   var currentComputerAccess: ChatComputerAccess? { snapshot.currentComputerAccess }
-  var vncConnections: [ChatVncConnection] { snapshot.vncConnections }
 
   private func publish(_ change: (inout Snapshot) -> Void) {
     var next = snapshot
@@ -210,9 +201,7 @@ final class ComposerConnectorStore {
         guard let self, !closed, request == generation else { return }
         publish { snapshot in
           snapshot.remotes = value.overview
-          snapshot.threadAccess = value.access
           snapshot.currentComputerAccess = value.computer
-          snapshot.vncConnections = value.connections
         }
       }, didFail: didFail)
   }
@@ -246,41 +235,6 @@ final class ComposerConnectorStore {
           notice = String(
             localized: "Settings checked. Review the current choices before continuing.")
         }
-      }
-    }
-  }
-
-  func hosts(_ protocol: ChatRemoteProtocol) -> [ChatRemoteHost] { snapshot.hosts(`protocol`) }
-  /// A host's explicit choice. A view passes the status it resolved.
-  func choice(
-    _ host: ChatRemoteHost, protocol: ChatRemoteProtocol, in status: Status? = nil
-  ) -> Bool? {
-    if threadID != nil { return host.overrideEnabled }
-    return (status ?? self.status).pendingOptions.initialRemoteAccessOverrides.first {
-      $0.protocol == `protocol` && $0.connectionId == host.connectionId
-    }?.enabled
-  }
-  func enabled(
-    _ host: ChatRemoteHost, protocol: ChatRemoteProtocol, in status: Status? = nil
-  ) -> Bool {
-    choice(host, protocol: `protocol`, in: status) ?? host.defaultEnabled
-  }
-  func setRemote(_ host: ChatRemoteHost, protocol: ChatRemoteProtocol, enabled: Bool?) async {
-    guard !isSaving, !closed else { return }
-    if let threadID {
-      await perform {
-        try await service.setRemote(
-          threadID: threadID, protocol: `protocol`, connectionID: host.connectionId,
-          enabled: enabled)
-      }
-    } else {
-      pendingOptions.initialRemoteAccessOverrides.removeAll {
-        $0.protocol == `protocol` && $0.connectionId == host.connectionId
-      }
-      if let enabled {
-        pendingOptions.initialRemoteAccessOverrides.append(
-          ChatRemoteOverride(
-            protocol: `protocol`, connectionId: host.connectionId, enabled: enabled))
       }
     }
   }

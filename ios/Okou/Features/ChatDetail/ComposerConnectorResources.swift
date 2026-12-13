@@ -7,9 +7,7 @@ import Foundation
 final class ComposerConnectorResources {
   struct Remote: Sendable {
     let overview: ChatRemotesOverview
-    let access: ChatThreadRemoteAccess?
     let computer: ChatComputerAccess?
-    let connections: [ChatVncConnection]
   }
 
   /// The workspace session's Store, which keeps these reads' graph values.
@@ -135,8 +133,7 @@ final class ComposerConnectorResources {
               computer = try await service.computerAccess(threadID: threadID)
             }
             try Task.checkCancellation()
-            return Remote(
-              overview: overview, access: nil, computer: computer, connections: [])
+            return Remote(overview: overview, computer: computer)
           }
           try Task.checkCancellation()
           try signal.checkCancellation()

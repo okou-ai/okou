@@ -59,8 +59,6 @@ import * as variableSchema from "./schema/variable";
 import * as connectorSchema from "./runtime/connector";
 import * as chatThreadConnectorSelectionSchema from "./schema/chat-thread-connector-selection";
 import * as connectorPermissionGrantSchema from "./schema/connector-permission-grant";
-import * as chatThreadSshAccessOverrideSchema from "./schema/chat-thread-ssh-access-override";
-import * as chatThreadVncAccessOverrideSchema from "./schema/chat-thread-vnc-access-override";
 import * as builtinConnectorExternalCodeSessionSchema from "./schema/connector-external-code-session";
 import * as modelProviderAuthSessionSchema from "./schema/model-provider-auth-session";
 import * as builtinConnectorOauthDeviceAuthorizationSessionSchema from "./schema/connector-oauth-device-authorization-session";
@@ -125,8 +123,6 @@ import * as workflowSchema from "./schema/workflow";
 import * as workflowAutomationRuntime from "./runtime/workflow-automation";
 import * as workflowScheduleSkipSchema from "./schema/workflow-schedule-skip";
 import { computerUseAuthorizationRequests } from "./schema/computer-use-host";
-import * as vncAuthorizationSchema from "./schema/vnc-authorization";
-import * as sshAuthorizationSchema from "./schema/ssh-authorization";
 import * as desktopShellAuthorizationSchema from "./schema/desktop-shell-authorization";
 import * as computerUseHostRuntime from "./runtime/computer-use-host";
 import * as userFeatureSwitchesSchema from "./schema/user-feature-switches";
@@ -254,8 +250,6 @@ export const schema = {
   ...connectorSchema,
   ...chatThreadConnectorSelectionSchema,
   ...connectorPermissionGrantSchema,
-  ...chatThreadSshAccessOverrideSchema,
-  ...chatThreadVncAccessOverrideSchema,
   ...builtinConnectorExternalCodeSessionSchema,
   ...modelProviderAuthSessionSchema,
   ...builtinConnectorOauthDeviceAuthorizationSessionSchema,
@@ -305,8 +299,6 @@ export const schema = {
   computerUseAuthorizationRequests,
   ...workspaceSchema,
   ...desktopShellAuthorizationSchema,
-  ...sshAuthorizationSchema,
-  ...vncAuthorizationSchema,
   ...computerUseHostRuntime,
   ...userFeatureSwitchesSchema,
   ...userDisabledPaidToolsSchema,
