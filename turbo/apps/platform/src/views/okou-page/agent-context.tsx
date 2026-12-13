@@ -248,13 +248,6 @@ function UsageRows({ usage }: { usage: Usage }) {
           {format.format(usage.timing.toolCalls)}
         </div>
       ) : null}
-      {usage.partial ? (
-        <p className="pt-2 text-xs text-muted-foreground">
-          {t(($) => {
-            return $.agentContext.partial;
-          })}
-        </p>
-      ) : null}
     </div>
   );
 }

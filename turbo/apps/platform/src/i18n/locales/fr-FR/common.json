@@ -335,7 +335,6 @@
     "inputTokens": "{{input}} jetons",
     "instructions": "Instructions",
     "output": "Sortie",
-    "partial": "Les compteurs ne couvrent qu’une partie de l’utilisation.",
     "rate": "{{rate}} t/s",
     "read": "Lecture du cache",
     "results": "Résultats des outils",

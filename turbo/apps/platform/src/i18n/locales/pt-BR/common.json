@@ -335,7 +335,6 @@
     "inputTokens": "{{input}} tokens",
     "instructions": "Instruções",
     "output": "Saída",
-    "partial": "Apenas parte do consumo foi registrada.",
     "rate": "{{rate}} t/s",
     "read": "Leitura do cache",
     "results": "Resultados das ferramentas",

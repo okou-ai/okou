@@ -321,7 +321,6 @@
     "inputTokens": "{{input}} token",
     "instructions": "Instruksi",
     "output": "Output",
-    "partial": "Hanya sebagian penggunaan yang tercatat.",
     "rate": "{{rate}} t/s",
     "read": "Baca cache",
     "results": "Hasil alat",

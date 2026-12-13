@@ -321,7 +321,6 @@
     "inputTokens": "{{input}} 토큰",
     "instructions": "지침",
     "output": "출력",
-    "partial": "일부 사용량만 기록되었습니다.",
     "rate": "{{rate}} t/s",
     "read": "캐시 읽기",
     "results": "도구 결과",

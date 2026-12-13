@@ -321,7 +321,6 @@
     "inputTokens": "{{input}} トークン",
     "instructions": "指示",
     "output": "出力",
-    "partial": "一部の使用量のみ記録されています。",
     "rate": "{{rate}} t/s",
     "read": "キャッシュ読込",
     "results": "ツールの結果",
