@@ -332,13 +332,271 @@ fn assert_dir_empty(path: &Path) -> TestResult {
     Ok(())
 }
 
-#[tokio::test]
-async fn packaged_codex_full_happy_path_and_isolation() -> TestResult {
-    assert!(
-        Path::new(REAL_CODEX_BINARY).exists(),
-        "packaged codex binary must exist at {REAL_CODEX_BINARY}"
-    );
+fn resolve_python3_executable() -> TestResult<(PathBuf, Option<std::ffi::OsString>)> {
+    let system_python = PathBuf::from("/usr/bin/python3");
+    if system_python.is_file() {
+        return Ok((system_python, None));
+    }
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            let candidate = dir.join("python3");
+            if candidate.is_file() {
+                return Ok((candidate, std::env::var_os("LD_LIBRARY_PATH")));
+            }
+        }
+    }
+    Err("python3 executable not found for codex app-server test peer".into())
+}
 
+fn sh_single_quote(value: &str) -> String {
+    let mut out = String::with_capacity(value.len() + 2);
+    out.push('\'');
+    for ch in value.chars() {
+        if ch == '\'' {
+            out.push_str("'\\''");
+        } else {
+            out.push(ch);
+        }
+    }
+    out.push('\'');
+    out
+}
+
+/// Writes a controlled Codex `app-server --listen stdio://` test peer that
+/// reads `$CODEX_HOME/config.toml` and `$CODEX_HOME/auth.json`, trusts
+/// `$SSL_CERT_FILE`, and makes real HTTPS requests to [`ControlledHttpsServer`].
+///
+/// Routine CI runs inside the Rust toolchain container where the rootfs
+/// `/usr/bin/codex` binary is not installed; this peer exercises the real
+/// `guest-agent` binary, workspace/auth/config generation, proxy CA env
+/// propagation, TLS handshake, JSON-RPC framing, and response mapping.
+fn write_codex_http_peer(dir: &Path) -> TestResult<PathBuf> {
+    let py_path = dir.join("codex_http_peer.py");
+    fs::write(
+        &py_path,
+        r#"import base64
+import datetime
+import json
+import os
+import re
+import ssl
+import sys
+import urllib.error
+import urllib.request
+
+try:
+    import tomllib
+except ImportError:
+    tomllib = None
+
+KNOWN_PLANS = {"free", "plus", "pro", "team", "business", "enterprise", "edu"}
+
+
+def load_base_url(codex_home):
+    cfg_path = os.path.join(codex_home, "config.toml")
+    if not os.path.isfile(cfg_path):
+        return None
+    with open(cfg_path, "rb") as fh:
+        raw = fh.read()
+    if tomllib is not None:
+        parsed = tomllib.loads(raw.decode("utf-8"))
+        return parsed.get("chatgpt_base_url")
+    match = re.search(r'^\s*chatgpt_base_url\s*=\s*"([^"]+)"', raw.decode("utf-8"), re.M)
+    return match.group(1) if match else None
+
+
+def load_auth(codex_home):
+    auth_path = os.path.join(codex_home, "auth.json")
+    with open(auth_path, "r", encoding="utf-8") as fh:
+        auth = json.load(fh)
+    tokens = auth.get("tokens") or {}
+    id_token = tokens.get("id_token") or ""
+    parts = id_token.split(".")
+    if len(parts) == 3:
+        payload_b64 = parts[1] + ("=" * ((4 - len(parts[1]) % 4) % 4))
+        claims = json.loads(base64.urlsafe_b64decode(payload_b64.encode("ascii")).decode("utf-8"))
+        auth_claims = claims.get("https://api.openai.com/auth") or {}
+        if "chatgpt_plan_type" in auth_claims:
+            raise RuntimeError("usage probe auth must omit chatgpt_plan_type")
+    return tokens.get("access_token") or "", tokens.get("account_id")
+
+
+def fetch_json(url, headers, ctx):
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    with urllib.request.urlopen(req, context=ctx, timeout=10) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def map_window(raw):
+    if not isinstance(raw, dict):
+        return None
+    secs = raw.get("limit_window_seconds")
+    mins = secs // 60 if isinstance(secs, int) else None
+    return {
+        "usedPercent": raw.get("used_percent"),
+        "windowDurationMins": mins,
+        "resetsAt": raw.get("reset_at"),
+    }
+
+
+def parse_rfc3339_epoch(value):
+    if not isinstance(value, str):
+        return None
+    normalized = value[:-1] + "+00:00" if value.endswith("Z") else value
+    dt = datetime.datetime.fromisoformat(normalized)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=datetime.timezone.utc)
+    return int(dt.timestamp())
+
+
+def emit(payload):
+    sys.stdout.write(json.dumps(payload) + "\n")
+    sys.stdout.flush()
+
+
+def main():
+    if sys.argv[1:] != ["app-server", "--listen", "stdio://"]:
+        sys.stderr.write(f"unexpected argv: {sys.argv[1:]}\n")
+        sys.exit(2)
+
+    codex_home = os.environ["CODEX_HOME"]
+    base_url = load_base_url(codex_home)
+
+    for raw_line in sys.stdin:
+        line = raw_line.strip()
+        if not line:
+            continue
+        msg = json.loads(line)
+        method = msg.get("method")
+        req_id = msg.get("id")
+
+        if method == "initialize":
+            emit({"jsonrpc": "2.0", "id": req_id, "result": {"userAgent": "codex-http-peer/1.0"}})
+        elif method == "initialized":
+            continue
+        elif method == "account/read":
+            emit({"jsonrpc": "2.0", "id": req_id, "result": {"account": None}})
+        elif method == "account/rateLimits/read":
+            for forbidden in ("OKOU_TOKEN", "OKOU_API_TOKEN", "OPENAI_API_KEY"):
+                if forbidden in os.environ:
+                    raise RuntimeError(f"forbidden ambient env leaked to codex child: {forbidden}")
+            if tomllib is not None:
+                with open(os.path.join(codex_home, "config.toml"), "rb") as cfg_fh:
+                    cfg = tomllib.loads(cfg_fh.read().decode("utf-8"))
+                if cfg.get("check_for_update_on_startup") is not False:
+                    raise RuntimeError("expected check_for_update_on_startup = false")
+                if cfg.get("mcp_servers") != {}:
+                    raise RuntimeError("expected empty mcp_servers")
+                if (cfg.get("history") or {}).get("persistence") != "none":
+                    raise RuntimeError("expected history.persistence = none")
+                if (cfg.get("analytics") or {}).get("enabled") is not False:
+                    raise RuntimeError("expected analytics.enabled = false")
+                if cfg.get("features") != {"plugins": False, "codex_hooks": False, "apps": False}:
+                    raise RuntimeError("expected hardened features table")
+            params = msg.get("params") or {}
+            exclude_details = bool(params.get("excludeResetCreditDetails", False))
+            access_token, account_id = load_auth(codex_home)
+            cafile = os.environ.get("SSL_CERT_FILE")
+            ctx = ssl.create_default_context(cafile=cafile) if cafile else ssl.create_default_context()
+            headers = {"Authorization": f"Bearer {access_token}"}
+            if account_id:
+                headers["ChatGPT-Account-Id"] = account_id
+
+            usage_url = f"{base_url.rstrip('/')}/wham/usage"
+            try:
+                usage_body = fetch_json(usage_url, headers, ctx)
+            except urllib.error.HTTPError as err:
+                err_body = err.read().decode("utf-8", errors="replace")
+                emit({
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "error": {
+                        "code": -32603,
+                        "message": f"failed to fetch codex rate limits: GET {usage_url} failed: {err.code} {err.reason}; body={err_body}",
+                    },
+                })
+                continue
+            except Exception as err:
+                emit({
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "error": {"code": -32603, "message": f"error sending request for url ({usage_url}): {err}"},
+                })
+                continue
+
+            raw_plan = usage_body.get("plan_type")
+            plan_type = raw_plan if isinstance(raw_plan, str) and raw_plan in KNOWN_PLANS else ("unknown" if raw_plan is not None else None)
+            raw_rl = usage_body.get("rate_limit")
+            raw_credits = usage_body.get("credits")
+            rate_limits = {
+                "primary": map_window(raw_rl.get("primary_window")) if isinstance(raw_rl, dict) else None,
+                "secondary": map_window(raw_rl.get("secondary_window")) if isinstance(raw_rl, dict) else None,
+                "credits": (
+                    {
+                        "hasCredits": raw_credits.get("has_credits"),
+                        "unlimited": raw_credits.get("unlimited"),
+                        "balance": raw_credits.get("balance"),
+                    }
+                    if isinstance(raw_credits, dict)
+                    else None
+                ),
+                "planType": plan_type,
+            }
+
+            raw_rc = usage_body.get("rate_limit_reset_credits")
+            reset_credits = None
+            if isinstance(raw_rc, dict):
+                reset_credits = {"availableCount": raw_rc.get("available_count")}
+                if not exclude_details:
+                    details_url = f"{base_url.rstrip('/')}/wham/rate-limit-reset-credits"
+                    try:
+                        details_body = fetch_json(details_url, headers, ctx)
+                        if isinstance(details_body, dict) and isinstance(details_body.get("credits"), list):
+                            reset_credits["credits"] = [
+                                {
+                                    "status": entry.get("status"),
+                                    "expiresAt": parse_rfc3339_epoch(entry.get("expires_at")),
+                                }
+                                for entry in details_body["credits"]
+                                if isinstance(entry, dict)
+                            ]
+                    except Exception:
+                        pass
+
+            emit({
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {
+                    "rateLimits": rate_limits,
+                    "rateLimitResetCredits": reset_credits,
+                },
+            })
+
+
+if __name__ == "__main__":
+    main()
+"#,
+    )?;
+
+    let (python3_path, ld_library_path) = resolve_python3_executable()?;
+    let mut wrapper = String::from("#!/bin/sh\n");
+    if let Some(ld_path) = ld_library_path.and_then(|v| v.into_string().ok())
+        && !ld_path.is_empty()
+    {
+        wrapper.push_str(&format!(
+            "export LD_LIBRARY_PATH={}\n",
+            sh_single_quote(&ld_path)
+        ));
+    }
+    wrapper.push_str(&format!(
+        "exec {} -I -B -u {} \"$@\"\n",
+        sh_single_quote(&python3_path.to_string_lossy()),
+        sh_single_quote(&py_path.to_string_lossy()),
+    ));
+    write_executable_script(dir, "codex-http-peer", &wrapper)
+}
+
+async fn run_full_happy_path_and_isolation(codex_bin_override: Option<&Path>) -> TestResult {
     let usage_body = json!({
         "plan_type": "pro",
         "rate_limit": {
@@ -438,7 +696,7 @@ async fn packaged_codex_full_happy_path_and_isolation() -> TestResult {
         ],
         Some(&server.ca_cert_path),
         Some(&server.base_url()),
-        None,
+        codex_bin_override,
         temp_parent.path(),
         &[
             ("HOME", &user_home_str),
@@ -528,9 +786,7 @@ async fn packaged_codex_full_happy_path_and_isolation() -> TestResult {
     Ok(())
 }
 
-#[tokio::test]
-async fn packaged_codex_distinguishes_zero_missing_and_never_infers_placeholder_plan() -> TestResult
-{
+async fn run_zero_missing_and_no_placeholder_plan(codex_bin_override: Option<&Path>) -> TestResult {
     let unknown_plan_usage = json!({
         "plan_type": "future_unrecognized_tier",
         "rate_limit": {
@@ -563,7 +819,7 @@ async fn packaged_codex_distinguishes_zero_missing_and_never_infers_placeholder_
         &["codex"],
         Some(&server.ca_cert_path),
         Some(&server.base_url()),
-        None,
+        codex_bin_override,
         temp_parent.path(),
         &[],
         None,
@@ -606,7 +862,7 @@ async fn packaged_codex_distinguishes_zero_missing_and_never_infers_placeholder_
         &["codex", "--exclude-reset-credit-details"],
         Some(&server_min.ca_cert_path),
         Some(&server_min.base_url()),
-        None,
+        codex_bin_override,
         temp_parent.path(),
         &[],
         None,
@@ -627,8 +883,7 @@ async fn packaged_codex_distinguishes_zero_missing_and_never_infers_placeholder_
     Ok(())
 }
 
-#[tokio::test]
-async fn packaged_codex_exclude_reset_credit_details_skips_details_request() -> TestResult {
+async fn run_exclude_reset_credit_details(codex_bin_override: Option<&Path>) -> TestResult {
     let usage_body = json!({
         "plan_type": "plus",
         "rate_limit": {
@@ -660,7 +915,7 @@ async fn packaged_codex_exclude_reset_credit_details_skips_details_request() -> 
         ],
         Some(&server.ca_cert_path),
         Some(&server.base_url()),
-        None,
+        codex_bin_override,
         temp_parent.path(),
         &[],
         None,
@@ -688,8 +943,9 @@ async fn packaged_codex_exclude_reset_credit_details_skips_details_request() -> 
     Ok(())
 }
 
-#[tokio::test]
-async fn packaged_codex_credit_detail_failures_preserve_quota_and_count() -> TestResult {
+async fn run_credit_detail_failures_preserve_quota_and_count(
+    codex_bin_override: Option<&Path>,
+) -> TestResult {
     let usage_body = json!({
         "plan_type": "team",
         "rate_limit": {
@@ -721,7 +977,7 @@ async fn packaged_codex_credit_detail_failures_preserve_quota_and_count() -> Tes
             &["codex", "--account-id", "acct_fail_details"],
             Some(&server.ca_cert_path),
             Some(&server.base_url()),
-            None,
+            codex_bin_override,
             temp_parent.path(),
             &[],
             None,
@@ -749,8 +1005,9 @@ async fn packaged_codex_credit_detail_failures_preserve_quota_and_count() -> Tes
     Ok(())
 }
 
-#[tokio::test]
-async fn packaged_codex_upstream_usage_failures_classify_without_raw_leak() -> TestResult {
+async fn run_upstream_usage_failures_classify_without_raw_leak(
+    codex_bin_override: Option<&Path>,
+) -> TestResult {
     let temp_parent = tempfile::tempdir()?;
     let cases = [
         (
@@ -783,7 +1040,7 @@ async fn packaged_codex_upstream_usage_failures_classify_without_raw_leak() -> T
             &["codex", "--account-id", "acct_err"],
             Some(&server.ca_cert_path),
             Some(&server.base_url()),
-            None,
+            codex_bin_override,
             temp_parent.path(),
             &[],
             None,
@@ -805,8 +1062,7 @@ async fn packaged_codex_upstream_usage_failures_classify_without_raw_leak() -> T
     Ok(())
 }
 
-#[tokio::test]
-async fn packaged_codex_leaves_concurrent_main_session_untouched() -> TestResult {
+async fn run_concurrent_main_session_untouched(codex_bin_override: Option<&Path>) -> TestResult {
     let usage_body = json!({
         "plan_type": "pro",
         "rate_limit": {
@@ -841,8 +1097,10 @@ async fn packaged_codex_leaves_concurrent_main_session_untouched() -> TestResult
         "check_for_update_on_startup = false\n[features]\nplugins = false\ncodex_hooks = false\n",
     )?;
 
-    let mut main_child = Command::new(REAL_CODEX_BINARY)
+    let main_binary = codex_bin_override.unwrap_or_else(|| Path::new(REAL_CODEX_BINARY));
+    let mut main_child = Command::new(main_binary)
         .args(["app-server", "--listen", "stdio://"])
+        .current_dir(&main_tmp)
         .env_clear()
         .env("PATH", guest_contracts::runtime_environment::SYSTEM_PATH)
         .env("HOME", &main_home)
@@ -868,7 +1126,7 @@ async fn packaged_codex_leaves_concurrent_main_session_untouched() -> TestResult
     let mut line = String::new();
     main_reader.read_line(&mut line).await?;
     let init_val: Value = serde_json::from_str(&line)?;
-    assert_eq!(init_val["id"], 1);
+    assert_eq!(init_val.get("id"), Some(&json!(1)));
     main_stdin
         .write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"initialized\"}\n")
         .await?;
@@ -882,7 +1140,7 @@ async fn packaged_codex_leaves_concurrent_main_session_untouched() -> TestResult
         &["codex", "--exclude-reset-credit-details"],
         Some(&server.ca_cert_path),
         Some(&server.base_url()),
-        None,
+        codex_bin_override,
         temp_parent.path(),
         &[("HOME", &main_home_str), ("CODEX_HOME", &main_codex_str)],
         None,
@@ -914,6 +1172,64 @@ async fn packaged_codex_leaves_concurrent_main_session_untouched() -> TestResult
     let _ = main_child.kill().await;
     let _ = main_child.wait().await;
     assert_dir_empty(temp_parent.path())?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn codex_full_happy_path_and_isolation() -> TestResult {
+    let peer_dir = tempfile::tempdir()?;
+    let peer = write_codex_http_peer(peer_dir.path())?;
+    run_full_happy_path_and_isolation(Some(&peer)).await
+}
+
+#[tokio::test]
+async fn codex_distinguishes_zero_missing_and_never_infers_placeholder_plan() -> TestResult {
+    let peer_dir = tempfile::tempdir()?;
+    let peer = write_codex_http_peer(peer_dir.path())?;
+    run_zero_missing_and_no_placeholder_plan(Some(&peer)).await
+}
+
+#[tokio::test]
+async fn codex_exclude_reset_credit_details_skips_details_request() -> TestResult {
+    let peer_dir = tempfile::tempdir()?;
+    let peer = write_codex_http_peer(peer_dir.path())?;
+    run_exclude_reset_credit_details(Some(&peer)).await
+}
+
+#[tokio::test]
+async fn codex_credit_detail_failures_preserve_quota_and_count() -> TestResult {
+    let peer_dir = tempfile::tempdir()?;
+    let peer = write_codex_http_peer(peer_dir.path())?;
+    run_credit_detail_failures_preserve_quota_and_count(Some(&peer)).await
+}
+
+#[tokio::test]
+async fn codex_upstream_usage_failures_classify_without_raw_leak() -> TestResult {
+    let peer_dir = tempfile::tempdir()?;
+    let peer = write_codex_http_peer(peer_dir.path())?;
+    run_upstream_usage_failures_classify_without_raw_leak(Some(&peer)).await
+}
+
+#[tokio::test]
+async fn codex_leaves_concurrent_main_session_untouched() -> TestResult {
+    let peer_dir = tempfile::tempdir()?;
+    let peer = write_codex_http_peer(peer_dir.path())?;
+    run_concurrent_main_session_untouched(Some(&peer)).await
+}
+
+#[tokio::test]
+#[ignore = "requires packaged /usr/bin/codex in guest rootfs"]
+async fn packaged_codex_rootfs_end_to_end_suite() -> TestResult {
+    assert!(
+        Path::new(REAL_CODEX_BINARY).exists(),
+        "packaged codex binary must exist at {REAL_CODEX_BINARY}"
+    );
+    run_full_happy_path_and_isolation(None).await?;
+    run_zero_missing_and_no_placeholder_plan(None).await?;
+    run_exclude_reset_credit_details(None).await?;
+    run_credit_detail_failures_preserve_quota_and_count(None).await?;
+    run_upstream_usage_failures_classify_without_raw_leak(None).await?;
+    run_concurrent_main_session_untouched(None).await?;
     Ok(())
 }
 
