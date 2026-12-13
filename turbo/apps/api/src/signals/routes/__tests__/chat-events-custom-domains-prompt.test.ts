@@ -75,20 +75,13 @@ describe("custom-domain CLI guidance in the dispatched system prompt", () => {
       });
       const prompt = execution.appendSystemPrompt ?? "";
 
-      expect(prompt).toContain("okou host domain --help");
+      // The domain workflow lives in `okou host domain --help` (pinned by the
+      // CLI help test); the prompt keeps the trigger and the replay rule.
       expect(prompt).toContain(
-        "same paid-subscription requirement as Customize URL in the App",
+        "when the user asks to connect their domain, read `okou host domain --help` and follow its workflow",
       );
-      expect(prompt).toContain("okou host domain add <site> <hostname>");
-      expect(prompt).toContain("okou host domain verify <site> <hostname>");
-      expect(prompt).toContain("additional certificate TXT records");
-      expect(prompt).toContain("Do not poll or guess DNS targets");
       expect(prompt).toContain(
-        "Only after all checks are ready, run `okou host domain select <site> <hostname>`",
-      );
-      expect(prompt).toContain("keeping connected domains active");
-      expect(prompt).toContain(
-        "Preserve the website's existing visibility and private sign-in",
+        "never automatically replay add, verify, select, or remove",
       );
     },
   );

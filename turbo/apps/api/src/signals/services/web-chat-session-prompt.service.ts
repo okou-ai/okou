@@ -79,8 +79,8 @@ function buildChatRunSourceContext(
       : "The message this run was created for was sent by an agent run in another chat thread. A person did not type it here.";
   const carriedContextDescription =
     triggerSource === "web"
-      ? "The message text contains the forwarded selection and any feedback that person chose to add. The source run's own instructions, surrounding conversation, and other findings stayed in the source thread and are not included above."
-      : "The message text is everything that run chose to carry across the thread boundary. Its own instructions, the conversation it came from, and whatever it already found stayed in the source thread and are not included above.";
+      ? "The message text contains the forwarded selection and any feedback that person chose to add. The source run's own instructions, surrounding conversation, and other findings stayed in the source thread and are not part of the message."
+      : "The message text is everything that run chose to carry across the thread boundary. Its own instructions, the conversation it came from, and whatever it already found stayed in the source thread and are not part of the message.";
   return [
     "# This Run's Trigger",
     "",

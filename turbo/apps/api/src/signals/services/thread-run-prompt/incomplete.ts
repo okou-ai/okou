@@ -131,7 +131,7 @@ function buildWebChatIncompleteContext(
     "# Incomplete Rounds Context",
     "",
     "The rounds below were sent in this thread but their runs did not complete",
-    "(cancelled or failed), so the CLI session history does not",
+    "(cancelled or failed), so the CLI session history may not",
     "contain them. Treat them as part of the conversation you are having with",
     "the user. RELATIVE_INDEX 0 is the most recent incomplete round.",
     "",

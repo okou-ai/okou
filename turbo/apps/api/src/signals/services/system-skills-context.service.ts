@@ -3,6 +3,11 @@ import { logger } from "../../lib/log";
 import { resolveSkillRef } from "@okouai/core/github-url";
 import { BUILT_IN_SKILLS } from "@okouai/core/built-in-skills";
 import { contentBundleSchema } from "@okouai/api-contracts/contracts/content-bundle";
+import {
+  isFeatureEnabled,
+  type FeatureSwitchContext,
+} from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { ThreadContext } from "./thread-context.signals";
 import type { NamedSkillBundle } from "./run-prompt-and-skills";
 
@@ -11,19 +16,32 @@ const log = logger("api:system-skills");
 export function createSystemSkills(
   disabledPaidTools$: Computed<Promise<readonly string[]>>,
   executionPackages$: ThreadContext["executionPackageSources$"],
+  featureSwitches$: Computed<Promise<FeatureSwitchContext>>,
 ) {
   return computed(async (get) => {
-    const [disabledPaidTools, packages] = await Promise.all([
+    const [disabledPaidTools, packages, features] = await Promise.all([
       get(disabledPaidTools$),
       get(executionPackages$),
+      get(featureSwitches$),
     ]);
     if (!packages) {
       return [];
     }
     // The external gen skill unconditionally teaches managed image execution.
     // Other generation types retain their CLI and Agent Tools guidance.
+    // computer-use drives `okou remote`, which only exists with Remote Devices.
+    const remoteDevicesEnabled = isFeatureEnabled(
+      FeatureSwitchKey.RemoteDevices,
+      features,
+    );
     const skills = BUILT_IN_SKILLS.filter((name) => {
-      return name !== "gen" || !disabledPaidTools.includes("image-generation");
+      if (name === "gen") {
+        return !disabledPaidTools.includes("image-generation");
+      }
+      if (name === "computer-use") {
+        return remoteDevicesEnabled;
+      }
+      return true;
     });
     const byUrl = new Map(
       packages.seedSkills.map((skill) => {
