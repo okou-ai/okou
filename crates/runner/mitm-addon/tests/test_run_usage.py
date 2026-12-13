@@ -1312,7 +1312,64 @@ async def test_antigravity_overlap_overflow_and_conflicting_response_id_mark_par
     assert "unsupported_protocol" not in final["reasons"]
 
 
-async def test_generation_uses_only_matched_output_intervals(
+async def test_live_window_expires_during_stream_and_resumes_before_settlement(
+    tmp_path, control, real_flow, mitm_ctx, fake_firewall_headers, monkeypatch
+):
+    path = write_registration(tmp_path, diagnostics=True)
+    clock = [1_000_000_000]
+    monkeypatch.setattr(run_usage.time, "monotonic_ns", lambda: clock[0])
+    with mitm_ctx(registry_path=str(path)), fake_firewall_headers():
+        flow = await admit(real_flow)
+        flow.response = tutils.tresp(headers=header_map({"content-type": "text/event-stream"}))
+        mitm_addon.responseheaders(flow)
+        stream = response_stream(flow)
+        delta = b'data: {"type":"response.output_text.delta","delta":"x"}\n\n'
+        stream(delta * 3)
+        clock[0] += 1_000_000_000
+        stream(delta * 2)
+        first = read_usage(control)
+        assert first["liveRates"]["tps"] == [0.0] * 28 + [1.0, 1.7]
+        assert first["liveRates"]["averageTtftMs"] == 0
+        assert first["observedResponses"] == 0
+        assert first["totals"]["output"] == 0
+        clock[0] += 2_000_000_000
+        assert read_usage(control)["liveRates"]["tps"][-1] == 0.7
+        clock[0] += 1_000_000_000
+        assert read_usage(control)["liveRates"]["tps"][-1] == 0
+        stream(delta)
+        assert read_usage(control)["liveRates"]["tps"][-1] == 0.3
+        clock[0] += 33_000_000_000
+        assert read_usage(control)["liveRates"]["tps"] == [0.0] * 30
+
+
+async def test_batched_output_counts_full_request_and_preserves_history_without_viewers(
+    tmp_path, control, real_flow, mitm_ctx, fake_firewall_headers, monkeypatch
+):
+    path = write_registration(tmp_path, diagnostics=True)
+    clock = [100_000_000_000]
+    monkeypatch.setattr(run_usage.time, "monotonic_ns", lambda: clock[0])
+    with mitm_ctx(registry_path=str(path)), fake_firewall_headers():
+        flow = await admit(real_flow)
+        flow.response = tutils.tresp(headers=header_map({"content-type": "text/event-stream"}))
+        mitm_addon.responseheaders(flow)
+        clock[0] += 500_000_000
+        completed = {"type": "response.completed", "response": payload("batched")}
+        response_stream(flow)(
+            b'data: {"type":"response.output_text.delta","delta":"x"}\n\n'
+            + b"data: "
+            + json.dumps(completed).encode()
+            + b"\n\n"
+        )
+        mitm_addon.response(flow)
+        clock[0] += 10_000_000_000
+        snapshot = read_usage(control)
+        assert snapshot["timing"]["generated"] == 20
+        assert snapshot["timing"]["generationMs"] == 500
+        assert snapshot["liveRates"]["averageTtftMs"] == 500
+        assert snapshot["liveRates"]["tps"] == [0.0] * 19 + [6.7] * 3 + [0.0] * 8
+
+
+async def test_request_speed_includes_ttft_and_completion_but_excludes_tools_and_replays(
     tmp_path, control, real_flow, mitm_ctx, fake_firewall_headers, monkeypatch
 ):
     path = write_registration(tmp_path, diagnostics=True)
@@ -1337,7 +1394,7 @@ async def test_generation_uses_only_matched_output_intervals(
             mitm_addon.response(flow)
     assert read_usage(control)["timing"] == {
         "generated": 40,
-        "generationMs": 1000,
+        "generationMs": 5600,
         "firstTokenMs": 300,
         "toolCalls": 2,
     }
@@ -1366,6 +1423,8 @@ async def test_generation_restarts_for_each_websocket_response(
                 flow,
                 json.dumps({"type": "response.created", "response": {"id": response_id}}).encode(),
             )
+            if response_id == "two":
+                clock[0] += 600_000_000
             for _ in range(2):
                 clock[0] += 200_000_000
                 feed_websocket_server_message(
@@ -1378,16 +1437,21 @@ async def test_generation_restarts_for_each_websocket_response(
                 ).encode(),
             )
         mitm_addon.websocket_end(flow)
+        rates = read_usage(control)["liveRates"]
+        assert rates["tps"][-1] == 6.7
+        assert rates["averageTtftMs"] == 500
+        clock[0] += 3_000_000_000
+        assert read_usage(control)["liveRates"]["tps"][-1] == 0
     assert read_usage(control)["timing"] == {
         "generated": 40,
-        "generationMs": 400,
+        "generationMs": 1400,
         "firstTokenMs": 200,
         "toolCalls": 0,
     }
 
 
 @pytest.mark.parametrize("protocol", ["messages", "chat", "gemini"])
-async def test_stream_deltas_time_only_generated_output(
+async def test_stream_timing_includes_first_token_wait_and_terminal_usage(
     tmp_path, control, real_flow, mitm_ctx, fake_firewall_headers, monkeypatch, protocol
 ):
     clock = [1_000_000_000]
@@ -1444,7 +1508,7 @@ async def test_stream_deltas_time_only_generated_output(
         mitm_addon.response(flow)
     assert read_usage(control)["timing"] == {
         "generated": 20,
-        "generationMs": 400,
+        "generationMs": 1200,
         "firstTokenMs": 100,
         "toolCalls": 0,
     }

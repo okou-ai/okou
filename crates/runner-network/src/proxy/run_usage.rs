@@ -25,6 +25,15 @@ pub struct GenerationTiming {
     pub tool_calls: u64,
 }
 
+/// Only returned to live viewers, never included in terminal diagnostics.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LiveRates {
+    pub tps: [f64; 30],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub average_ttft_ms: Option<u64>,
+}
+
 /// Freezes the addon generation and run identity before execution starts.
 #[derive(Clone)]
 pub struct MitmUsageHandle {
@@ -76,6 +85,7 @@ pub struct RunUsageSnapshot {
     pub totals: TokenTotals,
     #[serde(default)]
     pub timing: Option<GenerationTiming>,
+    pub live_rates: Option<Box<LiveRates>>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -168,6 +178,12 @@ impl RunUsageSnapshot {
                 && t.generation_ms <= MAX_QUANTITY
                 && t.first_token_ms.unwrap_or(0) <= MAX_QUANTITY
                 && t.tool_calls <= MAX_QUANTITY
+        }) && self.live_rates.as_ref().is_none_or(|rates| {
+            rates.average_ttft_ms.unwrap_or(0) <= MAX_QUANTITY
+                && rates
+                    .tps
+                    .iter()
+                    .all(|value| (0.0..=9_007_199_254_740_991.0).contains(value))
         }) && self.sampled_at_ms > 0
             && self.sampled_at_ms <= MAX_QUANTITY
             && self.revision <= MAX_QUANTITY

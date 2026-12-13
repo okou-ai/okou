@@ -316,20 +316,21 @@
   },
   "agentContext": {
     "assistant": "助理訊息",
+    "averageRate": "平均速度",
+    "averageTtft": "平均首 Token 耗時",
     "calls": "工具呼叫",
-    "hit": "快取命中率",
     "inputTokens": "{{input}} tokens",
     "instructions": "指令",
-    "output": "輸出",
+    "now": "現在",
+    "peak": "峰值 {{rate}} t/s",
     "rate": "{{rate}} t/s",
-    "read": "快取讀取",
     "results": "工具結果",
+    "secondsAgo": "30 秒前",
+    "speedHistory": "輸出速度",
     "title": "上下文",
     "tokens": "{{input}} / {{limit}} tokens",
-    "total": "Token 總數",
-    "uncached": "未快取輸入",
-    "user": "使用者訊息",
-    "write": "快取寫入"
+    "total": "總計",
+    "user": "使用者訊息"
   },
   "appShell": {
     "pwaNavigation": {

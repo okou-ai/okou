@@ -1,4 +1,5 @@
 import {
+  array,
   boolean,
   enum as enumeration,
   number,
@@ -46,3 +47,14 @@ export const runDiagnosticsSchema = object({
     .optional(),
 }).strict();
 export type RunDiagnostics = Infer<typeof runDiagnosticsSchema>;
+
+// Live estimates are never accepted by the completion webhook or persisted.
+export const liveRunDiagnosticsSchema = runDiagnosticsSchema.extend({
+  liveRates: object({
+    tps: array(number().nonnegative()).length(30),
+    averageTtftMs: count.optional(),
+  })
+    .strict()
+    .optional(),
+});
+export type LiveRunDiagnostics = Infer<typeof liveRunDiagnosticsSchema>;

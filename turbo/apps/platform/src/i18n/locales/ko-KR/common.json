@@ -316,20 +316,21 @@
   },
   "agentContext": {
     "assistant": "어시스턴트 메시지",
+    "averageRate": "평균 속도",
+    "averageTtft": "평균 TTFT",
     "calls": "도구 호출",
-    "hit": "캐시 적중률",
     "inputTokens": "{{input}} 토큰",
     "instructions": "지침",
-    "output": "출력",
+    "now": "현재",
+    "peak": "최고 {{rate}} t/s",
     "rate": "{{rate}} t/s",
-    "read": "캐시 읽기",
     "results": "도구 결과",
+    "secondsAgo": "30초 전",
+    "speedHistory": "출력 속도",
     "title": "컨텍스트",
     "tokens": "{{input}} / {{limit}} 토큰",
-    "total": "총 토큰",
-    "uncached": "캐시되지 않은 입력",
-    "user": "사용자 메시지",
-    "write": "캐시 쓰기"
+    "total": "합계",
+    "user": "사용자 메시지"
   },
   "appShell": {
     "pwaNavigation": {

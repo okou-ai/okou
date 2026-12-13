@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::guest_rpc;
 use runner_network::proxy::{
-    CoverageReason, GenerationTiming, MitmRunUsage, MitmUsageHandle, RunUsageObservation,
-    TokenTotals,
+    CoverageReason, GenerationTiming, LiveRates, MitmRunUsage, MitmUsageHandle,
+    RunUsageObservation, TokenTotals,
 };
 
 const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
@@ -69,6 +69,8 @@ struct Context {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DiagnosticsParams {
+    #[serde(default)]
+    live: bool,
     context: Option<Context>,
 }
 
@@ -87,6 +89,8 @@ struct DiagnosticsUsage {
 
 #[derive(Serialize)]
 struct DiagnosticsSnapshot {
+    #[serde(rename = "liveRates", skip_serializing_if = "Option::is_none")]
+    live_rates: Option<Box<LiveRates>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     context: Option<Context>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -125,9 +129,13 @@ impl Run {
             }
             context.clone()
         };
+        let mut live_rates = None;
         let usage = match self.mitm.snapshot().await {
-            Ok(RunUsageObservation::Available(sample)) if sample.observed_responses > 0 => {
-                Some(DiagnosticsUsage {
+            Ok(RunUsageObservation::Available(sample)) => {
+                if params.live {
+                    live_rates = sample.live_rates;
+                }
+                (sample.observed_responses > 0).then_some(DiagnosticsUsage {
                     input: sample.totals.input,
                     cache_read: sample.totals.cache_read,
                     cache_creation: sample.totals.cache_creation,
@@ -140,6 +148,7 @@ impl Run {
             _ => None,
         };
         serde_json::to_value(DiagnosticsSnapshot {
+            live_rates,
             context: current,
             usage,
         })

@@ -7,6 +7,7 @@ Flow handles freeze attribution; reads never initialize a run or resolve an IP.
 
 import threading
 import time
+from collections import deque
 from collections.abc import Generator
 from dataclasses import dataclass, field
 from typing import Literal
@@ -26,6 +27,8 @@ MAX_RESPONSES_PER_RUN = 4096
 MAX_RESPONSES = 32768
 MAX_ID_BYTES = 1024
 RETIRED_SECONDS = 300
+_SECOND = 1_000_000_000
+_HISTORY_SECONDS = 30
 _FLOW_STATE = "_run_usage_state"
 
 type Reason = Literal[
@@ -56,8 +59,56 @@ class _Run:
     measured: set[tuple[str, str]] = field(default_factory=set)
     generated: int = 0
     generation_ns: int = 0
+    measured_deltas: int = 0
+    calibrated_tokens: int = 0
+    ttft_ns: int = 0
+    ttft_count: int = 0
+    next_sample: int = 0
+    history: deque[float] = field(default_factory=lambda: deque(maxlen=_HISTORY_SECONDS - 1))
+    # At most 31 buckets of output events. Never retain generated content.
+    recent: dict[int, tuple[int, int]] = field(default_factory=dict)
     tool_calls: int = 0
     first_token_ms: int | None = None
+
+    def record_delta(self, timestamp: int) -> None:
+        self.advance(timestamp)
+        bucket = timestamp // 100_000_000
+        slot = bucket % 31
+        last, count = self.recent.get(slot, (0, 0))
+        self.recent[slot] = (timestamp, count + 1 if last // 100_000_000 == bucket else 1)
+
+    def advance(self, now: int) -> None:
+        # Freeze past readings before new output or calibration changes. Fill gaps
+        # lazily, even when no viewer was connected. Never run a sampling timer.
+        second = now // _SECOND
+        if self.next_sample > second:
+            return
+        start = max(self.next_sample, second - _HISTORY_SECONDS + 2)
+        for tick in range(start, second + 1):
+            self.history.append(self.rate(tick * _SECOND))
+        self.next_sample = second + 1
+
+    def rate(self, now: int) -> float:
+        cutoff = now - 3 * _SECOND
+        events = sum(count for last, count in self.recent.values() if last > cutoff)
+        # Calibrate provider batching against completed responses. Until then,
+        # one delta is our only content-free estimate of one output token.
+        if self.measured_deltas:
+            events = min(
+                MAX_USAGE_QUANTITY, round(events * self.calibrated_tokens / self.measured_deltas)
+            )
+        return round(events / 3, 1)
+
+    def live_rates(self) -> dict[str, object]:
+        now = time.monotonic_ns()
+        self.advance(now)
+        points = [0.0] * (_HISTORY_SECONDS - 1 - len(self.history))
+        points.extend(self.history)
+        points.append(self.rate(now))
+        result: dict[str, object] = {"tps": points}
+        if self.ttft_count:
+            result["averageTtftMs"] = round(self.ttft_ns / self.ttft_count / 1_000_000)
+        return result
 
     def discard_retained_state(self) -> None:
         """Invalidate flow custody and release details while the caller holds _lock."""
@@ -78,8 +129,8 @@ class _Flow:
     finished: bool = False
     started: int = 0
     first: int = 0
-    last: int = 0
     calls: int = 0
+    deltas: int = 0
 
 
 _lock = threading.Lock()
@@ -312,7 +363,7 @@ def mark_websocket_pending(flow: http.HTTPFlow) -> None:
                 return
             if run.diagnostics:
                 state.started = time.monotonic_ns()
-                state.first = state.last = state.calls = 0
+                state.first = state.calls = state.deltas = 0
             run.pending.add(state.flow_id)
             run.revision += 1
 
@@ -337,10 +388,17 @@ def terminal_response(flow: http.HTTPFlow) -> None:
             run = state.run
             run.measured.add(state.response_key)
             run.tool_calls += state.calls
-            output = quantities.get("tokens.output", 0)
-            if state.first and state.last > state.first and output > 0:
+            output = quantities.get("tokens.output")
+            end = time.monotonic_ns()
+            if state.started and end > state.started and output is not None:
+                # Match provider counts to the entire request, including TTFT.
+                # Time spent running tools between requests is outside this span.
                 run.generated += output
-                run.generation_ns += state.last - state.first
+                run.generation_ns += end - state.started
+                if output and state.deltas:
+                    run.advance(end)
+                    run.calibrated_tokens += output
+                    run.measured_deltas += state.deltas
         if state.websocket:
             state.response_key = None
         else:
@@ -385,6 +443,7 @@ def snapshot(run_id: str) -> dict[str, object]:
             "reasons": sorted(reasons),
             **(
                 {
+                    "liveRates": run.live_rates(),
                     "timing": {
                         "generated": run.generated,
                         "generationMs": run.generation_ns // 1_000_000,
@@ -394,7 +453,7 @@ def snapshot(run_id: str) -> dict[str, object]:
                             if run.first_token_ms is not None
                             else {}
                         ),
-                    }
+                    },
                 }
                 if run.diagnostics
                 else {}
@@ -433,13 +492,18 @@ _CONTENT: tuple[Path, ...] = (
 def _output(state: _Flow, timestamp: int, tool: bool = False) -> None:
     if not state.started:
         return
-    state.last = timestamp
     state.calls += int(tool)
-    if not state.first:
-        state.first = state.last
-        with _lock:
+    with _lock:
+        if not tool:
+            state.deltas += 1
+            state.run.record_delta(timestamp)
+        if not state.first:
+            state.first = timestamp
+            elapsed = timestamp - state.started
+            state.run.ttft_ns += elapsed
+            state.run.ttft_count += 1
             if state.run.first_token_ms is None:
-                state.run.first_token_ms = (state.first - state.started) // 1_000_000
+                state.run.first_token_ms = elapsed // 1_000_000
 
 
 def websocket_output(flow: http.HTTPFlow, kind: str | None, body: bytes) -> None:
@@ -518,8 +582,8 @@ class _OutputScanner:
         self.scanner = SseUsageScanner(self.events, capture_data_without_event=True)
 
     def feed_steps(self, chunk: bytes) -> Generator[None]:
-        # Deltas in the same decoded chunk share one arrival time. Parser
-        # overhead must not turn a buffered response into a throughput sample.
+        # Deltas in the same decoded chunk share one arrival time regardless
+        # of how long the parser spends on earlier events in the chunk.
         self.events.timestamp = time.monotonic_ns()
         yield from self.scanner.feed_steps(chunk)
 

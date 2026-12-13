@@ -1,6 +1,6 @@
 import {
-  runDiagnosticsSchema,
-  type RunDiagnostics,
+  liveRunDiagnosticsSchema,
+  type LiveRunDiagnostics,
 } from "@okouai/api-contracts/validators/run-diagnostics";
 import { invokeRunnerRpc, RunnerRpcProtocolError } from "../runner-rpc";
 import { CANONICAL_WORKING_DIR } from "@okouai/api-contracts/contracts/runners";
@@ -159,7 +159,7 @@ async function streamContext(
 
 class DiagnosticsReader {
   private bytes = Buffer.alloc(0);
-  private result?: RunDiagnostics;
+  private result?: LiveRunDiagnostics;
   async read(chunk: unknown) {
     if (!Buffer.isBuffer(chunk) || this.bytes.length + chunk.length > 4096)
       throw new RunnerRpcProtocolError();
@@ -169,7 +169,7 @@ class DiagnosticsReader {
     if (code !== 0) return;
     const frame: unknown = JSON.parse(this.bytes.toString("utf8"));
     if (record(frame) && frame.type === "result")
-      this.result = runDiagnosticsSchema.parse(frame.data);
+      this.result = liveRunDiagnosticsSchema.parse(frame.data);
   }
   fail() {
     this.result = undefined;
@@ -188,7 +188,8 @@ function publisher(
   ) => Promise<void>,
 ): NodeService {
   let context: ContextSnapshot | undefined;
-  let usage: RunDiagnostics["usage"];
+  let usage: LiveRunDiagnostics["usage"];
+  let liveRates: LiveRunDiagnostics["liveRates"];
   let viewers = 0;
   const service: NodeService = (signal) => {
     return Promise.resolve({
@@ -199,8 +200,8 @@ function publisher(
             const writer = stream.writable.getWriter();
             let last = "";
             while (!signal.aborted) {
-              if (context || usage) {
-                const next = JSON.stringify({ context, usage });
+              if (context || usage || liveRates || last) {
+                const next = JSON.stringify({ context, usage, liveRates });
                 if (next !== last) {
                   await writer.write(Buffer.from(next + "\n"));
                   last = next;
@@ -210,6 +211,7 @@ function publisher(
             }
           } finally {
             viewers--;
+            if (!viewers) liveRates = undefined;
           }
         };
         void write().catch(() => {
@@ -235,11 +237,15 @@ function publisher(
           if (key !== sent || viewers > 0) {
             const result = await invokeRunnerRpc(
               "run.diagnostics",
-              key !== sent ? { context } : {},
+              {
+                context: key !== sent ? context : undefined,
+                live: viewers > 0,
+              },
               new DiagnosticsReader(),
               true,
               AbortSignal.any([signal, AbortSignal.timeout(1500)]),
             );
+            liveRates = viewers ? result?.liveRates : undefined;
             if (result) {
               sent = key;
               usage = result.usage;

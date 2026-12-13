@@ -1,7 +1,7 @@
 import { pageSignal$ } from "./page-signal.ts";
 import {
-  runDiagnosticsSchema,
-  type RunDiagnostics,
+  liveRunDiagnosticsSchema,
+  type LiveRunDiagnostics,
 } from "@okouai/api-contracts/validators/run-diagnostics";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "./external/feature-switch.ts";
@@ -19,7 +19,7 @@ import { resetSignal, setLoop } from "./utils.ts";
 async function readContext(
   issued: { authorization: NodeTunnelTicket; grant: NodeTunnelPipeGrant },
   signal: AbortSignal,
-  update: (snapshot: RunDiagnostics) => void,
+  update: (snapshot: LiveRunDiagnostics) => void,
 ) {
   const session = await openRelayTunnel({
     grant: issued.grant,
@@ -52,7 +52,7 @@ async function readContext(
       }
       for (const line of lines) {
         const frame: unknown = JSON.parse(line);
-        update(runDiagnosticsSchema.parse(frame));
+        update(liveRunDiagnosticsSchema.parse(frame));
       }
     }
   };
@@ -74,7 +74,7 @@ const diagnosticsEnabled$ = computed(async (get) => {
 // the previous one, even before the transcript has finished reconciling.
 export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
   const active$ = state<string | null>(null);
-  const frame$ = state<RunDiagnostics | null>(null);
+  const frame$ = state<LiveRunDiagnostics | null>(null);
   const live$ = computed((get) => {
     return get(liveRunId$) === get(active$) ? get(frame$) : null;
   });

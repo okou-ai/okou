@@ -1,4 +1,4 @@
-import type { RunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
+import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { PROTOCOL_VERSION } from "@okouai/core/node-tunnel/frames";
 import { MAX_STREAMS } from "@okouai/core/node-tunnel/links";
@@ -46,7 +46,7 @@ interface NodeFsResponse {
 
 interface NodeOptions {
   readonly nodeId: string;
-  readonly diagnostics?: RunDiagnostics;
+  readonly diagnostics?: LiveRunDiagnostics;
   /** Answers one `svc:fs` GET; `null` leaves it unanswered. */
   readonly fs: (request: NodeFsRequest) => NodeFsResponse | null;
   /** The node received a request that `fs` leaves unanswered. */

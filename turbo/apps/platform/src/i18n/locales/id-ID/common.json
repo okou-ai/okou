@@ -316,20 +316,21 @@
   },
   "agentContext": {
     "assistant": "Pesan asisten",
+    "averageRate": "Kecepatan rata-rata",
+    "averageTtft": "TTFT rata-rata",
     "calls": "Panggilan alat",
-    "hit": "Rasio hit cache",
     "inputTokens": "{{input}} token",
     "instructions": "Instruksi",
-    "output": "Output",
+    "now": "Kini",
+    "peak": "Puncak {{rate}} t/s",
     "rate": "{{rate}} t/s",
-    "read": "Baca cache",
     "results": "Hasil alat",
+    "secondsAgo": "30 dtk lalu",
+    "speedHistory": "Kecepatan output",
     "title": "Konteks",
     "tokens": "{{input}} / {{limit}} token",
-    "total": "Total token",
-    "uncached": "Input tanpa cache",
-    "user": "Pesan pengguna",
-    "write": "Tulis cache"
+    "total": "Total",
+    "user": "Pesan pengguna"
   },
   "appShell": {
     "pwaNavigation": {

@@ -1,3 +1,4 @@
+import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
 import { mockRelayNode } from "../../../__tests__/node-tunnel-fixture.ts";
 import userEvent from "@testing-library/user-event";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
@@ -340,8 +341,7 @@ test("chat-run-history-023 the submitted markup is literal text next to its answ
   expect(view.getByText(literal)).toBeVisible();
 });
 
-test("the thinking indicator shows live usage and releases it when the run finishes", async () => {
-  const run = crypto.randomUUID();
+function mockLiveDiagnostics(diagnostics: LiveRunDiagnostics) {
   context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
     return respond(200, {
       enabled: [
@@ -355,32 +355,75 @@ test("the thinking indicator shows live usage and releases it when the run finis
     fs: () => {
       throw new Error("Unexpected filesystem request");
     },
-    diagnostics: {
-      context: {
-        runtime: "codex",
-        input: 420,
-        window: 1000,
-        bytes: {
-          user: 25,
-          assistant: 0,
-          instructions: 0,
-          calls: 0,
-          results: 75,
-        },
+    diagnostics,
+  });
+}
+
+test("the first stream shows an estimated speed before usage settles", async () => {
+  const run = crypto.randomUUID();
+  mockLiveDiagnostics({
+    liveRates: {
+      tps: [
+        ...Array.from({ length: 29 }, () => {
+          return 0;
+        }),
+        55,
+      ],
+      averageTtftMs: 200,
+    },
+  });
+  await show(
+    [input(run, 1, "Review order"), output(run, 2, "Reading order")],
+    [run],
+  );
+  const pane = transcript(await screen.findByText("Reading order"));
+  const speed = await within(pane).findByText("55.0 t/s");
+  const user = userEvent.setup({ delay: null });
+  await user.hover(speed);
+  await expect(
+    screen.findByRole("img", { name: "Output speed" }),
+  ).resolves.toBeVisible();
+  expect(screen.getByText("Average TTFT").parentElement).toHaveTextContent(
+    "200 ms",
+  );
+});
+
+test("the thinking indicator shows live usage and releases it when the run finishes", async () => {
+  const run = crypto.randomUUID();
+  mockLiveDiagnostics({
+    liveRates: {
+      tps: [
+        72,
+        ...Array.from({ length: 29 }, () => {
+          return 0;
+        }),
+      ],
+      averageTtftMs: 500,
+    },
+    context: {
+      runtime: "pi",
+      input: 420,
+      window: 1000,
+      bytes: {
+        user: 25,
+        assistant: 0,
+        instructions: 0,
+        calls: 0,
+        results: 75,
       },
-      usage: {
-        input: 200,
-        cacheRead: 100,
-        cacheCreation: 0,
-        output: 60,
-        requests: 2,
-        partial: true,
-        timing: {
-          generated: 60,
-          generationMs: 1500,
-          firstTokenMs: 325,
-          toolCalls: 12,
-        },
+    },
+    usage: {
+      input: 200,
+      cacheRead: 100,
+      cacheCreation: 0,
+      output: 60,
+      requests: 2,
+      partial: true,
+      timing: {
+        generated: 60,
+        generationMs: 1500,
+        firstTokenMs: 325,
+        toolCalls: 12,
       },
     },
   });
@@ -393,12 +436,20 @@ test("the thinking indicator shows live usage and releases it when the run finis
     [run],
   );
   const pane = transcript(await screen.findByText("Checking total"));
-  const speed = await within(pane).findByText("40.0 t/s");
+  const speed = await within(pane).findByText("0.0 t/s");
   const indicator = speed.closest("[data-thinking-indicator]");
   expect(indicator).toContainElement(within(pane).getByText("360+ tokens"));
   const user = userEvent.setup({ delay: null });
   await user.hover(speed);
-  await expect(screen.findByText("33.3%")).resolves.toBeVisible();
+  const total = await screen.findByText("Total");
+  expect(total.parentElement).toHaveTextContent("360");
+  expect(screen.getByText("Peak 72.0 t/s")).toBeVisible();
+  expect(screen.getByText("Average TTFT").parentElement).toHaveTextContent(
+    "500 ms",
+  );
+  expect(screen.getByText("Average speed").parentElement).toHaveTextContent(
+    "40.0 t/s",
+  );
   expect(screen.getByText("Tool calls").parentElement).toHaveTextContent("12");
   await user.hover(within(pane).getByText("42%"));
   await expect(screen.findByText("420 / 1,000 tokens")).resolves.toBeVisible();

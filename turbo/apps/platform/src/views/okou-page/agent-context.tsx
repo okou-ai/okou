@@ -1,4 +1,4 @@
-import type { RunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
+import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
 import type { ContextSnapshot } from "@okouai/core/node-tunnel/agent-context";
 import { Popover, PopoverTrigger, PopoverContent } from "@okouai/ui";
 import { useGet } from "ccstate-react";
@@ -7,12 +7,13 @@ import { useTranslation } from "react-i18next";
 import type { Computed } from "ccstate";
 import {
   compactNumberFormat$,
+  millisecondFormat$,
   numberFormat$,
   oneDecimalFormat$,
   percentFormat$,
 } from "../../signals/locale-formatters.ts";
 
-type Usage = NonNullable<RunDiagnostics["usage"]>;
+type Usage = NonNullable<LiveRunDiagnostics["usage"]>;
 function Meter({ fraction }: { fraction: number }) {
   return (
     <span
@@ -67,11 +68,10 @@ function ContextMetric({
     return null;
   }
   const ratio = input / limit;
-  const estimate = snapshot.runtime === "pi" ? "≈" : "";
   const label = t(($) => {
     return $.agentContext.title;
   });
-  const value = estimate + percent.format(ratio);
+  const value = percent.format(ratio);
   return (
     <>
       {separator ? <span aria-hidden>·</span> : null}
@@ -88,7 +88,7 @@ function ContextMetric({
                   return $.agentContext.tokens;
                 },
                 {
-                  input: estimate + format.format(input),
+                  input: format.format(input),
                   limit: format.format(limit),
                 },
               )}
@@ -184,61 +184,148 @@ function ContextBreakdown({ snapshot }: { snapshot: ContextSnapshot }) {
   );
 }
 
-function UsageRows({ usage }: { usage: Usage }) {
+function Rate({ value }: { value: number }) {
+  const { t } = useTranslation();
+  const decimal = useGet(oneDecimalFormat$);
+  return (
+    <span>
+      {t(
+        ($) => {
+          return $.agentContext.rate;
+        },
+        { rate: decimal.format(value) },
+      )}
+    </span>
+  );
+}
+
+function SpeedChart({ points }: { points: readonly number[] }) {
+  const { t } = useTranslation();
+  const format = useGet(oneDecimalFormat$);
+  const current = points.at(-1);
+  if (current === undefined) {
+    throw new Error("Missing live speed samples");
+  }
+  const peak = Math.max(...points);
+  const y = (value: number) => {
+    return peak === 0 ? 55 : 55 - (value / peak) * 50;
+  };
+  const line = points
+    .map((value, index) => {
+      return `${index * 8},${y(value)}`;
+    })
+    .join(" ");
+  const label = t(($) => {
+    return $.agentContext.speedHistory;
+  });
+  return (
+    <div className="space-y-1">
+      <div className="flex items-baseline justify-between gap-2 text-xs">
+        <span className="text-muted-foreground">{label}</span>
+        <Rate value={current} />
+      </div>
+      <svg
+        role="img"
+        aria-label={label}
+        viewBox="-4 0 240 60"
+        className="w-full text-primary"
+      >
+        <path
+          d="M0 5H232 M0 30H232 M0 55H232"
+          className="stroke-border"
+          strokeDasharray="3 3"
+        />
+        <polygon
+          points={`0,55 ${line} 232,55`}
+          fill="currentColor"
+          fillOpacity="0.09"
+        />
+        <polyline
+          points={line}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.75"
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
+        <circle cx="232" cy={y(current)} r="3" fill="currentColor" />
+      </svg>
+      <div className="flex justify-between text-xs text-muted-foreground">
+        <span>
+          {t(($) => {
+            return $.agentContext.secondsAgo;
+          })}
+        </span>
+        <span>
+          {t(
+            ($) => {
+              return $.agentContext.peak;
+            },
+            { rate: format.format(peak) },
+          )}
+        </span>
+        <span>
+          {t(($) => {
+            return $.agentContext.now;
+          })}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function UsageRows({
+  usage,
+  total,
+  rates,
+}: {
+  usage: Usage | undefined;
+  total: number | undefined;
+  rates: LiveRunDiagnostics["liveRates"];
+}) {
   const { t } = useTranslation();
   const format = useGet(numberFormat$);
-  const percent = useGet(percentFormat$);
-  const input = usage.input + usage.cacheRead + usage.cacheCreation;
-  const rows = [
-    [
-      t(($) => {
-        return $.agentContext.uncached;
-      }),
-      format.format(usage.input),
-    ],
-    [
-      t(($) => {
-        return $.agentContext.read;
-      }),
-      format.format(usage.cacheRead),
-    ],
-    [
-      t(($) => {
-        return $.agentContext.write;
-      }),
-      format.format(usage.cacheCreation),
-    ],
-    [
-      t(($) => {
-        return $.agentContext.output;
-      }),
-      format.format(usage.output),
-    ],
-    [
-      t(($) => {
-        return $.agentContext.total;
-      }),
-      format.format(input + usage.output),
-    ],
-  ] as const;
+  const ms = useGet(millisecondFormat$);
   return (
     <div className="space-y-1.5">
-      <div className="flex justify-between font-medium">
-        {t(($) => {
-          return $.agentContext.hit;
-        })}
-        <span>{input ? percent.format(usage.cacheRead / input) : "—"}</span>
-      </div>
-      {input > 0 ? <Meter fraction={usage.cacheRead / input} /> : null}
-      {rows.map(([label, value]) => {
-        return (
-          <div key={label} className="flex justify-between gap-2">
-            <span className="text-muted-foreground">{label}</span>
-            {value}
-          </div>
-        );
-      })}
-      {usage.timing ? (
+      {rates ? (
+        <div className="mb-2.5 border-b pb-2.5">
+          <SpeedChart points={rates.tps} />
+        </div>
+      ) : null}
+      {total !== undefined ? (
+        <div className="flex justify-between gap-2">
+          <span className="text-muted-foreground">
+            {t(($) => {
+              return $.agentContext.total;
+            })}
+          </span>
+          {format.format(total)}
+        </div>
+      ) : null}
+      {usage?.timing?.generationMs ? (
+        <div className="flex justify-between gap-2">
+          <span className="text-muted-foreground">
+            {t(($) => {
+              return $.agentContext.averageRate;
+            })}
+          </span>
+          <Rate
+            value={(usage.timing.generated * 1000) / usage.timing.generationMs}
+          />
+        </div>
+      ) : null}
+      {rates?.averageTtftMs !== undefined ? (
+        <div className="flex justify-between gap-2">
+          <span className="text-muted-foreground">
+            {t(($) => {
+              return $.agentContext.averageTtft;
+            })}
+          </span>
+          {ms.format(rates.averageTtftMs)}
+        </div>
+      ) : null}
+      {usage?.timing ? (
         <div className="flex justify-between gap-2">
           <span className="text-muted-foreground">
             {t(($) => {
@@ -252,42 +339,50 @@ function UsageRows({ usage }: { usage: Usage }) {
   );
 }
 
-function TokenMetric({ usage }: { usage: Usage }) {
+function TokenMetric({
+  usage,
+  rates,
+}: {
+  usage: Usage | undefined;
+  rates: LiveRunDiagnostics["liveRates"];
+}) {
   const { t } = useTranslation();
   const compact = useGet(compactNumberFormat$);
-  const decimal = useGet(oneDecimalFormat$);
-  const { timing } = usage;
-  const total =
-    usage.input + usage.cacheRead + usage.cacheCreation + usage.output;
-  const amount = compact.format(total) + (usage.partial ? "+" : "");
+  const total = usage
+    ? usage.input + usage.cacheRead + usage.cacheCreation + usage.output
+    : undefined;
+  const amount =
+    total === undefined
+      ? undefined
+      : compact.format(total) + (usage?.partial ? "+" : "");
+  const rate = rates?.tps.at(-1);
   return (
-    <Metric details={<UsageRows usage={usage} />}>
-      <span aria-hidden className="@sm/thinking:hidden">
-        {amount}
-      </span>
-      <span className="sr-only @sm/thinking:not-sr-only">
-        {t(
-          ($) => {
-            return $.agentContext.inputTokens;
-          },
-          { input: amount },
-        )}
-      </span>
-      {timing?.generationMs ? (
-        <span className="hidden items-center gap-1.5 @2xs/thinking:inline-flex">
-          <span aria-hidden>·</span>
-          <span>
+    <Metric details={<UsageRows usage={usage} total={total} rates={rates} />}>
+      {amount !== undefined ? (
+        <>
+          <span aria-hidden className="@sm/thinking:hidden">
+            {amount}
+          </span>
+          <span className="sr-only @sm/thinking:not-sr-only">
             {t(
               ($) => {
-                return $.agentContext.rate;
+                return $.agentContext.inputTokens;
               },
-              {
-                rate: decimal.format(
-                  (timing.generated * 1000) / timing.generationMs,
-                ),
-              },
+              { input: amount },
             )}
           </span>
+        </>
+      ) : null}
+      {rate !== undefined ? (
+        <span
+          className={
+            amount === undefined
+              ? "inline-flex"
+              : "hidden items-center gap-1.5 @2xs/thinking:inline-flex"
+          }
+        >
+          {amount !== undefined ? <span aria-hidden>·</span> : null}
+          <Rate value={rate} />
         </span>
       ) : null}
     </Metric>
@@ -296,19 +391,20 @@ function TokenMetric({ usage }: { usage: Usage }) {
 export function ThinkingUsage({
   diagnostics$,
 }: {
-  diagnostics$: Computed<RunDiagnostics | null>;
+  diagnostics$: Computed<LiveRunDiagnostics | null>;
 }) {
   const data = useGet(diagnostics$);
   const usage = data?.usage;
   const context = data?.context;
-  if (!usage && !context) {
+  const rates = data?.liveRates;
+  if (!usage && !context && !rates) {
     return null;
   }
   return (
     <span className="ml-2 inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs tabular-nums text-muted-foreground/70 empty:hidden">
-      {usage ? <TokenMetric usage={usage} /> : null}
+      {usage || rates ? <TokenMetric usage={usage} rates={rates} /> : null}
       {context ? (
-        <ContextMetric snapshot={context} separator={!!usage} />
+        <ContextMetric snapshot={context} separator={!!usage || !!rates} />
       ) : null}
     </span>
   );

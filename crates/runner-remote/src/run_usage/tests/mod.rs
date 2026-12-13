@@ -145,7 +145,10 @@ async fn diagnostics_preserve_only_this_enabled_runs_aggregate_context() {
         crate::test_fixtures::execution_context::execution_context_for_test(RunId::new_v4());
     let (proxy, _crash_rx) = runner_network::proxy::MitmProxy::noop();
     let runtime = Runtime::new(MitmUsageHandle::from(&proxy));
-    let read = || DiagnosticsParams { context: None };
+    let read = || DiagnosticsParams {
+        context: None,
+        live: false,
+    };
     assert!(
         runtime
             .for_context(&context)

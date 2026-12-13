@@ -330,20 +330,21 @@
   },
   "agentContext": {
     "assistant": "Mensagens do assistente",
+    "averageRate": "Velocidade média",
+    "averageTtft": "TTFT médio",
     "calls": "Chamadas de ferramentas",
-    "hit": "Acertos de cache",
     "inputTokens": "{{input}} tokens",
     "instructions": "Instruções",
-    "output": "Saída",
+    "now": "Agora",
+    "peak": "Pico {{rate}} t/s",
     "rate": "{{rate}} t/s",
-    "read": "Leitura do cache",
     "results": "Resultados das ferramentas",
+    "secondsAgo": "Há 30 s",
+    "speedHistory": "Velocidade de saída",
     "title": "Contexto",
     "tokens": "{{input}} / {{limit}} tokens",
-    "total": "Total de tokens",
-    "uncached": "Entrada sem cache",
-    "user": "Mensagens do usuário",
-    "write": "Gravação no cache"
+    "total": "Total",
+    "user": "Mensagens do usuário"
   },
   "appShell": {
     "pwaNavigation": {
