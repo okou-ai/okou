@@ -35,7 +35,6 @@ import { appendCanonicalChatEventsSql } from "./chat-event-append.service";
 import { pendingChatQueueEventCondition } from "./chat-event-queue.service";
 import { cancelAndRefundOrgBillingForDeletion$ } from "./org-deletion-billing.service";
 import { cleanupOrgMemberResources$ } from "./org-member-cleanup.service";
-import { eraseRemoteOwnerData$ } from "./remote-owner-erasure.service";
 import { publishBrowserInvalidationsForRuns } from "./remote-runtime-wakeup.service";
 import { removeUsagePackMemberAllocation$ } from "./usage-pack-allocation-change.service";
 import { refundUsagePackMemberCredits$ } from "./usage-pack-credit-refund.service";
@@ -255,7 +254,6 @@ export const cleanupClerkDeletedOrg$ = command(
     await set(eraseOnboardingDrafts$, owner);
     signal.throwIfAborted();
     await set(deletePersonalInstructions$, owner, signal);
-    await set(eraseRemoteOwnerData$, owner, signal);
   },
 );
 
@@ -281,7 +279,6 @@ export const cleanupClerkDeletedUser$ = command(
     await set(eraseOnboardingDrafts$, owner);
     signal.throwIfAborted();
     await set(deletePersonalInstructions$, owner, signal);
-    await set(eraseRemoteOwnerData$, owner, signal);
   },
 );
 

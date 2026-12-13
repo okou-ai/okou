@@ -283,8 +283,6 @@ extension ChatRemoteDevice.Connection.Kind {
     switch self {
     case .desktop: "Okou Desktop"
     case .ios: "iOS"
-    case .ssh: "SSH"
-    case .vnc: "VNC"
     }
   }
 }

@@ -88,10 +88,10 @@ import { validatePermanentBrowserOwnerStorage } from "./test-browser-owner-stora
 import { validateBrowserOwnerDdlReplay } from "./test-browser-owner-ddl-replay";
 import { validateProactiveSchedulePreparation } from "./test-proactive-schedule-preparation";
 import { validateHostedDomainVerificationInvalidation } from "./test-hosted-domain-verification-invalidation";
+import { validateConnectorBindingRetirement } from "./test-connector-binding-retirement";
 import { validateRevokedDesktopHostCleanup } from "./test-revoked-desktop-host-cleanup";
 import { validateEmailIntegrationMigration } from "./test-email-integration-migration";
 import { validatePermanentSshStorage } from "./test-ssh-storage-permanent";
-import { validateCustomConnectorCloudflareStorage } from "./test-custom-connector-cloudflare-storage-permanent";
 import {
   validateLegacyStorageRetirement,
   validateRetiredStorageSchema,
@@ -2738,6 +2738,10 @@ async function main(): Promise<void> {
       dbUrl1,
       await migrationTimestamp("1740_require_feishu_connection_org"),
     );
+    await validateConnectorBindingRetirement(
+      dbUrl1,
+      await migrationTimestamp("1752_retire_private_network"),
+    );
     await runMigrations(dbUrl1);
     console.log("   ✅ Migrations applied successfully\n");
 
@@ -2778,7 +2782,6 @@ async function main(): Promise<void> {
     await validatePermanentMemberMetadata(dbUrl1);
     await validatePermanentComputerUseHostStorage(dbUrl1);
     await validatePermanentSshStorage(dbUrl1);
-    await validateCustomConnectorCloudflareStorage(dbUrl1);
     await validatePermanentNativeVncStorage(dbUrl1);
     await validateTeamsIdentityRetirement(dbUrl1);
     await validatePermanentPlatformGenerationReceipts(dbUrl1);
@@ -2835,7 +2838,6 @@ async function main(): Promise<void> {
     await validatePermanentMemberMetadata(dbUrl2);
     await validatePermanentComputerUseHostStorage(dbUrl2);
     await validatePermanentSshStorage(dbUrl2);
-    await validateCustomConnectorCloudflareStorage(dbUrl2);
     await validateCanonicalBillingSources(dbUrl2);
     await validatePermanentNativeVncStorage(dbUrl2);
     await validateTeamsIdentityRetirement(dbUrl2);

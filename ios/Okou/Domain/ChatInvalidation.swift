@@ -38,8 +38,7 @@ enum ChatInvalidation: Hashable, Sendable {
 
   init?(notification: String) {
     switch notification {
-    case "computerUseHostsChanged", "desktopShellAuthorizationChanged", "sshAuthorizationChanged",
-      "vncAuthorizationChanged", "ssh:changed", "cloudflare-access:changed", "tailscale:changed",
+    case "computerUseHostsChanged", "desktopShellAuthorizationChanged",
       "browserSessionChanged", "browserUserActionChanged", "bankingAccessChanged", "wallet:changed",
       "connectorPermissionUpdated":
       self = .computerAccess

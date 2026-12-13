@@ -67,31 +67,4 @@ final class ChatGapCardsLinkTests: XCTestCase {
       ChatPlanUpgradeAction.parse(
         "https://app.okou.ai/?settings=billing&billingView=usage", webURL: webURL))
   }
-
-  func testVNCAuthorizationHTTPContract() async throws {
-    let threadID = self.threadID
-    let action = try XCTUnwrap(
-      ChatVNCAuthorizationAction.parse(
-        "https://app.okou.ai/vnc/authorize/75000000-0000-4000-8000-000000000002",
-        webURL: webURL, threadID: threadID))
-    let fixture = ChatHTTPFixture.api { request in
-      guard request.httpMethod == "GET", request.url?.path == "/api/vnc/authorizations/\(action.id)"
-      else { throw URLError(.unsupportedURL) }
-      return ChatHTTPResponse(
-        body: """
-          {"id":"\(action.id)","chatThreadId":"\(threadID)",
-          "connectionId":"75000000-0000-4000-8000-000000000012",
-          "displayName":"design Mac","host":"studio.example.com","port":5900,
-          "reason":"Inspect layout","status":"pending",
-          "requestExpiresAt":"2099-01-01T00:00:00Z",
-          "enabled":false,"continuationPending":false,
-          "requiredPermissions":[],
-          "requiredSshHosts":[{"connectionId":"75000000-0000-4000-8000-000000000011","displayName":"staging Mac","enabled":true}]}
-          """)
-    }
-    let result = try await fixture.client.vncAuthorization(action)
-    XCTAssertEqual(result.target, "studio.example.com:5900")
-    XCTAssertEqual(result.requiredSshHosts.count, 1)
-    XCTAssertTrue(result.requiredSshHosts[0].enabled)
-  }
 }

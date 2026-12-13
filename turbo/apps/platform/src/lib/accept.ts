@@ -5,8 +5,6 @@ import { i18n } from "../i18n/index.ts";
 import { isAbortError, onRejection } from "../signals/utils.ts";
 import { ApiError } from "./api-error.ts";
 import { isNetworkRequestError } from "./network-error.ts";
-import { localizedSshError } from "./ssh-error.ts";
-import { localizedVncError } from "./vnc-error.ts";
 
 interface AcceptErrorDetail {
   readonly kind: "http-status" | "message" | "request-failed";
@@ -79,7 +77,7 @@ function localizedApiError(code: string): string | undefined {
       });
     }
     default: {
-      return localizedSshError(code) ?? localizedVncError(code);
+      return undefined;
     }
   }
 }

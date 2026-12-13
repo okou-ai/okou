@@ -26,49 +26,11 @@ const expectedBindings = [
     rustModulePath: ["runners", "runs", "by_run_id", "browser", "restart"],
     rustConstName: "RESTART",
   },
-  ...(["resolve", "check"] as const).map((action) => {
-    return {
-      method: "POST",
-      path: `/api/runners/runs/:runId/vnc/${action}`,
-      rustModulePath: ["runners", "runs", "by_run_id", "vnc", action],
-      rustConstName: action.toUpperCase(),
-    };
-  }),
-  {
-    method: "POST",
-    path: "/api/runners/runs/:runId/vnc/observations",
-    rustModulePath: ["runners", "runs", "by_run_id", "vnc", "observations"],
-    rustConstName: "OBSERVE",
-  },
   {
     method: "GET",
     path: "/api/runners/runs/:runId/cancellation",
     rustModulePath: ["runners", "runs", "by_run_id", "cancellation"],
     rustConstName: "GET",
-  },
-  {
-    method: "POST",
-    path: "/api/runners/runs/:runId/ssh/observations",
-    rustModulePath: ["runners", "runs", "by_run_id", "ssh", "observations"],
-    rustConstName: "OBSERVE",
-  },
-  {
-    method: "POST",
-    path: "/api/runners/runs/:runId/ssh/resolve",
-    rustModulePath: ["runners", "runs", "by_run_id", "ssh", "resolve"],
-    rustConstName: "RESOLVE",
-  },
-  {
-    method: "POST",
-    path: "/api/runners/runs/:runId/ssh/pin",
-    rustModulePath: ["runners", "runs", "by_run_id", "ssh", "pin"],
-    rustConstName: "PIN",
-  },
-  {
-    method: "POST",
-    path: "/api/runners/runs/:runId/ssh/check",
-    rustModulePath: ["runners", "runs", "by_run_id", "ssh", "check"],
-    rustConstName: "CHECK",
   },
   {
     method: "GET",

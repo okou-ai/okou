@@ -1,18 +1,16 @@
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
-import { cloudflareAccessContract } from "@okouai/api-contracts/contracts/cloudflare-access";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it, test } from "vitest";
 
-import { accept, testContext } from "../../../__tests__/test-context";
-import { setupApp } from "../../../__tests__/test-helpers";
+import { testContext } from "../../../__tests__/test-context";
+
 import {
   TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
-import { cloudflareAccessRoutes } from "../cloudflare-access";
 import { createBddApi } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import {
@@ -31,20 +29,12 @@ import {
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
-const mocks = createRouteMocks(context);
+createRouteMocks(context);
 
-// The configured provider serves its API and token endpoint from one host, so
-// an Access binding on the connector also covers its refresh requests.
 const API_BASE = "https://custom-oauth.example.test/";
 const PUBLIC_API_ORIGIN = "https://api.okou.ai";
 
 type Refresh = (attempt: number) => Response | Promise<Response>;
-
-interface AccessCredentials {
-  readonly configId: string;
-  readonly clientId: string;
-  readonly clientSecret: string;
-}
 
 function tokenJson(accessToken: string): Response {
   return HttpResponse.json({
@@ -67,16 +57,6 @@ function oauthError(
   );
 }
 
-function plainRejection(status: number, challenge?: string): Response {
-  return new HttpResponse("gateway rejected the request", {
-    status,
-    headers: {
-      "content-type": "text/plain",
-      ...(challenge ? { "www-authenticate": challenge } : {}),
-    },
-  });
-}
-
 /** Rejects the first `failures` refreshes, then issues `recovered`. */
 function failThenIssue(
   failures: number,
@@ -95,48 +75,6 @@ async function ownedOrganization(): Promise<PublicFirewallFixture> {
     return createBddApi(context).bootstrapLimitedFreeOnboarding(fixture.actor);
   });
   return fixture;
-}
-
-async function organizationAccess(
-  fixture: PublicFirewallFixture,
-): Promise<AccessCredentials> {
-  const { actor } = fixture;
-  const credentials = {
-    configId: randomUUID(),
-    clientId: `issuer-${randomUUID()}.access`,
-    clientSecret: `access-secret-${randomUUID()}`,
-  };
-  mocks.clerk.session(actor.userId, actor.orgId, actor.orgRole);
-  await accept(
-    setupApp({ context, routes: cloudflareAccessRoutes })(
-      cloudflareAccessContract,
-    ).create({
-      headers: { authorization: "Bearer clerk-session" },
-      query: {},
-      body: {
-        id: credentials.configId,
-        name: "Issuer service token",
-        scope: "organization",
-        credentials: {
-          clientId: credentials.clientId,
-          clientSecret: credentials.clientSecret,
-        },
-      },
-    }),
-    [201],
-  );
-  return credentials;
-}
-
-function accessBinding(access: AccessCredentials | undefined) {
-  return access
-    ? {
-        networkBinding: {
-          type: "cloudflare_access" as const,
-          configId: access.configId,
-        },
-      }
-    : {};
 }
 
 /**
@@ -185,7 +123,6 @@ async function connectConfiguredApi(
     readonly refresh?: Refresh;
     readonly identity?: OAuthIdentityFixtureOptions;
     readonly refreshIdentity?: OAuthIdentityFixtureOptions;
-    readonly access?: AccessCredentials;
   } = {},
 ) {
   mockOAuthProviderDns(context, [API_BASE]);
@@ -226,7 +163,6 @@ async function connectConfiguredApi(
         scopes: ["records.read"],
         authorizationParams: {},
       },
-      ...accessBinding(options.access),
     },
   );
   fixture.registerCustomConnector(connector.id);
@@ -247,7 +183,6 @@ async function connectAutomaticMcp(
     readonly refresh?: Refresh;
     readonly identity?: OAuthIdentityFixtureOptions;
     readonly refreshIdentity?: OAuthIdentityFixtureOptions;
-    readonly access?: AccessCredentials;
   },
 ) {
   // Hosted CIMD clients publish metadata from the production API sibling.
@@ -255,8 +190,6 @@ async function connectAutomaticMcp(
   const origin = `https://mcp-${randomUUID().slice(0, 8)}.example.test`;
   const provider = mockAutomaticMcpOAuthProvider(context, {
     registration: options.registration,
-    // Serving MCP from the host root puts the co-hosted issuer under the
-    // connector's Access-protected firewall base.
     endpoint: `${origin}/`,
     issuer: origin,
     initialExpiresIn: 3600,
@@ -277,7 +210,6 @@ async function connectAutomaticMcp(
       fields: [],
       headerInjections: [],
       queryInjections: [],
-      ...accessBinding(options.access),
     },
   );
   fixture.registerCustomConnector(connector.id);
@@ -355,6 +287,33 @@ async function connectorRun(
         [200, 502],
       );
     },
+    async requestProtectedAccess(phase: "credentials" | "admission") {
+      const intent = {
+        kind: "cloudflare_access" as const,
+        configId: randomUUID(),
+        generation: 1,
+      };
+      return await firewall.requestFirewallAuth(
+        headers,
+        phase === "credentials"
+          ? {
+              ...shared,
+              authHeaders: api.auth.headers ?? {},
+              networkIntent: intent,
+            }
+          : {
+              ...shared,
+              authHeaders: {},
+              networkAdmission: true,
+              networkRequest: {
+                method: "GET",
+                url: `${API_BASE}records`,
+                intent,
+              },
+            },
+        [400],
+      );
+    },
     async admitDirect() {
       return await firewall.requestFirewallAuth(
         headers,
@@ -382,85 +341,13 @@ async function accountOf(fixture: PublicFirewallFixture, connectorId: string) {
   return accounts[0];
 }
 
-function expectUpstreamRefreshFailure(
-  response: { readonly status: number; readonly body: unknown },
-  secret?: string,
-): void {
+function expectUpstreamRefreshFailure(response: {
+  readonly status: number;
+  readonly body: unknown;
+}): void {
   expect(response.status).toBe(502);
   expect(response.body).toMatchObject({
     error: { code: "TOKEN_REFRESH_FAILED", failureReason: "upstream_provider" },
-  });
-  if (secret) {
-    expect(JSON.stringify(response.body)).not.toContain(secret);
-  }
-}
-
-/** Returns the forced retry that follows the rejected refresh. */
-async function configuredAccessRecovery(failure: () => Response) {
-  const fixture = await ownedOrganization();
-  return await fixture.run(async () => {
-    const access = await organizationAccess(fixture);
-    const { connector, refreshes } = await connectConfiguredApi(fixture, {
-      access,
-      refresh: failThenIssue(1, failure, "explicitly-recovered"),
-    });
-    const run = await connectorRun(fixture, connector.id);
-
-    expectUpstreamRefreshFailure(
-      await run.authorize(true),
-      access.clientSecret,
-    );
-    await expect(accountOf(fixture, connector.id)).resolves.toMatchObject({
-      connectionStatus: "connected",
-      reconnectReason: null,
-    });
-
-    expect((await run.authorize(false)).status).toBe(200);
-    expect(refreshes()).toHaveLength(1);
-
-    const recovered = await run.authorize(true);
-    expect(refreshes()).toHaveLength(2);
-    return recovered;
-  });
-}
-
-/** Returns the forced retry that follows the rejected refresh. */
-async function dcrAccessRecovery(failure: () => Response) {
-  const fixture = await ownedOrganization();
-  return await fixture.run(async () => {
-    const access = await organizationAccess(fixture);
-    const { connector, provider, refreshCount } = await connectAutomaticMcp(
-      fixture,
-      {
-        registration: "dcr",
-        access,
-        refresh: failThenIssue(1, failure, "explicitly-recovered"),
-      },
-    );
-    const run = await connectorRun(fixture, connector.id);
-
-    expectUpstreamRefreshFailure(
-      await run.authorize(true),
-      access.clientSecret,
-    );
-    await expect(accountOf(fixture, connector.id)).resolves.toMatchObject({
-      connectionStatus: "connected",
-      reconnectReason: null,
-    });
-    const failedRefresh = provider.tokenBodies.findIndex((body) => {
-      return body.get("grant_type") === "refresh_token";
-    });
-    expect(
-      provider.tokenHeaders[failedRefresh]?.get("cf-access-client-secret"),
-    ).toBe(access.clientSecret);
-
-    expect((await run.authorize(false)).status).toBe(200);
-    expect(refreshCount()).toBe(1);
-
-    const recovered = await run.authorize(true);
-    expect(refreshCount()).toBe(2);
-    expect(provider.registrationBodies).toHaveLength(1);
-    return recovered;
   });
 }
 
@@ -470,70 +357,6 @@ function authorizedWith(token: string) {
     body: { headers: { Authorization: `Bearer ${token}` } },
   };
 }
-
-function plainUnauthorized(): Response {
-  return plainRejection(401);
-}
-
-function invalidGrant(): Response {
-  return oauthError(400, "invalid_grant");
-}
-
-function basicInvalidClient(): Response {
-  return oauthError(401, "invalid_client", "Basic");
-}
-
-describe("Access-protected refresh keeps the account through an unattributed rejection", () => {
-  it(
-    "webhooks-agent-firewall-auth-custom-oauth-005 configured OAuth behind the issuer's Access token recovers from a plain 401 without a challenge",
-    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      await expect(
-        configuredAccessRecovery(plainUnauthorized),
-      ).resolves.toMatchObject(authorizedWith("explicitly-recovered"));
-    },
-  );
-
-  it(
-    "webhooks-agent-firewall-auth-custom-oauth-009 configured OAuth behind the issuer's Access token recovers from a 400 invalid_grant",
-    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      await expect(
-        configuredAccessRecovery(invalidGrant),
-      ).resolves.toMatchObject(authorizedWith("explicitly-recovered"));
-    },
-  );
-
-  it(
-    "webhooks-agent-firewall-auth-custom-oauth-011 configured OAuth behind the issuer's Access token recovers from a 401 Basic invalid_client",
-    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      await expect(
-        configuredAccessRecovery(basicInvalidClient),
-      ).resolves.toMatchObject(authorizedWith("explicitly-recovered"));
-    },
-  );
-
-  it(
-    "webhooks-agent-firewall-auth-custom-oauth-021 a DCR-registered MCP server behind the issuer's Access token recovers from a plain 401 without a challenge",
-    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      await expect(dcrAccessRecovery(plainUnauthorized)).resolves.toMatchObject(
-        authorizedWith("explicitly-recovered"),
-      );
-    },
-  );
-
-  it(
-    "webhooks-agent-firewall-auth-custom-oauth-027 a DCR-registered MCP server behind the issuer's Access token recovers from a 401 Basic invalid_client",
-    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      await expect(
-        dcrAccessRecovery(basicInvalidClient),
-      ).resolves.toMatchObject(authorizedWith("explicitly-recovered"));
-    },
-  );
-});
 
 function providerOutage(): Response {
   return oauthError(503, "server_error");
@@ -747,6 +570,12 @@ test(
     await fixture.run(async () => {
       const { connector } = await connectConfiguredApi(fixture);
       const run = await connectorRun(fixture, connector.id);
+
+      for (const phase of ["credentials", "admission"] as const) {
+        const denied = await run.requestProtectedAccess(phase);
+        expect(denied.status).toBe(400);
+        expect(denied.body).toMatchObject({ error: { code: "BAD_REQUEST" } });
+      }
 
       const installed = await run.authorize(false);
       expect(installed.status).toBe(200);

@@ -174,9 +174,7 @@ const createInner$ = command(
       return body.response;
     }
 
-    const initialRemoteAccessOverrides =
-      body.data.initialRemoteAccessOverrides ?? [];
-    if (initialRemoteAccessOverrides.length) {
+    if (body.data.initialRemoteAccessOverrides?.length) {
       return badRequestMessage("Standalone remote access is unavailable");
     }
     const catalog = await get(modelCatalog$);
@@ -252,14 +250,10 @@ const createInner$ = command(
         workspaceId,
         codexServiceTier,
         committedThread: await get(committedClientThread$),
-        initialRemoteAccessOverrides,
       },
       signal,
     );
     signal.throwIfAborted();
-    if (thread.kind === "invalid_remote_access_selection") {
-      return badRequestMessage(thread.message);
-    }
     // The id already belongs to another member, org, or agent. Answer exactly
     // like a thread that does not exist so a collision discloses no ownership.
     if (thread.kind === "client_thread_conflict") {

@@ -2,17 +2,11 @@
 name = "runner-remote"
 version = "0.36.2"
 edition.workspace = true
-description = "Runner guest RPC, remote usage, SSH, Tailscale, and VNC services"
-
-[features]
-test-support = ["dep:http-body-util"]
+description = "Runner guest RPC, browser and usage services"
 
 [dependencies]
 ably-subscriber.workspace = true
 api-contracts.workspace = true
-kerberos-credentials.workspace = true
-kerberos-worker.workspace = true
-rfb-client.workspace = true
 runner-browser.workspace = true
 runner-host.workspace = true
 runner-network.workspace = true
@@ -26,42 +20,17 @@ base64 = { workspace = true, features = ["simd-unsafe", "std"] }
 bytes = { workspace = true, features = ["std"] }
 chrono = { workspace = true, features = ["now", "serde"] }
 futures-util = { workspace = true, features = ["async-await", "async-await-macro", "sink", "std"] }
-hex = { workspace = true, features = ["std"] }
-http-body-util = { version = "0.1", optional = true }
-ipnet = { version = "2", default-features = false, features = ["std"] }
-pkcs5 = { workspace = true, features = ["alloc", "pbes2"] }
-pkcs8 = { workspace = true, features = ["encryption", "std"] }
 reqwest = { workspace = true, features = ["json", "rustls"] }
-rsa = { workspace = true, features = ["encoding", "std"] }
-russh = { workspace = true, features = ["ring", "rsa"] }
 rustls = { workspace = true, features = ["aws_lc_rs", "std", "tls12"] }
 serde = { workspace = true, features = ["derive", "std"] }
 serde_json = { workspace = true, features = ["std"] }
-sha2 = { workspace = true, features = ["alloc", "oid"] }
 subtle.workspace = true
-tempfile = { workspace = true, features = ["getrandom"] }
 thiserror = { workspace = true, features = ["std"] }
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
 tokio-rustls = { workspace = true, features = ["aws_lc_rs", "tls12"] }
 tokio-tungstenite = { workspace = true, features = ["handshake"] }
 tokio-util = { workspace = true, features = ["io", "io-util", "rt"] }
 tracing = { workspace = true, features = ["attributes", "std"] }
-ts_bart = { workspace = true, features = ["lut"] }
-ts_capabilityversion.workspace = true
-ts_control.workspace = true
-ts_control_noise.workspace = true
-ts_control_serde.workspace = true
-ts_dataplane = { workspace = true, features = ["async_tokio"] }
-ts_derp.workspace = true
-ts_http_util.workspace = true
-ts_keys.workspace = true
-ts_netstack_smoltcp = { workspace = true, features = ["tokio"] }
-ts_packet.workspace = true
-ts_packetfilter.workspace = true
-ts_packetfilter_state.workspace = true
-ts_tls_util.workspace = true
-ts_transport.workspace = true
-ts_tunnel.workspace = true
 url = { workspace = true, features = ["std"] }
 uuid = { workspace = true, features = ["serde", "std", "v4", "v5"] }
 webpki-roots.workspace = true
@@ -69,32 +38,16 @@ zeroize = { workspace = true, features = ["alloc"] }
 
 [dev-dependencies]
 runner-types = { workspace = true, features = ["test-support"] }
-guest-control-client.workspace = true
-guest-control-proto.workspace = true
 raw-http-test-support = { workspace = true, features = ["test-support"] }
 runner-network = { workspace = true, features = ["test-support"] }
-runner-rpc-client.workspace = true
 sandbox-mock.workspace = true
 tracing-test-support.workspace = true
 
-crypto_box = "=0.9.1"
-http-body-util = "0.1"
 httpmock = { workspace = true, features = ["cookies"] }
-hyper = { workspace = true, features = ["server", "http1", "http2"] }
-hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
-libc = { workspace = true, features = ["std"] }
-log = { workspace = true }
-nix = { workspace = true, features = ["process", "signal"] }
-png.workspace = true
 rcgen = { workspace = true, features = ["crypto", "ring"] }
 tokio = { workspace = true, features = ["process", "test-util"] }
 tokio-util = { workspace = true, features = ["codec"] }
-tracing-log = { workspace = true, features = ["log-tracer", "std"] }
 tracing-subscriber = { workspace = true, features = ["ansi", "fmt", "smallvec", "std", "tracing-log"] }
-ts_derp.workspace = true
-ts_http_util.workspace = true
-ts_keys.workspace = true
-ts_noise.workspace = true
 
 [lints]
 workspace = true

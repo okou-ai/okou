@@ -21,8 +21,6 @@ use runner_remote::guest_rpc;
 
 #[cfg(test)]
 use runner_lifecycle::idle_reuse_preparation;
-#[cfg(test)]
-use runner_remote::ssh;
 use runner_storage::{storage_cache, storage_fingerprints, storage_plan};
 use sandbox::helper_exec;
 

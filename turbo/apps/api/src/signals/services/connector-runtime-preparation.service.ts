@@ -340,10 +340,6 @@ function buildCustomConnectorRuntimeRow(args: {
   readonly row: CustomConnectorRuntimeDataRows[number];
   readonly context: BuildCustomConnectorRuntimeContextArgs;
 }): BuiltCustomConnectorRuntimeRow {
-  const binding = args.row.connector.networkBinding;
-  if (binding && binding.status !== "available") {
-    return unavailableCustomConnectorRuntimeRow();
-  }
   const baseUrlVars = resolveCustomConnectorBaseUrlVars(args.row);
   const { headers, query } = customConnectorRuntimeAuth({
     row: args.row,
@@ -375,13 +371,7 @@ function buildCustomConnectorRuntimeRow(args: {
     }
     return unavailableCustomConnectorRuntimeRow();
   }
-  const networkIntent: CustomConnectorNetworkIntent = binding
-    ? {
-        kind: "cloudflare_access",
-        configId: binding.configId,
-        generation: binding.generation,
-      }
-    : { kind: "direct" };
+  const networkIntent: CustomConnectorNetworkIntent = { kind: "direct" };
   const apis = apisResult.ok.map((api) => {
     return { ...api, networkIntent };
   });

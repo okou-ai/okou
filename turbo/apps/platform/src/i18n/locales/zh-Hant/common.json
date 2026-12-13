@@ -3088,47 +3088,6 @@
       "useThisFolder": "使用此資料夾"
     }
   },
-  "cloudflareAccess": {
-    "affectedMembers_other": "{{count}} 位成員",
-    "bindingUnavailable": "無法使用",
-    "cancel": "取消",
-    "changed": "此 Cloudflare Access 在編輯期間發生了變更。變更未儲存。",
-    "clientIdPlaceholder": "貼上 Service Token Client ID",
-    "clientSecretPlaceholder": "貼上 Service Token Client Secret",
-    "configuration": "Cloudflare Access",
-    "connectorAdvanced": "高階設定",
-    "connectorHint": "適用於受 Cloudflare Access 保護的服務。",
-    "connectorMissing": "此自訂連接器已無法使用。",
-    "connectorRemoval": "儲存後移除 Cloudflare Access 要求",
-    "connectorUnavailable": "此設定無法使用。請選擇其他設定或移除存取要求。",
-    "customConnectors": "自訂連接器",
-    "deleteHelp": "確定刪除這個 Cloudflare Access？儲存的 Service Token 無法復原。你自己的主機必須先重新綁定。",
-    "deleteUncertain": "無法確認是否已刪除。",
-    "edit": "編輯 Cloudflare Access",
-    "failed": "無法儲存 Cloudflare Access 更改。",
-    "forbidden": "只有組織管理員可以修改共用的 Cloudflare Access。",
-    "impactChanged": "受影響的主機已發生變更，此次變更未套用。",
-    "inUse": "此 Cloudflare Access 仍被引用。請先解除或更換依賴它的主機和自訂連接器的網路綁定。",
-    "invalidInput": "部分 Cloudflare Access 設定無效，請檢查各欄位後重試。",
-    "loadFailed": "無法載入 Cloudflare Access。",
-    "loading": "正在載入 Cloudflare Access…",
-    "manage": "管理 Cloudflare Access",
-    "memberIdentifier": "（ID {{identifier}}）",
-    "missing": "該 Cloudflare Access 已不可用。請選擇其他項或新建一個。",
-    "nameUnavailable": "姓名暫不可用",
-    "noConnectorAccess": "不使用 Cloudflare Access",
-    "organization": "組織",
-    "personal": "個人",
-    "replace": "替換 Service Token",
-    "resourceIdConflict": "此資源 ID 無法使用。",
-    "revisionExhausted": "該配置已無法繼續更新，請新建一個。",
-    "saveUncertain": "儲存失敗。",
-    "scope": "誰可以使用",
-    "title": "Cloudflare Access",
-    "unavailable": "該帳號無法使用 Cloudflare Access。",
-    "unused": "還沒有裝置連線使用此網路。",
-    "usedBy_other": "你的 {{count}} 臺主機正在使用："
-  },
   "connectorChatAccess": {
     "accountAccess": "{{account}} 的存取權限",
     "manageAccounts": "管理帳號",
@@ -3325,9 +3284,6 @@
       "noConnectorsAlt": "暫無連接器",
       "otherCategory": "其他",
       "remoteAccess": "遠端訪問",
-      "remoteControl": {
-        "type": "類型"
-      },
       "scope": {
         "aria": "連接器範圍",
         "connected": "已連線",
@@ -3500,6 +3456,7 @@
       "moreOptions": "更多選項",
       "toasts": {
         "connected": "已連線",
+        "connectorMissing": "此自訂連接器已無法使用。",
         "created": "已建立「{{connector}}」",
         "deleted": "自定義連接器已刪除",
         "updated": "已更新「{{connector}}」"
@@ -4020,28 +3977,6 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "請求失敗"
-    }
-  },
-  "hostAuthorization": {
-    "blocked": {
-      "chat_busy": "目前聊天正在執行，結束後即可核准。",
-      "host_changed": "主機設定已變更，請重新申請。",
-      "permissions_required": "請先核准配套的連接器權限。",
-      "run_active": "發起申請的執行尚未結束，結束後即可核准。",
-      "run_unavailable": "發起申請的執行已無法使用，請在聊天中重新申請。",
-      "ssh_access_required": "請先批准所需的 SSH 主機。"
-    },
-    "effect": {
-      "ssh": "允許以此遠端使用者執行命令和傳輸檔案，直到關閉存取。",
-      "vnc": "允許檢視和控制此桌面，直到存取權限被關閉。依賴的 SSH 主機需單獨批准。"
-    },
-    "status": {
-      "approved": "已允許 {{protocol}} 存取",
-      "denied": "已拒絕 {{protocol}} 存取",
-      "expired": "{{protocol}} 申請已過期",
-      "pending": "{{protocol}} 存取",
-      "revoked": "已撤銷 {{protocol}} 存取",
-      "stale": "{{protocol}} 申請已變更"
     }
   },
   "ideation": {
@@ -5222,29 +5157,6 @@
       }
     }
   },
-  "privateNetworkDialog": {
-    "description": "儲存網路，以便連接裝置時使用。",
-    "discard": "放棄變更",
-    "discardHelp": "未儲存的憑證和變更將被清除。",
-    "discardTitle": "放棄此次設定？",
-    "done": "完成",
-    "getCredentials": "取得憑證",
-    "hideGuide": "收起指南",
-    "notTested": "尚未測試裝置連線。",
-    "oauthCredentials": "OAuth 憑證",
-    "pasteHelp": "可以將兩行 CF-Access 憑證貼到任一欄位。",
-    "saved": "網路已儲存",
-    "savedHelp": "新增裝置時可使用此網路。"
-  },
-  "privateNetworkSettings": {
-    "cancelReplacement": "取消取代",
-    "discard": "捨棄變更",
-    "discardDescription": "你的變更尚未儲存。",
-    "discardTitle": "捨棄變更？",
-    "noConnections": "尚無連線",
-    "replace": "取代",
-    "saveChanges": "儲存變更"
-  },
   "projects": {
     "attachLocalFolder": "綁定本機資料夾",
     "back": "返回",
@@ -5348,30 +5260,11 @@
     "bannerTitle": "如何使用遠端存取"
   },
   "remoteControlSetup": {
-    "addNetwork": "新增網路",
-    "addNetworkInline": "新增私人網路",
-    "allowedTags": "允許的標籤",
-    "allowedTagsHelp": "輸入完整標籤，例如 tag:okou。",
     "back": "返回",
-    "catalogDescription": "連線應用程式、裝置和私人網路。",
+    "catalogDescription": "連接你的應用程式和裝置。",
     "computerUse": "Computer use",
-    "deleteNetwork": "刪除網路",
-    "editNetwork": "編輯網路",
-    "failedLoad": "無法載入此步驟。",
-    "hideSecret": "隱藏輸入的值",
-    "linkedConnections": "使用此網路的連線",
-    "loading": "載入中…",
-    "networkCloudflareHelp": "連線已設定 Cloudflare 存取的裝置，需有對應應用程式的管理權限。",
-    "networkCredentials": "連線憑證",
-    "networkEmptyTitle": "尚未新增網路",
-    "networkProviderHelp": "選擇網路服務，依指引完成設定。",
-    "networkSettings": "私人網路設定",
-    "networkTailscaleHelp": "連線家中或辦公室的電腦，需在裝置上安裝 Tailscale。",
-    "networkTitle": "私人網路",
     "next": "繼續",
-    "resourceUnavailable": "此設定無法使用，或你已失去存取權限。",
-    "securelySaved": "已安全儲存",
-    "showSecret": "顯示輸入的值"
+    "resourceUnavailable": "此設定無法使用，或你已失去存取權限。"
   },
   "remoteDesktop": {
     "connect": "連線",
@@ -5447,97 +5340,6 @@
     "saveFailed": "無法儲存裝置變更。",
     "title": "遠端裝置",
     "unavailable": "此裝置無法使用。"
-  },
-  "remoteNetworkGuide": {
-    "action": "Action",
-    "authKeys": "Keys → Auth keys",
-    "cf1c": "Zero Trust › Access controls › Service credentials › Service Tokens",
-    "cf2a": "點選 Create Service Token。",
-    "cf2b": "在 Name 填寫 Okou，並在 Service Token Duration 選擇有效期限。",
-    "cf2c": "點選 Generate token，並保持結果頁面開啟以複製憑證。",
-    "cf2Title": "建立 Service Token",
-    "cf3a": "Zero Trust › Access controls › Applications",
-    "cf3b": "開啟目標網域對應的應用程式，在 Policies 中新增規則。",
-    "cf3d": "儲存規則，並保留現有規則不變。",
-    "cf3Title": "允許存取目標應用程式",
-    "cf4a": "返回 Token 結果頁面，將 Client ID 複製到 Okou 的 {{clientId}} 欄位。",
-    "cf4b": "將 Client Secret 複製到 {{clientSecret}}。兩個值都複製完成前，請保持結果頁面開啟。",
-    "cf4c": "返回表單並點選 {{saveAction}}。",
-    "cf4Title": "輸入連線憑證",
-    "cfBlocker": "請裝置管理員為裝置的 hostname 建立應用程式，再繼續設定。",
-    "cfBlockerTitle": "找不到應用程式？",
-    "clientId": "Client ID",
-    "clientIdHelp": "複製你在 {{provider}} 建立的憑證中的 Client ID。",
-    "clientSecret": "Client Secret",
-    "clientSecretHelp": "複製同一組 {{provider}} 憑證中的 Client secret。",
-    "cloudflareTitle": "Cloudflare 連線設定",
-    "createdToken": "剛建立的 Okou Token",
-    "downloadTailscale": "下載 Tailscale",
-    "existingCredentials": "輸入現有憑證",
-    "fieldName": "Name",
-    "installedContinue": "已安裝，繼續",
-    "installTailscaleHelp": "在要連接的電腦上安裝 Tailscale，登入後保持連線。",
-    "missingTags": "返回表單填寫「允許的標籤」，再於 Tags 中選取。",
-    "next": "繼續",
-    "Okou": "Okou",
-    "open": "如何取得連線憑證？",
-    "openCloudflare": "開啟 Cloudflare 控制面板",
-    "openPolicy": "在另一個分頁開啟 Access controls",
-    "openTailscale": "開啟 Trust credentials",
-    "returnToForm": "返回表單",
-    "selector": "Include → Selector",
-    "serviceAuth": "Service Auth",
-    "serviceToken": "Service Token",
-    "tags": "Tags",
-    "tailscaleTitle": "Tailscale 連線設定",
-    "ts2a": "在 Trust credentials 頁面，點選「＋ Credential」，選擇「OAuth」。",
-    "ts2Title": "建立 OAuth 憑證",
-    "ts3a": "在憑證的權限設定中，填寫以下兩項。",
-    "ts3c": "其他權限保持未勾選。",
-    "ts3Title": "設定權限和標記",
-    "ts4a": "點選 Generate credential，並保持 Credential created 頁面開啟以複製憑證。",
-    "ts4b": "在 Okou 中，將 Client ID 輸入 {{clientId}}，並將 Client secret 輸入 {{clientSecret}}。",
-    "ts4c": "填寫完成後，點選「{{saveAction}}」。",
-    "ts4Title": "產生並複製憑證",
-    "tsBlocker": "請網路管理員確認你是否有權管理憑證，或請管理員代為建立憑證。",
-    "tsBlockerTitle": "找不到 Credential 或 OAuth？",
-    "tsTag1": "在新分頁開啟 Access controls → Definitions → Tags，並點選 Create tag。",
-    "tsTag2": "在 Tag name 輸入 {{tagNames}}，不含 tag: 前綴。保留預設管理員擁有者，並點選 Save tag。每個缺少的標籤都要分別建立。",
-    "tsTag3": "返回憑證頁面並選取標籤。保留電腦現有的存取規則不變。",
-    "tsTagTitle": "找不到標籤？",
-    "value": "Value",
-    "write": "Write"
-  },
-  "remoteNetworkScope": {
-    "acknowledge": "我了解，受影響的成員必須為已儲存的連線選取其他網路，才能再次使用。",
-    "addCloudflare": "新增 Cloudflare Access 網路",
-    "addTailscale": "新增 Tailscale 網路",
-    "adminRule": "組織管理員負責建立和管理組織網路。",
-    "connectionCount_one": "你的 {{count}} 個連線",
-    "connectionCount_other": "你的 {{count}} 個連線",
-    "find": "搜尋私人網路",
-    "impactVisibility": "其他成員的連線詳細資料仍會保持私密。",
-    "keepEditing": "繼續編輯",
-    "members": "組織成員",
-    "networkName": "網路名稱",
-    "networkNameHelp": "為網路命名，方便新增裝置時辨識。",
-    "networkNamePlaceholder": "例如：家庭網路、辦公室網路",
-    "noMatches": "沒有符合的私人網路",
-    "onlyMe": "只有我",
-    "organizationGroup": "組織網路",
-    "organizationHelp": "{{organization}} 的成員可以使用此網路連線裝置。",
-    "personalGroup": "個人網路",
-    "personalHelp": "只有你可以使用此網路。",
-    "restrictAction": "設為個人網路",
-    "restrictHelp": "其他成員的連線會保留，但必須選取其他網路才能再次使用。你的連線不受影響。",
-    "restrictTitle": "要將此網路設為只有你能使用嗎？",
-    "reviewLoading": "正在載入受影響的連線…",
-    "scopeConflict": "網路或關聯連線已變更，草稿已保留。請重新開啟網路，確認最新設定後再變更使用範圍。",
-    "scopeDescription": "為網路命名，並選擇可使用的對象。",
-    "scopeSaved": "網路共享設定已儲存。其他變更尚未儲存。請儲存變更，或返回網路詳細資料。",
-    "scopeUnavailable": "此網路無法使用，或你已不具備所需的管理員權限。",
-    "scopeUncertain": "無法確認此次變更，尚未核實已儲存的設定。",
-    "unknownOrganization": "你的組織"
   },
   "runErrors": {
     "actions": {
@@ -6338,42 +6140,8 @@
       "threads": "對話串"
     }
   },
-  "ssh": {
-    "errors": {
-      "configurationChanged": "此主機在編輯期間發生了變更。變更未儲存，草稿已保留。",
-      "credentialChanged": "此憑證在編輯期間發生了變更。變更未儲存，草稿已保留。",
-      "credentialInUse": "該憑據正在被主機使用。請為這些主機選擇其他憑據，或先刪除這些主機。",
-      "credentialUnavailable": "該 SSH 憑據已不可用。請選擇已有憑據或新建一個。",
-      "hostInUse": "此 SSH 主機正被 VNC 路由使用。刪除該主機前，請為這些 VNC 路由選擇其他 SSH 主機、明確切換為直接連線，或先刪除這些路由。",
-      "hostUnavailable": "該 SSH 主機已不可用。請返回主機列表，選擇已有的主機。",
-      "invalidHost": "請輸入主機名或 IP 地址，不要包含 URL 協議頭、路徑或空格。",
-      "invalidInput": "部分 SSH 設定無效，請檢查各欄位後重試。",
-      "revisionExhausted": "該 SSH 配置無法繼續更新。請新建憑據或主機來替代。"
-    },
-    "label": "SSH",
-    "save": "儲存",
-    "saveRecovery": {
-      "resourceIdConflict": "此資源 ID 無法使用。"
-    },
-    "unavailable": "該帳號無法使用 SSH 訪問。"
-  },
   "status": {
     "unread": "未讀"
-  },
-  "tailscale": {
-    "changed": "此 Tailscale 網路已發生變更。變更未儲存，草稿已保留。",
-    "deleteHelp": "刪除此網路？已儲存的憑證無法復原。請先重新綁定自己的主機。",
-    "edit": "編輯 Tailscale",
-    "failed": "無法儲存 Tailscale 變更。",
-    "forbidden": "你無法管理此 Tailscale 網路。組織網路需要管理員權限。",
-    "inUse": "你的 SSH 主機仍使用此網路。請先重新綁定或刪除這些主機。",
-    "invalid": "部分 Tailscale 設定無效。請檢查欄位後重試。",
-    "loadFailed": "無法載入 Tailscale。",
-    "loading": "正在載入 Tailscale…",
-    "missing": "此 Tailscale 網路已無法使用。請選取其他網路或建立新網路。",
-    "replace": "更換 OAuth 憑證",
-    "title": "Tailscale",
-    "uncertain": "儲存失敗。"
   },
   "templates": {
     "actions": {
@@ -6464,60 +6232,6 @@
       "thread_one": "{{value}} 個會話",
       "thread_other": "{{value}} 個會話"
     }
-  },
-  "vnc": {
-    "connectionStatus": {
-      "reasons": {
-        "access_protocol_failure": "Cloudflare 連線協定失敗。",
-        "access_rejected": "Cloudflare Access 拒絕了服務權杖。",
-        "access_tls_failure": "Cloudflare 閘道憑證驗證失敗。",
-        "authentication_failed": "身分驗證或伺服器身分校驗失敗。",
-        "disconnected": "伺服器在連線嘗試期間中斷。",
-        "invalid_credential": "無法使用已儲存的憑證。",
-        "kerberos_expired": "Kerberos 憑證已過期。",
-        "kerberos_non_renewable": "Kerberos 憑證無法續期。",
-        "kerberos_renewal_exhausted": "Kerberos 憑證已達續期上限。",
-        "network_failure": "連線傳輸失敗。",
-        "origin_tls_failure": "來源站台 TLS 憑證驗證失敗。",
-        "protocol": "伺服器未完成所選連線協定。",
-        "tailscale_unavailable": "所選 Tailscale 節點無法使用。",
-        "timed_out": "連線嘗試逾時。",
-        "unsafe_destination": "網路原則拒絕了目標位址。",
-        "unsupported_profile": "伺服器不支援所選安全設定。"
-      }
-    },
-    "credential": {
-      "inUse": "刪除前，請先刪除使用該憑據的主機，或為它們更換憑據。"
-    },
-    "errors": {
-      "configurationChanged": "這臺主機在你開啟後已發生變化。",
-      "credentialChanged": "這條憑據在你開啟後已發生變化。",
-      "credentialUnavailable": "所選憑據已不可用。",
-      "hostUnavailable": "這臺主機已不可用。",
-      "invalidHost": "請輸入有效的主機名或 IP 地址，不要包含 URL、使用者名稱或埠。",
-      "invalidInput": "請檢查 VNC 配置後重試。",
-      "invalidTrust": "請輸入有效的證書包：最多 8 個公開 CA 證書，總大小不超過 64 KiB。",
-      "revisionExhausted": "該配置已無法繼續更新，請新建一個。"
-    },
-    "label": "VNC",
-    "native": {
-      "hostCount_other": "{{count}} 台主機",
-      "impactConfirm": "我了解這些成員的主機會保留，但在其擁有者重新綁定之前無法連線。",
-      "impactSummary": "受影響：{{members}}和{{hosts}}。主機會保留，但在其擁有者重新綁定之前無法連線。任何主機都不會自動切換為直接連線。",
-      "inUse": "你的 SSH 或 VNC 主機仍在使用此網路。請先重新綁定或刪除這些主機。",
-      "kdcRole": "驗證伺服器",
-      "rfbRole": "桌面"
-    },
-    "saveRecovery": {
-      "resourceIdConflict": "該資源建立失敗。"
-    },
-    "transport": {
-      "appleDhDestinationHelp": "Apple DH 請填寫 127.0.0.1 或 ::1；這是透過所選 SSH 主機存取的 Mac 本機回環位址。",
-      "appleRsaSrpDestinationHelp": "Apple RSA/SRP 請填寫 127.0.0.1 或 ::1；這是透過所選 SSH 主機存取的 Mac 本機回環位址。",
-      "appleSrpDestinationHelp": "Apple Direct SRP 請填寫 127.0.0.1 或 ::1；這是透過所選 SSH 主機存取的 Mac 本機回環位址。",
-      "appleVncPasswordDestinationHelp": "傳統 VNC 密碼模式請填入 127.0.0.1 或 ::1；這是透過已儲存 SSH 主機連至 Mac 的本機迴路位址。"
-    },
-    "unavailable": "當前工作區不支援 VNC。"
   },
   "workflows": {
     "automations": {

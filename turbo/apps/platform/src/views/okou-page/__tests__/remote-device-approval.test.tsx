@@ -162,9 +162,9 @@ test("deletes a device from the detail footer only after confirming", async () =
       accessExpiresAt: null,
       connections: [
         {
-          id: "d0000000-0000-4000-8000-000000000001",
-          kind: "ssh" as const,
-          displayName: "Build login",
+          id: deviceId,
+          kind: "desktop" as const,
+          displayName: "Build Mac",
           lastSeenAt: null,
           sshDependencyIds: [],
         },
@@ -384,6 +384,7 @@ test("opening an approved computer in Chat handles a lost grant and reconnects o
             {
               id: connectionId,
               kind: "desktop",
+              supportsRemoteDesktop: true,
               displayName: "Desktop",
               lastSeenAt: null,
               sshDependencyIds: [],

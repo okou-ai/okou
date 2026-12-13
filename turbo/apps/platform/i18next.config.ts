@@ -30,12 +30,6 @@ export default defineConfig({
     preservePatterns: [
       // Desktop connection status is selected by the active phase.
       "remoteDesktop.*",
-      // Host review cards select effects, states and blockers at runtime.
-      "hostAuthorization.effect.*",
-      "hostAuthorization.status.*",
-      "hostAuthorization.blocked.*",
-      // VNC settings select one allow-listed connection failure at runtime.
-      "vnc.connectionStatus.reasons.*",
       // Bounce notices select the contract-defined delivery failure at runtime.
       "chat.mail.bounceReason.*",
       "activity.network.details.*",

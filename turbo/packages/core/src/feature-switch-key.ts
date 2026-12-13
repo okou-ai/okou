@@ -14,8 +14,6 @@ export enum FeatureSwitchKey {
   ChatConnectionsSidebar = "chatConnectionsSidebar",
   RemoteDevices = "remoteDevices",
   AuditEvents = "auditEvents",
-  PrivateNetworkSettings = "privateNetworkSettings",
-  PrivateNetworkDialog = "privateNetworkDialog",
   MailBatchSend = "mailBatchSend",
   MailBounceStatus = "mailBounceStatus",
   McpFormElicitation = "mcpFormElicitation",

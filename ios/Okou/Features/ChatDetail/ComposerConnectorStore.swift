@@ -283,17 +283,6 @@ final class ComposerConnectorStore {
     authorization.cancel()
     webDestination = WebDestination(url: webURL.appending(path: path).appending(queryItems: query))
   }
-  func setupRemote(_ protocol: ChatRemoteProtocol) {
-    var query = [
-      URLQueryItem(name: "scope", value: "remote-control"),
-      URLQueryItem(name: "type", value: `protocol`.rawValue)
-    ]
-    if let remoteDevices, (try? graph.get(remoteDevices.enabled)) == true {
-      query.append(URLQueryItem(name: "setup", value: `protocol`.rawValue))
-    }
-    if let threadID { query.append(URLQueryItem(name: "returnThread", value: threadID)) }
-    openWeb(path: "connectors", query: query)
-  }
   func consumeNewChatOptions() {
     guard threadID == nil else { return }
     pendingOptions = ChatComposerOptions()

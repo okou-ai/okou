@@ -1,10 +1,7 @@
 import { object, string, uuid, type infer as zInfer } from "zod";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
-import {
-  hostAuthorizationSchema,
-  hostAuthorizationPermissionsSchema,
-} from "./host-authorization";
+import { hostAuthorizationSchema } from "./host-authorization";
 export const sshAuthorizationSchema = hostAuthorizationSchema.extend({
   username: string(),
 });
@@ -29,19 +26,6 @@ const action = {
   responses,
 };
 export const sshAuthorizationContract = c.router({
-  create: {
-    method: "POST",
-    path: "/api/ssh/authorizations",
-    headers: authHeadersSchema,
-    body: object({
-      connectionId: uuid(),
-      reason: string().trim().min(1).max(500),
-      callbackPrompt: string().trim().min(1).max(200),
-      requiredPermissions: hostAuthorizationPermissionsSchema.default([]),
-    }).strict(),
-    responses,
-    summary: "Request access to one SSH host in the current Web Chat",
-  },
   get: {
     method: "GET",
     path: "/api/ssh/authorizations/:id",
@@ -54,11 +38,6 @@ export const sshAuthorizationContract = c.router({
     ...action,
     path: "/api/ssh/authorizations/:id/approve",
     summary: "Allow this chat to use the requested SSH host and continue",
-  },
-  deny: {
-    ...action,
-    path: "/api/ssh/authorizations/:id/deny",
-    summary: "Deny an SSH chat access request",
   },
   revoke: {
     ...action,

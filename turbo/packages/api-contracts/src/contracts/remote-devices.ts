@@ -30,13 +30,11 @@ const device = object({
   accessAllowed: boolean(),
   accessExpiresAt: iso.datetime().nullable(),
 });
-export const remoteDeviceConnectionKindSchema = zEnum([
-  "desktop",
-  "ios",
-  "ssh",
-  "vnc",
-]);
+// Old move URLs are decoded only to return the retired operation response.
+const legacyMoveKind = zEnum(["desktop", "ios", "ssh", "vnc"]);
+export const remoteDeviceConnectionKindSchema = zEnum(["desktop", "ios"]);
 const connection = object({
+  supportsRemoteDesktop: boolean().optional(),
   id: uuid(),
   kind: remoteDeviceConnectionKindSchema,
   displayName: string(),
@@ -104,7 +102,7 @@ export const remoteDevicesContract = c.router({
     method: "PUT",
     path: "/api/remote-devices/:deviceId/connections/:kind/:connectionId",
     pathParams: devicePath.extend({
-      kind: remoteDeviceConnectionKindSchema,
+      kind: legacyMoveKind,
       connectionId: uuid(),
     }),
     headers: authHeadersSchema,
@@ -115,7 +113,7 @@ export const remoteDevicesContract = c.router({
     method: "PUT",
     path: "/api/remote-devices/:deviceId/channels/:kind/:channelId",
     pathParams: devicePath.extend({
-      kind: remoteDeviceConnectionKindSchema,
+      kind: legacyMoveKind,
       channelId: uuid(),
     }),
     headers: authHeadersSchema,

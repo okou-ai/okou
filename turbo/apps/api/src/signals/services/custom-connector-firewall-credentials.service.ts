@@ -174,14 +174,7 @@ function currentCustomConnectorAuthRefsFromRuntime(
   if (!runtime) {
     return { kind: "unavailable" };
   }
-  const binding = runtime.connector.networkBinding;
-  if (
-    binding
-      ? networkIntent?.kind !== "cloudflare_access" ||
-        networkIntent.configId !== binding.configId ||
-        binding.status !== "available"
-      : networkIntent?.kind === "cloudflare_access"
-  ) {
+  if (networkIntent && networkIntent.kind !== "direct") {
     return { kind: "unavailable" };
   }
   if (runtime.credentialAccess.kind === "incompatible") {

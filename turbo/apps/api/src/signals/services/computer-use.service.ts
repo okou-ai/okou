@@ -1028,6 +1028,7 @@ export const resolveBrowserNodeAccess$ = command(
       readonly userId: string;
       readonly targetHostId: string;
       readonly requiredCapability: string;
+      readonly desktopOnly?: boolean;
     },
     signal: AbortSignal,
   ): Promise<
@@ -1087,6 +1088,12 @@ export const resolveBrowserNodeAccess$ = command(
     });
     if (!host) {
       return { status: "host_offline" };
+    }
+    if (
+      params.desktopOnly &&
+      (!host.sessionId || isGatewayHostSessionId(host.sessionId))
+    ) {
+      return { status: "host_unsupported" };
     }
     if (!host.supportedCapabilities.includes(params.requiredCapability)) {
       return { status: "host_unsupported" };

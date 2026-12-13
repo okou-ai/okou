@@ -3,10 +3,6 @@ import {
   standaloneDesktopId$,
 } from "../../signals/remote-desktop.ts";
 import { StandaloneDesktop } from "./remote-desktop.tsx";
-import { privateNetworkSettingsEnabled$ } from "../../signals/private-network-settings.ts";
-import { remoteNetworkLocation$ } from "../../signals/remote-network-location.ts";
-import { PrivateNetworkDialog } from "./private-network-dialog.tsx";
-import { privateNetworkDialogEnabled$ } from "../../signals/private-network-dialog.ts";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import {
   remoteDevicesEnabled$,
@@ -17,14 +13,7 @@ import {
   BuiltinConnectorAccountDialogs,
   useBuiltinConnectorConnectHandlers,
 } from "./builtin-connector-account-dialogs.tsx";
-import {
-  remoteResource$,
-  remoteNetworkPage$,
-} from "../../signals/remote-resource-detail.ts";
-import {
-  RemoteResourcePage,
-  RemoteNetworkPage,
-} from "./remote-resource-page.tsx";
+import { remoteResource$ } from "../../signals/remote-resource-detail.ts";
 // TODO(#8609): split large components to comply with max-lines-per-function (128)
 // oxlint-disable max-lines-per-function
 import type { ReactNode } from "react";
@@ -194,7 +183,7 @@ function ConnectorsScopeSegment() {
       aria-label={t(($) => {
         return $.connectors.catalog.scope.aria;
       })}
-      value={isRemoteAccessScope(scope) ? "remote-control" : scope}
+      value={scope}
       onValueChange={setScope}
     >
       <SegmentControlItem
@@ -831,8 +820,7 @@ function ConnectorEmptyState({ message }: { readonly message: string }) {
 }
 
 /**
- * Connected built-in and custom connector accounts. Remote devices and private
- * network resources have their own scopes.
+ * Connected built-in and custom connector accounts.
  */
 function ConnectorsConnectedPanel({
   connected,
@@ -1134,14 +1122,10 @@ function ConnectedDirectoryPanel() {
   );
 }
 
-function ConnectorsCurrentScopeContent({
-  covered,
-}: {
-  readonly covered: boolean;
-}) {
+function ConnectorsCurrentScopeContent() {
   const scope = useGet(connectorsScope$);
   if (isRemoteAccessScope(scope)) {
-    return <RemoteAccessDirectory scope={scope} covered={covered} />;
+    return <RemoteAccessDirectory />;
   }
   if (scope === "connected") {
     return <ConnectedDirectoryPanel />;
@@ -1149,52 +1133,13 @@ function ConnectorsCurrentScopeContent({
   return <ConnectorsDirectoryContent builtin={<BuiltinDirectoryPanel />} />;
 }
 
-function RemoteNetworkDialogs({
-  compactSettings,
-  network,
-  session,
-}: {
-  readonly compactSettings: boolean;
-  readonly network: boolean;
-  readonly session: string | null;
-}) {
-  return (
-    <DialogFlow
-      key={session}
-      maxWidth={compactSettings ? "lg" : "2xl"}
-      height={compactSettings ? "content" : 600}
-    >
-      {network ? <RemoteNetworkPage /> : <RemoteResourcePage />}
-    </DialogFlow>
-  );
-}
-
 function RemoteAccessDialogs() {
-  const settingsEnabled = useLastResolved(privateNetworkSettingsEnabled$);
-  const networkLocation = useGet(remoteNetworkLocation$);
   const scope = useGet(connectorsScope$);
   const session = useGet(authenticatedSessionKey$);
 
   const resource = useGet(remoteResource$);
-  const network = useGet(remoteNetworkPage$);
-  const unifiedNetworkDialog = useLastResolved(privateNetworkDialogEnabled$);
   const devices = useLastResolved(remoteDevicesEnabled$);
   const deviceId = useGet(selectedRemoteDeviceId$);
-  const compactSettings = Boolean(
-    settingsEnabled && (resource || networkLocation?.id),
-  );
-  if (network === "provider" && unifiedNetworkDialog) {
-    return <PrivateNetworkDialog key={session} />;
-  }
-  if (network || (scope === "private-network" && resource)) {
-    return (
-      <RemoteNetworkDialogs
-        compactSettings={compactSettings}
-        network={Boolean(network)}
-        session={session}
-      />
-    );
-  }
   if (devices && scope === "remote-control" && deviceId) {
     return (
       <DialogFlow
@@ -1208,7 +1153,7 @@ function RemoteAccessDialogs() {
           );
         }}
       >
-        <SelectedRemoteDevice />
+        <SelectedRemoteDevice connection={resource} />
       </DialogFlow>
     );
   }
@@ -1218,20 +1163,18 @@ function RemoteAccessDialogs() {
 export function ConnectorsPage() {
   const desktopEnabled = useLastResolved(desktopEnabled$);
   const desktopId = useGet(standaloneDesktopId$);
-  const resource = useGet(remoteResource$);
-  const network = useGet(remoteNetworkPage$);
   if (desktopEnabled && desktopId) {
     return <StandaloneDesktop key={desktopId} connectionId={desktopId} />;
   }
   return (
     <>
-      <ConnectorsDirectoryPage covered={Boolean(network || resource)} />
+      <ConnectorsDirectoryPage />
       <RemoteAccessDialogs />
     </>
   );
 }
 
-function ConnectorsDirectoryPage({ covered }: { readonly covered: boolean }) {
+function ConnectorsDirectoryPage() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <ConnectorCatalogHeader />
@@ -1243,7 +1186,7 @@ function ConnectorsDirectoryPage({ covered }: { readonly covered: boolean }) {
           className="px-4 pt-6 pb-safe-or-16 sm:px-6"
         >
           <div className="mx-auto flex w-full min-w-0 max-w-[900px] flex-col gap-6">
-            <ConnectorsCurrentScopeContent covered={covered} />
+            <ConnectorsCurrentScopeContent />
           </div>
         </PageScrollArea>
       </main>

@@ -475,7 +475,7 @@ class RemoteDeviceActionLayoutTest {
     @Test
     fun legacyHandoffAndRemoteApprovalInATableOpenExactBrowserTargets() {
         val legacy =
-            "https://app.okou.ai/ssh/authorize/$actionId?threadId=$threadId&callbackPrompt=Use+SSH+%2B+VNC"
+            "https://app.okou.ai/computer-use/authorize/vm0_computer_use_authorization_request_${"A".repeat(43)}?threadId=$threadId&callbackPrompt=Use+build+%2B+logs"
         val opened = mutableListOf<ConversationLink>()
         compose.setContent {
             OkouTheme(dark = false) {
@@ -493,7 +493,7 @@ class RemoteDeviceActionLayoutTest {
         compose.onAllNodesWithTag("remote_authorization_card").assertCountEquals(1)
         compose.onAllNodesWithTag("remote_device_approval_card").assertCountEquals(0)
         compose.onAllNodesWithTag("conversation_unavailable_action_card").assertCountEquals(0)
-        compose.onNodeWithText("Authorize SSH in your browser.").assertIsDisplayed()
+        compose.onNodeWithText("Authorize Computer Use in your browser.").assertIsDisplayed()
         compose.onNodeWithText("Continue authorization").performClick()
         compose.onNodeWithText("Table approval").performFirstLinkClick()
         assertEquals(conversationLink(legacy), opened[0])

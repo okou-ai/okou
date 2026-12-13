@@ -1,12 +1,9 @@
 import { command, computed, state } from "ccstate";
 import { connectedConnectorsContract } from "@okouai/api-contracts/client/connected-connectors";
-import { remotesContract } from "@okouai/api-contracts/client/remotes";
 import { phoneUseContract } from "@okouai/api-contracts/client/phone-use";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 import { accept } from "../../lib/accept.ts";
-import { sortRemoteHosts } from "../../lib/remote-resource-order.ts";
-import { nameCollator$ } from "../locale-formatters.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { setAblyInvalidationLoop$ } from "../realtime.ts";
 import { resetSignal } from "../utils.ts";
@@ -46,22 +43,11 @@ function resourceRequests(signal?: AbortSignal) {
       );
       return result.body;
     },
-    remotes: async (createClient: ApiClientFactory) => {
-      const result = await accept(
-        createClient(remotesContract).overview({ fetchOptions: { signal } }),
-        [200],
-        signal,
-        { showErrorToast: false },
-      );
-      return result.body;
-    },
   };
 }
-
 /** Resource snapshots belong to their visible consumer, never to an Ably loop. */
 export function createConnectorResourceSignals(threadId?: string) {
   const connectedVersion$ = state(0);
-  const remotesVersion$ = state(0);
   const phonesVersion$ = state(0);
   const requests$ = state(resourceRequests());
   const openedVersion$ = state(0);
@@ -69,10 +55,6 @@ export function createConnectorResourceSignals(threadId?: string) {
   const connected$ = computed(async (get) => {
     get(connectedVersion$);
     return await get(requests$).connected(get(apiClient$));
-  });
-  const remotes$ = computed(async (get) => {
-    get(remotesVersion$);
-    return await get(requests$).remotes(get(apiClient$));
   });
   const phoneUseDevices$ = computed(async (get) => {
     if (!(await get(featureSwitches$))[FeatureSwitchKey.PhoneUse]) {
@@ -118,27 +100,13 @@ export function createConnectorResourceSignals(threadId?: string) {
   const close$ = command(({ set }) => {
     set(resetRequests$);
   });
-  const remoteHostDefaults$ = computed(async (get) => {
-    const collator = get(nameCollator$);
-    const remotes = await get(remotes$);
-    return {
-      ssh: sortRemoteHosts(remotes.sshHosts, collator),
-      vnc: sortRemoteHosts(remotes.vncHosts, collator),
-    };
-  });
   const reloadConnected$ = command(({ set }) => {
     set(connectedVersion$, (version) => {
       return version + 1;
     });
   });
-  const reloadRemotes$ = command(({ set }) => {
-    set(remotesVersion$, (version) => {
-      return version + 1;
-    });
-  });
   return {
     connected$,
-    remotes$,
     phoneUseDevices$,
     phoneUseGrant$,
     reloadPhoneUseDevices$,
@@ -147,9 +115,7 @@ export function createConnectorResourceSignals(threadId?: string) {
     openedVersion$: computed((get) => {
       return get(openedVersion$);
     }),
-    remoteHostDefaults$,
     reloadConnected$,
-    reloadRemotes$,
   };
 }
 

@@ -322,18 +322,15 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
 
         public static let desktop = Self(rawValue: "desktop")
         public static let ios = Self(rawValue: "ios")
-        public static let ssh = Self(rawValue: "ssh")
-        public static let vnc = Self(rawValue: "vnc")
 
         /// Every value the contract declared when this file was generated.
         public static let knownValues: [Kind] = [
           .desktop,
           .ios,
-          .ssh,
-          .vnc,
         ]
       }
 
+      public let supportsRemoteDesktop: Bool?
       public let id: String
       public let kind: Kind
       public let displayName: String
@@ -341,12 +338,14 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       public let sshDependencyIds: [String]
 
       public init(
+        supportsRemoteDesktop: Bool? = nil,
         id: String,
         kind: Kind,
         displayName: String,
         lastSeenAt: String?,
         sshDependencyIds: [String]
       ) {
+        self.supportsRemoteDesktop = supportsRemoteDesktop
         self.id = id
         self.kind = kind
         self.displayName = displayName
@@ -355,6 +354,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       }
 
       private enum CodingKeys: String, CodingKey {
+        case supportsRemoteDesktop = "supportsRemoteDesktop"
         case id = "id"
         case kind = "kind"
         case displayName = "displayName"
@@ -364,6 +364,8 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
 
       public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        supportsRemoteDesktop = try container.decodeIfPresent(
+          Bool.self, forKey: .supportsRemoteDesktop)
         id = try container.decode(String.self, forKey: .id)
         kind = try container.decode(Kind.self, forKey: .kind)
         displayName = try container.decode(String.self, forKey: .displayName)
@@ -380,6 +382,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
 
       public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(supportsRemoteDesktop, forKey: .supportsRemoteDesktop)
         try container.encode(id, forKey: .id)
         try container.encode(kind, forKey: .kind)
         try container.encode(displayName, forKey: .displayName)

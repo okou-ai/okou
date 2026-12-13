@@ -18148,12 +18148,11 @@ object InputStatusSerializer : KSerializer<InputStatus> {
 enum class RemoteDeviceDirectoryDevicesItemConnectionsItemKind {
     @SerialName("desktop") DESKTOP,
     @SerialName("ios") IOS,
-    @SerialName("ssh") SSH,
-    @SerialName("vnc") VNC,
 }
 
 @Serializable
 data class RemoteDeviceDirectoryDevicesItemConnectionsItem(
+    val `supportsRemoteDesktop`: Boolean? = null,
     val `id`: String,
     val `kind`: RemoteDeviceDirectoryDevicesItemConnectionsItemKind,
     val `displayName`: String,

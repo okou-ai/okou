@@ -595,7 +595,7 @@ class TestFetchFirewallHeaders:
         assert endpoint.requests[0].json_body()["networkAdmission"] is True
 
     @pytest.mark.parametrize(
-        "admission", [None, {"kind": "cloudflare_access"}, {"kind": "direct", "headers": {}}]
+        "admission", [None, {"kind": "unknown"}, {"kind": "direct", "headers": {}}]
     )
     async def test_missing_or_unsupported_network_admission_fails_closed(self, mitm_ctx, admission):
         endpoint = FakeAuthEndpoint()

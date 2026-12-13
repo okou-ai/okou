@@ -63,7 +63,6 @@
 
 # Shard 3 (23 tests, est sum 140.7s)
 3 runner-image-operation-test.sh
-3 crates/kerberos-worker/tests/infrastructure/kerberos-native-cache-test.sh
 3 pass-release-pr-ci-gates-test.sh
 3 runner-firewall-contract-workflow-test.sh
 3 runner-binary-cache-test.sh

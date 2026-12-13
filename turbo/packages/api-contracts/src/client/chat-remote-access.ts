@@ -7,30 +7,6 @@ import type { ClientDescriptor } from "./types";
 export const chatRemoteAccessContract: ClientDescriptor<
   typeof OriginalChatRemoteAccessContract
 > = {
-  listHostDefaults: {
-    method: "GET",
-    path: "/api/remote-access/hosts",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      500: true,
-    },
-  },
-  updateHostDefault: {
-    method: "PUT",
-    path: "/api/remote-access/hosts/:protocol/:connectionId/default",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      500: true,
-    },
-  },
   listThreadAccess: {
     method: "GET",
     path: "/api/chat-threads/:threadId/remote-access",

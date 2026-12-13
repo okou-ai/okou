@@ -86,31 +86,4 @@ final class ChatComposerAccessTests: XCTestCase {
       status: status, method: status.builtin?.authMethods.first, values: [:], options: [:])
     XCTAssertEqual(try result.operatedID, FixtureData.accountID)
   }
-
-  func testNewConversationCarriesPendingRemoteChoices() async throws {
-    var options = ChatComposerOptions()
-    options.initialRemoteAccessOverrides = [
-      ChatRemoteOverride(protocol: .vnc, connectionId: FixtureData.siblingID, enabled: true)
-    ]
-    let fixture = ChatHTTPFixture.api { request in
-      if request.url!.path == "/api/chat-threads" {
-        struct Body: Decodable {
-          let initialRemoteAccessOverrides: [ChatRemoteOverride]
-        }
-        let body = try JSONDecoder().decode(Body.self, from: chatRequestBody(request))
-        XCTAssertEqual(body.initialRemoteAccessOverrides.first?.protocol, .vnc)
-        XCTAssertEqual(body.initialRemoteAccessOverrides.first?.enabled, true)
-        return ChatHTTPResponse(
-          status: 201,
-          body:
-            "{\"id\":\"\(FixtureData.threadID)\",\"createdAt\":\"2026-10-24T00:00:00Z\",\"selectedModel\":null}"
-        )
-      }
-      throw URLError(.unsupportedURL)
-    }
-    let commands = fixture.commands
-    let thread = try await commands.createThread(
-      modelSelection: ChatModelSelection(), composerOptions: options)
-    XCTAssertEqual(thread.id, FixtureData.threadID)
-  }
 }

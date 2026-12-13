@@ -6,6 +6,8 @@ import type {
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { phoneUseDevices } from "@okouai/db/runtime/phone-use";
 import { and, eq, isNull, type SQL } from "drizzle-orm";
+import { isGatewayHostSessionId } from "./computer-use-host-auth.service";
+import { NODE_TUNNEL_CAPABILITY } from "@okouai/api-contracts/contracts/node-tunnel";
 import { nowDate } from "../../lib/time";
 import { command } from "ccstate";
 import { db$ } from "../external/db";
@@ -86,12 +88,18 @@ export const readRemoteDeviceDirectory$ = command(
     const db = get(db$);
     const devices: RemoteDeviceDirectoryItem[] = [];
     for (const kind of kinds) {
-      if (kind !== "desktop" && kind !== "ios") {
-        continue;
-      }
       const table = kind === "desktop" ? computerUseHosts : phoneUseDevices;
       const rows = await db
-        .select({ ...connectionFields(table), lastSeenAt: table.lastSeenAt })
+        .select({
+          ...connectionFields(table),
+          lastSeenAt: table.lastSeenAt,
+          ...(table === computerUseHosts
+            ? {
+                sessionId: computerUseHosts.sessionId,
+                capabilities: computerUseHosts.supportedCapabilities,
+              }
+            : {}),
+        })
         .from(table)
         .where(and(ownedConnection(table, owner), runActive));
       signal.throwIfAborted();
@@ -104,6 +112,11 @@ export const readRemoteDeviceDirectory$ = command(
               displayName: row.displayName,
               kind,
               lastSeenAt: lastSeenAt.toISOString(),
+              supportsRemoteDesktop: Boolean(
+                row.sessionId &&
+                !isGatewayHostSessionId(row.sessionId) &&
+                row.capabilities?.includes(NODE_TUNNEL_CAPABILITY),
+              ),
               sshDependencyIds: [],
             },
           ],

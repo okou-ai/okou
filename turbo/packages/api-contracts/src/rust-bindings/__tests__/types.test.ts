@@ -72,70 +72,6 @@ const expectedBindings = [
     direction: "response",
   },
   {
-    rustModulePath: ["runners", "vnc"],
-    rustTypeName: "InvalidateNotification",
-    direction: "response",
-  },
-  ...["Resolve", "Check"].flatMap((name) => {
-    return [
-      {
-        rustModulePath: ["runners", "vnc"],
-        rustTypeName: `${name}Request`,
-        direction: "request",
-      },
-      {
-        rustModulePath: ["runners", "vnc"],
-        rustTypeName: `${name}Response`,
-        direction: "response",
-      },
-    ];
-  }),
-  {
-    rustModulePath: ["runners", "vnc"],
-    rustTypeName: "ObservationRequest",
-    direction: "request",
-  },
-  {
-    rustModulePath: ["runners", "ssh"],
-    rustTypeName: "ObservationRequest",
-    direction: "request",
-  },
-  {
-    rustModulePath: ["runners", "ssh"],
-    rustTypeName: "InvalidateNotification",
-    direction: "response",
-  },
-  {
-    rustModulePath: ["runners", "ssh"],
-    rustTypeName: "ResolveRequest",
-    direction: "request",
-  },
-  {
-    rustModulePath: ["runners", "ssh"],
-    rustTypeName: "ResolveResponse",
-    direction: "response",
-  },
-  {
-    rustModulePath: ["runners", "ssh"],
-    rustTypeName: "PinRequest",
-    direction: "request",
-  },
-  {
-    rustModulePath: ["runners", "ssh"],
-    rustTypeName: "PinResponse",
-    direction: "response",
-  },
-  {
-    rustModulePath: ["runners", "ssh"],
-    rustTypeName: "CheckRequest",
-    direction: "request",
-  },
-  {
-    rustModulePath: ["runners", "ssh"],
-    rustTypeName: "CheckResponse",
-    direction: "response",
-  },
-  {
     rustModulePath: ["runners", "runs"],
     rustTypeName: "CodexRuntimeConfig",
     direction: "response",
@@ -340,27 +276,6 @@ describe("Rust type bindings", () => {
     expect(module).toContain("pub status: ResponseStatus");
   });
 
-  it("renders private SSH and VNC handoffs without aggregate debug, clone or tagged value buffering", () => {
-    const source = renderRustTypes(rustTypeBindings);
-    expect(source).toContain("pub enum ResolveResponse {");
-    expect(source).toContain("private_key: crate::SecretText<65536>");
-    expect(source).toContain("passphrase: Option<crate::SecretText<4096>>");
-    expect(source).toContain("password: crate::SecretText<4096>");
-    expect(source).toContain("password: crate::SecretUtf8Text<1023>");
-    expect(source).toContain("ResolvedPassword {");
-    expect(
-      source.match(/pub struct ResolveResponseResolvedLearnedHostKey \{/gu),
-    ).toHaveLength(1);
-    expect(source).toContain(
-      "impl<'de> serde::Deserialize<'de> for ResolveResponse",
-    );
-    expect(source).toContain("map.next_key::<Field>()?");
-    expect(source).toContain("duplicate authority field");
-    expect(source).toContain("invalid authority outcome fields");
-    expect(source).not.toMatch(
-      /#\[derive\([^\]]*(Debug|Clone|Serialize)[^\]]*\)\]\s*(#\[[^\]]*\]\s*)*pub enum ResolveResponse\s*\{/,
-    );
-  });
   it("rejects incompatible shared fields in sensitive variants", () => {
     const binding = validBinding({
       sensitive: true,

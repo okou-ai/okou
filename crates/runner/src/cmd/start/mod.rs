@@ -709,7 +709,7 @@ async fn run_start_observed(
         None
     };
     let guest_rpc = local_group_dir.is_none().then(|| {
-        let mut runtime = crate::guest_rpc::Runtime::new(None, None, usage);
+        let mut runtime = crate::guest_rpc::Runtime::new(usage);
         if let Some(browser) = browser {
             runtime = runtime.with_browser(browser);
         }

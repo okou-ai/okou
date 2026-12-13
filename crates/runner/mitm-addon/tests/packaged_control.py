@@ -584,7 +584,7 @@ def test_packaged_custom_network_denial_precedes_upload_and_upstream(tmp_path, l
             tmp_path, "generation-1", api_url=api.api_url, mode="reverse:https://example.com"
         ) as (directory, port),
     ):
-        custom_id, config_id = str(uuid4()), str(uuid4())
+        custom_id = str(uuid4())
         info = _single_firewall_sandbox(
             directory,
             run_id=str(uuid4()),
@@ -596,9 +596,7 @@ def test_packaged_custom_network_denial_precedes_upload_and_upstream(tmp_path, l
                 "auth": {},
                 "hostPolicy": {"kind": "publicDestination"},
                 "networkIntent": {
-                    "kind": "cloudflare_access",
-                    "configId": config_id,
-                    "generation": 1,
+                    "kind": "direct",
                 },
             },
             network_policy={"allow": [], "deny": [], "ask": [], "unknownPolicy": "allow"},
@@ -630,7 +628,7 @@ def test_packaged_custom_network_denial_precedes_upload_and_upstream(tmp_path, l
         assert sent["networkRequest"] == {
             "method": "POST",
             "url": "https://example.com/api/items",
-            "intent": {"kind": "cloudflare_access", "configId": config_id, "generation": 1},
+            "intent": {"kind": "direct"},
         }
         assert api.requests[0].headers["authorization"] == "Bearer host-firewall-token"
         assert sent["authHeaders"] == {}

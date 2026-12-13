@@ -3,8 +3,6 @@ import { clerk$, clerkUser$, setupClerk$ } from "./auth.ts";
 import { setupChatDatabaseRealtime$ } from "./chat-database/realtime.ts";
 import { chatDatabaseReady$ } from "./chat-database/signals.ts";
 import { initializeChatThreadEventSource$ } from "./chat-page/chat-thread-event-sourcing.ts";
-import { subscribeCloudflareAccessChanged$ } from "./cloudflare-access.ts";
-import { subscribeTailscaleChanged$ } from "./tailscale.ts";
 import { setupUserModelsRealtime$ } from "./external/user-models.ts";
 import { setupBillingRealtime$ } from "./okou-page/billing.ts";
 import { subscribeAgentPhoneChanged$ } from "./okou-page/agentphone.ts";
@@ -38,8 +36,6 @@ const runAppRealtimeDaemons$ = command(
     set(setupBillingRealtime$, signal);
     set(setupUserModelsRealtime$, signal);
     set(subscribeCustomTemplatesChanged$, signal);
-    set(subscribeCloudflareAccessChanged$, signal);
-    set(subscribeTailscaleChanged$, signal);
     set(subscribeProjectArtifactCandidates$, signal);
     set(closeNodeTunnelsOnExit$, signal);
   },

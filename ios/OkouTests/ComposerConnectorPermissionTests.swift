@@ -280,7 +280,7 @@ final class PermissionEditorFixture: Sendable {
         case "/api/remotes/overview":
           return ChatHTTPResponse(
             body:
-              #"{"computerUseHosts":[],"cloudBrowserAvailable":true,"cloudBrowserEnabledByDefault":false,"sshHosts":[],"vncHosts":[]}"#
+              #"{"computerUseHosts":[],"cloudBrowserAvailable":true,"cloudBrowserEnabledByDefault":false}"#
           )
         default:
           throw URLError(.unsupportedURL)

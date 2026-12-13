@@ -70,7 +70,6 @@ mod idle_pool;
 mod proxy_registry;
 mod registry_observation;
 mod reuse;
-mod ssh;
 mod startup;
 mod stdout_scope;
 

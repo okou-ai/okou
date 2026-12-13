@@ -37,10 +37,8 @@ import {
   MoreHorizontal,
   ChevronRight,
   Laptop,
-  Monitor,
   Pencil,
   Smartphone,
-  Terminal,
   Trash2,
 } from "lucide-react";
 import type { FormEvent } from "react";
@@ -120,24 +118,12 @@ export function connectionKindLabel(kind: RemoteDeviceConnectionKind) {
         return $.remoteDevices.ios;
       });
     }
-    case "ssh": {
-      return i18n.t(($) => {
-        return $.ssh.label;
-      });
-    }
-    case "vnc": {
-      return i18n.t(($) => {
-        return $.vnc.label;
-      });
-    }
   }
 }
 
 export const connectionIcons = {
   desktop: Laptop,
   ios: Smartphone,
-  ssh: Terminal,
-  vnc: Monitor,
 } as const;
 
 function matchesConnection(connection: RemoteDeviceConnection, term: string) {
@@ -721,7 +707,7 @@ function ViewDesktopLink({
   const { t } = useTranslation();
   const desktopEnabled = useLastResolved(desktopEnabled$);
   const desktop = device.connections.find((c) => {
-    return c.kind === "desktop";
+    return c.kind === "desktop" && c.supportsRemoteDesktop;
   });
   if (!desktopEnabled || !desktop) {
     return null;

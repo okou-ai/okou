@@ -3088,47 +3088,6 @@
       "useThisFolder": "Gunakan folder ini"
     }
   },
-  "cloudflareAccess": {
-    "affectedMembers_other": "{{count}} anggota",
-    "bindingUnavailable": "Tidak tersedia",
-    "cancel": "Batal",
-    "changed": "Cloudflare Access ini berubah saat Anda mengedit. Perubahan Anda tidak disimpan.",
-    "clientIdPlaceholder": "Tempel Client ID Service Token",
-    "clientSecretPlaceholder": "Tempel Client Secret Service Token",
-    "configuration": "Cloudflare Access",
-    "connectorAdvanced": "Pengaturan lanjutan",
-    "connectorHint": "Untuk layanan yang dilindungi Cloudflare Access.",
-    "connectorMissing": "Konektor kustom ini tidak lagi tersedia.",
-    "connectorRemoval": "Cloudflare Access akan dihapus saat disimpan",
-    "connectorUnavailable": "Konfigurasi ini tidak tersedia. Pilih konfigurasi lain atau hapus persyaratan akses.",
-    "customConnectors": "Konektor kustom",
-    "deleteHelp": "Hapus Cloudflare Access ini? Service Token yang tersimpan tidak dapat dipulihkan. Hubungkan kembali host milik Anda terlebih dahulu.",
-    "deleteUncertain": "Penghapusan tidak dapat dipastikan.",
-    "edit": "Edit Cloudflare Access",
-    "failed": "Tidak dapat menyimpan perubahan Cloudflare Access.",
-    "forbidden": "Hanya admin organisasi yang dapat mengubah Cloudflare Access bersama.",
-    "impactChanged": "Host yang terdampak telah berubah. Perubahan tidak diterapkan.",
-    "inUse": "Cloudflare Access ini masih digunakan. Lepaskan atau ubah pengaitan host dan konektor kustom yang bergantung padanya terlebih dahulu.",
-    "invalidInput": "Beberapa pengaturan Cloudflare Access tidak valid. Periksa kolom dan coba lagi.",
-    "loadFailed": "Tidak dapat memuat Cloudflare Access.",
-    "loading": "Memuat Cloudflare Access…",
-    "manage": "Kelola Cloudflare Access",
-    "memberIdentifier": " (ID {{identifier}})",
-    "missing": "Cloudflare Access ini tidak tersedia lagi. Pilih yang lain atau buat yang baru.",
-    "nameUnavailable": "Nama tidak tersedia",
-    "noConnectorAccess": "Tanpa Cloudflare Access",
-    "organization": "Organisasi",
-    "personal": "Pribadi",
-    "replace": "Ganti Service Token",
-    "resourceIdConflict": "ID sumber daya ini tidak dapat digunakan.",
-    "revisionExhausted": "Konfigurasi ini tidak dapat diperbarui lagi. Buat yang baru.",
-    "saveUncertain": "Gagal menyimpan.",
-    "scope": "Siapa yang dapat menggunakan",
-    "title": "Cloudflare Access",
-    "unavailable": "Cloudflare Access tidak tersedia untuk akun ini.",
-    "unused": "Tidak digunakan oleh host Anda",
-    "usedBy_other": "Digunakan oleh {{count}} host Anda:"
-  },
   "connectorChatAccess": {
     "accountAccess": "Akses {{account}}",
     "manageAccounts": "Kelola akun",
@@ -3325,9 +3284,6 @@
       "noConnectorsAlt": "Tidak ada konektor",
       "otherCategory": "Lainnya",
       "remoteAccess": "Akses jarak jauh",
-      "remoteControl": {
-        "type": "Jenis"
-      },
       "scope": {
         "aria": "Cakupan konektor",
         "connected": "Terhubung",
@@ -3500,6 +3456,7 @@
       "moreOptions": "Opsi lainnya",
       "toasts": {
         "connected": "Terhubung",
+        "connectorMissing": "Konektor kustom ini tidak lagi tersedia.",
         "created": "Membuat \"{{connector}}\"",
         "deleted": "Konektor kustom dihapus",
         "updated": "Diperbarui \"{{connector}}\""
@@ -4020,28 +3977,6 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "Permintaan gagal"
-    }
-  },
-  "hostAuthorization": {
-    "blocked": {
-      "chat_busy": "Tunggu Run yang sedang berjalan di chat ini selesai sebelum menyetujui.",
-      "host_changed": "Konfigurasi host berubah. Minta persetujuan baru.",
-      "permissions_required": "Setujui izin konektor terkait terlebih dahulu.",
-      "run_active": "Tunggu Run yang mengajukan permintaan selesai sebelum menyetujui.",
-      "run_unavailable": "Run yang mengajukan permintaan tidak tersedia. Minta permintaan baru di chat ini.",
-      "ssh_access_required": "Setujui host SSH yang diperlukan terlebih dahulu."
-    },
-    "effect": {
-      "ssh": "Mengizinkan perintah dan transfer file sebagai pengguna jarak jauh ini hingga akses dinonaktifkan.",
-      "vnc": "Mengizinkan melihat dan mengendalikan desktop ini hingga akses dinonaktifkan. Host SSH memerlukan persetujuan terpisah."
-    },
-    "status": {
-      "approved": "Akses {{protocol}} diizinkan",
-      "denied": "Akses {{protocol}} ditolak",
-      "expired": "Permintaan {{protocol}} kedaluwarsa",
-      "pending": "Akses {{protocol}}",
-      "revoked": "Akses {{protocol}} dicabut",
-      "stale": "Permintaan {{protocol}} berubah"
     }
   },
   "ideation": {
@@ -5222,29 +5157,6 @@
       }
     }
   },
-  "privateNetworkDialog": {
-    "description": "Simpan jaringan untuk digunakan saat menghubungkan perangkat Anda.",
-    "discard": "Buang perubahan",
-    "discardHelp": "Kredensial dan perubahan yang belum disimpan akan dihapus.",
-    "discardTitle": "Buang pengaturan ini?",
-    "done": "Selesai",
-    "getCredentials": "Dapatkan kredensial",
-    "hideGuide": "Sembunyikan panduan",
-    "notTested": "Koneksi perangkat belum diuji.",
-    "oauthCredentials": "Kredensial OAuth",
-    "pasteHelp": "Anda dapat menempelkan kedua header CF-Access ke salah satu kolom.",
-    "saved": "Jaringan disimpan",
-    "savedHelp": "Gunakan jaringan ini saat menambahkan perangkat."
-  },
-  "privateNetworkSettings": {
-    "cancelReplacement": "Batalkan penggantian",
-    "discard": "Buang perubahan",
-    "discardDescription": "Perubahan Anda belum disimpan.",
-    "discardTitle": "Buang perubahan?",
-    "noConnections": "Belum ada koneksi",
-    "replace": "Ganti",
-    "saveChanges": "Simpan perubahan"
-  },
   "projects": {
     "attachLocalFolder": "Tautkan folder lokal",
     "back": "Back",
@@ -5348,30 +5260,11 @@
     "bannerTitle": "Cara menggunakan akses jarak jauh"
   },
   "remoteControlSetup": {
-    "addNetwork": "Tambah jaringan",
-    "addNetworkInline": "Tambahkan jaringan privat",
-    "allowedTags": "Tag yang diizinkan",
-    "allowedTagsHelp": "Masukkan tag lengkap, seperti tag:okou.",
     "back": "Kembali",
-    "catalogDescription": "Hubungkan aplikasi, perangkat, dan jaringan privat Anda.",
+    "catalogDescription": "Hubungkan aplikasi dan perangkat Anda.",
     "computerUse": "Computer use",
-    "deleteNetwork": "Hapus jaringan",
-    "editNetwork": "Edit jaringan",
-    "failedLoad": "Langkah ini tidak dapat dimuat. Isian Anda tersimpan di formulir.",
-    "hideSecret": "Sembunyikan nilai yang dimasukkan",
-    "linkedConnections": "Koneksi yang menggunakan jaringan ini",
-    "loading": "Memuat…",
-    "networkCloudflareHelp": "Akses perangkat dengan Cloudflare Access",
-    "networkCredentials": "Kredensial koneksi",
-    "networkEmptyTitle": "Belum ada jaringan yang ditambahkan",
-    "networkProviderHelp": "Pilih jaringan yang digunakan perangkat Anda.",
-    "networkSettings": "Pengaturan jaringan privat",
-    "networkTailscaleHelp": "Hubungkan ke perangkat dengan Tailscale",
-    "networkTitle": "Jaringan privat",
     "next": "Lanjutkan",
-    "resourceUnavailable": "Konfigurasi ini tidak tersedia atau Anda tidak lagi memiliki akses.",
-    "securelySaved": "Tersimpan dengan aman",
-    "showSecret": "Tampilkan nilai yang dimasukkan"
+    "resourceUnavailable": "Konfigurasi ini tidak tersedia atau Anda tidak lagi memiliki akses."
   },
   "remoteDesktop": {
     "connect": "Hubungkan",
@@ -5447,97 +5340,6 @@
     "saveFailed": "Perubahan perangkat tidak dapat disimpan.",
     "title": "Perangkat jarak jauh",
     "unavailable": "Perangkat ini tidak tersedia."
-  },
-  "remoteNetworkGuide": {
-    "action": "Action",
-    "authKeys": "Keys → Auth keys",
-    "cf1c": "Zero Trust › Access controls › Service credentials › Service Tokens",
-    "cf2a": "Klik Create Service Token.",
-    "cf2b": "Isi Name dengan Okou dan pilih masa berlaku di Service Token Duration.",
-    "cf2c": "Klik Generate token dan biarkan halaman hasil tetap terbuka untuk menyalin kredensial.",
-    "cf2Title": "Buat Service Token",
-    "cf3a": "Zero Trust › Access controls › Applications",
-    "cf3b": "Buka aplikasi untuk nama host perangkat dan tambahkan aturan di Policies.",
-    "cf3d": "Simpan aturan dan biarkan aturan yang sudah ada tetap seperti semula.",
-    "cf3Title": "Izinkan akses ke aplikasi tujuan",
-    "cf4a": "Kembali ke halaman hasil token dan salin Client ID ke kolom {{clientId}} di Okou.",
-    "cf4b": "Salin Client Secret ke {{clientSecret}}. Biarkan halaman hasil terbuka sampai kedua nilai tersalin.",
-    "cf4c": "Kembali ke formulir dan klik {{saveAction}}.",
-    "cf4Title": "Masukkan kredensial koneksi",
-    "cfBlocker": "Minta administrator perangkat membuat aplikasi untuk hostname perangkat, lalu lanjutkan penyiapan.",
-    "cfBlockerTitle": "Tidak dapat menemukan aplikasinya?",
-    "clientId": "Client ID",
-    "clientIdHelp": "Salin Client ID dari kredensial {{provider}} Anda.",
-    "clientSecret": "Client Secret",
-    "clientSecretHelp": "Salin Client secret dari kredensial {{provider}} yang sama.",
-    "cloudflareTitle": "Penyiapan koneksi Cloudflare",
-    "createdToken": "Token Okou yang baru saja Anda buat",
-    "downloadTailscale": "Unduh Tailscale",
-    "existingCredentials": "Masukkan kredensial yang sudah ada",
-    "fieldName": "Name",
-    "installedContinue": "Sudah terinstal, lanjutkan",
-    "installTailscaleHelp": "Instal Tailscale di komputer yang ingin Anda hubungkan, masuk, dan biarkan tetap terhubung.",
-    "missingTags": "Masukkan Tag yang diizinkan di formulir, lalu pilih tag tersebut di Tags di sini.",
-    "next": "Lanjutkan",
-    "Okou": "Okou",
-    "open": "Bagaimana cara mendapatkan kredensial koneksi?",
-    "openCloudflare": "Buka dasbor Cloudflare",
-    "openPolicy": "Buka Access controls di tab lain",
-    "openTailscale": "Buka Trust credentials",
-    "returnToForm": "Kembali ke formulir",
-    "selector": "Include → Selector",
-    "serviceAuth": "Service Auth",
-    "serviceToken": "Service Token",
-    "tags": "Tags",
-    "tailscaleTitle": "Penyiapan koneksi Tailscale",
-    "ts2a": "Di halaman Trust credentials, klik “+ Credential”, lalu pilih “OAuth”.",
-    "ts2Title": "Buat kredensial OAuth",
-    "ts3a": "Atur dua nilai berikut di pengaturan izin kredensial.",
-    "ts3c": "Biarkan izin lainnya tidak dipilih.",
-    "ts3Title": "Atur izin dan tag",
-    "ts4a": "Klik Generate credential dan biarkan halaman Credential created tetap terbuka untuk menyalin kredensial.",
-    "ts4b": "Di Okou, masukkan Client ID di {{clientId}} dan Client secret di {{clientSecret}}.",
-    "ts4c": "Setelah mengisi kedua nilai, klik “{{saveAction}}”.",
-    "ts4Title": "Buat dan salin kredensial",
-    "tsBlocker": "Minta administrator jaringan memastikan izin Anda untuk mengelola kredensial atau membuatkan kredensial.",
-    "tsBlockerTitle": "Tidak dapat menemukan Credential atau OAuth?",
-    "tsTag1": "Di tab baru, buka Access controls → Definitions → Tags dan klik Create tag.",
-    "tsTag2": "Masukkan {{tagNames}} di Tag name tanpa awalan tag:. Pertahankan pemilik administrator default dan klik Save tag. Buat setiap tag yang belum ada secara terpisah.",
-    "tsTag3": "Kembali ke halaman kredensial dan pilih tag tersebut. Pertahankan aturan akses perangkat yang sudah ada.",
-    "tsTagTitle": "Tidak dapat menemukan tag?",
-    "value": "Value",
-    "write": "Write"
-  },
-  "remoteNetworkScope": {
-    "acknowledge": "Saya memahami bahwa anggota yang terdampak harus memilih jaringan lain sebelum dapat menggunakan koneksi tersimpan mereka lagi.",
-    "addCloudflare": "Tambahkan jaringan Cloudflare Access",
-    "addTailscale": "Tambahkan jaringan Tailscale",
-    "adminRule": "Administrator organisasi membuat dan mengelola jaringan organisasi.",
-    "connectionCount_one": "{{count}} koneksi Anda",
-    "connectionCount_other": "{{count}} koneksi Anda",
-    "find": "Cari jaringan privat",
-    "impactVisibility": "Detail koneksi anggota lain tetap pribadi.",
-    "keepEditing": "Lanjutkan mengedit",
-    "members": "Anggota organisasi",
-    "networkName": "Nama jaringan",
-    "networkNameHelp": "Beri nama yang mudah dikenali saat menambahkan perangkat.",
-    "networkNamePlaceholder": "mis. Jaringan rumah, Jaringan kantor",
-    "noMatches": "Tidak ada jaringan privat yang cocok",
-    "onlyMe": "Hanya saya",
-    "organizationGroup": "Jaringan organisasi",
-    "organizationHelp": "Anggota {{organization}} dapat menggunakan jaringan ini untuk menghubungkan perangkat.",
-    "personalGroup": "Jaringan pribadi",
-    "personalHelp": "Hanya Anda yang dapat menggunakan jaringan ini.",
-    "restrictAction": "Jadikan pribadi",
-    "restrictHelp": "Koneksi anggota lain tetap tersimpan, tetapi mereka harus memilih jaringan lain untuk menggunakannya lagi. Koneksi Anda tidak terpengaruh.",
-    "restrictTitle": "Jadikan jaringan ini hanya tersedia untuk Anda?",
-    "reviewLoading": "Memuat koneksi yang terdampak…",
-    "scopeConflict": "Jaringan atau koneksi terkait telah berubah. Draf Anda tetap tersimpan. Buka kembali jaringan dan tinjau pengaturan terbaru sebelum mengubah siapa yang dapat menggunakannya.",
-    "scopeDescription": "Beri nama jaringan dan pilih siapa yang dapat menggunakannya.",
-    "scopeSaved": "Pengaturan berbagi jaringan tersimpan. Perubahan lain belum disimpan. Simpan perubahan tersebut atau kembali ke detail jaringan.",
-    "scopeUnavailable": "Jaringan ini tidak tersedia atau Anda tidak lagi memiliki izin administrator yang diperlukan.",
-    "scopeUncertain": "Kami tidak dapat mengonfirmasi perubahan. Pengaturan yang tersimpan belum diverifikasi.",
-    "unknownOrganization": "organisasi Anda"
   },
   "runErrors": {
     "actions": {
@@ -6338,42 +6140,8 @@
       "threads": "Utas"
     }
   },
-  "ssh": {
-    "errors": {
-      "configurationChanged": "Host ini berubah saat Anda mengedit. Perubahan Anda tidak disimpan; draf Anda tetap tersimpan.",
-      "credentialChanged": "Kredensial ini berubah saat Anda mengedit. Perubahan Anda tidak disimpan; draf Anda tetap tersimpan.",
-      "credentialInUse": "Kredensial ini sedang digunakan. Pilih kredensial lain untuk host terkait atau hapus host tersebut terlebih dahulu.",
-      "credentialUnavailable": "Kredensial SSH ini tidak lagi tersedia. Pilih yang lain atau buat kredensial baru.",
-      "hostInUse": "Host SSH ini digunakan oleh rute VNC. Pilih host SSH lain untuk rute VNC tersebut, ubah secara eksplisit ke Langsung, atau hapus rutenya sebelum menghapus host ini.",
-      "hostUnavailable": "Host SSH ini tidak lagi tersedia. Kembali ke daftar host dan pilih host yang ada.",
-      "invalidHost": "Masukkan nama host atau alamat IP tanpa skema URL, jalur, atau spasi.",
-      "invalidInput": "Beberapa pengaturan SSH tidak valid. Periksa kolom dan coba lagi.",
-      "revisionExhausted": "Konfigurasi SSH ini tidak dapat diperbarui lagi. Buat kredensial atau host pengganti."
-    },
-    "label": "SSH",
-    "save": "Simpan",
-    "saveRecovery": {
-      "resourceIdConflict": "ID sumber daya ini tidak dapat digunakan."
-    },
-    "unavailable": "Akses SSH tidak tersedia untuk akun ini."
-  },
   "status": {
     "unread": "Belum dibaca"
-  },
-  "tailscale": {
-    "changed": "Jaringan Tailscale ini berubah. Perubahan Anda tidak disimpan; draf Anda tetap tersimpan.",
-    "deleteHelp": "Hapus jaringan ini? Kredensial tersimpan tidak dapat dipulihkan. Hubungkan ulang host Anda terlebih dahulu.",
-    "edit": "Edit Tailscale",
-    "failed": "Perubahan Tailscale tidak dapat disimpan.",
-    "forbidden": "Anda tidak dapat mengelola jaringan Tailscale ini. Jaringan organisasi memerlukan admin.",
-    "inUse": "Host SSH Anda masih memakai jaringan ini. Hubungkan ulang atau hapus host tersebut terlebih dahulu.",
-    "invalid": "Sebagian pengaturan Tailscale tidak valid. Periksa kolom lalu coba lagi.",
-    "loadFailed": "Tailscale tidak dapat dimuat.",
-    "loading": "Memuat Tailscale…",
-    "missing": "Jaringan Tailscale ini tidak tersedia lagi. Pilih yang lain atau buat jaringan baru.",
-    "replace": "Ganti kredensial OAuth",
-    "title": "Tailscale",
-    "uncertain": "Gagal menyimpan."
   },
   "templates": {
     "actions": {
@@ -6464,60 +6232,6 @@
       "thread_one": "{{value}} utas",
       "thread_other": "{{value}} utas"
     }
-  },
-  "vnc": {
-    "connectionStatus": {
-      "reasons": {
-        "access_protocol_failure": "Protokol koneksi Cloudflare gagal.",
-        "access_rejected": "Cloudflare Access menolak token layanan.",
-        "access_tls_failure": "Verifikasi sertifikat gateway Cloudflare gagal.",
-        "authentication_failed": "Autentikasi atau verifikasi identitas server gagal.",
-        "disconnected": "Server terputus selama percobaan koneksi.",
-        "invalid_credential": "Kredensial tersimpan tidak dapat digunakan.",
-        "kerberos_expired": "Kredensial Kerberos telah kedaluwarsa.",
-        "kerberos_non_renewable": "Kredensial Kerberos tidak dapat diperbarui.",
-        "kerberos_renewal_exhausted": "Batas pembaruan kredensial Kerberos telah tercapai.",
-        "network_failure": "Transport koneksi gagal.",
-        "origin_tls_failure": "Verifikasi sertifikat TLS asal gagal.",
-        "protocol": "Server tidak menyelesaikan protokol koneksi yang dipilih.",
-        "tailscale_unavailable": "Peer Tailscale yang dipilih tidak tersedia.",
-        "timed_out": "Percobaan koneksi kehabisan waktu.",
-        "unsafe_destination": "Tujuan ditolak oleh kebijakan jaringan.",
-        "unsupported_profile": "Server tidak mendukung profil keamanan yang dipilih."
-      }
-    },
-    "credential": {
-      "inUse": "Hapus host yang menggunakan kredensial ini atau ganti kredensialnya sebelum menghapus kredensial ini."
-    },
-    "errors": {
-      "configurationChanged": "Host ini telah berubah sejak Anda membukanya.",
-      "credentialChanged": "Kredensial ini telah berubah sejak Anda membukanya.",
-      "credentialUnavailable": "Kredensial yang dipilih tidak lagi tersedia.",
-      "hostUnavailable": "Host ini tidak lagi tersedia.",
-      "invalidHost": "Masukkan nama host atau alamat IP yang valid tanpa URL, nama pengguna, atau port.",
-      "invalidInput": "Periksa konfigurasi VNC dan coba lagi.",
-      "invalidTrust": "Masukkan kumpulan valid berisi maksimal 8 sertifikat CA publik, dengan ukuran total tidak lebih dari 64 KiB.",
-      "revisionExhausted": "Konfigurasi ini tidak dapat diperbarui lagi. Buat yang baru."
-    },
-    "label": "VNC",
-    "native": {
-      "hostCount_other": "{{count}} host",
-      "impactConfirm": "Saya memahami bahwa host anggota ini tetap tersimpan, tetapi tidak dapat terhubung hingga pemiliknya menautkan ulang host tersebut.",
-      "impactSummary": "Terdampak: {{members}} dan {{hosts}}. Host tetap tersimpan, tetapi tidak dapat terhubung hingga pemiliknya menautkan ulang host tersebut. Tidak ada host yang beralih ke koneksi langsung secara otomatis.",
-      "inUse": "Host SSH atau VNC Anda masih menggunakan jaringan ini. Tautkan ulang atau hapus host tersebut terlebih dahulu.",
-      "kdcRole": "Server autentikasi",
-      "rfbRole": "Desktop"
-    },
-    "saveRecovery": {
-      "resourceIdConflict": "Sumber daya ini tidak dapat dibuat."
-    },
-    "transport": {
-      "appleDhDestinationHelp": "Untuk Apple DH, masukkan 127.0.0.1 atau ::1. Ini adalah alamat loopback Mac yang dijangkau melalui host SSH pilihan.",
-      "appleRsaSrpDestinationHelp": "Untuk Apple RSA/SRP, masukkan 127.0.0.1 atau ::1 pada Mac melalui host SSH pilihan.",
-      "appleSrpDestinationHelp": "Untuk Apple Direct SRP, masukkan 127.0.0.1 atau ::1. Ini adalah alamat loopback Mac yang dijangkau melalui host SSH pilihan.",
-      "appleVncPasswordDestinationHelp": "Untuk kata sandi VNC klasik Mac, isi 127.0.0.1 atau ::1 pada Mac yang diakses melalui SSH tersimpan."
-    },
-    "unavailable": "VNC tidak tersedia di ruang kerja ini."
   },
   "workflows": {
     "automations": {

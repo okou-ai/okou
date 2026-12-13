@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 
 import { billingUsagePackCreditsContract } from "@okouai/api-contracts/contracts/billing";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
-import { cloudflareAccessContract } from "@okouai/api-contracts/contracts/cloudflare-access";
 import {
   connectorAccountsContract,
   type ConnectorAccountMutationIntent,
@@ -15,7 +14,6 @@ import {
   type SaveCustomConnectorProposalBody,
 } from "@okouai/api-contracts/contracts/custom-connectors";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
-import { runnersConnectorRuntimeSyncContract } from "@okouai/api-contracts/contracts/runners";
 import {
   runWebhookContract,
   webhookClerkContract,
@@ -31,7 +29,6 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
@@ -40,7 +37,6 @@ import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
 import { chatEventsRoutes } from "../chat-events";
-import { cloudflareAccessRoutes } from "../cloudflare-access";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { connectorCatalogRoutes } from "../connector-catalog";
 import { customConnectorsRoutes } from "../custom-connectors";
@@ -49,7 +45,6 @@ import { customConnectorsGetRoutes } from "../custom-connectors-get";
 import { customConnectorOAuth2Routes } from "../custom-connectors-oauth2";
 import { customConnectorsUpdateRoutes } from "../custom-connectors-update";
 import { customConnectorsValuesSetRoutes } from "../custom-connectors-values-set";
-import { runnersRoutes } from "../runners";
 import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksAgentFirewallAuthRoutes } from "../webhooks-agent-firewall-auth";
@@ -4096,7 +4091,6 @@ const runApp = setupApp({
   context,
   routes: [
     ...chatEventsRoutes,
-    ...cloudflareAccessRoutes,
     ...connectorAccountRoutes,
     ...customConnectorsRoutes,
     ...customConnectorsGetRoutes,
@@ -4104,7 +4098,6 @@ const runApp = setupApp({
     ...customConnectorsDeleteRoutes,
     ...customConnectorsValuesSetRoutes,
     ...customConnectorOAuth2Routes,
-    ...runnersRoutes,
     ...runsCancelRoutes,
     ...webhooksAgentCompleteRoutes,
     ...webhooksAgentFirewallAuthRoutes,
@@ -4113,11 +4106,9 @@ const runApp = setupApp({
 });
 
 const runChatEventsApi = runApp(chatEventsContract);
-const runCloudflareAccessApi = runApp(cloudflareAccessContract);
 const runConnectorAccountsApi = runApp(connectorAccountsContract);
 const runCustomConnectorsApi = runApp(customConnectorsContract);
 const runCustomConnectorByIdApi = runApp(customConnectorByIdContract);
-const runRunnerSyncApi = runApp(runnersConnectorRuntimeSyncContract);
 const runCancelApi = runApp(runsCancelContract);
 const runAgentCompleteApi = runApp(webhookCompleteContract);
 const runFirewallAuthApi = runApp(runWebhookContract);
@@ -4125,12 +4116,6 @@ const runClerkWebhookApi = runApp(webhookClerkContract);
 
 function runBearerHeaders(token: string) {
   return { authorization: `Bearer ${token}` };
-}
-
-function runOfficialRunnerHeaders() {
-  return {
-    authorization: `Bearer vm0_official_${env("OFFICIAL_RUNNER_SECRET")}`,
-  };
 }
 
 function acceptRunAblyBatchPublish() {
@@ -4172,33 +4157,6 @@ function findInlineCustomFirewall(
     );
   }
   return entry;
-}
-
-function firstInlineCustomFirewallApi(
-  firewalls: readonly ExecutionFirewallEntry[] | undefined,
-  customConnectorId: string,
-) {
-  const entry = findInlineCustomFirewall(firewalls, customConnectorId);
-  const [api] = entry.firewall.apis;
-  if (!api) {
-    throw new Error(
-      `Expected inline firewall API for custom connector ${customConnectorId}`,
-    );
-  }
-  return {
-    firewallName: entry.firewall.name,
-    api,
-    matched(sourceId: string) {
-      return {
-        name: entry.firewall.name,
-        apiId: api.id ?? "api-0",
-        base: api.base,
-        customConnectorId,
-        sourceId,
-        routingVariables: {} as Record<string, string>,
-      };
-    },
-  };
 }
 
 function findCustomSkillBundle(
@@ -5560,488 +5518,6 @@ describe("connectors BDD Run flows", () => {
         externalEmail: "replacement-user@example.test",
       });
       expect(addedAccount?.id).not.toBe(firstAccount.id);
-    },
-  );
-
-  it(
-    "custom-connector-network-execution-001 chat account startup preserves HTTP/MCP network bindings and unbound Direct intent",
-    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const envSetup = prepareConnectorRunEnv();
-      const { actor } = envSetup;
-
-      const accessConfigId = randomUUID();
-      const createdAccess = await accept(
-        runCloudflareAccessApi.create({
-          headers: signInRunActor(actor),
-          query: { view: "scoped" },
-          body: {
-            id: accessConfigId,
-            scope: "organization",
-            name: "Org Custom Connector Access",
-            credentials: {
-              clientId: "cf-client-id-v1",
-              clientSecret: "cf-client-secret-v1",
-            },
-          },
-        }),
-        [201],
-      );
-      expect(createdAccess.body).toMatchObject({
-        id: accessConfigId,
-        scope: "organization",
-        generation: 1,
-        revision: 1,
-      });
-
-      const boundHttpBase = `https://bound-http-${randomUUID().slice(0, 8)}.example.test/v1`;
-      const unboundHttpBase = `https://unbound-http-${randomUUID().slice(0, 8)}.example.test/v1`;
-      const boundMcpEndpoint = `https://bound-mcp-${randomUUID().slice(0, 8)}.example.test/mcp`;
-      const unboundMcpEndpoint = `https://unbound-mcp-${randomUUID().slice(0, 8)}.example.test/mcp`;
-
-      const [boundHttp, unboundHttp, boundMcp, unboundMcp] = await Promise.all([
-        connectors.createCustomConnector(actor, {
-          displayName: "Bound HTTP",
-          prefixTemplates: [boundHttpBase],
-          networkBinding: {
-            type: "cloudflare_access",
-            configId: accessConfigId,
-          },
-          authMode: "manual",
-          fields: [
-            {
-              key: "api_key",
-              label: "API key",
-              kind: "secret",
-              required: true,
-            },
-          ],
-          headerInjections: [
-            {
-              name: "Authorization",
-              valueTemplate: "Bearer {{secrets.api_key}}",
-            },
-          ],
-          queryInjections: [],
-        }),
-        connectors.createCustomConnector(actor, {
-          displayName: "Unbound HTTP",
-          prefixTemplates: [unboundHttpBase],
-          authMode: "manual",
-          fields: [
-            {
-              key: "api_key",
-              label: "API key",
-              kind: "secret",
-              required: true,
-            },
-          ],
-          headerInjections: [
-            {
-              name: "Authorization",
-              valueTemplate: "Bearer {{secrets.api_key}}",
-            },
-          ],
-          queryInjections: [],
-        }),
-        connectors.createCustomConnector(actor, {
-          kind: "mcp",
-          displayName: "Bound MCP",
-          endpoint: boundMcpEndpoint,
-          transport: "streamable-http",
-          networkBinding: {
-            type: "cloudflare_access",
-            configId: accessConfigId,
-          },
-          authMode: "manual",
-          fields: [
-            {
-              key: "api_key",
-              label: "API key",
-              kind: "secret",
-              required: true,
-            },
-          ],
-          headerInjections: [
-            {
-              name: "Authorization",
-              valueTemplate: "Bearer {{secrets.api_key}}",
-            },
-          ],
-          queryInjections: [],
-        }),
-        connectors.createCustomConnector(actor, {
-          kind: "mcp",
-          displayName: "Unbound MCP",
-          endpoint: unboundMcpEndpoint,
-          transport: "streamable-http",
-          authMode: "manual",
-          fields: [
-            {
-              key: "api_key",
-              label: "API key",
-              kind: "secret",
-              required: true,
-            },
-          ],
-          headerInjections: [
-            {
-              name: "Authorization",
-              valueTemplate: "Bearer {{secrets.api_key}}",
-            },
-          ],
-          queryInjections: [],
-        }),
-      ]);
-
-      await Promise.all([
-        connectors.setCustomConnectorValues(actor, boundHttp.id, [
-          { key: "api_key", kind: "secret", value: "bound-http-secret" },
-        ]),
-        connectors.setCustomConnectorValues(actor, unboundHttp.id, [
-          { key: "api_key", kind: "secret", value: "unbound-http-secret" },
-        ]),
-        connectors.setCustomConnectorValues(actor, boundMcp.id, [
-          { key: "api_key", kind: "secret", value: "bound-mcp-secret" },
-        ]),
-        connectors.setCustomConnectorValues(actor, unboundMcp.id, [
-          { key: "api_key", kind: "secret", value: "unbound-mcp-secret" },
-        ]),
-      ]);
-
-      const [
-        [boundHttpAcc],
-        [unboundHttpAcc],
-        [boundMcpAcc],
-        [unboundMcpAcc],
-        run1,
-      ] = await Promise.all([
-        connectors.listCustomConnectorAccounts(actor, boundHttp.id),
-        connectors.listCustomConnectorAccounts(actor, unboundHttp.id),
-        connectors.listCustomConnectorAccounts(actor, boundMcp.id),
-        connectors.listCustomConnectorAccounts(actor, unboundMcp.id),
-        envSetup.startRun("Inspect HTTP/MCP network bindings"),
-      ]);
-      if (!boundHttpAcc || !unboundHttpAcc || !boundMcpAcc || !unboundMcpAcc) {
-        throw new Error("Expected accounts for all four custom connectors");
-      }
-
-      const customTargets = (
-        run1.execution.connectorRuntimeTargets ?? []
-      ).filter((target) => {
-        return target.kind === "custom";
-      });
-      expect(
-        customTargets.map((target) => {
-          return {
-            customConnectorId: target.customConnectorId,
-            sourceId: target.sourceId,
-          };
-        }),
-      ).toStrictEqual(
-        expect.arrayContaining([
-          { customConnectorId: boundHttp.id, sourceId: boundHttpAcc.id },
-          { customConnectorId: unboundHttp.id, sourceId: unboundHttpAcc.id },
-          { customConnectorId: boundMcp.id, sourceId: boundMcpAcc.id },
-          { customConnectorId: unboundMcp.id, sourceId: unboundMcpAcc.id },
-        ]),
-      );
-
-      const boundHttpTarget = firstInlineCustomFirewallApi(
-        run1.execution.firewalls,
-        boundHttp.id,
-      );
-      const unboundHttpTarget = firstInlineCustomFirewallApi(
-        run1.execution.firewalls,
-        unboundHttp.id,
-      );
-      const boundMcpTarget = firstInlineCustomFirewallApi(
-        run1.execution.firewalls,
-        boundMcp.id,
-      );
-      const unboundMcpTarget = firstInlineCustomFirewallApi(
-        run1.execution.firewalls,
-        unboundMcp.id,
-      );
-
-      const expectedAccessIntent = {
-        kind: "cloudflare_access" as const,
-        configId: accessConfigId,
-        generation: 1,
-      };
-      expect(boundHttpTarget.api.networkIntent).toStrictEqual(
-        expectedAccessIntent,
-      );
-      expect(boundMcpTarget.api.networkIntent).toStrictEqual(
-        expectedAccessIntent,
-      );
-      expect(unboundHttpTarget.api.networkIntent).toStrictEqual({
-        kind: "direct",
-      });
-      expect(unboundMcpTarget.api.networkIntent).toStrictEqual({
-        kind: "direct",
-      });
-
-      const run1FirewallHeaders = runBearerHeaders(
-        run1.execution.firewallToken,
-      );
-      const [authBoundHttp, authUnboundHttp, authBoundMcp, authUnboundMcp] =
-        await Promise.all([
-          accept(
-            runFirewallAuthApi.firewallAuth({
-              headers: run1FirewallHeaders,
-              body: {
-                authHeaders: boundHttpTarget.api.auth.headers ?? {},
-                matchedFirewall: boundHttpTarget.matched(boundHttpAcc.id),
-                networkIntent: expectedAccessIntent,
-              },
-            }),
-            [200],
-          ),
-          accept(
-            runFirewallAuthApi.firewallAuth({
-              headers: run1FirewallHeaders,
-              body: {
-                authHeaders: unboundHttpTarget.api.auth.headers ?? {},
-                matchedFirewall: unboundHttpTarget.matched(unboundHttpAcc.id),
-                networkIntent: { kind: "direct" },
-              },
-            }),
-            [200],
-          ),
-          accept(
-            runFirewallAuthApi.firewallAuth({
-              headers: run1FirewallHeaders,
-              body: {
-                authHeaders: boundMcpTarget.api.auth.headers ?? {},
-                matchedFirewall: boundMcpTarget.matched(boundMcpAcc.id),
-                networkIntent: expectedAccessIntent,
-              },
-            }),
-            [200],
-          ),
-          accept(
-            runFirewallAuthApi.firewallAuth({
-              headers: run1FirewallHeaders,
-              body: {
-                authHeaders: unboundMcpTarget.api.auth.headers ?? {},
-                matchedFirewall: unboundMcpTarget.matched(unboundMcpAcc.id),
-                networkIntent: { kind: "direct" },
-              },
-            }),
-            [200],
-          ),
-        ]);
-      expect(authBoundHttp.body.headers.Authorization).toBe(
-        "Bearer bound-http-secret",
-      );
-      expect(authUnboundHttp.body.headers.Authorization).toBe(
-        "Bearer unbound-http-secret",
-      );
-      expect(authBoundMcp.body.headers.Authorization).toBe(
-        "Bearer bound-mcp-secret",
-      );
-      expect(authUnboundMcp.body.headers.Authorization).toBe(
-        "Bearer unbound-mcp-secret",
-      );
-
-      const wrongConfigId = randomUUID();
-      const [
-        missingIntentRes,
-        directIntentRes,
-        mismatchIntentRes,
-        sandboxAdmitRes,
-        runnerAdmitHttpRes,
-        runnerAdmitMcpRes,
-      ] = await Promise.all([
-        accept(
-          runFirewallAuthApi.firewallAuth({
-            headers: run1FirewallHeaders,
-            body: {
-              authHeaders: boundHttpTarget.api.auth.headers ?? {},
-              matchedFirewall: boundHttpTarget.matched(boundHttpAcc.id),
-            },
-          }),
-          [424],
-        ),
-        accept(
-          runFirewallAuthApi.firewallAuth({
-            headers: run1FirewallHeaders,
-            body: {
-              authHeaders: boundHttpTarget.api.auth.headers ?? {},
-              matchedFirewall: boundHttpTarget.matched(boundHttpAcc.id),
-              networkIntent: { kind: "direct" },
-            },
-          }),
-          [424],
-        ),
-        accept(
-          runFirewallAuthApi.firewallAuth({
-            headers: run1FirewallHeaders,
-            body: {
-              authHeaders: boundMcpTarget.api.auth.headers ?? {},
-              matchedFirewall: boundMcpTarget.matched(boundMcpAcc.id),
-              networkIntent: {
-                kind: "cloudflare_access",
-                configId: wrongConfigId,
-                generation: 1,
-              },
-            },
-          }),
-          [424],
-        ),
-        accept(
-          runFirewallAuthApi.firewallAuth({
-            headers: runBearerHeaders(run1.execution.sandboxToken),
-            body: {
-              authHeaders: {},
-              networkAdmission: true,
-              matchedFirewall: boundHttpTarget.matched(boundHttpAcc.id),
-              networkRequest: {
-                method: "GET",
-                url: `${boundHttpBase}/items`,
-                intent: expectedAccessIntent,
-              },
-            },
-          }),
-          [401],
-        ),
-        accept(
-          runFirewallAuthApi.firewallAuth({
-            headers: run1FirewallHeaders,
-            body: {
-              authHeaders: {},
-              networkAdmission: true,
-              matchedFirewall: boundHttpTarget.matched(boundHttpAcc.id),
-              networkRequest: {
-                method: "GET",
-                url: `${boundHttpBase}/items`,
-                intent: expectedAccessIntent,
-              },
-            },
-          }),
-          [200],
-        ),
-        accept(
-          runFirewallAuthApi.firewallAuth({
-            headers: run1FirewallHeaders,
-            body: {
-              authHeaders: {},
-              networkAdmission: true,
-              matchedFirewall: boundMcpTarget.matched(boundMcpAcc.id),
-              networkRequest: {
-                method: "POST",
-                url: boundMcpEndpoint,
-                intent: expectedAccessIntent,
-              },
-            },
-          }),
-          [200],
-        ),
-      ]);
-      expect(missingIntentRes.body.error.code).toBe("CONNECTOR_NOT_CONFIGURED");
-      expect(directIntentRes.body.error.code).toBe("CONNECTOR_NOT_CONFIGURED");
-      expect(mismatchIntentRes.body.error.code).toBe(
-        "CONNECTOR_NOT_CONFIGURED",
-      );
-      expect(sandboxAdmitRes.status).toBe(401);
-      expect(runnerAdmitHttpRes.body.networkAdmission).toStrictEqual({
-        kind: "cloudflare_access",
-        configId: accessConfigId,
-        generation: 1,
-        headers: {
-          "CF-Access-Client-Id": "cf-client-id-v1",
-          "CF-Access-Client-Secret": "cf-client-secret-v1",
-        },
-      });
-      expect(runnerAdmitMcpRes.body.networkAdmission).toStrictEqual({
-        kind: "cloudflare_access",
-        configId: accessConfigId,
-        generation: 1,
-        headers: {
-          "CF-Access-Client-Id": "cf-client-id-v1",
-          "CF-Access-Client-Secret": "cf-client-secret-v1",
-        },
-      });
-
-      const rotated = await accept(
-        runCloudflareAccessApi.update({
-          headers: signInRunActor(actor),
-          query: { view: "scoped" },
-          params: { configId: accessConfigId },
-          body: {
-            expectedRevision: 1,
-            credentials: {
-              clientId: "cf-client-id-v2",
-              clientSecret: "cf-client-secret-v2",
-            },
-          },
-        }),
-        [200],
-      );
-      expect(rotated.body.generation).toBe(2);
-
-      const rotatedIntent = {
-        kind: "cloudflare_access" as const,
-        configId: accessConfigId,
-        generation: 2,
-      };
-      const [synced, admittedAfterRotation] = await Promise.all([
-        accept(
-          runRunnerSyncApi.sync({
-            headers: runOfficialRunnerHeaders(),
-            params: { runId: run1.runId },
-            body: {
-              targets: [
-                {
-                  kind: "custom",
-                  customConnectorId: boundHttp.id,
-                  baseUrlVars: {},
-                  sourceId: boundHttpAcc.id,
-                },
-                {
-                  kind: "custom",
-                  customConnectorId: boundMcp.id,
-                  baseUrlVars: {},
-                  sourceId: boundMcpAcc.id,
-                },
-              ],
-            },
-          }),
-          [200],
-        ),
-        accept(
-          runFirewallAuthApi.firewallAuth({
-            headers: run1FirewallHeaders,
-            body: {
-              authHeaders: {},
-              networkAdmission: true,
-              matchedFirewall: boundHttpTarget.matched(boundHttpAcc.id),
-              networkRequest: {
-                method: "GET",
-                url: `${boundHttpBase}/items`,
-                intent: rotatedIntent,
-              },
-            },
-          }),
-          [200],
-        ),
-      ]);
-      const syncedIntents = synced.body.results.map((entry) => {
-        return entry.state === "available" && "firewall" in entry
-          ? entry.firewall.firewall.apis[0]?.networkIntent
-          : null;
-      });
-      expect(syncedIntents).toStrictEqual([rotatedIntent, rotatedIntent]);
-      expect(admittedAfterRotation.body.networkAdmission).toStrictEqual({
-        kind: "cloudflare_access",
-        configId: accessConfigId,
-        generation: 2,
-        headers: {
-          "CF-Access-Client-Id": "cf-client-id-v2",
-          "CF-Access-Client-Secret": "cf-client-secret-v2",
-        },
-      });
     },
   );
 });

@@ -5,10 +5,7 @@ import {
 import { connectorCallbackResultUrl } from "../services/connector-native-return";
 import { waitUntil } from "../context/wait-until";
 import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
-import {
-  prepareCustomConnectorNetworkFetch$,
-  type CustomConnectorNetworkSnapshot,
-} from "../services/custom-connector-network-authority.service";
+import { prepareCustomConnectorNetworkFetch$ } from "../services/custom-connector-network-authority.service";
 import { command } from "ccstate";
 import type { ConnectorAccountMutationIntent } from "@okouai/api-contracts/contracts/connector-accounts";
 import { customConnectorOAuth2Contract } from "@okouai/api-contracts/contracts/custom-connectors";
@@ -237,7 +234,6 @@ type CustomOAuthPersistenceResult =
 
 interface CustomOAuthPersistenceArgs {
   readonly definitionUpdatedAt: Date;
-  readonly networkSnapshot?: CustomConnectorNetworkSnapshot;
   readonly orgId: string;
   readonly userId: string;
   readonly connectorId: string;
@@ -402,11 +398,10 @@ const completeAutomaticOAuthCallback$ = command(
             "Automatic OAuth callback changed",
           );
         }
-        const network = await set(
+        const network = set(
           prepareCustomConnectorNetworkFetch$,
           {
             connector: args.connector,
-            setupSnapshot: args.context.networkSnapshot ?? null,
           },
           signal,
         );
@@ -433,7 +428,6 @@ const completeAutomaticOAuthCallback$ = command(
             connectorId: args.connector.id,
             storageVersion: args.connector.storageVersion,
             definitionUpdatedAt: args.connector.updatedAt,
-            networkSnapshot: network.snapshot,
             token: effectiveInitialToken(token, args.state.authorizationUrl),
             featureContext: args.featureContext,
             account: args.state.accountMutation,
@@ -499,11 +493,10 @@ const completeCustomOAuthCallback$ = command(
     }
     const completed = await tapError(
       (async () => {
-        const network = await set(
+        const network = set(
           prepareCustomConnectorNetworkFetch$,
           {
             connector: args.connector,
-            setupSnapshot: args.context.networkSnapshot ?? null,
           },
           signal,
         );
@@ -527,7 +520,6 @@ const completeCustomOAuthCallback$ = command(
             connectorId: args.connector.id,
             storageVersion: args.connector.storageVersion,
             definitionUpdatedAt: args.connector.updatedAt,
-            networkSnapshot: network.snapshot,
             token: effectiveInitialToken(token, args.state.authorizationUrl),
             featureContext: args.featureContext,
             account: args.state.accountMutation,

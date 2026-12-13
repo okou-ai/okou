@@ -54,28 +54,6 @@ const errors = {
 };
 
 export const chatRemoteAccessContract = c.router({
-  listHostDefaults: {
-    method: "GET",
-    path: "/api/remote-access/hosts",
-    headers: authHeadersSchema,
-    responses: {
-      200: object({
-        ssh: array(remoteHostDefaultSchema),
-        vnc: array(remoteHostDefaultSchema),
-      }).strict(),
-      ...errors,
-    },
-    summary: "List owned SSH and VNC host defaults",
-  },
-  updateHostDefault: {
-    method: "PUT",
-    path: "/api/remote-access/hosts/:protocol/:connectionId/default",
-    headers: authHeadersSchema,
-    pathParams: hostParamsSchema,
-    body: enabledBodySchema,
-    responses: { 200: remoteHostDefaultSchema, ...errors },
-    summary: "Set an owned host's default chat access",
-  },
   listThreadAccess: {
     method: "GET",
     path: "/api/chat-threads/:threadId/remote-access",

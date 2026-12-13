@@ -173,8 +173,6 @@ import {
   cliAuthDeviceContract,
   cliAuthTokenContract,
 } from "./cli-auth";
-import { cloudflareAccessContract as OriginalCloudflareAccessContract } from "../contracts/cloudflare-access";
-import { cloudflareAccessContract } from "./cloudflare-access";
 import { codexDeviceAuthContract as OriginalCodexDeviceAuthContract } from "../contracts/codex-device-auth";
 import { codexDeviceAuthContract } from "./codex-device-auth";
 import { composerDraftContract as OriginalComposerDraftContract } from "../contracts/composer-draft";
@@ -629,12 +627,8 @@ import { runWssContract as OriginalRunWssContract } from "../contracts/run-wss";
 import { runWssContract } from "./run-wss";
 import { runnerBrowserContract as OriginalRunnerBrowserContract } from "../contracts/runner-browser";
 import { runnerBrowserContract } from "./runner-browser";
-import { runnerSshContract as OriginalRunnerSshContract } from "../contracts/runner-ssh";
-import { runnerSshContract } from "./runner-ssh";
 import { runnersRunStartupContract as OriginalRunnersRunStartupContract } from "../contracts/runner-startup";
 import { runnersRunStartupContract } from "./runner-startup";
-import { runnerVncContract as OriginalRunnerVncContract } from "../contracts/runner-vnc";
-import { runnerVncContract } from "./runner-vnc";
 import {
   runnersBuiltinFirewallCatalogContract as OriginalRunnersBuiltinFirewallCatalogContract,
   runnersCancellationContract as OriginalRunnersCancellationContract,
@@ -675,16 +669,8 @@ import { slackOauthCallbackContract as OriginalSlackOauthCallbackContract } from
 import { slackOauthCallbackContract } from "./slack-oauth-callback";
 import { slackOauthContract as OriginalSlackOauthContract } from "../contracts/slack-oauth";
 import { slackOauthContract } from "./slack-oauth";
-import { sshHostsContract as OriginalSshHostsContract } from "../contracts/ssh-access";
-import { sshHostsContract } from "./ssh-access";
 import { sshAuthorizationContract as OriginalSshAuthorizationContract } from "../contracts/ssh-authorization";
 import { sshAuthorizationContract } from "./ssh-authorization";
-import { sshConnectionsContract as OriginalSshConnectionsContract } from "../contracts/ssh-connections";
-import { sshConnectionsContract } from "./ssh-connections";
-import { sshCredentialsContract as OriginalSshCredentialsContract } from "../contracts/ssh-credentials";
-import { sshCredentialsContract } from "./ssh-credentials";
-import { tailscaleContract as OriginalTailscaleContract } from "../contracts/tailscale";
-import { tailscaleContract } from "./tailscale";
 import { teamsBotContract as OriginalTeamsBotContract } from "../contracts/teams-bot";
 import { teamsBotContract } from "./teams-bot";
 import { teamsBrowserConnectContract as OriginalTeamsBrowserConnectContract } from "../contracts/teams-browser-connect";
@@ -715,14 +701,10 @@ import { userPreferencesContract as OriginalUserPreferencesContract } from "../c
 import { userPreferencesContract } from "./user-preferences";
 import { userTemplatesContract as OriginalUserTemplatesContract } from "../contracts/user-templates";
 import { userTemplatesContract } from "./user-templates";
-import { vncHostsContract as OriginalVncHostsContract } from "../contracts/vnc-access";
-import { vncHostsContract } from "./vnc-access";
 import { vncAuthorizationContract as OriginalVncAuthorizationContract } from "../contracts/vnc-authorization";
 import { vncAuthorizationContract } from "./vnc-authorization";
 import { vncConnectionsContract as OriginalVncConnectionsContract } from "../contracts/vnc-connections";
 import { vncConnectionsContract } from "./vnc-connections";
-import { vncCredentialsContract as OriginalVncCredentialsContract } from "../contracts/vnc-credentials";
-import { vncCredentialsContract } from "./vnc-credentials";
 import { voiceIoPolishSegmentsContract as OriginalVoiceIoPolishSegmentsContract } from "../contracts/voice-io-polish";
 import { voiceIoPolishSegmentsContract } from "./voice-io-polish";
 import { voiceIoQuotaContract as OriginalVoiceIoQuotaContract } from "../contracts/voice-io-quota";
@@ -914,7 +896,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [cliAuthApproveContract, OriginalCliAuthApproveContract],
   [cliAuthDeviceContract, OriginalCliAuthDeviceContract],
   [cliAuthTokenContract, OriginalCliAuthTokenContract],
-  [cloudflareAccessContract, OriginalCloudflareAccessContract],
   [codexDeviceAuthContract, OriginalCodexDeviceAuthContract],
   [composerDraftContract, OriginalComposerDraftContract],
   [
@@ -1300,9 +1281,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [runsQueueContract, OriginalRunsQueueContract],
   [runWssContract, OriginalRunWssContract],
   [runnerBrowserContract, OriginalRunnerBrowserContract],
-  [runnerSshContract, OriginalRunnerSshContract],
   [runnersRunStartupContract, OriginalRunnersRunStartupContract],
-  [runnerVncContract, OriginalRunnerVncContract],
   [
     runnersBuiltinFirewallCatalogContract,
     OriginalRunnersBuiltinFirewallCatalogContract,
@@ -1325,11 +1304,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [slackInteractiveContract, OriginalSlackInteractiveContract],
   [slackOauthCallbackContract, OriginalSlackOauthCallbackContract],
   [slackOauthContract, OriginalSlackOauthContract],
-  [sshHostsContract, OriginalSshHostsContract],
   [sshAuthorizationContract, OriginalSshAuthorizationContract],
-  [sshConnectionsContract, OriginalSshConnectionsContract],
-  [sshCredentialsContract, OriginalSshCredentialsContract],
-  [tailscaleContract, OriginalTailscaleContract],
   [teamsBotContract, OriginalTeamsBotContract],
   [teamsBrowserConnectContract, OriginalTeamsBrowserConnectContract],
   [teamsConnectContract, OriginalTeamsConnectContract],
@@ -1348,10 +1323,8 @@ export const clientDescriptorContracts: readonly (readonly [
   [userModelPreferenceContract, OriginalUserModelPreferenceContract],
   [userPreferencesContract, OriginalUserPreferencesContract],
   [userTemplatesContract, OriginalUserTemplatesContract],
-  [vncHostsContract, OriginalVncHostsContract],
   [vncAuthorizationContract, OriginalVncAuthorizationContract],
   [vncConnectionsContract, OriginalVncConnectionsContract],
-  [vncCredentialsContract, OriginalVncCredentialsContract],
   [voiceIoPolishSegmentsContract, OriginalVoiceIoPolishSegmentsContract],
   [voiceIoQuotaContract, OriginalVoiceIoQuotaContract],
   [voiceIoTranscribeContract, OriginalVoiceIoTranscribeContract],

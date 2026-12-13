@@ -70,19 +70,22 @@ function DeviceDetails({
               </span>
               <ChevronRight size={14} aria-hidden />
             </Link>
-            {connection.kind === "desktop" && enabled && canView && (
-              <Button
-                size="sm"
-                variant="quiet"
-                onClick={() => {
-                  openDesktop(threadId, connection.id, device.displayName);
-                }}
-              >
-                {t(($) => {
-                  return $.remoteDesktop.view;
-                })}
-              </Button>
-            )}
+            {connection.supportsRemoteDesktop &&
+              connection.kind === "desktop" &&
+              enabled &&
+              canView && (
+                <Button
+                  size="sm"
+                  variant="quiet"
+                  onClick={() => {
+                    openDesktop(threadId, connection.id, device.displayName);
+                  }}
+                >
+                  {t(($) => {
+                    return $.remoteDesktop.view;
+                  })}
+                </Button>
+              )}
           </div>
         );
       })}

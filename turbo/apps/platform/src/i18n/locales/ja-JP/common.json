@@ -3088,47 +3088,6 @@
       "useThisFolder": "このフォルダを使用"
     }
   },
-  "cloudflareAccess": {
-    "affectedMembers_other": "{{count}} 人のメンバー",
-    "bindingUnavailable": "利用不可",
-    "cancel": "キャンセル",
-    "changed": "編集中にこの Cloudflare Access が変更されました。変更は保存されていません。",
-    "clientIdPlaceholder": "Service Token の Client ID を貼り付け",
-    "clientSecretPlaceholder": "Service Token の Client Secret を貼り付け",
-    "configuration": "Cloudflare Access",
-    "connectorAdvanced": "詳細設定",
-    "connectorHint": "Cloudflare Access で保護されたサービスに使用します。",
-    "connectorMissing": "このカスタムコネクタは利用できなくなりました。",
-    "connectorRemoval": "保存すると Cloudflare Access の要件が削除されます",
-    "connectorUnavailable": "この設定は利用できません。別の設定を選ぶか、アクセス要件を削除してください。",
-    "customConnectors": "カスタムコネクタ",
-    "deleteHelp": "この Cloudflare Access を削除しますか？保存された Service Token は復元できません。自分のホストは先に再バインドしてください。",
-    "deleteUncertain": "削除結果を確認できませんでした。",
-    "edit": "Cloudflare Access を編集",
-    "failed": "Cloudflare Accessの変更を保存できませんでした。",
-    "forbidden": "共有 Cloudflare Access を変更できるのは組織の管理者だけです。",
-    "impactChanged": "影響を受けるホストが変更されました。変更は適用されていません。",
-    "inUse": "この Cloudflare Access は使用中です。先に依存するホストとカスタムコネクタの関連付けを解除または変更してください。",
-    "invalidInput": "一部のCloudflare Access設定が無効です。入力内容を確認して再試行してください。",
-    "loadFailed": "Cloudflare Access を読み込めませんでした。",
-    "loading": "Cloudflare Access を読み込み中…",
-    "manage": "Cloudflare Access を管理",
-    "memberIdentifier": "（ID {{identifier}}）",
-    "missing": "この Cloudflare Access は利用できなくなりました。別のものを選択するか作成してください。",
-    "nameUnavailable": "名前を取得できません",
-    "noConnectorAccess": "Cloudflare Access を使用しない",
-    "organization": "組織",
-    "personal": "個人",
-    "replace": "Service Token を置換",
-    "resourceIdConflict": "このリソース ID は使用できません。",
-    "revisionExhausted": "これ以上更新できません。新しく作成してください。",
-    "saveUncertain": "保存に失敗しました。",
-    "scope": "使用できるユーザー",
-    "title": "Cloudflare Access",
-    "unavailable": "このアカウントでは Cloudflare Access を利用できません。",
-    "unused": "あなたのホストでは使用されていません",
-    "usedBy_other": "あなたのホスト {{count}} 台が使用："
-  },
   "connectorChatAccess": {
     "accountAccess": "{{account}} のアクセス",
     "manageAccounts": "アカウントを管理",
@@ -3325,9 +3284,6 @@
       "noConnectorsAlt": "コネクターなし",
       "otherCategory": "その他",
       "remoteAccess": "リモートアクセス",
-      "remoteControl": {
-        "type": "種類"
-      },
       "scope": {
         "aria": "コネクタの表示範囲",
         "connected": "接続済み",
@@ -3500,6 +3456,7 @@
       "moreOptions": "その他のオプション",
       "toasts": {
         "connected": "接続済み",
+        "connectorMissing": "このカスタムコネクタは利用できなくなりました。",
         "created": "「{{connector}}」を作成しました",
         "deleted": "カスタムコネクタが削除されました",
         "updated": "「{{connector}}」を更新しました"
@@ -4020,28 +3977,6 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "リクエストが失敗しました"
-    }
-  },
-  "hostAuthorization": {
-    "blocked": {
-      "chat_busy": "このチャットで実行中の Run が終了してから承認してください。",
-      "host_changed": "ホスト設定が変更されました。再申請してください。",
-      "permissions_required": "先に関連するコネクタの権限を承認してください。",
-      "run_active": "リクエスト元の Run が終了してから承認してください。",
-      "run_unavailable": "リクエスト元の Run は利用できません。このチャットで新しいリクエストを依頼してください。",
-      "ssh_access_required": "先に必要な SSH ホストを承認してください。"
-    },
-    "effect": {
-      "ssh": "アクセスを無効にするまで、このリモートユーザーとしてコマンド実行とファイル転送を許可します。",
-      "vnc": "アクセスを無効にするまで、このデスクトップの表示と操作を許可します。SSH ホストには個別の承認が必要です。"
-    },
-    "status": {
-      "approved": "{{protocol}} アクセスを許可しました",
-      "denied": "{{protocol}} アクセスを拒否しました",
-      "expired": "{{protocol}} リクエストの有効期限切れ",
-      "pending": "{{protocol}} アクセス",
-      "revoked": "{{protocol}} アクセスを取り消しました",
-      "stale": "{{protocol}} リクエストが変更されました"
     }
   },
   "ideation": {
@@ -5222,29 +5157,6 @@
       }
     }
   },
-  "privateNetworkDialog": {
-    "description": "デバイスの接続時に使うネットワークを保存します。",
-    "discard": "変更を破棄",
-    "discardHelp": "未保存の認証情報と変更が消去されます。",
-    "discardTitle": "この設定を破棄しますか？",
-    "done": "完了",
-    "getCredentials": "認証情報を取得",
-    "hideGuide": "ガイドを閉じる",
-    "notTested": "デバイスの接続はまだテストされていません。",
-    "oauthCredentials": "OAuth 認証情報",
-    "pasteHelp": "2 つの CF-Access ヘッダーをどちらかの欄にまとめて貼り付けられます。",
-    "saved": "ネットワークを保存しました",
-    "savedHelp": "デバイスの追加時にこのネットワークを使用できます。"
-  },
-  "privateNetworkSettings": {
-    "cancelReplacement": "置き換えをキャンセル",
-    "discard": "変更を破棄",
-    "discardDescription": "変更は保存されていません。",
-    "discardTitle": "変更を破棄しますか？",
-    "noConnections": "接続はまだありません",
-    "replace": "置き換える",
-    "saveChanges": "変更を保存"
-  },
   "projects": {
     "attachLocalFolder": "ローカルフォルダを関連付ける",
     "back": "Back",
@@ -5348,30 +5260,11 @@
     "bannerTitle": "リモートアクセスの使い方"
   },
   "remoteControlSetup": {
-    "addNetwork": "ネットワークを追加",
-    "addNetworkInline": "プライベートネットワークを追加",
-    "allowedTags": "許可するタグ",
-    "allowedTagsHelp": "tag:okouのように、タグ全体を入力してください。",
     "back": "戻る",
-    "catalogDescription": "アプリ、デバイス、プライベートネットワークを接続します。",
+    "catalogDescription": "アプリやデバイスを接続します。",
     "computerUse": "Computer use",
-    "deleteNetwork": "ネットワークを削除",
-    "editNetwork": "ネットワークを編集",
-    "failedLoad": "この手順を読み込めません。入力内容はフォームに保存されています。",
-    "hideSecret": "入力した値を隠す",
-    "linkedConnections": "このネットワークを使用する接続",
-    "loading": "読み込み中…",
-    "networkCloudflareHelp": "Cloudflare Accessでデバイスにアクセス",
-    "networkCredentials": "接続認証情報",
-    "networkEmptyTitle": "ネットワークはまだ追加されていません",
-    "networkProviderHelp": "デバイスが使用するネットワークを選択してください。",
-    "networkSettings": "プライベートネットワーク設定",
-    "networkTailscaleHelp": "Tailscaleでデバイスに接続",
-    "networkTitle": "プライベートネットワーク",
     "next": "続ける",
-    "resourceUnavailable": "この設定は利用できないか、アクセス権がありません。",
-    "securelySaved": "安全に保存しました",
-    "showSecret": "入力した値を表示"
+    "resourceUnavailable": "この設定は利用できないか、アクセス権がありません。"
   },
   "remoteDesktop": {
     "connect": "接続",
@@ -5447,97 +5340,6 @@
     "saveFailed": "デバイスの変更を保存できませんでした。",
     "title": "リモートデバイス",
     "unavailable": "このデバイスは利用できません。"
-  },
-  "remoteNetworkGuide": {
-    "action": "Action",
-    "authKeys": "Keys → Auth keys",
-    "cf1c": "Zero Trust › Access controls › Service credentials › Service Tokens",
-    "cf2a": "Create Service Tokenをクリックします。",
-    "cf2b": "NameにOkouを入力し、Service Token Durationで有効期間を選択します。",
-    "cf2c": "Generate tokenをクリックし、認証情報をコピーできるよう結果ページを開いたままにします。",
-    "cf2Title": "Service Tokenを作成",
-    "cf3a": "Zero Trust › Access controls › Applications",
-    "cf3b": "接続先のホスト名に対応するアプリケーションを開き、Policies にルールを追加します。",
-    "cf3d": "ルールを保存し、既存のルールは変更しないでください。",
-    "cf3Title": "対象アプリケーションへのアクセスを許可",
-    "cf4a": "Tokenの結果ページに戻り、Client IDをOkouの{{clientId}}欄にコピーします。",
-    "cf4b": "Client Secretを{{clientSecret}}にコピーします。両方の値をコピーするまで結果ページを開いたままにしてください。",
-    "cf4c": "フォームに戻り、{{saveAction}}をクリックします。",
-    "cf4Title": "接続認証情報を入力",
-    "cfBlocker": "デバイスのホスト名でアプリケーションを作成するようデバイス管理者に依頼してから、設定を続けてください。",
-    "cfBlockerTitle": "アプリケーションが見つかりませんか？",
-    "clientId": "Client ID",
-    "clientIdHelp": "{{provider}} の認証情報から Client ID をコピーしてください。",
-    "clientSecret": "Client Secret",
-    "clientSecretHelp": "同じ {{provider}} の認証情報から Client secret をコピーしてください。",
-    "cloudflareTitle": "Cloudflare接続の設定",
-    "createdToken": "作成したばかりのOkou Token",
-    "downloadTailscale": "Tailscale をダウンロード",
-    "existingCredentials": "既存の認証情報を入力",
-    "fieldName": "Name",
-    "installedContinue": "インストール済み、続ける",
-    "installTailscaleHelp": "接続するパソコンに Tailscale をインストールし、ログインして接続を維持してください。",
-    "missingTags": "フォームに許可するタグを入力し、ここでTagsから選択してください。",
-    "next": "続ける",
-    "Okou": "Okou",
-    "open": "接続認証情報を取得するには？",
-    "openCloudflare": "Cloudflareダッシュボードを開く",
-    "openPolicy": "別のタブでAccess controlsを開く",
-    "openTailscale": "Trust credentialsを開く",
-    "returnToForm": "フォームに戻る",
-    "selector": "Include → Selector",
-    "serviceAuth": "Service Auth",
-    "serviceToken": "Service Token",
-    "tags": "Tags",
-    "tailscaleTitle": "Tailscale接続の設定",
-    "ts2a": "Trust credentials ページで「＋ Credential」をクリックし、「OAuth」を選択します。",
-    "ts2Title": "OAuth認証情報を作成",
-    "ts3a": "認証情報の権限設定で、次の2項目を設定します。",
-    "ts3c": "ほかの権限は選択しないでください。",
-    "ts3Title": "権限とタグを設定",
-    "ts4a": "Generate credentialをクリックし、認証情報をコピーできるようCredential createdページを開いたままにします。",
-    "ts4b": "OkouでClient IDを{{clientId}}に、Client secretを{{clientSecret}}に入力します。",
-    "ts4c": "両方を入力したら、「{{saveAction}}」をクリックします。",
-    "ts4Title": "認証情報を生成してコピー",
-    "tsBlocker": "認証情報を管理する権限があるかネットワーク管理者に確認するか、認証情報の作成を依頼してください。",
-    "tsBlockerTitle": "CredentialまたはOAuthが見つかりませんか？",
-    "tsTag1": "新しいタブでAccess controls → Definitions → Tagsを開き、Create tagをクリックします。",
-    "tsTag2": "Tag nameに{{tagNames}}を入力します。tag:は付けません。既定の管理者権限のままSave tagをクリックしてください。タグが複数不足している場合は、1つずつ作成してください。",
-    "tsTag3": "認証情報のページに戻ってタグを選択します。コンピューターの既存のアクセスルールは変更しないでください。",
-    "tsTagTitle": "タグが見つかりませんか？",
-    "value": "Value",
-    "write": "Write"
-  },
-  "remoteNetworkScope": {
-    "acknowledge": "影響を受けるメンバーは、保存済みの接続を再び使う前に別のネットワークを選ぶ必要があることを理解しました。",
-    "addCloudflare": "Cloudflare Accessネットワークを追加",
-    "addTailscale": "Tailscaleネットワークを追加",
-    "adminRule": "組織ネットワークは組織管理者が作成・管理します。",
-    "connectionCount_one": "あなたの接続 {{count}} 件",
-    "connectionCount_other": "あなたの接続 {{count}} 件",
-    "find": "プライベートネットワークを検索",
-    "impactVisibility": "他のメンバーの接続詳細は表示されません。",
-    "keepEditing": "編集を続ける",
-    "members": "組織メンバー",
-    "networkName": "ネットワーク名",
-    "networkNameHelp": "デバイスを追加するときに見分けられる名前を付けてください。",
-    "networkNamePlaceholder": "例：自宅のネットワーク、職場のネットワーク",
-    "noMatches": "一致するプライベートネットワークがありません",
-    "onlyMe": "自分のみ",
-    "organizationGroup": "組織ネットワーク",
-    "organizationHelp": "{{organization}}のメンバーは、このネットワークを使ってデバイスに接続できます。",
-    "personalGroup": "個人用ネットワーク",
-    "personalHelp": "このネットワークを使用できるのは自分だけです。",
-    "restrictAction": "個人用にする",
-    "restrictHelp": "他のメンバーの接続は保存されたままですが、再び使うには別のネットワークを選ぶ必要があります。自分の接続には影響しません。",
-    "restrictTitle": "このネットワークを自分だけが使えるようにしますか？",
-    "reviewLoading": "影響を受ける接続を読み込み中…",
-    "scopeConflict": "ネットワークまたは関連する接続が変更されました。下書きは保持されています。ネットワークを開き直し、最新の設定を確認してから利用者を変更してください。",
-    "scopeDescription": "ネットワーク名を付け、使用できる人を選択してください。",
-    "scopeSaved": "ネットワークの共有設定を保存しました。他の変更はまだ保存されていません。保存するか、ネットワークの詳細に戻ってください。",
-    "scopeUnavailable": "このネットワークは利用できないか、必要な管理者権限がありません。",
-    "scopeUncertain": "変更を確認できませんでした。保存済みの設定は未確認です。",
-    "unknownOrganization": "組織"
   },
   "runErrors": {
     "actions": {
@@ -6338,42 +6140,8 @@
       "threads": "スレッド"
     }
   },
-  "ssh": {
-    "errors": {
-      "configurationChanged": "編集中にこのホストが変更されました。変更は保存されていません。下書きは保持されています。",
-      "credentialChanged": "編集中にこの認証情報が変更されました。変更は保存されていません。下書きは保持されています。",
-      "credentialInUse": "この認証情報は使用中です。先に対象ホストに別の認証情報を割り当てるか、対象ホストを削除してください。",
-      "credentialUnavailable": "この SSH 認証情報は利用できません。別の認証情報を選択するか、新しく作成してください。",
-      "hostInUse": "このSSHホストはVNCルートで使用されています。このホストを削除する前に、対象のVNCルートで別のSSHホストを選択するか、明示的に直接接続へ切り替えるか、ルートを削除してください。",
-      "hostUnavailable": "このSSHホストは利用できなくなりました。ホスト一覧に戻り、既存のホストを選択してください。",
-      "invalidHost": "URLスキーム、パス、空白を含めずにホスト名またはIPアドレスを入力してください。",
-      "invalidInput": "一部のSSH設定が無効です。入力内容を確認して再試行してください。",
-      "revisionExhausted": "この SSH 設定はこれ以上更新できません。代わりの認証情報またはホストを作成してください。"
-    },
-    "label": "SSH",
-    "save": "保存",
-    "saveRecovery": {
-      "resourceIdConflict": "このリソース ID は使用できません。"
-    },
-    "unavailable": "このアカウントでは SSH アクセスを利用できません。"
-  },
   "status": {
     "unread": "未読"
-  },
-  "tailscale": {
-    "changed": "この Tailscale ネットワークが変更されました。変更は保存されていません。下書きは保持されています。",
-    "deleteHelp": "このネットワークを削除しますか？保存済みの認証情報は復元できません。先に自分のホストを再関連付けしてください。",
-    "edit": "Tailscale を編集",
-    "failed": "Tailscale の変更を保存できませんでした。",
-    "forbidden": "この Tailscale ネットワークは管理できません。組織のネットワークには管理者権限が必要です。",
-    "inUse": "SSH ホストがこのネットワークを使用中です。先に再関連付けまたは削除してください。",
-    "invalid": "Tailscale の設定に無効な項目があります。確認して再試行してください。",
-    "loadFailed": "Tailscale を読み込めませんでした。",
-    "loading": "Tailscale を読み込み中…",
-    "missing": "この Tailscale ネットワークは利用できません。別のネットワークを選択するか作成してください。",
-    "replace": "OAuth 認証情報を変更",
-    "title": "Tailscale",
-    "uncertain": "保存に失敗しました。"
   },
   "templates": {
     "actions": {
@@ -6464,60 +6232,6 @@
       "thread_one": "{{value}}件のスレッド",
       "thread_other": "{{value}}件のスレッド"
     }
-  },
-  "vnc": {
-    "connectionStatus": {
-      "reasons": {
-        "access_protocol_failure": "Cloudflare 接続プロトコルでエラーが発生しました。",
-        "access_rejected": "Cloudflare Access がサービストークンを拒否しました。",
-        "access_tls_failure": "Cloudflare ゲートウェイの証明書検証に失敗しました。",
-        "authentication_failed": "認証またはサーバーの識別情報の検証に失敗しました。",
-        "disconnected": "接続試行中にサーバーが切断しました。",
-        "invalid_credential": "保存済みの認証情報を使用できませんでした。",
-        "kerberos_expired": "Kerberos 認証情報の有効期限が切れました。",
-        "kerberos_non_renewable": "Kerberos 認証情報を更新できません。",
-        "kerberos_renewal_exhausted": "Kerberos 認証情報の更新上限に達しました。",
-        "network_failure": "接続の通信に失敗しました。",
-        "origin_tls_failure": "オリジン TLS の証明書検証に失敗しました。",
-        "protocol": "サーバーが選択した接続プロトコルを完了しませんでした。",
-        "tailscale_unavailable": "選択した Tailscale ピアを利用できません。",
-        "timed_out": "接続試行がタイムアウトしました。",
-        "unsafe_destination": "ネットワークポリシーにより接続先が拒否されました。",
-        "unsupported_profile": "サーバーは選択したセキュリティ設定に対応していません。"
-      }
-    },
-    "credential": {
-      "inUse": "削除する前に、この認証情報を使うホストを削除するか別の認証情報に変更してください。"
-    },
-    "errors": {
-      "configurationChanged": "開いた後にホストが変更されました。",
-      "credentialChanged": "開いた後に認証情報が変更されました。",
-      "credentialUnavailable": "選択した認証情報は利用できなくなりました。",
-      "hostUnavailable": "このホストは利用できなくなりました。",
-      "invalidHost": "URL、ユーザー名、ポートを含めず、有効なホスト名または IP アドレスを入力してください。",
-      "invalidInput": "VNC 設定を確認して再試行してください。",
-      "invalidTrust": "最大 8 件、64 KiB 以下の有効な公開 CA 証明書を入力してください。",
-      "revisionExhausted": "これ以上更新できません。新しく作成してください。"
-    },
-    "label": "VNC",
-    "native": {
-      "hostCount_other": "{{count}} 台のホスト",
-      "impactConfirm": "これらのメンバーのホストは保存されたままですが、所有者が再関連付けするまで接続できないことを理解しています。",
-      "impactSummary": "影響対象: {{members}}、{{hosts}}。ホストは保存されたままですが、所有者が再関連付けするまで接続できません。直接接続に自動で切り替わるホストはありません。",
-      "inUse": "SSH または VNC ホストがこのネットワークを使用しています。先にホストを再関連付けするか削除してください。",
-      "kdcRole": "認証サーバー",
-      "rfbRole": "デスクトップ"
-    },
-    "saveRecovery": {
-      "resourceIdConflict": "このリソースを作成できませんでした。"
-    },
-    "transport": {
-      "appleDhDestinationHelp": "Apple DH には 127.0.0.1 または ::1 を入力してください。選択した SSH ホスト経由で到達する Mac 自身のループバックアドレスです。",
-      "appleRsaSrpDestinationHelp": "Apple RSA/SRP には、選択した SSH ホスト経由で到達する Mac 自身の 127.0.0.1 または ::1 を入力してください。",
-      "appleSrpDestinationHelp": "Apple Direct SRP には 127.0.0.1 または ::1 を入力してください。選択した SSH ホスト経由で到達する Mac 自身のループバックアドレスです。",
-      "appleVncPasswordDestinationHelp": "Mac の従来の VNC パスワードでは、保存済み SSH 接続先 Mac の 127.0.0.1 または ::1 を指定してください。"
-    },
-    "unavailable": "このワークスペースでは VNC を利用できません。"
   },
   "workflows": {
     "automations": {

@@ -2,7 +2,7 @@ import { command } from "ccstate";
 import { v5 as uuidv5 } from "uuid";
 
 import { env } from "../../lib/env";
-import { badRequestMessage, notFound } from "../../lib/error";
+import { notFound } from "../../lib/error";
 import { welcomeThreadContent } from "../../lib/welcome-thread-content";
 import { createChatThread$ } from "./chat-thread.service";
 import { resolveDefaultModelFirstPin$ } from "./model-selection.service";
@@ -77,9 +77,6 @@ export const createWelcomeChatThread$ = command(
       signal,
     );
     signal.throwIfAborted();
-    if (result.kind === "invalid_remote_access_selection") {
-      return badRequestMessage(result.message);
-    }
     // The id already belongs to another thread. Answer exactly like a thread
     // that does not exist so a collision discloses no ownership.
     if (result.kind === "client_thread_conflict") {
@@ -112,17 +109,9 @@ export const deliverWelcomeChatThread$ = command(
     if (result.status === 201) {
       return { outcome: "delivered", threadId: result.body.id };
     }
-    if (result.status === 404) {
-      // Creation answers the id collision exactly like a missing thread. Only
-      // this recipient's own earlier delivery can hold an id derived from this
-      // recipient's identity, so the welcome is already there.
-      return { outcome: "already-delivered", threadId };
-    }
-    // Creation's only remaining answer is the invalid-connector-selection 400,
-    // which automatic delivery cannot reach because it selects no connectors.
-    // Report it as the broken invariant it would be, not as a routine skip.
-    throw new Error(
-      `Unexpected welcome thread creation status ${result.status}`,
-    );
+    // Creation answers the id collision exactly like a missing thread. Only
+    // this recipient's own earlier delivery can hold an id derived from this
+    // recipient's identity, so the welcome is already there.
+    return { outcome: "already-delivered", threadId };
   },
 );

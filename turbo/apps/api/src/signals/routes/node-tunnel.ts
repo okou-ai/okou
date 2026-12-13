@@ -67,8 +67,7 @@ const hostUnsupported = Object.freeze({
   body: {
     error: {
       code: "HOST_UNSUPPORTED",
-      message:
-        "Update Desktop or Gateway to a version that supports node tunnel v2.",
+      message: "This computer does not support the requested service.",
     },
   },
 });
@@ -113,6 +112,7 @@ const resolveNodeAccess$ = command(
     { get, set },
     connectionId: string,
     signal: AbortSignal,
+    desktopOnly?: boolean,
   ): Promise<NodeAccess> => {
     const auth = get(organizationAuthContext$);
     if (auth.tokenType !== "agent") {
@@ -123,6 +123,7 @@ const resolveNodeAccess$ = command(
           userId: auth.userId,
           targetHostId: connectionId,
           requiredCapability: NODE_TUNNEL_CAPABILITY,
+          desktopOnly: desktopOnly === true,
         },
         signal,
       );
@@ -320,7 +321,12 @@ const openDesktopInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
-  const access = await set(resolveNodeAccess$, body.data.connectionId, signal);
+  const access = await set(
+    resolveNodeAccess$,
+    body.data.connectionId,
+    signal,
+    true,
+  );
   signal.throwIfAborted();
   if (access.status === "denied") {
     return access.response;

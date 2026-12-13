@@ -186,10 +186,6 @@ export const clientDescriptorManifest = [
     ],
   },
   {
-    module: "cloudflare-access",
-    contracts: ["cloudflareAccessContract"],
-  },
-  {
     module: "codex-device-auth",
     contracts: ["codexDeviceAuthContract"],
   },
@@ -700,16 +696,8 @@ export const clientDescriptorManifest = [
     contracts: ["runnerBrowserContract"],
   },
   {
-    module: "runner-ssh",
-    contracts: ["runnerSshContract"],
-  },
-  {
     module: "runner-startup",
     contracts: ["runnersRunStartupContract"],
-  },
-  {
-    module: "runner-vnc",
-    contracts: ["runnerVncContract"],
   },
   {
     module: "runners",
@@ -762,24 +750,8 @@ export const clientDescriptorManifest = [
     contracts: ["slackOauthContract"],
   },
   {
-    module: "ssh-access",
-    contracts: ["sshHostsContract"],
-  },
-  {
     module: "ssh-authorization",
     contracts: ["sshAuthorizationContract"],
-  },
-  {
-    module: "ssh-connections",
-    contracts: ["sshConnectionsContract"],
-  },
-  {
-    module: "ssh-credentials",
-    contracts: ["sshCredentialsContract"],
-  },
-  {
-    module: "tailscale",
-    contracts: ["tailscaleContract"],
   },
   {
     module: "teams-bot",
@@ -842,20 +814,12 @@ export const clientDescriptorManifest = [
     contracts: ["userTemplatesContract"],
   },
   {
-    module: "vnc-access",
-    contracts: ["vncHostsContract"],
-  },
-  {
     module: "vnc-authorization",
     contracts: ["vncAuthorizationContract"],
   },
   {
     module: "vnc-connections",
     contracts: ["vncConnectionsContract"],
-  },
-  {
-    module: "vnc-credentials",
-    contracts: ["vncCredentialsContract"],
   },
   {
     module: "voice-io-polish",

@@ -50,8 +50,6 @@ import {
   type ConnectorDirectoryModel,
 } from "./connector-directory-model.ts";
 
-/** SSH and VNC sit in the directory under a category of their own. */
-
 /**
  * The scroll region runs to the sheet edge and fades into it at both ends.
  * Ending it on a hard line slices whichever card sits on the boundary, which
@@ -354,7 +352,7 @@ function DirectoryCategoryChips({
     return $.chat.connectors.directory.allCategories;
   });
   // This receipt describes what is actually rendered: late catalog/fallback
-  // switches, count digit changes and SSH/VNC's Remote Access category all
+  // switches, count digit changes and the Remote Access category all
   // change it. Selection and the rest of the directory do not.
   const contentRevision = JSON.stringify([
     allCategories,

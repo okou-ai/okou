@@ -145,19 +145,13 @@ internal fun RemoteAuthorizationCard(
     focusKey: String,
     modifier: Modifier = Modifier,
 ) {
-    val product =
-        when (action.kind) {
-            RemoteAuthorizationKind.ComputerUse -> "Computer Use"
-            RemoteAuthorizationKind.Ssh -> "SSH"
-            RemoteAuthorizationKind.Vnc -> "VNC"
-        }
     val link = conversationLink(action.originalUrl) as? ConversationLink.Web
     FailureFeedbackCard(
         R.string.chat_remote_access,
         modifier,
         testTag = "remote_authorization_card",
     ) {
-        ConversationActionText(stringResource(R.string.chat_remote_browser_handoff, product))
+        ConversationActionText(stringResource(R.string.chat_remote_browser_handoff, "Computer Use"))
         if (link != null && links?.canOpen(link) == true) {
             ConversationActionButtons {
                 Button(onClick = { links.open(link, focusKey) }) {

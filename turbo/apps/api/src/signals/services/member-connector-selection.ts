@@ -74,8 +74,7 @@ export function memberConnectorSelectionQueries(
     eq(connectors.orgId, owner.orgId),
     eq(connectors.userId, owner.userId),
   );
-  const { networkBinding, ...definitionColumns } =
-    customConnectorExecutionDefinitionSelection();
+  const definitionColumns = customConnectorExecutionDefinitionSelection();
   const connectorColumns = {
     ...definitionColumns,
     skillContentBundle: orgCustomConnectors.skillContentBundle,
@@ -85,7 +84,7 @@ export function memberConnectorSelectionQueries(
     .select({
       payload: sql`jsonb_build_object(
       'connector', ${contextJsonProjection(connectorColumns)} || jsonb_build_object(
-        'networkBinding', ${networkBinding.sql}, 'hasSkill', ${isNotNull(orgCustomConnectors.skillMarkdown)}),
+        'hasSkill', ${isNotNull(orgCustomConnectors.skillMarkdown)}),
       'oauthConfig', CASE WHEN ${orgCustomConnectorOauthConfigs.connectorId} IS NULL THEN NULL ELSE ${contextJsonProjection(oauthColumns)} END)`
         .mapWith(zodDriverValueDecoder(zUnknown()))
         .as("payload"),
