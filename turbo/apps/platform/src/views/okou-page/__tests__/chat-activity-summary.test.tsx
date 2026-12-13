@@ -25,7 +25,7 @@ const context = testContext();
 const { installRunChat } = createChatRunFixtures(context);
 
 const RUN_ID = "a0000000-0000-4000-a000-000000000611";
-const SUMMARY = "Preparing the launch checklist.";
+const SUMMARY = "Preparing the launch checklist...";
 
 function finishedExchange(): MockChatEventInput[] {
   const earlierRunId = "a0000000-0000-4000-a000-000000000610";
@@ -58,7 +58,7 @@ function checklistPrompt(): MockChatEventInput {
 function summaryFor(runId: string) {
   return {
     runId,
-    messages: [{ id: "summary-1", text: SUMMARY }],
+    messages: [{ id: "summary-1", text: "Preparing the launch checklist." }],
     status: "available" as const,
   };
 }

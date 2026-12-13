@@ -315,22 +315,16 @@
     }
   },
   "agentContext": {
-    "assistant": "어시스턴트 메시지",
     "averageRate": "평균 속도",
     "averageTtft": "평균 TTFT",
     "calls": "도구 호출",
-    "inputTokens": "{{input}} 토큰",
-    "instructions": "지침",
     "now": "현재",
     "peak": "최고 {{rate}} t/s",
     "rate": "{{rate}} t/s",
-    "results": "도구 결과",
     "secondsAgo": "30초 전",
     "speedHistory": "출력 속도",
     "title": "컨텍스트 사용률",
-    "tokens": "{{input}} / {{limit}} 토큰",
-    "total": "총 토큰 수",
-    "user": "사용자 메시지"
+    "total": "총 토큰 수"
   },
   "appShell": {
     "pwaNavigation": {

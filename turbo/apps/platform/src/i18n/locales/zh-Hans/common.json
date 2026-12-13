@@ -315,22 +315,16 @@
     }
   },
   "agentContext": {
-    "assistant": "助手消息",
     "averageRate": "平均速度",
     "averageTtft": "平均首 Token 耗时",
     "calls": "工具调用",
-    "inputTokens": "{{input}} tokens",
-    "instructions": "指令",
     "now": "现在",
     "peak": "峰值 {{rate}} t/s",
     "rate": "{{rate}} t/s",
-    "results": "工具返回",
     "secondsAgo": "30 秒前",
     "speedHistory": "输出速度",
     "title": "上下文使用率",
-    "tokens": "{{input}} / {{limit}} tokens",
-    "total": "Token 总数",
-    "user": "用户消息"
+    "total": "Token 总数"
   },
   "appShell": {
     "pwaNavigation": {

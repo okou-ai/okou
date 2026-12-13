@@ -315,22 +315,16 @@
     }
   },
   "agentContext": {
-    "assistant": "Pesan asisten",
     "averageRate": "Kecepatan rata-rata",
     "averageTtft": "TTFT rata-rata",
     "calls": "Panggilan alat",
-    "inputTokens": "{{input}} token",
-    "instructions": "Instruksi",
     "now": "Kini",
     "peak": "Puncak {{rate}} t/s",
     "rate": "{{rate}} t/s",
-    "results": "Hasil alat",
     "secondsAgo": "30 dtk lalu",
     "speedHistory": "Kecepatan output",
     "title": "Konteks terpakai",
-    "tokens": "{{input}} / {{limit}} token",
-    "total": "Total token",
-    "user": "Pesan pengguna"
+    "total": "Total token"
   },
   "appShell": {
     "pwaNavigation": {
