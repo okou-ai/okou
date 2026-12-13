@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.134.0](https://github.com/okou-ai/okou/compare/android-v0.133.6...android-v0.134.0) (2026-12-13)
+
+
+### Features
+
+* **android:** improve code cards, diagram exports and tables in chat ([#55926](https://github.com/okou-ai/okou/issues/55926)) ([2fc1a2b](https://github.com/okou-ai/okou/commit/2fc1a2b901e2903ee6cbdb930da5baef333b252f))
+* manage remote computer permissions by service ([#56022](https://github.com/okou-ai/okou/issues/56022)) ([1b07bbd](https://github.com/okou-ai/okou/commit/1b07bbd92f4b16eb43c36ce31899e169fedcab6e))
+
 ## [0.133.6](https://github.com/okou-ai/okou/compare/android-v0.133.5...android-v0.133.6) (2026-12-13)
 
 
