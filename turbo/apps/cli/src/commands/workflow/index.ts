@@ -1,3 +1,4 @@
+import { WORKFLOW_GUIDE } from "./guide";
 import { publishCommand, unpublishCommand } from "./visibility";
 import { Command } from "commander";
 import { createCommand } from "./create";
@@ -11,6 +12,13 @@ import { accessCommand } from "./access";
 
 export const workflowCommand = new Command("workflow")
   .description("Manage workspace workflows")
+  .addCommand(
+    new Command("guide")
+      .description("Read workflow setup and automation guidance")
+      .action(() => {
+        console.log(WORKFLOW_GUIDE);
+      }),
+  )
   .addCommand(createCommand)
   .addCommand(editCommand)
   .addCommand(viewCommand)

@@ -1,3 +1,4 @@
+import { REMOTE_GUIDE } from "./remote-guide";
 import { randomUUID } from "node:crypto";
 import type { Server } from "node:net";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
@@ -195,6 +196,13 @@ export function createRemoteCommand(): Command {
   const remote = new Command("remote").description(
     "Run commands, transfer files, forward ports, and manage access on Remote Devices",
   );
+
+  remote
+    .command("guide")
+    .description("Read the macOS desktop control guide")
+    .action(() => {
+      console.log(REMOTE_GUIDE);
+    });
 
   remote
     .command("list")
