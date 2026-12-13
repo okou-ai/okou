@@ -8,6 +8,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 // "[Project: ...]" and workspace labels are outside the title. Chat linkification uses
 // different prose boundaries and would split some external paths into local references.
 private val prefix = Regex("""[Hh][Tt][Tt][Pp][Ss]?://|/(?:artifacts|api)/""")
+// Only the publisher's Markdown destination check uses Unicode case folding.
+private val explicitDestination = Regex("""[/<]|https?://""", RegexOption.IGNORE_CASE)
 private val labelTail = Regex("""[^\[\]\r\n]*\]\(""")
 
 private class UrlBoundaries(categories: String) {
@@ -171,7 +173,7 @@ private fun String.endsLink(
 private fun String.hasLinkDestination(index: Int, continuation: Regex): Boolean {
     if (getOrNull(index) != '(') return false
     val target = index + 1
-    if (target == length || this[target] in "/<" || prefix.matchesAt(this, target)) return true
+    if (explicitDestination.matchesAt(this, target)) return true
     var depth = 1
     for (i in target until length) {
         when (this[i]) {

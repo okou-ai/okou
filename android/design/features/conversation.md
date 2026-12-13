@@ -930,10 +930,13 @@ link. For absolute links, check the normalized path and host. An R2 storage
 host warrants a warning with or without an explicit port, including port
 zero. An ordinary URL with an artifact path only in a query parameter
 needs no warning.
-In a title, recognize HTTP and HTTPS in any letter case. Keep paired
+In a title, recognize HTTP and HTTPS in any ASCII letter case. Keep paired
 parentheses, brackets and apostrophes inside external URLs. An artifact
 path in such a URL does not warrant a warning. A separate managed link
 still does, even when its Markdown label immediately follows the URL.
+When deciding whether a bracketed label has a Markdown destination, use
+the publisher's Unicode case folding for the scheme. This check determines
+where the preceding URL ends. It does not expand which schemes start a URL.
 For links starting inside the title, include the closing bracket and
 adjacent prose when deciding where the link ends. The publisher removes
 file parts before this check. A link starting in the prose alone does not
@@ -1037,6 +1040,10 @@ created with the [shared compact panel transition](../shared/components.md#motio
   or `HTTPS://example.org/browse?next=/artifacts/info#` and verify the
   warning clears. Append `[report](/artifacts/ab12cd34ef.pdf)` to the
   external URL and verify the warning returns.
+- In `https://example.org/docs[report](httpſ://example.org)v1/artifacts/ab12cd34ef.pdf`,
+  the long s (U+017F) counts as an s for the Markdown boundary. Verify
+  that the separate artifact path warns. Replace the destination with
+  `v2` and verify the whole path stays in the external URL.
 - Follow a project named `https://app.okou.ai/docs` immediately with
   `/../artifacts/ab12cd34ef.pdf`. The published URL includes `docs]/../`
   and resolves to an artifact. Check for the warning, including with an

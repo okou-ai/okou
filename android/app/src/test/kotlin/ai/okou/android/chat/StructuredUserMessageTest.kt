@@ -369,6 +369,10 @@ class StructuredUserMessageTest {
                 "hTtP://example.org$path" to false,
                 "hTtPs://app.okou.ai$path" to true,
                 "https://example.org/files[1](v2)-draft$path" to false,
+                // Only the Markdown target check folds long s (U+017F) to s.
+                "https://example.org/docs[report](http\u017F://example.org)v1$path" to true,
+                "https://example.org/docs[report](v2)v1$path" to false,
+                "http\u017F://example.org$path" to true,
                 "https://example.org/O'Reilly$path" to false,
                 "https://example.org/docs)二$path" to false,
                 "https://api.okou.ai/docs)𠀀/..$uploadPath" to true,
