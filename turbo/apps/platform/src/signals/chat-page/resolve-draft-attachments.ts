@@ -90,7 +90,9 @@ export const prepareUserMessageFromDraft$ = command(
     const finalPrompt =
       trimmedPrompt ||
       (hasVoice
-        ? i18n.t("chat.messageDocument.voice")
+        ? i18n.t(($) => {
+            return $.chat.messageDocument.voice;
+          })
         : ATTACH_ONLY_PLACEHOLDER);
 
     const attachments: ResolvedAttachFile[] | undefined =
@@ -100,9 +102,12 @@ export const prepareUserMessageFromDraft$ = command(
             const annotatedFileId = get(r.attachment.annotatedFileId$);
             if (isAnnotationMeaningful(annotations) && !annotatedFileId) {
               throw new Error(
-                i18n.t("chat.attachments.uploadFailed", {
-                  filename: r.attachment.filename,
-                }),
+                i18n.t(
+                  ($) => {
+                    return $.chat.attachments.uploadFailed;
+                  },
+                  { filename: r.attachment.filename },
+                ),
               );
             }
             return {

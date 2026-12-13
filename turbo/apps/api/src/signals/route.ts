@@ -1,3 +1,4 @@
+import { retiredHostRoutes } from "./routes/retired-hosts";
 import { auditEventsRoutes } from "./routes/audit-events";
 import { artifactAccessRoutes } from "./routes/artifact-access";
 import { larkOfficialReadRoutes } from "./routes/lark-official-read";
@@ -44,7 +45,6 @@ import { browserUserActionRoutes } from "./routes/browser-user-actions";
 import { buildInfoRoutes } from "./routes/build-info";
 import { builtInGenerationRoutes } from "./routes/built-in-generation";
 import { chatEventsRoutes } from "./routes/chat-events";
-import { chatRemoteAccessRoutes } from "./routes/chat-remote-access";
 import { projectChatRoutes } from "./routes/project-chat";
 import { projectRoutes } from "./routes/projects";
 import { chatThreadRoutes } from "./routes/chat-threads";
@@ -56,8 +56,6 @@ import { codexDeviceAuthRoutes } from "./routes/codex-device-auth";
 import { computerUseRoutes } from "./routes/computer-use";
 import { nodeTunnelRoutes } from "./routes/node-tunnel";
 import { computerUseAuthorizationRoutes } from "./routes/computer-use-authorization";
-import { vncAuthorizationRoutes } from "./routes/vnc-authorization";
-import { sshAuthorizationRoutes } from "./routes/ssh-authorization";
 import { desktopShellAuthorizationRoutes } from "./routes/desktop-shell-authorization";
 import { connectorAccountRoutes } from "./routes/connector-accounts";
 import { chatConnectorAccessRoutes } from "./routes/chat-connector-access";
@@ -209,8 +207,6 @@ import { runModelsRoutes } from "./routes/run-models";
 import { runPhaseTimingRoutes } from "./routes/run-phase-timing";
 import { runnerBrowserRoutes } from "./routes/runner-browser";
 import { runnerCancellationRoutes } from "./routes/runner-cancellation";
-import { runnerSshRoutes } from "./routes/runner-ssh";
-import { runnerVncRoutes } from "./routes/runner-vnc";
 import { runnersRoutes } from "./routes/runners";
 import { runsRoutes } from "./routes/runs";
 import { runsCancelRoutes } from "./routes/runs-cancel";
@@ -223,8 +219,6 @@ import { slackConnectRoutes } from "./routes/slack-connect";
 import { slackEventsRoutes } from "./routes/slack-events";
 import { slackInteractiveRoutes } from "./routes/slack-interactive";
 import { slackOauthRoutes } from "./routes/slack-oauth";
-import { sshAccessRoutes } from "./routes/ssh-access";
-import { sshConnectionsRoutes } from "./routes/ssh-connections";
 import { teamsBotRoutes } from "./routes/teams-bot";
 import { teamsBrowserConnectRoutes } from "./routes/teams-browser-connect";
 import { teamsConnectRoutes } from "./routes/teams-connect";
@@ -239,8 +233,6 @@ import { userExportRoutes } from "./routes/user-export";
 import { userModelPreferenceRoutes } from "./routes/user-model-preference";
 import { userPreferencesRoutes } from "./routes/user-preferences";
 import { userTemplatesRoutes } from "./routes/user-templates";
-import { vncAccessRoutes } from "./routes/vnc-access";
-import { vncConnectionsRoutes } from "./routes/vnc-connections";
 import { voiceIoPolishRoutes } from "./routes/voice-io-polish";
 import { voiceIoQuotaRoutes } from "./routes/voice-io-quota";
 import { transcribeRoutes } from "./routes/transcribe";
@@ -377,8 +369,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...claudeCodeDeviceAuthRoutes,
   ...computerUseAuthorizationRoutes,
   ...desktopShellAuthorizationRoutes,
-  ...sshAuthorizationRoutes,
-  ...vncAuthorizationRoutes,
   ...computerUseRoutes,
   ...nodeTunnelRoutes,
   ...phoneUseRoutes,
@@ -394,6 +384,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...chatConnectorAccessRoutes,
   ...runConnectorAccountRoutes,
   ...remoteDevicesRoutes,
+  ...retiredHostRoutes,
   ...workspacesRoutes,
   ...auditEventsRoutes,
   ...connectorPermissionsRoutes,
@@ -415,15 +406,8 @@ export const ROUTES: readonly RouteEntry[] = [
   ...mcpConnectorsRoutes,
   ...mcpOAuthClientMetadataRoutes,
   ...mcpServerRoutes,
-  ...sshConnectionsRoutes,
-  ...vncConnectionsRoutes,
-  ...chatRemoteAccessRoutes,
-  ...vncAccessRoutes,
-  ...runnerVncRoutes,
   ...cloudflareAccessRoutes,
   ...tailscaleRoutes,
-  ...sshAccessRoutes,
-  ...runnerSshRoutes,
   ...runnerBrowserRoutes,
   ...browserRoutes,
   ...browserAuthorizationRoutes,

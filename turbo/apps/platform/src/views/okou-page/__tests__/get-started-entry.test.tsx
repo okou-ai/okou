@@ -872,6 +872,10 @@ test("get-started-entry-042 A connector chosen in the rewards picker reveals the
 });
 
 test("native check-in confirms completion with rewards unavailable and no credit receipt", async () => {
+  let completed = 0;
+  context.mocks.api(getStartedContract.progress, ({ respond }) => {
+    return respond(200, { completed, total: 3 });
+  });
   context.mocks.api(getStartedContract.status, ({ respond }) => {
     return respond(503, {
       error: { code: "SERVICE_UNAVAILABLE", message: "Campaign unavailable" },
@@ -882,6 +886,7 @@ test("native check-in confirms completion with rewards unavailable and no credit
     return respond(200, receipt);
   });
   context.mocks.api(getStartedContract.checkin, ({ respond }) => {
+    completed = 1;
     return respond(202, {
       status: "pending",
       requestId: "e9ab3599-56e2-4ed9-ab59-590fa0401efd",
@@ -889,9 +894,12 @@ test("native check-in confirms completion with rewards unavailable and no credit
     });
   });
   await home(false);
-  await open();
+  const entry = await open();
   click(await quest("checkin"));
   const confirmation = await rewardReceipt();
+  await waitFor(() => {
+    expect(entry).toHaveTextContent("1/3");
+  });
   expect(confirmation).toHaveTextContent("5-day streak");
   expect(confirmation).toHaveTextContent(
     "Your check-in is saved. Eligible credits usually arrive within 10 minutes.",
@@ -925,8 +933,24 @@ test("hides the invite quest on a limited-free workspace", async () => {
 test("home displays task progress without fetching Slack or phone details until the corresponding dialog opens", async () => {
   const data = rewards(["connector", "slack", "imessage", "checkin"]);
   data.progress = { completed: 1, total: 4 };
-  serve(data);
   const details: string[] = [];
+  let completed = 0;
+  context.mocks.api(getStartedContract.progress, ({ respond }) => {
+    details.push("progress");
+    return respond(200, { completed, total: 4 });
+  });
+  context.mocks.api(getStartedContract.dailyCheckin, ({ respond }) => {
+    details.push("daily");
+    return respond(200, {
+      utcDay: "2026-09-10",
+      checkedInToday: false,
+      streak: 0,
+    });
+  });
+  serve(data, () => {
+    details.push("panel");
+    return undefined;
+  });
   context.mocks.api(integrationsSlackContract.getStatus, ({ respond }) => {
     details.push("slack");
     return respond(200, {
@@ -950,14 +974,17 @@ test("home displays task progress without fetching Slack or phone details until 
   );
   await home();
   const entry = await screen.findByTestId("get-started-entry");
+  expect(entry).toHaveTextContent("0/4");
+  completed = 1;
+  context.mocks.ably.trigger(GET_STARTED_REWARDS_CHANGED_EVENT, {});
   await waitFor(() => {
     expect(entry).toHaveTextContent("1/4");
   });
-  expect(details).toStrictEqual([]);
+  expect(details).toStrictEqual(["progress", "progress"]);
   await open();
   await quest("imessage");
-  expect(details).toStrictEqual([]);
+  expect(details).toStrictEqual(["progress", "progress", "panel"]);
   const dialog = await intro("slack");
   await findFastControl("button", "Add to Slack", dialog);
-  expect(details).toStrictEqual(["slack"]);
+  expect(details).toStrictEqual(["progress", "progress", "panel", "slack"]);
 });

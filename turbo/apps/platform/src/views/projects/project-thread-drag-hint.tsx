@@ -38,8 +38,15 @@ export function ProjectThreadDragHint() {
         )}
         <span className="truncate">
           {hint.projectId === null
-            ? t("projects.remove")
-            : t("projects.moveTo", { name: hint.name })}
+            ? t(($) => {
+                return $.projects.remove;
+              })
+            : t(
+                ($) => {
+                  return $.projects.moveTo;
+                },
+                { name: hint.name },
+              )}
         </span>
       </TooltipContent>
     </Tooltip>

@@ -179,7 +179,9 @@ export function ZoomableArtifactImageCanvas({
               <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center text-muted-foreground">
                 {imageLoadable.state === "hasError" ? (
                   <span role="alert">
-                    {t("artifacts.preview.genericUnavailable")}
+                    {t(($) => {
+                      return $.artifacts.preview.genericUnavailable;
+                    })}
                   </span>
                 ) : (
                   pendingContent

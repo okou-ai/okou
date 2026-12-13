@@ -1,7 +1,4 @@
-import type {
-  DailyCheckinStatus,
-  GetStartedQuestKey,
-} from "@okouai/api-contracts/contracts/get-started";
+import type { GetStartedQuestKey } from "@okouai/api-contracts/contracts/get-started";
 import type { ReactNode } from "react";
 import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
@@ -38,6 +35,7 @@ import {
   withDailyCheckin,
   summarizeGetStarted,
   getStartedMenuOpen$,
+  getStartedProgress$,
   getStartedQuests$,
   getStartedSummary$,
   rewardsNoteOpen$,
@@ -123,42 +121,88 @@ function useQuestCopy(): Record<GetStartedQuestKey, QuestCopy> {
   const assistantName = useGet(assistantName$);
   return {
     connector: {
-      name: t("chat.homePage.getStarted.connector.name"),
-      description: t("chat.homePage.getStarted.connector.description"),
-      unit: t("chat.homePage.getStarted.connector.unit"),
-      action: t("chat.homePage.getStarted.connector.action"),
+      name: t(($) => {
+        return $.chat.homePage.getStarted.connector.name;
+      }),
+      description: t(($) => {
+        return $.chat.homePage.getStarted.connector.description;
+      }),
+      unit: t(($) => {
+        return $.chat.homePage.getStarted.connector.unit;
+      }),
+      action: t(($) => {
+        return $.chat.homePage.getStarted.connector.action;
+      }),
     },
     slack: {
-      name: t("chat.homePage.getStarted.slack.name", { assistantName }),
-      description: t("chat.homePage.getStarted.slack.description"),
-      unit: null,
-      action: t("chat.homePage.getStarted.slack.action"),
-    },
-    imessage: {
-      name: t("chat.homePage.getStarted.imessage.name"),
-      description: t("chat.homePage.getStarted.imessage.description", {
-        assistantName,
+      name: t(
+        ($) => {
+          return $.chat.homePage.getStarted.slack.name;
+        },
+        { assistantName },
+      ),
+      description: t(($) => {
+        return $.chat.homePage.getStarted.slack.description;
       }),
       unit: null,
-      action: t("chat.homePage.getStarted.imessage.action"),
+      action: t(($) => {
+        return $.chat.homePage.getStarted.slack.action;
+      }),
+    },
+    imessage: {
+      name: t(($) => {
+        return $.chat.homePage.getStarted.imessage.name;
+      }),
+      description: t(
+        ($) => {
+          return $.chat.homePage.getStarted.imessage.description;
+        },
+        { assistantName },
+      ),
+      unit: null,
+      action: t(($) => {
+        return $.chat.homePage.getStarted.imessage.action;
+      }),
     },
     workflow: {
-      name: t("chat.homePage.getStarted.workflow.name"),
-      description: t("chat.homePage.getStarted.workflow.description"),
+      name: t(($) => {
+        return $.chat.homePage.getStarted.workflow.name;
+      }),
+      description: t(($) => {
+        return $.chat.homePage.getStarted.workflow.description;
+      }),
       unit: null,
-      action: t("chat.homePage.getStarted.workflow.action"),
+      action: t(($) => {
+        return $.chat.homePage.getStarted.workflow.action;
+      }),
     },
     invite: {
-      name: t("chat.homePage.getStarted.invite.name"),
-      description: t("chat.homePage.getStarted.invite.description"),
-      unit: t("chat.homePage.getStarted.invite.unit"),
-      action: t("chat.homePage.getStarted.invite.action"),
+      name: t(($) => {
+        return $.chat.homePage.getStarted.invite.name;
+      }),
+      description: t(($) => {
+        return $.chat.homePage.getStarted.invite.description;
+      }),
+      unit: t(($) => {
+        return $.chat.homePage.getStarted.invite.unit;
+      }),
+      action: t(($) => {
+        return $.chat.homePage.getStarted.invite.action;
+      }),
     },
     checkin: {
-      name: t("chat.homePage.getStarted.checkin.name"),
-      description: t("chat.homePage.getStarted.checkin.description"),
-      unit: t("chat.homePage.getStarted.checkin.unit"),
-      action: t("chat.homePage.getStarted.checkin.action"),
+      name: t(($) => {
+        return $.chat.homePage.getStarted.checkin.name;
+      }),
+      description: t(($) => {
+        return $.chat.homePage.getStarted.checkin.description;
+      }),
+      unit: t(($) => {
+        return $.chat.homePage.getStarted.checkin.unit;
+      }),
+      action: t(($) => {
+        return $.chat.homePage.getStarted.checkin.action;
+      }),
     },
   };
 }
@@ -256,9 +300,12 @@ function useQuestState(
     // The streak is the whole reason anyone comes back tomorrow, and it is the
     // one fact about this quest that neither its name nor its reward carries.
     return checkinStreak > 0
-      ? t("chat.homePage.getStarted.streak", {
-          amount: numberFormat.format(checkinStreak),
-        })
+      ? t(
+          ($) => {
+            return $.chat.homePage.getStarted.streak;
+          },
+          { amount: numberFormat.format(checkinStreak) },
+        )
       : null;
   }
   if (
@@ -267,12 +314,19 @@ function useQuestState(
   ) {
     const counts = `${numberFormat.format(quest.completedCount ?? quest.claimedCount)}/${numberFormat.format(quest.limit)}`;
     return quest.pendingCount > 0
-      ? `${counts} · ${t("chat.homePage.getStarted.pendingState", {
-          amount: numberFormat.format(quest.pendingCount),
-        })}`
+      ? `${counts} · ${t(
+          ($) => {
+            return $.chat.homePage.getStarted.pendingState;
+          },
+          { amount: numberFormat.format(quest.pendingCount) },
+        )}`
       : counts;
   }
-  return completedWithoutCredits ? t("activity.statuses.completed") : null;
+  return completedWithoutCredits
+    ? t(($) => {
+        return $.activity.statuses.completed;
+      })
+    : null;
 }
 
 function displayedQuestCredits(quest: GetStartedQuest, done: boolean) {
@@ -304,7 +358,9 @@ function QuestRowBody({
   // instruction.
   const name =
     quest.key === "checkin" && done
-      ? t("chat.homePage.getStarted.checkedIn")
+      ? t(($) => {
+          return $.chat.homePage.getStarted.checkedIn;
+        })
       : copy.name;
   return (
     <>
@@ -340,7 +396,9 @@ function QuestRowBody({
         {!pending && done && <Check className="shrink-0 text-chart-green" />}
         {!pending && quest.status === "inReview" && (
           <span className="text-xs text-muted-foreground">
-            {t("chat.homePage.getStarted.inReview")}
+            {t(($) => {
+              return $.chat.homePage.getStarted.inReview;
+            })}
           </span>
         )}
         {(actionable || pending) && copy.action !== null && (
@@ -478,14 +536,20 @@ function RewardsNote() {
         }}
         aria-expanded={open}
       >
-        <span>{t("chat.homePage.getStarted.howRewardsWork")}</span>
+        <span>
+          {t(($) => {
+            return $.chat.homePage.getStarted.howRewardsWork;
+          })}
+        </span>
         <ChevronRight
           className={`transition-transform ${open ? "rotate-90" : ""}`}
         />
       </button>
       {open && (
         <p className="px-3 pb-1 text-xs leading-[1.5] text-muted-foreground">
-          {t("chat.homePage.getStarted.rewardsNote")}
+          {t(($) => {
+            return $.chat.homePage.getStarted.rewardsNote;
+          })}
         </p>
       )}
     </div>
@@ -545,9 +609,12 @@ function GetStartedPanel({
     <DropdownMenuContent align="end" className="w-[420px] rounded-[16px] p-2">
       {hasCampaign && (
         <p className="min-w-0 truncate px-3 pb-2 pt-1.5 text-[13px] font-semibold tabular-nums">
-          {t("chat.homePage.getStarted.toGo", {
-            amount: numberFormat.format(summary.remainingCredits),
-          })}
+          {t(
+            ($) => {
+              return $.chat.homePage.getStarted.toGo;
+            },
+            { amount: numberFormat.format(summary.remainingCredits) },
+          )}
         </p>
       )}
       <div>
@@ -601,47 +668,64 @@ function GetStartedEntrySkeleton() {
     >
       <QuestRing completed={0} total={1} />
       <span className="text-[13px] font-medium">
-        {t("chat.homePage.getStarted.title")}
+        {t(($) => {
+          return $.chat.homePage.getStarted.title;
+        })}
       </span>
       <span aria-hidden="true" className="h-4 w-px shrink-0 bg-divider" />
       <Skeleton aria-hidden="true" className="h-3 rounded">
         <span className="invisible text-xs font-semibold tabular-nums">
-          {t("chat.homePage.getStarted.stepCount", { completed: 0, total: 0 })}
+          {t(
+            ($) => {
+              return $.chat.homePage.getStarted.stepCount;
+            },
+            { completed: 0, total: 0 },
+          )}
         </span>
       </Skeleton>
     </div>
   );
 }
 
-function entrySummary(
-  otherQuests: readonly GetStartedQuest[],
-  quests: readonly GetStartedQuest[],
-  campaign: GetStartedSummary | null,
-  receipt: DailyCheckinStatus | null,
-) {
-  if (!receipt) {
-    return campaign ?? summarizeGetStarted(quests, 0);
-  }
-  // A daily receipt can arrive before the updated campaign progress.
-  const checkin = otherQuests.find((quest) => {
-    return quest.key === "checkin";
-  });
-  if (
-    !campaign ||
-    !checkin ||
-    (checkin.status === "done") !== receipt.checkedInToday
-  ) {
-    return summarizeGetStarted(quests, receipt.streak);
-  }
-  return { ...campaign, checkinStreak: receipt.streak };
-}
-
-function GetStartedMenu() {
-  const { t } = useTranslation();
+function useQuestPanel() {
   const native = useLoadable(dailyCheckin$);
   const receipt = native.state === "hasData" ? native.data : null;
   const questsLoadable = useLastLoadable(getStartedQuests$);
   const summaryLoadable = useLastLoadable(getStartedSummary$);
+  const otherQuests =
+    questsLoadable.state === "hasData" ? questsLoadable.data : [];
+  const quests = receipt ? withDailyCheckin(otherQuests, receipt) : otherQuests;
+  const campaignStreak =
+    summaryLoadable.state === "hasData"
+      ? summaryLoadable.data.checkinStreak
+      : 0;
+  const summary = summarizeGetStarted(
+    quests,
+    receipt?.streak ?? campaignStreak,
+  );
+  const failed =
+    questsLoadable.state === "hasError" || summaryLoadable.state === "hasError";
+  const loading =
+    questsLoadable.state === "loading" || summaryLoadable.state === "loading";
+  return {
+    quests,
+    summary,
+    hasCampaign: otherQuests.length > 0,
+    failed: !receipt && failed,
+    loading: !receipt && !failed && loading,
+    retry:
+      failed ||
+      native.state === "hasError" ||
+      (!loading && native.state === "hasData"),
+  };
+}
+
+function GetStartedMenu() {
+  const { t } = useTranslation();
+  const entry = useLastLoadable(getStartedProgress$);
+  const progress = entry.state === "hasData" ? entry.data : null;
+  const panel = useQuestPanel();
+  const { quests, summary, hasCampaign } = panel;
   const menuOpen = useGet(getStartedMenuOpen$);
   const setMenuOpen = useSet(setGetStartedMenuOpen$);
   const setMenuTrigger = useSet(setGetStartedMenuTrigger$);
@@ -660,26 +744,14 @@ function GetStartedMenu() {
     setConnectOpen(true);
   });
 
-  if (
-    !receipt &&
-    (questsLoadable.state === "hasError" ||
-      summaryLoadable.state === "hasError")
-  ) {
+  if (entry.state === "hasError" || (!progress && panel.failed)) {
     return null;
   }
-  if (
-    !receipt &&
-    (questsLoadable.state !== "hasData" || summaryLoadable.state !== "hasData")
-  ) {
+  if (entry.state === "loading" || (!progress && panel.loading)) {
     return <GetStartedEntrySkeleton />;
   }
-  const otherQuests =
-    questsLoadable.state === "hasData" ? questsLoadable.data : [];
-  const quests = receipt ? withDailyCheckin(otherQuests, receipt) : otherQuests;
-  const campaign =
-    summaryLoadable.state === "hasData" ? summaryLoadable.data : null;
-  const summary = entrySummary(otherQuests, quests, campaign, receipt);
-  if (summary.total === 0) {
+  const counter = hasCampaign ? summary : (progress ?? summary);
+  if (counter.total === 0) {
     return null;
   }
   const imessageQuest = quests.find((quest) => {
@@ -701,24 +773,50 @@ function GetStartedMenu() {
             />
           }
         >
-          <QuestRing completed={summary.completed} total={summary.total} />
+          <QuestRing completed={counter.completed} total={counter.total} />
           <span className="text-[13px] font-medium">
-            {t("chat.homePage.getStarted.title")}
+            {t(($) => {
+              return $.chat.homePage.getStarted.title;
+            })}
           </span>
           <span aria-hidden="true" className="h-4 w-px shrink-0 bg-divider" />
           <span className="text-xs font-semibold tabular-nums text-muted-foreground">
-            {t("chat.homePage.getStarted.stepCount", {
-              completed: summary.completed,
-              total: summary.total,
-            })}
+            {t(
+              ($) => {
+                return $.chat.homePage.getStarted.stepCount;
+              },
+              { completed: counter.completed, total: counter.total },
+            )}
           </span>
         </DropdownMenuTrigger>
-        <GetStartedPanel
-          hasCampaign={otherQuests.length > 0}
-          quests={quests}
-          summary={summary}
-          handoffs={handoffs}
-        />
+        {quests.length === 0 ? (
+          <DropdownMenuContent
+            align="end"
+            className="w-[420px] rounded-[16px] p-2"
+          >
+            {panel.retry ? (
+              <DropdownMenuItem
+                onClick={() => {
+                  setMenuOpen(true);
+                }}
+                closeOnClick={false}
+              >
+                {t(($) => {
+                  return $.chat.workspace.retry;
+                })}
+              </DropdownMenuItem>
+            ) : (
+              <Skeleton className="h-12 w-full" aria-busy="true" />
+            )}
+          </DropdownMenuContent>
+        ) : (
+          <GetStartedPanel
+            hasCampaign={hasCampaign}
+            quests={quests}
+            summary={summary}
+            handoffs={handoffs}
+          />
+        )}
       </DropdownMenu>
       <GetStartedQuestIntroDialog onInvite={handoffs.invite} />
       {/* The link is only read when the quest dialog opens. */}

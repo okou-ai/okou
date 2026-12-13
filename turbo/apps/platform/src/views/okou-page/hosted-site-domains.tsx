@@ -78,13 +78,17 @@ function NewDomainForm({ session, operations }: DomainPanelProps) {
         className="mb-2 block text-sm"
         htmlFor={`${session.inputId}-hostname`}
       >
-        {t("artifacts.customDomain.domain")}
+        {t(($) => {
+          return $.artifacts.customDomain.domain;
+        })}
       </label>
       <Input
         id={`${session.inputId}-hostname`}
         autoFocus
         value={hostname}
-        placeholder={t("artifacts.customDomain.hostnameExample")}
+        placeholder={t(($) => {
+          return $.artifacts.customDomain.hostnameExample;
+        })}
         autoCapitalize="none"
         autoComplete="off"
         spellCheck={false}
@@ -102,7 +106,9 @@ function NewDomainForm({ session, operations }: DomainPanelProps) {
         }}
       />
       <p className="mt-2 text-xs text-muted-foreground">
-        {t("artifacts.customDomain.ownDomain")}
+        {t(($) => {
+          return $.artifacts.customDomain.ownDomain;
+        })}
       </p>
       <p role="status" className="mt-3 min-h-10 text-xs text-destructive">
         {notice}
@@ -116,13 +122,17 @@ function NewDomainForm({ session, operations }: DomainPanelProps) {
             cancel();
           }}
         >
-          {t("artifacts.siteUrl.cancel")}
+          {t(($) => {
+            return $.artifacts.siteUrl.cancel;
+          })}
         </Button>
         <Button type="submit" disabled={busy || !hostname.trim()}>
           {operations.creating && (
             <Loader2 size={14} className="animate-spin" />
           )}
-          {t("artifacts.customDomain.continue")}
+          {t(($) => {
+            return $.artifacts.customDomain.continue;
+          })}
         </Button>
       </div>
     </form>
@@ -142,7 +152,9 @@ function DomainSetup({
       {setup.state === "loading" ? (
         <p className="flex items-center gap-2 text-muted-foreground">
           <Loader2 size={12} className="animate-spin" />
-          {t("artifacts.customDomain.findingProvider")}
+          {t(($) => {
+            return $.artifacts.customDomain.findingProvider;
+          })}
         </p>
       ) : setup.state === "hasData" && setup.data ? (
         <>
@@ -154,9 +166,12 @@ function DomainSetup({
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                {t("artifacts.customDomain.configureProvider", {
-                  provider: setup.data.providerName,
-                })}
+                {t(
+                  ($) => {
+                    return $.artifacts.customDomain.configureProvider;
+                  },
+                  { provider: setup.data.providerName },
+                )}
                 <ExternalLink size={12} />
               </a>
             )}
@@ -168,22 +183,33 @@ function DomainSetup({
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  {t("artifacts.customDomain.openDns", {
-                    provider: setup.data.providerName,
-                  })}
+                  {t(
+                    ($) => {
+                      return $.artifacts.customDomain.openDns;
+                    },
+                    {
+                      provider: setup.data.providerName,
+                    },
+                  )}
                   <ExternalLink size={12} />
                 </a>
               )}
           </div>
           <p className="mt-2 text-muted-foreground">
             {setup.data.automaticUrl && !certificateOnly
-              ? t("artifacts.customDomain.automaticHint")
-              : t("artifacts.customDomain.manualHint")}
+              ? t(($) => {
+                  return $.artifacts.customDomain.automaticHint;
+                })
+              : t(($) => {
+                  return $.artifacts.customDomain.manualHint;
+                })}
           </p>
         </>
       ) : (
         <p className="text-muted-foreground">
-          {t("artifacts.customDomain.manualHint")}
+          {t(($) => {
+            return $.artifacts.customDomain.manualHint;
+          })}
         </p>
       )}
     </div>
@@ -194,10 +220,18 @@ type IndicatorState = "active" | "complete" | "waiting" | "attention";
 function DomainIndicator({ state }: { readonly state: IndicatorState }) {
   const { t } = useTranslation();
   const label = {
-    active: t("artifacts.customDomain.checking"),
-    complete: t("artifacts.customDomain.checkPassed"),
-    waiting: t("artifacts.customDomain.checkPending"),
-    attention: t("artifacts.customDomain.checkFailed"),
+    active: t(($) => {
+      return $.artifacts.customDomain.checking;
+    }),
+    complete: t(($) => {
+      return $.artifacts.customDomain.checkPassed;
+    }),
+    waiting: t(($) => {
+      return $.artifacts.customDomain.checkPending;
+    }),
+    attention: t(($) => {
+      return $.artifacts.customDomain.checkFailed;
+    }),
   }[state];
   return (
     <span
@@ -296,16 +330,24 @@ function DnsStep({
   return (
     <TimelineStep state={dnsState}>
       {dnsConfigured ? (
-        <DomainDisclosure label={t("artifacts.customDomain.dnsConfigured")}>
+        <DomainDisclosure
+          label={t(($) => {
+            return $.artifacts.customDomain.dnsConfigured;
+          })}
+        >
           {records}
         </DomainDisclosure>
       ) : (
         <>
           <h4 className="font-medium">
-            {t("artifacts.customDomain.setUpDns")}
+            {t(($) => {
+              return $.artifacts.customDomain.setUpDns;
+            })}
           </h4>
           <p className="mt-1 text-xs leading-5 text-muted-foreground">
-            {t("artifacts.customDomain.dnsHelp")}
+            {t(($) => {
+              return $.artifacts.customDomain.dnsHelp;
+            })}
           </p>
           <div className="mt-3 space-y-3">
             <DomainSetup session={session} certificateOnly={certificateOnly} />
@@ -326,14 +368,22 @@ function ConnectionChecks({
   const { t } = useTranslation();
   const checks = domain.verification?.checks;
   const labels = {
-    provider: t("artifacts.customDomain.checks.provider"),
-    certificate: t("artifacts.customDomain.checks.certificate"),
-    route: t("artifacts.customDomain.checks.route"),
+    provider: t(($) => {
+      return $.artifacts.customDomain.checks.provider;
+    }),
+    certificate: t(($) => {
+      return $.artifacts.customDomain.checks.certificate;
+    }),
+    route: t(($) => {
+      return $.artifacts.customDomain.checks.route;
+    }),
   };
   return (
     <ul
       className="ml-0.5 text-xs"
-      aria-label={t("artifacts.customDomain.verificationChecks")}
+      aria-label={t(($) => {
+        return $.artifacts.customDomain.verificationChecks;
+      })}
     >
       {(["provider", "certificate", "route"] as const).map((name) => {
         const status = checks?.[name].status;
@@ -372,7 +422,9 @@ function ReadyStep({ session, domain }: DomainStepProps) {
       <h4
         className={cn("font-medium", !domain.ready && "text-muted-foreground")}
       >
-        {t("artifacts.customDomain.ready")}
+        {t(($) => {
+          return $.artifacts.customDomain.ready;
+        })}
       </h4>
       {domain.ready && signal && (
         <div className="mt-2 flex items-center gap-2 rounded-lg bg-gray-50 px-3 py-2">
@@ -409,7 +461,9 @@ function DomainTimelineActions({
             return close(false);
           }}
         >
-          {t("actions.close")}
+          {t(($) => {
+            return $.actions.close;
+          })}
         </Button>
       ) : (
         <>
@@ -420,7 +474,9 @@ function DomainTimelineActions({
               return cancel();
             }}
           >
-            {t("artifacts.siteUrl.cancel")}
+            {t(($) => {
+              return $.artifacts.siteUrl.cancel;
+            })}
           </Button>
           <Button
             disabled={busy || domain.removing || !configuration.allowed}
@@ -435,10 +491,16 @@ function DomainTimelineActions({
             }}
           >
             {domain.ready
-              ? t("artifacts.siteUrl.save")
+              ? t(($) => {
+                  return $.artifacts.siteUrl.save;
+                })
               : domain.verification
-                ? t("artifacts.customDomain.verifyAgain")
-                : t("artifacts.customDomain.verify")}
+                ? t(($) => {
+                    return $.artifacts.customDomain.verifyAgain;
+                  })
+                : t(($) => {
+                    return $.artifacts.customDomain.verify;
+                  })}
           </Button>
         </>
       )}
@@ -495,24 +557,38 @@ function DomainTimeline({
     expiredThrough,
   );
   const connectionLabel = timedOut
-    ? t("artifacts.customDomain.timedOut")
+    ? t(($) => {
+        return $.artifacts.customDomain.timedOut;
+      })
     : background
-      ? t("artifacts.customDomain.connecting")
-      : t("artifacts.customDomain.connection");
+      ? t(($) => {
+          return $.artifacts.customDomain.connecting;
+        })
+      : t(($) => {
+          return $.artifacts.customDomain.connection;
+        });
   const feedback =
     notice ??
     (operations.saveFailed
-      ? t("artifacts.siteUrl.saveFailed")
+      ? t(($) => {
+          return $.artifacts.siteUrl.saveFailed;
+        })
       : operations.verifyFailed
-        ? t("artifacts.customDomain.verifyFailed")
+        ? t(($) => {
+            return $.artifacts.customDomain.verifyFailed;
+          })
         : domain.removing
-          ? t("artifacts.customDomain.removing")
+          ? t(($) => {
+              return $.artifacts.customDomain.removing;
+            })
           : problem?.message);
   return (
     <>
       <ol
         className="mt-1 text-sm"
-        aria-label={t("artifacts.customDomain.setupStages")}
+        aria-label={t(($) => {
+          return $.artifacts.customDomain.setupStages;
+        })}
       >
         <DnsStep
           session={session}
@@ -535,7 +611,9 @@ function DomainTimeline({
           )}
           {background && (
             <p className="mt-2 text-xs leading-5 text-muted-foreground">
-              {t("artifacts.customDomain.backgroundHint")}
+              {t(($) => {
+                return $.artifacts.customDomain.backgroundHint;
+              })}
             </p>
           )}
         </TimelineStep>
@@ -550,7 +628,11 @@ function DomainTimeline({
         className="text-xs text-muted-foreground"
       >
         <span className="sr-only">
-          {domain.ready ? t("artifacts.customDomain.ready") : connectionLabel}
+          {domain.ready
+            ? t(($) => {
+                return $.artifacts.customDomain.ready;
+              })
+            : connectionLabel}
         </span>
         {feedback && <p className="mt-3">{feedback}</p>}
       </div>
@@ -586,13 +668,22 @@ export function HostedSiteDomainRemoveDialog({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{t("artifacts.customDomain.removeTitle")}</DialogTitle>
+          <DialogTitle>
+            {t(($) => {
+              return $.artifacts.customDomain.removeTitle;
+            })}
+          </DialogTitle>
           <DialogDescription>
             {managedId === configuration.selectedDomainId
-              ? t("artifacts.customDomain.removeConfirm", {
-                  url: configuration.defaultUrl,
-                })
-              : t("artifacts.customDomain.disconnectConfirm")}
+              ? t(
+                  ($) => {
+                    return $.artifacts.customDomain.removeConfirm;
+                  },
+                  { url: configuration.defaultUrl },
+                )
+              : t(($) => {
+                  return $.artifacts.customDomain.disconnectConfirm;
+                })}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
@@ -603,7 +694,9 @@ export function HostedSiteDomainRemoveDialog({
               return confirmRemoval(false);
             }}
           >
-            {t("artifacts.siteUrl.cancel")}
+            {t(($) => {
+              return $.artifacts.siteUrl.cancel;
+            })}
           </Button>
           <Button
             disabled={busy}
@@ -611,7 +704,9 @@ export function HostedSiteDomainRemoveDialog({
               remove();
             }}
           >
-            {t("artifacts.customDomain.remove")}
+            {t(($) => {
+              return $.artifacts.customDomain.remove;
+            })}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -630,10 +725,17 @@ export function HostedSiteDomains({ session, operations }: DomainPanelProps) {
     return item.id === id;
   });
   return (
-    <section aria-label={t("artifacts.customDomain.title")}>
+    <section
+      aria-label={t(($) => {
+        return $.artifacts.customDomain.title;
+      })}
+    >
       <div className="mb-4 flex items-center gap-2">
         <h3 className="min-w-0 break-all text-sm font-medium">
-          {domain?.hostname ?? t("artifacts.customDomain.connect")}
+          {domain?.hostname ??
+            t(($) => {
+              return $.artifacts.customDomain.connect;
+            })}
         </h3>
       </div>
 

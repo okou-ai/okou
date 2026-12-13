@@ -50,13 +50,9 @@ const COMMAND_CAPABILITY_MAP: Record<
     "connector:read",
     "computer-use:shell:write",
     "sandbox-node:publish",
-    "ssh:write",
-    "ssh:read",
   ],
   "remote-control": ["connector:read", "connector:write"],
   mcp: "connector:read",
-  ssh: ["ssh:read", "ssh:write", "connector:read", "connector:write"],
-  vnc: ["vnc:read", "vnc:write", "connector:read", "connector:write"],
   run: null,
   mail: "connector:read",
   email: "email:write",
@@ -153,20 +149,6 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
       "Run commands, transfer files, forward ports, and manage access on Remote Devices",
     load: async () => {
       return (await import("./commands/remote")).remoteCommand;
-    },
-  },
-  {
-    name: "ssh",
-    description: "List authorized SSH hosts and execute remote commands",
-    load: async () => {
-      return (await import("./commands/ssh")).sshCommand;
-    },
-  },
-  {
-    name: "vnc",
-    description: "Access authorized VNC hosts, capture desktops and send input",
-    load: async () => {
-      return (await import("./commands/vnc")).vncCommand;
     },
   },
   {

@@ -375,7 +375,11 @@ const downloadHostedPublication$ = command(
     if (!attempt.ok) {
       // Signed URLs and provider errors must not enter diagnostics.
       log.error("Hosted publication download failed");
-      toast.error(i18n.t("artifacts.toasts.downloadFailed"));
+      toast.error(
+        i18n.t(($) => {
+          return $.artifacts.toasts.downloadFailed;
+        }),
+      );
     }
   },
 );
@@ -409,7 +413,11 @@ const performAttachmentDownload$ = command(
         return source;
       }
       signal.throwIfAborted();
-      toast.info(i18n.t("artifacts.toasts.attachmentUnavailable"));
+      toast.info(
+        i18n.t(($) => {
+          return $.artifacts.toasts.attachmentUnavailable;
+        }),
+      );
       return;
     }
     if (source.kind === "paywalled") {

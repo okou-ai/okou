@@ -25,12 +25,25 @@ export function PrivateNetworkAffectedMembers({
   return (
     <>
       <p role="alert" className="text-sm text-destructive">
-        {t("vnc.native.impactSummary", {
-          members: t("cloudflareAccess.affectedMembers", {
-            count: preview.affectedOwners.length,
-          }),
-          hosts: t("vnc.native.hostCount", { count: preview.otherHostCount }),
-        })}
+        {t(
+          ($) => {
+            return $.vnc.native.impactSummary;
+          },
+          {
+            members: t(
+              ($) => {
+                return $.cloudflareAccess.affectedMembers;
+              },
+              { count: preview.affectedOwners.length },
+            ),
+            hosts: t(
+              ($) => {
+                return $.vnc.native.hostCount;
+              },
+              { count: preview.otherHostCount },
+            ),
+          },
+        )}
       </p>
       <ul className="list-inside list-disc">
         {preview.affectedOwners.map(({ userId, displayName }) => {
@@ -41,9 +54,17 @@ export function PrivateNetworkAffectedMembers({
             (suffixCounts.get(tail) ?? 0) > 1 ? userId : `…${tail}`;
           return (
             <li key={userId}>
-              {displayName ?? t("cloudflareAccess.nameUnavailable")}
+              {displayName ??
+                t(($) => {
+                  return $.cloudflareAccess.nameUnavailable;
+                })}
               {ambiguous &&
-                t("cloudflareAccess.memberIdentifier", { identifier })}
+                t(
+                  ($) => {
+                    return $.cloudflareAccess.memberIdentifier;
+                  },
+                  { identifier },
+                )}
             </li>
           );
         })}

@@ -1,31 +1,25 @@
+import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
 import { builtinConnectorManualGrantContract } from "@okouai/api-contracts/contracts/connectors";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
-import { runnerSshContract } from "@okouai/api-contracts/contracts/runner-ssh";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
-import { sshConnectionsContract } from "@okouai/api-contracts/contracts/ssh-connections";
 import { webhookTelemetryContract } from "@okouai/api-contracts/contracts/webhooks";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { env } from "../../../lib/env";
 import { nowDate } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { auditEventsRoutes } from "../audit-events";
 import { builtinConnectorsRoutes } from "../connectors";
 import { connectorAccountRoutes } from "../connector-accounts";
-import { runnerSshRoutes } from "../runner-ssh";
 import { remoteDevicesRoutes } from "../remote-devices";
-import { sshConnectionsRoutes } from "../ssh-connections";
 import { webhooksAgentHealthUsageTelemetryRoutes } from "../webhooks-agent-health-usage-telemetry";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
 import { publicChatActor } from "./helpers/public-chat-actor";
-import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createRouteMocks } from "./helpers/route-test";
-import { inlineSshKey } from "./helpers/ssh-credential";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 
 const context = testContext();
@@ -63,44 +57,17 @@ test("keeps real-run activity in telemetry while auditing account creation and e
       [200],
     )
   ).body;
-  const deviceId = randomUUID();
+
   const devices = setupApp({ context, routes: remoteDevicesRoutes })(
     remoteDevicesContract,
   );
-  await accept(
-    devices.create({
-      headers,
-      body: { id: deviceId, displayName: "Research machine" },
-    }),
-    [201],
-  );
-  const ssh = (
-    await accept(
-      setupApp({ context, routes: sshConnectionsRoutes })(
-        sshConnectionsContract,
-      ).create({
-        headers,
-        body: {
-          id: randomUUID(),
-          remoteDeviceId: deviceId,
-          displayName: "Research server",
-          host: "ssh.example.test",
-          credential: inlineSshKey("deploy", "private-audit-test-key"),
-        },
-      }),
-      [201],
-    )
-  ).body;
+  const { hostId: deviceId } = await createComputerUseBddApi(
+    context,
+  ).startComputerUseHost(actor, { hostName: "Research machine" });
   const run = await owner.sendChatRun(actor, {
     prompt: "Research and access the saved server",
   });
   const execution = await owner.executionInput(run.runId);
-  const { runnerId, heartbeatGeneration } = createRunsApi(
-    context,
-  ).dispatchedRun(run.runId);
-  const official = {
-    authorization: `Bearer vm0_official_${env("OFFICIAL_RUNNER_SECRET")}`,
-  };
   await accept(
     devices.setAccess({
       headers,
@@ -109,19 +76,6 @@ test("keeps real-run activity in telemetry while auditing account creation and e
     }),
     [200],
   );
-  const handoff = await accept(
-    setupApp({ context, routes: runnerSshRoutes })(runnerSshContract).resolve({
-      headers: official,
-      extraHeaders: { "x-okou-remote-device-policy": "1" },
-      params: { runId: run.runId },
-      body: {
-        connectionId: ssh.id,
-        runnerIdentity: { runnerId, heartbeatGeneration },
-      },
-    }),
-    [200],
-  );
-  expect(handoff.body.outcome).toBe("resolved");
   const timestamp = nowDate().toISOString();
   const telemetry = setupApp({
     context,

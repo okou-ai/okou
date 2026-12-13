@@ -756,6 +756,7 @@ interface IncomingAttachmentRecords {
     typeof settleIncludingAbort<Map<string, AttachmentRecord>>
   >;
   readonly counts: ReturnType<typeof attachmentResolutionCounts>;
+  environmentCaptured: boolean;
 }
 const startIncomingAttachmentRecords$ = command(
   (
@@ -823,7 +824,7 @@ const startIncomingAttachmentRecords$ = command(
         }),
       );
     });
-    return { files, voiceIds, rows, counts };
+    return { files, voiceIds, rows, counts, environmentCaptured: false };
   },
 );
 
@@ -856,13 +857,14 @@ const resolveIncomingAttachmentObject$ = command(
       readonly context: AgentRunContextSignals;
       readonly file: AttachmentLookup["file"];
       readonly row: AttachmentRecord | undefined;
-      readonly counts: ReturnType<typeof attachmentResolutionCounts>;
+      readonly records: IncomingAttachmentRecords;
       readonly publicReads: ReturnType<typeof createPublicArtifactObjectReads>;
     },
     signal: AbortSignal,
   ): Promise<AttachmentObject> => {
     signal.throwIfAborted();
-    const { context, row, file, counts } = args;
+    const { context, row, file, records } = args;
+    const { counts } = records;
     const owned = privateArtifactFromRow(row);
     if (
       row?.storageKey?.startsWith("private-artifacts/") &&
@@ -879,6 +881,7 @@ const resolveIncomingAttachmentObject$ = command(
       // packages before object I/O and leave cached failures to the Run consumer.
       await settle(get(context.executionPackageSources$));
       signal.throwIfAborted();
+      records.environmentCaptured = true;
     }
     if (owned) {
       const record = { id: owned.id, storageKey: owned.storageKey };
@@ -994,7 +997,7 @@ const resolveIncomingAttachFileMetadata$ = command(
                 context: args.context,
                 file: lookup.file,
                 row: rows.get(lookup.file.fileId.toLowerCase()),
-                counts,
+                records,
                 publicReads,
               },
               signal,
@@ -2086,6 +2089,15 @@ function normalSendPublicationQuery(
   };
 }
 
+// Only a send can speculate on its own template. A pick already knows the
+// FIFO head and loads that input's template through its input resources.
+const preloadNormalSendContext$ = command(
+  ({ get, set }, context: AgentRunContextSignals, signal: AbortSignal) => {
+    set(preloadAgentRunContext$, context, signal);
+    waitUntil(settle(get(context.requestTemplateSources$)));
+  },
+);
+
 const executeNormalSendPublication$ = command(
   async (
     { set },
@@ -2099,20 +2111,26 @@ const executeNormalSendPublication$ = command(
     signal: AbortSignal,
   ) => {
     const db = set(writeDb$);
-    const preloaded = args.admitPrefetch.claimForPublication();
-    let admitPrefetchStartedOnAcquire = false;
-    const onAcquire = preloaded
-      ? undefined
-      : () => {
-          if (admitPrefetchStartedOnAcquire || signal.aborted) {
-            return;
-          }
-          admitPrefetchStartedOnAcquire = true;
-          args.enqueueTiming?.setPublicationAdmitPrefetchStart("on_acquire");
-          set(preloadAgentRunContext$, args.context, signal);
-        };
-    if (preloaded) {
+    const remainingReads = args.admitPrefetch.claimForPublication();
+    let onAcquire: (() => void) | undefined;
+    if (remainingReads === "preloaded") {
       args.enqueueTiming?.setPublicationAdmitPrefetchStart("spare_idle");
+    } else {
+      let checked = false;
+      onAcquire = () => {
+        if (checked || signal.aborted) {
+          return;
+        }
+        checked = true;
+        // Publication owns its client now. Without enough spares, let the
+        // pick preload after it has checked the queue and capacity.
+        if (availableIdleDbConnections() < remainingReads) {
+          args.enqueueTiming?.setPublicationAdmitPrefetchStart("deferred");
+          return;
+        }
+        args.enqueueTiming?.setPublicationAdmitPrefetchStart("on_acquire");
+        set(preloadNormalSendContext$, args.context, signal);
+      };
     }
     const executePublication = async () => {
       return parseRawRows(
@@ -2629,7 +2647,8 @@ const startNormalSendRevocation$ = command(
 );
 
 interface NormalSendAdmitPrefetch {
-  readonly claimForPublication: () => boolean;
+  /** Zero means preload can still start using only cached reads. */
+  readonly claimForPublication: () => number | "preloaded";
 }
 
 interface NormalSendBootstrap {
@@ -2752,6 +2771,7 @@ const startNormalSendAttachmentPreparation$ = command(
     });
     return {
       authorize,
+      attachmentRecords,
       attachments: {
         result,
         finish() {
@@ -2789,6 +2809,7 @@ const startSpareIdleAdmitPrefetches$ = command(
         Promise<ExistingSendThreadRow | null> | undefined;
       readonly hasRequestTemplates: boolean;
       readonly mandatoryEnqueueReads: number;
+      readonly attachmentRecords: IncomingAttachmentRecords | undefined;
     },
     signal: AbortSignal,
   ): NormalSendAdmitPrefetch => {
@@ -2798,26 +2819,29 @@ const startSpareIdleAdmitPrefetches$ = command(
       hasRequestTemplates,
       mandatoryEnqueueReads,
     } = args;
-    let templateStarted = !hasRequestTemplates;
-    let catalogStarted = false;
-    let allPreloaded = false;
-    let publicationStarted = false;
-
     // Drizzle queries invoke pool.connect() inside a thenable microtask, so
     // subtract mandatory enqueue reads started in this turn explicitly.
     let initialSpare = availableIdleDbConnections() - mandatoryEnqueueReads;
-    if (!templateStarted && initialSpare >= 1) {
+    let templatePending = hasRequestTemplates;
+    if (templatePending && initialSpare >= 1) {
       waitUntil(settle(get(context.requestTemplateSources$)));
-      templateStarted = true;
+      templatePending = false;
       initialSpare -= 1;
     }
-    if (existingThread === undefined && initialSpare >= 1) {
-      set(preloadAgentRunContext$, context, signal);
-      catalogStarted = true;
-      templateStarted = true;
-      allPreloaded = true;
-    }
-    if (!allPreloaded) {
+    // Attachment verification and the catalog share the same environment.
+    // Either can have captured it by the time publication takes its client.
+    let catalogStarted = false;
+    const remainingReads = () => {
+      const environmentPending =
+        !catalogStarted && !args.attachmentRecords?.environmentCaptured;
+      return Number(environmentPending) + Number(templatePending);
+    };
+    let publicationStarted = false;
+    let preloaded =
+      existingThread === undefined && initialSpare >= remainingReads();
+    if (preloaded) {
+      set(preloadNormalSendContext$, context, signal);
+    } else {
       waitUntil(
         settle(
           (async () => {
@@ -2825,22 +2849,19 @@ const startSpareIdleAdmitPrefetches$ = command(
               ? Boolean(await existingThread)
               : Boolean(await get(context.modelFacts$));
             signal.throwIfAborted();
-            if (!snapshotReady || allPreloaded || publicationStarted) {
+            if (!snapshotReady || publicationStarted) {
               return;
             }
             // Reserve one idle client for sequential pre-publication reads and
             // appendNormalSendInput$.
             const spare = availableIdleDbConnections() - 1;
-            const neededForPreload =
-              (catalogStarted ? 0 : 1) + (templateStarted ? 0 : 1);
-            if (spare >= neededForPreload) {
-              set(preloadAgentRunContext$, context, signal);
-              catalogStarted = true;
-              templateStarted = true;
-              allPreloaded = true;
-            } else if (!catalogStarted && spare >= 1) {
-              catalogStarted = true;
+            if (spare >= remainingReads()) {
+              set(preloadNormalSendContext$, context, signal);
+              preloaded = true;
+            } else if (spare >= 1) {
+              // Both reads remain. Start only the shared environment.
               waitUntil(settle(get(context.catalog$)));
+              catalogStarted = true;
             }
           })(),
         ),
@@ -2849,7 +2870,7 @@ const startSpareIdleAdmitPrefetches$ = command(
     return {
       claimForPublication() {
         publicationStarted = true;
-        return allPreloaded;
+        return preloaded ? "preloaded" : remainingReads();
       },
     };
   },
@@ -2956,6 +2977,7 @@ const startNormalSendReads$ = command(
         existingThread,
         hasRequestTemplates:
           presentationIds.length > 0 || userTemplateIds.length > 0,
+        attachmentRecords: attachmentPreparation.attachmentRecords,
         mandatoryEnqueueReads: mandatoryNormalSendEnqueueReads({
           concurrentEnqueueReads: args.concurrentEnqueueReads,
           hasAttachments: Boolean(attachmentPreparation.attachments),

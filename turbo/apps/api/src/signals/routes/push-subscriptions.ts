@@ -2,7 +2,7 @@ import { command } from "ccstate";
 import { pushSubscriptionsContract } from "@okouai/api-contracts/contracts/push-subscriptions";
 
 import { authContext$ } from "../auth/auth-context";
-import { bindAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { registerPushSubscription$ } from "../services/push-subscriptions.service";
 import type { RouteEntry } from "../route-entry";
@@ -34,8 +34,9 @@ const registerInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 201 as const, body: { success: true as const } };
 });
 
-const registerRoute = bindAuth({});
-
 export const pushSubscriptionsRoutes: readonly RouteEntry[] = [
-  registerRoute(pushSubscriptionsContract.register, registerInner$),
+  {
+    route: pushSubscriptionsContract.register,
+    handler: authRoute({}, registerInner$),
+  },
 ];

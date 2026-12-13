@@ -43,15 +43,24 @@ export function CustomConnectorDeleteConfirm({
       <DialogContent maxWidth="md" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>
-            {t("connectors.custom.delete.title", { connector: displayName })}
+            {t(
+              ($) => {
+                return $.connectors.custom.delete.title;
+              },
+              { connector: displayName },
+            )}
           </DialogTitle>
         </DialogHeader>
         <p className="text-sm text-muted-foreground">
-          {t("connectors.custom.delete.description")}
+          {t(($) => {
+            return $.connectors.custom.delete.description;
+          })}
         </p>
         <DialogFooter>
           <Button variant="outline" onClick={closeDialog} disabled={submitting}>
-            {t("connectors.actions.cancel")}
+            {t(($) => {
+              return $.connectors.actions.cancel;
+            })}
           </Button>
           <Button
             variant="destructive"
@@ -59,8 +68,12 @@ export function CustomConnectorDeleteConfirm({
             disabled={submitting}
           >
             {submitting
-              ? t("connectors.actions.deleting")
-              : t("connectors.actions.delete")}
+              ? t(($) => {
+                  return $.connectors.actions.deleting;
+                })
+              : t(($) => {
+                  return $.connectors.actions.delete;
+                })}
           </Button>
         </DialogFooter>
       </DialogContent>

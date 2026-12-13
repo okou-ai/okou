@@ -3,6 +3,7 @@ package ai.okou.android.connectors
 import ai.okou.android.CommittedSearchInput
 import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentIllustrationLayout
+import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormActions
@@ -20,7 +21,6 @@ import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.searchClearAction
 import ai.okou.android.workspaceSegmentedListItemColors
-import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
@@ -118,7 +118,7 @@ internal fun ConnectorPermissionsScreen(
         if (canApply) confirmDiscard = true else onClose()
     }
 
-    BackHandler(enabled = canApply || saving, onBack = ::close)
+    LiveDestinationBackHandler(enabled = canApply || saving, onBack = ::close)
     Column(Modifier.fillMaxSize().testTag("connector-permissions-screen")) {
         WorkspaceDetailTopBar(
             stringResource(R.string.connector_permissions),

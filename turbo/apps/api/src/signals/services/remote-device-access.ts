@@ -6,19 +6,8 @@ import {
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { remoteDevices } from "@okouai/db/schema/remote-device";
 import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
-import {
-  and,
-  eq,
-  exists,
-  gt,
-  inArray,
-  isNull,
-  or,
-  sql,
-  type SQLWrapper,
-} from "drizzle-orm";
+import { and, eq, exists, inArray, sql, type SQLWrapper } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { pgBooleanDecoder } from "../../lib/db-structured-result";
 import { nowDateSql } from "../../lib/time";
@@ -77,47 +66,11 @@ export function remoteDeviceStatementTime() {
   return nowDateSql(sql`(statement_timestamp() AT TIME ZONE 'UTC')`);
 }
 
-export function ownedRemoteDevice(owner: RemoteDeviceOwner, deviceId: string) {
-  return and(
-    eq(remoteDevices.id, deviceId),
-    eq(remoteDevices.orgId, owner.orgId),
-    eq(remoteDevices.userId, owner.userId),
-    remoteDeviceMode(owner),
-  );
-}
-
-export function remoteDeviceDestination(
-  owner: RemoteDeviceOwner,
-  deviceId: string,
-) {
-  return exists(
-    new QueryBuilder()
-      .select({ id: remoteDevices.id })
-      .from(remoteDevices)
-      .where(ownedRemoteDevice(owner, deviceId)),
-  );
-}
-
-export function remoteDeviceAllowed(
-  connection: SqlOwner & { readonly remoteDeviceId: SQLWrapper },
-) {
-  return exists(
-    new QueryBuilder()
-      .select({ id: remoteDevices.id })
-      .from(remoteDevices)
-      .where(
-        and(
-          eq(remoteDevices.id, connection.remoteDeviceId),
-          eq(remoteDevices.orgId, connection.orgId),
-          eq(remoteDevices.userId, connection.userId),
-          eq(remoteDevices.accessAllowed, true),
-          or(
-            isNull(remoteDevices.accessExpiresAt),
-            gt(remoteDevices.accessExpiresAt, remoteDeviceStatementTime()),
-          ),
-        ),
-      ),
-  );
+export function remoteDeviceAllowed(connection: {
+  readonly accessAllowed: SQLWrapper;
+  readonly accessExpiresAt: SQLWrapper;
+}) {
+  return sql`${connection.accessAllowed} AND (${connection.accessExpiresAt} IS NULL OR ${connection.accessExpiresAt} > ${remoteDeviceStatementTime()})`;
 }
 
 export function remoteDeviceRunActive(

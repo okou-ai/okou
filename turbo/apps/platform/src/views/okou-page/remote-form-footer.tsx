@@ -36,7 +36,9 @@ export function RemoteBackButton({
       variant="quiet"
       className={cn("mr-auto", className)}
     >
-      {t("remoteControlSetup.back")}
+      {t(($) => {
+        return $.remoteControlSetup.back;
+      })}
     </Button>
   );
 }
@@ -70,7 +72,9 @@ export function RemoteCancelButton({
   const { t } = useTranslation();
   return (
     <Button {...props} type="button" variant="quiet" className={cn(className)}>
-      {t("remoteDevices.cancel")}
+      {t(($) => {
+        return $.remoteDevices.cancel;
+      })}
     </Button>
   );
 }
@@ -82,7 +86,9 @@ export function RemoteEditButton({
   const { t } = useTranslation();
   return (
     <Button {...props} type="button" variant={variant}>
-      {t("connectors.actions.edit")}
+      {t(($) => {
+        return $.connectors.actions.edit;
+      })}
     </Button>
   );
 }

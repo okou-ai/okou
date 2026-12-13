@@ -66,11 +66,15 @@ function AccountSuggestions({
   return (
     <CommandList
       className="max-h-48"
-      aria-label={t("artifacts.people.accounts")}
+      aria-label={t(($) => {
+        return $.artifacts.people.accounts;
+      })}
     >
       {failed ? (
         <p className="px-2 py-2 text-xs text-muted-foreground" role="alert">
-          {t("artifacts.people.searchUnavailable")}
+          {t(($) => {
+            return $.artifacts.people.searchUnavailable;
+          })}
         </p>
       ) : loading ? (
         <div
@@ -78,7 +82,9 @@ function AccountSuggestions({
           role="status"
         >
           <Loader2 size={14} className="animate-spin" />
-          {t("artifacts.people.searching")}
+          {t(($) => {
+            return $.artifacts.people.searching;
+          })}
         </div>
       ) : accounts && accounts.length > 0 ? (
         accounts.map((account) => {
@@ -103,7 +109,9 @@ function AccountSuggestions({
         })
       ) : accounts ? (
         <p className="px-2 py-2 text-xs text-muted-foreground">
-          {t("artifacts.people.noAccounts")}
+          {t(($) => {
+            return $.artifacts.people.noAccounts;
+          })}
         </p>
       ) : null}
     </CommandList>
@@ -160,8 +168,12 @@ function AccountSearch({
             <CommandInput
               wrapperClassName="min-w-0 flex-1"
               id={session.peopleInputId}
-              aria-label={t("artifacts.people.label")}
-              placeholder={t("artifacts.people.placeholder")}
+              aria-label={t(($) => {
+                return $.artifacts.people.label;
+              })}
+              placeholder={t(($) => {
+                return $.artifacts.people.placeholder;
+              })}
               maxLength={254}
               disabled={busy}
               autoComplete="off"
@@ -169,7 +181,9 @@ function AccountSearch({
                 roles ? (
                   <ShareRoleSelect
                     value={role}
-                    label={t("artifacts.people.inviteRole")}
+                    label={t(($) => {
+                      return $.artifacts.people.inviteRole;
+                    })}
                     disabled={busy}
                     onChange={setRole}
                   />
@@ -186,7 +200,9 @@ function AccountSearch({
             aria-busy={busy}
           >
             {busy && <Loader2 size={14} className="animate-spin" />}
-            {t("artifacts.people.share")}
+            {t(($) => {
+              return $.artifacts.people.share;
+            })}
           </Button>
         </div>
         <ComboboxContent>
@@ -216,7 +232,12 @@ function OwnerRow() {
       <span className="min-w-0 flex-1">
         {name && (
           <span className="block truncate text-sm">
-            {t("artifacts.people.you", { name })}
+            {t(
+              ($) => {
+                return $.artifacts.people.you;
+              },
+              { name },
+            )}
           </span>
         )}
         {email && email !== name && (
@@ -226,7 +247,9 @@ function OwnerRow() {
         )}
       </span>
       <span className="shrink-0 text-xs text-muted-foreground">
-        {t("artifacts.people.owner")}
+        {t(($) => {
+          return $.artifacts.people.owner;
+        })}
       </span>
     </li>
   );
@@ -260,7 +283,9 @@ function PeopleList({
   return (
     <ul
       className="mt-2 max-h-44 overflow-y-auto"
-      aria-label={t("artifacts.people.viewers")}
+      aria-label={t(($) => {
+        return $.artifacts.people.viewers;
+      })}
     >
       {!roles && <OwnerRow />}
       {current.map((share) => {
@@ -286,7 +311,9 @@ function PeopleList({
               </span>
               {workspaceEditors && share.role === "viewer" && (
                 <span className="block text-xs text-muted-foreground">
-                  {t("artifacts.people.workspaceInherited")}
+                  {t(($) => {
+                    return $.artifacts.people.workspaceInherited;
+                  })}
                 </span>
               )}
             </span>
@@ -311,9 +338,12 @@ function PeopleList({
                 variant="quiet"
                 className="-mr-1.5"
                 disabled={busy}
-                aria-label={t("artifacts.people.remove", {
-                  email: share.email,
-                })}
+                aria-label={t(
+                  ($) => {
+                    return $.artifacts.people.remove;
+                  },
+                  { email: share.email },
+                )}
                 onClick={() => {
                   onRemove(share.userId);
                 }}
@@ -352,13 +382,17 @@ export function SharePeople({
         }}
       >
         <label className="sr-only" htmlFor={session.peopleInputId}>
-          {t("artifacts.people.label")}
+          {t(($) => {
+            return $.artifacts.people.label;
+          })}
         </label>
         <AccountSearch session={session} busy={busy} roles={roles} />
       </form>
       {failed && (
         <p className="mt-2 text-xs text-muted-foreground" role="alert">
-          {t("artifacts.people.updateUnavailable")}
+          {t(($) => {
+            return $.artifacts.people.updateUnavailable;
+          })}
         </p>
       )}
       <PeopleList

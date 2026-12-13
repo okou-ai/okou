@@ -4,6 +4,8 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.FeedbackReceipt
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
@@ -223,7 +225,7 @@ internal fun ForYouScreen(
                 if (card == null) {
                     ForYouReadState(state, cardWidth)
                 } else {
-                    ForYouCardPages(model, state, card) { page, active ->
+                    ForYouCardPages(model, state, card) { page, selected, active ->
                         cardPositions.Content(page.id) {
                             ForYouCardBody(
                                 model,
@@ -231,6 +233,7 @@ internal fun ForYouScreen(
                                 page,
                                 composer,
                                 cardWidth,
+                                selected,
                                 active,
                             )
                         }
@@ -279,7 +282,7 @@ private fun ForYouCardPages(
     model: ForYouModel,
     state: ForYouState,
     selected: ForYouCard,
-    content: @Composable (card: ForYouCard, active: Boolean) -> Unit,
+    content: @Composable (card: ForYouCard, selected: Boolean, active: Boolean) -> Unit,
 ) {
     val cards = state.cards.orEmpty()
     val ids = remember(cards) { cards.map { it.id } }
@@ -323,14 +326,15 @@ private fun ForYouCardPages(
         modifier = Modifier.fillMaxSize().testTag("for_you_card_pager"),
     ) { page ->
         val card = cards[page]
-        val active = card.id == selected.id
+        val selectedPage = card.id == selected.id
+        val active = selectedPage && LocalDestinationInteractive.current
         val semantics =
             if (active) Modifier
             else
                 Modifier.clearAndSetSemantics { hideFromAccessibility() }
                     .focusProperties { canFocus = false }
         Box(Modifier.fillMaxSize().then(semantics), contentAlignment = Alignment.TopCenter) {
-            content(card, active)
+            content(card, selectedPage, active)
         }
     }
 }
@@ -380,6 +384,7 @@ private fun ForYouCardBody(
     card: ForYouCard,
     composer: ChatComposerModel,
     modifier: Modifier,
+    selected: Boolean,
     active: Boolean,
 ) {
     val slide = rememberScrollState()
@@ -393,35 +398,38 @@ private fun ForYouCardBody(
     val direction = state.direction?.cardId == card.id
     val sourceId =
         (card as? ForYouCard.Suggestion)?.source?.takeUnless { it in state.unavailableSources }
-    LaunchedEffect(card.id, active) {
-        if (!active) return@LaunchedEffect
-        withFrameNanos {}
-        if (keyboard && !direction) {
-            when {
-                focusReturn == ForYouFocusReturn.Source && sourceId != null ->
-                    sourceFocus.requestFocus()
-                slide.value == 0 -> titleFocus.requestFocus()
+    val returningSource =
+        focusReturn == ForYouFocusReturn.Source && !state.busy && state.openChat == null
+    if (selected) {
+        LaunchedWhenInteractive(card.id) {
+            if (focusReturn == null) {
+                withFrameNanos {}
+                if (keyboard && !direction && slide.value == 0) titleFocus.requestFocus()
             }
         }
-        if (focusReturn == ForYouFocusReturn.Source) focusReturn = null
-    }
-    LaunchedEffect(active, state.feedbackOpen, state.busy) {
-        if (
-            active &&
-                !state.feedbackOpen &&
-                !state.busy &&
-                focusReturn == ForYouFocusReturn.Feedback
-        ) {
-            withFrameNanos {}
-            if (input.inputMode == InputMode.Keyboard) feedbackFocus.requestFocus()
-            focusReturn = null
+        if (returningSource) {
+            LaunchedWhenInteractive(card.id) {
+                withFrameNanos {}
+                if (keyboard && !direction) {
+                    if (sourceId != null) sourceFocus.requestFocus()
+                    else if (slide.value == 0) titleFocus.requestFocus()
+                }
+                focusReturn = null
+            }
         }
-    }
-    LaunchedEffect(active, direction, state.busy) {
-        if (active && !direction && !state.busy && focusReturn == ForYouFocusReturn.Direction) {
-            withFrameNanos {}
-            if (input.inputMode == InputMode.Keyboard) directionFocus.requestFocus()
-            focusReturn = null
+        LaunchedWhenInteractive(state.feedbackOpen, state.busy, focusReturn) {
+            if (!state.feedbackOpen && !state.busy && focusReturn == ForYouFocusReturn.Feedback) {
+                withFrameNanos {}
+                if (input.inputMode == InputMode.Keyboard) feedbackFocus.requestFocus()
+                focusReturn = null
+            }
+        }
+        LaunchedWhenInteractive(direction, state.busy, focusReturn) {
+            if (!direction && !state.busy && focusReturn == ForYouFocusReturn.Direction) {
+                withFrameNanos {}
+                if (input.inputMode == InputMode.Keyboard) directionFocus.requestFocus()
+                focusReturn = null
+            }
         }
     }
     val title =

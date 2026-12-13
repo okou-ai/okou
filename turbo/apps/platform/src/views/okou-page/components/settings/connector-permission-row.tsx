@@ -68,9 +68,12 @@ export function ConnectorPermissionRow({
                       onClick={onManage}
                       variant="quiet"
                       size="icon-xs"
-                      aria-label={t("connectors.card.managePermissionsFor", {
-                        connector: label,
-                      })}
+                      aria-label={t(
+                        ($) => {
+                          return $.connectors.card.managePermissionsFor;
+                        },
+                        { connector: label },
+                      )}
                     >
                       <SlidersHorizontal size={15} />
                     </Button>
@@ -78,7 +81,9 @@ export function ConnectorPermissionRow({
                 />
                 <TooltipContent side="top">
                   <p className="text-xs">
-                    {t("connectors.card.managePermissions")}
+                    {t(($) => {
+                      return $.connectors.card.managePermissions;
+                    })}
                   </p>
                 </TooltipContent>
               </Tooltip>
@@ -89,12 +94,21 @@ export function ConnectorPermissionRow({
             onCheckedChange={onToggle}
             loading={loading}
             disabled={disabled}
-            ariaLabel={t("connectors.card.accessFor", {
-              action: enabled
-                ? t("connectors.actions.revoke")
-                : t("connectors.actions.grant"),
-              connector: label,
-            })}
+            ariaLabel={t(
+              ($) => {
+                return $.connectors.card.accessFor;
+              },
+              {
+                action: enabled
+                  ? t(($) => {
+                      return $.connectors.actions.revoke;
+                    })
+                  : t(($) => {
+                      return $.connectors.actions.grant;
+                    }),
+                connector: label,
+              },
+            )}
           />
         </div>
       </div>

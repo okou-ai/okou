@@ -2,7 +2,7 @@ import { command } from "ccstate";
 import { workspacesContract } from "@okouai/api-contracts/contracts/workspaces";
 import { notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { orgSessionRoute } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
@@ -12,6 +12,12 @@ import {
   updateWorkspace$,
   upsertWorkspace$,
 } from "../services/workspace.service";
+
+const sessionOwnerAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
+  accept: ["session"],
+} as const;
 
 const listWorkspaces$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "no-store");
@@ -119,8 +125,20 @@ const getWorkspaceSkillsRoute$ = command(
 );
 
 export const workspacesRoutes: readonly RouteEntry[] = [
-  orgSessionRoute(workspacesContract.list, listWorkspaces$),
-  orgSessionRoute(workspacesContract.upsert, upsertWorkspaceRoute$),
-  orgSessionRoute(workspacesContract.update, updateWorkspaceRoute$),
-  orgSessionRoute(workspacesContract.skills, getWorkspaceSkillsRoute$),
+  {
+    route: workspacesContract.list,
+    handler: authRoute(sessionOwnerAuth, listWorkspaces$),
+  },
+  {
+    route: workspacesContract.upsert,
+    handler: authRoute(sessionOwnerAuth, upsertWorkspaceRoute$),
+  },
+  {
+    route: workspacesContract.update,
+    handler: authRoute(sessionOwnerAuth, updateWorkspaceRoute$),
+  },
+  {
+    route: workspacesContract.skills,
+    handler: authRoute(sessionOwnerAuth, getWorkspaceSkillsRoute$),
+  },
 ];

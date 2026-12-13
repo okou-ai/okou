@@ -222,7 +222,7 @@ async function runNativeCodexSubscriptionScenario(args: {
   const rawAccountId = `ws_codex_${randomUUID().slice(0, 8)}`;
   const rawRefreshToken = `rt_codex_${randomUUID()}`;
   const nowSeconds = Math.floor(now() / 1000);
-  const { oauth, accountSourceId } = await fixture.connectSubscriptionPiModel(
+  const { oauth, accountSourceId } = await fixture.connectCodexSubscription(
     actor,
     {
       accountId: rawAccountId,

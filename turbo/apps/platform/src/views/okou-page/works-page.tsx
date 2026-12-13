@@ -162,7 +162,9 @@ function ProviderCardActions({
           variant="quiet"
           size="icon-xs"
           className="shrink-0 rounded-md border border-border/60"
-          aria-label={t("works.actions.connect")}
+          aria-label={t(($) => {
+            return $.works.actions.connect;
+          })}
           onClick={() => {
             return openFreshOAuth(connectionUrl);
           }}
@@ -222,7 +224,9 @@ function PermissionWarning({
         variant="quiet"
         size="icon-xs"
         className="shrink-0 self-end"
-        aria-label={t("works.actions.updatePermissions")}
+        aria-label={t(($) => {
+          return $.works.actions.updatePermissions;
+        })}
         onClick={() => {
           return openFreshOAuth(reinstallUrl);
         }}
@@ -272,7 +276,9 @@ function UninstallConfirmDialog({
               return setOpen(false);
             }}
           >
-            {t("works.actions.cancel")}
+            {t(($) => {
+              return $.works.actions.cancel;
+            })}
           </Button>
           <Button
             variant="destructive"
@@ -282,8 +288,12 @@ function UninstallConfirmDialog({
             }}
           >
             {uninstalling
-              ? t("works.actions.uninstalling")
-              : t("works.actions.uninstall")}
+              ? t(($) => {
+                  return $.works.actions.uninstalling;
+                })
+              : t(($) => {
+                  return $.works.actions.uninstall;
+                })}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -324,11 +334,17 @@ function SlackCard({ displayName }: SlackCardProps) {
           icon={
             <img src={slackIconImg} alt="" className="size-5 scale-[2.2]" />
           }
-          title={t("works.slack.title")}
+          title={t(($) => {
+            return $.works.slack.title;
+          })}
           description={
             !isInstalled && !isAdmin
-              ? t("works.slack.adminInstall")
-              : t("works.channelExamples.slack")
+              ? t(($) => {
+                  return $.works.slack.adminInstall;
+                })
+              : t(($) => {
+                  return $.works.channelExamples.slack;
+                })
           }
           actions={
             <>
@@ -341,10 +357,18 @@ function SlackCard({ displayName }: SlackCardProps) {
                 connectedDetail={slackData?.workspaceName}
                 connectedTestId="slack-connected-indicator"
                 installTestId="slack-install-button"
-                installLabel={t("works.slack.install")}
-                moreOptionsLabel={t("works.actions.moreOptions")}
-                disconnectLabel={t("works.actions.disconnect")}
-                uninstallLabel={t("works.actions.uninstall")}
+                installLabel={t(($) => {
+                  return $.works.slack.install;
+                })}
+                moreOptionsLabel={t(($) => {
+                  return $.works.actions.moreOptions;
+                })}
+                disconnectLabel={t(($) => {
+                  return $.works.actions.disconnect;
+                })}
+                uninstallLabel={t(($) => {
+                  return $.works.actions.uninstall;
+                })}
                 disconnecting={disconnecting}
                 onDisconnect={() => {
                   return detach(disconnect(pageSignal), Reason.DomCallback);
@@ -359,7 +383,9 @@ function SlackCard({ displayName }: SlackCardProps) {
 
         <PermissionWarning
           reinstallUrl={scopeMismatch && isAdmin ? reinstallUrl : null}
-          message={t("works.slack.permissionsUpdated")}
+          message={t(($) => {
+            return $.works.slack.permissionsUpdated;
+          })}
         />
       </div>
 
@@ -367,8 +393,15 @@ function SlackCard({ displayName }: SlackCardProps) {
         open={showUninstallDialog}
         setOpen={setShowUninstallDialog}
         uninstall$={uninstallSlackOrg$}
-        title={t("works.slack.uninstallTitle")}
-        description={t("works.slack.uninstallDescription", { displayName })}
+        title={t(($) => {
+          return $.works.slack.uninstallTitle;
+        })}
+        description={t(
+          ($) => {
+            return $.works.slack.uninstallDescription;
+          },
+          { displayName },
+        )}
       />
     </>
   );
@@ -396,7 +429,9 @@ function DiscordDmSelection({
         htmlFor="discord-workspace"
         className="text-sm font-medium text-foreground"
       >
-        {t("works.discord.defaultWorkspace")}
+        {t(($) => {
+          return $.works.discord.defaultWorkspace;
+        })}
       </label>
       <Select
         items={items}
@@ -418,7 +453,11 @@ function DiscordDmSelection({
         }}
       >
         <SelectTrigger id="discord-workspace" variant="neutral">
-          <SelectValue placeholder={t("works.discord.chooseWorkspace")} />
+          <SelectValue
+            placeholder={t(($) => {
+              return $.works.discord.chooseWorkspace;
+            })}
+          />
         </SelectTrigger>
         <SelectContent>
           {items.map((item) => {
@@ -437,13 +476,21 @@ function DiscordDmSelection({
 function DiscordCardDescription({ data }: { data: DiscordOrgStatus | null }) {
   const { t } = useTranslation();
   return (
-    <p>{data ? discordDescription(data) : t("works.discord.description")}</p>
+    <p>
+      {data
+        ? discordDescription(data)
+        : t(($) => {
+            return $.works.discord.description;
+          })}
+    </p>
   );
 }
 
 function DiscordCard() {
   const { t } = useTranslation();
-  const title = t("works.discord.title");
+  const title = t(($) => {
+    return $.works.discord.title;
+  });
   const status = useLastLoadable(discordOrgData$);
   const [disconnectState, disconnect] = useLoadableSet(disconnectDiscordOrg$);
   const [installation, install] = useLoadableSet(connectDiscordFromWorks$);
@@ -455,8 +502,12 @@ function DiscordCard() {
 
   const cardActions = (
     <ProviderCardMenu
-      moreOptionsLabel={t("works.actions.moreOptions")}
-      disconnectLabel={t("works.discord.disconnect")}
+      moreOptionsLabel={t(($) => {
+        return $.works.actions.moreOptions;
+      })}
+      disconnectLabel={t(($) => {
+        return $.works.discord.disconnect;
+      })}
       disconnecting={disconnectState.state === "loading"}
       disabled={installation.state === "loading"}
       onDisconnect={() => {
@@ -478,7 +529,9 @@ function DiscordCard() {
             );
           }}
         >
-          {t("works.discord.addNewServer")}
+          {t(($) => {
+            return $.works.discord.addNewServer;
+          })}
         </button>
       ) : null}
     </ProviderCardMenu>
@@ -578,10 +631,16 @@ function TeamsCard({ displayName }: { displayName: string }) {
   const { isConnected, isInstalled, isAdmin, connectedDetail } = connection;
   const permissionMismatch = teamsData?.permissionMismatch === true;
   const description = teamsData
-    ? t("works.channelExamples.teams")
+    ? t(($) => {
+        return $.works.channelExamples.teams;
+      })
     : teamsDataLoadable.state === "hasError"
-      ? t("connectors.providerConnect.teams.statusFailed")
-      : t("connectors.providerConnect.common.checkingTitle");
+      ? t(($) => {
+          return $.connectors.providerConnect.teams.statusFailed;
+        })
+      : t(($) => {
+          return $.connectors.providerConnect.common.checkingTitle;
+        });
 
   const cardActions = (
     <ProviderCardActions
@@ -595,10 +654,18 @@ function TeamsCard({ displayName }: { displayName: string }) {
       connectedTestId="teams-connected-indicator"
       installTestId="teams-install-button"
       connectTestId="teams-connect-button"
-      installLabel={t("works.teams.install")}
-      moreOptionsLabel={t("works.teams.moreOptions")}
-      disconnectLabel={t("works.teams.disconnect")}
-      uninstallLabel={t("works.teams.uninstall")}
+      installLabel={t(($) => {
+        return $.works.teams.install;
+      })}
+      moreOptionsLabel={t(($) => {
+        return $.works.teams.moreOptions;
+      })}
+      disconnectLabel={t(($) => {
+        return $.works.teams.disconnect;
+      })}
+      uninstallLabel={t(($) => {
+        return $.works.teams.uninstall;
+      })}
       disconnecting={disconnecting}
       onDisconnect={() => {
         return detach(disconnect(pageSignal), Reason.DomCallback);
@@ -618,7 +685,9 @@ function TeamsCard({ displayName }: { displayName: string }) {
         <WorksChannelCardContent
           actionsPlacement={isConnected ? "footer" : "header"}
           icon={<img src={teamsIconImg} alt="" className="size-5" />}
-          title={t("works.teams.title")}
+          title={t(($) => {
+            return $.works.teams.title;
+          })}
           description={description}
           actions={cardActions}
         />
@@ -629,7 +698,9 @@ function TeamsCard({ displayName }: { displayName: string }) {
               ? INTEGRATION_SETTINGS_PATHS.teams
               : null
           }
-          message={t("works.teams.permissionsUpdated")}
+          message={t(($) => {
+            return $.works.teams.permissionsUpdated;
+          })}
         />
       </div>
 
@@ -637,11 +708,15 @@ function TeamsCard({ displayName }: { displayName: string }) {
         open={showUninstallDialog}
         setOpen={setShowUninstallDialog}
         uninstall$={uninstallTeamsOrg$}
-        title={t("works.teams.uninstallTitle")}
-        description={t("works.teams.uninstallDescription", {
-          brandName,
-          displayName,
+        title={t(($) => {
+          return $.works.teams.uninstallTitle;
         })}
+        description={t(
+          ($) => {
+            return $.works.teams.uninstallDescription;
+          },
+          { brandName, displayName },
+        )}
       />
     </>
   );
@@ -679,11 +754,17 @@ function GithubCard() {
         actionsPlacement={githubData?.isConnected ? "footer" : "header"}
         showDescription={!githubData?.isConnected || adminInstallRequired}
         icon={<img src={githubIconImg} alt="" className="size-5" />}
-        title={t("works.github.title")}
+        title={t(($) => {
+          return $.works.github.title;
+        })}
         description={
           adminInstallRequired
-            ? t("works.github.adminInstall")
-            : t("works.channelExamples.github")
+            ? t(($) => {
+                return $.works.github.adminInstall;
+              })
+            : t(($) => {
+                return $.works.channelExamples.github;
+              })
         }
         actions={
           <>
@@ -705,7 +786,9 @@ function GithubCard() {
                         href={githubData.installUrl}
                         target="_blank"
                         rel="noreferrer"
-                        aria-label={t("works.actions.connect")}
+                        aria-label={t(($) => {
+                          return $.works.actions.connect;
+                        })}
                         className={cn(
                           buttonVariants({ variant: "quiet", size: "icon-xs" }),
                           "shrink-0 rounded-md border border-border/60",
@@ -715,7 +798,11 @@ function GithubCard() {
                       </a>
                     }
                   />
-                  <TooltipContent>{t("works.actions.connect")}</TooltipContent>
+                  <TooltipContent>
+                    {t(($) => {
+                      return $.works.actions.connect;
+                    })}
+                  </TooltipContent>
                 </Tooltip>
               </TooltipProvider>
             ) : null}
@@ -727,7 +814,9 @@ function GithubCard() {
                 variant="quiet"
                 size="icon-xs"
                 className="shrink-0 rounded-md border border-border/60"
-                aria-label={t("works.actions.connect")}
+                aria-label={t(($) => {
+                  return $.works.actions.connect;
+                })}
                 disabled={connecting}
                 onClick={() => {
                   return detach(
@@ -765,7 +854,9 @@ function TelegramConnectionFeedback({
   }
   return (
     <p role="status" className="px-4 pb-2 text-sm text-muted-foreground">
-      {t("connectors.providerConnect.telegram.interrupted")}
+      {t(($) => {
+        return $.connectors.providerConnect.telegram.interrupted;
+      })}
     </p>
   );
 }
@@ -810,13 +901,21 @@ function TelegramCard() {
         actionsPlacement={bot?.isConnected ? "footer" : "header"}
         showDescription={!bot?.isConnected || !configured}
         icon={<img src={telegramIconImg} alt="" className="size-5" />}
-        title={t("works.telegram.title")}
+        title={t(($) => {
+          return $.works.telegram.title;
+        })}
         description={
           botsLoadable.state === "hasError"
-            ? t("connectors.providerSettings.telegram.loadError")
+            ? t(($) => {
+                return $.connectors.providerSettings.telegram.loadError;
+              })
             : !loading && !configured
-              ? t("connectors.providerSettings.telegram.officialMissing")
-              : t("works.channelExamples.telegram")
+              ? t(($) => {
+                  return $.connectors.providerSettings.telegram.officialMissing;
+                })
+              : t(($) => {
+                  return $.works.channelExamples.telegram;
+                })
         }
         actions={
           <>
@@ -837,7 +936,9 @@ function TelegramCard() {
                         variant="quiet"
                         size="icon-xs"
                         className="shrink-0"
-                        aria-label={t("works.actions.moreOptions")}
+                        aria-label={t(($) => {
+                          return $.works.actions.moreOptions;
+                        })}
                       >
                         <Settings size={16} />
                       </Button>
@@ -859,8 +960,12 @@ function TelegramCard() {
                       }}
                     >
                       {disconnecting
-                        ? t("works.actions.disconnecting")
-                        : t("works.actions.disconnect")}
+                        ? t(($) => {
+                            return $.works.actions.disconnecting;
+                          })
+                        : t(($) => {
+                            return $.works.actions.disconnect;
+                          })}
                     </button>
                   </PopoverContent>
                 </Popover>
@@ -872,7 +977,9 @@ function TelegramCard() {
                 variant="quiet"
                 size="icon-xs"
                 className="shrink-0 rounded-md border border-border/60"
-                aria-label={t("works.actions.connect")}
+                aria-label={t(($) => {
+                  return $.works.actions.connect;
+                })}
                 disabled={loading || !configured || connecting}
                 onClick={() => {
                   detach(
@@ -913,7 +1020,12 @@ export function WorksPage() {
       <header className="hidden md:block shrink-0 bg-transparent px-4 sm:px-6 pt-10 pb-3">
         <div className="mx-auto max-w-[900px]">
           <h1 className="hidden md:block text-lg font-semibold tracking-tight text-foreground">
-            {t("works.header.title", { displayName: assistantName })}
+            {t(
+              ($) => {
+                return $.works.header.title;
+              },
+              { displayName: assistantName },
+            )}
           </h1>
           <p className="hidden md:block mt-0.5 text-sm text-muted-foreground">
             {t(
@@ -937,7 +1049,9 @@ export function WorksPage() {
           ) : null}
           {showAppDownloads ? (
             <h2 className="mx-auto mb-3 max-w-[900px] border-t border-border pt-5 text-sm font-medium">
-              {t("works.apps.otherChannels")}
+              {t(($) => {
+                return $.works.apps.otherChannels;
+              })}
             </h2>
           ) : null}
           {/* Reserve two-line setup space before the first statuses arrive. */}

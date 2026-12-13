@@ -24,7 +24,11 @@ export function ChatCardDetails({
   readonly onOpenChange?: (open: boolean) => void;
 }) {
   const { t } = useTranslation();
-  const label = triggerLabel ?? t("chat.cards.viewDetails");
+  const label =
+    triggerLabel ??
+    t(($) => {
+      return $.chat.cards.viewDetails;
+    });
   return (
     <Dialog onOpenChange={onOpenChange}>
       <DialogTrigger
@@ -44,7 +48,9 @@ export function ChatCardDetails({
       />
       <DialogContent
         aria-describedby={undefined}
-        closeLabel={t("settings.shared.close")}
+        closeLabel={t(($) => {
+          return $.settings.shared.close;
+        })}
       >
         <DialogHeader className="pr-6">
           <DialogTitle>{title}</DialogTitle>

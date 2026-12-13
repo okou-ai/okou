@@ -767,9 +767,14 @@ export function browserSessionReclaimHint(
   numberFormat: Intl.NumberFormat,
 ): string | null {
   return session.status === "active"
-    ? i18n.t("browserSession.reclaimHint", {
-        count: BROWSER_IDLE_LEASE_MINUTES,
-        formattedCount: numberFormat.format(BROWSER_IDLE_LEASE_MINUTES),
-      })
+    ? i18n.t(
+        ($) => {
+          return $.browserSession.reclaimHint;
+        },
+        {
+          count: BROWSER_IDLE_LEASE_MINUTES,
+          formattedCount: numberFormat.format(BROWSER_IDLE_LEASE_MINUTES),
+        },
+      )
     : null;
 }

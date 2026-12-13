@@ -7,7 +7,7 @@ import { discordOrgConnections } from "@okouai/db/schema/discord-org-connection"
 import { env } from "../../lib/env";
 import { now } from "../../lib/time";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { writeDb$ } from "../external/db";
 import { discordClient } from "../external/discord-client";
@@ -220,28 +220,30 @@ const discordAuth = {
   missingOrganizationStatus: 401,
 } as const;
 
-const createDiscordInstallLinkRoute = bindAuth({
-  ...discordAuth,
-  requiredCapability: "discord:read",
-});
-const discordRoute = bindAuth(discordAuth);
-const discordAccountRoute = bindAuth({
-  ...discordAuth,
-  accept: ["session", "pat", "oauth"],
-});
-
 export const integrationsDiscordRoutes: readonly RouteEntry[] = [
-  createDiscordInstallLinkRoute(
-    integrationsDiscordContract.installLink,
-    createDiscordInstallLink$,
-  ),
-  discordRoute(integrationsDiscordContract.getStatus, getDiscordStatus$),
-  discordAccountRoute(
-    integrationsDiscordContract.disconnect,
-    deleteDiscordIntegration$,
-  ),
-  discordAccountRoute(
-    integrationsDiscordContract.setDmSelection,
-    setDmSelection$,
-  ),
+  {
+    route: integrationsDiscordContract.installLink,
+    handler: authRoute(
+      { ...discordAuth, requiredCapability: "discord:read" },
+      createDiscordInstallLink$,
+    ),
+  },
+  {
+    route: integrationsDiscordContract.getStatus,
+    handler: authRoute(discordAuth, getDiscordStatus$),
+  },
+  {
+    route: integrationsDiscordContract.disconnect,
+    handler: authRoute(
+      { ...discordAuth, accept: ["session", "pat", "oauth"] },
+      deleteDiscordIntegration$,
+    ),
+  },
+  {
+    route: integrationsDiscordContract.setDmSelection,
+    handler: authRoute(
+      { ...discordAuth, accept: ["session", "pat", "oauth"] },
+      setDmSelection$,
+    ),
+  },
 ];

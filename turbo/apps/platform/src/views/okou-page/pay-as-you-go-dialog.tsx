@@ -35,22 +35,33 @@ function PayAsYouGoSummary({
     <div className="grid min-w-0 gap-2">
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-4 text-2xl leading-8 font-medium tracking-tight text-foreground tabular-nums max-[360px]:text-[22px]">
         <p className="min-w-0 break-words">
-          {t("billing.plans.usagePacks.packCredits", {
-            credits: numberFormat.format(credits),
-          })}
+          {t(
+            ($) => {
+              return $.billing.plans.usagePacks.packCredits;
+            },
+            { credits: numberFormat.format(credits) },
+          )}
         </p>
         <p className="whitespace-nowrap text-right">{amount}</p>
       </div>
       <div className="grid gap-0.5 text-[13px] leading-5 text-muted-foreground">
         <p>
-          {t("chat.billing.payAsYouGo.oneTime")}
+          {t(($) => {
+            return $.chat.billing.payAsYouGo.oneTime;
+          })}
           {" · "}
-          {t("chat.billing.payAsYouGo.noSubscriptionTitle")}
+          {t(($) => {
+            return $.chat.billing.payAsYouGo.noSubscriptionTitle;
+          })}
         </p>
         <p>
-          {t("chat.billing.payAsYouGo.neverExpireTitle")}
+          {t(($) => {
+            return $.chat.billing.payAsYouGo.neverExpireTitle;
+          })}
           {" · "}
-          {t("chat.billing.payAsYouGo.flexibleTitle")}
+          {t(($) => {
+            return $.chat.billing.payAsYouGo.flexibleTitle;
+          })}
         </p>
       </div>
     </div>
@@ -67,7 +78,9 @@ function PayAsYouGoProOption({
     <div className="grid min-w-0 gap-1.5 border-t border-t-gray-400 pt-4">
       <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <p className="text-sm font-medium text-foreground max-[360px]:text-[13px]">
-          {t("chat.billing.payAsYouGo.proTitle")}
+          {t(($) => {
+            return $.chat.billing.payAsYouGo.proTitle;
+          })}
         </p>
         <DialogClose
           render={
@@ -79,12 +92,16 @@ function PayAsYouGoProOption({
           }
           onClick={onComparePlans}
         >
-          {t("chat.billing.comparePlans")}
+          {t(($) => {
+            return $.chat.billing.comparePlans;
+          })}
           <ArrowRight aria-hidden="true" />
         </DialogClose>
       </div>
       <p className="text-[13px] leading-5 text-muted-foreground">
-        {t("chat.billing.payAsYouGo.proHint")}
+        {t(($) => {
+          return $.chat.billing.payAsYouGo.proHint;
+        })}
       </p>
     </div>
   );
@@ -130,10 +147,14 @@ export function PayAsYouGoDialog({
         </div>
         <DialogHeader className="min-w-0 gap-0 pr-8 text-left">
           <DialogTitle className="break-words leading-6">
-            {t("chat.billing.payAsYouGo.title")}
+            {t(($) => {
+              return $.chat.billing.payAsYouGo.title;
+            })}
           </DialogTitle>
           <DialogDescription className="sr-only">
-            {t("chat.billing.payAsYouGo.description")}
+            {t(($) => {
+              return $.chat.billing.payAsYouGo.description;
+            })}
           </DialogDescription>
         </DialogHeader>
         <PayAsYouGoSummary amount={amount} credits={credits} />
@@ -149,7 +170,12 @@ export function PayAsYouGoDialog({
             onContinue(event.metaKey || event.ctrlKey);
           }}
         >
-          {t("chat.billing.payAsYouGo.continue", { amount })}
+          {t(
+            ($) => {
+              return $.chat.billing.payAsYouGo.continue;
+            },
+            { amount },
+          )}
         </DialogClose>
         <PayAsYouGoProOption onComparePlans={onComparePlans} />
         {/* The close control sits on artwork that stays light in both themes. */}
@@ -157,7 +183,9 @@ export function PayAsYouGoDialog({
           render={
             <IconButton
               type="button"
-              aria-label={t("actions.close")}
+              aria-label={t(($) => {
+                return $.actions.close;
+              })}
               className="absolute top-4 right-4 text-brand-dark-gray hover:bg-brand-charcoal/5 hover:text-brand-charcoal"
             />
           }

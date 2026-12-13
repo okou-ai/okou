@@ -95,33 +95,6 @@ def _assert_unknown(result: object) -> None:
 
 
 @pytest.mark.parametrize("indexed", [True, False])
-@pytest.mark.parametrize(
-    ("service", "available"),
-    [("s3", True), ("ec2", True), ("s3", False)],
-)
-def test_unmatched_encoded_route_skips_aws_inspection(
-    indexed: bool, service: str, available: bool
-) -> None:
-    with patch.object(matching, "parse_qsl", wraps=matching.parse_qsl) as selector_parse:
-        result = _match(
-            base="https://s3.example.com",
-            permissions=[
-                firewall_permission("ordinary", "GET /files/a"),
-                firewall_permission("restricted", "GET /files/%61 AWS sigv4=s3"),
-            ],
-            url="https://s3.example.com/files/a",
-            method="GET",
-            headers=_headers(host="s3.example.com", service=service),
-            allow=("ordinary",),
-            deny=("restricted",),
-            indexed=indexed,
-            aws_inspection_available=available,
-        )
-    selector_parse.assert_not_called()
-    _assert_allowed(result, "ordinary")
-
-
-@pytest.mark.parametrize("indexed", [True, False])
 @pytest.mark.parametrize("version", ["readable", "restricted"])
 def test_raw_route_reuses_query_selectors_without_losing_denied_routes(
     indexed: bool, version: str

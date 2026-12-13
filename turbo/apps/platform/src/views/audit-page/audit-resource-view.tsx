@@ -66,10 +66,12 @@ export function AuditResourceView({
                   )}
                 >
                   {index === 0
-                    ? t("auditHistory.dates.dayWithZone", {
-                        day: heading,
-                        zone: formatters.zoneLabel,
-                      })
+                    ? t(
+                        ($) => {
+                          return $.auditHistory.dates.dayWithZone;
+                        },
+                        { day: heading, zone: formatters.zoneLabel },
+                      )
                     : heading}
                 </p>
                 {section.events.map((event) => {

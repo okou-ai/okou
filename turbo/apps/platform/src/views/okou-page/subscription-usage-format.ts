@@ -33,7 +33,12 @@ export function formatSubscriptionUsageReset(
   const date = new Date(text);
   if (Number.isNaN(date.getTime())) {
     return {
-      fallbackText: i18n.t("settings.models.usage.resetsRaw", { value: text }),
+      fallbackText: i18n.t(
+        ($) => {
+          return $.settings.models.usage.resetsRaw;
+        },
+        { value: text },
+      ),
     };
   }
 
@@ -44,9 +49,12 @@ export function formatSubscriptionUsageReset(
   );
 
   return {
-    absoluteResetText: i18n.t("settings.models.usage.resetsAt", {
-      date: absoluteText,
-    }),
+    absoluteResetText: i18n.t(
+      ($) => {
+        return $.settings.models.usage.resetsAt;
+      },
+      { date: absoluteText },
+    ),
     absoluteText,
     relativeText,
     tooltipTitle: formatResetTooltipTitle(relativeText),
@@ -89,16 +97,23 @@ export function formatCodexResetCreditExpiry(
 }
 
 function resetTimePassed(): string {
-  return i18n.t("settings.models.usage.resetTimePassed");
+  return i18n.t(($) => {
+    return $.settings.models.usage.resetTimePassed;
+  });
 }
 
 function formatResetTooltipTitle(relativeText: string): string {
   if (relativeText === resetTimePassed()) {
-    return i18n.t("settings.models.usage.resetTimePassedTitle");
+    return i18n.t(($) => {
+      return $.settings.models.usage.resetTimePassedTitle;
+    });
   }
-  return i18n.t("settings.models.usage.resetsRelative", {
-    relative: relativeText,
-  });
+  return i18n.t(
+    ($) => {
+      return $.settings.models.usage.resetsRelative;
+    },
+    { relative: relativeText },
+  );
 }
 
 function formatRelativeResetTime(
@@ -109,42 +124,63 @@ function formatRelativeResetTime(
     return resetTimePassed();
   }
   if (remainingMs < MINUTE_MS) {
-    return i18n.t("settings.models.usage.inLessThanMinute");
+    return i18n.t(($) => {
+      return $.settings.models.usage.inLessThanMinute;
+    });
   }
 
   const totalMinutes = Math.floor(remainingMs / MINUTE_MS);
   if (remainingMs < HOUR_MS) {
-    return i18n.t("settings.models.usage.inMinutes", {
-      minutes: numberFormat.format(totalMinutes),
-    });
+    return i18n.t(
+      ($) => {
+        return $.settings.models.usage.inMinutes;
+      },
+      { minutes: numberFormat.format(totalMinutes) },
+    );
   }
 
   const totalHours = Math.floor(remainingMs / HOUR_MS);
   if (remainingMs < DAY_MS) {
     const minutes = Math.floor((remainingMs % HOUR_MS) / MINUTE_MS);
     if (minutes > 0) {
-      return i18n.t("settings.models.usage.inHoursMinutes", {
-        hours: numberFormat.format(totalHours),
-        minutes: numberFormat.format(minutes),
-      });
+      return i18n.t(
+        ($) => {
+          return $.settings.models.usage.inHoursMinutes;
+        },
+        {
+          hours: numberFormat.format(totalHours),
+          minutes: numberFormat.format(minutes),
+        },
+      );
     }
-    return i18n.t("settings.models.usage.inHours", {
-      hours: numberFormat.format(totalHours),
-    });
+    return i18n.t(
+      ($) => {
+        return $.settings.models.usage.inHours;
+      },
+      { hours: numberFormat.format(totalHours) },
+    );
   }
 
   const totalDays = Math.floor(remainingMs / DAY_MS);
   if (remainingMs < WEEK_MS) {
     const hours = Math.floor((remainingMs % DAY_MS) / HOUR_MS);
     if (hours > 0) {
-      return i18n.t("settings.models.usage.inDaysHours", {
-        days: numberFormat.format(totalDays),
-        hours: numberFormat.format(hours),
-      });
+      return i18n.t(
+        ($) => {
+          return $.settings.models.usage.inDaysHours;
+        },
+        {
+          days: numberFormat.format(totalDays),
+          hours: numberFormat.format(hours),
+        },
+      );
     }
   }
 
-  return i18n.t("settings.models.usage.inDays", {
-    days: numberFormat.format(totalDays),
-  });
+  return i18n.t(
+    ($) => {
+      return $.settings.models.usage.inDays;
+    },
+    { days: numberFormat.format(totalDays) },
+  );
 }

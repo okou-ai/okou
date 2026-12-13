@@ -56,7 +56,9 @@ export const setupWorkflowDetailPage$ = command(
       set(updatePage$, createElement(WorkflowAutomationEventPage), "sidebar");
       set(
         updateDocumentTitle$,
-        i18n.t("feedEvents.automationDisabled.viewAutomation"),
+        i18n.t(($) => {
+          return $.feedEvents.automationDisabled.viewAutomation;
+        }),
       );
       await set(hideAppSkeleton$, signal);
       return;
@@ -64,7 +66,11 @@ export const setupWorkflowDetailPage$ = command(
     const detail = await get(currentWorkflowDetail$);
     signal.throwIfAborted();
     if (!detail) {
-      toast.error(i18n.t("workflows.detail.notFound"));
+      toast.error(
+        i18n.t(($) => {
+          return $.workflows.detail.notFound;
+        }),
+      );
       set(detachedNavigateTo$, ROUTES.workflows, { replace: true });
       return;
     }
@@ -91,7 +97,12 @@ export const setupWorkflowDetailPage$ = command(
       return;
     }
     set(updatePage$, createElement(WorkflowDetailPage), "sidebar");
-    set(updateDocumentTitle$, i18n.t("workflows.common.workflow"));
+    set(
+      updateDocumentTitle$,
+      i18n.t(($) => {
+        return $.workflows.common.workflow;
+      }),
+    );
     await set(hideAppSkeleton$, signal);
   },
 );

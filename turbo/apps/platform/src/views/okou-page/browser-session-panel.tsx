@@ -90,7 +90,9 @@ export function BrowserSessionNotFound() {
     <PanelFrame>
       <PanelMessage
         icon={<AppWindowMac size={26} className="text-muted-foreground" />}
-        title={t("browserSession.notFound")}
+        title={t(($) => {
+          return $.browserSession.notFound;
+        })}
       />
     </PanelFrame>
   );
@@ -101,7 +103,11 @@ function LoadingBody() {
   return (
     <div role="status" className="flex flex-1 items-center justify-center">
       <Loader2 className="animate-spin" size={20} />
-      <span className="sr-only">{t("browserSession.status.starting")}</span>
+      <span className="sr-only">
+        {t(($) => {
+          return $.browserSession.status.starting;
+        })}
+      </span>
     </div>
   );
 }
@@ -117,7 +123,9 @@ function UnauthorizedBrowserSession({
       <PanelActions actions={actions} />
       <PanelMessage
         icon={<AppWindowMac size={26} className="text-muted-foreground" />}
-        title={t("browserSession.authorizationRequired")}
+        title={t(($) => {
+          return $.browserSession.authorizationRequired;
+        })}
       />
     </PanelFrame>
   );
@@ -224,15 +232,23 @@ function PausedBrowserSession({
         <Play size={14} />
       )}
       {starting
-        ? t("browserSession.panel.starting")
-        : t("browserSession.panel.start")}
+        ? t(($) => {
+            return $.browserSession.panel.starting;
+          })
+        : t(($) => {
+            return $.browserSession.panel.start;
+          })}
     </>
   );
   const pausedMessage = (
     <PanelMessage
       icon={<AppWindow size={26} className="text-muted-foreground" />}
-      title={t("browserSession.panel.notLive")}
-      description={t("browserSession.panel.startDescription")}
+      title={t(($) => {
+        return $.browserSession.panel.notLive;
+      })}
+      description={t(($) => {
+        return $.browserSession.panel.startDescription;
+      })}
       action={
         refined ? (
           <Button

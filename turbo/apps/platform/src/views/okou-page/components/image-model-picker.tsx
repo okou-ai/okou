@@ -99,12 +99,21 @@ function ImageModelUpgradeDialog({
       <DialogContent maxWidth="sm" finalFocus={finalFocus}>
         <DialogHeader>
           <DialogTitle>
-            {t("billing.plans.upgradeTo", {
-              plan: t("billing.plans.pro.name"),
-            })}
+            {t(
+              ($) => {
+                return $.billing.plans.upgradeTo;
+              },
+              {
+                plan: t(($) => {
+                  return $.billing.plans.pro.name;
+                }),
+              },
+            )}
           </DialogTitle>
           <DialogDescription>
-            {t("workflows.automations.webhook.upgrade.adminHint")}
+            {t(($) => {
+              return $.workflows.automations.webhook.upgrade.adminHint;
+            })}
           </DialogDescription>
         </DialogHeader>
       </DialogContent>

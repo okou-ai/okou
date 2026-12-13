@@ -140,9 +140,12 @@ function UsagePackSegmentBar({
         {segments.map((segment) => {
           const formattedCredits = numberFormat.format(segment.credits);
           const expiryLabel = segment.expiresAt
-            ? t("billing.usage.expires", {
-                date: dateFormat.format(new Date(segment.expiresAt)),
-              })
+            ? t(
+                ($) => {
+                  return $.billing.usage.expires;
+                },
+                { date: dateFormat.format(new Date(segment.expiresAt)) },
+              )
             : undefined;
           const accessibleLabel = expiryLabel
             ? `${segment.label} — ${formattedCredits}. ${expiryLabel}`
@@ -192,8 +195,12 @@ function UsagePackCreditDetails({
   testIdPrefix?: string;
 }) {
   const { t } = useTranslation();
-  const purchasedLabel = t("billing.usage.usagePack.purchased");
-  const bonusLabel = t("billing.usage.usagePack.bonus");
+  const purchasedLabel = t(($) => {
+    return $.billing.usage.usagePack.purchased;
+  });
+  const bonusLabel = t(($) => {
+    return $.billing.usage.usagePack.bonus;
+  });
   const segments = usagePackSegments(data, purchasedLabel, bonusLabel);
   const additions = usagePackCreditAdditions(data, purchasedLabel, bonusLabel);
 
@@ -218,7 +225,9 @@ function UsagePackCreditTitle() {
   const { t } = useTranslation();
   return (
     <p className="text-sm font-semibold text-foreground">
-      {t("billing.usage.usagePack.title")}
+      {t(($) => {
+        return $.billing.usage.usagePack.title;
+      })}
     </p>
   );
 }
@@ -311,7 +320,9 @@ function UsagePackMemberCreditAdditions({
 }) {
   const { t } = useTranslation();
   const toggleExpanded = useSet(toggleUsagePackMemberAdditions$);
-  const creditAdditionsLabel = t("billing.usage.creditAdditions");
+  const creditAdditionsLabel = t(($) => {
+    return $.billing.usage.creditAdditions;
+  });
   if (grants.length === 0) {
     return null;
   }
@@ -355,8 +366,12 @@ function UsagePackMemberCard({ row }: { row: UsagePackMemberRow }) {
   const expandedMemberId = useGet(usagePackMemberAdditionsExpandedMemberId$);
   const { member, credits } = row;
   const testIdPrefix = `usage-pack-member-${member.userId}`;
-  const purchasedLabel = t("billing.usage.usagePack.purchased");
-  const bonusLabel = t("billing.usage.usagePack.bonus");
+  const purchasedLabel = t(($) => {
+    return $.billing.usage.usagePack.purchased;
+  });
+  const bonusLabel = t(($) => {
+    return $.billing.usage.usagePack.bonus;
+  });
   const grants = usagePackCreditAdditions(credits, purchasedLabel, bonusLabel);
   const segments = usagePackSegments(credits, purchasedLabel, bonusLabel);
   const expanded = expandedMemberId === member.userId;
@@ -396,7 +411,9 @@ function UsagePackMemberList({
   return (
     <div
       role="list"
-      aria-label={t("billing.usage.usagePack.members")}
+      aria-label={t(($) => {
+        return $.billing.usage.usagePack.members;
+      })}
       className="space-y-3"
     >
       {rows.map((row) => {
@@ -470,7 +487,9 @@ function UsagePackMemberBalancesDialog({
                 variant="ghost"
                 size="icon"
                 className="h-7 w-7 text-muted-foreground"
-                aria-label={t("billing.usage.usagePack.viewMembers")}
+                aria-label={t(($) => {
+                  return $.billing.usage.usagePack.viewMembers;
+                })}
                 onClick={() => {
                   openDialog(settingsDialogSignal);
                 }}
@@ -480,19 +499,29 @@ function UsagePackMemberBalancesDialog({
             }
           />
           <TooltipContent>
-            {t("billing.usage.usagePack.viewMembers")}
+            {t(($) => {
+              return $.billing.usage.usagePack.viewMembers;
+            })}
           </TooltipContent>
         </Tooltip>
       </TooltipProvider>
       <DialogContent
-        closeLabel={t("settings.shared.close")}
+        closeLabel={t(($) => {
+          return $.settings.shared.close;
+        })}
         maxWidth="3xl"
         contentClassName="flex flex-col gap-0 overflow-hidden p-0"
       >
         <DialogHeader className="shrink-0 border-b border-border/70 px-6 pb-4 pt-6">
-          <DialogTitle>{t("billing.usage.usagePack.membersTitle")}</DialogTitle>
+          <DialogTitle>
+            {t(($) => {
+              return $.billing.usage.usagePack.membersTitle;
+            })}
+          </DialogTitle>
           <DialogDescription>
-            {t("billing.usage.usagePack.membersDescription")}
+            {t(($) => {
+              return $.billing.usage.usagePack.membersDescription;
+            })}
           </DialogDescription>
         </DialogHeader>
         <div
@@ -528,7 +557,9 @@ function UsagePackCreditActions({
         onClick={onConfigure}
       >
         {loading ? <Loader2 className="animate-spin" /> : null}
-        {t("billing.plans.usagePacks.configurePackages")}
+        {t(($) => {
+          return $.billing.plans.usagePacks.configurePackages;
+        })}
       </Button>
     </div>
   );
@@ -633,7 +664,9 @@ export function CreditBalanceSection() {
           setActiveSection("usage-records", signal);
         }}
       >
-        {t("billing.usage.seeUsageRecords")}
+        {t(($) => {
+          return $.billing.usage.seeUsageRecords;
+        })}
         <ArrowRight size={13} className="shrink-0" />
       </button>
     </div>

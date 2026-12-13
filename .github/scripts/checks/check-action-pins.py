@@ -10,7 +10,7 @@ import sys
 # Upgrade this allowlist and every workflow/composite reference in the same PR.
 # Action subpaths are explicit so a new action needs approval, even in a known repo.
 APPROVED_ACTIONS = {
-    "actions/attest-build-provenance": "e8998f949152b193b063cb0ec769d69d929409be",  # v2
+    "actions/attest-build-provenance": "4d101475d8b20a2381f78447822ac1eab6504dd8",  # v4.2.2
     "actions/cache": "55cc8345863c7cc4c66a329aec7e433d2d1c52a9",  # v6.1.0
     "actions/cache/restore": "55cc8345863c7cc4c66a329aec7e433d2d1c52a9",  # v6.1.0
     "actions/cache/save": "55cc8345863c7cc4c66a329aec7e433d2d1c52a9",  # v6.1.0
@@ -29,16 +29,16 @@ APPROVED_ACTIONS = {
     "docker/login-action": "8aa5831fb8d48d8f76594c7ddde61ae58019f550",  # v4.8.0
     "docker/setup-buildx-action": "f87e5991a6d7451dcb8d9637bfbc97413f497069",  # v4.4.1
     "dopplerhq/secrets-fetch-action": "b2b4eeeab4991d60546bcba16f46a189eda9e764",  # v2.0.1
-    "github/codeql-action/analyze": "915412ff23e8b7659517e607487dbeae018f2934",  # v4.39.5
-    "github/codeql-action/init": "915412ff23e8b7659517e607487dbeae018f2934",  # v4.39.5
-    "github/codeql-action/upload-sarif": "915412ff23e8b7659517e607487dbeae018f2934",  # v4.39.5
+    "github/codeql-action/analyze": "819595899d1cfe1cc8699600736abce75d59edb3",  # v4.39.6
+    "github/codeql-action/init": "819595899d1cfe1cc8699600736abce75d59edb3",  # v4.39.6
+    "github/codeql-action/upload-sarif": "819595899d1cfe1cc8699600736abce75d59edb3",  # v4.39.6
     "gradle/actions/setup-gradle": "8da46b539cd8fe6ab27ca75128919a18d757604c",  # v6.4.1
     "marocchino/sticky-pull-request-comment": "5770ad5eb8f42dd2c4f34da00c94c5381e49af88",  # v3.0.5
     "okou-ai/release-please-action": "9d88edc37d41b22dcc46ab3fb56f19aec0e8b3d2",  # v5.0.0-okou
     "pnpm/action-setup": "73e46992e05b19abd31f2f3c20e0e7370d762115",  # v6.1.1
     "slackapi/slack-github-action": "0bc3581177d9a0f8d555e07689384b376528e8fa",  # v4.1.0
     "swatinem/rust-cache": "d1527c8f67ef9af357290475d4af4b0fab8f12e0",  # v2.9.3
-    "taiki-e/install-action": "43dc658ea8a4fa76c68a84c0acd17c34169b6e2a",  # v2.90.12
+    "taiki-e/install-action": "ddbdb3c12fbe943b2930a6348dda5ca57d70454f",  # v2.90.18
 }
 SHA_PATTERN = re.compile(r"[0-9a-f]{40}")
 

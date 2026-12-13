@@ -52,7 +52,9 @@ export function PrivateNetworkCredentials({
   return (
     <section className="grid gap-2">
       <h3 className="text-sm font-medium text-foreground">
-        {t("remoteControlSetup.networkCredentials")}
+        {t(($) => {
+          return $.remoteControlSetup.networkCredentials;
+        })}
       </h3>
       <div className="overflow-hidden rounded-xl border border-divider bg-gray-50">
         <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
@@ -63,7 +65,9 @@ export function PrivateNetworkCredentials({
               aria-hidden
             />
             <span className="truncate">
-              {t("remoteControlSetup.securelySaved")}
+              {t(($) => {
+                return $.remoteControlSetup.securelySaved;
+              })}
             </span>
           </div>
           <Button
@@ -149,10 +153,14 @@ export function PrivateNetworkSettingsFooter({
           }}
         >
           <Trash2 size={14} aria-hidden />
-          {t("remoteControlSetup.deleteNetwork")}
+          {t(($) => {
+            return $.remoteControlSetup.deleteNetwork;
+          })}
         </Button>
         <Button type="button" variant="quiet" disabled={busy} onClick={close}>
-          {t("cloudflareAccess.cancel")}
+          {t(($) => {
+            return $.cloudflareAccess.cancel;
+          })}
         </Button>
         <Button
           type="submit"
@@ -187,14 +195,22 @@ function PrivateNetworkDiscardDialog() {
     >
       <DialogContent maxWidth="md" showCloseButton={false}>
         <DialogHeader>
-          <DialogTitle>{t("privateNetworkSettings.discardTitle")}</DialogTitle>
+          <DialogTitle>
+            {t(($) => {
+              return $.privateNetworkSettings.discardTitle;
+            })}
+          </DialogTitle>
           <DialogDescription>
-            {t("privateNetworkSettings.discardDescription")}
+            {t(($) => {
+              return $.privateNetworkSettings.discardDescription;
+            })}
           </DialogDescription>
         </DialogHeader>
         <RemoteDialogFooter>
           <Button type="button" variant="quiet" onClick={cancel}>
-            {t("remoteNetworkScope.keepEditing")}
+            {t(($) => {
+              return $.remoteNetworkScope.keepEditing;
+            })}
           </Button>
           <Button
             type="button"
@@ -203,7 +219,9 @@ function PrivateNetworkDiscardDialog() {
               detach(discard(signal), Reason.DomCallback);
             }}
           >
-            {t("privateNetworkSettings.discard")}
+            {t(($) => {
+              return $.privateNetworkSettings.discard;
+            })}
           </Button>
         </RemoteDialogFooter>
       </DialogContent>
@@ -220,7 +238,9 @@ export function PrivateNetworkReadOnlyFields({
   return (
     <DialogBody className="-m-1 grid gap-6 p-1">
       <label className="grid gap-2 text-sm font-medium">
-        {t("remoteNetworkScope.networkName")}
+        {t(($) => {
+          return $.remoteNetworkScope.networkName;
+        })}
         <Input value={resource.config.name} readOnly />
       </label>
       <RemoteNetworkScopeField
@@ -231,7 +251,9 @@ export function PrivateNetworkReadOnlyFields({
       />
       <div className="grid gap-2 text-sm">
         <h3 className="font-medium text-foreground">
-          {t("remoteControlSetup.networkCredentials")}
+          {t(($) => {
+            return $.remoteControlSetup.networkCredentials;
+          })}
         </h3>
         <div className="flex items-center gap-2 rounded-xl border border-divider bg-gray-50 px-3.5 py-2.5 text-foreground">
           <Lock
@@ -239,12 +261,18 @@ export function PrivateNetworkReadOnlyFields({
             className="shrink-0 text-muted-foreground"
             aria-hidden
           />
-          <span>{t("remoteControlSetup.securelySaved")}</span>
+          <span>
+            {t(($) => {
+              return $.remoteControlSetup.securelySaved;
+            })}
+          </span>
         </div>
       </div>
       {resource.kind === "tailscale" && (
         <label className="grid gap-2 text-sm font-medium">
-          {t("remoteControlSetup.allowedTags")}
+          {t(($) => {
+            return $.remoteControlSetup.allowedTags;
+          })}
           <Input value={resource.config.tags.join(", ")} readOnly />
         </label>
       )}
@@ -290,7 +318,11 @@ export function usePrivateNetworkForm({
     frame: {
       wide: inline && !settings,
       entry: settings ? undefined : guide,
-      title: settings ? t("remoteControlSetup.networkSettings") : title,
+      title: settings
+        ? t(($) => {
+            return $.remoteControlSetup.networkSettings;
+          })
+        : title,
       description: settings
         ? t(($) => {
             return provider === "tailscale"

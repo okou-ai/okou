@@ -14,8 +14,6 @@ enum MessageActionBody {
     case mailDraft(String)
     case mailDraftBatch(ChatMailDraftBatchAction)
     case computerAuthorization(ChatComputerAuthorizationAction)
-    case sshAuthorization(ChatSSHAuthorizationAction)
-    case vncAuthorization(ChatVNCAuthorizationAction)
     case browserSession(ChatBrowserSessionAction)
     case browserUserAction(ChatBrowserUserActionLink)
     case bankingAction(ChatBankingAction)
@@ -134,12 +132,6 @@ enum MessageActionBody {
       value, webURL: webURL, threadID: threadID)
     {
       return .remoteDeviceApproval(deviceApproval)
-    }
-    if let action = ChatSSHAuthorizationAction.parse(value, webURL: webURL, threadID: threadID) {
-      return .sshAuthorization(action)
-    }
-    if let action = ChatVNCAuthorizationAction.parse(value, webURL: webURL, threadID: threadID) {
-      return .vncAuthorization(action)
     }
     if let action = ChatBrowserUserActionLink.parse(value, webURL: webURL, threadID: threadID) {
       return .browserUserAction(action)

@@ -205,7 +205,9 @@ function IntroLink({
 
 function useLaterLabel(): string {
   const { t } = useTranslation();
-  return t("chat.homePage.getStarted.intro.later");
+  return t(($) => {
+    return $.chat.homePage.getStarted.intro.later;
+  });
 }
 
 function ConnectorIntro({
@@ -221,18 +223,26 @@ function ConnectorIntro({
   const assistantName = useGet(assistantName$);
   return (
     <IntroLayout
-      title={t("chat.homePage.getStarted.intro.connector.title", {
-        assistantName,
-      })}
-      description={t("chat.homePage.getStarted.intro.connector.description", {
-        assistantName,
-      })}
+      title={t(
+        ($) => {
+          return $.chat.homePage.getStarted.intro.connector.title;
+        },
+        { assistantName },
+      )}
+      description={t(
+        ($) => {
+          return $.chat.homePage.getStarted.intro.connector.description;
+        },
+        { assistantName },
+      )}
       reward={reward}
       secondaryLabel={useLaterLabel()}
       onSecondary={onClose}
       confirm={
         <IntroLink pathname={ROUTES.connectors} onClose={onClose} escape>
-          {t("chat.homePage.getStarted.intro.connector.confirm")}
+          {t(($) => {
+            return $.chat.homePage.getStarted.intro.connector.confirm;
+          })}
         </IntroLink>
       }
       // The step is finished by pressing a tile, and a tile is not a button
@@ -264,13 +274,20 @@ function SlackIntro({ onClose, reward }: IntroProps) {
     slack && slack.isAdmin && slack.isInstalled !== true
       ? (slack.installUrl ?? null)
       : null;
-  const confirmLabel = t("chat.homePage.getStarted.intro.slack.confirm");
+  const confirmLabel = t(($) => {
+    return $.chat.homePage.getStarted.intro.slack.confirm;
+  });
   return (
     <IntroLayout
-      title={t("chat.homePage.getStarted.intro.slack.title")}
-      description={t("chat.homePage.getStarted.intro.slack.description", {
-        assistantName,
+      title={t(($) => {
+        return $.chat.homePage.getStarted.intro.slack.title;
       })}
+      description={t(
+        ($) => {
+          return $.chat.homePage.getStarted.intro.slack.description;
+        },
+        { assistantName },
+      )}
       reward={reward}
       figure={<QuestFigure art="slack" />}
       secondaryLabel={useLaterLabel()}
@@ -288,7 +305,11 @@ function SlackIntro({ onClose, reward }: IntroProps) {
         </Button>
       }
     >
-      <IntroNote>{t("chat.homePage.getStarted.intro.slack.note")}</IntroNote>
+      <IntroNote>
+        {t(($) => {
+          return $.chat.homePage.getStarted.intro.slack.note;
+        })}
+      </IntroNote>
     </IntroLayout>
   );
 }
@@ -301,8 +322,12 @@ function InviteIntro({
   const { t } = useTranslation();
   return (
     <IntroLayout
-      title={t("chat.homePage.getStarted.intro.invite.title")}
-      description={t("chat.homePage.getStarted.intro.invite.description")}
+      title={t(($) => {
+        return $.chat.homePage.getStarted.intro.invite.title;
+      })}
+      description={t(($) => {
+        return $.chat.homePage.getStarted.intro.invite.description;
+      })}
       reward={reward}
       figure={<QuestFigure art="invite" />}
       secondaryLabel={useLaterLabel()}
@@ -313,11 +338,17 @@ function InviteIntro({
           onClick={onConfirm}
           data-testid="quest-intro-confirm"
         >
-          {t("chat.homePage.getStarted.intro.invite.confirm")}
+          {t(($) => {
+            return $.chat.homePage.getStarted.intro.invite.confirm;
+          })}
         </Button>
       }
     >
-      <IntroNote>{t("chat.homePage.getStarted.intro.invite.note")}</IntroNote>
+      <IntroNote>
+        {t(($) => {
+          return $.chat.homePage.getStarted.intro.invite.note;
+        })}
+      </IntroNote>
     </IntroLayout>
   );
 }
@@ -351,16 +382,23 @@ function WorkflowIntro({ onClose, reward }: IntroProps) {
 
   return (
     <IntroLayout
-      title={t("chat.homePage.getStarted.intro.workflow.title", {
-        assistantName,
+      title={t(
+        ($) => {
+          return $.chat.homePage.getStarted.intro.workflow.title;
+        },
+        { assistantName },
+      )}
+      description={t(($) => {
+        return $.chat.homePage.getStarted.intro.workflow.description;
       })}
-      description={t("chat.homePage.getStarted.intro.workflow.description")}
       reward={reward}
       secondaryLabel={useLaterLabel()}
       onSecondary={onClose}
       confirm={
         <IntroLink pathname={ROUTES.workflows} onClose={onClose} escape>
-          {t("chat.taskChips.workflows.browse")}
+          {t(($) => {
+            return $.chat.taskChips.workflows.browse;
+          })}
         </IntroLink>
       }
       // The step is finished by pressing a card, and a card is not a button

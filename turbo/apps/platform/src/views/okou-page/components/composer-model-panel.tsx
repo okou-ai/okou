@@ -102,18 +102,24 @@ function ComposerModelPanelBody({
   const modelsLoadable = useLastLoadable(userModels$);
   const modelsResponse = useLastResolved(userModels$);
   const changeModel = useExplicitModelSelectionChange({ value, onChange });
-  const chatModelsLabel = t("settings.models.picker.chatModels");
+  const chatModelsLabel = t(($) => {
+    return $.settings.models.picker.chatModels;
+  });
   if (modelsResponse === undefined) {
     return (
       <>
         {modelsLoadable.state === "loading" ? (
           <LoadingSkeleton
             className="px-2 py-3"
-            label={t("settings.models.picker.loading")}
+            label={t(($) => {
+              return $.settings.models.picker.loading;
+            })}
           />
         ) : (
           <p role="alert" className="px-2 py-3 text-sm text-muted-foreground">
-            {t("settings.models.picker.loadError")}
+            {t(($) => {
+              return $.settings.models.picker.loadError;
+            })}
           </p>
         )}
       </>
@@ -170,7 +176,9 @@ function ComposerModelPanelBody({
             >
               {state.models.length === 0 && (
                 <p className="px-2 py-2 text-sm text-muted-foreground">
-                  {t("settings.models.picker.noConfiguredModels")}
+                  {t(($) => {
+                    return $.settings.models.picker.noConfiguredModels;
+                  })}
                 </p>
               )}
               <ComposerModelRadioRows
@@ -221,7 +229,9 @@ function ComposerModelRadioRows({
     ? groupModelsByProvider(models)
     : [{ providerType: null, models }];
   const autoDetail = showPlans
-    ? t("settings.models.personal.autoCredits")
+    ? t(($) => {
+        return $.settings.models.personal.autoCredits;
+      })
     : undefined;
   return groups.map((group) => {
     return (
@@ -313,13 +323,19 @@ function usePlanGroupTitle() {
   return (type: PersonalSubscriptionProviderType) => {
     switch (type) {
       case "codex-oauth-token": {
-        return t("settings.models.personal.codexGroup");
+        return t(($) => {
+          return $.settings.models.personal.codexGroup;
+        });
       }
       case "claude-code-oauth-token": {
-        return t("settings.models.personal.claudeGroup");
+        return t(($) => {
+          return $.settings.models.personal.claudeGroup;
+        });
       }
       case "antigravity": {
-        return t("settings.models.personal.antigravityGroup");
+        return t(($) => {
+          return $.settings.models.personal.antigravityGroup;
+        });
       }
     }
   };
@@ -407,7 +423,9 @@ function ComposerModelPlanActions({
                 detailId={detailId}
               />
               <span className="shrink-0 text-xs text-muted-foreground">
-                {t("settings.models.personal.connect")}
+                {t(($) => {
+                  return $.settings.models.personal.connect;
+                })}
               </span>
             </button>
           </div>
@@ -426,7 +444,9 @@ function ComposerModelPlanActions({
       >
         <Settings size={16} aria-hidden="true" className="shrink-0" />
         <span className="min-w-0 flex-1 truncate">
-          {t("settings.models.personal.managePlans")}
+          {t(($) => {
+            return $.settings.models.personal.managePlans;
+          })}
         </span>
       </button>
     </div>
@@ -515,7 +535,10 @@ function ComposerModelPanelTriggerLabel({
       )}
       {value.codexServiceTier === "ultrafast" && (
         <span className="hidden shrink-0 text-amber-600 composer-wide:inline dark:text-amber-300">
-          · {t("settings.models.picker.ultrafast")}
+          ·{" "}
+          {t(($) => {
+            return $.settings.models.picker.ultrafast;
+          })}
         </span>
       )}
       {fast && (
@@ -542,14 +565,18 @@ export function ComposerModelPanel({
   const { t } = useTranslation();
   const { effort } = useChatEffort(value);
   const models = useLastResolved(userModels$);
-  const fastLabel = t("settings.models.picker.fast");
+  const fastLabel = t(($) => {
+    return $.settings.models.picker.fast;
+  });
   const triggerAriaLabel = [
     selectedModelDisplayName(models, value.selectedModel),
     effort === undefined ? undefined : formatChatEffort(effort),
     value.codexServiceTier === "fast"
       ? fastLabel
       : value.codexServiceTier === "ultrafast"
-        ? t("settings.models.picker.ultrafast")
+        ? t(($) => {
+            return $.settings.models.picker.ultrafast;
+          })
         : undefined,
   ]
     .filter(Boolean)
@@ -596,7 +623,9 @@ export function ComposerModelPanel({
           align: "shift",
           fallbackAxisSide: "none",
         }}
-        aria-label={t("settings.models.picker.chatModels")}
+        aria-label={t(($) => {
+          return $.settings.models.picker.chatModels;
+        })}
         className="flex max-h-[var(--available-height)] w-[304px] max-w-[var(--available-width)] flex-col overflow-y-auto px-1 py-0"
       >
         <ComposerModelPanelBody

@@ -4,7 +4,7 @@ import { getAllFeatureStates } from "@okouai/core/feature-switch";
 import { isStaffOrg } from "@okouai/core/staff-org";
 import { resourceUnavailable, notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { orgSessionRoute } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
@@ -158,10 +158,14 @@ const publish$ = command(async ({ get, set }, signal: AbortSignal) => {
       }
     : notFound("Feature guide edition not found");
 });
-
+const auth = {
+  accept: ["session"],
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
+} as const;
 export const featureGuidesRoutes: readonly RouteEntry[] = [
-  orgSessionRoute(featureGuidesContract.current, current$),
-  orgSessionRoute(featureGuidesContract.seen, seen$),
-  orgSessionRoute(featureGuidesContract.import, import$),
-  orgSessionRoute(featureGuidesContract.publish, publish$),
+  { route: featureGuidesContract.current, handler: authRoute(auth, current$) },
+  { route: featureGuidesContract.seen, handler: authRoute(auth, seen$) },
+  { route: featureGuidesContract.import, handler: authRoute(auth, import$) },
+  { route: featureGuidesContract.publish, handler: authRoute(auth, publish$) },
 ];

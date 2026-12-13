@@ -34,7 +34,9 @@ export function DefaultErrorFallback() {
           setTheme(theme === "dark" ? "light" : "dark");
         }}
         className="fixed top-safe-offset-6 right-safe-offset-6 z-50 border-border bg-card text-foreground hover:bg-card-hover"
-        aria-label={t("auth.toggleTheme")}
+        aria-label={t(($) => {
+          return $.auth.toggleTheme;
+        })}
         aria-pressed={theme === "dark"}
       >
         {theme === "dark" ? (
@@ -57,9 +59,12 @@ export function DefaultErrorFallback() {
       </span>
       <a
         href="/"
-        aria-label={t("auth.homeLink", {
-          brandName: BRAND_PRESENTATION.brandName,
-        })}
+        aria-label={t(
+          ($) => {
+            return $.auth.homeLink;
+          },
+          { brandName: BRAND_PRESENTATION.brandName },
+        )}
         className="absolute top-6 left-6 flex items-center gap-2 hover:opacity-75 focus-visible:opacity-75 focus-visible:outline-none"
       >
         <ProductBrandMark size="compact" />
@@ -72,18 +77,26 @@ export function DefaultErrorFallback() {
             role="alert"
           >
             <h1 className="text-lg font-medium">
-              {t("shared.errorBoundary.title")}
+              {t(($) => {
+                return $.shared.errorBoundary.title;
+              })}
             </h1>
             <p className="text-sm text-muted-foreground">
-              {t("shared.errorBoundary.description")}{" "}
+              {t(($) => {
+                return $.shared.errorBoundary.description;
+              })}{" "}
               <a
                 href={`mailto:${contactEmail}`}
                 className="text-brand-text underline underline-offset-4"
               >
-                {t("shared.errorBoundary.contactSupport")}
+                {t(($) => {
+                  return $.shared.errorBoundary.contactSupport;
+                })}
               </a>
               <br />
-              {t("shared.errorBoundary.help")}
+              {t(($) => {
+                return $.shared.errorBoundary.help;
+              })}
             </p>
           </Card>
         </div>

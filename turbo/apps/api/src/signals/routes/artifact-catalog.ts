@@ -6,7 +6,7 @@ import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifac
 
 import { notFound, resourceUnavailable } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import {
   getArtifactCatalogEntry$,
@@ -175,17 +175,49 @@ const deleteArtifactInner$ = command(
   },
 );
 
-const eventReadRoute = bindOrgAuth({ requiredCapability: "chat-event:read" });
-const deleteArtifactRoute = bindOrgAuth({
-  requiredCapability: "artifact:write",
-});
-
 export const artifactCatalogRoutes: readonly RouteEntry[] = [
-  eventReadRoute(
-    artifactLibraryPreviewsContract.resolve,
-    resolveLibraryPreviewsInner$,
-  ),
-  eventReadRoute(artifactCatalogContract.list, listArtifactCatalogInner$),
-  eventReadRoute(artifactCatalogContract.get, getArtifactCatalogEntryInner$),
-  deleteArtifactRoute(artifactCatalogContract.delete, deleteArtifactInner$),
+  {
+    route: artifactLibraryPreviewsContract.resolve,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        requiredCapability: "chat-event:read",
+      },
+      resolveLibraryPreviewsInner$,
+    ),
+  },
+  {
+    route: artifactCatalogContract.list,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        requiredCapability: "chat-event:read",
+      },
+      listArtifactCatalogInner$,
+    ),
+  },
+  {
+    route: artifactCatalogContract.get,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        requiredCapability: "chat-event:read",
+      },
+      getArtifactCatalogEntryInner$,
+    ),
+  },
+  {
+    route: artifactCatalogContract.delete,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        requiredCapability: "artifact:write",
+      },
+      deleteArtifactInner$,
+    ),
+  },
 ];

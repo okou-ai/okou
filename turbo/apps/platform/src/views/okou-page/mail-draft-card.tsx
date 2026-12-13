@@ -38,19 +38,29 @@ function MailDraftCardShell({ children }: { readonly children: ReactNode }) {
 function statusLabel(status: MailDraftStatus): string {
   switch (status) {
     case "draft": {
-      return i18n.t("chat.mail.status.draft");
+      return i18n.t(($) => {
+        return $.chat.mail.status.draft;
+      });
     }
     case "queued": {
-      return i18n.t("chat.mail.status.queued");
+      return i18n.t(($) => {
+        return $.chat.mail.status.queued;
+      });
     }
     case "sending": {
-      return i18n.t("chat.mail.status.sending");
+      return i18n.t(($) => {
+        return $.chat.mail.status.sending;
+      });
     }
     case "sent": {
-      return i18n.t("chat.mail.status.sent");
+      return i18n.t(($) => {
+        return $.chat.mail.status.sent;
+      });
     }
     case "deleted": {
-      return i18n.t("chat.mail.status.deleted");
+      return i18n.t(($) => {
+        return $.chat.mail.status.deleted;
+      });
     }
   }
 }
@@ -75,7 +85,9 @@ function MailDraftCardSkeleton() {
 function mailDraftRecipients(draft: MailDraft): string {
   const firstRecipient = draft.to[0];
   if (!firstRecipient) {
-    return i18n.t("chat.mail.noRecipient");
+    return i18n.t(($) => {
+      return $.chat.mail.noRecipient;
+    });
   }
   return draft.to.length === 1
     ? firstRecipient
@@ -148,12 +160,20 @@ function MailDraftCardContent({
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium leading-5 text-foreground">
-          {draft.subject || t("chat.mail.noSubject")}
+          {draft.subject ||
+            t(($) => {
+              return $.chat.mail.noSubject;
+            })}
         </span>
         <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-          {t("chat.mail.toRecipients", {
-            recipients: mailDraftRecipients(draft),
-          })}
+          {t(
+            ($) => {
+              return $.chat.mail.toRecipients;
+            },
+            {
+              recipients: mailDraftRecipients(draft),
+            },
+          )}
         </span>
       </span>
       <span className="flex min-w-0 max-w-[45%] shrink-0 items-center gap-1.5 self-center">
@@ -161,11 +181,17 @@ function MailDraftCardContent({
           status={bounced ? "bounced" : reconnect ? "reconnect" : draft.status}
         >
           {bounced
-            ? t("chat.mail.status.bounced")
+            ? t(($) => {
+                return $.chat.mail.status.bounced;
+              })
             : reconnecting
-              ? t("chat.mail.reconnecting")
+              ? t(($) => {
+                  return $.chat.mail.reconnecting;
+                })
               : reconnect
-                ? t("chat.mail.needReconnect")
+                ? t(($) => {
+                    return $.chat.mail.needReconnect;
+                  })
                 : statusLabel(draft.status)}
         </MailDraftStatusBadge>
         {!deleted ? <ChevronRight size={16} className="" /> : null}
@@ -187,9 +213,14 @@ function DeletedMailDraftCard({
   return (
     <div
       aria-disabled="true"
-      aria-label={t("chat.mail.deletedEmail", {
-        subject,
-      })}
+      aria-label={t(
+        ($) => {
+          return $.chat.mail.deletedEmail;
+        },
+        {
+          subject,
+        },
+      )}
       data-mail-draft-card
       data-mail-draft-status="deleted"
       className="flex h-full w-full cursor-default items-center gap-3 rounded-[var(--okou-chat-card-radius)] border border-border/60 bg-card px-4 py-3 opacity-70"
@@ -231,7 +262,9 @@ function MailDraftCardState({ signals }: MailDraftCardProps) {
       >
         <AlertCircle size={20} className="shrink-0 text-muted-foreground" />
         <span className="min-w-0 flex-1 line-clamp-2 text-sm text-muted-foreground">
-          {t("chat.mail.unavailable")}
+          {t(($) => {
+            return $.chat.mail.unavailable;
+          })}
         </span>
       </div>
     );
@@ -241,7 +274,11 @@ function MailDraftCardState({ signals }: MailDraftCardProps) {
   const deleted = draft.status === "deleted";
   const needsReconnect = draft.accessStatus === "reconnect";
   const selected = selectedMailDraftId === signals.mailDraftId;
-  const subject = draft.subject || t("chat.mail.noSubjectPlain");
+  const subject =
+    draft.subject ||
+    t(($) => {
+      return $.chat.mail.noSubjectPlain;
+    });
   const openDraft = () => {
     openSidebar(signals);
   };
@@ -269,10 +306,15 @@ function MailDraftCardState({ signals }: MailDraftCardProps) {
         type="button"
         disabled={reconnectDisabled}
         onClick={reconnect}
-        aria-label={t("chat.mail.reconnectToAccess", {
-          subject,
-          provider: draft.provider === "gmail" ? "Gmail" : "Outlook",
-        })}
+        aria-label={t(
+          ($) => {
+            return $.chat.mail.reconnectToAccess;
+          },
+          {
+            subject,
+            provider: draft.provider === "gmail" ? "Gmail" : "Outlook",
+          },
+        )}
         data-mail-draft-card
         data-mail-draft-status={draft.status}
         className="flex h-full w-full items-center gap-3 rounded-[var(--okou-chat-card-radius)] border border-border/70 bg-card px-4 py-3 text-left transition-colors hover:bg-card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-wait disabled:opacity-70"
@@ -285,12 +327,17 @@ function MailDraftCardState({ signals }: MailDraftCardProps) {
   return (
     <button
       type="button"
-      aria-label={t("chat.mail.openEmail", {
-        status: statusLabel(draft.status).toLocaleLowerCase(
-          i18n.resolvedLanguage,
-        ),
-        subject,
-      })}
+      aria-label={t(
+        ($) => {
+          return $.chat.mail.openEmail;
+        },
+        {
+          status: statusLabel(draft.status).toLocaleLowerCase(
+            i18n.resolvedLanguage,
+          ),
+          subject,
+        },
+      )}
       data-mail-draft-card
       data-mail-draft-status={draft.status}
       onClick={openDraft}

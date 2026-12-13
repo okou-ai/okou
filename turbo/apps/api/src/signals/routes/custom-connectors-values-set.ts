@@ -2,7 +2,7 @@ import { command } from "ccstate";
 import { customConnectorValuesContract } from "@okouai/api-contracts/contracts/custom-connectors";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { setCustomConnectorValues$ } from "../services/custom-connector.service";
 import type { RouteEntry } from "../route-entry";
@@ -34,8 +34,16 @@ const setValuesInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 200 as const, body: result };
 });
 
-const setValuesRoute = bindOrgAuth({ requiredCapability: "connector:write" });
-
 export const customConnectorsValuesSetRoutes: readonly RouteEntry[] = [
-  setValuesRoute(customConnectorValuesContract.set, setValuesInner$),
+  {
+    route: customConnectorValuesContract.set,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        requiredCapability: "connector:write",
+      },
+      setValuesInner$,
+    ),
+  },
 ];

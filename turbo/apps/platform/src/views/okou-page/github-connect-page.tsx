@@ -36,7 +36,9 @@ function BackLink() {
   return (
     <ConnectBackLink
       pathname="/workflows"
-      label={t("connectors.providerConnect.github.back")}
+      label={t(($) => {
+        return $.connectors.providerConnect.github.back;
+      })}
     />
   );
 }
@@ -68,7 +70,9 @@ function githubUserLabel(username: string | undefined): string {
   const normalized = username?.trim().replace(/^@+/, "");
   return normalized
     ? `@${normalized}`
-    : i18n.t("connectors.providerConnect.github.accountFallback");
+    : i18n.t(($) => {
+        return $.connectors.providerConnect.github.accountFallback;
+      });
 }
 
 function SuccessState({ githubUsername }: { githubUsername?: string }) {
@@ -77,10 +81,15 @@ function SuccessState({ githubUsername }: { githubUsername?: string }) {
     <PageShell>
       <GithubMark state="success" />
       <CenterText
-        title={t("connectors.providerConnect.github.successTitle")}
-        body={t("connectors.providerConnect.github.successDescription", {
-          account: githubUserLabel(githubUsername),
+        title={t(($) => {
+          return $.connectors.providerConnect.github.successTitle;
         })}
+        body={t(
+          ($) => {
+            return $.connectors.providerConnect.github.successDescription;
+          },
+          { account: githubUserLabel(githubUsername) },
+        )}
       />
       <BackLink />
     </PageShell>
@@ -97,10 +106,15 @@ function AlreadyConnectedState({
     <PageShell>
       <GithubMark state="success" />
       <CenterText
-        title={t("connectors.providerConnect.github.alreadyTitle")}
-        body={t("connectors.providerConnect.github.alreadyDescription", {
-          account: githubUserLabel(githubUsername),
+        title={t(($) => {
+          return $.connectors.providerConnect.github.alreadyTitle;
         })}
+        body={t(
+          ($) => {
+            return $.connectors.providerConnect.github.alreadyDescription;
+          },
+          { account: githubUserLabel(githubUsername) },
+        )}
       />
       <BackLink />
     </PageShell>
@@ -128,13 +142,21 @@ function SignInState(): JSX.Element {
   return (
     <ConnectSignInState
       mark={<GithubMark />}
-      title={t("connectors.providerConnect.github.signInTitle")}
-      description={t("connectors.providerConnect.github.signInDescription", {
-        brandName,
+      title={t(($) => {
+        return $.connectors.providerConnect.github.signInTitle;
       })}
-      button={t("connectors.providerConnect.github.signInButton", {
-        brandName,
-      })}
+      description={t(
+        ($) => {
+          return $.connectors.providerConnect.github.signInDescription;
+        },
+        { brandName },
+      )}
+      button={t(
+        ($) => {
+          return $.connectors.providerConnect.github.signInButton;
+        },
+        { brandName },
+      )}
     />
   );
 }
@@ -157,11 +179,18 @@ function ConnectState({
     <PageShell>
       <GithubMark />
       <CenterText
-        title={t("connectors.providerConnect.github.connectTitle")}
-        body={t("connectors.providerConnect.github.connectDescription", {
-          account: githubUserLabel(params.githubUsername),
-          brandName,
+        title={t(($) => {
+          return $.connectors.providerConnect.github.connectTitle;
         })}
+        body={t(
+          ($) => {
+            return $.connectors.providerConnect.github.connectDescription;
+          },
+          {
+            account: githubUserLabel(params.githubUsername),
+            brandName,
+          },
+        )}
       />
       <ConnectErrorAlert error={error} />
       <div className="flex w-full flex-col gap-4">
@@ -187,17 +216,31 @@ function InvalidGithubConnectParams({
   const { t } = useTranslation();
   const title =
     code === "incomplete"
-      ? t("connectors.providerConnect.github.linkIncompleteTitle")
-      : t("connectors.providerConnect.github.invalidTitle");
+      ? t(($) => {
+          return $.connectors.providerConnect.github.linkIncompleteTitle;
+        })
+      : t(($) => {
+          return $.connectors.providerConnect.github.invalidTitle;
+        });
   const messages: Record<GithubConnectParamErrorCode, string> = {
-    incomplete: t("connectors.providerConnect.github.linkIncomplete"),
-    invalid_installation: t(
-      "connectors.providerConnect.github.invalidInstallation",
-    ),
-    invalid_signature: t("connectors.providerConnect.github.invalidSignature"),
-    invalid_timestamp: t("connectors.providerConnect.github.invalidTimestamp"),
-    invalid_user: t("connectors.providerConnect.github.invalidUser"),
-    invalid_username: t("connectors.providerConnect.github.invalidUsername"),
+    incomplete: t(($) => {
+      return $.connectors.providerConnect.github.linkIncomplete;
+    }),
+    invalid_installation: t(($) => {
+      return $.connectors.providerConnect.github.invalidInstallation;
+    }),
+    invalid_signature: t(($) => {
+      return $.connectors.providerConnect.github.invalidSignature;
+    }),
+    invalid_timestamp: t(($) => {
+      return $.connectors.providerConnect.github.invalidTimestamp;
+    }),
+    invalid_user: t(($) => {
+      return $.connectors.providerConnect.github.invalidUser;
+    }),
+    invalid_username: t(($) => {
+      return $.connectors.providerConnect.github.invalidUsername;
+    }),
   };
   return <InvalidState title={title} message={messages[code]} />;
 }
@@ -220,7 +263,9 @@ export function GithubConnectPage(): JSX.Element {
     connectLoadable.state === "hasError"
       ? connectErrorMessage(
           connectLoadable.error,
-          i18n.t("connectors.providerConnect.github.errorFallback"),
+          i18n.t(($) => {
+            return $.connectors.providerConnect.github.errorFallback;
+          }),
         )
       : null;
 
@@ -231,10 +276,15 @@ export function GithubConnectPage(): JSX.Element {
   if (clerkLoadable.state === "loading") {
     return (
       <LoadingState
-        title={t("connectors.providerConnect.common.checkingTitle")}
-        body={t("connectors.providerConnect.github.checkingSession", {
-          brandName,
+        title={t(($) => {
+          return $.connectors.providerConnect.common.checkingTitle;
         })}
+        body={t(
+          ($) => {
+            return $.connectors.providerConnect.github.checkingSession;
+          },
+          { brandName },
+        )}
       />
     );
   }
@@ -242,8 +292,12 @@ export function GithubConnectPage(): JSX.Element {
   if (clerkLoadable.state === "hasError") {
     return (
       <InvalidState
-        title={t("connectors.providerConnect.github.signInCheckFailed")}
-        message={t("connectors.providerConnect.github.refresh")}
+        title={t(($) => {
+          return $.connectors.providerConnect.github.signInCheckFailed;
+        })}
+        message={t(($) => {
+          return $.connectors.providerConnect.github.refresh;
+        })}
       />
     );
   }
@@ -259,10 +313,13 @@ export function GithubConnectPage(): JSX.Element {
   if (linkStatusLoadable.state === "loading") {
     return (
       <LoadingState
-        title={t("connectors.providerConnect.github.checkingConnectionTitle")}
-        body={t(
-          "connectors.providerConnect.github.checkingConnectionDescription",
-        )}
+        title={t(($) => {
+          return $.connectors.providerConnect.github.checkingConnectionTitle;
+        })}
+        body={t(($) => {
+          return $.connectors.providerConnect.github
+            .checkingConnectionDescription;
+        })}
       />
     );
   }
@@ -281,18 +338,25 @@ export function GithubConnectPage(): JSX.Element {
   if (linkStatus?.kind === "not_installed") {
     return (
       <InvalidState
-        title={t("connectors.providerConnect.github.notInstalledTitle")}
-        message={t("connectors.providerConnect.github.notInstalledDescription")}
+        title={t(($) => {
+          return $.connectors.providerConnect.github.notInstalledTitle;
+        })}
+        message={t(($) => {
+          return $.connectors.providerConnect.github.notInstalledDescription;
+        })}
       />
     );
   }
   if (linkStatus?.kind === "wrong_organization") {
     return (
       <InvalidState
-        title={t("connectors.providerConnect.github.wrongOrganizationTitle")}
-        message={t(
-          "connectors.providerConnect.github.wrongOrganizationDescription",
-        )}
+        title={t(($) => {
+          return $.connectors.providerConnect.github.wrongOrganizationTitle;
+        })}
+        message={t(($) => {
+          return $.connectors.providerConnect.github
+            .wrongOrganizationDescription;
+        })}
       />
     );
   }

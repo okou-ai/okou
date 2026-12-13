@@ -256,7 +256,9 @@ export function userModelDisplayName(
   model: string | null | undefined,
 ): string {
   if (model === null || model === undefined || isAutoSelectedModel(model)) {
-    return i18n.t("settings.models.picker.auto");
+    return i18n.t(($) => {
+      return $.settings.models.picker.auto;
+    });
   }
   return findUserModel(data, model)?.name ?? model;
 }
@@ -266,7 +268,9 @@ export function userModelShortName(
   model: string | null | undefined,
 ): string {
   if (model === null || model === undefined || isAutoSelectedModel(model)) {
-    return i18n.t("settings.models.picker.auto");
+    return i18n.t(($) => {
+      return $.settings.models.picker.auto;
+    });
   }
   return findUserModel(data, model)?.shortName ?? model;
 }

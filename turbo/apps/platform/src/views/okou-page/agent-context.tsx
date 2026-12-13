@@ -49,15 +49,22 @@ function ContextUsage({ snapshot }: { snapshot: ContextSnapshot }) {
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <div className="text-3xl font-medium tracking-tight">
           {ratio === null
-            ? t("agentContext.inputTokens", { input: amount })
+            ? t(
+                ($) => {
+                  return $.agentContext.inputTokens;
+                },
+                { input: amount },
+              )
             : estimate + percent.format(ratio)}
         </div>
         {limit && input !== null ? (
           <div className="text-sm text-muted-foreground">
-            {t("agentContext.tokens", {
-              input: estimate + amount,
-              limit: format.format(limit),
-            })}
+            {t(
+              ($) => {
+                return $.agentContext.tokens;
+              },
+              { input: estimate + amount, limit: format.format(limit) },
+            )}
           </div>
         ) : null}
       </div>
@@ -93,7 +100,9 @@ export function AgentContextPanel({
     enabled && !expired && data.state === "hasData" ? data.data : undefined;
   const snapshot = details?.context;
   const usage = details?.usage;
-  const title = t("agentContext.title");
+  const title = t(($) => {
+    return $.agentContext.title;
+  });
   const runtime = snapshot ? runtimeNames[snapshot.runtime] : null;
   return (
     <section
@@ -108,7 +117,9 @@ export function AgentContextPanel({
           variant="quiet"
           size="icon-sm"
           onClick={close}
-          aria-label={t("actions.close")}
+          aria-label={t(($) => {
+            return $.actions.close;
+          })}
         >
           <X size={16} />
         </Button>
@@ -116,9 +127,17 @@ export function AgentContextPanel({
       <div className="min-h-0 flex-1 overflow-y-auto p-5">
         <div className="space-y-5 text-sm tabular-nums">
           <div className="flex items-center justify-between font-medium">
-            {t("agentContext.details")}
+            {t(($) => {
+              return $.agentContext.details;
+            })}
             <span className="font-normal text-muted-foreground">
-              {running ? t("agentContext.live") : t("agentContext.ended")}
+              {running
+                ? t(($) => {
+                    return $.agentContext.live;
+                  })
+                : t(($) => {
+                    return $.agentContext.ended;
+                  })}
             </span>
           </div>
           <RunStats
@@ -154,15 +173,44 @@ function ContextBreakdown({ snapshot }: { snapshot: ContextSnapshot }) {
     return null;
   }
   const categories = [
-    ["results", t("agentContext.results")],
-    ["calls", t("agentContext.calls")],
-    ["instructions", t("agentContext.instructions")],
-    ["user", t("agentContext.user")],
-    ["assistant", t("agentContext.assistant")],
+    [
+      "results",
+      t(($) => {
+        return $.agentContext.results;
+      }),
+    ],
+    [
+      "calls",
+      t(($) => {
+        return $.agentContext.calls;
+      }),
+    ],
+    [
+      "instructions",
+      t(($) => {
+        return $.agentContext.instructions;
+      }),
+    ],
+    [
+      "user",
+      t(($) => {
+        return $.agentContext.user;
+      }),
+    ],
+    [
+      "assistant",
+      t(($) => {
+        return $.agentContext.assistant;
+      }),
+    ],
   ] as const;
   return (
     <div className="space-y-4 border-t border-border/60 pt-5">
-      <h3 className="sr-only">{t("agentContext.breakdown")}</h3>
+      <h3 className="sr-only">
+        {t(($) => {
+          return $.agentContext.breakdown;
+        })}
+      </h3>
       {categories.map(([key, label]) => {
         if (!snapshot.bytes[key]) {
           return null;
@@ -219,17 +267,37 @@ function RunDuration({
         const seconds = Math.max(1, Math.floor(elapsed / 1000));
         const minutes = Math.floor(seconds / 60);
         const duration = minutes
-          ? t("agentContext.minutesSeconds", {
-              minutes,
-              seconds: seconds % 60,
-            })
-          : t("chat.run.duration.secondsShort", { count: seconds });
+          ? t(
+              ($) => {
+                return $.agentContext.minutesSeconds;
+              },
+              {
+                minutes,
+                seconds: seconds % 60,
+              },
+            )
+          : t(
+              ($) => {
+                return $.chat.run.duration.secondsShort;
+              },
+              { count: seconds },
+            );
         if (!label) {
           return duration;
         }
         return endTime === undefined
-          ? t("chat.run.workingFor", { duration })
-          : t("chat.run.workedFor", { duration });
+          ? t(
+              ($) => {
+                return $.chat.run.workingFor;
+              },
+              { duration },
+            )
+          : t(
+              ($) => {
+                return $.chat.run.workedFor;
+              },
+              { duration },
+            );
       }}
     </ElapsedTime>
   );
@@ -261,9 +329,14 @@ export function RunSummary({
         <>
           <span aria-hidden>·</span>
           <span>
-            {t("agentContext.inputTokens", {
-              input: tokenCount(usage, compact),
-            })}
+            {t(
+              ($) => {
+                return $.agentContext.inputTokens;
+              },
+              {
+                input: tokenCount(usage, compact),
+              },
+            )}
           </span>
           <span aria-hidden>·</span>
           <span>{speed(usage, decimal)}</span>
@@ -288,15 +361,27 @@ function RunStats({
   const compact = useGet(compactNumberFormat$);
   const stats = [
     [
-      t("agentContext.duration"),
+      t(($) => {
+        return $.agentContext.duration;
+      }),
       <RunDuration
         key="time"
         startTime={section.startTime}
         endTime={running ? undefined : section.endTime}
       />,
     ],
-    [t("agentContext.total"), usage ? tokenCount(usage, compact) : "—"],
-    [t("agentContext.speed"), speed(usage, decimal)],
+    [
+      t(($) => {
+        return $.agentContext.total;
+      }),
+      usage ? tokenCount(usage, compact) : "—",
+    ],
+    [
+      t(($) => {
+        return $.agentContext.speed;
+      }),
+      speed(usage, decimal),
+    ],
   ] as const;
   return (
     <div className="grid grid-cols-3 gap-2">
@@ -321,18 +406,52 @@ function UsageRows({ usage }: { usage: NonNullable<Usage> }) {
   const timing = usage.timing;
   const input = usage.input + usage.cacheRead + usage.cacheCreation;
   const rows = [
-    [t("agentContext.uncached"), format.format(usage.input)],
-    [t("agentContext.read"), format.format(usage.cacheRead)],
-    [t("agentContext.write"), format.format(usage.cacheCreation)],
-    [t("agentContext.output"), format.format(usage.output)],
     [
-      t("agentContext.hit"),
+      t(($) => {
+        return $.agentContext.uncached;
+      }),
+      format.format(usage.input),
+    ],
+    [
+      t(($) => {
+        return $.agentContext.read;
+      }),
+      format.format(usage.cacheRead),
+    ],
+    [
+      t(($) => {
+        return $.agentContext.write;
+      }),
+      format.format(usage.cacheCreation),
+    ],
+    [
+      t(($) => {
+        return $.agentContext.output;
+      }),
+      format.format(usage.output),
+    ],
+    [
+      t(($) => {
+        return $.agentContext.hit;
+      }),
       input ? percent.format(usage.cacheRead / input) : "—",
     ],
-    [t("agentContext.requests"), format.format(usage.requests)],
-    [t("agentContext.calls"), timing ? format.format(timing.toolCalls) : "—"],
     [
-      t("agentContext.first"),
+      t(($) => {
+        return $.agentContext.requests;
+      }),
+      format.format(usage.requests),
+    ],
+    [
+      t(($) => {
+        return $.agentContext.calls;
+      }),
+      timing ? format.format(timing.toolCalls) : "—",
+    ],
+    [
+      t(($) => {
+        return $.agentContext.first;
+      }),
       timing?.firstTokenMs === undefined ? "—" : ms.format(timing.firstTokenMs),
     ],
   ] as const;
@@ -348,7 +467,9 @@ function UsageRows({ usage }: { usage: NonNullable<Usage> }) {
       })}
       {usage.partial ? (
         <p className="pt-2 text-xs text-muted-foreground">
-          {t("agentContext.partial")}
+          {t(($) => {
+            return $.agentContext.partial;
+          })}
         </p>
       ) : null}
     </div>
@@ -360,10 +481,15 @@ function RunSteps({ section }: { section: RunWorkSection }) {
   return (
     <details className="border-t border-border/60 pt-3">
       <summary className="rounded-lg px-2 py-2 hover:bg-state-hover">
-        {t("activity.events.steps", {
-          count: section.stepCount,
-          formattedCount: format.format(section.stepCount),
-        })}
+        {t(
+          ($) => {
+            return $.activity.events.steps;
+          },
+          {
+            count: section.stepCount,
+            formattedCount: format.format(section.stepCount),
+          },
+        )}
       </summary>
       <div className="space-y-3 px-2 py-2">
         {section.hiddenGroups.flatMap((group) => {
@@ -396,7 +522,9 @@ function Availability({ signals }: { signals: AgentContextSignals }) {
         <div role="status" className="text-muted-foreground">
           {data.state !== "loading" ? (
             <>
-              {t("agentContext.unavailable")}{" "}
+              {t(($) => {
+                return $.agentContext.unavailable;
+              })}{" "}
               <Button
                 variant="quiet"
                 size="sm"
@@ -404,24 +532,37 @@ function Availability({ signals }: { signals: AgentContextSignals }) {
                   return retry(signals);
                 }}
               >
-                {t("agentContext.retry")}
+                {t(($) => {
+                  return $.agentContext.retry;
+                })}
               </Button>
             </>
           ) : (
-            t("agentContext.connecting")
+            t(($) => {
+              return $.agentContext.connecting;
+            })
           )}
         </div>
       ) : null}
       {expired ? (
         <p className="text-muted-foreground">
-          {t("agentContext.expired", {
-            days: RUN_DIAGNOSTICS_RETENTION_DAYS,
-          })}
+          {t(
+            ($) => {
+              return $.agentContext.expired;
+            },
+            {
+              days: RUN_DIAGNOSTICS_RETENTION_DAYS,
+            },
+          )}
         </p>
       ) : null}
       {!expired &&
       (!enabled || (!running && !details && data.state !== "loading")) ? (
-        <p className="text-muted-foreground">{t("agentContext.missing")}</p>
+        <p className="text-muted-foreground">
+          {t(($) => {
+            return $.agentContext.missing;
+          })}
+        </p>
       ) : null}
     </>
   );

@@ -17,7 +17,10 @@ import { accept } from "../../lib/accept.ts";
 import { onRef, resetSignal, settle } from "../utils.ts";
 import { reloadAccountMenuCreditBalances$ } from "./billing.ts";
 import { setAblyInvalidationLoop$ } from "../realtime.ts";
-import { agentPhoneLinkStatus$ } from "./agentphone.ts";
+import {
+  agentPhoneConnectDialogOpen$,
+  agentPhoneLinkStatus$,
+} from "./agentphone.ts";
 import { reloadSlackOrg$, slackOrgData$ } from "./slack.ts";
 import { orgPlanCapabilities$ } from "./org-plan-capabilities.ts";
 
@@ -42,11 +45,30 @@ const PENDING_QUEST_KEYS: ReadonlySet<GetStartedQuestKey> = new Set([
 ]);
 
 const reloadVersion$ = state(0);
+const menuVersion$ = state(0);
+// Older APIs do not have the progress route. Only those clients need the
+// campaign and independent daily receipt to construct the closed entry.
+export const getStartedProgress$ = computed(async (get) => {
+  get(reloadVersion$);
+  await get(authenticatedIdentity$);
+  const response = await accept(
+    get(apiClient$)(getStartedContract).progress(),
+    [200, 403, 404],
+    undefined,
+    { showErrorToast: false },
+  );
+  if (response.status === 403) {
+    return { completed: 0, total: 0 };
+  }
+  return response.status === 200 ? response.body : null;
+});
+
 const completedCheckin$ = state<{
   userId: string;
   receipt: DailyCheckinStatus;
 } | null>(null);
 const observedCheckin$ = computed(async (get) => {
+  get(menuVersion$);
   get(reloadVersion$);
   await get(authenticatedIdentity$);
   const response = await accept(
@@ -58,7 +80,16 @@ const observedCheckin$ = computed(async (get) => {
   return response.status === 200 ? response.body : null;
 });
 export const dailyCheckin$ = computed(async (get) => {
-  const observed = await get(observedCheckin$);
+  const progress = await get(getStartedProgress$);
+  if (progress && !get(getStartedMenuOpen$)) {
+    return null;
+  }
+  // The full response already contains today's status and streak. Keep the
+  // independent check-in available when the reward catalog cannot be read.
+  const observed =
+    progress && (await get(getStartedStatus$))
+      ? null
+      : await get(observedCheckin$);
   const latest = get(completedCheckin$);
   if (latest && latest.userId === (await get(authenticatedIdentity$)).userId) {
     if (observed) {
@@ -76,17 +107,33 @@ export const dailyCheckin$ = computed(async (get) => {
   return observed;
 });
 
-const getStartedStatus$ = computed(
+const campaignStatus$ = computed(
   async (get): Promise<GetStartedStatus | null> => {
+    get(menuVersion$);
     get(reloadVersion$);
     await get(authenticatedIdentity$);
     const response = await accept(
       get(apiClient$)(getStartedContract).status(),
-      [200, 403, 404],
+      [200, 403, 404, 503],
       undefined,
       { showErrorToast: false },
     );
     return response.status === 200 ? response.body : null;
+  },
+);
+// Closed dialogs are mounted alongside the trigger. Their subscriptions
+// must not fetch the panel until a surface actually needs it.
+const getStartedStatus$ = computed(
+  async (get): Promise<GetStartedStatus | null> => {
+    if (
+      get(getStartedMenuOpen$) ||
+      get(questIntroKey$) ||
+      get(agentPhoneConnectDialogOpen$) ||
+      get(checkinConfirmation$)?.open
+    ) {
+      return get(campaignStatus$);
+    }
+    return (await get(getStartedProgress$)) ? null : get(campaignStatus$);
   },
 );
 const reloadGetStarted$ = command(({ set }) => {
@@ -118,7 +165,9 @@ export const setGetStartedMenuOpen$ = command(({ get, set }, open: boolean) => {
   set(menuOpenPageVersion$, open ? get(pageVersion$) : null);
   if (open) {
     set(reloadSlackOrg$);
-    set(reloadGetStarted$);
+    set(menuVersion$, (version) => {
+      return version + 1;
+    });
   }
 });
 
@@ -270,26 +319,19 @@ export const getStartedSummary$ = computed(
   async (get): Promise<GetStartedSummary> => {
     const quests = await get(getStartedQuests$);
     const status = await get(getStartedStatus$);
-    return summarizeGetStarted(
-      quests,
-      status?.checkinStreak ?? 0,
-      status?.progress,
-    );
+    return summarizeGetStarted(quests, status?.checkinStreak ?? 0);
   },
 );
 
 export function summarizeGetStarted(
   quests: readonly GetStartedQuest[],
   checkinStreak: number,
-  progress?: GetStartedStatus["progress"],
 ): GetStartedSummary {
   return {
-    completed:
-      progress?.completed ??
-      quests.filter((q) => {
-        return q.status === "done";
-      }).length,
-    total: progress?.total ?? quests.length,
+    completed: quests.filter((q) => {
+      return q.status === "done";
+    }).length,
+    total: quests.length,
     remainingCredits: quests.reduce((sum, q) => {
       return (
         sum + (q.canEarnMore && q.status !== "inReview" ? q.rewardAmount : 0)
@@ -410,6 +452,7 @@ const claimGetStartedCheckin$ = command(
     );
     signal.throwIfAborted();
     if (result.status === 202 && result.body.checkin) {
+      set(reloadGetStarted$);
       set(completedCheckin$, {
         userId: identity.userId,
         receipt: result.body.checkin,

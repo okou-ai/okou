@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.133.1](https://github.com/okou-ai/okou/compare/android-v0.133.0...android-v0.133.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **android:** distinguish running status from unread ([#55927](https://github.com/okou-ai/okou/issues/55927)) ([400c3df](https://github.com/okou-ai/okou/commit/400c3df25ca2e926b41db43313d3b59b72b3bcef))
+* **android:** keep workspace labels literal in share previews ([#55916](https://github.com/okou-ai/okou/issues/55916)) ([092f736](https://github.com/okou-ai/okou/commit/092f73685e8a6516fb7de7d03abe4e0cbb9416b7))
+* **android:** replace primary workspace snapshots with live transitions ([#55652](https://github.com/okou-ai/okou/issues/55652)) ([ee9dcc3](https://github.com/okou-ai/okou/commit/ee9dcc31b97653b87ac8ee5a7093f317d81f505a))
+
 ## [0.133.0](https://github.com/okou-ai/okou/compare/android-v0.132.2...android-v0.133.0) (2026-12-12)
 
 

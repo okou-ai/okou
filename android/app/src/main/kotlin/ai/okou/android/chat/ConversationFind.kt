@@ -3,6 +3,8 @@ package ai.okou.android.chat
 import ai.okou.android.CommittedSearchInput
 import ai.okou.android.ContentEmpty
 import ai.okou.android.DirectoryReturnFocus
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalCalendarDay
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.PreserveReturnRowPosition
@@ -37,7 +39,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -713,7 +714,7 @@ internal fun ConversationFind(
     val timeFormat by rememberUpdatedState(rememberMarkdownTimeFormat())
     val mailModel = LocalMailDrafts.current
     if (mailModel != null && visit.hasBatchLinks) ObserveMailSwitches(mailModel)
-    LaunchedEffect(visit, cacheDirectory, mailModel) {
+    LaunchedWhileInteractive(visit, cacheDirectory, mailModel) {
         visit.search(
             cacheDirectory,
             timeFormats = snapshotFlow { timeFormat },
@@ -721,6 +722,12 @@ internal fun ConversationFind(
         )
     }
     ObserveCommittedSearchInput(visit.input, visit::onComposingChange, visit::commitQuery)
+    LaunchedWhenInteractive(visit) {
+        if (visit.focusOnEntry && inputFocus.requestFocus()) {
+            visit.entryFocused()
+            keyboard?.show()
+        }
+    }
     val keyword = visit.keyword
     val results = visit.results
     val dates = rememberLocalActivityDates()
@@ -736,12 +743,6 @@ internal fun ConversationFind(
     val returnRow = returnRequest?.rowKey?.let(groups::findRowPosition)
     val canChooseAlternative =
         returnRequest != null && returnRow == null && !results.isNullOrEmpty()
-    LaunchedEffect(visit) {
-        if (visit.focusOnEntry && inputFocus.requestFocus()) {
-            visit.entryFocused()
-            keyboard?.show()
-        }
-    }
     Column(
         Modifier.fillMaxSize()
             .restoreDirectoryFocus(

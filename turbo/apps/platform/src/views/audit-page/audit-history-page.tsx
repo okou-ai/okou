@@ -68,10 +68,19 @@ function ScopeIndicator({ orgName }: { readonly orgName: string | undefined }) {
       <LockKeyhole className="size-3.5 shrink-0" aria-hidden="true" />
       {orgName ? (
         <span>
-          {t("auditHistory.scope.inWorkspace", { workspace: orgName })}
+          {t(
+            ($) => {
+              return $.auditHistory.scope.inWorkspace;
+            },
+            { workspace: orgName },
+          )}
         </span>
       ) : (
-        <span>{t("auditHistory.scope.currentWorkspace")}</span>
+        <span>
+          {t(($) => {
+            return $.auditHistory.scope.currentWorkspace;
+          })}
+        </span>
       )}
     </div>
   );
@@ -88,10 +97,14 @@ function AuditPageHeader({
       <div className="mx-auto flex w-full max-w-[1000px] items-start justify-between gap-4">
         <div className="min-w-0">
           <h1 className="hidden text-lg font-semibold tracking-tight text-foreground md:block">
-            {t("auditHistory.title")}
+            {t(($) => {
+              return $.auditHistory.title;
+            })}
           </h1>
           <p className="text-sm text-muted-foreground md:mt-0.5">
-            {t("auditHistory.description")}
+            {t(($) => {
+              return $.auditHistory.description;
+            })}
           </p>
         </div>
         <div className="hidden shrink-0 pt-1 md:block">
@@ -120,16 +133,28 @@ function AuditStateMessageBody({
         : ClipboardList;
   const title =
     kind === "error"
-      ? t("auditHistory.states.errorTitle")
+      ? t(($) => {
+          return $.auditHistory.states.errorTitle;
+        })
       : kind === "no-results"
-        ? t("auditHistory.states.noResultsTitle")
-        : t("auditHistory.states.emptyTitle");
+        ? t(($) => {
+            return $.auditHistory.states.noResultsTitle;
+          })
+        : t(($) => {
+            return $.auditHistory.states.emptyTitle;
+          });
   const description =
     kind === "error"
-      ? t("auditHistory.states.errorDescription")
+      ? t(($) => {
+          return $.auditHistory.states.errorDescription;
+        })
       : kind === "no-results"
-        ? t("auditHistory.states.noResultsDescription")
-        : t("auditHistory.states.emptyDescription");
+        ? t(($) => {
+            return $.auditHistory.states.noResultsDescription;
+          })
+        : t(($) => {
+            return $.auditHistory.states.emptyDescription;
+          });
 
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2.5 px-6 py-14 text-center">
@@ -148,7 +173,9 @@ function AuditStateMessageBody({
           className="mt-2"
           onClick={onRetry}
         >
-          {t("auditHistory.states.tryAgain")}
+          {t(($) => {
+            return $.auditHistory.states.tryAgain;
+          })}
         </Button>
       ) : kind === "no-results" ? (
         <Button
@@ -157,7 +184,9 @@ function AuditStateMessageBody({
           className="mt-2"
           onClick={onClearFilters}
         >
-          {t("auditHistory.states.clearFilters")}
+          {t(($) => {
+            return $.auditHistory.states.clearFilters;
+          })}
         </Button>
       ) : (
         <Link
@@ -167,7 +196,9 @@ function AuditStateMessageBody({
             "mt-2 no-underline",
           )}
         >
-          {t("auditHistory.states.viewConnectors")}
+          {t(($) => {
+            return $.auditHistory.states.viewConnectors;
+          })}
         </Link>
       )}
     </div>
@@ -196,8 +227,12 @@ function AuditStateSurface({
       <div className="flex items-center justify-between border-b border-divider/50 px-5 py-4 text-xs text-muted-foreground">
         <span>
           {kind === "loading"
-            ? t("auditHistory.states.loadingHeader")
-            : t("auditHistory.title")}
+            ? t(($) => {
+                return $.auditHistory.states.loadingHeader;
+              })
+            : t(($) => {
+                return $.auditHistory.title;
+              })}
         </span>
         <span>{zoneLabel}</span>
       </div>
@@ -234,13 +269,21 @@ function AuditStateSurface({
             <RefreshCw className="size-3.5 animate-spin" aria-hidden="true" />
           )}
           {kind === "loading"
-            ? t("auditHistory.states.loadingFooter")
+            ? t(($) => {
+                return $.auditHistory.states.loadingFooter;
+              })
             : kind === "error"
-              ? t("auditHistory.states.errorFooter")
-              : t("auditHistory.states.emptyFooter")}
+              ? t(($) => {
+                  return $.auditHistory.states.errorFooter;
+                })
+              : t(($) => {
+                  return $.auditHistory.states.emptyFooter;
+                })}
         </span>
         <Button type="button" variant="quiet" size="sm" disabled>
-          {t("auditHistory.pagination.next")}
+          {t(($) => {
+            return $.auditHistory.pagination.next;
+          })}
           <ChevronRight className="size-3.5" aria-hidden="true" />
         </Button>
       </footer>

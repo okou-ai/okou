@@ -119,10 +119,16 @@ function CredentialFields({
       : undefined;
     const configured = configuredKeys.has(field.key);
     const status = field.required
-      ? t("connectors.card.required")
-      : t("connectors.card.optional");
+      ? t(($) => {
+          return $.connectors.card.required;
+        })
+      : t(($) => {
+          return $.connectors.card.optional;
+        });
     const configuredStatus = configured
-      ? t("connectors.custom.connect.configured")
+      ? t(($) => {
+          return $.connectors.custom.connect.configured;
+        })
       : null;
 
     return (
@@ -179,13 +185,23 @@ function ConnectDialogFooter({
   const { t } = useTranslation();
   const submitLabel = submitting
     ? authorization || noAuth
-      ? t("connectors.custom.connect.connecting")
-      : t("connectors.custom.connect.saving")
+      ? t(($) => {
+          return $.connectors.custom.connect.connecting;
+        })
+      : t(($) => {
+          return $.connectors.custom.connect.saving;
+        })
     : authorization
-      ? t("connectors.custom.connect.continue")
+      ? t(($) => {
+          return $.connectors.custom.connect.continue;
+        })
       : noAuth
-        ? t("connectors.custom.connect.connect")
-        : t("connectors.custom.connect.save");
+        ? t(($) => {
+            return $.connectors.custom.connect.connect;
+          })
+        : t(($) => {
+            return $.connectors.custom.connect.save;
+          });
   return (
     <DialogFooter>
       <Button
@@ -194,7 +210,9 @@ function ConnectDialogFooter({
         onClick={onClose}
         disabled={submitting && !authorization}
       >
-        {t("connectors.actions.cancel")}
+        {t(($) => {
+          return $.connectors.actions.cancel;
+        })}
       </Button>
       <Button type="submit" disabled={!canSubmit}>
         {submitLabel}
@@ -386,7 +404,9 @@ function CustomConnectorSecretDescription({
   }
   return (
     <p className="text-sm text-muted-foreground">
-      {t("connectors.custom.connect.description")}
+      {t(($) => {
+        return $.connectors.custom.connect.description;
+      })}
     </p>
   );
 }
@@ -468,7 +488,9 @@ function CustomConnectorConnectDialogContent({
       <DialogContent
         maxWidth="md"
         aria-describedby={undefined}
-        closeLabel={t("connectors.actions.close")}
+        closeLabel={t(($) => {
+          return $.connectors.actions.close;
+        })}
       >
         <CustomConnectorConnectHeader connector={connector} />
         <CustomConnectorSecretDescription connector={connector} />
@@ -490,7 +512,9 @@ function CustomConnectorConnectDialogContent({
           />
           {!setupAvailable && (
             <p role="alert" className="text-sm text-muted-foreground">
-              {t("connectors.accounts.setupUnavailable")}
+              {t(($) => {
+                return $.connectors.accounts.setupUnavailable;
+              })}
             </p>
           )}
         </div>
@@ -515,9 +539,12 @@ function CustomConnectorConnectHeader({
           size={20}
         />
         <DialogTitle>
-          {t("connectors.custom.connect.title", {
-            connector: connector.displayName,
-          })}
+          {t(
+            ($) => {
+              return $.connectors.custom.connect.title;
+            },
+            { connector: connector.displayName },
+          )}
         </DialogTitle>
       </div>
     </DialogHeader>

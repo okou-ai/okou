@@ -185,7 +185,9 @@ function MeUsage({
   const { creditLabel, loading } = useCreditBalance(
     isAdmin.state === "hasData" && isAdmin.data === true,
   );
-  const usageLabel = t("usage.displayNames.usage");
+  const usageLabel = t(($) => {
+    return $.usage.displayNames.usage;
+  });
 
   return (
     <section
@@ -225,19 +227,30 @@ function MeNavigation({
         </MeMenu>
       )}
       <MeAction icon={Settings} onClick={actions.handleOpenSettings}>
-        {t("settings.accountMenu.settings")}
+        {t(($) => {
+          return $.settings.accountMenu.settings;
+        })}
       </MeAction>
 
       <MeLink icon={Route} pathname={ROUTES.workflows}>
-        {t("appShell.sidebar.navigation.workflows")}
+        {t(($) => {
+          return $.appShell.sidebar.navigation.workflows;
+        })}
       </MeLink>
       {auditEnabled && (
         <MeLink icon={ClipboardList} pathname={ROUTES.audit}>
-          {t("appShell.sidebar.navigation.audit")}
+          {t(($) => {
+            return $.appShell.sidebar.navigation.audit;
+          })}
         </MeLink>
       )}
       <MeLink icon={LayoutGrid} pathname={ROUTES.works}>
-        {t("appShell.sidebar.navigation.works", { assistantName })}
+        {t(
+          ($) => {
+            return $.appShell.sidebar.navigation.works;
+          },
+          { assistantName },
+        )}
       </MeLink>
       {profile.labEnabled && (
         <MeAction
@@ -246,7 +259,9 @@ function MeNavigation({
             actions.handleAccountAction("lab");
           }}
         >
-          {t("settings.accountMenu.lab")}
+          {t(($) => {
+            return $.settings.accountMenu.lab;
+          })}
         </MeAction>
       )}
     </div>
@@ -267,7 +282,9 @@ function MeAccounts({
       {profile.others.length > 0 && (
         <MeMenu
           icon={ArrowRightLeft}
-          label={t("settings.accountMenu.switchAccount")}
+          label={t(($) => {
+            return $.settings.accountMenu.switchAccount;
+          })}
         >
           <AccountSessionItems
             accounts={profile.others}
@@ -276,14 +293,18 @@ function MeAccounts({
         </MeMenu>
       )}
       <MeAction icon={Plus} onClick={actions.handleAddAccount}>
-        {t("settings.accountMenu.addAccount")}
+        {t(($) => {
+          return $.settings.accountMenu.addAccount;
+        })}
       </MeAction>
       <MeLink
         icon={DatabaseBackup}
         pathname={ROUTES.exportData}
         target="_blank"
       >
-        {t("settings.accountMenu.exportData")}
+        {t(($) => {
+          return $.settings.accountMenu.exportData;
+        })}
       </MeLink>
       <MeAction
         icon={LogOut}
@@ -291,7 +312,9 @@ function MeAccounts({
           actions.handleAccountAction("signout");
         }}
       >
-        {t("settings.accountMenu.signOut")}
+        {t(($) => {
+          return $.settings.accountMenu.signOut;
+        })}
       </MeAction>
     </div>
   );
@@ -309,7 +332,9 @@ export function PwaMePage() {
     <div data-slot="pwa-me-page" className="flex min-h-0 flex-1 flex-col">
       <header className="shrink-0 px-4 py-3">
         <h1 className="text-xl font-semibold text-foreground">
-          {t("appShell.pwaNavigation.me")}
+          {t(($) => {
+            return $.appShell.pwaNavigation.me;
+          })}
         </h1>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">

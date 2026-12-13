@@ -2,7 +2,7 @@ import { command, computed } from "ccstate";
 import { teamsConnectContract } from "@okouai/api-contracts/contracts/teams-connect";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { orgRoute } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, queryOf } from "../context/request";
 import {
   disconnectTeamsConnection$,
@@ -152,8 +152,22 @@ const disconnectInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
+const teamsConnectAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
+} as const;
+
 export const teamsConnectRoutes: readonly RouteEntry[] = [
-  orgRoute(teamsConnectContract.getStatus, getTeamsConnectStatusInner$),
-  orgRoute(teamsConnectContract.connect, connectInner$),
-  orgRoute(teamsConnectContract.disconnect, disconnectInner$),
+  {
+    route: teamsConnectContract.getStatus,
+    handler: authRoute(teamsConnectAuth, getTeamsConnectStatusInner$),
+  },
+  {
+    route: teamsConnectContract.connect,
+    handler: authRoute(teamsConnectAuth, connectInner$),
+  },
+  {
+    route: teamsConnectContract.disconnect,
+    handler: authRoute(teamsConnectAuth, disconnectInner$),
+  },
 ];

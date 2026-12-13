@@ -20,21 +20,31 @@ function useJourneyHeading(group: AuditJourneyGroup): string {
     case "thread": {
       return (
         group.threadTitle ??
-        t("auditHistory.fallbacks.conversation", {
-          id: formatShortId(group.threadId, 4, 4),
-        })
+        t(
+          ($) => {
+            return $.auditHistory.fallbacks.conversation;
+          },
+          { id: formatShortId(group.threadId, 4, 4) },
+        )
       );
     }
     case "run": {
-      return t("auditHistory.journey.backgroundRun", {
-        id: formatShortId(group.runId, 4, 4),
-      });
+      return t(
+        ($) => {
+          return $.auditHistory.journey.backgroundRun;
+        },
+        { id: formatShortId(group.runId, 4, 4) },
+      );
     }
     case "user_changes": {
-      return t("auditHistory.journey.otherChanges");
+      return t(($) => {
+        return $.auditHistory.journey.otherChanges;
+      });
     }
     case "system_activity": {
-      return t("auditHistory.journey.otherChanges");
+      return t(($) => {
+        return $.auditHistory.journey.otherChanges;
+      });
     }
   }
 }
@@ -114,19 +124,27 @@ function JourneyCard({
           title={auditJourneyScopeText(group.scopeKind)}
           className="text-[11px] text-muted-foreground"
         >
-          {t("auditHistory.journey.recordsOnPage", {
-            count: group.steps.length,
-          })}
+          {t(
+            ($) => {
+              return $.auditHistory.journey.recordsOnPage;
+            },
+            { count: group.steps.length },
+          )}
         </span>
         <p className="w-full text-[11px] tabular-nums text-muted-foreground">
-          {t("auditHistory.dates.dayWithZone", {
-            day: formatJourneyWindow(
-              group.earliestOccurredAt,
-              group.latestOccurredAt,
-              formatters,
-            ),
-            zone: formatters.zoneLabel,
-          })}
+          {t(
+            ($) => {
+              return $.auditHistory.dates.dayWithZone;
+            },
+            {
+              day: formatJourneyWindow(
+                group.earliestOccurredAt,
+                group.latestOccurredAt,
+                formatters,
+              ),
+              zone: formatters.zoneLabel,
+            },
+          )}
         </p>
       </header>
       {group.steps.map((event) => {

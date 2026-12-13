@@ -4,14 +4,11 @@ import { describe, expect, it } from "vitest";
 import { schema } from "../index";
 import { sshCredentials } from "../schema/ssh-credential";
 import { sshConnections } from "../schema/ssh-connection";
-import { sshConnections as runtimeSshConnections } from "../runtime/ssh-connection";
 import { cloudflareAccessConfigs } from "../schema/cloudflare-access-config";
 import { tailscaleConfigs } from "../schema/tailscale-config";
 
 describe("SSH connection schema", () => {
-  it("exports the standalone SSH tables", () => {
-    expect(schema.sshConnections).toBe(runtimeSshConnections);
-    expect(schema.sshCredentials).toBe(sshCredentials);
+  it("exports network configurations", () => {
     expect(schema.cloudflareAccessConfigs).toBe(cloudflareAccessConfigs);
     expect(schema.tailscaleConfigs).toBe(tailscaleConfigs);
   });

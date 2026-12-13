@@ -2,7 +2,7 @@ import { onboardingDraftContract } from "@okouai/api-contracts/contracts/onboard
 import { command } from "ccstate";
 import { conflict, notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { orgSessionRoute } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
@@ -13,6 +13,11 @@ import {
 } from "../services/onboarding-draft.service";
 import { needsOnboarding } from "../services/onboarding.service";
 
+const authOptions = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
+  accept: ["session"],
+} as const;
 const unavailable = notFound("Onboarding draft is unavailable");
 const saveBody$ = bodyResultOf(onboardingDraftContract.save);
 
@@ -68,6 +73,12 @@ const saveDraft$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 export const onboardingDraftRoutes: readonly RouteEntry[] = [
-  orgSessionRoute(onboardingDraftContract.get, getDraft$),
-  orgSessionRoute(onboardingDraftContract.save, saveDraft$),
+  {
+    route: onboardingDraftContract.get,
+    handler: authRoute(authOptions, getDraft$),
+  },
+  {
+    route: onboardingDraftContract.save,
+    handler: authRoute(authOptions, saveDraft$),
+  },
 ];

@@ -163,8 +163,15 @@ pane stationary. Closing expanded Full Code finishes its exit across the
 window as the split layout returns. Wide For You and search detail deselection
 keep their existing Back behavior on release.
 
-The preview is a visual snapshot with no controls or focus.
-Use the themed background when the source has yet to be drawn, including
+The primary workspace, its phone and expanded-code panes, and the Settings
+and direct tool destinations reveal the live source during predictive Back.
+Keep the revealed page out of input, keyboard navigation and accessibility.
+Only the current page can handle Back. Show available content during the
+gesture, but wait until it commits to load a hosted presentation, prepare
+media, or fetch a mail batch for the revealed page.
+
+Within secondary detail transitions, the preview is a visual snapshot.
+Use the themed background when its source has yet to be drawn, including
 after reopening or following a deep link, or when window size, density,
 font scale, theme or language has changed. Use the same background for
 conversations, editors and previews whose live native views or redraw cost
@@ -173,14 +180,15 @@ in a mixed gallery because adjacent pages can contain native surfaces. Keep
 the current page interactive until the gesture completes. On release, finish
 from the current position.
 On cancellation, return to the original position with the same content,
-focus and scroll state.
+focus and scroll state. Retire the gesture and its rewind when either route
+changes or the active page is covered. A page revealed again handles a fresh
+Back action.
 
 When Workspace Search owns Back, contract the toolbar and reveal Home as the
-gesture progresses. Keep the Home preview through visits to search results.
-If Home has no compatible preview, including after reopening or a layout or
-appearance change, keep the Search toolbar and results fully visible and
-stationary while dragging. Cancelling keeps the search field, selection, query
-and result position. Completing closes Search using the same return behavior
+gesture progresses. Compose Home live on demand, including after reopening
+or a layout or appearance change. Keep Home hidden from accessibility and
+input until the gesture commits. Cancelling keeps the search field, selection,
+query and result position. Completing closes Search using the same return behavior
 as its toolbar Back button. In a wide layout Search keeps this priority when
 Conversation Find shows results or a selected match. Returning from a selected
 Find match to results, same-chat anchor jumps, share selection, and the

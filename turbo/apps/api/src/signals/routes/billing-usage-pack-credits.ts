@@ -6,7 +6,7 @@ import { nowDate } from "../../lib/time";
 import { billingUsagePackCreditsContract } from "@okouai/api-contracts/contracts/billing";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { orgRoute } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { db$ } from "../external/db";
 import {
   activeUsagePackAllocationReadPlan,
@@ -74,5 +74,11 @@ const getUsagePackCredits$ = command(async ({ get }, signal: AbortSignal) => {
 });
 
 export const billingUsagePackCreditsRoutes: readonly RouteEntry[] = [
-  orgRoute(billingUsagePackCreditsContract.get, getUsagePackCredits$),
+  {
+    route: billingUsagePackCreditsContract.get,
+    handler: authRoute(
+      { requireOrganization: true, missingOrganizationStatus: 401 },
+      getUsagePackCredits$,
+    ),
+  },
 ];

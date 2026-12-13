@@ -8,7 +8,7 @@ import { and, desc, eq, getTableColumns, or, sql } from "drizzle-orm";
 
 import { conflict, notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { createClerkReadContext } from "../external/clerk";
 import { db$, writeDb$ } from "../external/db";
@@ -37,14 +37,24 @@ import {
 import { loadUserDisplayNames$ } from "../services/user-profile-directory.service";
 import type { RouteEntry } from "../route-entry";
 
-const templateReadRoute = bindOrgAuth({ requiredCapability: "agent:read" });
+const templateReadAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
+  requiredCapability: "agent:read",
+} as const;
 
-const templateWriteRoute = bindOrgAuth({ requiredCapability: "agent:write" });
+const templateWriteAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
+  requiredCapability: "agent:write",
+} as const;
 
 /** Publishing is done by the reverse run, not by the browser session. */
-const templatePublishRoute = bindOrgAuth({
+const templatePublishAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
   requiredCapability: "user-template:write",
-});
+} as const;
 
 function templateNotFound(templateId: string) {
   return notFound(`User template not found: ${templateId}`);
@@ -644,17 +654,32 @@ const deleteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 export const userTemplatesRoutes: readonly RouteEntry[] = [
-  templatePublishRoute(userTemplatesContract.publish, publishInner$),
-  templateReadRoute(userTemplatesContract.list, listInner$),
-  templateReadRoute(userTemplatesContract.get, getInner$),
-  templateReadRoute(
-    userTemplatesContract.resolvePreviewUrls,
-    resolvePreviewUrlsInner$,
-  ),
-  templatePublishRoute(
-    userTemplatesContract.replacePackage,
-    replacePackageInner$,
-  ),
-  templateWriteRoute(userTemplatesContract.update, updateInner$),
-  templateWriteRoute(userTemplatesContract.delete, deleteInner$),
+  {
+    route: userTemplatesContract.publish,
+    handler: authRoute(templatePublishAuth, publishInner$),
+  },
+  {
+    route: userTemplatesContract.list,
+    handler: authRoute(templateReadAuth, listInner$),
+  },
+  {
+    route: userTemplatesContract.get,
+    handler: authRoute(templateReadAuth, getInner$),
+  },
+  {
+    route: userTemplatesContract.resolvePreviewUrls,
+    handler: authRoute(templateReadAuth, resolvePreviewUrlsInner$),
+  },
+  {
+    route: userTemplatesContract.replacePackage,
+    handler: authRoute(templatePublishAuth, replacePackageInner$),
+  },
+  {
+    route: userTemplatesContract.update,
+    handler: authRoute(templateWriteAuth, updateInner$),
+  },
+  {
+    route: userTemplatesContract.delete,
+    handler: authRoute(templateWriteAuth, deleteInner$),
+  },
 ];

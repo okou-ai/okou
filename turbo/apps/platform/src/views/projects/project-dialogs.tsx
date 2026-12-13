@@ -59,7 +59,11 @@ function ProjectNameField() {
   const setName = useSet(setProjectEditorName$);
   return (
     <label htmlFor="project-name" className="flex flex-col gap-1.5">
-      <span className="text-sm font-medium">{t("projects.name")}</span>
+      <span className="text-sm font-medium">
+        {t(($) => {
+          return $.projects.name;
+        })}
+      </span>
       <Input
         id="project-name"
         value={name}
@@ -129,10 +133,18 @@ function ProjectEditor({ dialog }: { dialog: EditorDialog }) {
         <DialogHeader>
           <DialogTitle>
             {dialog.projectId
-              ? t("projects.renameProject")
-              : t("projects.create")}
+              ? t(($) => {
+                  return $.projects.renameProject;
+                })
+              : t(($) => {
+                  return $.projects.create;
+                })}
           </DialogTitle>
-          <DialogDescription>{t("projects.description")}</DialogDescription>
+          <DialogDescription>
+            {t(($) => {
+              return $.projects.description;
+            })}
+          </DialogDescription>
         </DialogHeader>
         <form
           className="flex flex-col gap-5"
@@ -162,7 +174,9 @@ function ProjectEditor({ dialog }: { dialog: EditorDialog }) {
           )}
           {error && (
             <p role="alert" className="text-sm text-destructive">
-              {t("projects.saveError")}
+              {t(($) => {
+                return $.projects.saveError;
+              })}
             </p>
           )}
           <DialogFooter>
@@ -170,7 +184,13 @@ function ProjectEditor({ dialog }: { dialog: EditorDialog }) {
               type="submit"
               disabled={pending || !name.trim() || duplicateProject !== null}
             >
-              {pending ? t("projects.saving") : t("projects.save")}
+              {pending
+                ? t(($) => {
+                    return $.projects.saving;
+                  })
+                : t(($) => {
+                    return $.projects.save;
+                  })}
             </Button>
           </DialogFooter>
         </form>
@@ -199,9 +219,17 @@ function MembershipSurface({
         onOpenChange={onOpenChange}
         onOpenChangeComplete={onOpenChangeComplete}
       >
-        <DrawerContent closeLabel={t("projects.close")}>
+        <DrawerContent
+          closeLabel={t(($) => {
+            return $.projects.close;
+          })}
+        >
           <DrawerHeader>
-            <DrawerTitle>{t("projects.moveTitle")}</DrawerTitle>
+            <DrawerTitle>
+              {t(($) => {
+                return $.projects.moveTitle;
+              })}
+            </DrawerTitle>
           </DrawerHeader>
           {children}
         </DrawerContent>
@@ -218,7 +246,9 @@ function MembershipSurface({
         anchor={dialog.anchor}
         align="end"
         className="w-72 p-2"
-        aria-label={t("projects.moveTitle")}
+        aria-label={t(($) => {
+          return $.projects.moveTitle;
+        })}
       >
         {children}
       </PopoverContent>
@@ -252,7 +282,9 @@ function MembershipActions({
         }}
       >
         <Plus size={16} />
-        {t("projects.fromChat")}
+        {t(($) => {
+          return $.projects.fromChat;
+        })}
       </Button>
       {current && (
         <Button
@@ -263,7 +295,9 @@ function MembershipActions({
             return detach(onSelect(null), Reason.DomCallback);
           }}
         >
-          {t("projects.remove")}
+          {t(($) => {
+            return $.projects.remove;
+          })}
         </Button>
       )}
     </div>
@@ -304,8 +338,12 @@ function ProjectMembershipPicker({
   const content = (
     <div className="flex min-h-0 flex-col gap-2">
       <Input
-        aria-label={t("projects.search")}
-        placeholder={t("projects.search")}
+        aria-label={t(($) => {
+          return $.projects.search;
+        })}
+        placeholder={t(($) => {
+          return $.projects.search;
+        })}
         value={search}
         onChange={(event) => {
           return setSearch(event.target.value);
@@ -315,7 +353,9 @@ function ProjectMembershipPicker({
       />
       <div
         className="max-h-64 overflow-y-auto"
-        aria-label={t("projects.projects")}
+        aria-label={t(($) => {
+          return $.projects.projects;
+        })}
       >
         {matches.map((project) => {
           return (
@@ -336,7 +376,9 @@ function ProjectMembershipPicker({
         })}
         {matches.length === 0 && (
           <p className="p-2 text-sm text-muted-foreground">
-            {t("projects.noMatches")}
+            {t(($) => {
+              return $.projects.noMatches;
+            })}
           </p>
         )}
       </div>
@@ -349,7 +391,9 @@ function ProjectMembershipPicker({
       />
       {moving.state === "hasError" && (
         <p role="alert" className="px-2 text-sm text-destructive">
-          {t("projects.moveError")}
+          {t(($) => {
+            return $.projects.moveError;
+          })}
         </p>
       )}
     </div>
@@ -386,7 +430,9 @@ function ProjectDeleteChoices({
     <>
       <div className="flex flex-col gap-2">
         <Button disabled={disabled} onClick={onDeleteProject}>
-          {t("projects.deleteProjectOnly")}
+          {t(($) => {
+            return $.projects.deleteProjectOnly;
+          })}
         </Button>
         {threads.length > 0 && (
           <Button
@@ -394,13 +440,20 @@ function ProjectDeleteChoices({
             disabled={disabled}
             onClick={onConfirmThreads}
           >
-            {t("projects.deleteProjectAndThreads", { count: threads.length })}
+            {t(
+              ($) => {
+                return $.projects.deleteProjectAndThreads;
+              },
+              { count: threads.length },
+            )}
           </Button>
         )}
       </div>
       {confirmError && (
         <p role="alert" className="text-sm text-destructive">
-          {t("projects.loadThreadsError")}
+          {t(($) => {
+            return $.projects.loadThreadsError;
+          })}
         </p>
       )}
     </>
@@ -428,33 +481,49 @@ function ProjectDeleteConfirmation({
         );
       }}
       showCloseButton={!pending}
-      closeLabel={t("projects.close")}
+      closeLabel={t(($) => {
+        return $.projects.close;
+      })}
     >
       <DialogHeader>
-        <DialogTitle>{t("projects.deleteThreadsTitle")}</DialogTitle>
-        <DialogDescription>
-          {t("projects.deleteThreadsDescription", {
-            count: confirmation?.length ?? 0,
+        <DialogTitle>
+          {t(($) => {
+            return $.projects.deleteThreadsTitle;
           })}
+        </DialogTitle>
+        <DialogDescription>
+          {t(
+            ($) => {
+              return $.projects.deleteThreadsDescription;
+            },
+            { count: confirmation?.length ?? 0 },
+          )}
         </DialogDescription>
       </DialogHeader>
       <ul className="max-h-48 overflow-y-auto text-sm">
         {confirmation?.map((thread) => {
           return (
             <li key={thread.id} className="truncate py-1">
-              {thread.title ?? t("projects.untitledThread")}
+              {thread.title ??
+                t(($) => {
+                  return $.projects.untitledThread;
+                })}
             </li>
           );
         })}
       </ul>
       {changed && (
         <p role="alert" className="text-sm text-muted-foreground">
-          {t("projects.threadsChanged")}
+          {t(($) => {
+            return $.projects.threadsChanged;
+          })}
         </p>
       )}
       {hasError && (
         <p role="alert" className="text-sm text-destructive">
-          {t("projects.deleteThreadsError")}
+          {t(($) => {
+            return $.projects.deleteThreadsError;
+          })}
         </p>
       )}
       <DialogFooter>
@@ -464,12 +533,18 @@ function ProjectDeleteConfirmation({
           disabled={pending}
           onClick={back}
         >
-          {t("projects.back")}
+          {t(($) => {
+            return $.projects.back;
+          })}
         </Button>
         <Button variant="destructive" disabled={pending} onClick={onDelete}>
           {pending
-            ? t("projects.deletingThreads")
-            : t("projects.confirmDeleteThreads")}
+            ? t(($) => {
+                return $.projects.deletingThreads;
+              })
+            : t(($) => {
+                return $.projects.confirmDeleteThreads;
+              })}
         </Button>
       </DialogFooter>
     </DialogContent>
@@ -508,12 +583,20 @@ function DeleteProjectDialog({
       <DialogContent
         hideWhenNestedOpen
         showCloseButton={!pending}
-        closeLabel={t("projects.close")}
+        closeLabel={t(($) => {
+          return $.projects.close;
+        })}
       >
         <DialogHeader>
-          <DialogTitle>{t("projects.deleteTitle")}</DialogTitle>
+          <DialogTitle>
+            {t(($) => {
+              return $.projects.deleteTitle;
+            })}
+          </DialogTitle>
           <DialogDescription>
-            {t("projects.deleteChoiceDescription")}
+            {t(($) => {
+              return $.projects.deleteChoiceDescription;
+            })}
           </DialogDescription>
         </DialogHeader>
         <ProjectDeleteChoices

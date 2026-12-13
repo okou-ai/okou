@@ -24,7 +24,9 @@ export function formatCodexResetCredits(
   expiresAt?: string | null,
 ): string {
   if (value === null || value === undefined) {
-    return i18n.t("settings.models.reset.remainingUnavailable");
+    return i18n.t(($) => {
+      return $.settings.models.reset.remainingUnavailable;
+    });
   }
 
   // Nothing is left to expire once the count reaches zero, so the deadline is
@@ -34,17 +36,27 @@ export function formatCodexResetCredits(
       ? formatCodexResetCreditExpiry(expiresAt ?? null, numberFormat)
       : null;
   if (expiry) {
-    return i18n.t("settings.models.reset.remainingWithExpiry", {
-      count: value,
-      value: numberFormat.format(value),
-      expiry: expiry.relativeText,
-    });
+    return i18n.t(
+      ($) => {
+        return $.settings.models.reset.remainingWithExpiry;
+      },
+      {
+        count: value,
+        value: numberFormat.format(value),
+        expiry: expiry.relativeText,
+      },
+    );
   }
 
-  return i18n.t("settings.models.reset.remaining", {
-    count: value,
-    value: numberFormat.format(value),
-  });
+  return i18n.t(
+    ($) => {
+      return $.settings.models.reset.remaining;
+    },
+    {
+      count: value,
+      value: numberFormat.format(value),
+    },
+  );
 }
 
 function formatCodexResetCreditsDisplay(
@@ -52,7 +64,9 @@ function formatCodexResetCreditsDisplay(
   numberFormat: Intl.NumberFormat,
 ): string {
   if (value === null) {
-    return i18n.t("settings.models.reset.remainingUnknown");
+    return i18n.t(($) => {
+      return $.settings.models.reset.remainingUnknown;
+    });
   }
   return formatCodexResetCredits(value, numberFormat);
 }
@@ -154,7 +168,11 @@ export function CodexResetUsageDialog({
         }
       }}
     >
-      <DialogContent closeLabel={t("settings.shared.close")}>
+      <DialogContent
+        closeLabel={t(($) => {
+          return $.settings.shared.close;
+        })}
+      >
         <CodexResetUsageDialogBody
           resetCredits={resetCredits}
           resetting={resetting}
@@ -181,11 +199,20 @@ function CodexResetUsageDialogBody({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{t("settings.models.reset.title")}</DialogTitle>
-        <DialogDescription>
-          {t("settings.models.reset.confirmDescription", {
-            remaining,
+        <DialogTitle>
+          {t(($) => {
+            return $.settings.models.reset.title;
           })}
+        </DialogTitle>
+        <DialogDescription>
+          {t(
+            ($) => {
+              return $.settings.models.reset.confirmDescription;
+            },
+            {
+              remaining,
+            },
+          )}
         </DialogDescription>
       </DialogHeader>
       {error && (
@@ -202,7 +229,9 @@ function CodexResetUsageDialogBody({
             onOpenChange(false);
           }}
         >
-          {t("settings.shared.cancel")}
+          {t(($) => {
+            return $.settings.shared.cancel;
+          })}
         </Button>
         <Button
           type="button"
@@ -210,8 +239,12 @@ function CodexResetUsageDialogBody({
           onClick={onConfirm}
         >
           {resetting
-            ? t("settings.models.reset.progress")
-            : t("settings.models.actions.resetUsage")}
+            ? t(($) => {
+                return $.settings.models.reset.progress;
+              })
+            : t(($) => {
+                return $.settings.models.actions.resetUsage;
+              })}
         </Button>
       </DialogFooter>
     </>

@@ -157,7 +157,13 @@ export const setupSharedArtifact$ = command(
         : null,
       signal,
     );
-    set(updateDocumentTitle$, artifact?.filename ?? i18n.t("artifacts.title"));
+    set(
+      updateDocumentTitle$,
+      artifact?.filename ??
+        i18n.t(($) => {
+          return $.artifacts.title;
+        }),
+    );
     set(
       updatePage$,
       createElement(SharedArtifactPage, {

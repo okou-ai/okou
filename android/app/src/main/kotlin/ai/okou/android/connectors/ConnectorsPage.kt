@@ -3,6 +3,9 @@ package ai.okou.android.connectors
 import ai.okou.android.ContentEmpty
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LiveDestinationBackHandler
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
@@ -27,7 +30,6 @@ import ai.okou.android.updateFocusOutline
 import ai.okou.android.workspaceSearchEmptyBottomPadding
 import ai.okou.android.workspaceSegmentedListItemColors
 import ai.okou.android.workspaceToolListItemShapes
-import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -179,7 +181,7 @@ internal fun DirectConnectorDetailScreen(
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
 
-    if (ownsVisibility) {
+    if (ownsVisibility && LocalDestinationInteractive.current) {
         ConnectorVisibilityLifecycle(model, open = true)
         DisposableEffect(model) {
             model?.setFilter(null)
@@ -196,7 +198,7 @@ internal fun DirectConnectorDetailScreen(
         close()
     }
 
-    BackHandler(enabled = handleSystemBack, onBack = ::closeDetail)
+    LiveDestinationBackHandler(enabled = handleSystemBack, onBack = ::closeDetail)
     ConnectorDetailHost(
         model = model,
         state = state,
@@ -241,13 +243,16 @@ internal fun ConnectorDetailHost(
     viewport: IntSize = currentWindowSizeDp(),
     permissionTime: Instant? = null,
 ) {
+    val interactive = LocalDestinationInteractive.current
     SideEffect {
-        detailAnnouncements.retain(
-            listOfNotNull(
-                state.detail.failureRound,
-                state.accounts.failureRound,
-            ),
-        )
+        if (interactive) {
+            detailAnnouncements.retain(
+                listOfNotNull(
+                    state.detail.failureRound,
+                    state.accounts.failureRound,
+                ),
+            )
+        }
     }
     if (selected != null) {
         key(selected) {
@@ -294,7 +299,7 @@ internal fun ConnectorDetailHost(
                     restorePermissionsFocus = true
                 }
             }
-            if (showPermissions && model != null && matchingState != null) {
+            if (interactive && showPermissions && model != null && matchingState != null) {
                 DisposableEffect(model, selected) {
                     model.showPermissions()
                     onDispose { model.hidePermissions(selected, discardDraft = false) }
@@ -303,7 +308,12 @@ internal fun ConnectorDetailHost(
             val detailResolved =
                 matchingState?.detail?.data != null || matchingState?.detail?.failure != null
             val showsEntry = matchingState?.detail?.data?.hasPermissions == true
-            LaunchedEffect(model, selected, showPermissions, matchingState?.permissionSave) {
+            LaunchedWhenInteractive(
+                model,
+                selected,
+                showPermissions,
+                matchingState?.permissionSave,
+            ) {
                 if (
                     !showPermissions &&
                         matchingState != null &&
@@ -312,7 +322,12 @@ internal fun ConnectorDetailHost(
                     model?.hidePermissions(selected)
                 }
             }
-            LaunchedEffect(showPermissions, showsEntry, detailResolved, restorePermissionsFocus) {
+            LaunchedWhenInteractive(
+                showPermissions,
+                showsEntry,
+                detailResolved,
+                restorePermissionsFocus,
+            ) {
                 if (!showPermissions && restorePermissionsFocus && detailResolved) {
                     if (showsEntry) {
                         withFrameNanos {}

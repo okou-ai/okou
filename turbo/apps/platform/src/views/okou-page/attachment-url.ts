@@ -281,7 +281,11 @@ export async function downloadAttachmentUrl(
     triggerBlobDownload(blob, filename, signal);
     return;
   }
-  toast.error(i18n.t("artifacts.toasts.downloadFailed"));
+  toast.error(
+    i18n.t(($) => {
+      return $.artifacts.toasts.downloadFailed;
+    }),
+  );
 }
 
 export async function copyAttachmentLinkToClipboard(
@@ -293,8 +297,18 @@ export async function copyAttachmentLinkToClipboard(
   const copied = await writeToClipboard(publicAttachmentUrl(url));
   signal?.throwIfAborted();
   if (copied) {
-    toast.success(i18n.t("artifacts.toasts.linkCopied"), { id: toastId });
+    toast.success(
+      i18n.t(($) => {
+        return $.artifacts.toasts.linkCopied;
+      }),
+      { id: toastId },
+    );
     return;
   }
-  toast.error(i18n.t("artifacts.toasts.copyLinkFailed"), { id: toastId });
+  toast.error(
+    i18n.t(($) => {
+      return $.artifacts.toasts.copyLinkFailed;
+    }),
+    { id: toastId },
+  );
 }

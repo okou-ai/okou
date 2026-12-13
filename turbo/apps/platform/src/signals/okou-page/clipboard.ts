@@ -88,7 +88,9 @@ function escapeHtml(value: string): string {
 }
 
 function attachmentHeading(): string {
-  return i18n.t("chat.attachments.title");
+  return i18n.t(($) => {
+    return $.chat.attachments.title;
+  });
 }
 
 function supportedAttachmentHeadings(): readonly string[] {

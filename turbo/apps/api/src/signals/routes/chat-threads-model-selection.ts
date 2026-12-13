@@ -2,7 +2,7 @@ import { command } from "ccstate";
 import { chatThreadModelSelectionContract } from "@okouai/api-contracts/contracts/chat-threads";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { publishThreadListChanged } from "../external/realtime";
 import { notFound } from "../../lib/error";
@@ -67,14 +67,17 @@ const updateModelSelectionInner$ = command(
   },
 );
 
-const updateModelSelectionRoute = bindOrgAuth({
-  requiredCapability: "chat-thread:write",
-  oauthScope: "okou:chat:manage",
-});
-
 export const chatThreadModelSelectionRoutes: readonly RouteEntry[] = [
-  updateModelSelectionRoute(
-    chatThreadModelSelectionContract.update,
-    updateModelSelectionInner$,
-  ),
+  {
+    route: chatThreadModelSelectionContract.update,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        requiredCapability: "chat-thread:write",
+        oauthScope: "okou:chat:manage",
+      },
+      updateModelSelectionInner$,
+    ),
+  },
 ];

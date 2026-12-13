@@ -94,7 +94,12 @@ function ArtifactHoverCardImageThumbnail({
     <button
       type="button"
       onClick={onOpenPreview}
-      aria-label={t("chat.attachments.previewFile", { filename: title })}
+      aria-label={t(
+        ($) => {
+          return $.chat.attachments.previewFile;
+        },
+        { filename: title },
+      )}
       data-testid="artifact-hover-card-thumbnail"
       className="relative m-1 mb-0 block aspect-[16/10] overflow-hidden rounded-lg bg-nested-fill text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
@@ -202,7 +207,9 @@ function ArtifactHoverCardPrimaryAction({
         className={buttonVariants({ variant: "quiet", size: "xs" })}
       >
         <ExternalLink size={16} />
-        {t("artifacts.actions.openNewTab")}
+        {t(($) => {
+          return $.artifacts.actions.openNewTab;
+        })}
       </a>
     );
   }
@@ -210,14 +217,18 @@ function ArtifactHoverCardPrimaryAction({
     return (
       <Button type="button" variant="quiet" size="xs" onClick={onOpenPreview}>
         <Eye size={16} />
-        {t("artifacts.preview.badge")}
+        {t(($) => {
+          return $.artifacts.preview.badge;
+        })}
       </Button>
     );
   }
   return (
     <Button type="button" variant="quiet" size="xs" onClick={onDirectDownload}>
       <Download size={16} />
-      {t("artifacts.actions.download")}
+      {t(($) => {
+        return $.artifacts.actions.download;
+      })}
     </Button>
   );
 }
@@ -233,8 +244,12 @@ function ArtifactHoverCardCopyButton({
   const copiedUrl = useGet(copiedArtifactHoverCardUrl$);
   const copied = copiedUrl === copyTarget;
   const label = copied
-    ? t("artifacts.sharing.copied")
-    : t("artifacts.sharing.copyLink");
+    ? t(($) => {
+        return $.artifacts.sharing.copied;
+      })
+    : t(($) => {
+        return $.artifacts.sharing.copyLink;
+      });
   return (
     <Button
       showTooltip
@@ -292,7 +307,9 @@ function ArtifactHoverCardTrailingActions({
         className="size-7"
         shareUrl={shareUrl}
         url={url}
-        ariaLabel={t("artifacts.actions.shareArtifact")}
+        ariaLabel={t(($) => {
+          return $.artifacts.actions.shareArtifact;
+        })}
         onOpenChange={(open) => {
           setSubmenuOpen("share", open);
         }}
@@ -300,7 +317,9 @@ function ArtifactHoverCardTrailingActions({
       <ArtifactDownloadMenu
         surface="hover_card"
         className="size-7"
-        ariaLabel={t("artifacts.actions.downloadArtifact")}
+        ariaLabel={t(($) => {
+          return $.artifacts.actions.downloadArtifact;
+        })}
         artifactKind={artifactKind}
         contentType={contentType}
         previewKind={previewKind}

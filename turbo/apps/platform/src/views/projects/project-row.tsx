@@ -95,7 +95,13 @@ function ProjectFoldMenuItem({
   const shortcut = expanded
     ? GLOBAL_KEYBOARD_SHORTCUTS.collapseProject
     : GLOBAL_KEYBOARD_SHORTCUTS.expandProject;
-  const label = expanded ? t("projects.collapse") : t("projects.expand");
+  const label = expanded
+    ? t(($) => {
+        return $.projects.collapse;
+      })
+    : t(($) => {
+        return $.projects.expand;
+      });
   const Icon = expanded ? Folder : FolderOpen;
   return (
     <DropdownMenuItem
@@ -131,8 +137,12 @@ function ProjectMoveMenuItems({ project }: { project: Project }) {
         : GLOBAL_KEYBOARD_SHORTCUTS.moveChatPinDown;
     const label =
       direction < 0
-        ? t("chat.sidebar.movePinUp")
-        : t("chat.sidebar.movePinDown");
+        ? t(($) => {
+            return $.chat.sidebar.movePinUp;
+          })
+        : t(($) => {
+            return $.chat.sidebar.movePinDown;
+          });
     const Icon = direction < 0 ? ArrowUp : ArrowDown;
     return (
       <DropdownMenuItem
@@ -193,9 +203,14 @@ function ProjectMenu({
               "group/project-menu pointer-events-auto shrink-0",
               touch && "min-h-11 min-w-11",
             )}
-            aria-label={t("projects.options", {
-              name: project.name,
-            })}
+            aria-label={t(
+              ($) => {
+                return $.projects.options;
+              },
+              {
+                name: project.name,
+              },
+            )}
           />
         }
       >
@@ -228,7 +243,9 @@ function ProjectMenu({
           }}
         >
           <Pencil size={16} />
-          {t("projects.rename")}
+          {t(($) => {
+            return $.projects.rename;
+          })}
           <ChatThreadMenuShortcut shortcut={rename.binding} />
         </DropdownMenuItem>
         {archiveEnabled && (
@@ -247,8 +264,12 @@ function ProjectMenu({
               <Archive size={16} />
             )}
             {project.archived
-              ? t("chat.sidebar.unarchive")
-              : t("chat.sidebar.archive")}
+              ? t(($) => {
+                  return $.chat.sidebar.unarchive;
+                })
+              : t(($) => {
+                  return $.chat.sidebar.archive;
+                })}
             <ChatThreadMenuShortcut shortcut={toggleArchive.binding} />
           </DropdownMenuItem>
         )}
@@ -260,7 +281,9 @@ function ProjectMenu({
           }}
         >
           <Trash size={16} />
-          {t("projects.delete")}
+          {t(($) => {
+            return $.projects.delete;
+          })}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -285,7 +308,12 @@ function ProjectActions({
   // The state glyph stands where the menu dots would, so it keeps the menu
   // visible at rest and only the other actions wait for hover or focus.
   const resting = indicator !== null;
-  const label = t("projects.openHome", { name: project.name });
+  const label = t(
+    ($) => {
+      return $.projects.openHome;
+    },
+    { name: project.name },
+  );
   return (
     <div
       className={cn(
@@ -363,7 +391,12 @@ function ProjectTrigger({
       type="button"
       data-project-trigger=""
       aria-expanded={expanded}
-      aria-label={t("projects.toggle", { name: project.name })}
+      aria-label={t(
+        ($) => {
+          return $.projects.toggle;
+        },
+        { name: project.name },
+      )}
       aria-describedby={indicator !== null ? stateId : undefined}
       aria-keyshortcuts={shortcut.ariaKeyShortcuts}
       onClick={() => {
@@ -480,7 +513,9 @@ export function ProjectStatusRow({
           layout === "list" ? "h-14 px-3" : "h-8 px-2",
         )}
       >
-        {t("projects.empty")}
+        {t(($) => {
+          return $.projects.empty;
+        })}
       </p>
     );
   }
@@ -509,7 +544,9 @@ export function ProjectCreateButton({ touch = false }: { touch?: boolean }) {
 
   const open = useSet(openProjectEditor$);
 
-  const label = t("projects.create");
+  const label = t(($) => {
+    return $.projects.create;
+  });
   return (
     <TooltipProvider delay={200}>
       <Tooltip>

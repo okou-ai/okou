@@ -204,8 +204,12 @@ function usagePackPlanAction(
 
 function planName(tier: UsagePackPlanTier): string {
   return tier === "pro"
-    ? i18n.t("billing.plans.pro.name")
-    : i18n.t("billing.plans.team.name");
+    ? i18n.t(($) => {
+        return $.billing.plans.pro.name;
+      })
+    : i18n.t(($) => {
+        return $.billing.plans.team.name;
+      });
 }
 
 function planConcurrentSlots(tier: UsagePackPlanTier): number {
@@ -229,8 +233,12 @@ function legacyPlanMonthlyCredits(tier: UsagePackPlanTier): number {
 
 function planDescription(tier: UsagePackPlanTier): string {
   return tier === "pro"
-    ? i18n.t("billing.plans.pro.description")
-    : i18n.t("billing.plans.team.description");
+    ? i18n.t(($) => {
+        return $.billing.plans.pro.description;
+      })
+    : i18n.t(($) => {
+        return $.billing.plans.team.description;
+      });
 }
 
 function usagePackCatalogItem(
@@ -431,12 +439,16 @@ function MemberIdentity({ member }: { readonly member: MemberDisplay }) {
           </span>
           {member.isCurrent && (
             <Badge className="shrink-0 text-xs text-muted-foreground md:text-sm">
-              {i18n.t("settings.workspace.members.you")}
+              {i18n.t(($) => {
+                return $.settings.workspace.members.you;
+              })}
             </Badge>
           )}
           {member.isPending && (
             <Badge className="shrink-0 text-xs text-muted-foreground md:text-sm">
-              {i18n.t("settings.workspace.members.pending")}
+              {i18n.t(($) => {
+                return $.settings.workspace.members.pending;
+              })}
             </Badge>
           )}
         </span>
@@ -481,7 +493,9 @@ function LedgerPrice({
     >
       {(fractionDigits === 0 ? usdWholeFormat : usdFormat).format(value)}
       <span className="text-sm font-normal tracking-normal text-muted-foreground">
-        {i18n.t("billing.plans.perMonth")}
+        {i18n.t(($) => {
+          return $.billing.plans.perMonth;
+        })}
       </span>
     </span>
   );
@@ -497,11 +511,18 @@ function usagePackCreditsLabel(
   const discount = Math.round((item.bonusCredits / item.totalCredits) * 100);
   const credits = formats.number.format(item.totalCredits);
   return discount > 0
-    ? i18n.t("billing.plans.usagePacks.packCreditsDiscount", {
-        credits,
-        discount,
-      })
-    : i18n.t("billing.plans.usagePacks.packCredits", { credits });
+    ? i18n.t(
+        ($) => {
+          return $.billing.plans.usagePacks.packCreditsDiscount;
+        },
+        { credits, discount },
+      )
+    : i18n.t(
+        ($) => {
+          return $.billing.plans.usagePacks.packCredits;
+        },
+        { credits },
+      );
 }
 
 function LedgerPlanRow({ plan }: { readonly plan: UsagePackPlan }) {
@@ -518,10 +539,17 @@ function LedgerPlanRow({ plan }: { readonly plan: UsagePackPlan }) {
         </span>
         <span className="contents md:block md:min-w-0">
           <span className="col-start-1 row-start-1 block min-w-0 truncate text-sm font-medium leading-5 text-foreground">
-            {i18n.t("billing.plans.namedPlan", { plan: planName(plan.tier) })}
+            {i18n.t(
+              ($) => {
+                return $.billing.plans.namedPlan;
+              },
+              { plan: planName(plan.tier) },
+            )}
           </span>
           <span className="col-span-2 row-start-2 block min-w-0 text-[13px] leading-5 text-muted-foreground md:truncate">
-            {i18n.t("billing.plans.usagePacks.memberExclusive")}
+            {i18n.t(($) => {
+              return $.billing.plans.usagePacks.memberExclusive;
+            })}
           </span>
         </span>
       </div>
@@ -547,17 +575,27 @@ function LedgerTotalRow({
   return (
     <div className={`${LEDGER_ROW} border-t border-border py-4 md:py-4`}>
       <span className="min-w-0 text-sm font-medium text-foreground">
-        {i18n.t("billing.plans.usagePacks.monthlyTotal")}
+        {i18n.t(($) => {
+          return $.billing.plans.usagePacks.monthlyTotal;
+        })}
       </span>
       <span className="col-span-2 row-start-2 min-w-0 text-[13px] leading-5 text-muted-foreground md:col-span-1 md:row-auto md:truncate md:px-3 md:text-sm md:text-foreground">
         {bonusCredits > 0
-          ? i18n.t("billing.plans.usagePacks.totalCreditsWithBonus", {
-              bonus: numberFormat.format(bonusCredits),
-              credits: numberFormat.format(credits),
-            })
-          : i18n.t("billing.plans.usagePacks.packCredits", {
-              credits: numberFormat.format(credits),
-            })}
+          ? i18n.t(
+              ($) => {
+                return $.billing.plans.usagePacks.totalCreditsWithBonus;
+              },
+              {
+                bonus: numberFormat.format(bonusCredits),
+                credits: numberFormat.format(credits),
+              },
+            )
+          : i18n.t(
+              ($) => {
+                return $.billing.plans.usagePacks.packCredits;
+              },
+              { credits: numberFormat.format(credits) },
+            )}
       </span>
       <div className="col-start-2 row-start-1 text-right md:col-auto md:row-auto">
         {comparisonRows ? (
@@ -594,19 +632,33 @@ function MemberUsageRow({
   const labelFormats = { number: numberFormat, usdWhole: usdWholeFormat };
   const downgradeSummary = downgrade
     ? downgrade.effectiveAt
-      ? i18n.t("billing.plans.usagePacks.management.downgradesToDate", {
-          package:
-            downgrade.targetUsagePackUsd === 0
-              ? i18n.t("billing.plans.usagePacks.noPackage")
-              : usdWholeFormat.format(downgrade.targetUsagePackUsd),
-          date: dateFormat.format(new Date(downgrade.effectiveAt)),
-        })
-      : i18n.t("billing.plans.usagePacks.management.downgradesToPeriod", {
-          package:
-            downgrade.targetUsagePackUsd === 0
-              ? i18n.t("billing.plans.usagePacks.noPackage")
-              : usdWholeFormat.format(downgrade.targetUsagePackUsd),
-        })
+      ? i18n.t(
+          ($) => {
+            return $.billing.plans.usagePacks.management.downgradesToDate;
+          },
+          {
+            package:
+              downgrade.targetUsagePackUsd === 0
+                ? i18n.t(($) => {
+                    return $.billing.plans.usagePacks.noPackage;
+                  })
+                : usdWholeFormat.format(downgrade.targetUsagePackUsd),
+            date: dateFormat.format(new Date(downgrade.effectiveAt)),
+          },
+        )
+      : i18n.t(
+          ($) => {
+            return $.billing.plans.usagePacks.management.downgradesToPeriod;
+          },
+          {
+            package:
+              downgrade.targetUsagePackUsd === 0
+                ? i18n.t(($) => {
+                    return $.billing.plans.usagePacks.noPackage;
+                  })
+                : usdWholeFormat.format(downgrade.targetUsagePackUsd),
+          },
+        )
     : null;
   return (
     <div className={LEDGER_ROW}>
@@ -625,9 +677,12 @@ function MemberUsageRow({
         >
           <SelectTrigger
             className="h-9 w-full text-sm"
-            aria-label={i18n.t("billing.plans.usagePacks.selectUsage", {
-              name: member.name,
-            })}
+            aria-label={i18n.t(
+              ($) => {
+                return $.billing.plans.usagePacks.selectUsage;
+              },
+              { name: member.name },
+            )}
           >
             {/* The price lives in its own column, so the trigger only carries
                 what the package buys. */}
@@ -729,7 +784,9 @@ function MemberUsageConfiguration({
   if (!members) {
     return <div className="h-36 animate-pulse rounded-xl bg-muted/40" />;
   }
-  const memberUsageLabel = i18n.t("billing.plans.usagePacks.memberUsage");
+  const memberUsageLabel = i18n.t(($) => {
+    return $.billing.plans.usagePacks.memberUsage;
+  });
   const displayedMembers = [...members, ...pendingMembers];
 
   return (
@@ -820,46 +877,66 @@ function PlanPrice({
     <div className="-mx-6 mt-4 flex flex-col border-y border-[hsl(var(--gray-200))] bg-[hsl(var(--gray-0))] px-6 py-4">
       <p className="text-2xl font-medium leading-tight tabular-nums text-foreground">
         <span className="text-sm font-normal text-muted-foreground">
-          {i18n.t("billing.plans.usagePacks.priceFrom")}{" "}
+          {i18n.t(($) => {
+            return $.billing.plans.usagePacks.priceFrom;
+          })}{" "}
         </span>
         {usdWholeFormat.format(basePriceUsd + lowestPackageUsd)}
         <span className="text-sm font-normal text-muted-foreground">
-          {i18n.t("billing.plans.perMonth")}
-          {` · ${i18n.t("billing.plans.usagePacks.packCredits", {
-            credits: numberFormat.format(lowestPackage.totalCredits),
-          })}`}
+          {i18n.t(($) => {
+            return $.billing.plans.perMonth;
+          })}
+          {` · ${i18n.t(
+            ($) => {
+              return $.billing.plans.usagePacks.packCredits;
+            },
+            { credits: numberFormat.format(lowestPackage.totalCredits) },
+          )}`}
         </span>
       </p>
       {tier === "pro" && (
         <p className="mt-2 text-xs leading-snug text-muted-foreground">
-          {i18n.t("billing.plans.usagePacks.taskEstimate", {
-            everyday: numberFormat.format(
-              Math.floor(
-                lowestPackage.purchasedCredits /
-                  ESTIMATED_CREDITS_PER_EVERYDAY_TASK,
+          {i18n.t(
+            ($) => {
+              return $.billing.plans.usagePacks.taskEstimate;
+            },
+            {
+              everyday: numberFormat.format(
+                Math.floor(
+                  lowestPackage.purchasedCredits /
+                    ESTIMATED_CREDITS_PER_EVERYDAY_TASK,
+                ),
               ),
-            ),
-            research: numberFormat.format(
-              Math.floor(
-                lowestPackage.purchasedCredits /
-                  ESTIMATED_CREDITS_PER_RESEARCH_TASK,
+              research: numberFormat.format(
+                Math.floor(
+                  lowestPackage.purchasedCredits /
+                    ESTIMATED_CREDITS_PER_RESEARCH_TASK,
+                ),
               ),
-            ),
-          })}
+            },
+          )}
         </p>
       )}
       {tier === "team" && (
         <p className="mt-2 text-xs leading-snug text-muted-foreground">
-          {i18n.t("billing.plans.usagePacks.teamCapacitySummary", {
-            plan: planName("pro"),
-          })}
+          {i18n.t(
+            ($) => {
+              return $.billing.plans.usagePacks.teamCapacitySummary;
+            },
+            { plan: planName("pro") },
+          )}
         </p>
       )}
       <p className="mt-auto pt-2 text-sm leading-snug text-muted-foreground">
-        {i18n.t("billing.plans.usagePacks.memberPackageRange", {
-          highest: usdWholeFormat.format(highestPackageUsd),
-          lowest: usdWholeFormat.format(lowestPackageUsd),
-        })}
+        {i18n.t(
+          ($) => {
+            return $.billing.plans.usagePacks.memberPackageRange;
+          },
+          {
+            highest: usdWholeFormat.format(highestPackageUsd),
+            lowest: usdWholeFormat.format(lowestPackageUsd),
+          },
+        )}
       </p>
     </div>
   );
@@ -874,24 +951,60 @@ function planHighlights(
   const slots = numberFormat.format(planConcurrentSlots(tier));
   if (tier === "team") {
     return [
-      i18n.t("billing.plans.highlights.teamCloudComputers", { slots }),
-      i18n.t("billing.plans.highlights.addOnConcurrency"),
-      i18n.t("billing.plans.highlights.sharedWorkflows"),
-      i18n.t("billing.plans.highlights.memberManagement"),
-      i18n.t("billing.plans.highlights.appPermissions"),
-      i18n.t("billing.plans.highlights.webhookAutomations"),
-      i18n.t("billing.plans.highlights.supportPriority"),
+      i18n.t(
+        ($) => {
+          return $.billing.plans.highlights.teamCloudComputers;
+        },
+        { slots },
+      ),
+      i18n.t(($) => {
+        return $.billing.plans.highlights.addOnConcurrency;
+      }),
+      i18n.t(($) => {
+        return $.billing.plans.highlights.sharedWorkflows;
+      }),
+      i18n.t(($) => {
+        return $.billing.plans.highlights.memberManagement;
+      }),
+      i18n.t(($) => {
+        return $.billing.plans.highlights.appPermissions;
+      }),
+      i18n.t(($) => {
+        return $.billing.plans.highlights.webhookAutomations;
+      }),
+      i18n.t(($) => {
+        return $.billing.plans.highlights.supportPriority;
+      }),
     ];
   }
   return [
-    i18n.t("billing.plans.highlights.cloudComputers", { slots }),
-    i18n.t("billing.plans.highlights.create"),
-    i18n.t("billing.plans.highlights.templates"),
-    i18n.t("billing.plans.highlights.research"),
-    i18n.t("billing.plans.highlights.exports"),
-    i18n.t("billing.plans.highlights.projectContext"),
-    i18n.t("billing.plans.highlights.connectedAutomations"),
-    i18n.t("billing.plans.highlights.browserAndComputer"),
+    i18n.t(
+      ($) => {
+        return $.billing.plans.highlights.cloudComputers;
+      },
+      { slots },
+    ),
+    i18n.t(($) => {
+      return $.billing.plans.highlights.create;
+    }),
+    i18n.t(($) => {
+      return $.billing.plans.highlights.templates;
+    }),
+    i18n.t(($) => {
+      return $.billing.plans.highlights.research;
+    }),
+    i18n.t(($) => {
+      return $.billing.plans.highlights.exports;
+    }),
+    i18n.t(($) => {
+      return $.billing.plans.highlights.projectContext;
+    }),
+    i18n.t(($) => {
+      return $.billing.plans.highlights.connectedAutomations;
+    }),
+    i18n.t(($) => {
+      return $.billing.plans.highlights.browserAndComputer;
+    }),
   ];
 }
 
@@ -904,16 +1017,25 @@ function planDetails(
     requests: numberFormat.format(planVoiceRequests(tier)),
   };
   return tier === "pro"
-    ? i18n.t("billing.plans.highlights.proDetails", limits)
-    : i18n.t("billing.plans.highlights.voiceInput", limits);
+    ? i18n.t(($) => {
+        return $.billing.plans.highlights.proDetails;
+      }, limits)
+    : i18n.t(($) => {
+        return $.billing.plans.highlights.voiceInput;
+      }, limits);
 }
 
 function planHighlightsLabel(tier: UsagePackPlanTier): string {
   return tier === "team"
-    ? i18n.t("billing.plans.highlights.everythingInBuiltForTeams", {
-        plan: planName("pro"),
-      })
-    : i18n.t("billing.plans.highlights.advancedTools");
+    ? i18n.t(
+        ($) => {
+          return $.billing.plans.highlights.everythingInBuiltForTeams;
+        },
+        { plan: planName("pro") },
+      )
+    : i18n.t(($) => {
+        return $.billing.plans.highlights.advancedTools;
+      });
 }
 
 function PlanHighlights({ tier }: { readonly tier: UsagePackPlanTier }) {
@@ -945,7 +1067,9 @@ function PlanHighlights({ tier }: { readonly tier: UsagePackPlanTier }) {
       </p>
       {tier === "team" && (
         <p className="mt-3 text-xs font-medium leading-relaxed text-muted-foreground">
-          {i18n.t("billing.plans.highlights.teamCompliance")}
+          {i18n.t(($) => {
+            return $.billing.plans.highlights.teamCompliance;
+          })}
         </p>
       )}
     </div>
@@ -970,19 +1094,39 @@ function PlanSelectionCard({
   const name = planName(plan.tier);
   const actionLabel =
     action === "unavailable"
-      ? i18n.t("billing.common.unavailable")
+      ? i18n.t(($) => {
+          return $.billing.common.unavailable;
+        })
       : action === "convert"
-        ? i18n.t("billing.plans.usagePacks.migration.convertPlan")
+        ? i18n.t(($) => {
+            return $.billing.plans.usagePacks.migration.convertPlan;
+          })
         : action === "manage"
-          ? i18n.t("billing.common.manage")
+          ? i18n.t(($) => {
+              return $.billing.common.manage;
+            })
           : action === "upgrade"
-            ? i18n.t("billing.plans.upgrade")
+            ? i18n.t(($) => {
+                return $.billing.plans.upgrade;
+              })
             : action === "downgrade"
-              ? i18n.t("billing.plans.downgrade")
-              : i18n.t("billing.plans.usagePacks.selectPlan", { plan: name });
+              ? i18n.t(($) => {
+                  return $.billing.plans.downgrade;
+                })
+              : i18n.t(
+                  ($) => {
+                    return $.billing.plans.usagePacks.selectPlan;
+                  },
+                  { plan: name },
+                );
   return (
     <article
-      aria-label={i18n.t("billing.plans.namedPlan", { plan: name })}
+      aria-label={i18n.t(
+        ($) => {
+          return $.billing.plans.namedPlan;
+        },
+        { plan: name },
+      )}
       className={`flex flex-col p-6 sm:row-span-5 sm:grid sm:grid-rows-subgrid ${
         divided
           ? "border-t border-[hsl(var(--gray-200))] sm:border-l sm:border-t-0"
@@ -1044,14 +1188,20 @@ function PricingBackButton({ onBack }: { readonly onBack: () => void }) {
               size="icon"
               iconSize="lg"
               className="-ml-2 md:ml-0"
-              aria-label={t("billing.common.back")}
+              aria-label={t(($) => {
+                return $.billing.common.back;
+              })}
             >
               <ArrowLeft size={20} />
             </Button>
           }
         />
         <TooltipContent side="bottom">
-          <p className="text-sm">{t("billing.common.back")}</p>
+          <p className="text-sm">
+            {t(($) => {
+              return $.billing.common.back;
+            })}
+          </p>
         </TooltipContent>
       </Tooltip>
     </TooltipProvider>
@@ -1073,19 +1223,30 @@ function PricingStepIndicator({
 }) {
   return (
     <span className="shrink-0 text-sm text-muted-foreground">
-      {i18n.t("billing.plans.usagePacks.stepOfTotal", { current, total })}
+      {i18n.t(
+        ($) => {
+          return $.billing.plans.usagePacks.stepOfTotal;
+        },
+        { current, total },
+      )}
     </span>
   );
 }
 
 function pricingStepTitle(step: PricingStep): string {
   if (step === 1) {
-    return i18n.t("billing.plans.usagePacks.choosePlan");
+    return i18n.t(($) => {
+      return $.billing.plans.usagePacks.choosePlan;
+    });
   }
   if (step === 2) {
-    return i18n.t("billing.plans.usagePacks.configurePackages");
+    return i18n.t(($) => {
+      return $.billing.plans.usagePacks.configurePackages;
+    });
   }
-  return i18n.t("billing.plans.usagePacks.management.reviewTitle");
+  return i18n.t(($) => {
+    return $.billing.plans.usagePacks.management.reviewTitle;
+  });
 }
 
 /* The pricing steps are their own modal rather than a page inside Settings:
@@ -1183,7 +1344,9 @@ export function PricingStepContent({
           render={
             <IconButton
               className="col-start-3 row-start-1 -mr-2 shrink-0 justify-self-end text-muted-foreground hover:text-foreground md:-ml-1 md:mr-0"
-              aria-label={t("settings.shared.close")}
+              aria-label={t(($) => {
+                return $.settings.shared.close;
+              })}
             />
           }
         >
@@ -1224,7 +1387,9 @@ function OrderSummary({
 }) {
   return (
     <section
-      aria-label={i18n.t("billing.plans.usagePacks.orderSummary")}
+      aria-label={i18n.t(($) => {
+        return $.billing.plans.usagePacks.orderSummary;
+      })}
       className={STEP_ACTION_BAR}
     >
       {checkoutRequirement && (
@@ -1239,10 +1404,19 @@ function OrderSummary({
         onClick={onCheckout}
       >
         {checkoutLoading
-          ? i18n.t("billing.common.redirecting")
+          ? i18n.t(($) => {
+              return $.billing.common.redirecting;
+            })
           : configuresGrantedPlan
-            ? i18n.t("billing.plans.usagePacks.configurePackages")
-            : i18n.t("billing.plans.upgradeTo", { plan: planName(plan.tier) })}
+            ? i18n.t(($) => {
+                return $.billing.plans.usagePacks.configurePackages;
+              })
+            : i18n.t(
+                ($) => {
+                  return $.billing.plans.upgradeTo;
+                },
+                { plan: planName(plan.tier) },
+              )}
       </Button>
     </section>
   );
@@ -1281,7 +1455,9 @@ function CheckoutOrderSummary({
       checkoutLoading={checkoutLoading}
       checkoutRequirement={
         members && !hasPaidUsagePack
-          ? i18n.t("billing.plans.usagePacks.paidPackageRequired")
+          ? i18n.t(($) => {
+              return $.billing.plans.usagePacks.paidPackageRequired;
+            })
           : null
       }
       configuresGrantedPlan={configuresGrantedPlan}
@@ -1345,7 +1521,9 @@ function PlanSelectionStep({
         })}
       </div>
       <p className="shrink-0 border-t border-[hsl(var(--gray-200))] bg-[hsl(var(--gray-0))] px-6 py-5 text-sm leading-snug text-muted-foreground">
-        {i18n.t("billing.plans.usagePacks.packagePerMemberNote")}
+        {i18n.t(($) => {
+          return $.billing.plans.usagePacks.packagePerMemberNote;
+        })}
       </p>
     </div>
   );
@@ -1375,7 +1553,9 @@ function useUsagePackMembers(): readonly MemberDisplay[] | undefined {
       name:
         user.fullName ??
         user.primaryEmailAddress?.emailAddress ??
-        i18n.t("billing.plans.usagePacks.currentMember"),
+        i18n.t(($) => {
+          return $.billing.plans.usagePacks.currentMember;
+        }),
     },
     ...orgMembers
       .filter((member) => {
@@ -1508,7 +1688,11 @@ function ReviewTotalRow({
 }) {
   return (
     <div className={`${REVIEW_ROW} py-4 ${REVIEW_RULE}`}>
-      <ReviewRowLabel label={i18n.t("billing.plans.usagePacks.monthlyTotal")} />
+      <ReviewRowLabel
+        label={i18n.t(($) => {
+          return $.billing.plans.usagePacks.monthlyTotal;
+        })}
+      />
       <LedgerPrice strong fractionDigits={fractionDigits} value={value} />
     </div>
   );
@@ -1533,28 +1717,47 @@ function ManagedSubscriptionSummaryDetails({
   return (
     <div>
       <ReviewSectionLabel
-        label={i18n.t("billing.plans.usagePacks.management.everyMonth")}
+        label={i18n.t(($) => {
+          return $.billing.plans.usagePacks.management.everyMonth;
+        })}
       />
       <ReviewRow
         rule="strong"
-        label={i18n.t("billing.plans.namedPlan", { plan: planName(plan.tier) })}
-        meta={i18n.t("billing.concurrency.concurrentRun", {
-          count: concurrentSlots,
-          value: numberFormat.format(concurrentSlots),
-        })}
+        label={i18n.t(
+          ($) => {
+            return $.billing.plans.namedPlan;
+          },
+          { plan: planName(plan.tier) },
+        )}
+        meta={i18n.t(
+          ($) => {
+            return $.billing.concurrency.concurrentRun;
+          },
+          {
+            count: concurrentSlots,
+            value: numberFormat.format(concurrentSlots),
+          },
+        )}
         amount={usdWholeFormat.format(plan.basePriceUsd)}
       />
       <ReviewRow
-        label={i18n.t("billing.plans.usagePacks.memberPackages")}
+        label={i18n.t(($) => {
+          return $.billing.plans.usagePacks.memberPackages;
+        })}
         amount={usdWholeFormat.format(totals.totalUsd)}
       />
       <ReviewRow
-        label={i18n.t("billing.plans.usagePacks.credits")}
+        label={i18n.t(($) => {
+          return $.billing.plans.usagePacks.credits;
+        })}
         {...(totals.bonusCredits > 0
           ? {
-              meta: i18n.t("billing.plans.usagePacks.bonusIncluded", {
-                credits: numberFormat.format(totals.bonusCredits),
-              }),
+              meta: i18n.t(
+                ($) => {
+                  return $.billing.plans.usagePacks.bonusIncluded;
+                },
+                { credits: numberFormat.format(totals.bonusCredits) },
+              ),
             }
           : {})}
         amount={numberFormat.format(totals.totalCredits)}
@@ -1592,19 +1795,25 @@ function managedSubscriptionComparisonRows({
   const nextMonthlyTotalUsd = plan.basePriceUsd + totals.totalUsd;
   return [
     {
-      label: i18n.t("billing.plans.usagePacks.planStep"),
+      label: i18n.t(($) => {
+        return $.billing.plans.usagePacks.planStep;
+      }),
       current: `${planName(currentPlan.tier)} · ${formats.usdWhole.format(currentPlan.basePriceUsd)}`,
       next: `${planName(plan.tier)} · ${formats.usdWhole.format(plan.basePriceUsd)}`,
       changed: currentPlan.tier !== plan.tier,
     },
     {
-      label: i18n.t("billing.plans.usagePacks.memberPackages"),
+      label: i18n.t(($) => {
+        return $.billing.plans.usagePacks.memberPackages;
+      }),
       current: formats.usdWhole.format(currentTotals.totalUsd),
       next: formats.usdWhole.format(totals.totalUsd),
       changed: currentTotals.totalUsd !== totals.totalUsd,
     },
     {
-      label: i18n.t("billing.plans.usagePacks.concurrentSlots"),
+      label: i18n.t(($) => {
+        return $.billing.plans.usagePacks.concurrentSlots;
+      }),
       current: formats.number.format(planConcurrentSlots(currentPlan.tier)),
       next: formats.number.format(planConcurrentSlots(plan.tier)),
       changed:
@@ -1612,7 +1821,9 @@ function managedSubscriptionComparisonRows({
         planConcurrentSlots(plan.tier),
     },
     {
-      label: i18n.t("billing.plans.usagePacks.purchasedCredits"),
+      label: i18n.t(($) => {
+        return $.billing.plans.usagePacks.purchasedCredits;
+      }),
       current: formats.number.format(
         currentTotals.totalCredits - currentTotals.bonusCredits,
       ),
@@ -1622,19 +1833,29 @@ function managedSubscriptionComparisonRows({
         totals.totalCredits - totals.bonusCredits,
     },
     {
-      label: i18n.t("billing.plans.usagePacks.bonusCredits"),
+      label: i18n.t(($) => {
+        return $.billing.plans.usagePacks.bonusCredits;
+      }),
       current: formats.number.format(currentTotals.bonusCredits),
       next: formats.number.format(totals.bonusCredits),
       changed: currentTotals.bonusCredits !== totals.bonusCredits,
     },
     {
-      label: i18n.t("billing.plans.usagePacks.monthlyTotal"),
-      current: i18n.t("billing.plans.pricePerMonth", {
-        price: formats.usdWhole.format(currentMonthlyTotalUsd),
+      label: i18n.t(($) => {
+        return $.billing.plans.usagePacks.monthlyTotal;
       }),
-      next: i18n.t("billing.plans.pricePerMonth", {
-        price: formats.usdWhole.format(nextMonthlyTotalUsd),
-      }),
+      current: i18n.t(
+        ($) => {
+          return $.billing.plans.pricePerMonth;
+        },
+        { price: formats.usdWhole.format(currentMonthlyTotalUsd) },
+      ),
+      next: i18n.t(
+        ($) => {
+          return $.billing.plans.pricePerMonth;
+        },
+        { price: formats.usdWhole.format(nextMonthlyTotalUsd) },
+      ),
       changed: currentMonthlyTotalUsd !== nextMonthlyTotalUsd,
     },
   ];
@@ -1648,12 +1869,15 @@ function ManagedSubscriptionComparisonTooltip({
   readonly totalUsd: number;
 }) {
   const usdWholeFormat = useGet(usdWholeFormat$);
-  const comparisonTitle = i18n.t(
-    "billing.plans.usagePacks.management.comparisonTitle",
-  );
-  const totalLabel = i18n.t("billing.plans.pricePerMonth", {
-    price: usdWholeFormat.format(totalUsd),
+  const comparisonTitle = i18n.t(($) => {
+    return $.billing.plans.usagePacks.management.comparisonTitle;
   });
+  const totalLabel = i18n.t(
+    ($) => {
+      return $.billing.plans.pricePerMonth;
+    },
+    { price: usdWholeFormat.format(totalUsd) },
+  );
   return (
     <TooltipProvider delay={200}>
       <Tooltip>
@@ -1676,9 +1900,10 @@ function ManagedSubscriptionComparisonTooltip({
             {comparisonTitle}
           </p>
           <p className="mt-0.5 text-[13px] leading-5 text-muted-foreground">
-            {i18n.t(
-              "billing.plans.usagePacks.management.comparisonDescription",
-            )}
+            {i18n.t(($) => {
+              return $.billing.plans.usagePacks.management
+                .comparisonDescription;
+            })}
           </p>
           <SubscriptionComparisonTable presentation="tooltip" rows={rows} />
         </TooltipContent>
@@ -1704,7 +1929,9 @@ function SubscriptionComparisonTable({
       }
     >
       <table
-        aria-label={i18n.t("billing.plans.usagePacks.management.comparison")}
+        aria-label={i18n.t(($) => {
+          return $.billing.plans.usagePacks.management.comparison;
+        })}
         className={
           tooltip
             ? "w-full table-fixed text-[13px]"
@@ -1738,7 +1965,9 @@ function SubscriptionComparisonTable({
                 tooltip ? "pb-1 text-right" : "w-[30%] px-3 py-2 text-right"
               }
             >
-              {i18n.t("billing.plans.usagePacks.management.current")}
+              {i18n.t(($) => {
+                return $.billing.plans.usagePacks.management.current;
+              })}
             </th>
             <th
               scope="col"
@@ -1746,7 +1975,9 @@ function SubscriptionComparisonTable({
                 tooltip ? "pb-1 text-right" : "w-[30%] px-3 py-2 text-right"
               }
             >
-              {i18n.t("billing.plans.usagePacks.management.new")}
+              {i18n.t(($) => {
+                return $.billing.plans.usagePacks.management.new;
+              })}
             </th>
           </tr>
         </thead>
@@ -1844,14 +2075,19 @@ function SubscriptionChangeNotice({
   return (
     <ScheduledBillingChangeNotice
       className={className}
-      title={i18n.t("billing.plans.usagePacks.migration.convertPlan")}
+      title={i18n.t(($) => {
+        return $.billing.plans.usagePacks.migration.convertPlan;
+      })}
       description={
         <>
           <span>{description}</span>{" "}
           <span className="font-medium">
-            {i18n.t("billing.plans.usagePacks.management.scheduledFor", {
-              date: dateFormat.format(new Date(effectiveAt)),
-            })}
+            {i18n.t(
+              ($) => {
+                return $.billing.plans.usagePacks.management.scheduledFor;
+              },
+              { date: dateFormat.format(new Date(effectiveAt)) },
+            )}
           </span>
         </>
       }
@@ -1870,14 +2106,21 @@ function UsagePackDowngradeNotice({
 }) {
   const dateFormat = useGet(monthDayYearFormat$);
   const title = scheduled
-    ? i18n.t("billing.plans.usagePacks.management.scheduledDowngradeTitle")
-    : i18n.t("billing.plans.downgrade");
+    ? i18n.t(($) => {
+        return $.billing.plans.usagePacks.management.scheduledDowngradeTitle;
+      })
+    : i18n.t(($) => {
+        return $.billing.plans.downgrade;
+      });
   return (
     <ScheduledBillingChangeNotice
       className={className}
       title={title}
       description={i18n.t(
-        "billing.plans.usagePacks.management.scheduledDowngradeDescription",
+        ($) => {
+          return $.billing.plans.usagePacks.management
+            .scheduledDowngradeDescription;
+        },
         { date: dateFormat.format(new Date(effectiveAt)) },
       )}
     />
@@ -1917,29 +2160,38 @@ function UsagePackChangeCharges({
   return (
     <div>
       <ReviewSectionLabel
-        label={i18n.t("billing.plans.usagePacks.management.today")}
+        label={i18n.t(($) => {
+          return $.billing.plans.usagePacks.management.today;
+        })}
       />
       {hasImmediateAmount && (
         <ReviewRow
           strong
           rule="strong"
-          label={i18n.t("billing.plans.usagePacks.management.immediateAmount")}
-          meta={i18n.t(
-            "billing.plans.usagePacks.management.immediateAmountNote",
-          )}
+          label={i18n.t(($) => {
+            return $.billing.plans.usagePacks.management.immediateAmount;
+          })}
+          meta={i18n.t(($) => {
+            return $.billing.plans.usagePacks.management.immediateAmountNote;
+          })}
           amount={usdFormat.format(preview.immediateAmountCents / 100)}
         />
       )}
       {grant && (
         <ReviewRow
           rule={hasImmediateAmount ? "hairline" : "strong"}
-          label={i18n.t("billing.plans.usagePacks.management.immediateCredits")}
+          label={i18n.t(($) => {
+            return $.billing.plans.usagePacks.management.immediateCredits;
+          })}
           {...(grant.expiresAt === undefined
             ? {}
             : {
-                meta: i18n.t("billing.usage.expires", {
-                  date: dateFormat.format(new Date(grant.expiresAt)),
-                }),
+                meta: i18n.t(
+                  ($) => {
+                    return $.billing.usage.expires;
+                  },
+                  { date: dateFormat.format(new Date(grant.expiresAt)) },
+                ),
               })}
           amount={`+${numberFormat.format(grant.totalCredits)}`}
         />
@@ -1983,7 +2235,9 @@ function PackageReviewStep({
   const confirming = confirmationLoadable.state === "loading";
   const error =
     confirmationLoadable.state === "hasError"
-      ? i18n.t("billing.plans.usagePacks.planChangeError")
+      ? i18n.t(($) => {
+          return $.billing.plans.usagePacks.planChangeError;
+        })
       : null;
   const submitChange = async (): Promise<void> => {
     await confirmChange(pageSignal);
@@ -1992,7 +2246,9 @@ function PackageReviewStep({
   return (
     <div className="flex flex-1 flex-col gap-5">
       <p className="text-[13px] text-muted-foreground">
-        {i18n.t("billing.plans.usagePacks.management.reviewDescription")}
+        {i18n.t(($) => {
+          return $.billing.plans.usagePacks.management.reviewDescription;
+        })}
       </p>
       <UsagePackChangeCharges preview={preview} />
       <ManagedSubscriptionSummaryDetails plan={plan} totals={totals} />
@@ -2007,8 +2263,12 @@ function PackageReviewStep({
           }}
         >
           {confirming
-            ? i18n.t("billing.common.updating")
-            : i18n.t("billing.common.confirm")}
+            ? i18n.t(($) => {
+                return $.billing.common.updating;
+              })
+            : i18n.t(($) => {
+                return $.billing.common.confirm;
+              })}
         </Button>
       </div>
     </div>
@@ -2179,12 +2439,18 @@ function managedSubscriptionActionLabel(args: {
   readonly restoresScheduledDowngrade: boolean;
 }): string {
   if (args.previewing) {
-    return i18n.t("billing.common.updating");
+    return i18n.t(($) => {
+      return $.billing.common.updating;
+    });
   }
   if (args.restoresScheduledDowngrade) {
-    return i18n.t("billing.common.restore");
+    return i18n.t(($) => {
+      return $.billing.common.restore;
+    });
   }
-  return i18n.t("billing.common.confirm");
+  return i18n.t(($) => {
+    return $.billing.common.confirm;
+  });
 }
 
 function managedSubscriptionChangeState({
@@ -2243,7 +2509,9 @@ function ManagedSubscriptionActionBar({
       {downgradeNotice}
       {!hasPaidUsagePack && (
         <p className="text-sm text-muted-foreground">
-          {i18n.t("billing.plans.usagePacks.paidPackageRequired")}
+          {i18n.t(($) => {
+            return $.billing.plans.usagePacks.paidPackageRequired;
+          })}
         </p>
       )}
       {error && <p className="text-sm text-destructive">{error}</p>}
@@ -2288,7 +2556,9 @@ function ManagedSubscriptionOrderSummary({
   const previewing = previewLoadable.state === "loading";
   const error =
     previewLoadable.state === "hasError"
-      ? i18n.t("billing.plans.usagePacks.planChangeError")
+      ? i18n.t(($) => {
+          return $.billing.plans.usagePacks.planChangeError;
+        })
       : null;
   const {
     hasConfigurationChange,
@@ -2337,13 +2607,17 @@ function ManagedSubscriptionOrderSummary({
   };
   return (
     <section
-      aria-label={i18n.t("billing.plans.usagePacks.orderSummary")}
+      aria-label={i18n.t(($) => {
+        return $.billing.plans.usagePacks.orderSummary;
+      })}
       className={scheduledDowngradeEffectiveAt ? "pb-5" : undefined}
     >
       {!hasSubscriptionAction && downgradeNotice}
       {hasPendingChange && !hasScheduledDowngrade && (
         <p className="mt-3 text-sm text-muted-foreground">
-          {i18n.t("billing.plans.usagePacks.management.processing")}
+          {i18n.t(($) => {
+            return $.billing.plans.usagePacks.management.processing;
+          })}
         </p>
       )}
       {hasSubscriptionAction && (
@@ -2494,18 +2768,24 @@ function MigrationOrderSummary({
   const previewing = previewLoadable.state === "loading" || preview !== null;
   const previewError = previewLoadable.state === "hasError";
   return (
-    <section aria-label={i18n.t("billing.plans.usagePacks.orderSummary")}>
+    <section
+      aria-label={i18n.t(($) => {
+        return $.billing.plans.usagePacks.orderSummary;
+      })}
+    >
       <div className={STEP_ACTION_BAR_WITH_NOTICE}>
         <SubscriptionChangeNotice
           className=""
-          description={i18n.t(
-            "billing.plans.usagePacks.migration.confirmDescription",
-          )}
+          description={i18n.t(($) => {
+            return $.billing.plans.usagePacks.migration.confirmDescription;
+          })}
           effectiveAt={effectiveAt}
         />
         {previewError && (
           <p className="text-sm text-destructive">
-            {i18n.t("billing.plans.usagePacks.migration.error")}
+            {i18n.t(($) => {
+              return $.billing.plans.usagePacks.migration.error;
+            })}
           </p>
         )}
         <Button
@@ -2528,7 +2808,9 @@ function MigrationOrderSummary({
             );
           }}
         >
-          {i18n.t("billing.plans.usagePacks.migration.review")}
+          {i18n.t(($) => {
+            return $.billing.plans.usagePacks.migration.review;
+          })}
         </Button>
       </div>
     </section>
@@ -2558,12 +2840,16 @@ function MigrationRevisionOrderSummary({
   const previewing = previewLoadable.state === "loading" || preview !== null;
   const previewError = previewLoadable.state === "hasError";
   return (
-    <section aria-label={i18n.t("billing.plans.usagePacks.orderSummary")}>
+    <section
+      aria-label={i18n.t(($) => {
+        return $.billing.plans.usagePacks.orderSummary;
+      })}
+    >
       {!hasConfigurationChange && (
         <SubscriptionChangeNotice
-          description={i18n.t(
-            "billing.plans.usagePacks.migration.confirmDescription",
-          )}
+          description={i18n.t(($) => {
+            return $.billing.plans.usagePacks.migration.confirmDescription;
+          })}
           effectiveAt={effectiveAt}
         />
       )}
@@ -2571,14 +2857,16 @@ function MigrationRevisionOrderSummary({
         <div className={STEP_ACTION_BAR_WITH_NOTICE}>
           <SubscriptionChangeNotice
             className=""
-            description={i18n.t(
-              "billing.plans.usagePacks.migration.confirmDescription",
-            )}
+            description={i18n.t(($) => {
+              return $.billing.plans.usagePacks.migration.confirmDescription;
+            })}
             effectiveAt={effectiveAt}
           />
           {previewError && (
             <p className="text-sm text-destructive">
-              {i18n.t("billing.plans.usagePacks.migration.error")}
+              {i18n.t(($) => {
+                return $.billing.plans.usagePacks.migration.error;
+              })}
             </p>
           )}
           <Button
@@ -2602,7 +2890,9 @@ function MigrationRevisionOrderSummary({
               );
             }}
           >
-            {i18n.t("billing.plans.usagePacks.migration.review")}
+            {i18n.t(($) => {
+              return $.billing.plans.usagePacks.migration.review;
+            })}
           </Button>
         </div>
       )}
@@ -2697,7 +2987,9 @@ function MigrationReviewStepContent({
   return (
     <div className="flex flex-1 flex-col gap-5">
       <p className="text-[13px] text-muted-foreground">
-        {i18n.t("billing.plans.usagePacks.migration.reviewDescription")}
+        {i18n.t(($) => {
+          return $.billing.plans.usagePacks.migration.reviewDescription;
+        })}
       </p>
       <ManagedSubscriptionSummaryDetails
         monthlyTotalCents={preview.nextRecurringAmountCents}
@@ -2711,14 +3003,16 @@ function MigrationReviewStepContent({
       <div className={STEP_ACTION_BAR_WITH_NOTICE}>
         <SubscriptionChangeNotice
           className=""
-          description={i18n.t(
-            "billing.plans.usagePacks.migration.confirmDescription",
-          )}
+          description={i18n.t(($) => {
+            return $.billing.plans.usagePacks.migration.confirmDescription;
+          })}
           effectiveAt={preview.effectiveAt}
         />
         {error && (
           <p className="text-sm text-destructive">
-            {i18n.t("billing.plans.usagePacks.migration.error")}
+            {i18n.t(($) => {
+              return $.billing.plans.usagePacks.migration.error;
+            })}
           </p>
         )}
         <Button
@@ -2730,8 +3024,12 @@ function MigrationReviewStepContent({
           }}
         >
           {confirming
-            ? i18n.t("billing.common.updating")
-            : i18n.t("billing.common.confirm")}
+            ? i18n.t(($) => {
+                return $.billing.common.updating;
+              })
+            : i18n.t(($) => {
+                return $.billing.common.confirm;
+              })}
         </Button>
       </div>
     </div>
@@ -2757,12 +3055,16 @@ function migrationPlanComparisonRows({
 }: MigrationPlanComparisonProps): readonly SubscriptionComparisonRow[] {
   const rows: readonly SubscriptionComparisonRow[] = [
     {
-      label: i18n.t("billing.plans.usagePacks.planStep"),
+      label: i18n.t(($) => {
+        return $.billing.plans.usagePacks.planStep;
+      }),
       current: (
         <span className="inline-flex items-center justify-end gap-1.5">
           <span>{planName(sourceTier)}</span>
           <Badge className="text-[10px] font-medium text-muted-foreground">
-            {i18n.t("billing.plans.legacy")}
+            {i18n.t(($) => {
+              return $.billing.plans.legacy;
+            })}
           </Badge>
         </span>
       ),
@@ -2770,20 +3072,26 @@ function migrationPlanComparisonRows({
       changed: true,
     },
     {
-      label: i18n.t("billing.plans.usagePacks.memberPackages"),
+      label: i18n.t(($) => {
+        return $.billing.plans.usagePacks.memberPackages;
+      }),
       current: formats.usdWhole.format(0),
       next: formats.usdWhole.format(nextTotals.totalUsd),
       changed: nextTotals.totalUsd !== 0,
     },
     {
-      label: i18n.t("billing.plans.usagePacks.concurrentSlots"),
+      label: i18n.t(($) => {
+        return $.billing.plans.usagePacks.concurrentSlots;
+      }),
       current: formats.number.format(planConcurrentSlots(sourceTier)),
       next: formats.number.format(planConcurrentSlots(targetTier)),
       changed:
         planConcurrentSlots(sourceTier) !== planConcurrentSlots(targetTier),
     },
     {
-      label: i18n.t("billing.plans.usagePacks.purchasedCredits"),
+      label: i18n.t(($) => {
+        return $.billing.plans.usagePacks.purchasedCredits;
+      }),
       current: formats.number.format(legacyPlanMonthlyCredits(sourceTier)),
       next: formats.number.format(
         nextTotals.totalCredits - nextTotals.bonusCredits,
@@ -2793,19 +3101,29 @@ function migrationPlanComparisonRows({
         nextTotals.totalCredits - nextTotals.bonusCredits,
     },
     {
-      label: i18n.t("billing.plans.usagePacks.bonusCredits"),
+      label: i18n.t(($) => {
+        return $.billing.plans.usagePacks.bonusCredits;
+      }),
       current: formats.number.format(0),
       next: formats.number.format(nextTotals.bonusCredits),
       changed: nextTotals.bonusCredits !== 0,
     },
     {
-      label: i18n.t("billing.plans.usagePacks.monthlyTotal"),
-      current: i18n.t("billing.plans.pricePerMonth", {
-        price: formats.usdWhole.format(currentAmountCents / 100),
+      label: i18n.t(($) => {
+        return $.billing.plans.usagePacks.monthlyTotal;
       }),
-      next: i18n.t("billing.plans.pricePerMonth", {
-        price: formats.usdWhole.format(nextAmountCents / 100),
-      }),
+      current: i18n.t(
+        ($) => {
+          return $.billing.plans.pricePerMonth;
+        },
+        { price: formats.usdWhole.format(currentAmountCents / 100) },
+      ),
+      next: i18n.t(
+        ($) => {
+          return $.billing.plans.pricePerMonth;
+        },
+        { price: formats.usdWhole.format(nextAmountCents / 100) },
+      ),
       changed: currentAmountCents !== nextAmountCents,
     },
   ];
@@ -2971,7 +3289,9 @@ function UsagePackMigrationConfigurationStep({
           <div className="mt-auto">
             {members && !canReview && (
               <p className="text-sm text-muted-foreground">
-                {i18n.t("billing.plans.usagePacks.paidPackageRequired")}
+                {i18n.t(($) => {
+                  return $.billing.plans.usagePacks.paidPackageRequired;
+                })}
               </p>
             )}
             {configuration && migrationId ? (
@@ -3112,7 +3432,9 @@ export function UsagePackMigrationContent({
       step={reviewing ? 3 : configuring ? 2 : 1}
       title={
         reviewing
-          ? i18n.t("billing.plans.usagePacks.migration.reviewTitle")
+          ? i18n.t(($) => {
+              return $.billing.plans.usagePacks.migration.reviewTitle;
+            })
           : undefined
       }
       total={3}

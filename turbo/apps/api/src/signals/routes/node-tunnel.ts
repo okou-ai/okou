@@ -8,7 +8,7 @@ import {
 } from "@okouai/api-contracts/contracts/node-tunnel";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindOrgAuth, orgSessionRoute } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
 import { publishComputerUsePipeWake } from "../external/realtime";
@@ -80,6 +80,7 @@ type NodeAccess =
       readonly connectionGeneration: number;
       readonly localPort: number | null;
       readonly maxTtlSeconds: number | undefined;
+      readonly accessDeadline: number | undefined;
       readonly browser: boolean;
       /** The calling run, for agent tokens. */
       readonly runId: string | null;
@@ -167,6 +168,7 @@ const resolveNodeAccess$ = command(
             connectionGeneration: access.connectionGeneration,
             localPort: access.localPort,
             maxTtlSeconds: access.maxTtlSeconds,
+            accessDeadline: access.accessDeadline,
             browser: true,
             runId: null,
           };
@@ -208,6 +210,7 @@ const resolveNodeAccess$ = command(
           connectionGeneration: access.connectionGeneration,
           localPort: access.localPort,
           maxTtlSeconds: access.maxTtlSeconds,
+          accessDeadline: access.accessDeadline,
           browser: false,
           runId: target.runId,
         };
@@ -268,6 +271,7 @@ const createTicketInner$ = command(
       userId: auth.userId,
       scope: body.data.services,
       maxTtlSeconds: loopbackOnly ? undefined : access.maxTtlSeconds,
+      accessDeadline: loopbackOnly ? undefined : access.accessDeadline,
       loopbackOnly,
     });
     return {
@@ -335,6 +339,7 @@ const openDesktopInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     scope: ["svc:vnc"],
     ticketId,
     maxTtlSeconds: access.maxTtlSeconds,
+    accessDeadline: access.accessDeadline,
     loopbackOnly: false,
   });
   const pipe = await set(wakePipe$, access, { ticketId, pairingKey }, signal);
@@ -423,15 +428,33 @@ const wakePipe$ = command(
 // Browser sessions and agent tokens share these routes. The required
 // capability applies only to agent tokens, so the CLI keeps the same
 // `computer-use:shell:write` requirement as Shell pipes.
-const nodeTunnelRoute = bindOrgAuth({
+const nodeTunnelAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
   accept: ["session", "agent"],
   requiredCapability: "computer-use:shell:write",
-});
+} as const;
 
 export const nodeTunnelRoutes: readonly RouteEntry[] = [
   ...sandboxNodeRoutes,
   { route: nodeTunnelContract.keys, handler: keysInner$ },
-  nodeTunnelRoute(nodeTunnelContract.createTicket, createTicketInner$),
-  orgSessionRoute(nodeTunnelContract.openDesktop, openDesktopInner$),
-  nodeTunnelRoute(nodeTunnelContract.createPipe, createPipeInner$),
+  {
+    route: nodeTunnelContract.createTicket,
+    handler: authRoute(nodeTunnelAuth, createTicketInner$),
+  },
+  {
+    route: nodeTunnelContract.openDesktop,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        accept: ["session"],
+      },
+      openDesktopInner$,
+    ),
+  },
+  {
+    route: nodeTunnelContract.createPipe,
+    handler: authRoute(nodeTunnelAuth, createPipeInner$),
+  },
 ];

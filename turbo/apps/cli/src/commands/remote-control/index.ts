@@ -124,9 +124,7 @@ Feature availability and organization administrator checks are enforced by the b
 
   group.addCommand(
     new Command("list")
-      .description(
-        "List safe configuration metadata and SSH/VNC host references",
-      )
+      .description("List safe network configuration metadata")
       .addOption(scopeOption())
       .option("--json", "Print JSON only")
       .action(
@@ -378,7 +376,7 @@ Feature availability and organization administrator checks are enforced by the b
             print(
               metadata(result),
               options.json,
-              "Scope changed. Refresh the configuration and SSH/VNC host inventories.",
+              "Scope changed. Refresh the network configuration.",
             );
           },
         ),

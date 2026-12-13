@@ -190,8 +190,12 @@ function StateFromRequest({
     return (
       <ActionState
         icon={<AlertCircle size={20} />}
-        title={t("chat.browserInput.expired")}
-        description={t("chat.browserInput.expiredDescription")}
+        title={t(($) => {
+          return $.chat.browserInput.expired;
+        })}
+        description={t(($) => {
+          return $.chat.browserInput.expiredDescription;
+        })}
         variant={variant}
       />
     );
@@ -200,8 +204,12 @@ function StateFromRequest({
     return (
       <ActionState
         icon={<AlertCircle size={20} />}
-        title={t("chat.browserInput.unavailable")}
-        description={t("chat.browserAction.unavailableDescription")}
+        title={t(($) => {
+          return $.chat.browserInput.unavailable;
+        })}
+        description={t(($) => {
+          return $.chat.browserAction.unavailableDescription;
+        })}
         variant={variant}
       />
     );
@@ -212,8 +220,12 @@ function StateFromRequest({
     return (
       <ActionState
         icon={<Loader2 size={20} className="animate-spin" />}
-        title={t("chat.browserInput.applying")}
-        description={t("chat.browserInput.applyingDescription")}
+        title={t(($) => {
+          return $.chat.browserInput.applying;
+        })}
+        description={t(($) => {
+          return $.chat.browserInput.applyingDescription;
+        })}
         variant={variant}
       />
     );
@@ -222,8 +234,12 @@ function StateFromRequest({
     return (
       <ActionState
         icon={<AlertCircle size={20} />}
-        title={t("chat.browserInput.stale")}
-        description={t("chat.browserInput.staleDescription")}
+        title={t(($) => {
+          return $.chat.browserInput.stale;
+        })}
+        description={t(($) => {
+          return $.chat.browserInput.staleDescription;
+        })}
         variant={variant}
       />
     );
@@ -232,8 +248,12 @@ function StateFromRequest({
     return (
       <ActionState
         icon={<AlertCircle size={20} />}
-        title={t("chat.browserInput.uncertain")}
-        description={t("chat.browserInput.uncertainDescription")}
+        title={t(($) => {
+          return $.chat.browserInput.uncertain;
+        })}
+        description={t(($) => {
+          return $.chat.browserInput.uncertainDescription;
+        })}
         variant={variant}
       />
     );
@@ -268,7 +288,11 @@ function PendingFormHeader({
   readonly compact?: boolean;
 }) {
   const { t } = useTranslation();
-  const title = action.title ?? t("chat.browserInput.title");
+  const title =
+    action.title ??
+    t(($) => {
+      return $.chat.browserInput.title;
+    });
   return (
     <div
       className={cn(
@@ -298,7 +322,9 @@ function PendingFormHeader({
           )}
         >
           <span className="shrink-0 font-medium text-foreground">
-            {t("chat.browserInput.site")}
+            {t(($) => {
+              return $.chat.browserInput.site;
+            })}
           </span>
           <span className={cn("min-w-0", compact ? "truncate" : "break-all")}>
             {action.siteOrigin}
@@ -324,7 +350,10 @@ function PendingFormDestination({
         return field.fieldKind === "file";
       }) && (
         <p className="text-xs text-muted-foreground" role="note">
-          {t("chat.browserInput.fileNotice")} {action.siteOrigin}
+          {t(($) => {
+            return $.chat.browserInput.fileNotice;
+          })}{" "}
+          {action.siteOrigin}
         </p>
       )}
     </>
@@ -337,13 +366,31 @@ function BrowserSavedPasswordHelp() {
     <div className="flex min-w-0 flex-col gap-1 break-words text-xs leading-5 text-muted-foreground">
       <details>
         <summary className="w-fit cursor-default rounded-md px-1 py-1 hover:bg-gray-50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          {t("chat.browserInput.savedPasswordsHelp")}
+          {t(($) => {
+            return $.chat.browserInput.savedPasswordsHelp;
+          })}
         </summary>
         <div className="mt-1 flex flex-col gap-2 rounded-xl bg-gray-50 p-3">
-          <p>{t("chat.browserInput.savedPasswordsHint")}</p>
-          <p>{t("chat.browserInput.savedPasswordsChrome")}</p>
-          <p>{t("chat.browserInput.savedPasswordsSafari")}</p>
-          <p>{t("chat.browserInput.savedPasswordsSite")}</p>
+          <p>
+            {t(($) => {
+              return $.chat.browserInput.savedPasswordsHint;
+            })}
+          </p>
+          <p>
+            {t(($) => {
+              return $.chat.browserInput.savedPasswordsChrome;
+            })}
+          </p>
+          <p>
+            {t(($) => {
+              return $.chat.browserInput.savedPasswordsSafari;
+            })}
+          </p>
+          <p>
+            {t(($) => {
+              return $.chat.browserInput.savedPasswordsSite;
+            })}
+          </p>
         </div>
       </details>
     </div>
@@ -541,7 +588,9 @@ function BrowserFileActions({
         return onRemove(field.key);
       }}
     >
-      {t("chat.browserInput.fileLeave")}
+      {t(($) => {
+        return $.chat.browserInput.fileLeave;
+      })}
     </Button>
   ) : null;
 }
@@ -617,7 +666,9 @@ function BrowserFileControl({
       )}
       {limit && (
         <p role="alert" className="text-xs text-destructive">
-          {t("chat.browserInput.fileLimit")}
+          {t(($) => {
+            return $.chat.browserInput.fileLimit;
+          })}
         </p>
       )}
       <BrowserFileActions
@@ -1016,8 +1067,12 @@ function BrowserInputFieldHeader({
         className="text-xs font-normal text-muted-foreground"
       >
         {field.required || field.control.siteRequired
-          ? t("chat.browserInput.required")
-          : t("chat.browserInput.optional")}
+          ? t(($) => {
+              return $.chat.browserInput.required;
+            })
+          : t(($) => {
+              return $.chat.browserInput.optional;
+            })}
       </span>
     </div>
   );
@@ -1102,7 +1157,9 @@ function BrowserRangeControl({
             });
           }}
         >
-          {t("chat.browserInput.confirmRangeValue")}
+          {t(($) => {
+            return $.chat.browserInput.confirmRangeValue;
+          })}
         </Button>
       ) : null}
     </div>
@@ -1176,7 +1233,9 @@ function BrowserColorControl({
             });
           }}
         >
-          {t("chat.browserInput.confirmRangeValue")}
+          {t(($) => {
+            return $.chat.browserInput.confirmRangeValue;
+          })}
         </Button>
       ) : null}
     </div>
@@ -1484,7 +1543,9 @@ function PendingFormActions({
   return (
     <div className="flex flex-col gap-3 border-t border-border pt-4">
       <p className="text-xs leading-5 text-muted-foreground">
-        {t("chat.browserInput.submitDescription")}
+        {t(($) => {
+          return $.chat.browserInput.submitDescription;
+        })}
       </p>
       <DialogFooter>
         <Button
@@ -1495,14 +1556,22 @@ function PendingFormActions({
         >
           {cancelling && <Loader2 size={16} className="animate-spin" />}
           {cancelling
-            ? t("chat.browserInput.cancelling")
-            : t("chat.browserInput.cancel")}
+            ? t(($) => {
+                return $.chat.browserInput.cancelling;
+              })
+            : t(($) => {
+                return $.chat.browserInput.cancel;
+              })}
         </Button>
         <Button type="submit" disabled={busy || !canSubmit}>
           {submitting && <Loader2 size={16} className="animate-spin" />}
           {submitting
-            ? t("chat.browserInput.submitting")
-            : t("chat.browserInput.submit")}
+            ? t(($) => {
+                return $.chat.browserInput.submitting;
+              })
+            : t(($) => {
+                return $.chat.browserInput.submit;
+              })}
         </Button>
       </DialogFooter>
     </div>
@@ -1520,7 +1589,9 @@ function PendingFormPreflight({
   if (entry.state === "loading") {
     return (
       <LoadingSkeleton
-        label={t("chat.browserInput.loadingDescription")}
+        label={t(($) => {
+          return $.chat.browserInput.loadingDescription;
+        })}
         variant="rows"
       />
     );
@@ -1642,7 +1713,12 @@ function PendingForm({ signals, request, showTitle = true }: PendingFormProps) {
       ref={formRef}
       autoComplete="off"
       className="flex flex-col gap-5"
-      aria-label={activeAction.title ?? t("chat.browserInput.title")}
+      aria-label={
+        activeAction.title ??
+        t(($) => {
+          return $.chat.browserInput.title;
+        })
+      }
       onSubmit={submitForm}
     >
       <PendingFormDestination action={activeAction} showTitle={showTitle} />
@@ -1728,7 +1804,11 @@ function PendingInlineAction({
 }) {
   const refreshEntry = useSet(signals.refreshEntry$);
   const { t } = useTranslation();
-  const title = request.action.title ?? t("chat.browserInput.title");
+  const title =
+    request.action.title ??
+    t(($) => {
+      return $.chat.browserInput.title;
+    });
   return (
     <div className="flex h-full w-full flex-col justify-center gap-2 @[520px]:flex-row @[520px]:items-center @[520px]:justify-between @[520px]:gap-3">
       <PendingFormHeader action={request.action} compact />
@@ -1744,7 +1824,9 @@ function PendingInlineAction({
           <DialogTrigger
             render={
               <Button type="button" variant="outline" size="sm">
-                {t("chat.browserInput.open")}
+                {t(($) => {
+                  return $.chat.browserInput.open;
+                })}
               </Button>
             }
           />
@@ -1761,7 +1843,13 @@ function PendingInlineAction({
                 </span>
               </div>
               <DialogClose
-                render={<IconButton aria-label={t("workflows.common.close")} />}
+                render={
+                  <IconButton
+                    aria-label={t(($) => {
+                      return $.workflows.common.close;
+                    })}
+                  />
+                }
               >
                 <X size={18} className="text-muted-foreground" />
               </DialogClose>
@@ -1797,8 +1885,12 @@ function ApplyingState({
   return (
     <ActionState
       icon={<Loader2 size={20} className="animate-spin" />}
-      title={t("chat.browserInput.checkingOutcome")}
-      description={t("chat.browserInput.checkingOutcomeDescription")}
+      title={t(($) => {
+        return $.chat.browserInput.checkingOutcome;
+      })}
+      description={t(($) => {
+        return $.chat.browserInput.checkingOutcomeDescription;
+      })}
       variant={variant}
     />
   );
@@ -1829,15 +1921,21 @@ function BrowserUserActionCardContent({
         className={
           variant === "inline" ? "grid h-full content-center" : "w-full p-4"
         }
-        label={t("chat.browserAction.loading")}
+        label={t(($) => {
+          return $.chat.browserAction.loading;
+        })}
       />
     );
   } else if (requestLoadable.state === "hasError") {
     content = (
       <ActionState
         icon={<AlertCircle size={20} />}
-        title={t("chat.browserInput.loadFailed")}
-        description={t("chat.browserInput.loadFailedDescription")}
+        title={t(($) => {
+          return $.chat.browserInput.loadFailed;
+        })}
+        description={t(($) => {
+          return $.chat.browserInput.loadFailedDescription;
+        })}
         variant={variant}
       />
     );
@@ -1897,8 +1995,12 @@ export function BrowserUserActionUnavailableCard({
     <BrowserActionSurface variant={variant}>
       <ActionState
         icon={<AlertCircle size={20} />}
-        title={t("chat.browserInput.unavailable")}
-        description={t("chat.browserAction.unavailableDescription")}
+        title={t(($) => {
+          return $.chat.browserInput.unavailable;
+        })}
+        description={t(($) => {
+          return $.chat.browserAction.unavailableDescription;
+        })}
         variant={variant}
       />
     </BrowserActionSurface>

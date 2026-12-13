@@ -274,10 +274,18 @@ function createMessageSharingSignals(
         set(copiedMessageEventId$, null);
       }
       if (!copySucceeded) {
-        toast.error(i18n.t("chat.sharing.copyFailed"));
+        toast.error(
+          i18n.t(($) => {
+            return $.chat.sharing.copyFailed;
+          }),
+        );
       }
       if (result.status !== 201) {
-        toast.error(i18n.t("chat.sharing.messageShareFailed"));
+        toast.error(
+          i18n.t(($) => {
+            return $.chat.sharing.messageShareFailed;
+          }),
+        );
         return;
       }
     },

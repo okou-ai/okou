@@ -5,7 +5,7 @@ import { command, computed } from "ccstate";
 import { notFound } from "../../lib/error";
 import { runPhaseMarkEvent } from "../../lib/run-phase-mark";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { apiStartTime$, setResHeader$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
 import { waitUntil } from "../context/wait-until";
@@ -53,11 +53,17 @@ const mark$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-const markRoute = bindOrgAuth({
-  accept: ["agent"],
-  acceptAnySandboxCapability: true,
-});
-
 export const runPhaseTimingRoutes: readonly RouteEntry[] = [
-  markRoute(runPhaseTimingContract.mark, mark$),
+  {
+    route: runPhaseTimingContract.mark,
+    handler: authRoute(
+      {
+        accept: ["agent"],
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        acceptAnySandboxCapability: true,
+      },
+      mark$,
+    ),
+  },
 ];

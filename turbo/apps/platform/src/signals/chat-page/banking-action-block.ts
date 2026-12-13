@@ -286,7 +286,11 @@ export function createBankingSignals(
         case "connect": {
           const popup = window.open("about:blank", "_blank");
           if (!popup) {
-            throw new Error(i18n.t("chat.banking.popupBlocked"));
+            throw new Error(
+              i18n.t(($) => {
+                return $.chat.banking.popupBlocked;
+              }),
+            );
           }
           popup.opener = null;
           const url = await set(mutationSignals.startSession$, action, signal);

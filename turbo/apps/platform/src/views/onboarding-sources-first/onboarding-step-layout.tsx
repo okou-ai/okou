@@ -34,7 +34,12 @@ function OnboardingStepProgress({
       aria-valuenow={current}
       aria-valuemin={1}
       aria-valuemax={total}
-      aria-label={t("onboarding.common.stepProgress", { current, total })}
+      aria-label={t(
+        ($) => {
+          return $.onboarding.common.stepProgress;
+        },
+        { current, total },
+      )}
     >
       <span
         data-testid="onboarding-progress-fill"
@@ -154,7 +159,9 @@ function OnboardingStepTopBar({
       {onBack ? (
         <IconButton
           type="button"
-          aria-label={t("onboarding.sourcesFirst.common.back")}
+          aria-label={t(($) => {
+            return $.onboarding.sourcesFirst.common.back;
+          })}
           onClick={onBack}
         >
           <ChevronLeft size={20} aria-hidden="true" />
@@ -227,7 +234,9 @@ function OnboardingStepActions({
           onClick={onBack}
           className="max-sm:hidden"
         >
-          {t("onboarding.sourcesFirst.common.back")}
+          {t(($) => {
+            return $.onboarding.sourcesFirst.common.back;
+          })}
         </Button>
       ) : (
         <span className="max-sm:hidden" />
@@ -330,7 +339,9 @@ export function OnboardingStepLayout({
   const [skipLoadable, skipPreview] = useLoadableSet(skipPreviewOnboarding$);
   const skipping = canSkipPreview && skipLoadable.state === "loading";
   const secondaryActionLabel = canSkipPreview
-    ? t("onboarding.common.skip")
+    ? t(($) => {
+        return $.onboarding.common.skip;
+      })
     : secondaryLabel;
   const secondaryHandler = canSkipPreview
     ? () => {

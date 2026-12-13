@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.ProvideDetailsCardWidth
 import ai.okou.android.R
@@ -29,13 +30,14 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -135,12 +137,14 @@ fun AssistantRecoveryPanel(
     if (openModelAccounts != null) {
         val openFocus = remember { FocusRequester() }
         var openFocused by remember { mutableStateOf(false) }
-        val restoreModifier =
-            if (restoreOpenModelAccountsFocus == null) Modifier
-            else
-                Modifier.onGloballyPositioned {
-                    if (openFocus.requestFocus()) restoreOpenModelAccountsFocus()
-                }
+        val restoreFocus = restoreOpenModelAccountsFocus != null
+        val onFocusRestored by rememberUpdatedState(restoreOpenModelAccountsFocus)
+        LaunchedWhileInteractive(restoreFocus) {
+            if (restoreFocus) {
+                withFrameNanos {}
+                if (openFocus.requestFocus()) onFocusRestored?.invoke()
+            }
+        }
         ConversationFailureCard(failure) {
             FlowRow(
                 Modifier.padding(top = 8.dp),
@@ -150,7 +154,7 @@ fun AssistantRecoveryPanel(
                 Button(
                     onClick = { openModelAccounts(openFocused) },
                     modifier =
-                        Modifier.focusRequester(openFocus).then(restoreModifier).onFocusChanged {
+                        Modifier.focusRequester(openFocus).onFocusChanged {
                             openFocused = it.isFocused
                         },
                 ) {

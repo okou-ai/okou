@@ -47,8 +47,12 @@ function WalletConnectionNotice({
         tone="warning"
         label={
           status.connectionStatus === "scope-mismatch"
-            ? t("connectors.card.updatePermissions")
-            : t("connectors.accounts.reconnectRequired")
+            ? t(($) => {
+                return $.connectors.card.updatePermissions;
+              })
+            : t(($) => {
+                return $.connectors.accounts.reconnectRequired;
+              })
         }
       />
       <span aria-hidden="true">·</span>
@@ -59,7 +63,9 @@ function WalletConnectionNotice({
         disabled={disabled}
         onClick={onReconnect}
       >
-        {t("connectors.actions.reconnect")}
+        {t(($) => {
+          return $.connectors.actions.reconnect;
+        })}
       </Button>
     </div>
   );
@@ -92,12 +98,16 @@ function WalletActions({
         <Loader2
           size={16}
           className="animate-spin text-muted-foreground"
-          aria-label={t("settings.shared.loading")}
+          aria-label={t(($) => {
+            return $.settings.shared.loading;
+          })}
         />
       )}
       {!hasConnection && (
         <Button disabled={disabled} pending={busy} onClick={onReconnect}>
-          {t("settings.wallet.connect")}
+          {t(($) => {
+            return $.settings.wallet.connect;
+          })}
         </Button>
       )}
       {hasConnection && (
@@ -110,7 +120,9 @@ function WalletActions({
                 variant="quiet"
                 size="icon-xs"
                 disabled={disabled}
-                aria-label={t("settings.shared.moreOptions")}
+                aria-label={t(($) => {
+                  return $.settings.shared.moreOptions;
+                })}
               />
             }
           >
@@ -119,7 +131,9 @@ function WalletActions({
           <DropdownMenuContent align="end">
             {!disconnectOnly && status.connectionStatus === "connected" && (
               <DropdownMenuItem disabled={disabled} onClick={onReconnect}>
-                {t("connectors.actions.reconnect")}
+                {t(($) => {
+                  return $.connectors.actions.reconnect;
+                })}
               </DropdownMenuItem>
             )}
             <DropdownMenuItem
@@ -127,7 +141,9 @@ function WalletActions({
               className="text-destructive focus:text-destructive"
               onClick={onDisconnect}
             >
-              {t("settings.wallet.disconnect")}
+              {t(($) => {
+                return $.settings.wallet.disconnect;
+              })}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -160,7 +176,9 @@ export function WalletSection() {
     <div className="flex flex-col gap-6">
       <Card
         role="region"
-        aria-label={t("connectors.callback.linkLabel")}
+        aria-label={t(($) => {
+          return $.connectors.callback.linkLabel;
+        })}
         className={surfaceVariants({ className: "shrink-0 p-5" })}
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -171,7 +189,9 @@ export function WalletSection() {
               aria-hidden="true"
             />
             <h3 className="text-sm font-medium text-foreground">
-              {t("connectors.callback.linkLabel")}
+              {t(($) => {
+                return $.connectors.callback.linkLabel;
+              })}
             </h3>
           </div>
           {status ? (
@@ -190,13 +210,17 @@ export function WalletSection() {
           ) : connection.state === "loading" ? (
             <LoadingSkeleton
               variant="text"
-              label={t("settings.shared.loading")}
+              label={t(($) => {
+                return $.settings.shared.loading;
+              })}
             />
           ) : null}
         </div>
         <div className="mt-3 space-y-2">
           <p className="text-sm text-muted-foreground">
-            {t("settings.wallet.description")}
+            {t(($) => {
+              return $.settings.wallet.description;
+            })}
           </p>
           <WalletConnectionNotice
             status={status}
@@ -207,12 +231,16 @@ export function WalletSection() {
         {connection.state === "hasError" ? (
           <div className="mt-4 flex items-center gap-2">
             <p role="alert" className="text-sm text-destructive">
-              {t("settings.wallet.loadError")}
+              {t(($) => {
+                return $.settings.wallet.loadError;
+              })}
             </p>
           </div>
         ) : failed ? (
           <p role="alert" className="mt-4 text-sm text-destructive">
-            {t("settings.wallet.actionError")}
+            {t(($) => {
+              return $.settings.wallet.actionError;
+            })}
           </p>
         ) : null}
       </Card>

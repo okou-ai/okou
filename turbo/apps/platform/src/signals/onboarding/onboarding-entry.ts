@@ -38,7 +38,12 @@ export const trySkipOnboarding$ = command(
       "automatic onboarding",
     );
     set(updatePage$, createElement(OnboardingAutomaticPage), "none");
-    set(updateDocumentTitle$, i18n.t("onboarding.autoComplete.title"));
+    set(
+      updateDocumentTitle$,
+      i18n.t(($) => {
+        return $.onboarding.autoComplete.title;
+      }),
+    );
     await set(hideAppSkeleton$, signal);
     return true;
   },

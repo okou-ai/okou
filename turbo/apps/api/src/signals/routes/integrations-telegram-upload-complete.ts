@@ -6,7 +6,7 @@ import { command } from "ccstate";
 import { integrationsTelegramUploadCompleteContract } from "@okouai/api-contracts/contracts/integrations";
 
 import { authContext$ } from "../auth/auth-context";
-import { bindAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import {
   sendDocument,
@@ -155,13 +155,13 @@ const completeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-const telegramWriteRoute = bindAuth({
+const telegramWriteAuth = {
   requiredCapability: "telegram:write",
-});
+} as const;
 
 export const integrationsTelegramUploadCompleteRoutes: readonly RouteEntry[] = [
-  telegramWriteRoute(
-    integrationsTelegramUploadCompleteContract.complete,
-    completeInner$,
-  ),
+  {
+    route: integrationsTelegramUploadCompleteContract.complete,
+    handler: authRoute(telegramWriteAuth, completeInner$),
+  },
 ];

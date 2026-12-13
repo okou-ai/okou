@@ -2,7 +2,7 @@ import { chatInputStatusContract } from "@okouai/api-contracts/contracts/chat-in
 import { command, computed } from "ccstate";
 import { badRequestMessage, notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { pathParamsOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
@@ -31,11 +31,17 @@ const readInputStatus$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 200 as const, body: result.response };
 });
 
-const readInputStatusRoute = bindOrgAuth({
-  requiredCapability: "chat-event:read",
-  oauthScope: "okou:chat:read",
-});
-
 export const chatInputStatusRoutes: readonly RouteEntry[] = [
-  readInputStatusRoute(chatInputStatusContract.get, readInputStatus$),
+  {
+    route: chatInputStatusContract.get,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        requiredCapability: "chat-event:read",
+        oauthScope: "okou:chat:read",
+      },
+      readInputStatus$,
+    ),
+  },
 ];

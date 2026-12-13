@@ -327,7 +327,9 @@ function CapabilityTabsTray({
       className={cn(CAPABILITY_TRAY, className)}
     >
       <TabsPrimitive.List
-        aria-label={t("chat.capabilityHome.capabilities")}
+        aria-label={t(($) => {
+          return $.chat.capabilityHome.capabilities;
+        })}
         // The last tab's concave corner hangs 16px past it; the end padding
         // keeps the scroller from clipping it.
         className="relative flex min-w-0 items-end overflow-x-auto pr-4 [scrollbar-width:none]"
@@ -807,7 +809,10 @@ function HomeWorkflowSuggestions({
                     prepare({
                       template: null,
                       prompt: t(
-                        "chat.capabilityHome.workflow.scheduled.prompt",
+                        ($) => {
+                          return $.chat.capabilityHome.workflow.scheduled
+                            .prompt;
+                        },
                         { task: title },
                       ),
                     });
@@ -882,7 +887,9 @@ export function CapabilityCloseButton({
       variant="quiet"
       size="icon-sm"
       iconSize="md"
-      aria-label={t("chat.capabilityHome.back")}
+      aria-label={t(($) => {
+        return $.chat.capabilityHome.back;
+      })}
       className="shrink-0 text-muted-foreground"
       onClick={
         onClose ??

@@ -41,7 +41,9 @@ export function DetailPageBreadcrumbBar({
   const { t } = useTranslation();
   return (
     <nav
-      aria-label={t("shared.breadcrumb")}
+      aria-label={t(($) => {
+        return $.shared.breadcrumb;
+      })}
       className={cn(
         "hidden shrink-0 items-center gap-1 px-4 pt-4 text-sm text-muted-foreground md:flex",
         className,

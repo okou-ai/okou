@@ -41,7 +41,9 @@ export function SourceChoices() {
         className="flex items-center justify-between gap-4 py-4"
       >
         <span className="text-sm text-muted-foreground">
-          {t("global.errors.requestFailed")}
+          {t(($) => {
+            return $.global.errors.requestFailed;
+          })}
         </span>
         <Button
           variant="neutral"
@@ -49,7 +51,9 @@ export function SourceChoices() {
             reload();
           }}
         >
-          {t("chat.errors.recovery.tryAgain")}
+          {t(($) => {
+            return $.chat.errors.recovery.tryAgain;
+          })}
         </Button>
       </div>
     );

@@ -11,7 +11,7 @@ import {
   AUTO_RUN_UPSTREAM_MODEL,
 } from "@okouai/core/auto-run-model";
 import { command } from "ccstate";
-import { bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import type { RouteEntry } from "../route-entry";
 import {
@@ -107,8 +107,16 @@ const getModelCatalog$ = command(async ({ get, set }, signal: AbortSignal) => {
     },
   };
 });
-const getModelCatalogRoute = bindOrgAuth({ acceptAnySandboxCapability: true });
-
 export const modelCatalogRoutes: readonly RouteEntry[] = [
-  getModelCatalogRoute(modelCatalogContract.get, getModelCatalog$),
+  {
+    route: modelCatalogContract.get,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        acceptAnySandboxCapability: true,
+      },
+      getModelCatalog$,
+    ),
+  },
 ];

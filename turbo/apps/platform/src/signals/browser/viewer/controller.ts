@@ -2031,7 +2031,9 @@ function createReadinessGraph(
       if (get(context.crashed$)) {
         throw new CdpFault(
           "target-crashed",
-          i18n.t("browserViewer.unavailable"),
+          i18n.t(($) => {
+            return $.browserViewer.unavailable;
+          }),
         );
       }
       if (!get(context.bootstrapping$) && get(context.available$)) {
@@ -3105,7 +3107,9 @@ function createCrashedEvent(
       type: "failed",
       error: {
         kind: "target-crashed",
-        message: i18n.t("browserViewer.unavailable"),
+        message: i18n.t(($) => {
+          return $.browserViewer.unavailable;
+        }),
       },
     });
   });
@@ -4618,7 +4622,9 @@ function createSelectionSettingsGraph(
           type: "failed",
           error: {
             kind: "target-crashed",
-            message: i18n.t("browserViewer.unavailable"),
+            message: i18n.t(($) => {
+              return $.browserViewer.unavailable;
+            }),
           },
         });
         return "completed";

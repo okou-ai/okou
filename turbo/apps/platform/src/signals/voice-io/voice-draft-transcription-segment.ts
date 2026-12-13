@@ -123,7 +123,9 @@ async function transcribePreparedSegment(
     if (!detected.ok) {
       return {
         kind: "unavailable",
-        message: i18n.t("chat.voice.detectionFailed"),
+        message: i18n.t(($) => {
+          return $.chat.voice.detectionFailed;
+        }),
       };
     }
     if (detected.value === "no_speech") {

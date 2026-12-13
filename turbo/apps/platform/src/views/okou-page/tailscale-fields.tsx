@@ -27,7 +27,9 @@ export function TailscaleCredentials({
             htmlFor="tailscale-tailscaleClientId"
             className="text-sm font-medium text-foreground"
           >
-            {t("remoteNetworkGuide.clientId")}
+            {t(($) => {
+              return $.remoteNetworkGuide.clientId;
+            })}
           </label>
           {!compact && <RemoteNetworkCredentialHelp provider="tailscale" />}
         </div>
@@ -46,7 +48,12 @@ export function TailscaleCredentials({
           id="tailscale-tailscaleClientId-help"
           className={compact ? "sr-only" : "text-xs text-muted-foreground"}
         >
-          {t("remoteNetworkGuide.clientIdHelp", { provider: "Tailscale" })}
+          {t(
+            ($) => {
+              return $.remoteNetworkGuide.clientIdHelp;
+            },
+            { provider: "Tailscale" },
+          )}
         </p>
       </div>
       <div className="grid gap-2">
@@ -54,7 +61,9 @@ export function TailscaleCredentials({
           htmlFor="tailscale-tailscaleClientSecret"
           className="text-sm font-medium text-foreground"
         >
-          {t("remoteNetworkGuide.clientSecret")}
+          {t(($) => {
+            return $.remoteNetworkGuide.clientSecret;
+          })}
         </label>
         <RemoteSecretInput
           id="tailscale-tailscaleClientSecret"
@@ -71,7 +80,12 @@ export function TailscaleCredentials({
           id="tailscale-tailscaleClientSecret-help"
           className={compact ? "sr-only" : "text-xs text-muted-foreground"}
         >
-          {t("remoteNetworkGuide.clientSecretHelp", { provider: "Tailscale" })}
+          {t(
+            ($) => {
+              return $.remoteNetworkGuide.clientSecretHelp;
+            },
+            { provider: "Tailscale" },
+          )}
         </p>
       </div>
     </fieldset>
@@ -96,7 +110,9 @@ export function TailscaleTags({
             hideLabel ? "sr-only" : "text-sm font-medium text-foreground"
           }
         >
-          {t("remoteControlSetup.allowedTags")}
+          {t(($) => {
+            return $.remoteControlSetup.allowedTags;
+          })}
         </span>
         <Input
           name="tailscaleTags"
@@ -108,7 +124,9 @@ export function TailscaleTags({
         />
       </label>
       <span id="tailscale-tags-help" className="text-xs text-muted-foreground">
-        {t("remoteControlSetup.allowedTagsHelp")}
+        {t(($) => {
+          return $.remoteControlSetup.allowedTagsHelp;
+        })}
       </span>
     </div>
   );
@@ -134,11 +152,15 @@ export function TailscaleFields({
         <div className="grid gap-2">
           <label className="grid gap-2">
             <span className="text-sm font-medium text-foreground">
-              {t("remoteNetworkScope.networkName")}
+              {t(($) => {
+                return $.remoteNetworkScope.networkName;
+              })}
             </span>
             <Input
               name="tailscaleName"
-              placeholder={t("remoteNetworkScope.networkNamePlaceholder")}
+              placeholder={t(($) => {
+                return $.remoteNetworkScope.networkNamePlaceholder;
+              })}
               aria-describedby={standard ? undefined : "tailscale-name-help"}
               required
               pattern=".*\S.*"
@@ -151,7 +173,9 @@ export function TailscaleFields({
               id="tailscale-name-help"
               className="text-xs text-muted-foreground"
             >
-              {t("remoteNetworkScope.networkNameHelp")}
+              {t(($) => {
+                return $.remoteNetworkScope.networkNameHelp;
+              })}
             </p>
           )}
         </div>
@@ -170,7 +194,9 @@ export function TailscaleFields({
                 return setReplace(checked === true);
               }}
             />
-            {t("tailscale.replace")}
+            {t(($) => {
+              return $.tailscale.replace;
+            })}
           </label>
         )}
         {(!config || (!standard && replace)) && <TailscaleCredentials />}
@@ -178,7 +204,9 @@ export function TailscaleFields({
         {!config && (
           <details>
             <summary className="cursor-default rounded-md py-1 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              {t("remoteControlSetup.allowedTags")}
+              {t(($) => {
+                return $.remoteControlSetup.allowedTags;
+              })}
             </summary>
             <div className="pt-3">
               <TailscaleTags config={config} />

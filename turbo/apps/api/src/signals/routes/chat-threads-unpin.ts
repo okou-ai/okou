@@ -2,7 +2,7 @@ import { command } from "ccstate";
 import { chatThreadUnpinContract } from "@okouai/api-contracts/contracts/chat-threads";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { orgRoute } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { pathParamsOf, queryOf } from "../context/request";
 import { publishThreadListChanged } from "../external/realtime";
 import { notFound } from "../../lib/error";
@@ -41,5 +41,11 @@ const unpinInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 export const chatThreadUnpinRoutes: readonly RouteEntry[] = [
-  orgRoute(chatThreadUnpinContract.unpin, unpinInner$),
+  {
+    route: chatThreadUnpinContract.unpin,
+    handler: authRoute(
+      { requireOrganization: true, missingOrganizationStatus: 401 },
+      unpinInner$,
+    ),
+  },
 ];

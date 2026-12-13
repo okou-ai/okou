@@ -114,7 +114,6 @@ test("Reveals invalid tags and saves a Tailscale network after correction", asyn
   expect(
     within(dialog).getByText("Device connectivity has not been tested."),
   ).toBeInTheDocument();
-  expect(action("Add a device", dialog)).toBeEnabled();
   click(action("Done", dialog));
   await waitFor(() => {
     return expect(
@@ -246,11 +245,10 @@ test("Cloudflare accepts both headers in one paste and keeps organization access
     scope: "personal",
     credentials: { clientId: "office.access", clientSecret: "office-secret" },
   });
-  click(action("Add a device", dialog));
-  await screen.findByRole("heading", { name: "Add remote connection" });
-  expect(new URLSearchParams(location.search).get("setupNetwork")).toBe(
-    `cloudflare_access:${created.body?.id}`,
-  );
+  click(action("Done", dialog));
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
   expect(document.body).not.toHaveTextContent("office-secret");
 });
 

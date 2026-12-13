@@ -62,7 +62,9 @@ export function ArtifactDeleteMoreMenu({
   readonly children?: ReactNode;
 }) {
   const { t } = useTranslation();
-  const label = t("artifacts.actions.more");
+  const label = t(($) => {
+    return $.artifacts.actions.more;
+  });
   return (
     <DropdownMenu modal={false} onOpenChange={onOpenChange}>
       <ArtifactActionTooltip label={label}>
@@ -86,7 +88,9 @@ export function ArtifactDeleteMoreMenu({
         {onDelete && (
           <DropdownMenuItem className="text-destructive" onClick={onDelete}>
             <Trash2 size={14} />
-            {t("artifacts.deletion.delete")}
+            {t(($) => {
+              return $.artifacts.deletion.delete;
+            })}
           </DropdownMenuItem>
         )}
       </DropdownMenuContent>
@@ -203,7 +207,9 @@ export function ArtifactDeleteButton({
           variant="quiet"
           size="icon-sm"
           className="shrink-0 text-muted-foreground hover:text-destructive"
-          aria-label={t("artifacts.deletion.delete")}
+          aria-label={t(($) => {
+            return $.artifacts.deletion.delete;
+          })}
           onClick={requestDeletion}
         >
           <Trash2 size={iconSize} />
@@ -272,33 +278,52 @@ function ArtifactDeleteConfirmation({
     >
       <DialogContent
         showCloseButton={!busy}
-        closeLabel={t("artifacts.actions.close")}
+        closeLabel={t(($) => {
+          return $.artifacts.actions.close;
+        })}
         finalFocus={finalFocus}
       >
         <DialogHeader>
           <DialogTitle>
-            {t("artifacts.deletion.title", {
-              title: target?.title ?? "",
-            })}
+            {t(
+              ($) => {
+                return $.artifacts.deletion.title;
+              },
+              {
+                title: target?.title ?? "",
+              },
+            )}
           </DialogTitle>
           <DialogDescription>
             {target?.kind === "shared-thread"
-              ? t("artifacts.deletion.sharedDescription")
+              ? t(($) => {
+                  return $.artifacts.deletion.sharedDescription;
+                })
               : target?.kind === "hosted-site" ||
                   target?.kind === "presentation"
-                ? t("artifacts.deletion.hostedDescription")
-                : t("artifacts.deletion.description")}
+                ? t(($) => {
+                    return $.artifacts.deletion.hostedDescription;
+                  })
+                : t(($) => {
+                    return $.artifacts.deletion.description;
+                  })}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <DialogClose render={<Button variant="outline" disabled={busy} />}>
-            {t("artifacts.deletion.cancel")}
+            {t(($) => {
+              return $.artifacts.deletion.cancel;
+            })}
           </DialogClose>
           <Button variant="destructive" disabled={busy} onClick={onConfirm}>
             {busy && <Loader2 size={14} className="animate-spin" />}
             {busy
-              ? t("artifacts.deletion.deleting")
-              : t("artifacts.deletion.delete")}
+              ? t(($) => {
+                  return $.artifacts.deletion.deleting;
+                })
+              : t(($) => {
+                  return $.artifacts.deletion.delete;
+                })}
           </Button>
         </DialogFooter>
       </DialogContent>

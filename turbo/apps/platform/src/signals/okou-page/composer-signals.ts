@@ -39,10 +39,6 @@ import {
   prepareRecentWorkflowUse$,
   recordRecentWorkflowUse$,
 } from "./recent-workflows.ts";
-import {
-  createPendingRemoteAccessSignals,
-  threadRemoteAccess$,
-} from "../remote-access.ts";
 import type { ModelProviderSelection } from "../../views/okou-page/components/model-provider-picker.tsx";
 import type { DraftSignals, ChatAttachment } from "./chat-draft.ts";
 import { createComposerFeedbackModel } from "./chat-feedback.ts";
@@ -309,10 +305,6 @@ export interface ComposerSignals {
   readonly project?: ComposerProjectSignals;
   /** The active local-folder Project for this thread or new-chat composer, if any. */
   readonly localProject$: Computed<Project | null>;
-  readonly remoteAccess$: ReturnType<typeof threadRemoteAccess$>;
-  readonly pendingRemoteAccess: ReturnType<
-    typeof createPendingRemoteAccessSignals
-  >;
   readonly editor: ComposerEditorSignals;
   readonly voice: ComposerVoiceInputSignals;
   readonly feedback: WorkflowComposerSignals["feedback"];
@@ -357,9 +349,6 @@ interface CreateComposerSignalsOptions {
   readonly followup?: ThreadFollowupSignals;
   readonly threadId?: string;
   readonly project?: ComposerProjectSignals;
-  readonly pendingRemoteAccess?: ReturnType<
-    typeof createPendingRemoteAccessSignals
-  >;
   readonly voiceDraftTarget: string;
   readonly connector?: ComposerConnectorSignals;
   readonly singleLineOnMobile: boolean;
@@ -378,7 +367,9 @@ interface CreateComposerSignalsOptions {
 }
 
 function forwardFeedbackPlaceholder(): string {
-  return i18n.t("chat.forward.composerPlaceholder");
+  return i18n.t(($) => {
+    return $.chat.forward.composerPlaceholder;
+  });
 }
 
 function createComposerFileInputSignals() {
@@ -683,20 +674,6 @@ function createPaidToolHints(
   });
 }
 
-function composerRemoteAccessSignals(
-  options: CreateComposerSignalsOptions,
-  connector: ComposerConnectorSignals,
-) {
-  return {
-    remoteAccess$: threadRemoteAccess$(
-      options.threadId ?? "",
-      connector.resources.openedVersion$,
-    ),
-    pendingRemoteAccess:
-      options.pendingRemoteAccess ?? createPendingRemoteAccessSignals(),
-  };
-}
-
 function createComposerMentionSources(
   options: CreateComposerSignalsOptions,
   localProject$: Computed<Project | null>,
@@ -783,7 +760,6 @@ export function createComposerSignals(
         set(subscribeProjectSkillsRealtime$, signal);
       }
     }),
-    ...composerRemoteAccessSignals(options, connector),
     paidToolHints$: createPaidToolHints(create, draft, workflowComposer),
     create,
     addMenu: ui.addMenu,

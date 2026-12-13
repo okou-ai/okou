@@ -6,7 +6,7 @@ import {
 import { orgMembersContract } from "@okouai/api-contracts/contracts/org-member-routes";
 
 import { authContext$, organizationAuthContext$ } from "../auth/auth-context";
-import { bindAuth, bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, queryOf } from "../context/request";
 import { setResHeader$ } from "../context/hono";
 import {
@@ -166,19 +166,35 @@ const membersInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
 });
 
-const getOrgRoute = bindAuth({ acceptAnySandboxCapability: true });
-const getCreatedOrganizationsCountRoute = bindAuth({ accept: ["session"] });
-const updateOrgRoute = bindAuth({});
-const leaveOrgRoute = bindAuth({ requireOrganization: true });
-const membersRoute = bindOrgAuth({ orgAdminOAuth: "read" });
-
 export const orgReadRoutes: readonly RouteEntry[] = [
-  getOrgRoute(orgContract.get, getOrgInner$),
-  getCreatedOrganizationsCountRoute(
-    orgContract.createdCount,
-    getCreatedOrganizationsCountInner$,
-  ),
-  updateOrgRoute(orgContract.update, updateOrgInner$),
-  leaveOrgRoute(orgLeaveContract.leave, leaveOrgInner$),
-  membersRoute(orgMembersContract.members, membersInner$),
+  {
+    route: orgContract.get,
+    handler: authRoute({ acceptAnySandboxCapability: true }, getOrgInner$),
+  },
+  {
+    route: orgContract.createdCount,
+    handler: authRoute(
+      { accept: ["session"] },
+      getCreatedOrganizationsCountInner$,
+    ),
+  },
+  {
+    route: orgContract.update,
+    handler: authRoute({}, updateOrgInner$),
+  },
+  {
+    route: orgLeaveContract.leave,
+    handler: authRoute({ requireOrganization: true }, leaveOrgInner$),
+  },
+  {
+    route: orgMembersContract.members,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        orgAdminOAuth: "read",
+      },
+      membersInner$,
+    ),
+  },
 ];

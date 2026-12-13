@@ -128,7 +128,9 @@ function ThinkingSummary({
           <div className="flex items-center gap-2">
             <StatusDot variant="success" />
             <span className="font-semibold text-sm text-foreground shrink-0">
-              {t("activity.events.thinking")}
+              {t(($) => {
+                return $.activity.events.thinking;
+              })}
             </span>
             <span className="flex-1" />
             <span className="text-xs text-muted-foreground shrink-0 ml-4 whitespace-nowrap hidden sm:inline">
@@ -285,7 +287,9 @@ function TaskEventGroupCard({
             <StatusDot variant={isFailed ? "error" : "success"} />
           )}
           <span className="font-semibold text-sm text-foreground shrink-0">
-            {t("activity.events.task")}
+            {t(($) => {
+              return $.activity.events.task;
+            })}
           </span>
           {description && (
             <span className="text-sm text-muted-foreground truncate">
@@ -321,7 +325,9 @@ function TaskEventGroupCard({
               <StatusDot variant={isFailed ? "error" : "success"} />
             )}
             <span className="font-semibold text-sm text-foreground shrink-0">
-              {t("activity.events.task")}
+              {t(($) => {
+                return $.activity.events.task;
+              })}
             </span>
             {description && (
               <span className="text-sm text-muted-foreground truncate min-w-0">
@@ -330,10 +336,15 @@ function TaskEventGroupCard({
             )}
             {toolCount > 0 && (
               <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground shrink-0">
-                {t("activity.events.steps", {
-                  count: toolCount,
-                  formattedCount: numberFormat.format(toolCount),
-                })}
+                {t(
+                  ($) => {
+                    return $.activity.events.steps;
+                  },
+                  {
+                    count: toolCount,
+                    formattedCount: numberFormat.format(toolCount),
+                  },
+                )}
               </span>
             )}
             <span className="flex-1" />
@@ -404,20 +415,30 @@ function CodexSystemEventGroupCard({
     "";
   const codexActivityLabel =
     subtype === "codex_context_compaction"
-      ? t("activity.codex.contextCompaction")
+      ? t(($) => {
+          return $.activity.codex.contextCompaction;
+        })
       : (() => {
           switch (subAgentKind) {
             case "started": {
-              return t("activity.codex.subAgentActivity.started");
+              return t(($) => {
+                return $.activity.codex.subAgentActivity.started;
+              });
             }
             case "interacted": {
-              return t("activity.codex.subAgentActivity.interacted");
+              return t(($) => {
+                return $.activity.codex.subAgentActivity.interacted;
+              });
             }
             case "interrupted": {
-              return t("activity.codex.subAgentActivity.interrupted");
+              return t(($) => {
+                return $.activity.codex.subAgentActivity.interrupted;
+              });
             }
             case "completed": {
-              return t("activity.codex.subAgentActivity.completed");
+              return t(($) => {
+                return $.activity.codex.subAgentActivity.completed;
+              });
             }
           }
         })();
@@ -519,7 +540,11 @@ function SystemEventGroupCard({
       <div className="flex gap-2 items-center relative">
         <StatusDot variant="neutral" />
         <span className="font-semibold text-sm text-foreground">
-          {subtype === "init" ? t("activity.events.initialize") : subtype}
+          {subtype === "init"
+            ? t(($) => {
+                return $.activity.events.initialize;
+              })
+            : subtype}
         </span>
         <span className="flex-1">
           {subtype === "init" && <SystemInitContent eventData={eventData} />}
@@ -561,7 +586,9 @@ function ResultEventGroupCard({
           <div className="flex gap-2 items-center">
             <StatusDot variant={isError ? "error" : "primary"} />
             <span className="font-semibold text-sm text-foreground">
-              {t("activity.events.summary")}
+              {t(($) => {
+                return $.activity.events.summary;
+              })}
             </span>
             <span className="flex-1" />
             <span className="text-xs text-muted-foreground shrink-0 ml-4 whitespace-nowrap hidden sm:inline">
@@ -621,7 +648,12 @@ function getTodoOperationErrors(group: EventGroup): {
 
     const content =
       operation.result.content.trim() ||
-      i18n.t("activity.events.toolFailed", { toolName: operation.toolName });
+      i18n.t(
+        ($) => {
+          return $.activity.events.toolFailed;
+        },
+        { toolName: operation.toolName },
+      );
     return [
       {
         content,
@@ -685,7 +717,9 @@ function TodoCard({
           <div className="flex gap-2 items-center">
             <StatusDot variant="todo" />
             <span className="font-semibold text-sm text-foreground shrink-0">
-              {t("activity.events.todo")}
+              {t(($) => {
+                return $.activity.events.todo;
+              })}
             </span>
             {inProgressTask ? (
               <span className="text-sm text-foreground truncate">
@@ -693,7 +727,9 @@ function TodoCard({
               </span>
             ) : (
               <span className="text-sm text-muted-foreground">
-                {t("activity.events.allTasksCompleted")}
+                {t(($) => {
+                  return $.activity.events.allTasksCompleted;
+                })}
               </span>
             )}
             <span className="text-sm text-muted-foreground shrink-0">
@@ -850,19 +886,34 @@ function CollapsedToolGroup({
   const count = group.operations.length;
   const label =
     group.toolName === "Read"
-      ? t("activity.events.files", {
-          count,
-          formattedCount: numberFormat.format(count),
-        })
+      ? t(
+          ($) => {
+            return $.activity.events.files;
+          },
+          {
+            count,
+            formattedCount: numberFormat.format(count),
+          },
+        )
       : group.toolName === "Grep"
-        ? t("activity.events.searches", {
-            count,
-            formattedCount: numberFormat.format(count),
-          })
-        : t("activity.events.calls", {
-            count,
-            formattedCount: numberFormat.format(count),
-          });
+        ? t(
+            ($) => {
+              return $.activity.events.searches;
+            },
+            {
+              count,
+              formattedCount: numberFormat.format(count),
+            },
+          )
+        : t(
+            ($) => {
+              return $.activity.events.calls;
+            },
+            {
+              count,
+              formattedCount: numberFormat.format(count),
+            },
+          );
   const operationKeyCounts = new Map<string, number>();
 
   return (

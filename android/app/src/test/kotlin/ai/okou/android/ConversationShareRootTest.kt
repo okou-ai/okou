@@ -24,6 +24,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -72,6 +73,26 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         back.commit()
         selection.assertDoesNotExist()
         compose.onNodeWithTag("conversation").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h720dp")
+    fun narrowChatTitleOnlyOpensTheModelPickerOutsideShareSelection() {
+        ConversationShareApiFixture(app.fixture)
+        DefaultModelApiFixture(app.fixture)
+        openConversation()
+        val selector = hasTestTag("chat-model-selector")
+        compose.waitUntilExactlyOneExists(selector and isEnabled(), 10_000)
+        compose.onNode(selector).assertIsDisplayed()
+
+        startShareSelection()
+        compose.onNode(selector).assertDoesNotExist()
+        compose.onNodeWithText("Share conversation").assertIsDisplayed()
+
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntilExactlyOneExists(selector and isEnabled(), 10_000)
+        compose.onNode(selector).performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("model-picker"), 10_000)
     }
 
     @Test
@@ -141,14 +162,25 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun bothPreviewsDiscloseWorkspaceLabelsCopiesAndOnlySelectedIncompleteContent() {
+    fun bothPreviewsShowLiteralWorkspacePathsAndCopyDisclosures() {
+        checkWorkspacePreviews(unsupportedNote = false)
+    }
+
+    @Test
+    fun bothPreviewsWarnAboutSelectedUnsupportedNotesAlongsideWorkspacePaths() {
+        checkWorkspacePreviews(unsupportedNote = true)
+    }
+
+    private fun checkWorkspacePreviews(unsupportedNote: Boolean) {
         val sharing = ConversationShareApiFixture(app.fixture)
+        val path = "Reports/artifacts/ab12cd34ef.pdf"
         val part =
-            """{"type":"workspace_file","workspaceId":"$CHAT_PERSONAL","entryKind":"directory","path":"Design docs"}"""
+            """{"type":"workspace_file","workspaceId":"$CHAT_PERSONAL","entryKind":"file","path":"$path"}"""
         val skill =
             """{"type":"workspace_skill","workspaceId":"$CHAT_PERSONAL","scope":"workspace","path":"internal/SKILL.md","name":"review"}"""
+        val extra = if (unsupportedNote) """,{"type":"future","data":"hidden"}""" else ""
         val feedback =
-            """{"type":"feedback","quote":"Next steps","note":[{"type":"text","text":"Use "},$skill,{"type":"future","data":"hidden"}]}"""
+            """{"type":"feedback","quote":"Next steps","note":[{"type":"text","text":"Use "},$skill$extra]}"""
         app.fixture.setHistoryEvents(
             CHAT_PERSONAL,
             listOf(
@@ -163,18 +195,18 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
             ),
         )
         openConversation()
-        compose.onNodeWithText("@Design docs").assertIsDisplayed()
+        compose.onNodeWithText("@$path").assertIsDisplayed()
         compose.onNodeWithText("Use /review").assertIsDisplayed()
         val warning = compose.onNodeWithText(app.getString(R.string.conversation_share_incomplete))
         val preview = compose.onNodeWithTag("conversation_share_review_content")
         fun checkPreview() {
             awaitText("Who can view")
             compose.onNodeWithText("Only me").assertIsSelected()
-            warning.assertIsDisplayed()
+            if (unsupportedNote) warning.assertIsDisplayed() else warning.assertDoesNotExist()
             for (label in
                 listOf(
                     app.getString(R.string.conversation_share_snapshot_hint),
-                    "@Design docs",
+                    "@$path",
                     "Use /review",
                 )) {
                 preview.performScrollToNode(hasText(label))

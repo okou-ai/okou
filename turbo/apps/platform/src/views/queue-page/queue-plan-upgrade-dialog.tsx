@@ -15,15 +15,26 @@ export function QueuePlanUpgradeDialog() {
   if (!preview) {
     return null;
   }
-  const planName = t("billing.plans.team.name");
-  const title = t("billing.plans.upgradeTo", { plan: planName });
+  const planName = t(($) => {
+    return $.billing.plans.team.name;
+  });
+  const title = t(
+    ($) => {
+      return $.billing.plans.upgradeTo;
+    },
+    { plan: planName },
+  );
   return (
     <PurchaseConfirmDialogShell
       close$={closeQueuePlanUpgradeReview$}
       confirm$={confirmQueuePlanUpgrade$}
       title={title}
-      description={t("queue.upgrade.features.keepUsagePacks")}
-      errorMessage={t("billing.plans.usagePacks.planChangeError")}
+      description={t(($) => {
+        return $.queue.upgrade.features.keepUsagePacks;
+      })}
+      errorMessage={t(($) => {
+        return $.billing.plans.usagePacks.planChangeError;
+      })}
       confirmLabel={title}
     >
       <SubscriptionPurchaseSummary preview={preview} planName={planName} />

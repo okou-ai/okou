@@ -3,7 +3,7 @@ import { hostContract } from "@okouai/api-contracts/contracts/host";
 import { welcomeThreadPreviewImageUrl } from "@okouai/core/welcome-thread-assets";
 import { resolveHostedSitePreview$ } from "../services/hosted-site-preview.service";
 import { authContext$, organizationAuthContext$ } from "../auth/auth-context";
-import { bindAuth, bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import {
@@ -131,7 +131,11 @@ const download$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 200 as const, body };
 });
 
-const ownerRoute = bindOrgAuth({ requiredCapability: "host:write" });
+const ownerAuth = {
+  requiredCapability: "host:write",
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
+} as const;
 
 function sessionUnauthorized() {
   return {
@@ -223,12 +227,19 @@ const favorite$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 200 as const, body: { favorited: result.favorited } };
 });
 
-const previewRoute = bindAuth({ requiredCapability: "host:read" });
-
 export const hostedSiteAccessRoutes: readonly RouteEntry[] = [
-  ownerRoute(hostContract.siteBanner, readBanner$),
-  ownerRoute(hostContract.updateSiteBanner, updateBanner$),
-  previewRoute(hostContract.sitePreview, preview$),
+  {
+    route: hostContract.siteBanner,
+    handler: authRoute(ownerAuth, readBanner$),
+  },
+  {
+    route: hostContract.updateSiteBanner,
+    handler: authRoute(ownerAuth, updateBanner$),
+  },
+  {
+    route: hostContract.sitePreview,
+    handler: authRoute({ requiredCapability: "host:read" }, preview$),
+  },
   { route: hostContract.authorizeSiteSession, handler: authorizeSession$ },
   { route: hostContract.exchangeSiteSession, handler: exchangeSession$ },
   { route: hostContract.siteAccess, handler: access$ },

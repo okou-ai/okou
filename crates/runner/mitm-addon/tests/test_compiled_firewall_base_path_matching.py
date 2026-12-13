@@ -120,33 +120,6 @@ def test_compiled_parameterized_base_keeps_encoded_slash_in_parameter():
     assert result.rel_path == "/projects/123"
 
 
-def test_compiled_rule_keeps_encoded_slash_in_parameter():
-    fws = wrap_firewalls(
-        [
-            {
-                "base": "https://api.example.com",
-                "auth": {"headers": {"Authorization": "Bearer token"}},
-                "permissions": [
-                    {"name": "read", "rules": ["GET /repos/{owner}/{repo}"]},
-                ],
-            }
-        ],
-        name="example",
-    )
-    policies = {"example": {"allow": ["read"], "deny": [], "unknownPolicy": "deny"}}
-
-    result = matching.match_compiled_firewall_request(
-        "https://api.example.com/repos/acme%2Fteam/project",
-        "GET",
-        compile_firewalls_or_fail(fws),
-        policies,
-    )
-
-    assert isinstance(result, matching.FirewallAllow)
-    assert result.params == {"owner": "acme%2Fteam", "repo": "project"}
-    assert result.rel_path == "/repos/acme%2Fteam/project"
-
-
 @pytest.mark.parametrize(
     "url",
     [

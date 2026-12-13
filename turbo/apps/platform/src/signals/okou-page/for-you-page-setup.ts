@@ -20,7 +20,12 @@ export const setupForYouPage$ = command(
     set(resetProjectUi$);
     const loading = set(enterSuggestionSession$, signal);
     set(updatePage$, createElement(ForYouPage), "sidebar");
-    set(updateDocumentTitle$, i18n.t("chat.agentSuggestions.forYou.title"));
+    set(
+      updateDocumentTitle$,
+      i18n.t(($) => {
+        return $.chat.agentSuggestions.forYou.title;
+      }),
+    );
     await set(hideAppSkeleton$, signal);
     // The page's loadable owns loading, failure and retry instead of blocking
     // the workspace shell on the suggestion request.

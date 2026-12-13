@@ -7,6 +7,16 @@ import type { ClientDescriptor } from "./types";
 export const getStartedContract: ClientDescriptor<
   typeof OriginalGetStartedContract
 > = {
+  progress: {
+    method: "GET",
+    path: "/api/get-started/progress",
+    statuses: {
+      200: true,
+      401: true,
+      403: true,
+      404: true,
+    },
+  },
   dailyCheckin: {
     method: "GET",
     path: "/api/get-started/check-in",

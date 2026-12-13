@@ -33,7 +33,9 @@ function BrowserSessionActions({
           href={signals.href}
           target="_blank"
           rel="noreferrer"
-          aria-label={t("browserSession.openNewPage")}
+          aria-label={t(($) => {
+            return $.browserSession.openNewPage;
+          })}
           className={buttonVariants({ variant: "quiet", size: "icon-sm" })}
         >
           <ExternalLink size={16} />
@@ -50,7 +52,9 @@ function BrowserSessionActions({
             "close thread browser sidebar",
           );
         }}
-        aria-label={t("browserSession.close")}
+        aria-label={t(($) => {
+          return $.browserSession.close;
+        })}
         variant="quiet"
         size="icon-sm"
       >
@@ -72,7 +76,9 @@ export function BrowserSessionSidebar({
   const actions = <BrowserSessionActions signals={signals} onClose={onClose} />;
   return (
     <aside
-      aria-label={t("browserSession.title")}
+      aria-label={t(($) => {
+        return $.browserSession.title;
+      })}
       data-browser-session-sidebar
       className="flex h-full w-full min-h-0 flex-col border-l border-border/60 bg-background xl:border-l-0"
     >

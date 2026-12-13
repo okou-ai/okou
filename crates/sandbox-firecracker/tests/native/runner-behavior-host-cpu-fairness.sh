@@ -45,18 +45,9 @@ REMOTE="${METAL_USER}@${HOST}"
 EXECUTION_KEY="${JOB_REF}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 REMOTE_BIN="/tmp/runner-host-cpu-fairness-${EXECUTION_KEY}"
 
-cleanup_remote_binary() {
-  ssh "$REMOTE" bash -s -- "$REMOTE_BIN" 2>/dev/null <<'REMOTE_CLEANUP' || true
-set -euo pipefail
-rm -f -- "$1"
-REMOTE_CLEANUP
-}
-trap cleanup_remote_binary EXIT
-
-bash "${SCRIPT_DIR}/../../../../.github/scripts/runner/stage-native-test-binary.sh" \
-  "$TEST_BIN" "$REMOTE" "$REMOTE_BIN"
-
 # The durable worker receives the full run/attempt key as its job reference.
 BIN_DIR=/tmp JOB_REF="$EXECUTION_KEY" \
+  exec python3 "${SCRIPT_DIR}/../../../../.github/scripts/runner/run-native-test.py" \
+  "$TEST_BIN" "$REMOTE" "$REMOTE_BIN" \
   "${SCRIPT_DIR}/../../../runner/tests/behavior/runner-behavior-durable.sh" host-cpu-fairness \
   "${SCRIPT_DIR}/runner-behavior-host-cpu-fairness-remote.sh" "$DEFAULT_ROOTFS_HASH" "$HOST_CPU_TEST_MODE"

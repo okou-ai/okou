@@ -182,8 +182,12 @@ function ManualGrantForm({
       >
         {submitting && <Loader2 size={14} className="animate-spin" />}
         {submitting
-          ? t("connectors.actions.saving")
-          : t("connectors.actions.save")}
+          ? t(($) => {
+              return $.connectors.actions.saving;
+            })
+          : t(($) => {
+              return $.connectors.actions.save;
+            })}
       </Button>
     </form>
   );
@@ -246,7 +250,9 @@ function ConnectActions({
       <>
         <div className="inline-flex h-9 w-[100px] items-center justify-center gap-1.5 text-sm font-medium text-emerald-600">
           <Check size={16} />
-          {t("connectors.card.connected")}
+          {t(($) => {
+            return $.connectors.card.connected;
+          })}
         </div>
         <Button
           type="button"
@@ -258,8 +264,12 @@ function ConnectActions({
         >
           {isConnecting && <Loader2 size={12} className="animate-spin" />}
           {isConnecting
-            ? t("connectors.directed.reconnecting")
-            : t("connectors.actions.reconnect")}
+            ? t(($) => {
+                return $.connectors.directed.reconnecting;
+              })
+            : t(($) => {
+                return $.connectors.actions.reconnect;
+              })}
         </Button>
       </>
     );
@@ -273,8 +283,12 @@ function ConnectActions({
     >
       {isConnecting && <Loader2 size={14} className="animate-spin" />}
       {isConnecting
-        ? t("connectors.actions.connecting")
-        : t("connectors.actions.connect")}
+        ? t(($) => {
+            return $.connectors.actions.connecting;
+          })
+        : t(($) => {
+            return $.connectors.actions.connect;
+          })}
     </Button>
   );
 }
@@ -565,11 +579,18 @@ function DirectedConnectCardContent({
       icon={icon}
       title={
         isConnected
-          ? t("connectors.directed.connected", { connector: connectorLabel })
-          : t("connectors.directed.needsConnector", {
-              assistantName,
-              connector: connectorLabel,
-            })
+          ? t(
+              ($) => {
+                return $.connectors.directed.connected;
+              },
+              { connector: connectorLabel },
+            )
+          : t(
+              ($) => {
+                return $.connectors.directed.needsConnector;
+              },
+              { assistantName, connector: connectorLabel },
+            )
       }
       description={connectorDescription}
       isLoading={isLoading}
@@ -604,7 +625,9 @@ function DirectedConnectContinuation({
   }
   return (
     <Button type="button" disabled={busy} onClick={onContinue}>
-      {t("chat.actions.continue")}
+      {t(($) => {
+        return $.chat.actions.continue;
+      })}
     </Button>
   );
 }
@@ -717,7 +740,11 @@ function DirectedConnectAccountsError({
       description={item?.description ?? ""}
       isLoading={false}
     >
-      <LoadErrorRow message={t("connectors.accounts.accountsUnavailable")} />
+      <LoadErrorRow
+        message={t(($) => {
+          return $.connectors.accounts.accountsUnavailable;
+        })}
+      />
     </DirectedCardShell>
   );
 }
@@ -881,7 +908,12 @@ function CustomDirectedReconnectCard({
           />
         )
       }
-      title={status?.connector.displayName ?? t("connectors.actions.reconnect")}
+      title={
+        status?.connector.displayName ??
+        t(($) => {
+          return $.connectors.actions.reconnect;
+        })
+      }
       description={status ? accountLabel(status.account) : ""}
       isLoading={loadable.state === "loading"}
     >
@@ -892,12 +924,16 @@ function CustomDirectedReconnectCard({
             return detach(activate(signal), Reason.DomCallback);
           }}
         >
-          {t("connectors.actions.reconnect")}
+          {t(($) => {
+            return $.connectors.actions.reconnect;
+          })}
         </Button>
       ) : (
         loadable.state !== "loading" && (
           <LoadErrorRow
-            message={t("connectors.accounts.accountsUnavailable")}
+            message={t(($) => {
+              return $.connectors.accounts.accountsUnavailable;
+            })}
           />
         )
       )}

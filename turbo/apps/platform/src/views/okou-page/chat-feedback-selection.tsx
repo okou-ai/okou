@@ -61,7 +61,9 @@ function FeedbackToolbar({
         className="text-foreground"
       >
         <Copy />
-        {t("chat.actions.copy")}
+        {t(($) => {
+          return $.chat.actions.copy;
+        })}
         <ShortcutHint shortcut="c" />
       </Button>
       <div className="h-4 w-px bg-divider" />
@@ -74,7 +76,9 @@ function FeedbackToolbar({
         className="text-foreground"
       >
         <MessageCircle />
-        {t("chat.feedback.quote")}
+        {t(($) => {
+          return $.chat.feedback.quote;
+        })}
         <ShortcutHint shortcut="q" />
       </Button>
       {onForward ? (
@@ -86,11 +90,15 @@ function FeedbackToolbar({
             size="xs"
             onClick={onForward}
             aria-keyshortcuts="f"
-            title={t("chat.fork.description")}
+            title={t(($) => {
+              return $.chat.fork.description;
+            })}
             className="text-foreground"
           >
             <GitFork />
-            {t("chat.fork.action")}
+            {t(($) => {
+              return $.chat.fork.action;
+            })}
             <ShortcutHint shortcut="f" />
           </Button>
         </>

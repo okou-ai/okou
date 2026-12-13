@@ -193,31 +193,49 @@ function artifactTitleKind(
 function artifactKindTitle(kind: ArtifactTitleKind): string {
   switch (kind) {
     case "presentation": {
-      return i18n.t("artifacts.kinds.presentation");
+      return i18n.t(($) => {
+        return $.artifacts.kinds.presentation;
+      });
     }
     case "hosted-site": {
-      return i18n.t("artifacts.kinds.hostedSite");
+      return i18n.t(($) => {
+        return $.artifacts.kinds.hostedSite;
+      });
     }
     case "code": {
-      return i18n.t("artifacts.kinds.code");
+      return i18n.t(($) => {
+        return $.artifacts.kinds.code;
+      });
     }
     case "document": {
-      return i18n.t("artifacts.kinds.document");
+      return i18n.t(($) => {
+        return $.artifacts.kinds.document;
+      });
     }
     case "data": {
-      return i18n.t("artifacts.kinds.data");
+      return i18n.t(($) => {
+        return $.artifacts.kinds.data;
+      });
     }
     case "image": {
-      return i18n.t("artifacts.kinds.image");
+      return i18n.t(($) => {
+        return $.artifacts.kinds.image;
+      });
     }
     case "video": {
-      return i18n.t("artifacts.kinds.video");
+      return i18n.t(($) => {
+        return $.artifacts.kinds.video;
+      });
     }
     case "audio": {
-      return i18n.t("artifacts.kinds.audio");
+      return i18n.t(($) => {
+        return $.artifacts.kinds.audio;
+      });
     }
     case "file": {
-      return i18n.t("artifacts.kinds.file");
+      return i18n.t(($) => {
+        return $.artifacts.kinds.file;
+      });
     }
   }
 }
@@ -269,9 +287,14 @@ function hostedSiteSubtitle(
   meta: ArtifactTitleMetadata,
   generatedTime: Intl.DateTimeFormat,
 ): string {
-  const updated = i18n.t("artifacts.metadata.updated", {
-    date: generatedTime.format(new Date(meta.createdAt)),
-  });
+  const updated = i18n.t(
+    ($) => {
+      return $.artifacts.metadata.updated;
+    },
+    {
+      date: generatedTime.format(new Date(meta.createdAt)),
+    },
+  );
   // The artifact is recorded when the site is published, so its creation time
   // is when this version went live. Byte size says nothing useful about a site.
   return hostedSiteLink(meta.aliasUrl)
@@ -298,9 +321,14 @@ export function artifactTitleSubtitle(
     parts.push(formatArtifactBytes(meta.size, formats.bytes));
   }
   parts.push(
-    i18n.t("artifacts.metadata.generated", {
-      date: formats.generatedTime.format(new Date(meta.createdAt)),
-    }),
+    i18n.t(
+      ($) => {
+        return $.artifacts.metadata.generated;
+      },
+      {
+        date: formats.generatedTime.format(new Date(meta.createdAt)),
+      },
+    ),
   );
   return parts.join(" · ");
 }
@@ -321,7 +349,12 @@ export function artifactCompactSubtitle(
   if (
     artifactTitleKind(kind, meta.filename, meta.artifactKind) === "hosted-site"
   ) {
-    return i18n.t("artifacts.metadata.updated", { date });
+    return i18n.t(
+      ($) => {
+        return $.artifacts.metadata.updated;
+      },
+      { date },
+    );
   }
   const format = artifactFormat(meta);
   return [

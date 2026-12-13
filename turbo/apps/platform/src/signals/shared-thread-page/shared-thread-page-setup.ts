@@ -120,7 +120,10 @@ export const setupSharedThreadPage$ = command(
     }
     set(
       updateDocumentTitle$,
-      sharedThread?.title ?? i18n.t("sharedThread.notFoundTitle"),
+      sharedThread?.title ??
+        i18n.t(($) => {
+          return $.sharedThread.notFoundTitle;
+        }),
     );
     set(updatePage$, createElement(SharedThreadPage, { sharedThread }));
     await set(hideAppSkeleton$, signal);

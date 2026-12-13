@@ -22,7 +22,11 @@ export const locateProject$ = command(
         return project.id === projectId;
       })
     ) {
-      toast.error(i18n.t("projects.unavailable"));
+      toast.error(
+        i18n.t(($) => {
+          return $.projects.unavailable;
+        }),
+      );
       return;
     }
     set(expandProject$, projectId);

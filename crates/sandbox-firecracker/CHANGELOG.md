@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.56.9](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.56.8...sandbox-firecracker-v0.56.9) (2026-12-13)
+
+
+### Bug Fixes
+
+* **ci:** own native test staging, cancellation and cleanup in one process ([#55894](https://github.com/okou-ai/okou/issues/55894)) ([e73bffd](https://github.com/okou-ai/okou/commit/e73bffd6bdf2ad328e4e21864e8fe43d3156c450))
+
 ## [0.56.8](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.56.7...sandbox-firecracker-v0.56.8) (2026-12-12)
 
 ## [0.56.7](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.56.6...sandbox-firecracker-v0.56.7) (2026-12-11)

@@ -9,7 +9,7 @@ import { integrationsPhoneMessageContract } from "@okouai/api-contracts/contract
 import { integrationsAgentPhoneContract } from "@okouai/api-contracts/contracts/integrations-agentphone";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindOrgAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import { db$ } from "../external/db";
@@ -162,7 +162,11 @@ const sendMessage$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-const phoneWriteRoute = bindOrgAuth({ requiredCapability: "phone:write" });
+const phoneWriteAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
+  requiredCapability: "phone:write",
+} as const;
 
 const reactionBody$ = bodyResultOf(
   integrationsPhoneMessageContract.sendReaction,
@@ -454,10 +458,16 @@ const sendGroupMessage$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 export const integrationsPhoneMessageRoutes: readonly RouteEntry[] = [
-  phoneWriteRoute(integrationsPhoneMessageContract.sendMessage, sendMessage$),
-  phoneWriteRoute(
-    integrationsAgentPhoneContract.groupMessage,
-    sendGroupMessage$,
-  ),
-  phoneWriteRoute(integrationsPhoneMessageContract.sendReaction, sendReaction$),
+  {
+    route: integrationsPhoneMessageContract.sendMessage,
+    handler: authRoute(phoneWriteAuth, sendMessage$),
+  },
+  {
+    route: integrationsAgentPhoneContract.groupMessage,
+    handler: authRoute(phoneWriteAuth, sendGroupMessage$),
+  },
+  {
+    route: integrationsPhoneMessageContract.sendReaction,
+    handler: authRoute(phoneWriteAuth, sendReaction$),
+  },
 ];

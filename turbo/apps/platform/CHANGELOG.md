@@ -14,6 +14,36 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1271.0](https://github.com/okou-ai/okou/compare/app-v0.1270.0...app-v0.1271.0) (2026-12-13)
+
+
+### Features
+
+* scope gateway access to registered connections and retire standalone remote hosts ([#55955](https://github.com/okou-ai/okou/issues/55955)) ([2066090](https://github.com/okou-ai/okou/commit/20660909a345b88f641fc6f0b76910e3fa99da3b))
+
+
+### Bug Fixes
+
+* **app:** fill the chat connections sidebar and reuse shared controls ([#55949](https://github.com/okou-ai/okou/issues/55949)) ([bc07f54](https://github.com/okou-ai/okou/commit/bc07f5494a8a895dd3c63a95efe9230fdbb3d24e))
+* **app:** label the archived project action unarchive ([#55948](https://github.com/okou-ai/okou/issues/55948)) ([d2f6728](https://github.com/okou-ai/okou/commit/d2f67287fb56480d49d7902fc22a2e224a986803))
+
+
+### Refactoring
+
+* **app:** share draft autosave and clear across threads and workspaces ([#55945](https://github.com/okou-ai/okou/issues/55945)) ([f938294](https://github.com/okou-ai/okou/commit/f93829461f0d64a1d7fd375cb494c8b034b66833))
+* **app:** share draft restoration across threads and workspaces ([#55943](https://github.com/okou-ai/okou/issues/55943)) ([c552cd8](https://github.com/okou-ai/okou/commit/c552cd84eb6f79d38badad6857e0b6f7560db209))
+* **app:** use typed keys for static translation labels ([#55947](https://github.com/okou-ai/okou/issues/55947)) ([2ceec2d](https://github.com/okou-ai/okou/commit/2ceec2d244415f88b586b85310eb9e0733875cf6))
+* bind api route policies and use typed app translation keys ([#55950](https://github.com/okou-ai/okou/issues/55950)) ([bc95289](https://github.com/okou-ai/okou/commit/bc9528961dda594a13dd31dee574426a84eefd3d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.26.0
+    * @okouai/core bumped to 8.950.1
+    * @okouai/ui bumped to 1.29.2
+
 ## [0.1270.0](https://github.com/okou-ai/okou/compare/app-v0.1269.0...app-v0.1270.0) (2026-12-12)
 
 

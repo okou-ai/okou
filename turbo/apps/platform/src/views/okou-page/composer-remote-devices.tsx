@@ -85,7 +85,9 @@ function ComposerDeviceRow({
         </PopoverClose>
         <span className="truncate text-xs text-muted-foreground">
           {kinds.length === 0
-            ? t("remoteDevices.noConnections")
+            ? t(($) => {
+                return $.remoteDevices.noConnections;
+              })
             : kinds.map((kind, index) => {
                 return (
                   <span key={kind}>
@@ -117,7 +119,9 @@ function ComposerDeviceRow({
             )
           }
         >
-          {t("remoteDesktop.view")}
+          {t(($) => {
+            return $.remoteDesktop.view;
+          })}
         </PopoverClose>
       )}
       <RemoteDevicePolicyControl
@@ -160,8 +164,12 @@ function ComposerDeviceList({
           <Input
             type="search"
             className="pl-8"
-            aria-label={t("remoteDevices.find")}
-            placeholder={t("remoteDevices.find")}
+            aria-label={t(($) => {
+              return $.remoteDevices.find;
+            })}
+            placeholder={t(($) => {
+              return $.remoteDevices.find;
+            })}
             value={search}
             onChange={(event) => {
               return onSearchChange(event.currentTarget.value);
@@ -179,7 +187,11 @@ function ComposerDeviceList({
           </div>
         )}
         {visible && visible.length > 0 && (
-          <ul aria-label={t("remoteDevices.title")}>
+          <ul
+            aria-label={t(($) => {
+              return $.remoteDevices.title;
+            })}
+          >
             {visible.map((device) => {
               return (
                 <ComposerDeviceRow
@@ -196,8 +208,12 @@ function ComposerDeviceList({
           <div className="grid justify-items-center gap-2 px-2 py-5 text-center text-sm text-muted-foreground">
             <p>
               {devices?.length
-                ? t("remoteDevices.noMatches")
-                : t("remoteDevices.empty")}
+                ? t(($) => {
+                    return $.remoteDevices.noMatches;
+                  })
+                : t(($) => {
+                    return $.remoteDevices.empty;
+                  })}
             </p>
             {devices?.length === 0 && (
               <PopoverClose
@@ -209,7 +225,6 @@ function ComposerDeviceList({
                     options={{
                       searchParams: new URLSearchParams({
                         ...directoryParams,
-                        setup: "add",
                       }),
                     }}
                     className={buttonVariants({
@@ -219,7 +234,9 @@ function ComposerDeviceList({
                   />
                 }
               >
-                {t("remoteDevices.add")}
+                {t(($) => {
+                  return $.remoteDevices.manage;
+                })}
               </PopoverClose>
             )}
           </div>
@@ -250,7 +267,9 @@ function ComposerDeviceFooter() {
           className="shrink-0 text-muted-foreground"
         />
         <span className="min-w-0 flex-1 truncate">
-          {t("remoteDevices.manage")}
+          {t(($) => {
+            return $.remoteDevices.manage;
+          })}
         </span>
         <ChevronRight
           size={14}
@@ -278,7 +297,9 @@ function ComposerDeviceHeader({
         type="button"
         variant="quiet"
         size="icon-sm"
-        aria-label={t("remoteControlSetup.back")}
+        aria-label={t(($) => {
+          return $.remoteControlSetup.back;
+        })}
         onClick={onBack}
       >
         <ArrowLeft size={16} aria-hidden />
@@ -290,7 +311,9 @@ function ComposerDeviceHeader({
             variant="quiet"
             size="icon-sm"
             className="sm:hidden"
-            aria-label={t("workflows.common.close")}
+            aria-label={t(($) => {
+              return $.workflows.common.close;
+            })}
           />
         }
       >
@@ -342,7 +365,9 @@ export function ComposerRemoteDevicesMenu({
   const setUi = useSet(signals.connector.updateConnectorUiState$);
   const closeTarget = useSet(signals.connector.chatAccess.closeTarget$);
   const showingDevices = ui.popoverPane === "devices";
-  const title = t("remoteDevices.title");
+  const title = t(($) => {
+    return $.remoteDevices.title;
+  });
   return (
     <div ref={mount} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       {expiry}
@@ -373,9 +398,14 @@ export function ComposerRemoteDevicesMenu({
                 <span className="min-w-0 flex-1 truncate">{title}</span>
                 {allowed && (
                   <span className="shrink-0 text-xs text-muted-foreground">
-                    {t("remoteDevices.authorizedCount", {
-                      value: allowed.length,
-                    })}
+                    {t(
+                      ($) => {
+                        return $.remoteDevices.authorizedCount;
+                      },
+                      {
+                        value: allowed.length,
+                      },
+                    )}
                   </span>
                 )}
                 <ChevronRight

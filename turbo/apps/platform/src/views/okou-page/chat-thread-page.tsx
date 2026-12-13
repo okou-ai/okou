@@ -488,8 +488,15 @@ export function AutomationMenuButton({
     <ChatHeaderIconButton
       thread={thread}
       icon={<Clock size={18} />}
-      label={ariaLabel ?? t("chat.automations.title")}
-      tooltip={t("chat.automations.open")}
+      label={
+        ariaLabel ??
+        t(($) => {
+          return $.chat.automations.title;
+        })
+      }
+      tooltip={t(($) => {
+        return $.chat.automations.open;
+      })}
       usage={{
         kind: "sidebar",
         pressed: sidebarTarget?.type === "automations",
@@ -590,7 +597,9 @@ function DesktopChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
           <ChatHeaderIconButton
             thread={thread}
             icon={<Share2 size={18} />}
-            label={t("chat.sharing.start")}
+            label={t(($) => {
+              return $.chat.sharing.start;
+            })}
             usage={{
               kind: "action",
               onClick: () => {
@@ -715,7 +724,9 @@ function ChatThreadEmojiMenuButton({
                 render={
                   <Button
                     type="button"
-                    aria-label={t("chat.thread.changeIcon")}
+                    aria-label={t(($) => {
+                      return $.chat.thread.changeIcon;
+                    })}
                     aria-keyshortcuts="Shift+F2"
                     variant="quiet"
                     size="icon-xs"
@@ -742,7 +753,11 @@ function ChatThreadEmojiMenuButton({
             side="bottom"
             className="flex flex-col items-center gap-1 py-1.5"
           >
-            <span>{t("chat.thread.icon")}</span>
+            <span>
+              {t(($) => {
+                return $.chat.thread.icon;
+              })}
+            </span>
             <kbd className="whitespace-nowrap font-sans text-xs opacity-70">
               {getShortcutLabel("shift+f2")}
             </kbd>
@@ -778,15 +793,33 @@ function ChatThreadEmojiMenuButton({
 function useFrequentlyUsedEmoji(): ChatThreadEmojiItem[] {
   const { t } = useTranslation();
   const labels = [
-    t("chat.thread.emoji.done"),
-    t("chat.thread.emoji.urgent"),
-    t("chat.thread.emoji.no"),
-    t("chat.thread.emoji.risk"),
-    t("chat.thread.emoji.idea"),
-    t("chat.thread.emoji.question"),
-    t("chat.thread.emoji.waiting"),
-    t("chat.thread.emoji.watching"),
-    t("chat.thread.emoji.shipped"),
+    t(($) => {
+      return $.chat.thread.emoji.done;
+    }),
+    t(($) => {
+      return $.chat.thread.emoji.urgent;
+    }),
+    t(($) => {
+      return $.chat.thread.emoji.no;
+    }),
+    t(($) => {
+      return $.chat.thread.emoji.risk;
+    }),
+    t(($) => {
+      return $.chat.thread.emoji.idea;
+    }),
+    t(($) => {
+      return $.chat.thread.emoji.question;
+    }),
+    t(($) => {
+      return $.chat.thread.emoji.waiting;
+    }),
+    t(($) => {
+      return $.chat.thread.emoji.watching;
+    }),
+    t(($) => {
+      return $.chat.thread.emoji.shipped;
+    }),
   ];
   return CHAT_THREAD_EMOJI_OPTIONS.map((option, index) => {
     return { emoji: option.emoji, name: labels[index] ?? option.emoji };
@@ -939,7 +972,9 @@ function ChatThreadEmojiCategoryRail({
   // the pinned section owns the current-location indicator independently.
   return (
     <Toolbar.Root
-      aria-label={t("chat.thread.emojiCategories")}
+      aria-label={t(($) => {
+        return $.chat.thread.emojiCategories;
+      })}
       // 7px top and bottom keeps the buttons clear of the popover edge and of
       // the divider; the active bar then sits inside the bottom gap.
       className="flex gap-0.5 border-b border-border px-2 py-[7px]"
@@ -1000,7 +1035,9 @@ function ChatThreadEmojiPicker({
     isSearching && groups ? filterChatThreadEmojiGroups(groups, query) : [];
 
   const categories = chatThreadEmojiCategories(
-    t("chat.thread.frequentlyUsed"),
+    t(($) => {
+      return $.chat.thread.frequentlyUsed;
+    }),
     frequentlyUsedEmoji,
     groups,
   );
@@ -1038,8 +1075,12 @@ function ChatThreadEmojiPicker({
             aria-hidden="true"
           />
           <Input
-            aria-label={t("chat.thread.searchEmoji")}
-            placeholder={t("chat.thread.searchEmoji")}
+            aria-label={t(($) => {
+              return $.chat.thread.searchEmoji;
+            })}
+            placeholder={t(($) => {
+              return $.chat.thread.searchEmoji;
+            })}
             value={query}
             autoFocus
             onChange={(event) => {
@@ -1054,7 +1095,9 @@ function ChatThreadEmojiPicker({
             className="shrink-0 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-state-hover hover:text-foreground"
             onClick={onRemove}
           >
-            {t("chat.actions.remove")}
+            {t(($) => {
+              return $.chat.actions.remove;
+            })}
           </button>
         )}
       </div>
@@ -1090,7 +1133,9 @@ function ChatThreadEmojiPreview() {
         </>
       ) : (
         <span className="text-xs text-muted-foreground/70">
-          {t("chat.thread.pickEmoji")}
+          {t(($) => {
+            return $.chat.thread.pickEmoji;
+          })}
         </span>
       )}
     </div>
@@ -1176,7 +1221,9 @@ function ChatThreadEmojiFeed({
           <ChatThreadEmojiGrid items={searchResults} onSelect={onSelect} />
         ) : (
           <p className="px-1 py-6 text-center text-xs text-muted-foreground">
-            {t("chat.thread.noEmojiFound")}
+            {t(($) => {
+              return $.chat.thread.noEmojiFound;
+            })}
           </p>
         )
       ) : (
@@ -1218,7 +1265,9 @@ function ChatThreadEmojiSection({
   // as a quiet hint next to the label rather than repeating it on each emoji.
   // getShortcutParts keeps the modifiers OS-aware (⌃⇧ on Mac, Ctrl+Shift else).
   const shortcutHint = showShortcutDigits
-    ? `${formatModifierPrefix(getShortcutParts("ctrl+shift"))} + ${t("chat.shortcuts.number")}`
+    ? `${formatModifierPrefix(getShortcutParts("ctrl+shift"))} + ${t(($) => {
+        return $.chat.shortcuts.number;
+      })}`
     : null;
   return (
     <div
@@ -1339,11 +1388,15 @@ function formatHeaderWorkflowAutomationRun(
   dateTimeFormat: Intl.DateTimeFormat,
 ): string {
   if (!value) {
-    return i18n.t("chat.automations.noRuns");
+    return i18n.t(($) => {
+      return $.chat.automations.noRuns;
+    });
   }
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) {
-    return i18n.t("chat.automations.noRuns");
+    return i18n.t(($) => {
+      return $.chat.automations.noRuns;
+    });
   }
   return dateTimeFormat.format(date);
 }
@@ -1353,7 +1406,9 @@ function formatHeaderWorkflowAutomationNextRun(
   dateTimeFormat: Intl.DateTimeFormat,
 ): string {
   if (!value) {
-    return i18n.t("chat.automations.noUpcomingRun");
+    return i18n.t(($) => {
+      return $.chat.automations.noUpcomingRun;
+    });
   }
   return formatHeaderWorkflowAutomationRun(value, dateTimeFormat);
 }
@@ -1369,13 +1424,28 @@ function formatHeaderClockTime(
 function formatHeaderIntervalSeconds(seconds: number): string {
   if (seconds % 3600 === 0) {
     const hours = seconds / 3600;
-    return i18n.t("chat.automations.everyHour", { count: hours });
+    return i18n.t(
+      ($) => {
+        return $.chat.automations.everyHour;
+      },
+      { count: hours },
+    );
   }
   if (seconds % 60 === 0) {
     const minutes = seconds / 60;
-    return i18n.t("chat.automations.everyMinute", { count: minutes });
+    return i18n.t(
+      ($) => {
+        return $.chat.automations.everyMinute;
+      },
+      { count: minutes },
+    );
   }
-  return i18n.t("chat.automations.everySecond", { count: seconds });
+  return i18n.t(
+    ($) => {
+      return $.chat.automations.everySecond;
+    },
+    { count: seconds },
+  );
 }
 
 function headerCronRuleLabel(
@@ -1389,10 +1459,15 @@ function headerCronRuleLabel(
   const minute = Number(minutePart);
   const hour = Number(hourPart);
   if (!Number.isFinite(hour) || !Number.isFinite(minute)) {
-    return i18n.t("chat.automations.cronWithTimezone", {
-      expression: cronExpression,
-      timezone: sourceTimezone,
-    });
+    return i18n.t(
+      ($) => {
+        return $.chat.automations.cronWithTimezone;
+      },
+      {
+        expression: cronExpression,
+        timezone: sourceTimezone,
+      },
+    );
   }
   const converted = cronWallTimeInTimezone(
     hour,
@@ -1406,13 +1481,23 @@ function headerCronRuleLabel(
     formats.time,
   );
   if (dayOfMonth !== "*") {
-    return i18n.t("chat.automations.monthlyAt", {
-      day: dayOfMonth,
-      time,
-    });
+    return i18n.t(
+      ($) => {
+        return $.chat.automations.monthlyAt;
+      },
+      {
+        day: dayOfMonth,
+        time,
+      },
+    );
   }
   if (dayOfWeek === "1-5") {
-    return i18n.t("chat.automations.weekdayAt", { time });
+    return i18n.t(
+      ($) => {
+        return $.chat.automations.weekdayAt;
+      },
+      { time },
+    );
   }
   if (dayOfWeek !== "*") {
     const days = dayOfWeek
@@ -1426,10 +1511,25 @@ function headerCronRuleLabel(
       .filter(Boolean)
       .join(", ");
     return days
-      ? i18n.t("chat.automations.weeklyOnAt", { days, time })
-      : i18n.t("chat.automations.weeklyAt", { time });
+      ? i18n.t(
+          ($) => {
+            return $.chat.automations.weeklyOnAt;
+          },
+          { days, time },
+        )
+      : i18n.t(
+          ($) => {
+            return $.chat.automations.weeklyAt;
+          },
+          { time },
+        );
   }
-  return i18n.t("chat.automations.dailyAt", { time });
+  return i18n.t(
+    ($) => {
+      return $.chat.automations.dailyAt;
+    },
+    { time },
+  );
 }
 
 function headerWorkflowAutomationRule(
@@ -1449,10 +1549,15 @@ function headerWorkflowAutomationRule(
       schedule.atTime,
       automation.timezone,
     );
-    return i18n.t("chat.automations.onceAt", {
-      date,
-      time: formatHeaderClockTime(hour, minute, formats.time),
-    });
+    return i18n.t(
+      ($) => {
+        return $.chat.automations.onceAt;
+      },
+      {
+        date,
+        time: formatHeaderClockTime(hour, minute, formats.time),
+      },
+    );
   }
   return headerCronRuleLabel(
     schedule.cronExpression,
@@ -1482,19 +1587,29 @@ function quotedAutomationValue(value: string): string {
 function headerGmailFieldLabel(field: HeaderGmailTextField): string {
   switch (field) {
     case "from": {
-      return i18n.t("chat.automations.gmail.from");
+      return i18n.t(($) => {
+        return $.chat.automations.gmail.from;
+      });
     }
     case "subject": {
-      return i18n.t("chat.automations.gmail.subject");
+      return i18n.t(($) => {
+        return $.chat.automations.gmail.subject;
+      });
     }
     case "body": {
-      return i18n.t("chat.automations.gmail.body");
+      return i18n.t(($) => {
+        return $.chat.automations.gmail.body;
+      });
     }
     case "to": {
-      return i18n.t("chat.automations.gmail.to");
+      return i18n.t(($) => {
+        return $.chat.automations.gmail.to;
+      });
     }
     case "cc": {
-      return i18n.t("chat.automations.gmail.cc");
+      return i18n.t(($) => {
+        return $.chat.automations.gmail.cc;
+      });
     }
   }
 }
@@ -1507,34 +1622,56 @@ function headerGmailMatcherParts(
   const parts: string[] = [];
   if (matcher.contains) {
     parts.push(
-      i18n.t("chat.automations.matchSummary.contains", {
-        field: fieldLabel,
-        value: quotedAutomationValue(matcher.contains),
-      }),
+      i18n.t(
+        ($) => {
+          return $.chat.automations.matchSummary.contains;
+        },
+        {
+          field: fieldLabel,
+          value: quotedAutomationValue(matcher.contains),
+        },
+      ),
     );
   }
   if (matcher.containsAny) {
     parts.push(
-      i18n.t("chat.automations.matchSummary.containsAny", {
-        field: fieldLabel,
-        values: matcher.containsAny.map(quotedAutomationValue).join(", "),
-      }),
+      i18n.t(
+        ($) => {
+          return $.chat.automations.matchSummary.containsAny;
+        },
+        {
+          field: fieldLabel,
+          values: matcher.containsAny.map(quotedAutomationValue).join(", "),
+        },
+      ),
     );
   }
   if (matcher.doesNotContain) {
     parts.push(
-      i18n.t("chat.automations.matchSummary.doesNotContain", {
-        field: fieldLabel,
-        value: quotedAutomationValue(matcher.doesNotContain),
-      }),
+      i18n.t(
+        ($) => {
+          return $.chat.automations.matchSummary.doesNotContain;
+        },
+        {
+          field: fieldLabel,
+          value: quotedAutomationValue(matcher.doesNotContain),
+        },
+      ),
     );
   }
   if (matcher.doesNotContainAny) {
     parts.push(
-      i18n.t("chat.automations.matchSummary.doesNotContainAny", {
-        field: fieldLabel,
-        values: matcher.doesNotContainAny.map(quotedAutomationValue).join(", "),
-      }),
+      i18n.t(
+        ($) => {
+          return $.chat.automations.matchSummary.doesNotContainAny;
+        },
+        {
+          field: fieldLabel,
+          values: matcher.doesNotContainAny
+            .map(quotedAutomationValue)
+            .join(", "),
+        },
+      ),
     );
   }
   return parts;
@@ -1545,9 +1682,14 @@ function headerGmailMatchSummary(
 ): string {
   const parts: string[] = config.threadId
     ? [
-        i18n.t("chat.automations.matchSummary.threadIdIs", {
-          value: quotedAutomationValue(config.threadId),
-        }),
+        i18n.t(
+          ($) => {
+            return $.chat.automations.matchSummary.threadIdIs;
+          },
+          {
+            value: quotedAutomationValue(config.threadId),
+          },
+        ),
       ]
     : [];
   if (config.match) {
@@ -1560,7 +1702,9 @@ function headerGmailMatchSummary(
   }
   return parts.length > 0
     ? parts.join("; ")
-    : i18n.t("chat.automations.matchSummary.allInboundMessages");
+    : i18n.t(($) => {
+        return $.chat.automations.matchSummary.allInboundMessages;
+      });
 }
 
 function headerAutomationFilterSummary(
@@ -1574,26 +1718,47 @@ function headerNotionParentPageSummary(
   title: string | null | undefined,
 ): string {
   return title
-    ? i18n.t("chat.automations.matchSummary.parentPage", {
-        value: quotedAutomationValue(title),
-      })
-    : i18n.t("chat.automations.matchSummary.configuredParentPage");
+    ? i18n.t(
+        ($) => {
+          return $.chat.automations.matchSummary.parentPage;
+        },
+        {
+          value: quotedAutomationValue(title),
+        },
+      )
+    : i18n.t(($) => {
+        return $.chat.automations.matchSummary.configuredParentPage;
+      });
 }
 
 function headerNotionDatabaseSummary(title: string | null | undefined): string {
   return title
-    ? i18n.t("chat.automations.matchSummary.database", {
-        value: quotedAutomationValue(title),
-      })
-    : i18n.t("chat.automations.matchSummary.configuredDatabase");
+    ? i18n.t(
+        ($) => {
+          return $.chat.automations.matchSummary.database;
+        },
+        {
+          value: quotedAutomationValue(title),
+        },
+      )
+    : i18n.t(($) => {
+        return $.chat.automations.matchSummary.configuredDatabase;
+      });
 }
 
 function headerNotionPageSummary(title: string | null | undefined): string {
   return title
-    ? i18n.t("chat.automations.matchSummary.page", {
-        value: quotedAutomationValue(title),
-      })
-    : i18n.t("chat.automations.matchSummary.configuredPage");
+    ? i18n.t(
+        ($) => {
+          return $.chat.automations.matchSummary.page;
+        },
+        {
+          value: quotedAutomationValue(title),
+        },
+      )
+    : i18n.t(($) => {
+        return $.chat.automations.matchSummary.configuredPage;
+      });
 }
 
 function headerWorkflowAutomationMatchSummary(
@@ -1604,9 +1769,14 @@ function headerWorkflowAutomationMatchSummary(
   }
   switch (automation.eventType) {
     case "gmail-label-applied": {
-      return i18n.t("chat.automations.matchSummary.label", {
-        value: quotedAutomationValue(automation.eventConfig.labelName),
-      });
+      return i18n.t(
+        ($) => {
+          return $.chat.automations.matchSummary.label;
+        },
+        {
+          value: quotedAutomationValue(automation.eventConfig.labelName),
+        },
+      );
     }
     case "github-pull-request": {
       return `${automation.eventConfig.repository} · ${automation.eventConfig.action}`;
@@ -1618,36 +1788,51 @@ function headerWorkflowAutomationMatchSummary(
     case "github-workflow-job-completed": {
       return headerAutomationFilterSummary(
         automation.eventConfig.filters.conclusions,
-        i18n.t("chat.automations.matchSummary.anyResult"),
+        i18n.t(($) => {
+          return $.chat.automations.matchSummary.anyResult;
+        }),
       );
     }
     case "github-pull-request-review-submitted": {
       return headerAutomationFilterSummary(
         automation.eventConfig.filters.reviewStates,
-        i18n.t("chat.automations.matchSummary.anyReview"),
+        i18n.t(($) => {
+          return $.chat.automations.matchSummary.anyReview;
+        }),
       );
     }
     case "github-deployment-status-created": {
       return headerAutomationFilterSummary(
         automation.eventConfig.filters.states,
-        i18n.t("chat.automations.matchSummary.anyDeploymentState"),
+        i18n.t(($) => {
+          return $.chat.automations.matchSummary.anyDeploymentState;
+        }),
       );
     }
     case "github-issue-comment-created": {
       return headerAutomationFilterSummary(
         automation.eventConfig.filters.commentPrefixes,
-        i18n.t("chat.automations.matchSummary.anyComment"),
+        i18n.t(($) => {
+          return $.chat.automations.matchSummary.anyComment;
+        }),
       );
     }
     case "google-calendar-event-created":
     case "google-calendar-event-updated":
     case "google-calendar-event-cancelled": {
-      return i18n.t("chat.automations.matchSummary.calendar", {
-        value: quotedAutomationValue(automation.eventConfig.calendarId),
-      });
+      return i18n.t(
+        ($) => {
+          return $.chat.automations.matchSummary.calendar;
+        },
+        {
+          value: quotedAutomationValue(automation.eventConfig.calendarId),
+        },
+      );
     }
     case "google-meet-transcript-generated": {
-      return i18n.t("chat.automations.matchSummary.meetingsYouOrganize");
+      return i18n.t(($) => {
+        return $.chat.automations.matchSummary.meetingsYouOrganize;
+      });
     }
     case "notion-child-page-created": {
       return headerNotionParentPageSummary(
@@ -1679,20 +1864,32 @@ function headerWorkflowAutomationRows(
 ): readonly WorkflowAutomationCardRow[] {
   const rows: WorkflowAutomationCardRow[] = [
     {
-      label: i18n.t("chat.automations.status"),
+      label: i18n.t(($) => {
+        return $.chat.automations.status;
+      }),
       value: automation.enabled
-        ? i18n.t("chat.automations.active")
-        : i18n.t("chat.automations.disabled"),
+        ? i18n.t(($) => {
+            return $.chat.automations.active;
+          })
+        : i18n.t(($) => {
+            return $.chat.automations.disabled;
+          }),
     },
     {
       label:
         automation.automation.kind === "schedule"
-          ? i18n.t("chat.automations.schedule")
-          : i18n.t("chat.automations.automation"),
+          ? i18n.t(($) => {
+              return $.chat.automations.schedule;
+            })
+          : i18n.t(($) => {
+              return $.chat.automations.automation;
+            }),
       value: headerWorkflowAutomationRule(automation, formats),
     },
     {
-      label: i18n.t("chat.automations.lastRun"),
+      label: i18n.t(($) => {
+        return $.chat.automations.lastRun;
+      }),
       value: formatHeaderWorkflowAutomationRun(
         automation.automation.lastRunAt,
         formats.dateTime,
@@ -1701,7 +1898,9 @@ function headerWorkflowAutomationRows(
   ];
   if (automation.automation.kind === "schedule") {
     rows.push({
-      label: i18n.t("chat.automations.nextRun"),
+      label: i18n.t(($) => {
+        return $.chat.automations.nextRun;
+      }),
       value: formatHeaderWorkflowAutomationNextRun(
         automation.automation.nextRunAt,
         formats.dateTime,
@@ -1713,7 +1912,9 @@ function headerWorkflowAutomationRows(
   );
   if (matchSummary) {
     rows.splice(1, 0, {
-      label: i18n.t("chat.automations.match"),
+      label: i18n.t(($) => {
+        return $.chat.automations.match;
+      }),
       value: matchSummary,
     });
   }
@@ -1763,7 +1964,9 @@ function HeaderWorkflowAutomationCard({
           }}
           className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-state-hover hover:text-foreground"
         >
-          {t("chat.actions.view")}
+          {t(($) => {
+            return $.chat.actions.view;
+          })}
           <ArrowUpRight size={12} />
         </Link>
       </div>
@@ -1785,7 +1988,9 @@ function HeaderWorkflowAutomationCard({
                   setEditingAutomation(automation.automation);
                 }}
               >
-                {t("chat.actions.edit")}
+                {t(($) => {
+                  return $.chat.actions.edit;
+                })}
               </button>
             ) : null}
             {!automation.automation.official ? (
@@ -1809,8 +2014,12 @@ function HeaderWorkflowAutomationCard({
                   <Play size={13} />
                 )}
                 {running
-                  ? t("chat.automations.starting")
-                  : t("chat.automations.runNow")}
+                  ? t(($) => {
+                      return $.chat.automations.starting;
+                    })
+                  : t(($) => {
+                      return $.chat.automations.runNow;
+                    })}
               </Button>
             ) : null}
           </>
@@ -1862,9 +2071,15 @@ function HeaderWorkflowAutomationEditDialog({
         }
       >
         <DialogHeader>
-          <DialogTitle>{t("chat.automations.edit")}</DialogTitle>
+          <DialogTitle>
+            {t(($) => {
+              return $.chat.automations.edit;
+            })}
+          </DialogTitle>
           <DialogDescription>
-            {t("chat.automations.editDescription")}
+            {t(($) => {
+              return $.chat.automations.editDescription;
+            })}
           </DialogDescription>
         </DialogHeader>
         {automation.kind === "schedule" ? (
@@ -2002,34 +2217,52 @@ function HeaderScheduleAutomationEditForm({
       ) : null}
       {schedule.type === "once" ? (
         <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          {t("chat.automations.runAt")}
+          {t(($) => {
+            return $.chat.automations.runAt;
+          })}
           <Input
             name="atTime"
-            aria-label={t("chat.automations.runAt")}
+            aria-label={t(($) => {
+              return $.chat.automations.runAt;
+            })}
             type="datetime-local"
             defaultValue={localDateTimeInputValue(schedule.atTime)}
             disabled={saving}
           />
           <span>
-            {t("chat.automations.displaysIn", {
-              timezone: displayTimezone,
-            })}
+            {t(
+              ($) => {
+                return $.chat.automations.displaysIn;
+              },
+              {
+                timezone: displayTimezone,
+              },
+            )}
           </span>
         </label>
       ) : null}
       {schedule.type === "cron" ? (
         <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          {t("chat.automations.cronExpression")}
+          {t(($) => {
+            return $.chat.automations.cronExpression;
+          })}
           <Input
             name="cronExpression"
-            aria-label={t("chat.automations.cronExpression")}
+            aria-label={t(($) => {
+              return $.chat.automations.cronExpression;
+            })}
             defaultValue={schedule.cronExpression}
             disabled={saving}
           />
           <span>
-            {t("chat.automations.runsIn", {
-              timezone: schedule.timezone,
-            })}
+            {t(
+              ($) => {
+                return $.chat.automations.runsIn;
+              },
+              {
+                timezone: schedule.timezone,
+              },
+            )}
           </span>
         </label>
       ) : null}
@@ -2054,11 +2287,15 @@ function HeaderAutomationEditFooter({
         disabled={saving}
         onClick={onCancel}
       >
-        {t("chat.actions.cancel")}
+        {t(($) => {
+          return $.chat.actions.cancel;
+        })}
       </Button>
       <Button type="submit" disabled={saving}>
         {saving ? <Loader2 size={14} className="animate-spin" /> : null}
-        {t("chat.automations.save")}
+        {t(($) => {
+          return $.chat.automations.save;
+        })}
       </Button>
     </DialogFooter>
   );
@@ -2082,7 +2319,9 @@ function HeaderIntervalField({
   });
   return (
     <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-      {t("chat.automations.every")}
+      {t(($) => {
+        return $.chat.automations.every;
+      })}
       <Select
         items={intervalItems}
         name="intervalSeconds"
@@ -2091,7 +2330,9 @@ function HeaderIntervalField({
       >
         <SelectTrigger
           className="h-9 w-full"
-          aria-label={t("chat.automations.every")}
+          aria-label={t(($) => {
+            return $.chat.automations.every;
+          })}
         >
           <SelectValue />
         </SelectTrigger>
@@ -2123,20 +2364,30 @@ function HeaderGmailThreadIdFields({
   return (
     <div className="grid grid-cols-3 gap-2">
       <Input
-        aria-label={t("chat.automations.gmail.threadIdField")}
-        value={t("chat.automations.gmail.threadId")}
+        aria-label={t(($) => {
+          return $.chat.automations.gmail.threadIdField;
+        })}
+        value={t(($) => {
+          return $.chat.automations.gmail.threadId;
+        })}
         readOnly
         disabled
       />
       <Input
-        aria-label={t("chat.automations.gmail.threadIdOperator")}
-        value={t("chat.automations.gmail.is")}
+        aria-label={t(($) => {
+          return $.chat.automations.gmail.threadIdOperator;
+        })}
+        value={t(($) => {
+          return $.chat.automations.gmail.is;
+        })}
         readOnly
         disabled
       />
       <Input
         name="threadId"
-        aria-label={t("chat.automations.gmail.threadIdValue")}
+        aria-label={t(($) => {
+          return $.chat.automations.gmail.threadIdValue;
+        })}
         defaultValue={threadId}
         disabled={disabled}
         required
@@ -2161,48 +2412,66 @@ function HeaderGmailTextMatcherFields({
           <div key={field} className="grid grid-cols-3 gap-2">
             <Input
               name={`${field}Contains`}
-              aria-label={t("chat.automations.gmail.contains", {
-                field: label,
-              })}
+              aria-label={t(
+                ($) => {
+                  return $.chat.automations.gmail.contains;
+                },
+                { field: label },
+              )}
               defaultValue={gmailMatcherDefaultValue(
                 eventConfig,
                 field,
                 "contains",
               )}
               disabled={disabled}
-              placeholder={t("chat.automations.gmail.contains", {
-                field: label,
-              })}
+              placeholder={t(
+                ($) => {
+                  return $.chat.automations.gmail.contains;
+                },
+                { field: label },
+              )}
             />
             <Input
               name={`${field}ContainsAny`}
-              aria-label={t("chat.automations.gmail.containsAny", {
-                field: label,
-              })}
+              aria-label={t(
+                ($) => {
+                  return $.chat.automations.gmail.containsAny;
+                },
+                { field: label },
+              )}
               defaultValue={gmailMatcherDefaultValue(
                 eventConfig,
                 field,
                 "containsAny",
               )}
               disabled={disabled}
-              placeholder={t("chat.automations.gmail.containsAny", {
-                field: label,
-              })}
+              placeholder={t(
+                ($) => {
+                  return $.chat.automations.gmail.containsAny;
+                },
+                { field: label },
+              )}
             />
             <Input
               name={`${field}DoesNotContain`}
-              aria-label={t("chat.automations.gmail.doesNotContain", {
-                field: label,
-              })}
+              aria-label={t(
+                ($) => {
+                  return $.chat.automations.gmail.doesNotContain;
+                },
+                { field: label },
+              )}
               defaultValue={gmailMatcherDefaultValue(
                 eventConfig,
                 field,
                 "doesNotContain",
               )}
               disabled={disabled}
-              placeholder={t("chat.automations.gmail.doesNotContain", {
-                field: label,
-              })}
+              placeholder={t(
+                ($) => {
+                  return $.chat.automations.gmail.doesNotContain;
+                },
+                { field: label },
+              )}
             />
           </div>
         );
@@ -2305,14 +2574,20 @@ function HeaderGmailLabelAutomationEditForm({
       }}
     >
       <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-        {t("chat.automations.gmail.labelName")}
+        {t(($) => {
+          return $.chat.automations.gmail.labelName;
+        })}
         <Input
           name="labelName"
-          aria-label={t("chat.automations.gmail.labelName")}
+          aria-label={t(($) => {
+            return $.chat.automations.gmail.labelName;
+          })}
           required
           defaultValue={automation.eventConfig.labelName}
           disabled={saving}
-          placeholder={t("chat.automations.gmail.labelPlaceholder")}
+          placeholder={t(($) => {
+            return $.chat.automations.gmail.labelPlaceholder;
+          })}
         />
       </label>
       <HeaderAutomationEditFooter saving={saving} onCancel={onCancel} />
@@ -2343,21 +2618,27 @@ function HeaderAutomationSidebar({
 
   return (
     <aside
-      aria-label={t("chat.automations.title")}
+      aria-label={t(($) => {
+        return $.chat.automations.title;
+      })}
       className="flex h-full w-full min-h-0 flex-col border-l border-border/60 bg-background xl:border-l-0"
       data-testid="automation-sidebar"
     >
       <div className="flex min-h-14 shrink-0 items-center gap-3 border-b border-border/60 px-4 py-2">
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium text-foreground">
-            {t("chat.automations.title")}
+            {t(($) => {
+              return $.chat.automations.title;
+            })}
           </div>
         </div>
         <Button
           showTooltip
           type="button"
           onClick={onClose}
-          aria-label={t("chat.automations.close")}
+          aria-label={t(($) => {
+            return $.chat.automations.close;
+          })}
           variant="quiet"
           size="icon-sm"
         >
@@ -2376,13 +2657,19 @@ function HeaderAutomationSidebar({
             role="alert"
             className="flex h-full items-center justify-center px-6 text-center text-sm text-muted-foreground"
           >
-            {t("chat.automations.loadFailed")}
+            {t(($) => {
+              return $.chat.automations.loadFailed;
+            })}
           </div>
         ) : isEmpty ? (
           <ChatPanelEmptyState
             image={emptyAutomationsImg}
-            title={t("chat.automations.emptyTitle")}
-            description={t("chat.automations.emptyDescription")}
+            title={t(($) => {
+              return $.chat.automations.emptyTitle;
+            })}
+            description={t(($) => {
+              return $.chat.automations.emptyDescription;
+            })}
             className="h-full justify-center px-6"
           />
         ) : (
@@ -2437,7 +2724,9 @@ function ChatThread({
 
   return (
     <section
-      aria-label={t("chat.thread.ariaLabel")}
+      aria-label={t(($) => {
+        return $.chat.thread.ariaLabel;
+      })}
       className="flex min-w-0 basis-0 flex-1 flex-col min-h-0 bg-transparent focus:outline-none"
       data-chat-thread-container-id={thread.threadId}
       ref={setContainerRef}
@@ -2455,7 +2744,9 @@ function MissingChatThread({ threadId }: { threadId: string }) {
   const { t } = useTranslation();
   return (
     <section
-      aria-label={t("chat.thread.ariaLabel")}
+      aria-label={t(($) => {
+        return $.chat.thread.ariaLabel;
+      })}
       className="flex min-w-0 basis-0 flex-1 flex-col min-h-0 bg-transparent focus:outline-none"
       data-chat-thread-container-id={threadId}
       tabIndex={-1}
@@ -2629,7 +2920,11 @@ function ChatThreadEmptyState({ thread }: { thread: ChatPanelSignals }) {
         loading="lazy"
         className="h-24 w-36 object-contain"
       />
-      <p className="text-sm text-muted-foreground">{t("chat.thread.empty")}</p>
+      <p className="text-sm text-muted-foreground">
+        {t(($) => {
+          return $.chat.thread.empty;
+        })}
+      </p>
     </div>
   );
 }
@@ -2700,23 +2995,35 @@ function ActiveRunModelNotice({
       runningSelection.selectedModel,
     )
   ) {
-    label = t("chat.run.selectedModelAppliesAfterCurrentRun", {
-      model: runModelDisplayName(t, selectedRunSelection, models),
-    });
+    label = t(
+      ($) => {
+        return $.chat.run.selectedModelAppliesAfterCurrentRun;
+      },
+      { model: runModelDisplayName(t, selectedRunSelection, models) },
+    );
   } else if (
     selectedRunSelection.serviceTier !== runningSelection.serviceTier &&
     (selectedRunSelection.serviceTier === "ultrafast" ||
       runningSelection.serviceTier === "ultrafast")
   ) {
-    label = t("chat.run.selectedModelAppliesAfterCurrentRun", {
-      model: runModelDisplayName(t, selectedRunSelection, models),
-    });
+    label = t(
+      ($) => {
+        return $.chat.run.selectedModelAppliesAfterCurrentRun;
+      },
+      {
+        model: runModelDisplayName(t, selectedRunSelection, models),
+      },
+    );
   } else if (
     fastModeEnabled(selectedRunSelection) !== fastModeEnabled(runningSelection)
   ) {
     label = fastModeEnabled(selectedRunSelection)
-      ? t("chat.run.fastModeWillBeOn")
-      : t("chat.run.fastModeWillBeOff");
+      ? t(($) => {
+          return $.chat.run.fastModeWillBeOn;
+        })
+      : t(($) => {
+          return $.chat.run.fastModeWillBeOff;
+        });
   } else {
     return null;
   }
@@ -2825,25 +3132,42 @@ function firstRunIdForEvents(
 
 function formatCompactDuration(totalSeconds: number): string {
   if (totalSeconds < 60) {
-    return i18n.t("chat.run.duration.secondsShort", {
-      count: totalSeconds,
-    });
+    return i18n.t(
+      ($) => {
+        return $.chat.run.duration.secondsShort;
+      },
+      {
+        count: totalSeconds,
+      },
+    );
   }
   const totalMinutes = Math.round(totalSeconds / 60);
   if (totalMinutes < 60) {
-    return i18n.t("chat.run.duration.minutesShort", {
-      count: totalMinutes,
-    });
+    return i18n.t(
+      ($) => {
+        return $.chat.run.duration.minutesShort;
+      },
+      {
+        count: totalMinutes,
+      },
+    );
   }
   const totalHours = Math.floor(totalMinutes / 60);
   const remainingMinutes = totalMinutes % 60;
   if (remainingMinutes === 0) {
-    return i18n.t("chat.run.duration.hoursShort", { count: totalHours });
+    return i18n.t(
+      ($) => {
+        return $.chat.run.duration.hoursShort;
+      },
+      { count: totalHours },
+    );
   }
-  return i18n.t("chat.run.duration.hoursMinutesShort", {
-    hours: totalHours,
-    minutes: remainingMinutes,
-  });
+  return i18n.t(
+    ($) => {
+      return $.chat.run.duration.hoursMinutesShort;
+    },
+    { hours: totalHours, minutes: remainingMinutes },
+  );
 }
 
 const RUN_SECTION_LABEL_CLASS =
@@ -3014,7 +3338,9 @@ function RunWorkSectionRow(props: RunWorkSectionProps) {
           type="button"
           variant="quiet"
           size="xs"
-          aria-label={t("agentContext.title")}
+          aria-label={t(($) => {
+            return $.agentContext.title;
+          })}
           onClick={() => {
             return open(thread, context);
           }}
@@ -3070,18 +3396,33 @@ function FoldableWorkSection({
               Math.max(1, Math.round(elapsedTime / 1000)),
             );
             return endTime === undefined
-              ? t("chat.run.workingFor", { duration })
-              : t("chat.run.workedFor", { duration });
+              ? t(
+                  ($) => {
+                    return $.chat.run.workingFor;
+                  },
+                  { duration },
+                )
+              : t(
+                  ($) => {
+                    return $.chat.run.workedFor;
+                  },
+                  { duration },
+                );
           }}
         </ElapsedTime>
         {stepCount > 0 ? (
           <>
             <span aria-hidden>·</span>
             <span>
-              {t("activity.events.steps", {
-                count: stepCount,
-                formattedCount: numberFormat.format(stepCount),
-              })}
+              {t(
+                ($) => {
+                  return $.activity.events.steps;
+                },
+                {
+                  count: stepCount,
+                  formattedCount: numberFormat.format(stepCount),
+                },
+              )}
             </span>
           </>
         ) : null}
@@ -3212,7 +3553,9 @@ function ChatThreadNotFound() {
       className="flex min-h-0 flex-1 items-center justify-center px-6 py-16 text-center"
     >
       <h1 className="text-lg font-semibold text-foreground">
-        {t("chat.thread.notFound")}
+        {t(($) => {
+          return $.chat.thread.notFound;
+        })}
       </h1>
     </main>
   );
@@ -3287,7 +3630,9 @@ function SharedThreadCreatedLink({
       <Input
         readOnly
         value={shareUrl}
-        aria-label={t("chat.sharing.shareLink")}
+        aria-label={t(($) => {
+          return $.chat.sharing.shareLink;
+        })}
         className="min-w-0 flex-1"
       />
       {visibility ? (
@@ -3379,7 +3724,9 @@ function ChatShareFooter({ thread }: { readonly thread: ChatPanelSignals }) {
             </p>
             {createLoadable.state === "hasError" ? (
               <p className="mt-0.5 text-xs text-destructive">
-                {t("chat.sharing.createFailed")}
+                {t(($) => {
+                  return $.chat.sharing.createFailed;
+                })}
               </p>
             ) : null}
           </div>
@@ -3404,7 +3751,9 @@ function ChatShareFooter({ thread }: { readonly thread: ChatPanelSignals }) {
               ) : (
                 <LinkIcon size={16} />
               )}
-              {t("chat.sharing.createLink")}
+              {t(($) => {
+                return $.chat.sharing.createLink;
+              })}
             </Button>
           </div>
         </div>
@@ -3444,7 +3793,9 @@ function ScrollToBottomButton({ thread }: { thread: ChatPanelSignals }) {
       type="button"
       data-scroll-to-bottom
       data-working={working ? "" : undefined}
-      aria-label={t("chat.thread.scrollToBottom")}
+      aria-label={t(($) => {
+        return $.chat.thread.scrollToBottom;
+      })}
       onClick={() => {
         detach(scrollToBottom(pageSignal), Reason.DomCallback);
       }}
@@ -3508,9 +3859,15 @@ function PresentationSuggestions({
     thread.composer.editor.selectOrAppendText$,
   );
   const labels = {
-    animation: t("chat.presentationActions.animation"),
-    notes: t("chat.presentationActions.notes"),
-    video: t("chat.presentationActions.video"),
+    animation: t(($) => {
+      return $.chat.presentationActions.animation;
+    }),
+    notes: t(($) => {
+      return $.chat.presentationActions.notes;
+    }),
+    video: t(($) => {
+      return $.chat.presentationActions.video;
+    }),
   };
   return (
     // The default set stays mounted, invisible, in the same grid cell as the
@@ -3569,7 +3926,9 @@ function PresentationSuggestionChips({
   return (
     <div
       role="group"
-      aria-label={t("chat.run.keepGoing")}
+      aria-label={t(($) => {
+        return $.chat.run.keepGoing;
+      })}
       className={PRESENTATION_ACTION_ROW_CLASS}
       ref={(element) => {
         reportRecommendedFollowupsShown(
@@ -3723,8 +4082,12 @@ function ThinkingLabel({
   // The server holds input without a run. The queue drawer shows the org's
   // slot usage by member and how to add slots.
   if (isQueued) {
-    const waitingIn = t("chat.run.waitingIn");
-    const queueEllipsis = t("chat.run.queueEllipsis");
+    const waitingIn = t(($) => {
+      return $.chat.run.waitingIn;
+    });
+    const queueEllipsis = t(($) => {
+      return $.chat.run.queueEllipsis;
+    });
     return (
       <ShimmerText className={CHAT_THREAD_RESPONSE_SUPPORTING_TEXT_CLASS}>
         {waitingIn}{" "}
@@ -3898,17 +4261,27 @@ function FinishedRunRow({
 }) {
   const { t } = useTranslation();
   const donePhrase =
-    useLastResolved(thread.donePhrase$) ?? t("chat.run.done.default");
+    useLastResolved(thread.donePhrase$) ??
+    t(($) => {
+      return $.chat.run.done.default;
+    });
   const runFinishedAt = useLastResolved(thread.latestRunFinishCreatedAt$);
   const monthDayTimeFormat = useGet(monthDayTimeFormat$);
   const hasSuggestions = Boolean(presentationEventId);
   const label =
     hasSuggestions && runFinishedAt
-      ? t("chat.run.keepGoingAt", {
-          timestamp: monthDayTimeFormat.format(new Date(runFinishedAt)),
-        })
+      ? t(
+          ($) => {
+            return $.chat.run.keepGoingAt;
+          },
+          {
+            timestamp: monthDayTimeFormat.format(new Date(runFinishedAt)),
+          },
+        )
       : hasSuggestions
-        ? t("chat.run.keepGoing")
+        ? t(($) => {
+            return $.chat.run.keepGoing;
+          })
         : donePhrase;
 
   return (
@@ -4053,8 +4426,12 @@ function creditsAvailableCopy(): {
   readonly helper: string;
 } {
   return {
-    headline: i18n.t("chat.billing.creditsAvailable"),
-    helper: i18n.t("chat.billing.creditsAdded"),
+    headline: i18n.t(($) => {
+      return $.chat.billing.creditsAvailable;
+    }),
+    helper: i18n.t(($) => {
+      return $.chat.billing.creditsAdded;
+    }),
   };
 }
 
@@ -4065,33 +4442,49 @@ function insufficientCreditsCopy(params: {
   readonly canManageBilling: boolean;
 }): { readonly headline: string; readonly helper: string } {
   const headline = params.canBuyCredits
-    ? i18n.t("chat.billing.outOfCredits")
-    : i18n.t("chat.billing.upgradeToRun");
+    ? i18n.t(($) => {
+        return $.chat.billing.outOfCredits;
+      })
+    : i18n.t(($) => {
+        return $.chat.billing.upgradeToRun;
+      });
   if (!params.roleResolved) {
     return {
       headline,
-      helper: i18n.t("chat.billing.checkingPermissions"),
+      helper: i18n.t(($) => {
+        return $.chat.billing.checkingPermissions;
+      }),
     };
   }
   if (!params.canManageBilling) {
     return {
       headline,
       helper: !params.canBuyCredits
-        ? i18n.t("chat.billing.askAdminUpgrade")
-        : i18n.t("chat.billing.askAdminCredits"),
+        ? i18n.t(($) => {
+            return $.chat.billing.askAdminUpgrade;
+          })
+        : i18n.t(($) => {
+            return $.chat.billing.askAdminCredits;
+          }),
     };
   }
   if (params.canBuyCredits && params.freePlan) {
     return {
       headline,
-      helper: i18n.t("chat.billing.addCreditsOrUpgrade"),
+      helper: i18n.t(($) => {
+        return $.chat.billing.addCreditsOrUpgrade;
+      }),
     };
   }
   return {
     headline,
     helper: !params.canBuyCredits
-      ? i18n.t("chat.billing.upgradeToContinue")
-      : i18n.t("chat.billing.addCreditsToContinue"),
+      ? i18n.t(($) => {
+          return $.chat.billing.upgradeToContinue;
+        })
+      : i18n.t(($) => {
+          return $.chat.billing.addCreditsToContinue;
+        }),
   };
 }
 
@@ -4176,7 +4569,11 @@ function CreditCheckoutActions({
     }
     const credits = customCreditsFromForm(form);
     if (credits === null) {
-      toast.error(t("chat.billing.customAmountError"));
+      toast.error(
+        t(($) => {
+          return $.chat.billing.customAmountError;
+        }),
+      );
       return;
     }
     handleCreditClick({ credits, customAmount: true }, newTab);
@@ -4213,7 +4610,9 @@ function CreditCheckoutActions({
                 "list-none group-open:hidden [&::-webkit-details-marker]:hidden",
               )}
             >
-              {t("chat.billing.custom")}
+              {t(($) => {
+                return $.chat.billing.custom;
+              })}
             </summary>
             <form
               className="flex items-center gap-2"
@@ -4235,7 +4634,9 @@ function CreditCheckoutActions({
                     event.currentTarget.value =
                       event.currentTarget.value.replace(/\D/g, "");
                   }}
-                  aria-label={t("chat.billing.customDollarAmount")}
+                  aria-label={t(($) => {
+                    return $.chat.billing.customDollarAmount;
+                  })}
                   className="h-8 w-24 pr-2 pl-5"
                 />
               </div>
@@ -4253,8 +4654,12 @@ function CreditCheckoutActions({
                 className="disabled:opacity-60"
               >
                 {preparing
-                  ? t("billing.common.preparing")
-                  : t("chat.billing.buy")}
+                  ? t(($) => {
+                      return $.billing.common.preparing;
+                    })
+                  : t(($) => {
+                      return $.chat.billing.buy;
+                    })}
               </Button>
             </form>
           </details>
@@ -4319,7 +4724,9 @@ function CreditRecoveryActions({
           size="sm"
           className={cn(ERROR_CARD_ACTION_CLASS, "disabled:opacity-60")}
         >
-          {t("chat.billing.upgradeToPro")}
+          {t(($) => {
+            return $.chat.billing.upgradeToPro;
+          })}
         </Button>
       )}
     </>
@@ -4468,7 +4875,12 @@ function assistantRecoveryResetTexts(
     return [];
   }
   return [
-    i18n.t("chat.errors.recovery.resetsAt", { time: recovery.retryLabel }),
+    i18n.t(
+      ($) => {
+        return $.chat.errors.recovery.resetsAt;
+      },
+      { time: recovery.retryLabel },
+    ),
   ];
 }
 
@@ -4525,7 +4937,9 @@ function AssistantRecoveryModelPicker({
     <ModelProviderPicker
       value={modelSelection}
       onChange={handleModelSelection}
-      placeholder={t("chat.errors.recovery.selectModel")}
+      placeholder={t(($) => {
+        return $.chat.errors.recovery.selectModel;
+      })}
       triggerClassName="h-8 w-auto min-w-24 max-w-36 bg-background text-sm"
     />
   );
@@ -4550,7 +4964,9 @@ function AssistantRecoveryDestinationAction({
           detach(openSettings("model", pageSignal), Reason.DomCallback);
         }}
       >
-        {t("runErrors.actions.openModelSettings")}
+        {t(($) => {
+          return $.runErrors.actions.openModelSettings;
+        })}
       </Button>
     );
   }
@@ -4563,7 +4979,9 @@ function AssistantRecoveryDestinationAction({
           ERROR_CARD_ACTION_CLASS,
         )}
       >
-        {t("chat.errors.recovery.newChat")}
+        {t(($) => {
+          return $.chat.errors.recovery.newChat;
+        })}
       </Link>
     );
   }
@@ -4578,7 +4996,9 @@ function AssistantRecoveryDestinationAction({
           ERROR_CARD_ACTION_CLASS,
         )}
       >
-        {t("chat.errors.recovery.openClaude")}
+        {t(($) => {
+          return $.chat.errors.recovery.openClaude;
+        })}
       </a>
     );
   }
@@ -4636,8 +5056,12 @@ function AssistantRecoveryActions({
         >
           <AssistantRecoveryActionSpinner loading={retrying} />
           {continueAction
-            ? t("chat.errors.recovery.continue")
-            : t("chat.errors.recovery.tryAgain")}
+            ? t(($) => {
+                return $.chat.errors.recovery.continue;
+              })
+            : t(($) => {
+                return $.chat.errors.recovery.tryAgain;
+              })}
         </Button>
       )}
       {resetAction && (
@@ -4652,9 +5076,12 @@ function AssistantRecoveryActions({
           }}
         >
           <AssistantRecoveryActionSpinner loading={resetting} />
-          {t("chat.errors.recovery.resetUsageRemaining", {
-            value: numberFormat.format(resetAction.resetsRemaining),
-          })}
+          {t(
+            ($) => {
+              return $.chat.errors.recovery.resetUsageRemaining;
+            },
+            { value: numberFormat.format(resetAction.resetsRemaining) },
+          )}
         </Button>
       )}
       <AssistantRecoveryDestinationAction recovery={recovery} />
@@ -4760,15 +5187,21 @@ function AssistantErrorCard({
 type StructuredFailureTitle = () => string;
 
 function inputTooLargeTitle(): string {
-  return i18n.t("chat.errors.recovery.inputTooLargeTitle");
+  return i18n.t(($) => {
+    return $.chat.errors.recovery.inputTooLargeTitle;
+  });
 }
 
 function filesystemFullTitle(): string {
-  return i18n.t("chat.errors.recovery.filesystemFullTitle");
+  return i18n.t(($) => {
+    return $.chat.errors.recovery.filesystemFullTitle;
+  });
 }
 
 function genericFailureTitle(): string {
-  return i18n.t("chat.errors.genericTitle");
+  return i18n.t(($) => {
+    return $.chat.errors.genericTitle;
+  });
 }
 
 const STRUCTURED_FAILURE_TITLES = Object.freeze({
@@ -4776,86 +5209,138 @@ const STRUCTURED_FAILURE_TITLES = Object.freeze({
   finalization_failed: genericFailureTitle,
   provider_stream_error: genericFailureTitle,
   session_history_limit: () => {
-    return i18n.t("chat.errors.recovery.sessionHistoryTitle");
+    return i18n.t(($) => {
+      return $.chat.errors.recovery.sessionHistoryTitle;
+    });
   },
   guest_root_filesystem_full: filesystemFullTitle,
   guest_home_filesystem_full: filesystemFullTitle,
   guest_memory_oom_killed: () => {
-    return i18n.t("chat.errors.genericTitle");
+    return i18n.t(($) => {
+      return $.chat.errors.genericTitle;
+    });
   },
   execution_timeout: () => {
-    return i18n.t("chat.errors.recovery.timeoutTitle");
+    return i18n.t(($) => {
+      return $.chat.errors.recovery.timeoutTitle;
+    });
   },
   insufficient_credits: () => {
-    return i18n.t("chat.billing.outOfCredits");
+    return i18n.t(($) => {
+      return $.chat.billing.outOfCredits;
+    });
   },
   provider_insufficient_credits: () => {
-    return i18n.t("chat.errors.recovery.providerBalanceTitle");
+    return i18n.t(($) => {
+      return $.chat.errors.recovery.providerBalanceTitle;
+    });
   },
   invalid_api_key: () => {
-    return i18n.t("chat.errors.recovery.invalidApiKeyTitle");
+    return i18n.t(($) => {
+      return $.chat.errors.recovery.invalidApiKeyTitle;
+    });
   },
   invalid_credentials: () => {
-    return i18n.t("chat.errors.recovery.invalidCredentialsTitle");
+    return i18n.t(($) => {
+      return $.chat.errors.recovery.invalidCredentialsTitle;
+    });
   },
   terms_acceptance_required: () => {
-    return i18n.t("chat.errors.recovery.termsTitle");
+    return i18n.t(($) => {
+      return $.chat.errors.recovery.termsTitle;
+    });
   },
   account_verification_required: () => {
-    return i18n.t("chat.errors.recovery.accountVerificationTitle");
+    return i18n.t(($) => {
+      return $.chat.errors.recovery.accountVerificationTitle;
+    });
   },
   context_window_exceeded: () => {
-    return i18n.t("chat.errors.recovery.contextWindowTitle");
+    return i18n.t(($) => {
+      return $.chat.errors.recovery.contextWindowTitle;
+    });
   },
   input_too_large: inputTooLargeTitle,
   provider_image_too_large: inputTooLargeTitle,
   output_token_limit: () => {
-    return i18n.t("chat.errors.recovery.outputLimitTitle");
+    return i18n.t(($) => {
+      return $.chat.errors.recovery.outputLimitTitle;
+    });
   },
   provider_rate_limited: () => {
-    return i18n.t("chat.errors.recovery.providerRateLimitedTitle");
+    return i18n.t(($) => {
+      return $.chat.errors.recovery.providerRateLimitedTitle;
+    });
   },
   provider_overloaded: () => {
-    return i18n.t("chat.errors.recovery.capacityTitle");
+    return i18n.t(($) => {
+      return $.chat.errors.recovery.capacityTitle;
+    });
   },
   provider_stream_timeout: () => {
-    return i18n.t("chat.errors.recovery.providerStreamTimeoutTitle");
+    return i18n.t(($) => {
+      return $.chat.errors.recovery.providerStreamTimeoutTitle;
+    });
   },
   provider_request_timeout: () => {
-    return i18n.t("chat.errors.recovery.providerStreamTimeoutTitle");
+    return i18n.t(($) => {
+      return $.chat.errors.recovery.providerStreamTimeoutTitle;
+    });
   },
   provider_queue_timeout: () => {
-    return i18n.t("chat.errors.recovery.providerQueueTimeoutTitle");
+    return i18n.t(($) => {
+      return $.chat.errors.recovery.providerQueueTimeoutTitle;
+    });
   },
   codex_access_program_unavailable: () => {
-    return i18n.t("chat.errors.recovery.accessProgramTitle");
+    return i18n.t(($) => {
+      return $.chat.errors.recovery.accessProgramTitle;
+    });
   },
   provider_server_error: () => {
-    return i18n.t("chat.errors.recovery.providerServerErrorTitle");
+    return i18n.t(($) => {
+      return $.chat.errors.recovery.providerServerErrorTitle;
+    });
   },
   provider_bad_request: () => {
-    return i18n.t("chat.errors.recovery.providerBadRequestTitle");
+    return i18n.t(($) => {
+      return $.chat.errors.recovery.providerBadRequestTitle;
+    });
   },
   firewall_auth_failed: () => {
-    return i18n.t("chat.errors.genericTitle");
+    return i18n.t(($) => {
+      return $.chat.errors.genericTitle;
+    });
   },
   response_connection_lost: () => {
-    return i18n.t("chat.errors.recovery.connectionLostTitle");
+    return i18n.t(($) => {
+      return $.chat.errors.recovery.connectionLostTitle;
+    });
   },
   safety_policy_refusal: () => {
-    return i18n.t("chat.errors.recovery.safetyTitle");
+    return i18n.t(($) => {
+      return $.chat.errors.recovery.safetyTitle;
+    });
   },
   reconnect_required: () => {
-    return i18n.t("chat.errors.recovery.reconnectTitle");
+    return i18n.t(($) => {
+      return $.chat.errors.recovery.reconnectTitle;
+    });
   },
   unsupported_model: () => {
-    return i18n.t("chat.errors.recovery.unavailableTitle");
+    return i18n.t(($) => {
+      return $.chat.errors.recovery.unavailableTitle;
+    });
   },
   provider_model_restricted: () => {
-    return i18n.t("chat.errors.recovery.unavailableTitle");
+    return i18n.t(($) => {
+      return $.chat.errors.recovery.unavailableTitle;
+    });
   },
   usage_limit: () => {
-    return i18n.t("chat.errors.recovery.usageFallbackTitle");
+    return i18n.t(($) => {
+      return $.chat.errors.recovery.usageFallbackTitle;
+    });
   },
 } satisfies Record<KnownRunFailureReason, StructuredFailureTitle>);
 
@@ -5294,7 +5779,9 @@ function ModelSettingsButton() {
         detach(openSettings("model", pageSignal), Reason.DomCallback);
       }}
     >
-      {t("chat.errors.noModelProviderAction")}
+      {t(($) => {
+        return $.chat.errors.noModelProviderAction;
+      })}
     </Button>
   );
 }
@@ -5637,7 +6124,11 @@ function SelectablePagedGroupRow({
     }
     const result = toggle(group.beginEventId, events);
     if (result === "too-large") {
-      toast.error(t("chat.sharing.tooLarge"));
+      toast.error(
+        t(($) => {
+          return $.chat.sharing.tooLarge;
+        }),
+      );
     }
   };
 
@@ -5956,9 +6447,14 @@ function MessageAttachment({
     return (
       <ChatImagePreviewLink
         alt={a.filename}
-        ariaLabel={t("chat.attachments.previewFile", {
-          filename: a.filename,
-        })}
+        ariaLabel={t(
+          ($) => {
+            return $.chat.attachments.previewFile;
+          },
+          {
+            filename: a.filename,
+          },
+        )}
         load={a.signals.previewImageLoad}
         imageClassName="block h-full w-full object-contain"
         linkClassName={CHAT_INLINE_IMAGE_PREVIEW_CLASS}
@@ -5978,9 +6474,14 @@ function MessageAttachment({
         resourceUrl$={a.signals.resourceUrl$}
         posterLoad={a.signals.previewImageLoad}
         previewImageUrl$={a.signals.previewImageUrl$}
-        ariaLabel={t("chat.attachments.previewFile", {
-          filename: a.filename,
-        })}
+        ariaLabel={t(
+          ($) => {
+            return $.chat.attachments.previewFile;
+          },
+          {
+            filename: a.filename,
+          },
+        )}
         buttonClassName={CHAT_INLINE_VIDEO_ATTACHMENT_PREVIEW_CLASS}
         filename={a.filename}
         onPreview={() => {
@@ -6130,7 +6631,9 @@ function UserMessageAttachments({
 
 function RunLogsAction({ runId }: { runId: string }) {
   const { t } = useTranslation();
-  const label = t("chat.run.viewLogs");
+  const label = t(($) => {
+    return $.chat.run.viewLogs;
+  });
   return (
     <TooltipProvider delay={300}>
       <Tooltip>
@@ -6196,7 +6699,9 @@ function UserMessageActions({
                 showTooltip
                 onClick={onClick}
                 className="text-muted-foreground/60"
-                aria-label={t("chat.actions.copyMessage")}
+                aria-label={t(($) => {
+                  return $.chat.actions.copyMessage;
+                })}
               >
                 {copied ? <Check /> : <Copy />}
               </Button>
@@ -6216,31 +6721,47 @@ function generationTemplateTypeLabel(
   }
   switch (generationTemplateKind(value)) {
     case "document": {
-      return i18n.t("documentTemplates.title");
+      return i18n.t(($) => {
+        return $.documentTemplates.title;
+      });
     }
     case "avatar": {
-      return i18n.t("artifacts.templates.avatar");
+      return i18n.t(($) => {
+        return $.artifacts.templates.avatar;
+      });
     }
     case "video": {
-      return i18n.t("chat.templates.categories.video");
+      return i18n.t(($) => {
+        return $.chat.templates.categories.video;
+      });
     }
     case "illustration": {
-      return i18n.t("chat.templates.categories.illustration");
+      return i18n.t(($) => {
+        return $.chat.templates.categories.illustration;
+      });
     }
     case "workflow": {
-      return i18n.t("chat.templates.categories.workflow");
+      return i18n.t(($) => {
+        return $.chat.templates.categories.workflow;
+      });
     }
     case "website": {
-      return i18n.t("chat.templates.categories.website");
+      return i18n.t(($) => {
+        return $.chat.templates.categories.website;
+      });
     }
     case "custom": {
       // The catalog's own name, the same word the picker tab uses. What a
       // custom template produces lives on its row, which this label cannot
       // read, so naming the catalog is the honest answer here.
-      return i18n.t("templates.custom");
+      return i18n.t(($) => {
+        return $.templates.custom;
+      });
     }
     case "presentation": {
-      return i18n.t("chat.templates.categories.presentation");
+      return i18n.t(($) => {
+        return $.chat.templates.categories.presentation;
+      });
     }
   }
 }
@@ -6264,12 +6785,20 @@ function MessageAnnotation({
     );
     if (part.workflowId !== undefined) {
       const workflowTitle =
-        part.workflowName.trim() || t("chat.templates.categories.workflow");
+        part.workflowName.trim() ||
+        t(($) => {
+          return $.chat.templates.categories.workflow;
+        });
       return (
         <Link
           pathname={ROUTES.workflowDetailAutomations}
           options={{ pathParams: { workflowId: part.workflowId } }}
-          aria-label={t("chat.workflows.open", { title: workflowTitle })}
+          aria-label={t(
+            ($) => {
+              return $.chat.workflows.open;
+            },
+            { title: workflowTitle },
+          )}
           className={`${className} transition-colors hover:bg-state-hover hover:text-foreground`}
         >
           {content}
@@ -6278,9 +6807,14 @@ function MessageAnnotation({
     }
     return (
       <div
-        aria-label={t("chat.workflows.named", {
-          title: part.workflowName,
-        })}
+        aria-label={t(
+          ($) => {
+            return $.chat.workflows.named;
+          },
+          {
+            title: part.workflowName,
+          },
+        )}
         className={className}
       >
         {content}
@@ -6342,14 +6876,24 @@ function ChatRunSourceMessageAnnotation({
         pathParams: { threadId: part.threadId },
         hash: chatRunReferenceHash(part),
       }}
-      aria-label={t("chat.thread.openNamedChat", { title: part.titleSnapshot })}
+      aria-label={t(
+        ($) => {
+          return $.chat.thread.openNamedChat;
+        },
+        { title: part.titleSnapshot },
+      )}
       className={`${className} transition-colors hover:bg-state-hover hover:text-foreground`}
     >
       {part.type === "chat_fork" ? (
         <>
           <GitFork size={16} className="shrink-0" />
           <span className="min-w-0 truncate">
-            {t("chat.fork.from", { title: part.titleSnapshot })}
+            {t(
+              ($) => {
+                return $.chat.fork.from;
+              },
+              { title: part.titleSnapshot },
+            )}
           </span>
         </>
       ) : (
@@ -6411,9 +6955,14 @@ function UserMessageFileReference({
         resourceUrl$={signals.resourceUrl$}
         posterLoad={signals.previewImageLoad}
         previewImageUrl$={signals.previewImageUrl$}
-        ariaLabel={t("chat.attachments.previewFile", {
-          filename: part.filenameSnapshot,
-        })}
+        ariaLabel={t(
+          ($) => {
+            return $.chat.attachments.previewFile;
+          },
+          {
+            filename: part.filenameSnapshot,
+          },
+        )}
         buttonClassName={CHAT_INLINE_VIDEO_ATTACHMENT_PREVIEW_CLASS}
         filename={part.filenameSnapshot}
         onPreview={() => {
@@ -6560,33 +7109,59 @@ function userMessageFeedbackHeading(
   const source = parts[0]?.part.source;
   if (chatRunSourceTitle && source?.type !== "artifact") {
     return parts.length === 1
-      ? i18n.t("chat.feedback.forwardPartHeading", {
-          title: chatRunSourceTitle,
-        })
-      : i18n.t("chat.feedback.forwardPartsHeading", {
-          count: parts.length,
-          title: chatRunSourceTitle,
-        });
+      ? i18n.t(
+          ($) => {
+            return $.chat.feedback.forwardPartHeading;
+          },
+          { title: chatRunSourceTitle },
+        )
+      : i18n.t(
+          ($) => {
+            return $.chat.feedback.forwardPartsHeading;
+          },
+          { count: parts.length, title: chatRunSourceTitle },
+        );
   }
   if (!source) {
     return parts.length === 1
-      ? i18n.t("chat.feedback.partHeading")
-      : i18n.t("chat.feedback.partsHeading", {
-          count: parts.length,
-        });
+      ? i18n.t(($) => {
+          return $.chat.feedback.partHeading;
+        })
+      : i18n.t(
+          ($) => {
+            return $.chat.feedback.partsHeading;
+          },
+          {
+            count: parts.length,
+          },
+        );
   }
   const description =
     source.type === "artifact"
       ? source.filenameSnapshot
       : source.status === "draft"
-        ? i18n.t("chat.feedback.emailDraftDescription")
-        : i18n.t("chat.feedback.sentEmailDescription");
+        ? i18n.t(($) => {
+            return $.chat.feedback.emailDraftDescription;
+          })
+        : i18n.t(($) => {
+            return $.chat.feedback.sentEmailDescription;
+          });
   return parts.length === 1
-    ? i18n.t("chat.feedback.sourcePartHeading", { description })
-    : i18n.t("chat.feedback.sourcePartsHeading", {
-        count: parts.length,
-        description,
-      });
+    ? i18n.t(
+        ($) => {
+          return $.chat.feedback.sourcePartHeading;
+        },
+        { description },
+      )
+    : i18n.t(
+        ($) => {
+          return $.chat.feedback.sourcePartsHeading;
+        },
+        {
+          count: parts.length,
+          description,
+        },
+      );
 }
 
 function UserMessageFeedbackGroup({
@@ -6602,7 +7177,9 @@ function UserMessageFeedbackGroup({
     <div data-structured-feedback-group="" className="space-y-3">
       <div>
         {parts[0]?.suggestionContext
-          ? i18n.t("chat.agentSuggestions.label")
+          ? i18n.t(($) => {
+              return $.chat.agentSuggestions.label;
+            })
           : userMessageFeedbackHeading(parts, chatRunSourceTitle)}
       </div>
       {parts.map((renderPart) => {
@@ -7683,8 +8260,12 @@ function RunUsageChip({
   return (
     <UsageChip
       usage={usage}
-      title={t("chat.run.creditUsage")}
-      ariaLabel={t("chat.run.creditUsage")}
+      title={t(($) => {
+        return $.chat.run.creditUsage;
+      })}
+      ariaLabel={t(($) => {
+        return $.chat.run.creditUsage;
+      })}
       open={openRunId === runId}
       setOpen={(open) => {
         setOpenRunId(open ? runId : null);
@@ -7746,8 +8327,18 @@ function RelatedArtifactRow({ card }: { readonly card: RelatedArtifactCard }) {
       className="group/artifact h-auto w-full justify-start gap-3 rounded-xl px-3 py-2.5 text-left font-normal"
       aria-label={
         previewSupported
-          ? t("chat.attachments.previewFile", { filename: name })
-          : t("artifacts.attachments.download", { filename: name })
+          ? t(
+              ($) => {
+                return $.chat.attachments.previewFile;
+              },
+              { filename: name },
+            )
+          : t(
+              ($) => {
+                return $.artifacts.attachments.download;
+              },
+              { filename: name },
+            )
       }
       data-chat-run-related-artifact-url={card.signals.url}
       onClick={() => {
@@ -7779,7 +8370,9 @@ function RelatedArtifactRow({ card }: { readonly card: RelatedArtifactCard }) {
     <div className="flex min-w-0 items-center gap-1">
       <div className="min-w-0 flex-1">{previewAction}</div>
       <ArtifactDownloadMenu
-        ariaLabel={t("artifacts.actions.downloadOptions")}
+        ariaLabel={t(($) => {
+          return $.artifacts.actions.downloadOptions;
+        })}
         previewKind="markdown"
         filename={card.signals.filename}
         showGoogleDriveAction={false}
@@ -7799,12 +8392,19 @@ function RelatedArtifactsDialog({
   if (cards.length === 0) {
     return null;
   }
-  const title = t("chat.run.relatedArtifacts");
-  const formattedCount = numberFormat.format(cards.length);
-  const triggerLabel = t("chat.run.relatedArtifactCount", {
-    count: cards.length,
-    formattedCount,
+  const title = t(($) => {
+    return $.chat.run.relatedArtifacts;
   });
+  const formattedCount = numberFormat.format(cards.length);
+  const triggerLabel = t(
+    ($) => {
+      return $.chat.run.relatedArtifactCount;
+    },
+    {
+      count: cards.length,
+      formattedCount,
+    },
+  );
   return (
     <Dialog>
       <TooltipProvider delay={300}>
@@ -7910,7 +8510,9 @@ function PagedGroupPrimaryActions({
                         iconSize="sm"
                         onClick={onClick}
                         className="text-muted-foreground/60"
-                        aria-label={t("chat.actions.copyMessage")}
+                        aria-label={t(($) => {
+                          return $.chat.actions.copyMessage;
+                        })}
                       >
                         {copied ? <Check /> : <Copy />}
                       </Button>
@@ -7918,8 +8520,12 @@ function PagedGroupPrimaryActions({
                   />
                   <TooltipContent side="bottom">
                     {copied
-                      ? t("chat.actions.copied")
-                      : t("chat.actions.copyMessage")}
+                      ? t(($) => {
+                          return $.chat.actions.copied;
+                        })
+                      : t(($) => {
+                          return $.chat.actions.copyMessage;
+                        })}
                   </TooltipContent>
                 </Tooltip>
               </TooltipProvider>
@@ -7936,7 +8542,9 @@ function PagedGroupPrimaryActions({
             size="icon-xs"
             iconSize="sm"
             className="text-muted-foreground/60"
-            aria-label={t("chat.fork.fromHere")}
+            aria-label={t(($) => {
+              return $.chat.fork.fromHere;
+            })}
             onClick={onFork}
           >
             <Split />

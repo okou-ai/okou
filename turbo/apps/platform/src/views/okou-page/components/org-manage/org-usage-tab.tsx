@@ -85,18 +85,28 @@ function descriptionForSegment(
   currentTier: string,
 ): string {
   if (seg.category === "free") {
-    return i18n.t("billing.usage.breakdown.freeDescription");
+    return i18n.t(($) => {
+      return $.billing.usage.breakdown.freeDescription;
+    });
   }
   if (seg.category === "promotional") {
-    return i18n.t("billing.usage.breakdown.promotionalDescription");
+    return i18n.t(($) => {
+      return $.billing.usage.breakdown.promotionalDescription;
+    });
   }
   if (seg.category === "payAsYouGo") {
-    return i18n.t("billing.usage.breakdown.payAsYouGoDescription");
+    return i18n.t(($) => {
+      return $.billing.usage.breakdown.payAsYouGoDescription;
+    });
   }
   if (seg.tier === currentTier) {
-    return i18n.t("billing.usage.breakdown.currentPlanDescription");
+    return i18n.t(($) => {
+      return $.billing.usage.breakdown.currentPlanDescription;
+    });
   }
-  return i18n.t("billing.usage.breakdown.previousPlanDescription");
+  return i18n.t(($) => {
+    return $.billing.usage.breakdown.previousPlanDescription;
+  });
 }
 
 function labelForSegment(seg: CreditSegment): string {
@@ -105,16 +115,26 @@ function labelForSegment(seg: CreditSegment): string {
   }
   if (seg.category === "plan") {
     return seg.tier === "team"
-      ? i18n.t("billing.usage.breakdown.teamPlan")
-      : i18n.t("billing.usage.breakdown.proPlan");
+      ? i18n.t(($) => {
+          return $.billing.usage.breakdown.teamPlan;
+        })
+      : i18n.t(($) => {
+          return $.billing.usage.breakdown.proPlan;
+        });
   }
   if (seg.category === "free") {
-    return i18n.t("billing.usage.breakdown.freePlan");
+    return i18n.t(($) => {
+      return $.billing.usage.breakdown.freePlan;
+    });
   }
   if (seg.category === "promotional") {
-    return i18n.t("billing.usage.breakdown.promotional");
+    return i18n.t(($) => {
+      return $.billing.usage.breakdown.promotional;
+    });
   }
-  return i18n.t("billing.usage.breakdown.payAsYouGo");
+  return i18n.t(($) => {
+    return $.billing.usage.breakdown.payAsYouGo;
+  });
 }
 
 // Grants that never expire are stored with a sentinel far-future date, and not
@@ -146,7 +166,9 @@ export function CreditAdditionTable({
     return null;
   }
 
-  const title = t("billing.usage.creditAdditions");
+  const title = t(($) => {
+    return $.billing.usage.creditAdditions;
+  });
 
   return (
     <div
@@ -164,14 +186,24 @@ export function CreditAdditionTable({
           <thead className="text-muted-foreground [&_th]:pb-2 [&_th]:pt-2.5 [&_th]:font-normal">
             <tr>
               <th scope="col" className="sm:w-1/3">
-                {t("billing.usage.grantsTable.date")}
+                {t(($) => {
+                  return $.billing.usage.grantsTable.date;
+                })}
               </th>
-              <th scope="col">{t("billing.usage.grantsTable.expires")}</th>
-              <th scope="col" className="text-right sm:w-28">
-                {t("billing.usage.grantsTable.credits")}
+              <th scope="col">
+                {t(($) => {
+                  return $.billing.usage.grantsTable.expires;
+                })}
               </th>
               <th scope="col" className="text-right sm:w-28">
-                {t("billing.usage.grantsTable.left")}
+                {t(($) => {
+                  return $.billing.usage.grantsTable.credits;
+                })}
+              </th>
+              <th scope="col" className="text-right sm:w-28">
+                {t(($) => {
+                  return $.billing.usage.grantsTable.left;
+                })}
               </th>
             </tr>
           </thead>
@@ -182,7 +214,10 @@ export function CreditAdditionTable({
                   ? null
                   : dateFormat.format(new Date(grant.expiresAt));
                 const expiryText =
-                  expiryDate ?? t("billing.usage.neverExpires");
+                  expiryDate ??
+                  t(($) => {
+                    return $.billing.usage.neverExpires;
+                  });
                 return (
                   <Tooltip key={grant.id}>
                     <TooltipTrigger
@@ -217,7 +252,12 @@ export function CreditAdditionTable({
                       </div>
                       <div className="mt-0.5 text-muted-foreground">
                         {expiryDate
-                          ? t("billing.usage.expires", { date: expiryDate })
+                          ? t(
+                              ($) => {
+                                return $.billing.usage.expires;
+                              },
+                              { date: expiryDate },
+                            )
                           : expiryText}
                       </div>
                     </TooltipContent>
@@ -238,7 +278,9 @@ function OrgCreditHeader({ total }: { total: number }) {
   return (
     <div className="flex justify-between gap-3 items-baseline">
       <p className="text-sm font-semibold text-foreground">
-        {t("billing.usage.orgCredits")}
+        {t(($) => {
+          return $.billing.usage.orgCredits;
+        })}
       </p>
       <p className="text-xl font-medium tabular-nums text-foreground">
         {numberFormat.format(total)}
@@ -329,10 +371,14 @@ function CreditBalanceChart({
           data-testid="free-empty-credit-prompt"
         >
           <p className="text-sm font-medium text-foreground">
-            {t("billing.usage.upgradeTitle")}
+            {t(($) => {
+              return $.billing.usage.upgradeTitle;
+            })}
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
-            {t("billing.usage.upgradeDescription")}
+            {t(($) => {
+              return $.billing.usage.upgradeDescription;
+            })}
           </p>
           <Button
             type="button"
@@ -343,7 +389,9 @@ function CreditBalanceChart({
               onComparePlans();
             }}
           >
-            {t("billing.plans.compare")}
+            {t(($) => {
+              return $.billing.plans.compare;
+            })}
           </Button>
         </div>
       ) : null}
@@ -378,7 +426,11 @@ function CreditBalanceActions({
   return (
     <div className="-mx-5 -mb-4 mt-4 flex items-center justify-between gap-3 border-t border-border px-5 py-[18px]">
       <p className="text-[13px] text-muted-foreground">
-        {billing.autoRecharge.enabled ? t("billing.usage.autoRechargeOn") : ""}
+        {billing.autoRecharge.enabled
+          ? t(($) => {
+              return $.billing.usage.autoRechargeOn;
+            })
+          : ""}
       </p>
       <Button
         type="button"
@@ -389,7 +441,9 @@ function CreditBalanceActions({
           onBuyCredits();
         }}
       >
-        {t("billing.credits.title")}
+        {t(($) => {
+          return $.billing.credits.title;
+        })}
       </Button>
     </div>
   );
@@ -429,7 +483,9 @@ export function CreditBalanceCard({
       ) : (
         <div className="px-5 py-4">
           <p className="text-sm text-muted-foreground">
-            {t("billing.usage.unavailable")}
+            {t(($) => {
+              return $.billing.usage.unavailable;
+            })}
           </p>
         </div>
       )}
@@ -462,8 +518,16 @@ export function MemberUsageTable({
       <div className="overflow-hidden rounded-xl bg-card border border-surface-border">
         {/* Header */}
         <div className="grid grid-cols-[1fr_7rem] gap-x-4 items-center px-5 py-2.5 text-[13px] font-medium text-foreground">
-          <span>{t("billing.usage.member")}</span>
-          <span className="text-right">{t("billing.usage.used")}</span>
+          <span>
+            {t(($) => {
+              return $.billing.usage.member;
+            })}
+          </span>
+          <span className="text-right">
+            {t(($) => {
+              return $.billing.usage.used;
+            })}
+          </span>
         </div>
         {members.map((member) => {
           const orgMember = memberMap.get(member.userId);

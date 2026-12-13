@@ -27,11 +27,19 @@ export function useComposerCapabilities(signals: ComposerSignals) {
   const focusEditor = useSet(signals.editor.focus$);
   const pageSignal = useGet(pageSignal$);
   const labels = {
-    search: t("chat.capabilityHome.search.title"),
-    research: t("chat.capabilityHome.research.title"),
-    create: t("chat.capabilityHome.create.title"),
+    search: t(($) => {
+      return $.chat.capabilityHome.search.title;
+    }),
+    research: t(($) => {
+      return $.chat.capabilityHome.research.title;
+    }),
+    create: t(($) => {
+      return $.chat.capabilityHome.create.title;
+    }),
   };
-  const workflow = t("chat.taskChips.tasks.workflow");
+  const workflow = t(($) => {
+    return $.chat.taskChips.tasks.workflow;
+  });
   const activate = async (capability: HomeCapability) => {
     await open(capability, pageSignal);
     focusEditor();

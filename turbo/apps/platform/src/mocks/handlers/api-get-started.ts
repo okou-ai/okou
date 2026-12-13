@@ -11,6 +11,11 @@ const unavailable = Object.freeze({
 });
 
 export const apiGetStartedHandlers = [
+  mockApi(getStartedContract.progress, ({ respond }) =>
+    respond(404, {
+      error: { code: "NOT_FOUND", message: "Progress route unavailable" },
+    }),
+  ),
   mockApi(getStartedContract.dailyCheckin, ({ respond }) =>
     respond(403, unavailable),
   ),

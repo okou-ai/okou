@@ -4,13 +4,18 @@ import { builtinConnectorExternalCodeSessionContract } from "@okouai/api-contrac
 import { command } from "ccstate";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { orgRoute } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import {
   completeBuiltinConnectorExternalCodeSession$,
   startBuiltinConnectorExternalCodeSession$,
 } from "../services/builtin-connector-external-code.service";
+
+const connectorWriteAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
+} as const;
 
 const startBuiltinConnectorExternalCodeSessionInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
@@ -78,12 +83,18 @@ const completeBuiltinConnectorExternalCodeSessionInner$ = command(
 );
 
 export const builtinConnectorsExternalCodeRoutes: readonly RouteEntry[] = [
-  orgRoute(
-    builtinConnectorExternalCodeSessionContract.create,
-    startBuiltinConnectorExternalCodeSessionInner$,
-  ),
-  orgRoute(
-    builtinConnectorExternalCodeSessionContract.complete,
-    completeBuiltinConnectorExternalCodeSessionInner$,
-  ),
+  {
+    route: builtinConnectorExternalCodeSessionContract.create,
+    handler: authRoute(
+      connectorWriteAuth,
+      startBuiltinConnectorExternalCodeSessionInner$,
+    ),
+  },
+  {
+    route: builtinConnectorExternalCodeSessionContract.complete,
+    handler: authRoute(
+      connectorWriteAuth,
+      completeBuiltinConnectorExternalCodeSessionInner$,
+    ),
+  },
 ];

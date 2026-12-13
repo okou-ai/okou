@@ -22,12 +22,17 @@ import {
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { auditEvents } from "@okouai/db/schema/audit-event";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
-import { remoteDevices } from "@okouai/db/schema/remote-device";
+import { phoneUseDevices } from "@okouai/db/runtime/phone-use";
+import {
+  nullableDriverValueDecoder,
+  pgTextDecoder,
+} from "../../lib/db-structured-result";
+import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { resourceUnavailable } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { queryOf } from "../context/request";
 import { setResHeader$ } from "../context/hono";
 import { db$ } from "../external/db";
@@ -62,7 +67,8 @@ function searchFilter(rawQuery: string | undefined) {
     ilike(sql`${auditEvents.details}->>'host'`, pattern),
     ilike(sql`${auditEvents.details}->>'reason'`, pattern),
     ilike(chatThreads.title, pattern),
-    ilike(remoteDevices.displayName, pattern),
+    ilike(computerUseHosts.displayName, pattern),
+    ilike(phoneUseDevices.displayName, pattern),
     ilike(orgCustomConnectors.displayName, pattern),
     ilike(orgCustomConnectors.slug, pattern),
     ilike(sql`${auditEvents.id}::text`, pattern),
@@ -196,7 +202,10 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
       customConnectorName: orgCustomConnectors.displayName,
       accountId: auditEvents.accountId,
       deviceId: auditEvents.deviceId,
-      deviceName: remoteDevices.displayName,
+      deviceName:
+        sql`coalesce(${computerUseHosts.displayName}, ${phoneUseDevices.displayName})`.mapWith(
+          nullableDriverValueDecoder(pgTextDecoder),
+        ),
       connectionId: auditEvents.connectionId,
       connectionKind: auditEvents.connectionKind,
       threadId: auditEvents.threadId,
@@ -218,11 +227,21 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
       ),
     )
     .leftJoin(
-      remoteDevices,
+      computerUseHosts,
       and(
-        eq(remoteDevices.id, auditEvents.deviceId),
-        eq(remoteDevices.orgId, owner.orgId),
-        eq(remoteDevices.userId, owner.userId),
+        eq(auditEvents.connectionKind, "desktop"),
+        eq(computerUseHosts.id, auditEvents.connectionId),
+        eq(computerUseHosts.orgId, owner.orgId),
+        eq(computerUseHosts.userId, owner.userId),
+      ),
+    )
+    .leftJoin(
+      phoneUseDevices,
+      and(
+        eq(auditEvents.connectionKind, "ios"),
+        eq(phoneUseDevices.id, auditEvents.connectionId),
+        eq(phoneUseDevices.orgId, owner.orgId),
+        eq(phoneUseDevices.userId, owner.userId),
       ),
     )
     .leftJoin(
@@ -252,11 +271,12 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-const listRoute = bindAuth({
-  requireOrganization: true,
-  accept: ["session", "pat"],
-});
-
 export const auditEventsRoutes: readonly RouteEntry[] = [
-  listRoute(auditEventsContract.list, list$),
+  {
+    route: auditEventsContract.list,
+    handler: authRoute(
+      { requireOrganization: true, accept: ["session", "pat"] },
+      list$,
+    ),
+  },
 ];

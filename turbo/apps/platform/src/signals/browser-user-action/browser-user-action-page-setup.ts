@@ -25,7 +25,12 @@ export const setupBrowserUserActionPage$ = command(
       }),
       "standalone",
     );
-    set(updateDocumentTitle$, i18n.t("chat.browserAction.documentTitle"));
+    set(
+      updateDocumentTitle$,
+      i18n.t(($) => {
+        return $.chat.browserAction.documentTitle;
+      }),
+    );
     await set(hideAppSkeleton$, signal);
     signal.throwIfAborted();
   },

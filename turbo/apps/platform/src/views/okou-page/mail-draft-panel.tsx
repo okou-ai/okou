@@ -72,7 +72,9 @@ function SidebarCloseButton({
       showTooltip
       type="button"
       onClick={close}
-      aria-label={t("chat.mail.closeDetails")}
+      aria-label={t(($) => {
+        return $.chat.mail.closeDetails;
+      })}
       variant="quiet"
       size="icon-sm"
     >
@@ -93,7 +95,9 @@ function MailDraftSidebarSkeleton({
   return (
     <Container
       aria-busy="true"
-      aria-label={t("chat.mail.loadingDetails")}
+      aria-label={t(($) => {
+        return $.chat.mail.loadingDetails;
+      })}
       className={cn(
         "flex h-full w-full min-h-0 flex-col bg-background",
         close && "border-l border-border/60 xl:border-l-0",
@@ -145,7 +149,9 @@ function UnavailableMailDraftSidebar({
   const Container = close ? "aside" : "section";
   return (
     <Container
-      aria-label={t("chat.mail.details")}
+      aria-label={t(($) => {
+        return $.chat.mail.details;
+      })}
       className={cn(
         "flex h-full w-full flex-col bg-background",
         close && "border-l border-border/60 xl:border-l-0",
@@ -153,7 +159,9 @@ function UnavailableMailDraftSidebar({
     >
       <div className="flex min-h-14 items-center border-b border-border/60 px-4">
         <span className="min-w-0 flex-1 text-sm font-medium">
-          {t("chat.mail.email")}
+          {t(($) => {
+            return $.chat.mail.email;
+          })}
         </span>
         {showCloseButton ? <SidebarCloseButton close={close} /> : null}
       </div>
@@ -191,10 +199,15 @@ function MailReconnectButton({
     >
       {reconnecting ? <Loader2 size={15} className="animate-spin" /> : null}
       {reconnecting
-        ? t("chat.mail.reconnecting")
-        : t("chat.mail.reconnectProvider", {
-            provider: provider === "gmail" ? "Gmail" : "Outlook",
-          })}
+        ? t(($) => {
+            return $.chat.mail.reconnecting;
+          })
+        : t(
+            ($) => {
+              return $.chat.mail.reconnectProvider;
+            },
+            { provider: provider === "gmail" ? "Gmail" : "Outlook" },
+          )}
     </Button>
   );
 }
@@ -217,7 +230,10 @@ function MailMessageHeader({
       <div className="flex items-start gap-3">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           <h1 className="break-words text-xl font-semibold leading-7 tracking-[-0.015em] text-foreground">
-            {draft.subject || t("chat.mail.noSubject")}
+            {draft.subject ||
+              t(($) => {
+                return $.chat.mail.noSubject;
+              })}
           </h1>
           {/* The same badge as the chat card and batch rows, plus an icon. */}
           <MailDraftStatusBadge
@@ -270,15 +286,23 @@ function MailMessageHeader({
           </div>
           <div className="mt-0.5 min-w-0 break-words text-xs leading-5 text-muted-foreground">
             <span>
-              {t("chat.mail.recipientsLine", {
-                recipients: draft.to.join(", ") || "—",
-              })}
+              {t(
+                ($) => {
+                  return $.chat.mail.recipientsLine;
+                },
+                {
+                  recipients: draft.to.join(", ") || "—",
+                },
+              )}
             </span>
             {draft.cc.length > 0 ? (
               <>
                 <span aria-hidden="true"> · </span>
                 <span>
-                  {t("chat.mail.cc")} {draft.cc.join(", ")}
+                  {t(($) => {
+                    return $.chat.mail.cc;
+                  })}{" "}
+                  {draft.cc.join(", ")}
                 </span>
               </>
             ) : null}
@@ -286,7 +310,10 @@ function MailMessageHeader({
               <>
                 <span aria-hidden="true"> · </span>
                 <span>
-                  {t("chat.mail.bcc")} {draft.bcc.join(", ")}
+                  {t(($) => {
+                    return $.chat.mail.bcc;
+                  })}{" "}
+                  {draft.bcc.join(", ")}
                 </span>
               </>
             ) : null}
@@ -371,7 +398,12 @@ function MailBounceSummary({
     <p className="flex min-w-0 items-start gap-1.5 text-foreground">
       <CircleAlert aria-hidden="true" className={BOUNCE_ICON_CLASS_NAME} />
       <span className="min-w-0 break-words">
-        {t("chat.mail.bounceAll", { count: bounces.length })}
+        {t(
+          ($) => {
+            return $.chat.mail.bounceAll;
+          },
+          { count: bounces.length },
+        )}
         {sameReason ? (
           <>
             {" · "}
@@ -426,11 +458,20 @@ export function MailBounceNotice({
         <summary className="order-last flex w-fit cursor-default list-none items-center gap-1 rounded-sm pl-5 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
           <span className="group-open:hidden">
             {everyone
-              ? t("chat.mail.bounceShowAddresses")
-              : t("chat.mail.bounceMore", { count: folded.length })}
+              ? t(($) => {
+                  return $.chat.mail.bounceShowAddresses;
+                })
+              : t(
+                  ($) => {
+                    return $.chat.mail.bounceMore;
+                  },
+                  { count: folded.length },
+                )}
           </span>
           <span className="hidden group-open:inline">
-            {t("chat.mail.bounceShowLess")}
+            {t(($) => {
+              return $.chat.mail.bounceShowLess;
+            })}
           </span>
           <ChevronDown
             aria-hidden="true"
@@ -563,7 +604,12 @@ function MailMediaAttachmentPreview({
     <button
       type="button"
       onClick={onPreview}
-      aria-label={t("chat.attachments.previewFile", { filename })}
+      aria-label={t(
+        ($) => {
+          return $.chat.attachments.previewFile;
+        },
+        { filename },
+      )}
       className="group relative aspect-[10/9] w-[50px] max-w-full overflow-hidden rounded-lg border border-foreground/10 bg-muted/30 shadow-sm transition-all duration-200 hover:scale-[1.015] hover:border-foreground/20 hover:shadow-lg hover:shadow-black/10 dark:hover:shadow-black/30"
     >
       {kind === "image" ? (
@@ -602,9 +648,14 @@ function MailDraftInlineImage({
   if (imageUrl === undefined) {
     return (
       <span
-        aria-label={t("chat.attachments.loadingFile", {
-          filename: image.alt,
-        })}
+        aria-label={t(
+          ($) => {
+            return $.chat.attachments.loadingFile;
+          },
+          {
+            filename: image.alt,
+          },
+        )}
         className="my-2 inline-block aspect-video w-full rounded-lg bg-muted/50 align-middle animate-pulse"
       />
     );
@@ -612,9 +663,14 @@ function MailDraftInlineImage({
   if (imageUrl === null) {
     return (
       <span className="text-sm text-muted-foreground">
-        {t("chat.attachments.imageUnavailable", {
-          filename: image.alt,
-        })}
+        {t(
+          ($) => {
+            return $.chat.attachments.imageUnavailable;
+          },
+          {
+            filename: image.alt,
+          },
+        )}
       </span>
     );
   }
@@ -1142,7 +1198,10 @@ function MailDraftMessage({
       }
       className="whitespace-pre-wrap break-words text-sm leading-6 text-foreground"
     >
-      {draft.body || t("chat.mail.noMessage")}
+      {draft.body ||
+        t(($) => {
+          return $.chat.mail.noMessage;
+        })}
     </div>
   );
 }
@@ -1197,7 +1256,9 @@ export function MailDraftDetails({
         {attachments.length > 0 ? (
           <div className="grid gap-2.5 border-t border-border/60 pt-4">
             <div className="text-xs font-medium text-muted-foreground">
-              {t("chat.attachments.title")}
+              {t(($) => {
+                return $.chat.attachments.title;
+              })}
             </div>
             <div className="flex flex-wrap gap-3">
               {previewedAttachments.map(({ attachment, text$, url }) => {
@@ -1266,7 +1327,11 @@ function MailDraftActions({
     const sendAndNotify = async () => {
       const status = await send(pageSignal);
       if (status === "sent") {
-        toast.success(t("chat.mail.sentToast"));
+        toast.success(
+          t(($) => {
+            return $.chat.mail.sentToast;
+          }),
+        );
       }
     };
     detach(sendAndNotify(), Reason.DomCallback);
@@ -1287,7 +1352,9 @@ function MailDraftActions({
           ) : (
             <Trash size={15} />
           )}
-          {t("chat.actions.delete")}
+          {t(($) => {
+            return $.chat.actions.delete;
+          })}
         </Button>
       ) : (
         <span />
@@ -1302,7 +1369,9 @@ function MailDraftActions({
               return reloadDraft();
             }}
           >
-            {t("chat.mail.refreshStatus")}
+            {t(($) => {
+              return $.chat.mail.refreshStatus;
+            })}
           </Button>
         ) : null}
         {openInProvider ? (
@@ -1313,7 +1382,12 @@ function MailDraftActions({
             className={buttonVariants({ variant: "outline", size: "sm" })}
           >
             <ExternalLink size={15} />
-            {t("chat.mail.openInProvider", { provider: providerName })}
+            {t(
+              ($) => {
+                return $.chat.mail.openInProvider;
+              },
+              { provider: providerName },
+            )}
           </a>
         ) : null}
         {active ? (
@@ -1329,7 +1403,9 @@ function MailDraftActions({
             ) : (
               <Send size={15} />
             )}
-            {t("chat.actions.send")}
+            {t(($) => {
+              return $.chat.actions.send;
+            })}
           </Button>
         ) : null}
       </div>
@@ -1352,7 +1428,9 @@ function MailDraftDetail({
   const Container = close ? "aside" : "section";
   return (
     <Container
-      aria-label={t("chat.mail.details")}
+      aria-label={t(($) => {
+        return $.chat.mail.details;
+      })}
       data-chat-thread-container-id={signals.threadId}
       data-testid={close ? "mail-draft-sidebar" : undefined}
       className={cn(
@@ -1367,11 +1445,15 @@ function MailDraftDetail({
       />
       {draft.status === "sending" ? (
         <p role="status" className="px-4 py-3 text-sm text-muted-foreground">
-          {t("chat.mail.sendingDescription")}
+          {t(($) => {
+            return $.chat.mail.sendingDescription;
+          })}
         </p>
       ) : draft.status === "queued" ? (
         <p role="status" className="px-4 py-3 text-sm text-muted-foreground">
-          {t("chat.mail.queuedDescription")}
+          {t(($) => {
+            return $.chat.mail.queuedDescription;
+          })}
         </p>
       ) : null}
       <MailDraftActions draft={draft} signals={signals} close={close} />
@@ -1399,7 +1481,9 @@ export function MailDraftPanel({
       <UnavailableMailDraftSidebar
         close={onClose}
         showCloseButton={showCloseButton}
-        message={t("chat.mail.unavailable")}
+        message={t(($) => {
+          return $.chat.mail.unavailable;
+        })}
       />
     );
   }
@@ -1408,10 +1492,15 @@ export function MailDraftPanel({
       <UnavailableMailDraftSidebar
         close={onClose}
         showCloseButton={showCloseButton}
-        message={t("chat.mail.reconnectDescription", {
-          provider:
-            draftLoadable.data.provider === "gmail" ? "Gmail" : "Outlook",
-        })}
+        message={t(
+          ($) => {
+            return $.chat.mail.reconnectDescription;
+          },
+          {
+            provider:
+              draftLoadable.data.provider === "gmail" ? "Gmail" : "Outlook",
+          },
+        )}
         action={
           <MailReconnectButton
             provider={draftLoadable.data.provider}
@@ -1427,7 +1516,9 @@ export function MailDraftPanel({
       <UnavailableMailDraftSidebar
         close={onClose}
         showCloseButton={showCloseButton}
-        message={t("chat.mail.deleted")}
+        message={t(($) => {
+          return $.chat.mail.deleted;
+        })}
       />
     );
   }

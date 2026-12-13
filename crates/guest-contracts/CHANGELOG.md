@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.40.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.39.3...guest-contracts-v0.40.0) (2026-12-13)
+
+
+### Features
+
+* send voice messages directly to gpt-6.3 astra in codex ([#55832](https://github.com/okou-ai/okou/issues/55832)) ([6e98602](https://github.com/okou-ai/okou/commit/6e98602e930eb9fa51ce8f0491afc8b3038fcc1a))
+
 ## [0.39.3](https://github.com/okou-ai/okou/compare/guest-contracts-v0.39.2...guest-contracts-v0.39.3) (2026-12-12)
 
 ## [0.39.2](https://github.com/okou-ai/okou/compare/guest-contracts-v0.39.1...guest-contracts-v0.39.2) (2026-12-11)

@@ -2,7 +2,7 @@ import { command } from "ccstate";
 import { builtInGenerationContract } from "@okouai/api-contracts/contracts/built-in-generation";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { pathParamsOf } from "../context/request";
 import { notFound } from "../../lib/error";
 import type { RouteEntry } from "../route-entry";
@@ -54,15 +54,25 @@ const reconcileBuiltInGenerationInner$ = command(
   },
 );
 
-const fileWriteRoute = bindAuth({
-  requireOrganization: true,
-  requiredCapability: "file:write",
-});
-
 export const builtInGenerationRoutes: readonly RouteEntry[] = [
-  fileWriteRoute(
-    builtInGenerationContract.reconcile,
-    reconcileBuiltInGenerationInner$,
-  ),
-  fileWriteRoute(builtInGenerationContract.get, getBuiltInGenerationInner$),
+  {
+    route: builtInGenerationContract.reconcile,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        requiredCapability: "file:write",
+      },
+      reconcileBuiltInGenerationInner$,
+    ),
+  },
+  {
+    route: builtInGenerationContract.get,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        requiredCapability: "file:write",
+      },
+      getBuiltInGenerationInner$,
+    ),
+  },
 ];

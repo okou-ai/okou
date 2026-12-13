@@ -202,7 +202,6 @@ import { getChatThreadTitleParts } from "./chat-thread-title.ts";
 import { compareCreatedAt } from "./compare-created-at.ts";
 import { createComputerUseAuthorizationCardSignalsRegistry } from "./computer-use-authorization-block.ts";
 import { createBrowserAuthorizationCardSignalsRegistry } from "./browser-authorization-block.ts";
-import { createHostAuthorizationCardSignalsRegistry } from "./host-authorization-block.ts";
 import { createConnectorAccountActionCardSignalsRegistry } from "./connector-account-action-block.ts";
 import { createRemoteDeviceApprovalRegistry } from "./remote-device-approval-block.ts";
 import { createConnectorCardSignalsRegistry } from "./connector-action-block.ts";
@@ -278,34 +277,76 @@ function formatDonePhrase(
 ): string {
   const time = lastEvent
     ? monthDayTimeFormat.format(new Date(lastEvent.createdAt))
-    : i18n.t("chat.run.justNow");
+    : i18n.t(($) => {
+        return $.chat.run.justNow;
+      });
   const phraseIndex = lastEvent?.id
     ? lastEvent.id.charCodeAt(lastEvent.id.length - 1) % DONE_PHRASE_COUNT
     : 0;
   switch (phraseIndex) {
     case 0: {
-      return i18n.t("chat.run.done.wrappedUp", { time });
+      return i18n.t(
+        ($) => {
+          return $.chat.run.done.wrappedUp;
+        },
+        { time },
+      );
     }
     case 1: {
-      return i18n.t("chat.run.done.allDone", { time });
+      return i18n.t(
+        ($) => {
+          return $.chat.run.done.allDone;
+        },
+        { time },
+      );
     }
     case 2: {
-      return i18n.t("chat.run.done.delivered", { time });
+      return i18n.t(
+        ($) => {
+          return $.chat.run.done.delivered;
+        },
+        { time },
+      );
     }
     case 3: {
-      return i18n.t("chat.run.done.finished", { time });
+      return i18n.t(
+        ($) => {
+          return $.chat.run.done.finished;
+        },
+        { time },
+      );
     }
     case 4: {
-      return i18n.t("chat.run.done.wrap", { time });
+      return i18n.t(
+        ($) => {
+          return $.chat.run.done.wrap;
+        },
+        { time },
+      );
     }
     case 5: {
-      return i18n.t("chat.run.done.missionComplete", { time });
+      return i18n.t(
+        ($) => {
+          return $.chat.run.done.missionComplete;
+        },
+        { time },
+      );
     }
     case 6: {
-      return i18n.t("chat.run.done.signedOff", { time });
+      return i18n.t(
+        ($) => {
+          return $.chat.run.done.signedOff;
+        },
+        { time },
+      );
     }
     default: {
-      return i18n.t("chat.run.done.doneAndDusted", { time });
+      return i18n.t(
+        ($) => {
+          return $.chat.run.done.doneAndDusted;
+        },
+        { time },
+      );
     }
   }
 }
@@ -1144,12 +1185,6 @@ interface EventTreeRegistries {
   readonly browserAuthorizationCardSignals: ReturnType<
     typeof createBrowserAuthorizationCardSignalsRegistry
   >;
-  readonly vncAuthorizationCardSignals: ReturnType<
-    typeof createHostAuthorizationCardSignalsRegistry
-  >;
-  readonly sshAuthorizationCardSignals: ReturnType<
-    typeof createHostAuthorizationCardSignalsRegistry
-  >;
   readonly planUpgradeCardSignals: ReturnType<
     typeof createPlanUpgradeCardSignalsRegistry
   >;
@@ -1187,43 +1222,6 @@ function createPermissionCardRefRegistrar(cards: EventTreeRegistries) {
           descriptor.descriptor,
         ),
       };
-    },
-  );
-}
-
-type HostAuthorizationDescriptorBlock = Extract<
-  CardDescriptorBlock,
-  {
-    type: "ssh-authorization" | "vnc-authorization";
-  }
->;
-
-function createHostAuthorizationCardRefRegistrar(cards: EventTreeRegistries) {
-  return command(
-    (
-      { set },
-      descriptor: HostAuthorizationDescriptorBlock,
-    ): MarkdownCardRef => {
-      switch (descriptor.type) {
-        case "vnc-authorization": {
-          return {
-            kind: descriptor.type,
-            signals: set(
-              cards.vncAuthorizationCardSignals.register$,
-              descriptor.descriptor,
-            ),
-          };
-        }
-        case "ssh-authorization": {
-          return {
-            kind: descriptor.type,
-            signals: set(
-              cards.sshAuthorizationCardSignals.register$,
-              descriptor.descriptor,
-            ),
-          };
-        }
-      }
     },
   );
 }
@@ -1307,8 +1305,6 @@ function createCardRefRegistrar(
   cards: EventTreeRegistries,
 ): Command<MarkdownCardRef, [CardDescriptorBlock]> {
   const registerPermissionCardRef$ = createPermissionCardRefRegistrar(cards);
-  const registerHostAuthorizationCardRef$ =
-    createHostAuthorizationCardRefRegistrar(cards);
   const registerMailDraftCardRef$ = createMailDraftCardRefRegistrar(cards);
   const registerUserActionCardRef$ = createUserActionCardRefRegistrar(cards);
   return command(
@@ -1370,10 +1366,6 @@ function createCardRefRegistrar(
               descriptor.descriptor,
             ),
           };
-        }
-        case "ssh-authorization":
-        case "vnc-authorization": {
-          return set(registerHostAuthorizationCardRef$, descriptor);
         }
         case "plan-upgrade": {
           return {
@@ -1668,8 +1660,6 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       set(registries.connectorAccountActionCardSignals.subscribe$, signal);
       set(registries.remoteDeviceApprovalSignals.subscribe$, signal);
       set(registries.bankingCardSignals.subscribe$, signal);
-      set(registries.sshAuthorizationCardSignals.subscribe$, signal);
-      set(registries.vncAuthorizationCardSignals.subscribe$, signal);
       set(registries.computerUseAuthorizationCardSignals.subscribe$, signal);
       set(registries.browserUserActionCardSignals.subscribe$, signal);
       set(registries.browserAuthorizationCardSignals.subscribe$, signal);
@@ -1811,10 +1801,6 @@ function createPagedEventResources({
     createComputerUseAuthorizationCardSignalsRegistry(threadId);
   const browserAuthorizationCardSignals =
     createBrowserAuthorizationCardSignalsRegistry(chatActionContext);
-  const vncAuthorizationCardSignals =
-    createHostAuthorizationCardSignalsRegistry("vnc", threadId);
-  const sshAuthorizationCardSignals =
-    createHostAuthorizationCardSignalsRegistry("ssh", threadId);
   const planUpgradeCardSignals = createPlanUpgradeCardSignalsRegistry();
   const mermaidDiagrams = createMermaidDiagramRegistry(openDiagramLightbox$);
   const imageLoads = createImageLoadRegistry();
@@ -1835,8 +1821,6 @@ function createPagedEventResources({
       elicitationActionCardSignals,
       computerUseAuthorizationCardSignals,
       browserAuthorizationCardSignals,
-      sshAuthorizationCardSignals,
-      vncAuthorizationCardSignals,
       planUpgradeCardSignals,
       mailDraftCardSignals,
       mailDraftBatch,
@@ -3375,7 +3359,9 @@ function createInterruptLiveRuns({
 function createThinkingIndicatorSignals() {
   const thinkingPhrase$ = computed((get) => {
     get(locale$);
-    return i18n.t("chat.run.thinking.default");
+    return i18n.t(($) => {
+      return $.chat.run.thinking.default;
+    });
   });
   return { thinkingPhrase$ };
 }

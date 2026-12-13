@@ -78,16 +78,38 @@ export function DesktopStatistics({
   const monitor = useSet(signals.monitor$);
   const host = useGet(signals.statsHost$);
   const stats = useGet(signals.stats$);
-  const name = t("remoteDesktop.stats");
+  const name = t(($) => {
+    return $.remoteDesktop.stats;
+  });
   const latency =
     !stats || stats.latency === null ? "—" : `${stats.latency} ms`;
   const fps = !stats || stats.fps === null ? "—" : `${stats.fps} FPS`;
   const download = bandwidth(stats?.download);
   const rows = [
-    [t("remoteDesktop.latency"), latency],
-    [t("remoteDesktop.frames"), fps],
-    [t("remoteDesktop.download"), download],
-    [t("remoteDesktop.upload"), bandwidth(stats?.upload)],
+    [
+      t(($) => {
+        return $.remoteDesktop.latency;
+      }),
+      latency,
+    ],
+    [
+      t(($) => {
+        return $.remoteDesktop.frames;
+      }),
+      fps,
+    ],
+    [
+      t(($) => {
+        return $.remoteDesktop.download;
+      }),
+      download,
+    ],
+    [
+      t(($) => {
+        return $.remoteDesktop.upload;
+      }),
+      bandwidth(stats?.upload),
+    ],
   ];
   return (
     <div ref={monitor} className="shrink-0">
@@ -121,7 +143,9 @@ export function DesktopStatistics({
             <span className="font-medium">{name}</span>
             <PopoverClose
               className={buttonVariants({ variant: "quiet", size: "icon-sm" })}
-              aria-label={t("actions.close")}
+              aria-label={t(($) => {
+                return $.actions.close;
+              })}
             >
               <X size={16} aria-hidden />
             </PopoverClose>
@@ -138,19 +162,31 @@ export function DesktopStatistics({
           </dl>
           {stats?.fps === 0 && (
             <p className="text-xs text-muted-foreground">
-              {t("remoteDesktop.idle")}
+              {t(($) => {
+                return $.remoteDesktop.idle;
+              })}
             </p>
           )}
           <div className="border-y py-2 font-mono text-xs tabular-nums text-muted-foreground">
-            {t("remoteDesktop.history")}
+            {t(($) => {
+              return $.remoteDesktop.history;
+            })}
             <DownloadChart history={stats?.history ?? []} />
           </div>
           <dl className="grid grid-cols-[1fr_auto] gap-2 text-xs">
-            <dt>{t("remoteDesktop.received")}</dt>
+            <dt>
+              {t(($) => {
+                return $.remoteDesktop.received;
+              })}
+            </dt>
             <dd className="text-right font-mono tabular-nums">
               {total(stats?.received)}
             </dd>
-            <dt>{t("remoteDesktop.sent")}</dt>
+            <dt>
+              {t(($) => {
+                return $.remoteDesktop.sent;
+              })}
+            </dt>
             <dd className="text-right font-mono tabular-nums">
               {total(stats?.sent)}
             </dd>

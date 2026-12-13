@@ -96,7 +96,9 @@ function InspectBreadcrumb({ title }: { title: string }) {
     <nav className="hidden md:flex shrink-0 items-center gap-1 px-4 pt-4 text-sm text-muted-foreground">
       <span className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5">
         <ChartLine size={14} className="shrink-0" />
-        {t("activity.detail.activity")}
+        {t(($) => {
+          return $.activity.detail.activity;
+        })}
       </span>
       <span className="text-muted-foreground/40 select-none">/</span>
       <span className="rounded-md px-1.5 py-0.5 text-foreground font-medium truncate">
@@ -114,14 +116,22 @@ function InspectEmptyState() {
 
   return (
     <div className="h-full flex flex-col min-h-0">
-      <InspectBreadcrumb title={t("activity.inspect.inspect")} />
+      <InspectBreadcrumb
+        title={t(($) => {
+          return $.activity.inspect.inspect;
+        })}
+      />
       <div className="flex-1 flex flex-col items-center justify-center gap-3 pb-20">
         <Upload size={48} className="" />
         <h2 className="text-lg font-semibold text-foreground">
-          {t("activity.inspect.noLog.title")}
+          {t(($) => {
+            return $.activity.inspect.noLog.title;
+          })}
         </h2>
         <p className="text-sm text-muted-foreground text-center max-w-sm">
-          {t("activity.inspect.noLog.description")}
+          {t(($) => {
+            return $.activity.inspect.noLog.description;
+          })}
         </p>
         {loadError && (
           <p className="text-sm text-destructive text-center max-w-sm">
@@ -135,7 +145,9 @@ function InspectEmptyState() {
           )}
         >
           <Upload size={16} />
-          {t("activity.inspect.noLog.upload")}
+          {t(($) => {
+            return $.activity.inspect.noLog.upload;
+          })}
           <input
             type="file"
             accept=".json"
@@ -216,24 +228,36 @@ function StepsTab({
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="flex items-center gap-3">
           <span className="text-base font-medium text-foreground whitespace-nowrap">
-            {t("activity.detail.steps.title")}
+            {t(($) => {
+              return $.activity.detail.steps.title;
+            })}
           </span>
           <span className="text-sm text-muted-foreground whitespace-nowrap">
             {stepSearch.trim()
-              ? t("activity.detail.steps.matched", {
-                  matched: numberFormat.format(groups.length),
-                  total: numberFormat.format(visibleGroups.length),
-                })
-              : t("activity.detail.steps.total", {
-                  total: numberFormat.format(visibleGroups.length),
-                })}
+              ? t(
+                  ($) => {
+                    return $.activity.detail.steps.matched;
+                  },
+                  {
+                    matched: numberFormat.format(groups.length),
+                    total: numberFormat.format(visibleGroups.length),
+                  },
+                )
+              : t(
+                  ($) => {
+                    return $.activity.detail.steps.total;
+                  },
+                  { total: numberFormat.format(visibleGroups.length) },
+                )}
           </span>
         </div>
         <div className="flex items-center gap-2 sm:gap-3">
           <div className="relative flex-1 sm:flex-none sm:w-44">
             <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
-              placeholder={t("activity.detail.steps.search")}
+              placeholder={t(($) => {
+                return $.activity.detail.steps.search;
+              })}
               value={stepSearch}
               onChange={(e) => {
                 return setStepSearch(e.target.value);
@@ -278,8 +302,12 @@ function InspectContextTab({ data }: { data: InspectLogData }) {
   if (!data.context) {
     return (
       <InspectMissingPanel
-        title={t("activity.inspect.contextUnavailable.title")}
-        description={t("activity.inspect.contextUnavailable.description")}
+        title={t(($) => {
+          return $.activity.inspect.contextUnavailable.title;
+        })}
+        description={t(($) => {
+          return $.activity.inspect.contextUnavailable.description;
+        })}
       />
     );
   }
@@ -291,8 +319,12 @@ function InspectNetworkTab({ data }: { data: InspectLogData }) {
   if (!data.networkLogs) {
     return (
       <InspectMissingPanel
-        title={t("activity.inspect.networkUnavailable.title")}
-        description={t("activity.inspect.networkUnavailable.description")}
+        title={t(($) => {
+          return $.activity.inspect.networkUnavailable.title;
+        })}
+        description={t(($) => {
+          return $.activity.inspect.networkUnavailable.description;
+        })}
       />
     );
   }
@@ -326,7 +358,9 @@ function InspectLogContent({ data }: { data: InspectLogData }) {
 
   const prepared = prepareInspectData(
     data,
-    t("activity.inspect.fallbackName"),
+    t(($) => {
+      return $.activity.inspect.fallbackName;
+    }),
     clockTimeFormat,
     { integer: integerFormat, oneDecimal: oneDecimalFormat },
   );
@@ -361,13 +395,19 @@ function InspectLogContent({ data }: { data: InspectLogData }) {
               >
                 <TabsList>
                   <TabsTrigger value="steps">
-                    {t("activity.detail.tabs.steps")}
+                    {t(($) => {
+                      return $.activity.detail.tabs.steps;
+                    })}
                   </TabsTrigger>
                   <TabsTrigger value="context">
-                    {t("activity.detail.tabs.context")}
+                    {t(($) => {
+                      return $.activity.detail.tabs.context;
+                    })}
                   </TabsTrigger>
                   <TabsTrigger value="network">
-                    {t("activity.detail.tabs.network")}
+                    {t(($) => {
+                      return $.activity.detail.tabs.network;
+                    })}
                   </TabsTrigger>
                 </TabsList>
               </Tabs>

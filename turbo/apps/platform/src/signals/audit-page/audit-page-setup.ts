@@ -36,7 +36,12 @@ export const setupAuditPage$ = command(
     };
     detach(initialLoad(), Reason.Entrance, "load audit history");
     set(updatePage$, createElement(AuditHistoryPage), "sidebar");
-    set(updateDocumentTitle$, i18n.t("auditHistory.title"));
+    set(
+      updateDocumentTitle$,
+      i18n.t(($) => {
+        return $.auditHistory.title;
+      }),
+    );
     await set(hideAppSkeleton$, signal);
   },
 );

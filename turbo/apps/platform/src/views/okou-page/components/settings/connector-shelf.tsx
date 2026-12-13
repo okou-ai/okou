@@ -50,10 +50,12 @@ function ConnectorShelfTail({
         })}
       </span>
       <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-        {t("connectors.catalog.shelf.seeMore", {
-          names,
-          count: shelf.remaining,
-        })}
+        {t(
+          ($) => {
+            return $.connectors.catalog.shelf.seeMore;
+          },
+          { names, count: shelf.remaining },
+        )}
       </span>
       <ChevronRight
         size={14}
@@ -137,7 +139,9 @@ export function ConnectorShelfChips({
   return (
     <div className="mb-1">
       <h3 className="mb-2 text-xs font-medium text-muted-foreground">
-        {t("connectors.catalog.shelf.moreCategories")}
+        {t(($) => {
+          return $.connectors.catalog.shelf.moreCategories;
+        })}
       </h3>
       <div className="flex flex-wrap gap-1.5">
         {chips.map((chip) => {

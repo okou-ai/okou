@@ -13,42 +13,39 @@ import { server } from "../../mocks/server";
 import { createRemoteCommand, remoteCommand } from "../remote";
 
 const chatThreadId = "a0000000-0000-4000-8000-000000000001";
-const deviceId = "b0000000-0000-4000-8000-000000000001";
-const connectionId = "c0000000-0000-4000-8000-000000000001";
 const desktopConnectionId = "c0000000-0000-4000-8000-000000000002";
 const iosConnectionId = "c0000000-0000-4000-8000-000000000003";
-const devices = [
+const connections = [
   {
-    id: deviceId,
+    id: desktopConnectionId,
+    kind: "desktop",
     displayName: "Work Mac",
+    lastSeenAt: null,
     accessAllowed: false,
     accessExpiresAt: null,
-    connections: [
-      {
-        kind: "ssh",
-        id: connectionId,
-        displayName: "Build login",
-        lastSeenAt: null,
-        sshDependencyIds: [],
-      },
-      {
-        kind: "desktop",
-        id: desktopConnectionId,
-        displayName: "Work Mac Desktop",
-        lastSeenAt: null,
-        sshDependencyIds: [],
-      },
-      {
-        kind: "ios",
-        id: iosConnectionId,
-        displayName: "Work iPhone",
-        lastSeenAt: null,
-        sshDependencyIds: [],
-      },
-    ],
+  },
+  {
+    id: iosConnectionId,
+    kind: "ios",
+    displayName: "Work iPhone",
+    lastSeenAt: null,
+    accessAllowed: false,
+    accessExpiresAt: null,
   },
 ];
-
+const devices = connections.map(
+  ({ id, kind, displayName, lastSeenAt, accessAllowed, accessExpiresAt }) => {
+    return {
+      id,
+      displayName,
+      accessAllowed,
+      accessExpiresAt,
+      connections: [
+        { id, kind, displayName, lastSeenAt, sshDependencyIds: [] },
+      ],
+    };
+  },
+);
 afterEach(() => {
   remoteCommand.commands
     .find((cmd) => {
@@ -71,12 +68,12 @@ it("prints exact connection IDs and builds a Chat-scoped approval link from the 
   );
   const log = vi.spyOn(console, "log").mockImplementation(() => {});
   await remoteCommand.parseAsync(["list", "--json"], { from: "user" });
-  expect(JSON.parse(String(log.mock.lastCall?.[0]))).toEqual({ devices });
+  expect(JSON.parse(String(log.mock.lastCall?.[0]))).toEqual({ connections });
 
   await remoteCommand.parseAsync(
     [
       "request-access",
-      deviceId,
+      desktopConnectionId,
       "--reason",
       "Check build + test logs",
       "--callback-prompt",
@@ -91,7 +88,9 @@ it("prints exact connection IDs and builds a Chat-scoped approval link from the 
   const url = new URL(action.authorizationUrl);
   expect(url.origin).toBe("https://app.okou.ai");
   expect(url.pathname).toBe(`/chats/${chatThreadId}`);
-  expect(url.searchParams.get("remoteDeviceApproval")).toBe(deviceId);
+  expect(url.searchParams.get("remoteConnectionApproval")).toBe(
+    desktopConnectionId,
+  );
   expect(url.searchParams.get("reason")).toBe("Check build + test logs");
   expect(url.searchParams.get("callbackPrompt")).toBe("Continue checking logs");
   expect(url.searchParams.get("threadId")).toBe(chatThreadId);
@@ -108,6 +107,9 @@ it("exposes unified exec, upload, download, and pipe subcommands without shell",
     });
   expect(visibleSubcommands).toEqual([
     "list",
+    "show",
+    "rename",
+    "delete",
     "request-access",
     "exec",
     "upload",
@@ -159,7 +161,7 @@ it("guides unapproved device access and rejects unsupported connection kinds", a
     ),
   ).rejects.toThrow("process.exit called");
   expect(error.mock.calls.flat().join("\n")).toContain(
-    `okou remote request-access ${deviceId}`,
+    `okou remote request-access ${desktopConnectionId}`,
   );
 
   error.mockClear();
@@ -177,7 +179,7 @@ it("guides unapproved device access and rejects unsupported connection kinds", a
       [
         "pipe",
         "--connection-id",
-        connectionId,
+        iosConnectionId,
         "--reason",
         "Forward dev server",
         "3000",
@@ -204,7 +206,7 @@ it("guides unapproved device access and rejects unsupported connection kinds", a
     ),
   ).rejects.toThrow("process.exit called");
   expect(error.mock.calls.flat().join("\n")).toContain(
-    "supported for Desktop and SSH connections",
+    "supported for Desktop connections",
   );
 
   // Verify --reason is required on exec, upload, download, and pipe.
@@ -408,4 +410,48 @@ it("supports --stdin on remote exec and rejects ambiguous or empty input", async
   });
   expect(stdoutChunks.join("")).toBe("ran-from-stdin\n");
   expect(process.exitCode).toBe(0);
+});
+
+it("shows and manages one Gateway by its registration ID while ignoring a draining API's group grant", async () => {
+  vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
+  vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
+  const root = "http://localhost:3000/api";
+  const gateway = root + "/remote-devices/" + desktopConnectionId;
+  const mutations: unknown[] = [];
+  server.use(
+    http.get(root + "/run/remote-devices/directory", () => {
+      return HttpResponse.json({
+        chatThreadId,
+        devices: [
+          ...devices,
+          {
+            ...devices[0],
+            id: "b0000000-0000-4000-8000-000000000001",
+            accessAllowed: true,
+          },
+        ],
+      });
+    }),
+    http.patch(gateway, async ({ request }) => {
+      mutations.push(await request.json());
+      return HttpResponse.json({ ...devices[0], displayName: "Studio" });
+    }),
+    http.delete(gateway, () => {
+      mutations.push("deleted");
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  const remote = createRemoteCommand();
+  await remote.parseAsync(["list", "--json"], { from: "user" });
+  expect(JSON.parse(String(log.mock.lastCall?.[0]))).toEqual({ connections });
+  await remote.parseAsync(["show", desktopConnectionId, "--json"], {
+    from: "user",
+  });
+  expect(JSON.parse(String(log.mock.lastCall?.[0]))).toEqual(connections[0]);
+  await remote.parseAsync(["rename", desktopConnectionId, "Studio"], {
+    from: "user",
+  });
+  await remote.parseAsync(["delete", desktopConnectionId], { from: "user" });
+  expect(mutations).toEqual([{ displayName: "Studio" }, "deleted"]);
 });

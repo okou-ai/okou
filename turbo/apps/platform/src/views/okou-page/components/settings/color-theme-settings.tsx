@@ -23,39 +23,51 @@ function useColorThemeOptions(): readonly ColorThemeOption[] {
   return [
     {
       value: "default",
-      label: t("settings.preferences.appearance.colorTheme.options.default"),
+      label: t(($) => {
+        return $.settings.preferences.appearance.colorTheme.options.default;
+      }),
     },
     {
       value: "golden-hour",
-      label: t("settings.preferences.appearance.colorTheme.options.goldenHour"),
+      label: t(($) => {
+        return $.settings.preferences.appearance.colorTheme.options.goldenHour;
+      }),
     },
     {
       value: "citrus-spark",
-      label: t(
-        "settings.preferences.appearance.colorTheme.options.citrusSpark",
-      ),
+      label: t(($) => {
+        return $.settings.preferences.appearance.colorTheme.options.citrusSpark;
+      }),
     },
     {
       value: "berry-blush",
-      label: t("settings.preferences.appearance.colorTheme.options.berryBlush"),
+      label: t(($) => {
+        return $.settings.preferences.appearance.colorTheme.options.berryBlush;
+      }),
     },
     {
       value: "cotton-sky",
-      label: t("settings.preferences.appearance.colorTheme.options.cottonSky"),
+      label: t(($) => {
+        return $.settings.preferences.appearance.colorTheme.options.cottonSky;
+      }),
     },
     {
       value: "blue-horizon",
-      label: t(
-        "settings.preferences.appearance.colorTheme.options.blueHorizon",
-      ),
+      label: t(($) => {
+        return $.settings.preferences.appearance.colorTheme.options.blueHorizon;
+      }),
     },
     {
       value: "daydream",
-      label: t("settings.preferences.appearance.colorTheme.options.daydream"),
+      label: t(($) => {
+        return $.settings.preferences.appearance.colorTheme.options.daydream;
+      }),
     },
     {
       value: "deep-lagoon",
-      label: t("settings.preferences.appearance.colorTheme.options.deepLagoon"),
+      label: t(($) => {
+        return $.settings.preferences.appearance.colorTheme.options.deepLagoon;
+      }),
     },
   ];
 }
@@ -78,17 +90,23 @@ export function ColorThemeSettings() {
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <div className="text-sm font-medium text-foreground">
-            {t("settings.preferences.appearance.colorTheme.title")}
+            {t(($) => {
+              return $.settings.preferences.appearance.colorTheme.title;
+            })}
           </div>
           <div className="text-sm text-muted-foreground">
-            {t("settings.preferences.appearance.colorTheme.description")}
+            {t(($) => {
+              return $.settings.preferences.appearance.colorTheme.description;
+            })}
           </div>
         </div>
       </div>
       <div
         className="grid grid-cols-2 gap-2 sm:grid-cols-4"
         role="group"
-        aria-label={t("settings.preferences.appearance.colorTheme.title")}
+        aria-label={t(($) => {
+          return $.settings.preferences.appearance.colorTheme.title;
+        })}
       >
         {options.map(({ value, label }) => {
           const selected = colorTheme === value;

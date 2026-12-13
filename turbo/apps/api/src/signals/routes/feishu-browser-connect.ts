@@ -14,7 +14,7 @@ import {
   organizationAuthContext$,
   requiredAuthContext$,
 } from "../auth/auth-context";
-import { orgRoute } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { request$ } from "../context/hono";
 import { bodyResultOf, queryOf } from "../context/request";
 import { writeDb$ } from "../external/db";
@@ -482,6 +482,18 @@ export const feishuBrowserConnectRoutes: readonly RouteEntry[] = [
     route: feishuBrowserConnectContract.connect,
     handler: connect$,
   },
-  orgRoute(feishuBrowserConnectContract.connectFromApp, connectFromApp$),
-  orgRoute(feishuBrowserConnectContract.getStatus, getStatus$),
+  {
+    route: feishuBrowserConnectContract.connectFromApp,
+    handler: authRoute(
+      { requireOrganization: true, missingOrganizationStatus: 401 },
+      connectFromApp$,
+    ),
+  },
+  {
+    route: feishuBrowserConnectContract.getStatus,
+    handler: authRoute(
+      { requireOrganization: true, missingOrganizationStatus: 401 },
+      getStatus$,
+    ),
+  },
 ];

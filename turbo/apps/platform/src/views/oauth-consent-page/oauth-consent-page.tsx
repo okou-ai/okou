@@ -16,7 +16,11 @@ function OAuthConsentLoadingFallback() {
       role="status"
     >
       <Loader2 className="animate-spin" size={20} aria-hidden="true" />
-      <span className="sr-only">{t("auth.loading")}</span>
+      <span className="sr-only">
+        {t(($) => {
+          return $.auth.loading;
+        })}
+      </span>
     </div>
   );
 }

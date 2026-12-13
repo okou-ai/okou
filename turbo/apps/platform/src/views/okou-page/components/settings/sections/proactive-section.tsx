@@ -6,7 +6,9 @@ import { ProactiveSuggestionsSettings } from "../proactive-settings.tsx";
 
 export function ProactiveSection() {
   const { t } = useTranslation();
-  const title = t("settings.dialog.sections.proactiveLearning.title");
+  const title = t(($) => {
+    return $.settings.dialog.sections.proactiveLearning.title;
+  });
 
   return (
     <section className="flex flex-col gap-3" aria-label={title}>
@@ -16,7 +18,9 @@ export function ProactiveSection() {
         <SourceChoices />
       </div>
       <p className="text-xs text-muted-foreground">
-        {t("myOkou.proactiveSettings.sourcesHint")}
+        {t(($) => {
+          return $.myOkou.proactiveSettings.sourcesHint;
+        })}
       </p>
     </section>
   );

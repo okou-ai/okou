@@ -40,7 +40,9 @@ function NewQrLink() {
       pathname={INTEGRATION_SETTINGS_PATHS.wechat}
       className={buttonVariants({ variant: "outline" })}
     >
-      {t("works.wechat.newQr")}
+      {t(($) => {
+        return $.works.wechat.newQr;
+      })}
     </Link>
   );
 }
@@ -58,7 +60,13 @@ function PageContent() {
     <img src={settingsIconAssetUrl("wechat")} alt="" className="size-10" />
   );
   if (status.state === "hasError") {
-    return <ConnectErrorState message={t("works.wechat.failed")} />;
+    return (
+      <ConnectErrorState
+        message={t(($) => {
+          return $.works.wechat.failed;
+        })}
+      />
+    );
   }
   if (status.state !== "hasData") {
     return <ConnectCheckingState />;
@@ -68,13 +76,21 @@ function PageContent() {
     data.kind === "disabled" ||
     (data.kind === "overview" && !data.data?.configured)
   ) {
-    return <ConnectErrorState message={t("works.wechat.unavailable")} />;
+    return (
+      <ConnectErrorState
+        message={t(($) => {
+          return $.works.wechat.unavailable;
+        })}
+      />
+    );
   }
   if (data.kind === "invalid") {
     return (
       <>
         <ConnectInvalidLinkState
-          description={t("works.wechat.linkUnavailable")}
+          description={t(($) => {
+            return $.works.wechat.linkUnavailable;
+          })}
         />
         <NewQrLink />
       </>
@@ -91,12 +107,22 @@ function PageContent() {
       <ConnectStatusMark state={connected ? "success" : "idle"} idle={mark} />
       <CenterText
         title={
-          connected ? t("works.wechat.connected") : t("works.wechat.title")
+          connected
+            ? t(($) => {
+                return $.works.wechat.connected;
+              })
+            : t(($) => {
+                return $.works.wechat.title;
+              })
         }
         body={
           connected
-            ? t("works.wechat.returnToWechat")
-            : t("works.wechat.instructions")
+            ? t(($) => {
+                return $.works.wechat.returnToWechat;
+              })
+            : t(($) => {
+                return $.works.wechat.instructions;
+              })
         }
       />
       {!connected &&
@@ -113,7 +139,9 @@ function PageContent() {
           <ConnectSubmitButton
             connecting={false}
             onConnect={start}
-            label={t("works.wechat.newQr")}
+            label={t(($) => {
+              return $.works.wechat.newQr;
+            })}
           />
         ))}
       <SettingsBackLink />
@@ -135,19 +163,27 @@ function ReconnectContent({
     <>
       <img src={settingsIconAssetUrl("wechat")} alt="" className="size-10" />
       <CenterText
-        title={t("works.wechat.title")}
-        body={t("works.wechat.restoreDescription")}
+        title={t(($) => {
+          return $.works.wechat.title;
+        })}
+        body={t(($) => {
+          return $.works.wechat.restoreDescription;
+        })}
       />
       <dl className="w-full space-y-2 text-sm">
         <div>
           <dt className="text-muted-foreground">
-            {t("works.wechat.accountLabel")}
+            {t(($) => {
+              return $.works.wechat.accountLabel;
+            })}
           </dt>
           <dd className="break-words">{account}</dd>
         </div>
         <div>
           <dt className="text-muted-foreground">
-            {t("works.wechat.workspaceLabel")}
+            {t(($) => {
+              return $.works.wechat.workspaceLabel;
+            })}
           </dt>
           <dd className="break-words">{workspace}</dd>
         </div>
@@ -155,13 +191,17 @@ function ReconnectContent({
       <ConnectErrorAlert
         error={
           restoring.state === "hasError"
-            ? t("works.wechat.linkUnavailable")
+            ? t(($) => {
+                return $.works.wechat.linkUnavailable;
+              })
             : null
         }
       />
       <ConnectSubmitButton
         connecting={restoring.state === "loading"}
-        label={t("works.wechat.reconnect")}
+        label={t(($) => {
+          return $.works.wechat.reconnect;
+        })}
         onConnect={() => {
           detach(restore(signal), Reason.DomCallback);
         }}

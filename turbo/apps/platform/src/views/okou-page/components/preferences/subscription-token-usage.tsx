@@ -173,13 +173,18 @@ function SubscriptionTokenChartTooltip({
         <span className="font-medium text-foreground">{bucket.label}</span>
         <span className="flex items-baseline gap-1.5 font-mono tabular-nums">
           <span className="font-medium text-foreground">
-            {t("usage.subscriptionTokens.tokenCount", {
-              value: formatTokenCount(
-                bucket.totalTokens,
-                compactFormat,
-                numberFormat,
-              ),
-            })}
+            {t(
+              ($) => {
+                return $.usage.subscriptionTokens.tokenCount;
+              },
+              {
+                value: formatTokenCount(
+                  bucket.totalTokens,
+                  compactFormat,
+                  numberFormat,
+                ),
+              },
+            )}
           </span>
           {bucketCacheHitRate !== null && (
             <>
@@ -187,9 +192,14 @@ function SubscriptionTokenChartTooltip({
                 {"·"}
               </span>
               <span className="text-muted-foreground">
-                {t("usage.subscriptionTokens.cacheHitRateShort", {
-                  rate: percentFormat.format(bucketCacheHitRate),
-                })}
+                {t(
+                  ($) => {
+                    return $.usage.subscriptionTokens.cacheHitRateShort;
+                  },
+                  {
+                    rate: percentFormat.format(bucketCacheHitRate),
+                  },
+                )}
               </span>
             </>
           )}
@@ -197,7 +207,9 @@ function SubscriptionTokenChartTooltip({
       </div>
       {entries.length === 0 ? (
         <p className="text-muted-foreground">
-          {t("usage.subscriptionTokens.noBucketUsage")}
+          {t(($) => {
+            return $.usage.subscriptionTokens.noBucketUsage;
+          })}
         </p>
       ) : (
         <div className="flex flex-col gap-1.5">
@@ -230,9 +242,14 @@ function SubscriptionTokenChartTooltip({
                     <>
                       <span aria-hidden="true">{"·"}</span>
                       <span>
-                        {t("usage.subscriptionTokens.cacheHitRateShort", {
-                          rate: percentFormat.format(entryCacheHitRate),
-                        })}
+                        {t(
+                          ($) => {
+                            return $.usage.subscriptionTokens.cacheHitRateShort;
+                          },
+                          {
+                            rate: percentFormat.format(entryCacheHitRate),
+                          },
+                        )}
                       </span>
                     </>
                   )}
@@ -596,21 +613,31 @@ function SubscriptionTokenModelList({
             </span>
             <span className="flex shrink-0 items-baseline gap-1.5 font-mono text-muted-foreground tabular-nums">
               <span>
-                {t("usage.subscriptionTokens.tokenCount", {
-                  value: formatTokenCount(
-                    model.totalTokens,
-                    compactFormat,
-                    numberFormat,
-                  ),
-                })}
+                {t(
+                  ($) => {
+                    return $.usage.subscriptionTokens.tokenCount;
+                  },
+                  {
+                    value: formatTokenCount(
+                      model.totalTokens,
+                      compactFormat,
+                      numberFormat,
+                    ),
+                  },
+                )}
               </span>
               {cacheHitRate !== null && (
                 <>
                   <span aria-hidden="true">{"·"}</span>
                   <span>
-                    {t("usage.subscriptionTokens.cacheHitRateShort", {
-                      rate: percentFormat.format(cacheHitRate),
-                    })}
+                    {t(
+                      ($) => {
+                        return $.usage.subscriptionTokens.cacheHitRateShort;
+                      },
+                      {
+                        rate: percentFormat.format(cacheHitRate),
+                      },
+                    )}
                   </span>
                 </>
               )}
@@ -643,7 +670,9 @@ function SubscriptionTokenUsageHeader({
     <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
       <div className="flex flex-col gap-1">
         <p className="text-xs font-medium text-muted-foreground">
-          {t("usage.subscriptionTokens.title")}
+          {t(($) => {
+            return $.usage.subscriptionTokens.title;
+          })}
         </p>
         <p className="flex items-baseline gap-1.5">
           <span
@@ -657,29 +686,38 @@ function SubscriptionTokenUsageHeader({
             )}
           </span>
           <span className="text-xs text-muted-foreground">
-            {t("usage.subscriptionTokens.tokensUnit")}
+            {t(($) => {
+              return $.usage.subscriptionTokens.tokensUnit;
+            })}
           </span>
         </p>
         <p className="font-mono text-xs text-muted-foreground tabular-nums">
-          {t("usage.subscriptionTokens.breakdownShort", {
-            input: formatTokenCount(
-              data.totals.inputTokens,
-              compactFormat,
-              numberFormat,
-            ),
-            output: formatTokenCount(
-              data.totals.outputTokens,
-              compactFormat,
-              numberFormat,
-            ),
-            cache: formatTokenCount(cacheTokens, compactFormat, numberFormat),
-          })}
+          {t(
+            ($) => {
+              return $.usage.subscriptionTokens.breakdownShort;
+            },
+            {
+              input: formatTokenCount(
+                data.totals.inputTokens,
+                compactFormat,
+                numberFormat,
+              ),
+              output: formatTokenCount(
+                data.totals.outputTokens,
+                compactFormat,
+                numberFormat,
+              ),
+              cache: formatTokenCount(cacheTokens, compactFormat, numberFormat),
+            },
+          )}
         </p>
       </div>
 
       <div className="flex flex-col gap-1 sm:items-end sm:text-right">
         <p className="text-xs font-medium text-muted-foreground">
-          {t("usage.subscriptionTokens.cacheHitRateTitle")}
+          {t(($) => {
+            return $.usage.subscriptionTokens.cacheHitRateTitle;
+          })}
         </p>
         <p
           className="font-mono text-2xl font-semibold tracking-tight text-foreground tabular-nums"
@@ -688,18 +726,23 @@ function SubscriptionTokenUsageHeader({
           {formatCacheHitRate(cacheHitRate, percentFormat)}
         </p>
         <p className="font-mono text-xs text-muted-foreground tabular-nums">
-          {t("usage.subscriptionTokens.cacheHitRateSummary", {
-            cacheRead: formatTokenCount(
-              data.totals.cacheReadTokens,
-              compactFormat,
-              numberFormat,
-            ),
-            totalInput: formatTokenCount(
-              totalInput,
-              compactFormat,
-              numberFormat,
-            ),
-          })}
+          {t(
+            ($) => {
+              return $.usage.subscriptionTokens.cacheHitRateSummary;
+            },
+            {
+              cacheRead: formatTokenCount(
+                data.totals.cacheReadTokens,
+                compactFormat,
+                numberFormat,
+              ),
+              totalInput: formatTokenCount(
+                totalInput,
+                compactFormat,
+                numberFormat,
+              ),
+            },
+          )}
         </p>
       </div>
     </div>
@@ -726,8 +769,12 @@ function SubscriptionTokenUsageCard({
   });
   const emptyMessage =
     range === "billingPeriod" && !data.period
-      ? t("usage.subscriptionTokens.emptyBillingPeriod")
-      : t("usage.subscriptionTokens.emptyRange");
+      ? t(($) => {
+          return $.usage.subscriptionTokens.emptyBillingPeriod;
+        })
+      : t(($) => {
+          return $.usage.subscriptionTokens.emptyRange;
+        });
 
   return (
     <section
@@ -787,7 +834,9 @@ export function SubscriptionTokenUsage({
         data-testid="subscription-token-usage-error"
       >
         <p className="text-sm text-muted-foreground" role="alert">
-          {t("usage.subscriptionTokens.loadError")}
+          {t(($) => {
+            return $.usage.subscriptionTokens.loadError;
+          })}
         </p>
       </section>
     );

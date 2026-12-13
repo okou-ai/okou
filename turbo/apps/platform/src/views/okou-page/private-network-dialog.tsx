@@ -1,7 +1,7 @@
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
-import { ArrowRight, Check, ChevronRight, CircleHelp } from "lucide-react";
+import { Check, ChevronRight, CircleHelp } from "lucide-react";
 import {
   Button,
   Dialog,
@@ -19,7 +19,6 @@ import { localizedTailscaleError } from "../../lib/tailscale-error.ts";
 import { localizedCloudflareAccessError } from "../../lib/cloudflare-access-error.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { connectPrivateNetworkDevice$ } from "../../signals/remote-control-setup.ts";
 import { tailscaleSaveUncertain$ } from "../../signals/tailscale.ts";
 import {
   cloudflareAccessConflict$,
@@ -64,10 +63,14 @@ function PrivateNetworkProvider({
   return (
     <fieldset className="grid gap-2">
       <legend className="mb-2 text-sm font-medium text-foreground">
-        {t("connectors.catalog.remoteControl.type")}
+        {t(($) => {
+          return $.connectors.catalog.remoteControl.type;
+        })}
       </legend>
       <RadioGroup
-        aria-label={t("remoteControlSetup.networkProviderHelp")}
+        aria-label={t(($) => {
+          return $.remoteControlSetup.networkProviderHelp;
+        })}
         value={provider}
         disabled={disabled}
         className="grid gap-3 sm:grid-cols-2"
@@ -108,13 +111,17 @@ function PrivateNetworkFields({ disabled }: { readonly disabled: boolean }) {
   return (
     <div className="grid content-start gap-5">
       <label className="grid gap-2 text-sm font-medium">
-        {t("remoteNetworkScope.networkName")}
+        {t(($) => {
+          return $.remoteNetworkScope.networkName;
+        })}
         <Input
           name={provider === "tailscale" ? "tailscaleName" : "accessName"}
           required
           pattern=".*\S.*"
           maxLength={128}
-          placeholder={t("remoteNetworkScope.networkNamePlaceholder")}
+          placeholder={t(($) => {
+            return $.remoteNetworkScope.networkNamePlaceholder;
+          })}
         />
       </label>
       <div className="overflow-hidden rounded-xl border border-divider bg-gray-50">
@@ -145,7 +152,9 @@ function PrivateNetworkFields({ disabled }: { readonly disabled: boolean }) {
         <div className="border-t border-divider bg-card p-3.5">
           <fieldset
             hidden={provider !== "tailscale"}
-            aria-label={t("tailscale.title")}
+            aria-label={t(($) => {
+              return $.tailscale.title;
+            })}
             disabled={disabled || provider !== "tailscale"}
           >
             <TailscaleCredentials
@@ -155,7 +164,9 @@ function PrivateNetworkFields({ disabled }: { readonly disabled: boolean }) {
           </fieldset>
           <fieldset
             hidden={provider !== "cloudflare"}
-            aria-label={t("cloudflareAccess.title")}
+            aria-label={t(($) => {
+              return $.cloudflareAccess.title;
+            })}
             disabled={disabled || provider !== "cloudflare"}
             className={provider === "cloudflare" ? "grid gap-4" : "hidden"}
           >
@@ -164,7 +175,9 @@ function PrivateNetworkFields({ disabled }: { readonly disabled: boolean }) {
               disabled={disabled || provider !== "cloudflare"}
             />
             <p className="text-xs leading-5 text-muted-foreground">
-              {t("privateNetworkDialog.pasteHelp")}
+              {t(($) => {
+                return $.privateNetworkDialog.pasteHelp;
+              })}
             </p>
           </fieldset>
         </div>
@@ -192,7 +205,9 @@ function PrivateNetworkFields({ disabled }: { readonly disabled: boolean }) {
           }}
         >
           <summary className="flex cursor-default list-none items-center gap-2 px-3.5 py-2.5 text-sm font-medium text-foreground hover:bg-state-hover [&::-webkit-details-marker]:hidden">
-            {t("remoteControlSetup.allowedTags")}{" "}
+            {t(($) => {
+              return $.remoteControlSetup.allowedTags;
+            })}{" "}
             <span className="font-mono text-xs font-normal text-muted-foreground">
               {help.tags}
             </span>
@@ -242,12 +257,18 @@ function usePrivateNetworkSaveState() {
             : $.cloudflareAccess.saveUncertain;
         })
       : provider === "tailscale"
-        ? error && (localizedTailscaleError(error) ?? t("tailscale.failed"))
+        ? error &&
+          (localizedTailscaleError(error) ??
+            t(($) => {
+              return $.tailscale.failed;
+            }))
         : (cfConflict || cfMessage || error) &&
           (localizedCloudflareAccessError(
             cfConflict ?? cfMessage ?? error ?? "",
           ) ??
-            t("cloudflareAccess.failed"));
+            t(($) => {
+              return $.cloudflareAccess.failed;
+            }));
   return {
     busy: operation.state === "loading",
     blocked:
@@ -323,7 +344,9 @@ function PrivateNetworkForm({
       <RemoteDialogFooter>
         <RemoteCancelButton disabled={submission.busy} onClick={close} />
         <Button type="submit" pending={submission.busy} disabled={disabled}>
-          {t("remoteControlSetup.addNetwork")}
+          {t(($) => {
+            return $.remoteControlSetup.addNetwork;
+          })}
         </Button>
       </RemoteDialogFooter>
     </form>
@@ -334,7 +357,6 @@ function PrivateNetworkSaved() {
   const { t } = useTranslation();
   const saved = useGet(privateNetworkSaved$);
   const close = useSet(requestPrivateNetworkClose$);
-  const connect = useSet(connectPrivateNetworkDevice$);
   if (!saved) {
     return null;
   }
@@ -361,17 +383,17 @@ function PrivateNetworkSaved() {
             </span>
           </div>
           <p className="border-t border-divider px-4 py-2.5 text-xs text-muted-foreground">
-            {t("privateNetworkDialog.notTested")}
+            {t(($) => {
+              return $.privateNetworkDialog.notTested;
+            })}
           </p>
         </div>
       </DialogBody>
       <RemoteDialogFooter>
-        <Button variant="quiet" onClick={close}>
-          {t("privateNetworkDialog.done")}
-        </Button>
-        <Button onClick={connect}>
-          {t("privateNetworkDialog.addDevice")}
-          <ArrowRight size={16} aria-hidden />
+        <Button onClick={close}>
+          {t(($) => {
+            return $.privateNetworkDialog.done;
+          })}
         </Button>
       </RemoteDialogFooter>
     </>
@@ -394,17 +416,27 @@ function PrivateNetworkDiscardDialog() {
     >
       <DialogContent maxWidth="md" showCloseButton={false}>
         <DialogHeader>
-          <DialogTitle>{t("privateNetworkDialog.discardTitle")}</DialogTitle>
+          <DialogTitle>
+            {t(($) => {
+              return $.privateNetworkDialog.discardTitle;
+            })}
+          </DialogTitle>
           <DialogDescription>
-            {t("privateNetworkDialog.discardHelp")}
+            {t(($) => {
+              return $.privateNetworkDialog.discardHelp;
+            })}
           </DialogDescription>
         </DialogHeader>
         <RemoteDialogFooter>
           <Button type="button" variant="quiet" onClick={keep}>
-            {t("remoteNetworkScope.keepEditing")}
+            {t(($) => {
+              return $.remoteNetworkScope.keepEditing;
+            })}
           </Button>
           <Button type="button" variant="destructive" onClick={discard}>
-            {t("privateNetworkDialog.discard")}
+            {t(($) => {
+              return $.privateNetworkDialog.discard;
+            })}
           </Button>
         </RemoteDialogFooter>
       </DialogContent>
@@ -470,13 +502,17 @@ export function PrivateNetworkDialog() {
           <DialogBody>
             {initialization.state === "hasError" ? (
               <p role="alert" className="text-sm text-destructive">
-                {t("remoteControlSetup.failedLoad")}
+                {t(($) => {
+                  return $.remoteControlSetup.failedLoad;
+                })}
               </p>
             ) : (
               <LoadingSkeleton
                 variant="fields"
                 count={2}
-                label={t("remoteControlSetup.loading")}
+                label={t(($) => {
+                  return $.remoteControlSetup.loading;
+                })}
               />
             )}
           </DialogBody>

@@ -20,17 +20,39 @@ function TransactionStatus({
 }) {
   const { t } = useTranslation();
   const labels = {
-    creating: t("settings.wallet.transactions.status.creating"),
-    created: t("settings.wallet.transactions.status.created"),
-    pending_approval: t("settings.wallet.transactions.status.pending_approval"),
-    requires_action: t("settings.wallet.transactions.status.requires_action"),
-    approved: t("settings.wallet.transactions.status.approved"),
-    submitted: t("settings.wallet.transactions.status.submitted"),
-    succeeded: t("settings.wallet.transactions.status.succeeded"),
-    failed: t("settings.wallet.transactions.status.failed"),
-    denied: t("settings.wallet.transactions.status.denied"),
-    expired: t("settings.wallet.transactions.status.expired"),
-    canceled: t("settings.wallet.transactions.status.canceled"),
+    creating: t(($) => {
+      return $.settings.wallet.transactions.status.creating;
+    }),
+    created: t(($) => {
+      return $.settings.wallet.transactions.status.created;
+    }),
+    pending_approval: t(($) => {
+      return $.settings.wallet.transactions.status.pending_approval;
+    }),
+    requires_action: t(($) => {
+      return $.settings.wallet.transactions.status.requires_action;
+    }),
+    approved: t(($) => {
+      return $.settings.wallet.transactions.status.approved;
+    }),
+    submitted: t(($) => {
+      return $.settings.wallet.transactions.status.submitted;
+    }),
+    succeeded: t(($) => {
+      return $.settings.wallet.transactions.status.succeeded;
+    }),
+    failed: t(($) => {
+      return $.settings.wallet.transactions.status.failed;
+    }),
+    denied: t(($) => {
+      return $.settings.wallet.transactions.status.denied;
+    }),
+    expired: t(($) => {
+      return $.settings.wallet.transactions.status.expired;
+    }),
+    canceled: t(($) => {
+      return $.settings.wallet.transactions.status.canceled;
+    }),
   };
   return (
     <Badge
@@ -58,18 +80,30 @@ function LinkTransactionStatus({ status }: { readonly status: string }) {
   );
   const failed = ["failed", "declined"].includes(status);
   const label = succeeded
-    ? t("settings.wallet.transactions.status.succeeded")
+    ? t(($) => {
+        return $.settings.wallet.transactions.status.succeeded;
+      })
     : failed
-      ? t("settings.wallet.transactions.status.failed")
+      ? t(($) => {
+          return $.settings.wallet.transactions.status.failed;
+        })
       : status === "pending" ||
           status === "processing" ||
           status === "submitted"
-        ? t("settings.wallet.transactions.status.submitted")
+        ? t(($) => {
+            return $.settings.wallet.transactions.status.submitted;
+          })
         : status === "canceled" || status === "cancelled"
-          ? t("settings.wallet.transactions.status.canceled")
+          ? t(($) => {
+              return $.settings.wallet.transactions.status.canceled;
+            })
           : status === "refunded"
-            ? t("settings.wallet.transactions.refunded")
-            : t("settings.wallet.transactions.unknownStatus");
+            ? t(($) => {
+                return $.settings.wallet.transactions.refunded;
+              })
+            : t(($) => {
+                return $.settings.wallet.transactions.unknownStatus;
+              });
   return (
     <Badge
       className={cn(
@@ -136,35 +170,51 @@ export function WalletTransactions() {
   const loading = transactions.state === "loading";
   const requests = data?.source === "requests";
   const title = requests
-    ? t("settings.wallet.transactions.requestsTitle")
-    : t("settings.wallet.transactions.title");
+    ? t(($) => {
+        return $.settings.wallet.transactions.requestsTitle;
+      })
+    : t(($) => {
+        return $.settings.wallet.transactions.title;
+      });
   return (
     <section aria-label={title} className="flex min-h-0 flex-1 flex-col gap-4">
       <div className="shrink-0">
         <h3 className="text-sm font-medium text-foreground">{title}</h3>
         <p className="mt-1 text-sm text-muted-foreground">
           {requests
-            ? t("settings.wallet.transactions.requestsDescription")
-            : t("settings.wallet.transactions.description")}
+            ? t(($) => {
+                return $.settings.wallet.transactions.requestsDescription;
+              })
+            : t(($) => {
+                return $.settings.wallet.transactions.description;
+              })}
         </p>
       </div>
       {transactions.state === "hasError" ? (
         <div className="flex items-center gap-2">
           <p role="alert" className="text-sm text-destructive">
-            {t("settings.wallet.transactions.loadError")}
+            {t(($) => {
+              return $.settings.wallet.transactions.loadError;
+            })}
           </p>
         </div>
       ) : !loading && !data?.transactions.length ? (
         <p className="text-sm text-muted-foreground">
           {requests
-            ? t("settings.wallet.transactions.requestsEmpty")
-            : t("settings.wallet.transactions.empty")}
+            ? t(($) => {
+                return $.settings.wallet.transactions.requestsEmpty;
+              })
+            : t(($) => {
+                return $.settings.wallet.transactions.empty;
+              })}
         </p>
       ) : (
         <div className="isolate min-h-0 overflow-auto scroll-pt-12 rounded-[10px] border border-surface-border bg-card">
           {loading && (
             <span role="status" className="sr-only">
-              {t("settings.wallet.transactions.loading")}
+              {t(($) => {
+                return $.settings.wallet.transactions.loading;
+              })}
             </span>
           )}
           <div className="min-w-[40rem] px-4">
@@ -176,16 +226,24 @@ export function WalletTransactions() {
               <thead className="sticky top-0 z-10 bg-card text-foreground">
                 <tr>
                   <th scope="col" className={HEADER_CELL}>
-                    {t("settings.wallet.transactions.merchant")}
+                    {t(($) => {
+                      return $.settings.wallet.transactions.merchant;
+                    })}
                   </th>
                   <th scope="col" className={cn(HEADER_CELL, "w-28")}>
-                    {t("billing.invoices.date")}
+                    {t(($) => {
+                      return $.billing.invoices.date;
+                    })}
                   </th>
                   <th scope="col" className={cn(HEADER_CELL, "w-24")}>
-                    {t("billing.invoices.amount")}
+                    {t(($) => {
+                      return $.billing.invoices.amount;
+                    })}
                   </th>
                   <th scope="col" className={cn(HEADER_CELL, "w-52")}>
-                    {t("settings.wallet.transactions.statusLabel")}
+                    {t(($) => {
+                      return $.settings.wallet.transactions.statusLabel;
+                    })}
                   </th>
                 </tr>
               </thead>

@@ -41,8 +41,6 @@ struct MessageRenderPlan: Sendable {
     case mailDraft(String)
     case mailDraftBatch(ChatMailDraftBatchAction)
     case computerAuthorization(ChatComputerAuthorizationAction)
-    case sshAuthorization(ChatSSHAuthorizationAction)
-    case vncAuthorization(ChatVNCAuthorizationAction)
     case browserSession(ChatBrowserSessionAction)
     case browserUserAction(ChatBrowserUserActionLink)
     case bankingAction(ChatBankingAction)
@@ -67,7 +65,7 @@ struct MessageRenderPlan: Sendable {
         true
       case .connector, .permission, .permissionBatch, .unavailablePermission, .mailDraft,
         .mailDraftBatch,
-        .computerAuthorization, .sshAuthorization, .vncAuthorization, .browserSession,
+        .computerAuthorization, .browserSession,
         .browserUserAction, .bankingAction, .walletAction, .subscriptionReset, .planUpgrade,
         .remoteDeviceApproval, .diagram:
         false
@@ -123,8 +121,6 @@ struct MessageRenderPlan: Sendable {
         case .mailDraft(let id): return .mailDraft(id)
         case .mailDraftBatch(let action): return .mailDraftBatch(action)
         case .computerAuthorization(let action): return .computerAuthorization(action)
-        case .sshAuthorization(let action): return .sshAuthorization(action)
-        case .vncAuthorization(let action): return .vncAuthorization(action)
         case .browserSession(let action): return .browserSession(action)
         case .browserUserAction(let action): return .browserUserAction(action)
         case .bankingAction(let action): return .bankingAction(action)

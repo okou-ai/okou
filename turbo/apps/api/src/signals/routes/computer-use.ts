@@ -2,7 +2,7 @@ import { command } from "ccstate";
 import { computerUseHostsContract } from "@okouai/api-contracts/contracts/computer-use";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { bindAuth } from "../auth/auth-route";
+import { authRoute } from "../auth/auth-route";
 import { listComputerUseHosts$ } from "../services/computer-use.service";
 import { computerUseSessionHostRoutes } from "./computer-use-session-hosts";
 import type { RouteEntry } from "../route-entry";
@@ -85,12 +85,15 @@ const computerUseAuthOptions = {
   missingOrganizationStatus: 401,
 } as const;
 
-const computerUseHostListRoute = bindAuth({
+const computerUseHostListAuthOptions = {
   ...computerUseAuthOptions,
   requiredCapability: "computer-use:write",
-});
+} as const;
 
 export const computerUseRoutes: readonly RouteEntry[] = [
   ...computerUseSessionHostRoutes,
-  computerUseHostListRoute(computerUseHostsContract.list, hostsListInner$),
+  {
+    route: computerUseHostsContract.list,
+    handler: authRoute(computerUseHostListAuthOptions, hostsListInner$),
+  },
 ];

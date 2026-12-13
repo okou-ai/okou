@@ -5,6 +5,7 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.ContentReadProgress
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouConfirmationDialog
@@ -644,7 +645,7 @@ private fun ModelAccountRow(
     var resetFocused by remember { mutableStateOf(false) }
     // Capture focus before Compose detaches a hidden reset button.
     val restoreHiddenResetFocus = !showReset && resetFocused
-    LaunchedEffect(
+    LaunchedWhenInteractive(
         resetDialogOpen,
         resetting,
         showReset,
@@ -653,7 +654,7 @@ private fun ModelAccountRow(
         restoreHiddenResetFocus,
     ) {
         if (restoreFocusAfterReset) {
-            if (resetDialogOpen || resetting) return@LaunchedEffect
+            if (resetDialogOpen || resetting) return@LaunchedWhenInteractive
             onResetFocusRestored()
             if (!showReset || !resetButtonFocus.requestFocus()) {
                 if (!rowFocus.requestFocus() && account.needsReconnect) {

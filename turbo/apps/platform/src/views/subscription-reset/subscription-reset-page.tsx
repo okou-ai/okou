@@ -12,7 +12,11 @@ export function SubscriptionResetPage() {
       {signals ? (
         <SubscriptionResetCard signals={signals} />
       ) : (
-        <p role="alert">{t("chat.subscriptionReset.unavailable")}</p>
+        <p role="alert">
+          {t(($) => {
+            return $.chat.subscriptionReset.unavailable;
+          })}
+        </p>
       )}
     </main>
   );

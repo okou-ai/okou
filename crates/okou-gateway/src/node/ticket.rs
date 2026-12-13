@@ -25,6 +25,7 @@ pub struct TicketClaims {
     pub sub: String,
     pub scope: Vec<String>,
     pub exp: u64,
+    pub access_exp: Option<u64>,
     pub jti: String,
     /// Issued without Remote Device approval; valid only on the loopback link.
     pub loopback_only: bool,
@@ -70,6 +71,7 @@ struct Payload {
     sub: String,
     scope: Vec<String>,
     exp: u64,
+    access_exp: Option<u64>,
     jti: String,
     /// `"loopback"` restricts the ticket to the loopback link.
     link: Option<String>,
@@ -150,7 +152,7 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
     if payload.aud != node_id {
         return Err(TicketError::WrongAudience);
     }
-    if payload.exp <= now {
+    if payload.exp <= now || payload.access_exp.is_some_and(|end| end <= now) {
         return Err(TicketError::Expired);
     }
     let loopback_only = match payload.link.as_deref() {
@@ -162,6 +164,7 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
         sub: payload.sub,
         scope: payload.scope,
         exp: payload.exp,
+        access_exp: payload.access_exp,
         jti: payload.jti,
         loopback_only,
     })

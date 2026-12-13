@@ -69,11 +69,19 @@ function ArtifactViewerActions({
   const continueUrl = new URL("/", window.location.origin);
   continueUrl.searchParams.set(
     "prompt",
-    t("artifacts.viewer.continuePrompt", { url: artifact.preview.url }),
+    t(
+      ($) => {
+        return $.artifacts.viewer.continuePrompt;
+      },
+      { url: artifact.preview.url },
+    ),
   );
-  const continueLabel = t("artifacts.viewer.continueWithBrand", {
-    brandName: BRAND_NAME,
-  });
+  const continueLabel = t(
+    ($) => {
+      return $.artifacts.viewer.continueWithBrand;
+    },
+    { brandName: BRAND_NAME },
+  );
   return (
     <div className="flex shrink-0 items-center gap-1">
       {artifact.publicUrl === null && !artifact.sharedThreadSnapshot ? (
@@ -88,7 +96,9 @@ function ArtifactViewerActions({
           variant="quiet"
           size="icon-sm"
           showTooltip
-          aria-label={t("artifacts.actions.share")}
+          aria-label={t(($) => {
+            return $.artifacts.actions.share;
+          })}
           onClick={() => {
             detach(
               copyAttachmentLinkToClipboard(
@@ -126,7 +136,9 @@ function ArtifactViewerActions({
           iconSize="md"
           showTooltip
           disabled={enterLoadable.state === "loading"}
-          aria-label={t("artifacts.actions.enterFullscreen")}
+          aria-label={t(($) => {
+            return $.artifacts.actions.enterFullscreen;
+          })}
           onClick={() => {
             detach(enterFullscreen(pageSignal), Reason.DomCallback);
           }}
@@ -175,10 +187,16 @@ function ArtifactShareAudienceLabel({
     <>
       {" · "}
       {details.audience === "public"
-        ? t("artifacts.sharing.publicAccess")
+        ? t(($) => {
+            return $.artifacts.sharing.publicAccess;
+          })
         : details.audience === "organization"
-          ? t("artifacts.sharing.organization")
-          : t("artifacts.sharing.onlyMe")}
+          ? t(($) => {
+              return $.artifacts.sharing.organization;
+            })
+          : t(($) => {
+              return $.artifacts.sharing.onlyMe;
+            })}
     </>
   );
 }
@@ -203,7 +221,9 @@ function ArtifactVisibilityLabel({
     return (
       <>
         {" · "}
-        {t("artifacts.sharing.publicAccess")}
+        {t(($) => {
+          return $.artifacts.sharing.publicAccess;
+        })}
       </>
     );
   }
@@ -226,8 +246,14 @@ export function SharedArtifactPage({
   const exitButtonRef = useSet(viewer.fullscreen.exitButtonRef$);
   const exitFullscreen = useSet(viewer.fullscreen.exit$);
   const pageSignal = useGet(pageSignal$);
-  const exitLabel = t("artifacts.actions.exitFullscreen");
-  const title = artifact?.filename ?? t("artifacts.title");
+  const exitLabel = t(($) => {
+    return $.artifacts.actions.exitFullscreen;
+  });
+  const title =
+    artifact?.filename ??
+    t(($) => {
+      return $.artifacts.title;
+    });
   return (
     <PreserveScrollAnchor
       layoutKey={fullscreen}
@@ -270,7 +296,12 @@ export function SharedArtifactPage({
               className={buttonVariants({ variant: "quiet", size: "sm" })}
             >
               <ArrowLeft aria-hidden />
-              {t("artifacts.access.backToBrand", { brandName: BRAND_NAME })}
+              {t(
+                ($) => {
+                  return $.artifacts.access.backToBrand;
+                },
+                { brandName: BRAND_NAME },
+              )}
             </a>
           )}
         </ArtifactBanner>

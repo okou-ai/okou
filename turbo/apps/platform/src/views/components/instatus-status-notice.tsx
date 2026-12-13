@@ -31,30 +31,44 @@ function InstatusIssueNotice({
   let statusLabel: string;
   switch (issue.status.toUpperCase()) {
     case "INVESTIGATING": {
-      statusLabel = t("serviceStatus.statuses.investigating");
+      statusLabel = t(($) => {
+        return $.serviceStatus.statuses.investigating;
+      });
       break;
     }
     case "IDENTIFIED": {
-      statusLabel = t("serviceStatus.statuses.identified");
+      statusLabel = t(($) => {
+        return $.serviceStatus.statuses.identified;
+      });
       break;
     }
     case "MONITORING": {
-      statusLabel = t("serviceStatus.statuses.monitoring");
+      statusLabel = t(($) => {
+        return $.serviceStatus.statuses.monitoring;
+      });
       break;
     }
     case "NOTSTARTEDYET": {
-      statusLabel = t("serviceStatus.statuses.maintenanceScheduled");
+      statusLabel = t(($) => {
+        return $.serviceStatus.statuses.maintenanceScheduled;
+      });
       break;
     }
     case "INPROGRESS": {
-      statusLabel = t("serviceStatus.statuses.maintenanceInProgress");
+      statusLabel = t(($) => {
+        return $.serviceStatus.statuses.maintenanceInProgress;
+      });
       break;
     }
     default: {
       statusLabel =
         issue.type === "incident"
-          ? t("serviceStatus.statuses.incident")
-          : t("serviceStatus.statuses.maintenance");
+          ? t(($) => {
+              return $.serviceStatus.statuses.incident;
+            })
+          : t(($) => {
+              return $.serviceStatus.statuses.maintenance;
+            });
     }
   }
   const StatusIcon = issue.type === "incident" ? TriangleAlert : Wrench;
@@ -89,7 +103,9 @@ function InstatusIssueNotice({
               rel="noreferrer"
               className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-brand-text transition-colors hover:text-brand-text-hover"
             >
-              {t("serviceStatus.viewUpdates")}
+              {t(($) => {
+                return $.serviceStatus.viewUpdates;
+              })}
               <ArrowUpRight aria-hidden="true" size={14} />
             </a>
           </div>
@@ -98,7 +114,9 @@ function InstatusIssueNotice({
             variant="quiet"
             size="icon-xs"
             showTooltip
-            aria-label={t("serviceStatus.dismiss")}
+            aria-label={t(($) => {
+              return $.serviceStatus.dismiss;
+            })}
             className="-mr-1 -mt-1 shrink-0"
             onClick={() => {
               detach(dismissIssue(issue.id, rootSignal), Reason.DomCallback);
@@ -148,7 +166,9 @@ export function InstatusStatusNotice({
   return (
     <div
       role="region"
-      aria-label={t("serviceStatus.label")}
+      aria-label={t(($) => {
+        return $.serviceStatus.label;
+      })}
       className={placementClassName(placement)}
     >
       {issues.map((issue) => {

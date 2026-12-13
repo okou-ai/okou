@@ -71,7 +71,9 @@ function PwaChatListHeader() {
           size="icon"
           iconSize="lg"
           className="min-h-11 min-w-11 shrink-0"
-          aria-label={t("appShell.sidebar.searchWorkspace")}
+          aria-label={t(($) => {
+            return $.appShell.sidebar.searchWorkspace;
+          })}
           onClick={openSearch}
         >
           <Search aria-hidden="true" />
@@ -82,7 +84,9 @@ function PwaChatListHeader() {
           size="icon"
           iconSize="lg"
           className="min-h-11 min-w-11 shrink-0"
-          aria-label={t("chat.newChat")}
+          aria-label={t(($) => {
+            return $.chat.newChat;
+          })}
           onClick={newChat.open}
         >
           <SquarePen aria-hidden="true" />
@@ -117,7 +121,9 @@ function StartChatButton() {
   return (
     <Button variant="neutral" className="min-h-11 gap-2" onClick={newChat.open}>
       <SquarePen aria-hidden="true" />
-      {t("chat.newChat")}
+      {t(($) => {
+        return $.chat.newChat;
+      })}
     </Button>
   );
 }
@@ -135,14 +141,22 @@ function PwaChatListEmpty({
   const selectFilter = useSelectFilter();
   const message =
     filter === "unread"
-      ? t("chat.sidebar.noUnread")
+      ? t(($) => {
+          return $.chat.sidebar.noUnread;
+        })
       : filter === "archived"
-        ? t("chat.sidebar.noArchived")
+        ? t(($) => {
+            return $.chat.sidebar.noArchived;
+          })
         : filter === "muted"
-          ? t("chat.sidebar.noMuted")
+          ? t(($) => {
+              return $.chat.sidebar.noMuted;
+            })
           : hasHiddenArchivedThreads
             ? emptyUnarchivedLabel
-            : t("chat.sidebar.empty");
+            : t(($) => {
+                return $.chat.sidebar.empty;
+              });
 
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 px-8 py-12 text-center text-muted-foreground">
@@ -191,7 +205,9 @@ function PwaChatThreads({
       scrollSignals={scrollSignals}
       className="min-h-0 flex-1"
       contentClassName="px-3 pb-3"
-      aria-label={t("chat.sidebar.chatThreads")}
+      aria-label={t(($) => {
+        return $.chat.sidebar.chatThreads;
+      })}
     >
       <ChatThreadListRows
         listSignals={listSignals}
@@ -232,7 +248,9 @@ function PwaChatListContent() {
   if (list.state === "hasError") {
     return (
       <p role="alert" className="px-4 py-8 text-sm text-muted-foreground">
-        {t("appShell.pwaNavigation.chatListUnavailable")}
+        {t(($) => {
+          return $.appShell.pwaNavigation.chatListUnavailable;
+        })}
       </p>
     );
   }

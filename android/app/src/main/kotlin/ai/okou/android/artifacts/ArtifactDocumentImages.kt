@@ -1,5 +1,7 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.InteractiveLifecycleStartEffect
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.WorkspacePageDirection
 import ai.okou.android.WorkspacePageHost
@@ -14,7 +16,6 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 
@@ -41,7 +42,8 @@ internal fun ArtifactDocumentLayers(
 ) {
     val document = (preview?.content as? ArtifactContent.Text)?.markdown
     val documentId = preview?.id?.takeIf { document?.images?.isNotEmpty() == true }
-    if (documentId != null) {
+    val interactive = LocalDestinationInteractive.current
+    if (interactive && documentId != null) {
         key(model, documentId) {
             LifecycleEventEffect(Lifecycle.Event.ON_START) {
                 model.inlineImages.revisit(artifactDocumentImageScope(documentId))
@@ -83,7 +85,7 @@ internal fun ArtifactDocumentLayers(
                 viewModel<ArtifactCatalogModel>(viewModelStoreOwner = owner) {
                     model.documentImageModel(visit)
                 }
-            LifecycleStartEffect(viewer) {
+            InteractiveLifecycleStartEffect(viewer) {
                 viewer.setActive(true, showCatalog = false)
                 onStopOrDispose { viewer.setActive(false) }
             }
@@ -107,7 +109,7 @@ internal fun ArtifactDocumentLayers(
                     openInlineVideo = { _, focus ->
                         if (model.openDocumentImages(id, focus, autoPlay = true)) onOpenImage()
                     },
-                    restoreKey = open?.openingFocus,
+                    restoreKey = open?.openingFocus.takeIf { interactive },
                     restored = { model.restoreDocumentImageFocus(open) },
                     images = model.inlineImages,
                     threadId = artifactDocumentImageScope(id),

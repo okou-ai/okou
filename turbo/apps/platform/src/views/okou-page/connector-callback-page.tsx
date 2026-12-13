@@ -37,10 +37,25 @@ export function ConnectorCallbackPage({
   const { t } = useTranslation();
   const title =
     status === "success"
-      ? t("connectors.callback.connected", { connector: connectorLabel })
+      ? t(
+          ($) => {
+            return $.connectors.callback.connected;
+          },
+          { connector: connectorLabel },
+        )
       : status === "error"
-        ? t("connectors.callback.failedTitle", { connector: connectorLabel })
-        : t("connectors.callback.connecting", { connector: connectorLabel });
+        ? t(
+            ($) => {
+              return $.connectors.callback.failedTitle;
+            },
+            { connector: connectorLabel },
+          )
+        : t(
+            ($) => {
+              return $.connectors.callback.connecting;
+            },
+            { connector: connectorLabel },
+          );
 
   return (
     <ConnectorFlowCard
@@ -62,7 +77,11 @@ export function ConnectorCallbackPage({
       {status === "loading" ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <Loader2 size={16} className="animate-spin" aria-hidden="true" />
-          <span>{t("connectors.callback.finishing")}</span>
+          <span>
+            {t(($) => {
+              return $.connectors.callback.finishing;
+            })}
+          </span>
         </div>
       ) : (
         <div className="flex flex-col items-center gap-4">
@@ -80,8 +99,12 @@ export function ConnectorCallbackPage({
             )}
             <span>
               {status === "success"
-                ? t("connectors.callback.success")
-                : t("connectors.callback.failed")}
+                ? t(($) => {
+                    return $.connectors.callback.success;
+                  })
+                : t(($) => {
+                    return $.connectors.callback.failed;
+                  })}
             </span>
           </div>
           <ConnectorCallbackAction nativeReturnUrl={nativeReturnUrl} />
@@ -105,22 +128,52 @@ function ConnectorCallbackDescription({
 >): string {
   const { t } = useTranslation();
   if (status === "loading") {
-    return t("connectors.callback.connectingDescription");
+    return t(($) => {
+      return $.connectors.callback.connectingDescription;
+    });
   }
   if (status === "error") {
-    const error = errorMessage ?? t("connectors.callback.errorFallback");
+    const error =
+      errorMessage ??
+      t(($) => {
+        return $.connectors.callback.errorFallback;
+      });
     return nativeReturnUrl
-      ? t("connectors.callback.nativeErrorDescription", { error })
-      : t("connectors.callback.errorDescription", { error });
+      ? t(
+          ($) => {
+            return $.connectors.callback.nativeErrorDescription;
+          },
+          { error },
+        )
+      : t(
+          ($) => {
+            return $.connectors.callback.errorDescription;
+          },
+          { error },
+        );
   }
   if (username) {
     return nativeReturnUrl
-      ? t("connectors.callback.nativeConnectedAs", { username })
-      : t("connectors.callback.connectedAs", { username });
+      ? t(
+          ($) => {
+            return $.connectors.callback.nativeConnectedAs;
+          },
+          { username },
+        )
+      : t(
+          ($) => {
+            return $.connectors.callback.connectedAs;
+          },
+          { username },
+        );
   }
   return nativeReturnUrl
-    ? t("connectors.callback.nativeConnectedDescription")
-    : t("connectors.callback.connectedDescription");
+    ? t(($) => {
+        return $.connectors.callback.nativeConnectedDescription;
+      })
+    : t(($) => {
+        return $.connectors.callback.connectedDescription;
+      });
 }
 
 function ConnectorCallbackAction({
@@ -134,7 +187,9 @@ function ConnectorCallbackAction({
       className={buttonVariants({ variant: "outline" })}
       href={nativeReturnUrl}
     >
-      {t("connectors.actions.returnToOkou")}
+      {t(($) => {
+        return $.connectors.actions.returnToOkou;
+      })}
     </a>
   ) : (
     <Button
@@ -143,7 +198,9 @@ function ConnectorCallbackAction({
         window.close();
       }}
     >
-      {t("connectors.actions.closeWindow")}
+      {t(($) => {
+        return $.connectors.actions.closeWindow;
+      })}
     </Button>
   );
 }

@@ -169,8 +169,15 @@ export function VisibilityIcon({
   const isPublic = workflow.visibility === "public";
   const Icon = isPublic ? Globe : Lock;
   const label = isPublic
-    ? i18n.t("workflows.workspace.sharedWith", { workspace: org?.name ?? "" })
-    : i18n.t("workflows.common.private");
+    ? i18n.t(
+        ($) => {
+          return $.workflows.workspace.sharedWith;
+        },
+        { workspace: org?.name ?? "" },
+      )
+    : i18n.t(($) => {
+        return $.workflows.common.private;
+      });
   return (
     <TooltipProvider delay={200}>
       <Tooltip>
@@ -200,7 +207,11 @@ function ConnectorPopoverList({
   return (
     <div className="flex flex-col">
       <div className="flex items-center gap-1.5 px-2 pb-1.5 pt-1 text-xs font-semibold text-muted-foreground">
-        <span>{i18n.t("workflows.list.automations")}</span>
+        <span>
+          {i18n.t(($) => {
+            return $.workflows.list.automations;
+          })}
+        </span>
         <span className="font-normal text-muted-foreground/70">
           {entries.length}
         </span>
@@ -226,7 +237,12 @@ function ConnectorPopoverList({
                     automationId: entry.automation.id,
                   }),
                 }}
-                aria-label={i18n.t("workflows.list.openRecovery", { title })}
+                aria-label={i18n.t(
+                  ($) => {
+                    return $.workflows.list.openRecovery;
+                  },
+                  { title },
+                )}
                 className="flex min-w-0 flex-1 items-center gap-2 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
               >
                 <span
@@ -238,7 +254,9 @@ function ConnectorPopoverList({
                   <ConnectorPillMarker
                     dotClassName={automationDotClass(entry)}
                   />
-                  {i18n.t("workflows.list.actionRequired")}
+                  {i18n.t(($) => {
+                    return $.workflows.list.actionRequired;
+                  })}
                 </span>
                 <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
                   {ruleLabel}
@@ -280,7 +298,9 @@ export function ConnectorCell({
     return (
       <span className={connectorPillClassName({ muted: true, redesigned })}>
         <ConnectorPillMarker dotClassName="bg-muted-foreground/40" />
-        {i18n.t("workflows.common.manual")}
+        {i18n.t(($) => {
+          return $.workflows.common.manual;
+        })}
       </span>
     );
   }
@@ -313,7 +333,9 @@ export function ConnectorCell({
                     ) : null}
                     <span className={redesigned ? "truncate" : undefined}>
                       {actionRequiredEntry
-                        ? i18n.t("workflows.list.actionRequired")
+                        ? i18n.t(($) => {
+                            return $.workflows.list.actionRequired;
+                          })
                         : connectorNames(entries)}
                     </span>
                     {!actionRequiredEntry && remaining > 0 ? (
@@ -332,7 +354,9 @@ export function ConnectorCell({
             }
           />
           <TooltipContent side="bottom">
-            {i18n.t("workflows.list.viewAutomations")}
+            {i18n.t(($) => {
+              return $.workflows.list.viewAutomations;
+            })}
           </TooltipContent>
         </Tooltip>
       </TooltipProvider>
@@ -364,10 +388,16 @@ function WorkflowHoverContent({
       ? profile.displayName?.trim() || workflow.ownerUserId
       : undefined;
   const ownerStatus = failed
-    ? i18n.t("workflows.list.ownerUnavailable")
+    ? i18n.t(($) => {
+        return $.workflows.list.ownerUnavailable;
+      })
     : profile
-      ? i18n.t("workflows.list.ownerUnavailable")
-      : i18n.t("workflows.list.ownerLoading");
+      ? i18n.t(($) => {
+          return $.workflows.list.ownerUnavailable;
+        })
+      : i18n.t(($) => {
+          return $.workflows.list.ownerLoading;
+        });
   return (
     <div className="min-w-0 wrap-anywhere">
       <p className="text-sm font-semibold text-foreground">{title}</p>
@@ -380,7 +410,9 @@ function WorkflowHoverContent({
           className="flex h-6 min-w-0 items-center gap-2"
         >
           <span className="w-16 shrink-0 text-muted-foreground">
-            {i18n.t("workflows.list.createdBy")}
+            {i18n.t(($) => {
+              return $.workflows.list.createdBy;
+            })}
           </span>
           {loading ? (
             <Skeleton
@@ -522,7 +554,9 @@ export function WorkflowsHeaderActions({
         onClick={onImportSkills}
       >
         <Download size={14} />
-        {t("workflows.skillImport.action")}
+        {t(($) => {
+          return $.workflows.skillImport.action;
+        })}
       </Button>
       <Button
         type="button"
@@ -534,7 +568,9 @@ export function WorkflowsHeaderActions({
         }}
       >
         <Plus size={14} />
-        {t("workflows.list.createInChat")}
+        {t(($) => {
+          return $.workflows.list.createInChat;
+        })}
       </Button>
     </div>
   );
