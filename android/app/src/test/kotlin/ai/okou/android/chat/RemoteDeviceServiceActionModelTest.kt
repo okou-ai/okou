@@ -1,13 +1,15 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.RemoteDeviceAccessTarget
 import ai.okou.android.api.RemoteDeviceService
 import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemResourcePolicy
 import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemResourcePolicyAction
 import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItem
 import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItemAction
 import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItemService
-import ai.okou.android.chat.RemoteDeviceActionModel.Phase
+import ai.okou.android.chat.RemoteDeviceActionModel.ApprovalState
+import ai.okou.android.chat.RemoteDeviceActionModel.Status
 import java.io.IOException
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -38,6 +40,12 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
     fun perServiceApprovalCallsSetServiceAccessAndReconcilesAuthoritativeExpiry() = runTest {
         withFixture { fixture ->
             val execRequest = serviceRequest(callbackPrompt = null)
+            val fsRequest =
+                serviceRequest(
+                    RemoteDeviceService.FS,
+                    callbackPrompt = null,
+                    actionId = "ffffffff-ffff-4fff-8fff-ffffffffffff",
+                )
             fixture.servicePolicies =
                 listOf(
                     policy(
@@ -73,49 +81,37 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
                 }
             }
             fixture.model.activate(execRequest)
+            fixture.model.activate(fsRequest)
             runCurrent()
-            assertEquals(Phase.Ready, fixture.phase(execRequest))
+            assertEquals(Status.Ready, fixture.status(execRequest))
+            assertEquals(Status.Allowed, fixture.status(fsRequest))
 
             fixture.model.allow(execRequest)
             runCurrent()
-            // Optimistic grant transitions immediately before authoritative directory refresh
-            // lands.
-            assertEquals(Phase.Allowed, fixture.phase(execRequest))
+            // Stays Approving until authoritative post-204 directory truth lands.
+            assertEquals(Status.Approving, fixture.status(execRequest))
             assertTrue(fixture.grants.isEmpty())
             assertEquals(
                 listOf(
-                    Triple(execRequest.deviceId, RemoteDeviceService.EXEC, execRequest.threadId),
+                    Triple(
+                        execRequest.deviceId,
+                        RemoteDeviceAccessTarget.EXEC,
+                        execRequest.threadId,
+                    ),
                 ),
                 fixture.serviceGrants,
             )
 
             refreshGate.complete(Unit)
             runCurrent()
-            assertEquals(Phase.Allowed, fixture.phase(execRequest))
+            assertEquals(Status.Allowed, fixture.status(execRequest))
             assertEquals(2, fixture.directoryReads)
 
             // Reconciled server expiry (20s) expires exec without touching sibling fs.
             advanceTimeBy(20_000)
             runCurrent()
-            assertEquals(Phase.Ready, fixture.phase(execRequest))
-            val services =
-                checkNotNull(fixture.model.state.value.devices[execRequest.deviceId]?.services)
-            assertEquals(
-                RemoteDeviceDirectoryDevicesItemServicesItemAction.ALLOW,
-                services
-                    .single {
-                        it.service == RemoteDeviceDirectoryDevicesItemServicesItemService.FS
-                    }
-                    .action,
-            )
-            assertEquals(
-                RemoteDeviceDirectoryDevicesItemServicesItemAction.ASK,
-                services
-                    .single {
-                        it.service == RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC
-                    }
-                    .action,
-            )
+            assertEquals(Status.Ready, fixture.status(execRequest))
+            assertEquals(Status.Allowed, fixture.status(fsRequest))
         }
     }
 
@@ -152,17 +148,17 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             fixture.model.activate(execReq)
             fixture.model.activate(fsReq)
             runCurrent()
-            assertEquals(Phase.Allowed, fixture.phase(execReq))
-            assertEquals(Phase.Allowed, fixture.phase(fsReq))
+            assertEquals(Status.Allowed, fixture.status(execReq))
+            assertEquals(Status.Allowed, fixture.status(fsReq))
 
             advanceTimeBy(5_000)
             runCurrent()
-            assertEquals(Phase.Ready, fixture.phase(execReq))
-            assertEquals(Phase.Allowed, fixture.phase(fsReq))
+            assertEquals(Status.Ready, fixture.status(execReq))
+            assertEquals(Status.Allowed, fixture.status(fsReq))
 
             advanceTimeBy(10.minutes.inWholeMilliseconds - 5_000)
             runCurrent()
-            assertEquals(Phase.Ready, fixture.phase(fsReq))
+            assertEquals(Status.Ready, fixture.status(fsReq))
         }
     }
 
@@ -197,9 +193,9 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             fixture.model.activate(desktopReq)
             fixture.model.activate(legacyReq)
             runCurrent()
-            assertEquals(Phase.Unavailable, fixture.phase(execReq))
-            assertEquals(Phase.Unavailable, fixture.phase(desktopReq))
-            assertEquals(Phase.Unavailable, fixture.phase(legacyReq))
+            assertEquals(Status.Unavailable, fixture.status(execReq))
+            assertEquals(Status.Unavailable, fixture.status(desktopReq))
+            assertEquals(Status.Unavailable, fixture.status(legacyReq))
 
             fixture.model.allow(execReq)
             fixture.model.allow(desktopReq)
@@ -215,7 +211,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             fixture.servicePolicies = null
             fixture.model.activate(execReq)
             runCurrent()
-            assertEquals(Phase.Unavailable, fixture.phase(execReq))
+            assertEquals(Status.Unavailable, fixture.status(execReq))
             fixture.model.allow(execReq)
             runCurrent()
             assertTrue(fixture.grants.isEmpty())
@@ -236,7 +232,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
                 )
             fixture.model.activate(execReq)
             runCurrent()
-            assertEquals(Phase.Unavailable, fixture.phase(execReq))
+            assertEquals(Status.Unavailable, fixture.status(execReq))
 
             fixture.servicePolicies =
                 listOf(
@@ -247,7 +243,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
                 )
             fixture.directoryChanges.emit(Unit)
             runCurrent()
-            assertEquals(Phase.Ready, fixture.phase(execReq))
+            assertEquals(Status.Ready, fixture.status(execReq))
 
             fixture.servicePolicies =
                 listOf(
@@ -258,7 +254,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
                 )
             fixture.directoryChanges.emit(Unit)
             runCurrent()
-            assertEquals(Phase.Allowed, fixture.phase(execReq))
+            assertEquals(Status.Allowed, fixture.status(execReq))
         }
     }
 
@@ -289,7 +285,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             fixture.model.allow(execReq)
             runCurrent()
 
-            assertEquals(Phase.Continued, fixture.phase(execReq))
+            assertEquals(Status.Continued, fixture.status(execReq))
             assertEquals(1, fixture.serviceGrants.size)
             assertEquals(listOf(execReq.actionId), fixture.sends.map { it.clientEventId })
             assertEquals(listOf(execReq.threadId), fixture.refreshedChats)
@@ -322,7 +318,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             runCurrent()
             fixture.model.allow(execReq)
             runCurrent()
-            assertEquals(Phase.Unavailable, fixture.phase(execReq))
+            assertEquals(Status.Unavailable, fixture.status(execReq))
 
             // Later owner changes back to ASK -> recovers live.
             fixture.servicePolicies =
@@ -334,10 +330,10 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
                 )
             fixture.directoryChanges.emit(Unit)
             runCurrent()
-            assertEquals(Phase.Ready, fixture.phase(execReq))
+            assertEquals(Status.Ready, fixture.status(execReq))
         }
 
-        // Case 2: directory still reports ASK after 404 -> permanent Phase.Unavailable.
+        // Case 2: directory still reports ASK after 404 -> permanent ApprovalState.Unavailable.
         withFixture { fixture ->
             val execReq = serviceRequest(callbackPrompt = null)
             fixture.servicePolicies =
@@ -352,8 +348,11 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             runCurrent()
             fixture.model.allow(execReq)
             runCurrent()
-            assertEquals(Phase.Unavailable, fixture.phase(execReq))
-            assertEquals(Phase.Unavailable, fixture.model.state.value.requestPhase(execReq))
+            assertEquals(Status.Unavailable, fixture.status(execReq))
+            assertEquals(
+                ApprovalState.Unavailable,
+                fixture.model.state.value.entries[execReq.key]?.approval,
+            )
         }
     }
 
@@ -377,7 +376,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             fixture.model.allow(execReq)
             advanceTimeBy(60_000)
             runCurrent()
-            assertEquals(Phase.ApprovalFailed, fixture.phase(execReq))
+            assertEquals(Status.ApprovalFailed, fixture.status(execReq))
 
             // Later directory refresh revealing external ALLOW recovers cleanly.
             fixture.readDirectory = {
@@ -395,7 +394,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             }
             fixture.directoryChanges.emit(Unit)
             runCurrent()
-            assertEquals(Phase.Allowed, fixture.phase(execReq))
+            assertEquals(Status.Allowed, fixture.status(execReq))
         }
     }
 
@@ -435,15 +434,20 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             fixture.model.allow(execReq)
             runCurrent()
 
-            assertEquals(Phase.CheckingBeforeApproval, fixture.phase(execReq))
+            assertEquals(Status.Approving, fixture.status(execReq))
+            assertEquals(
+                ApprovalState.Preflight,
+                fixture.model.state.value.entries[execReq.key]?.approval,
+            )
             assertTrue(fixture.model.recoveryEntries().isEmpty())
 
             readGate.complete(Unit)
             runCurrent()
-            assertEquals(Phase.Unavailable, fixture.phase(execReq))
+            assertEquals(Status.Unavailable, fixture.status(execReq))
         }
 
-        // Case 2: 401 session failure during 404 reconciliation must set ApprovalFailed before
+        // Case 2: 401 session failure during 404 reconciliation must set ApprovalState.Failed
+        // before
         // notifying onSessionFailure so synchronous recoveryEntries() stays empty.
         withFixture { fixture ->
             val execReq = serviceRequest(callbackPrompt = null)
@@ -454,10 +458,10 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
                         RemoteDeviceDirectoryDevicesItemServicesItemAction.ASK,
                     ),
                 )
-            val observedDuringFailure = mutableListOf<Pair<Phase, Int>>()
+            val observedDuringFailure = mutableListOf<Pair<ApprovalState?, Int>>()
             fixture.onSessionFailure = {
                 observedDuringFailure +=
-                    fixture.model.state.value.requestPhase(execReq) to
+                    fixture.model.state.value.entries[execReq.key]?.approval to
                         fixture.model.recoveryEntries().size
             }
             fixture.beforeServiceGrant = {
@@ -469,8 +473,8 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             fixture.model.allow(execReq)
             runCurrent()
 
-            assertEquals(listOf(Phase.ApprovalFailed to 0), observedDuringFailure)
-            assertEquals(Phase.ApprovalFailed, fixture.phase(execReq))
+            assertEquals(listOf(ApprovalState.Failed to 0), observedDuringFailure)
+            assertEquals(Status.ApprovalFailed, fixture.status(execReq))
             assertTrue(fixture.model.recoveryEntries().isEmpty())
         }
     }
@@ -497,7 +501,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             runCurrent()
             fixture.model.allow(execReq)
             runCurrent()
-            assertEquals(Phase.ApprovalUnconfirmed, fixture.phase(execReq))
+            assertEquals(Status.ApprovalUnconfirmed, fixture.status(execReq))
 
             // Sibling FS becoming ALLOW does not resolve EXEC.
             fixture.servicePolicies =
@@ -513,7 +517,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
                 )
             fixture.directoryChanges.emit(Unit)
             runCurrent()
-            assertEquals(Phase.ApprovalUnconfirmed, fixture.phase(execReq))
+            assertEquals(Status.ApprovalUnconfirmed, fixture.status(execReq))
 
             // Target EXEC becoming ALLOW resolves to Allowed without auto-sending.
             fixture.servicePolicies =
@@ -529,7 +533,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
                 )
             fixture.directoryChanges.emit(Unit)
             runCurrent()
-            assertEquals(Phase.Allowed, fixture.phase(execReq))
+            assertEquals(Status.Allowed, fixture.status(execReq))
             assertTrue(fixture.sends.isEmpty())
         }
     }
@@ -554,7 +558,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             runCurrent()
             fixture.model.allow(execReq)
             runCurrent()
-            assertEquals(Phase.Continuing, fixture.phase(execReq))
+            assertEquals(Status.Continuing, fixture.status(execReq))
 
             // Revoke EXEC while leaving FS allowed; backoff recheck must halt automatic resend.
             fixture.servicePolicies =
@@ -570,7 +574,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
                 )
             advanceTimeBy(3_000)
             runCurrent()
-            assertEquals(Phase.Ready, fixture.phase(execReq))
+            assertEquals(Status.Ready, fixture.status(execReq))
             assertEquals(1, fixture.sends.size)
         }
     }
@@ -594,8 +598,8 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             fixture.model.activate(execReq)
             fixture.model.activate(fsReq)
             runCurrent()
-            assertEquals(Phase.Ready, fixture.phase(execReq))
-            assertEquals(Phase.Unavailable, fixture.phase(fsReq))
+            assertEquals(Status.Ready, fixture.status(execReq))
+            assertEquals(Status.Unavailable, fixture.status(fsReq))
 
             fixture.model.allow(fsReq)
             runCurrent()
@@ -607,6 +611,12 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
     fun resourcePolicyApprovesReconcilesAuthoritativeExpiryAndExpiresIndependently() = runTest {
         withFixture { fixture ->
             val resourcesReq = serviceRequest(RemoteDeviceService.RESOURCES, callbackPrompt = null)
+            val execReq =
+                serviceRequest(
+                    RemoteDeviceService.EXEC,
+                    callbackPrompt = null,
+                    actionId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+                )
             fixture.servicePolicies =
                 listOf(
                     policy(
@@ -643,18 +653,20 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
                 }
             }
             fixture.model.activate(resourcesReq)
+            fixture.model.activate(execReq)
             runCurrent()
-            assertEquals(Phase.Ready, fixture.phase(resourcesReq))
+            assertEquals(Status.Ready, fixture.status(resourcesReq))
+            assertEquals(Status.Allowed, fixture.status(execReq))
 
             fixture.model.allow(resourcesReq)
             runCurrent()
-            assertEquals(Phase.Allowed, fixture.phase(resourcesReq))
+            assertEquals(Status.Approving, fixture.status(resourcesReq))
             assertTrue(fixture.grants.isEmpty())
             assertEquals(
                 listOf(
                     Triple(
                         resourcesReq.deviceId,
-                        RemoteDeviceService.RESOURCES,
+                        RemoteDeviceAccessTarget.RESOURCES,
                         resourcesReq.threadId,
                     ),
                 ),
@@ -663,24 +675,12 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
 
             refreshGate.complete(Unit)
             runCurrent()
-            assertEquals(Phase.Allowed, fixture.phase(resourcesReq))
+            assertEquals(Status.Allowed, fixture.status(resourcesReq))
 
             advanceTimeBy(15_000)
             runCurrent()
-            assertEquals(Phase.Ready, fixture.phase(resourcesReq))
-            val device = checkNotNull(fixture.model.state.value.devices[resourcesReq.deviceId])
-            assertEquals(
-                RemoteDeviceDirectoryDevicesItemResourcePolicyAction.ASK,
-                device.resourcePolicy?.action,
-            )
-            assertEquals(
-                RemoteDeviceDirectoryDevicesItemServicesItemAction.ALLOW,
-                device.services
-                    ?.single {
-                        it.service == RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC
-                    }
-                    ?.action,
-            )
+            assertEquals(Status.Ready, fixture.status(resourcesReq))
+            assertEquals(Status.Allowed, fixture.status(execReq))
         }
     }
 
@@ -697,7 +697,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
                 )
             fixture.model.activate(resourcesReq)
             runCurrent()
-            assertEquals(Phase.Unavailable, fixture.phase(resourcesReq))
+            assertEquals(Status.Unavailable, fixture.status(resourcesReq))
 
             fixture.resourcePolicy =
                 RemoteDeviceDirectoryDevicesItemResourcePolicy(
@@ -706,7 +706,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
                 )
             fixture.directoryChanges.emit(Unit)
             runCurrent()
-            assertEquals(Phase.Ready, fixture.phase(resourcesReq))
+            assertEquals(Status.Ready, fixture.status(resourcesReq))
 
             // 404 race when externally allowed reconciles cleanly and sends follow-up once.
             val callbackReq =
@@ -726,7 +726,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             runCurrent()
             fixture.model.allow(callbackReq)
             runCurrent()
-            assertEquals(Phase.Continued, fixture.phase(callbackReq))
+            assertEquals(Status.Continued, fixture.status(callbackReq))
             assertEquals(listOf(callbackReq.actionId), fixture.sends.map { it.clientEventId })
         }
 
@@ -737,7 +737,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             fixture.resourcePolicy = null
             fixture.model.activate(resourcesReq)
             runCurrent()
-            assertEquals(Phase.Unavailable, fixture.phase(resourcesReq))
+            assertEquals(Status.Unavailable, fixture.status(resourcesReq))
         }
 
         // Legacy device without services list ignores resourcePolicy (matches Web
@@ -752,7 +752,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
                 )
             fixture.model.activate(resourcesReq)
             runCurrent()
-            assertEquals(Phase.Unavailable, fixture.phase(resourcesReq))
+            assertEquals(Status.Unavailable, fixture.status(resourcesReq))
             fixture.model.allow(resourcesReq)
             runCurrent()
             assertTrue(fixture.serviceGrants.isEmpty())

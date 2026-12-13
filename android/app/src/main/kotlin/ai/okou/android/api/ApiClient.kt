@@ -329,7 +329,7 @@ class ApiClient(
 
     suspend fun approveRemoteDeviceService(
         deviceId: String,
-        service: RemoteDeviceService,
+        target: RemoteDeviceAccessTarget,
         threadId: String,
     ) {
         writeNoContent {
@@ -337,7 +337,7 @@ class ApiClient(
                 it,
                 deviceId,
                 SetRemoteDeviceServiceAccessRequestVariant4(
-                    service = service.toApproveService(),
+                    service = target.toApproveService(),
                     action = SetRemoteDeviceServiceAccessRequestVariant4Action.APPROVE,
                     threadId = threadId,
                 ),
@@ -792,16 +792,37 @@ enum class RemoteDeviceService {
     FS,
     FORWARD,
     DESKTOP,
-    RESOURCES,
+    RESOURCES;
+
+    fun toAccessTarget(): RemoteDeviceAccessTarget =
+        when (this) {
+            EXEC -> RemoteDeviceAccessTarget.EXEC
+            FS -> RemoteDeviceAccessTarget.FS
+            FORWARD -> RemoteDeviceAccessTarget.FORWARD
+            DESKTOP -> RemoteDeviceAccessTarget.DESKTOP
+            RESOURCES -> RemoteDeviceAccessTarget.RESOURCES
+        }
 }
 
-private fun RemoteDeviceService.toApproveService():
+enum class RemoteDeviceAccessTarget {
+    EXEC,
+    FS,
+    FORWARD,
+    DESKTOP,
+    RESOURCES,
+    MAC,
+}
+
+private fun RemoteDeviceAccessTarget.toApproveService():
     SetRemoteDeviceServiceAccessRequestVariant4Service =
     when (this) {
-        RemoteDeviceService.EXEC -> SetRemoteDeviceServiceAccessRequestVariant4Service.EXEC
-        RemoteDeviceService.FS -> SetRemoteDeviceServiceAccessRequestVariant4Service.FS
-        RemoteDeviceService.FORWARD -> SetRemoteDeviceServiceAccessRequestVariant4Service.FORWARD
-        RemoteDeviceService.DESKTOP -> SetRemoteDeviceServiceAccessRequestVariant4Service.DESKTOP
-        RemoteDeviceService.RESOURCES ->
+        RemoteDeviceAccessTarget.EXEC -> SetRemoteDeviceServiceAccessRequestVariant4Service.EXEC
+        RemoteDeviceAccessTarget.FS -> SetRemoteDeviceServiceAccessRequestVariant4Service.FS
+        RemoteDeviceAccessTarget.FORWARD ->
+            SetRemoteDeviceServiceAccessRequestVariant4Service.FORWARD
+        RemoteDeviceAccessTarget.DESKTOP ->
+            SetRemoteDeviceServiceAccessRequestVariant4Service.DESKTOP
+        RemoteDeviceAccessTarget.RESOURCES ->
             SetRemoteDeviceServiceAccessRequestVariant4Service.RESOURCES
+        RemoteDeviceAccessTarget.MAC -> SetRemoteDeviceServiceAccessRequestVariant4Service.MAC
     }

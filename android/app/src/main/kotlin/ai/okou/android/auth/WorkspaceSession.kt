@@ -2,7 +2,7 @@ package ai.okou.android.auth
 
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.RemoteDeviceService
+import ai.okou.android.api.RemoteDeviceAccessTarget
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.SignedTransferHttpException
@@ -270,9 +270,9 @@ class CanonicalWorkspaceSession(
 
     override suspend fun approveRemoteDeviceService(
         deviceId: String,
-        service: RemoteDeviceService,
+        target: RemoteDeviceAccessTarget,
         threadId: String,
-    ) = api.approveRemoteDeviceService(deviceId, service, threadId)
+    ) = api.approveRemoteDeviceService(deviceId, target, threadId)
 
     private val transfers = SignedTransferClient()
     override val browserUserActions =
