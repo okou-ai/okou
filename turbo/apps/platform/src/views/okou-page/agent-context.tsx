@@ -202,9 +202,13 @@ function Rate({ value }: { value: number }) {
 function SpeedChart({ points }: { points: readonly number[] }) {
   const { t } = useTranslation();
   const format = useGet(oneDecimalFormat$);
+  const current = points.at(-1);
+  if (current === undefined) {
+    throw new Error("Missing live speed samples");
+  }
   const peak = Math.max(...points);
   const y = (value: number) => {
-    return 55 - (value / (peak || 1)) * 50;
+    return peak === 0 ? 55 : 55 - (value / peak) * 50;
   };
   const line = points
     .map((value, index) => {
@@ -218,7 +222,7 @@ function SpeedChart({ points }: { points: readonly number[] }) {
     <div className="space-y-1">
       <div className="flex items-baseline justify-between gap-2 text-xs">
         <span className="text-muted-foreground">{label}</span>
-        <Rate value={points.at(-1) ?? 0} />
+        <Rate value={current} />
       </div>
       <svg
         role="img"
@@ -244,7 +248,7 @@ function SpeedChart({ points }: { points: readonly number[] }) {
           strokeLinejoin="round"
           strokeLinecap="round"
         />
-        <circle cx="232" cy={y(points.at(-1) ?? 0)} r="3" fill="currentColor" />
+        <circle cx="232" cy={y(current)} r="3" fill="currentColor" />
       </svg>
       <div className="flex justify-between text-xs text-muted-foreground">
         <span>
@@ -283,7 +287,7 @@ function UsageRows({
   const format = useGet(numberFormat$);
   const ms = useGet(millisecondFormat$);
   return (
-    <div className="w-60 space-y-1.5">
+    <div className="space-y-1.5">
       {rates ? (
         <div className="mb-2.5 border-b pb-2.5">
           <SpeedChart points={rates.tps} />

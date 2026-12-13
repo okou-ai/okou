@@ -10,7 +10,6 @@ import type {
   NodeTunnelPipeGrant,
   NodeTunnelTicket,
 } from "@okouai/api-contracts/contracts/node-tunnel";
-import { LIVE_RATE_PROTOCOL } from "@okouai/core/node-tunnel/agent-context";
 import { openRelayTunnel } from "@okouai/core/node-tunnel/index";
 import { command, computed, state, type Computed } from "ccstate";
 import { accept } from "../lib/accept.ts";
@@ -34,10 +33,7 @@ async function readContext(
   };
   signal.addEventListener("abort", close, { once: true });
   const consume = async () => {
-    const stream = await session.openStream("svc:agent", {
-      signal,
-      protocol: LIVE_RATE_PROTOCOL,
-    });
+    const stream = await session.openStream("svc:agent", { signal });
     const reader = stream.readable.getReader();
     const decoder = new TextDecoder();
     let pending = "";

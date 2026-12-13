@@ -3,6 +3,3 @@ import { contextSnapshotSchema } from "@okouai/api-contracts/validators/run-diag
 
 export { contextSnapshotSchema };
 export type ContextSnapshot = Infer<typeof contextSnapshotSchema>;
-
-// Older viewers validate a strict frame and must explicitly opt in to new fields.
-export const LIVE_RATE_PROTOCOL = "agent-rate-v1";

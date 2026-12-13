@@ -6,10 +6,7 @@ import { invokeRunnerRpc, RunnerRpcProtocolError } from "../runner-rpc";
 import { CANONICAL_WORKING_DIR } from "@okouai/api-contracts/contracts/runners";
 import { createInterface } from "node:readline";
 import type { Readable } from "node:stream";
-import {
-  contextSnapshotSchema,
-  LIVE_RATE_PROTOCOL,
-} from "@okouai/core/node-tunnel/agent-context";
+import { contextSnapshotSchema } from "@okouai/core/node-tunnel/agent-context";
 import { glob, open } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -162,24 +159,15 @@ async function streamContext(
 
 class DiagnosticsReader {
   private bytes = Buffer.alloc(0);
-  private result?: LiveRunDiagnostics | "invalid_request";
+  private result?: LiveRunDiagnostics;
   async read(chunk: unknown) {
     if (!Buffer.isBuffer(chunk) || this.bytes.length + chunk.length > 4096)
       throw new RunnerRpcProtocolError();
     this.bytes = Buffer.concat([this.bytes, chunk]);
   }
   finish(code: number | null) {
-    if (!this.bytes.length) return;
+    if (code !== 0) return;
     const frame: unknown = JSON.parse(this.bytes.toString("utf8"));
-    if (code !== 0) {
-      if (
-        record(frame) &&
-        frame.type === "error" &&
-        frame.code === "invalid_request"
-      )
-        this.result = "invalid_request";
-      return;
-    }
     if (record(frame) && frame.type === "result")
       this.result = liveRunDiagnosticsSchema.parse(frame.data);
   }
@@ -205,21 +193,15 @@ function publisher(
   let viewers = 0;
   const service: NodeService = (signal) => {
     return Promise.resolve({
-      serve(stream, protocol) {
+      serve(stream) {
         const write = async () => {
           viewers++;
           try {
             const writer = stream.writable.getWriter();
             let last = "";
             while (!signal.aborted) {
-              const rates =
-                protocol === LIVE_RATE_PROTOCOL ? liveRates : undefined;
-              if (context || usage || rates !== undefined || last) {
-                const next = JSON.stringify({
-                  context,
-                  usage,
-                  liveRates: rates,
-                });
+              if (context || usage || liveRates || last) {
+                const next = JSON.stringify({ context, usage, liveRates });
                 if (next !== last) {
                   await writer.write(Buffer.from(next + "\n"));
                   last = next;
@@ -250,7 +232,6 @@ function publisher(
       });
       const sample = async () => {
         let sent = "";
-        let live = true;
         while (!signal.aborted) {
           const key = context ? JSON.stringify(context) : "";
           if (key !== sent || viewers > 0) {
@@ -258,19 +239,14 @@ function publisher(
               "run.diagnostics",
               {
                 context: key !== sent ? context : undefined,
-                live: live || undefined,
+                live: viewers > 0,
               },
               new DiagnosticsReader(),
               true,
               AbortSignal.any([signal, AbortSignal.timeout(1500)]),
             );
-            liveRates = undefined;
-            if (result === "invalid_request") {
-              // An older Runner rejects unknown parameters. Use its original
-              // diagnostics contract on subsequent samples.
-              live = false;
-            } else if (result) {
-              if (viewers) liveRates = result.liveRates;
+            liveRates = viewers ? result?.liveRates : undefined;
+            if (result) {
               sent = key;
               usage = result.usage;
             }

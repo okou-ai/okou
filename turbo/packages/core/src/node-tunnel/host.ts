@@ -4,7 +4,7 @@ import type { NodeKind, NodeTunnelStream } from "./session";
 
 /** A service decides how to reach its endpoint. The mux only sees bytes. */
 export interface NodeEndpoint {
-  serve(stream: NodeTunnelStream, protocol?: string): void;
+  serve(stream: NodeTunnelStream): void;
   close(): void;
 }
 export type NodeService = (signal: AbortSignal) => Promise<NodeEndpoint>;
@@ -98,7 +98,7 @@ export function serveNode(link: TunnelLink, node: NodeRegistration): void {
   }
 
   async function open(channel: Channel, signal: AbortSignal) {
-    const { target, protocol } = await channel.readHeader();
+    const { target } = await channel.readHeader();
     if (!access || access.expires * 1000 <= Date.now()) {
       await refuse(channel, "unauthorized", "Authorize the session first");
       return;
@@ -129,10 +129,7 @@ export function serveNode(link: TunnelLink, node: NodeRegistration): void {
       { once: true },
     );
     await channel.sendHeader({ type: "opened" });
-    endpoint.serve(
-      channel.body(),
-      typeof protocol === "string" ? protocol : undefined,
-    );
+    endpoint.serve(channel.body());
   }
 
   link.mux.addEventListener("stream", ({ detail: stream }) => {

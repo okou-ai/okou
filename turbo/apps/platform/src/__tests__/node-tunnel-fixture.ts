@@ -31,7 +31,7 @@ const helloSchema = object({
   client: object({ kind: zEnum(["web", "cli"]), version: string() }),
 });
 const reauthSchema = object({ type: literal("reauth"), ticket: string() });
-const openSchema = object({ target: string(), protocol: string().optional() });
+const openSchema = object({ target: string() });
 
 interface NodeFsRequest {
   /** Request path without its query, such as `/v1/fs/list`. */
@@ -223,14 +223,8 @@ function mockNode(context: TestContext, options: NodeOptions, link: NodeLink) {
           return { type: "reauthOk", ticketExp: tickets.get(ticket) };
         },
         async open(stream, header) {
-          const { target, protocol } = openSchema.parse(header);
+          const { target } = openSchema.parse(header);
           if (target === "svc:agent" && options.diagnostics) {
-            if (
-              options.diagnostics.liveRates !== undefined &&
-              protocol !== "agent-rate-v1"
-            ) {
-              throw new Error("Viewer did not request live speed");
-            }
             await stream.accept();
             stream.send(
               encoder.encode(JSON.stringify(options.diagnostics) + "\n"),
