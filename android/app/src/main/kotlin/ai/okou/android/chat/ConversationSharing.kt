@@ -221,7 +221,7 @@ internal fun conversationShareRows(
     }
     if (replyId == null) return eligible
     val target = messages.firstNotNullOfOrNull {
-        it.replyTarget?.takeIf { target -> target.message.id == replyId }
+        it.turnActions?.reply?.takeIf { target -> target.message.id == replyId }
     }
     if (target == null || eligible.none { it.message.id == replyId }) return emptyList()
     return eligible.filter { it.message.id == replyId || it.message.id == target.promptId }

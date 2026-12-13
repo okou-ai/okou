@@ -726,13 +726,20 @@ transient failure.
 
 ## Reply actions
 
-Keep the identity row for the avatar and Okou name. Place available actions
-in a transparent `FlowRow` at the end of the display turn, after the reply,
-artifact cards, and any failure or stopped status. Keep the finish mark and
-follow-up below the actions. Present View run logs (only when the active
-workspace enables `_debug` and the turn has a non-blank run ID), Copy reply,
-Share reply, Fork from here, and Credit usage in that order. Hide the action row during Share
-conversation selection.
+Keep the identity row for the avatar and Okou name. Show the turn action row
+whenever at least one action is available for a display turn — including a
+pending cold Credit usage slot — and omit the row when zero actions are
+available or during Share conversation selection. Place available actions in a
+transparent `FlowRow` at the end of the display turn: after the reply, artifact
+cards, and any failure or stopped status when present; below the active
+`Processing…` activity row before the first reply (and above any pending
+model-change preview notice); below the turn's user message on a textless
+completed, stopped-before-cancel, or steered turn without an activity row; or
+above the completion finish mark on a promptless textless completed turn. Keep
+the finish mark and follow-up below the actions. Present View run logs (only
+when the active workspace enables `_debug` and the turn has a non-blank run
+ID), Copy reply, Share reply, Fork from here, and Credit usage in that order.
+Hide the action row during Share conversation selection.
 
 Use Material 3 Extra Small `IconButton` controls for `monitoring`,
 `content_copy`, `share`, and `fork_right` (`32 × 32dp` circular visual containers, `20dp`
@@ -749,20 +756,22 @@ horizontal gap (`12dp` between `20dp` icon bounds, matching Web and iOS reply
 action bars) while preserving native ripple and focus clipping to each `32dp`
 container and Compose's `48dp` vertical touch-target expansion. Align the
 first visible glyph with the start of the reply text or card via a `6dp`
-start outset. Leave a `4dp` layout gap above the action row after text or
-stopped status (`8dp` after an outlined code, table, image, artifact, or
-failure frame) so icons stay clear of descenders, links, and borders. Keep
-`24dp` visible clearance from the action glyphs to the completion mark or,
-when no completion footer follows, to the composer frame (`12dp` end spacer
-plus the composer's `4dp` top inset and the button's `8dp` lower glyph inset).
-Wrap the actions with a `4dp` vertical row gap at constrained widths and font
-sizes. Android selection owns text long press. Links, cards, tables and text
-selection have independent interaction bounds.
+start outset. Leave a `4dp` layout gap above the action row after text,
+activity, or stopped status (`8dp` after an outlined code, table, image,
+artifact, failure frame, or user message bubble, and `0dp` at the top of a
+promptless completed turn) so icons stay clear of descenders, links, and
+borders. Keep `24dp` visible clearance from the action glyphs to the completion
+mark or, when no completion footer follows (and no pending model notice sits
+beneath them), to the composer frame (`12dp` end spacer plus the composer's
+`4dp` top inset and the button's `8dp` lower glyph inset). Wrap the actions
+with a `4dp` vertical row gap at constrained widths and font sizes. Android
+selection owns text long press. Links, cards, tables and text selection have
+independent interaction bounds.
 
 Show View run logs only when `_debug` is confirmed enabled for the active
-workspace and the display turn has a non-blank run ID, including streaming,
-steered, and textless failed or stopped turns. Restore and refresh `_debug`
-through the shared workspace-scoped
+workspace and the display turn has a non-blank run ID, including in-progress
+`Processing…`, streaming, steered, and textless completed, failed, or stopped
+turns. Restore and refresh `_debug` through the shared workspace-scoped
 [Developer options](settings.md#developer-options) state when a foreground
 conversation is visible so cached debug visibility appears without layout jumps
 and changes from Settings take effect immediately. Activating View run logs
@@ -807,10 +816,11 @@ turn with a reply, and Back from the event link.
 
 ### Credit usage
 
-Show settled usage once per run, at its last visible assistant turn, including
-failed and stopped turns. A steer can split a run into several display turns.
-Read visible ended runs in batches of at most 100. Use settled usage for the
-total and breakdown, including a confirmed zero.
+Show settled usage once per run, at its last display turn, including textless
+completed, steered-final, promptless completed, failed, and stopped turns. A
+steer can split a run into several display turns. Read visible ended runs in
+batches of at most 100. Use settled usage for the total and breakdown,
+including a confirmed zero.
 
 Credit usage is optional. On a cold read, reserve a blank, non-interactive
 slot without a skeleton. Use the button's `72dp` minimum width and match
@@ -869,13 +879,13 @@ focus to the usage action when the panel closes.
 - With `_debug` disabled, verify View run logs is hidden and reply action
   geometry is unchanged. With `_debug` enabled, verify View run logs appears at
   the start of the action row before Copy reply, Share reply, and Credit usage
-  on completed, streaming, steered, and textless failed or stopped turns with a
-  run ID, is omitted when no run ID exists, opens
-  `https://debug.okou.ai/runs/<encodedRunId>` via Custom Tabs, shows
-  `Couldn’t open a browser.` in the conversation Snackbar if launching fails,
-  hides during Share conversation selection, and disappears immediately after
-  turning `_debug` off in Developer options or switching to a workspace without
-  `_debug`.
+  on in-progress `Processing…`, completed, streaming, steered, and textless
+  completed, failed, or stopped turns with a run ID, is omitted when no run ID
+  exists, opens `https://debug.okou.ai/runs/<encodedRunId>` via Custom Tabs,
+  shows `Couldn’t open a browser.` in the conversation Snackbar if launching
+  fails, hides during Share conversation selection, and disappears immediately
+  after turning `_debug` off in Developer options or switching to a workspace
+  without `_debug`.
 
 ## Share conversation
 

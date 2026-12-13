@@ -61,8 +61,163 @@ class ConversationReplyUsageTest {
             runUsageAnchors(turns.messages.asReversed(), transcript.terminatedRunIds),
         )
         val stopped = turns.messages.first { it.key == "event-14" }
-        assertEquals("event-13", stopped.replyTarget?.message?.id)
-        assertNull(turns.messages.first { it.key == "event-10" }.replyTarget)
+        assertEquals("event-13", stopped.turnActions?.reply?.message?.id)
+        assertNull(turns.messages.first { it.key == "event-10" }.turnActions?.reply)
+    }
+
+    @Test
+    fun runUsageAnchorsFollowsTextlessAndSteeredEmptyCompletions() {
+        val steeredRun = "steered-empty-run"
+        val promptlessRun = "promptless-empty-run"
+        fun row(seq: Long, type: String, run: String? = steeredRun) =
+            HistoryEvent.decode(
+                historyEventWire(
+                    id = "event-$seq",
+                    seq = seq,
+                    type = type,
+                    payload =
+                        when (type) {
+                            "input.prompt" ->
+                                """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Prompt $seq"}]}}"""
+                            "output.message" -> """{"content":"Reply $seq"}"""
+                            else -> "null"
+                        },
+                    run = run,
+                ),
+            )
+        val steeredTranscript =
+            projectHistory(
+                HistoryCheckpoint(
+                    CHAT_PERSONAL,
+                    listOf(
+                        row(1, "input.prompt"),
+                        row(2, "output.message"),
+                        row(3, "input.prompt"),
+                        row(4, "run.completed"),
+                    ),
+                    HistoryCursor("event-4", 4),
+                ),
+            )
+        val steeredTurns =
+            conversationTurns(steeredTranscript.messages, steeredTranscript.liveRunIds.toSet())
+        val steeredTimeline =
+            conversationTimeline(
+                content = steeredTurns.messages,
+                activity = null,
+                activeMessage = null,
+                replying = false,
+                completion = steeredTurns.completion,
+                summarizeRun = null,
+                nextModelNotice = null,
+            )
+        assertEquals(
+            mapOf("event-3" to steeredRun),
+            runUsageAnchors(steeredTimeline, steeredTranscript.terminatedRunIds),
+        )
+
+        val promptlessTranscript =
+            projectHistory(
+                HistoryCheckpoint(
+                    CHAT_PERSONAL,
+                    listOf(row(1, "run.completed", promptlessRun)),
+                    HistoryCursor("event-1", 1),
+                ),
+            )
+        val promptlessTurns =
+            conversationTurns(
+                promptlessTranscript.messages,
+                promptlessTranscript.liveRunIds.toSet(),
+            )
+        val promptlessTimeline =
+            conversationTimeline(
+                content = promptlessTurns.messages,
+                activity = null,
+                activeMessage = null,
+                replying = false,
+                completion = promptlessTurns.completion,
+                summarizeRun = null,
+                nextModelNotice = null,
+            )
+        assertEquals(
+            mapOf(ConversationCompletionKey to promptlessRun),
+            runUsageAnchors(promptlessTimeline, promptlessTranscript.terminatedRunIds),
+        )
+    }
+
+    @Test
+    fun runUsageAnchorsSkipsLiveActivityRowsAndResolvesAcrossTimelineRowTypes() {
+        val activeRow =
+            ConversationActivityRow(
+                label = R.string.conversation_processing,
+                showHeader = true,
+                runId = "live-run",
+                modelNotice = null,
+            )
+        val completionRow =
+            ConversationCompletion(
+                anchorKey = null,
+                completedAtMillis = 123L,
+                turnActions = ConversationTurnActions(runId = "done-run"),
+            )
+        assertEquals(
+            mapOf(ConversationCompletionKey to "done-run"),
+            runUsageAnchors(listOf(activeRow, completionRow), setOf("done-run")),
+        )
+
+        val activeActions =
+            resolveTurnActions(
+                row = activeRow,
+                transcript = null,
+                usageAnchors = emptyMap(),
+                usageResults = emptyMap(),
+                debugRunLinksEnabled = true,
+                shareSelectionActive = false,
+                canShareReply = true,
+                canForkReply = true,
+            )
+        assertEquals("live-run", activeActions?.activeDebugRunId)
+        assertEquals(true, activeActions?.isVisible)
+
+        val hiddenActiveActions =
+            resolveTurnActions(
+                row = activeRow,
+                transcript = null,
+                usageAnchors = emptyMap(),
+                usageResults = emptyMap(),
+                debugRunLinksEnabled = false,
+                shareSelectionActive = false,
+                canShareReply = true,
+                canForkReply = true,
+            )
+        assertEquals(false, hiddenActiveActions?.isVisible)
+
+        val emptyUsage = RunUsageResult(0, null)
+        val emptyUsageCompletion =
+            resolveTurnActions(
+                row = completionRow,
+                transcript = null,
+                usageAnchors = mapOf(ConversationCompletionKey to "done-run"),
+                usageResults = mapOf("done-run" to emptyUsage),
+                debugRunLinksEnabled = false,
+                shareSelectionActive = false,
+                canShareReply = false,
+                canForkReply = false,
+            )
+        assertEquals("done-run", emptyUsageCompletion?.usageRunId)
+        assertEquals(false, emptyUsageCompletion?.isVisible)
+
+        assertNull(
+            resolveTurnActions(
+                row = completionRow,
+                transcript = null,
+                usageAnchors = mapOf(ConversationCompletionKey to "done-run"),
+                usageResults = emptyMap(),
+                debugRunLinksEnabled = true,
+                shareSelectionActive = true,
+                canShareReply = true,
+                canForkReply = true,
+            ),
+        )
     }
 
     @Test

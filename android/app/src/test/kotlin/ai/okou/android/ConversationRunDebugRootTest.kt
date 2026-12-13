@@ -328,10 +328,159 @@ class ConversationRunDebugRootTest {
     }
 
     @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun debugSwitchEnabledShowsRunDebugLinkDuringProcessingAndTransitionsWithoutDuplicates() {
+        app.settings.enabledFeatureSwitches = listOf("_debug")
+        val liveRunId = "44444444-4444-4444-8444-444444444444"
+        val longPrompt = (1..24).joinToString("\\n") { "Processing prompt line $it" }
+        val promptEvent =
+            historyEventWire(
+                "51385000-0000-4000-8000-000000000051",
+                1,
+                type = "input.prompt",
+                payload =
+                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$longPrompt"}]}}""",
+                run = liveRunId,
+            )
+        app.transport.setHistoryEvents(CHAT_PERSONAL, listOf(promptEvent))
+
+        openPersonalChat(expectedText = app.getString(R.string.conversation_processing))
+        waitForDebugState(expected = true)
+
+        val debugButtons =
+            compose.onAllNodes(hasContentDescription("View run logs") and hasClickAction())
+        debugButtons.assertCountEquals(1)
+        compose.onAllNodes(hasTestTag("conversation_reply_actions")).assertCountEquals(1)
+        val viewport = compose.onNodeWithTag("conversation").getUnclippedBoundsInRoot()
+        val actions = compose.onNodeWithTag("conversation_reply_actions").getUnclippedBoundsInRoot()
+        assertEquals(12f, (viewport.bottom - actions.bottom).value, 1f)
+
+        val shadowApp = shadowOf(app)
+        compose.runOnIdle { shadowApp.checkActivities(true) }
+        try {
+            debugButtons[0].performClick()
+            compose.waitUntilExactlyOneExists(hasText("Couldn’t open a browser."), 10_000)
+        } finally {
+            compose.runOnIdle { shadowApp.checkActivities(false) }
+        }
+
+        // First streamed reply arrives: action ownership moves from activity row to reply with zero
+        // duplicate action bars.
+        app.transport.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(
+                promptEvent,
+                historyEventWire(
+                    "51385000-0000-4000-8000-000000000052",
+                    2,
+                    payload = """{"content":${JsonPrimitive("First streamed reply")}}""",
+                    run = liveRunId,
+                ),
+            ),
+        )
+        compose.runOnIdle { historyModel().refresh() }
+        compose.waitUntilExactlyOneExists(hasText("First streamed reply"), 10_000)
+
+        compose.onAllNodes(hasTestTag("conversation_reply_actions")).assertCountEquals(1)
+        debugButtons.assertCountEquals(1)
+        val copyButton = compose.onNode(hasContentDescription("Copy reply") and hasClickAction())
+        copyButton.assertIsDisplayed()
+        assertEquals(
+            32f,
+            (copyButton.getUnclippedBoundsInRoot().left -
+                    debugButtons[0].getUnclippedBoundsInRoot().left)
+                .value,
+            1f,
+        )
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun debugSwitchDisabledHidesActionBarDuringProcessingTurn() {
+        app.settings.enabledFeatureSwitches = emptyList()
+        val liveRunId = "55555555-5555-4555-8555-555555555555"
+        app.transport.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(
+                historyEventWire(
+                    "51385000-0000-4000-8000-000000000061",
+                    1,
+                    type = "input.prompt",
+                    payload =
+                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Working quietly"}]}}""",
+                    run = liveRunId,
+                ),
+            ),
+        )
+
+        openPersonalChat(expectedText = app.getString(R.string.conversation_processing))
+        waitForDebugState(expected = false)
+
+        compose.onNodeWithTag("conversation_reply_actions").assertDoesNotExist()
+        compose.onNodeWithContentDescription("View run logs").assertDoesNotExist()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun debugSwitchEnabledShowsRunDebugLinkOnTextlessCompletedTurn() {
+        app.settings.enabledFeatureSwitches = listOf("_debug")
+        val completedRunId = "66666666-6666-4666-8666-666666666666"
+        val promptId = "51385000-0000-4000-8000-000000000071"
+        app.transport.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(
+                historyEventWire(
+                    promptId,
+                    1,
+                    type = "input.prompt",
+                    payload =
+                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Run silent tool"}]}}""",
+                    run = completedRunId,
+                ),
+                historyEventWire(
+                    HISTORY_LAST_EVENT,
+                    2,
+                    type = "run.completed",
+                    payload = "null",
+                    run = completedRunId,
+                ),
+            ),
+        )
+
+        openPersonalChat(expectedText = "Run silent tool")
+        waitForDebugState(expected = true)
+
+        val prompt = compose.onNodeWithTag("message_$promptId").getUnclippedBoundsInRoot()
+        val actions = compose.onNodeWithTag("conversation_reply_actions").getUnclippedBoundsInRoot()
+        val finishMark =
+            compose.onNodeWithTag("conversation_finish_mark").getUnclippedBoundsInRoot()
+        val debugButton =
+            compose.onNode(hasContentDescription("View run logs") and hasClickAction())
+        debugButton.assertIsDisplayed()
+        assertEquals(8f, (actions.top - prompt.bottom).value, 1f)
+        assertEquals(16f, (finishMark.top - actions.bottom).value, 1f)
+
+        debugButton.performClick()
+        val intent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
+        assertEquals("https://debug.okou.ai/runs/$completedRunId", intent.dataString)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
     private fun openPersonalChat(expectedText: String) {
         compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
         compose.onNodeWithText("Personal chat").performClick()
         compose.waitUntilExactlyOneExists(hasText(expectedText), 10_000)
+    }
+
+    private fun historyModel() = compose.runOnIdle {
+        checkNotNull(
+                ViewModelProvider(compose.activity)[SessionModel::class.java]
+                    .uiState
+                    .value
+                    .ready
+                    ?.chats,
+            )
+            .history
     }
 
     private fun settingsModel() = compose.runOnIdle {

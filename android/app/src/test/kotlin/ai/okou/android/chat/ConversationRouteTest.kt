@@ -291,15 +291,10 @@ class ConversationRouteTest {
                 Column(Modifier.padding(horizontal = 16.dp)) {
                     ConversationMessageRow(message)
                     ConversationReplyActions(
-                        message.replyTarget?.message,
-                        artifacts = null,
-                        onCopyFeedback = {},
-                        onShare = null,
-                        shareOpened = false,
-                        usageRunId = null,
-                        usageResult = null,
-                        onUsage = {},
-                        usageOpened = false,
+                        actions =
+                            ResolvedTurnActions(
+                                copyReply = message.turnActions?.reply?.message,
+                            ),
                     )
                 }
             }

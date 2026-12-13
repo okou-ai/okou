@@ -37,6 +37,7 @@ internal data class ConversationCompletion(
     /** The completed user input a follow-up for this row is requested with, when one exists. */
     val followupKey: String? = null,
     val terminalSequence: Long? = null,
+    override val turnActions: ConversationTurnActions? = null,
 ) : ConversationTimelineRow {
     override val key = ConversationCompletionKey
 }
@@ -47,6 +48,16 @@ internal data class ConversationTurns(
     val messages: List<ConversationMessage>,
     val completion: ConversationCompletion?,
 )
+
+internal data class ConversationTurnActions(
+    val runId: String? = null,
+    val reply: ConversationReplyTarget? = null,
+) {
+    init {
+        require(runId == null || runId.isNotBlank()) { "Turn action runId must not be blank" }
+        require(runId != null || reply != null) { "Turn actions require a runId or reply target" }
+    }
+}
 
 internal data class ConversationReplyTarget(
     val message: HistoryMessage,
@@ -257,30 +268,34 @@ internal fun conversationTurns(
                     )
                 }
             }
+            val turnRunId = runId?.takeIf { it.isNotBlank() }
+            val replyTarget = latestReply?.let {
+                ConversationReplyTarget(
+                    it,
+                    input?.id,
+                    phase,
+                    if (phase == ReplyPhase.Replying || it.streaming) null
+                    else replies.lastOrNull { output -> output.canFork() },
+                )
+            }
+            val turnActions =
+                if (turnRunId != null || replyTarget != null) {
+                    ConversationTurnActions(runId = turnRunId, reply = replyTarget)
+                } else {
+                    null
+                }
             val last = getOrNull(firstRowOfTurn)
-            if (last != null && (last.message.hasReplyBody() || last.message.isTurnFeedback())) {
-                this[firstRowOfTurn] =
-                    last.copy(
-                        turnEnd = true,
-                        replyTarget =
-                            latestReply?.let {
-                                ConversationReplyTarget(
-                                    it,
-                                    input?.id,
-                                    phase,
-                                    if (phase == ReplyPhase.Replying || it.streaming) null
-                                    else replies.lastOrNull { output -> output.canFork() },
-                                )
-                            },
-                    )
+            if (last != null && turnActions != null) {
+                this[firstRowOfTurn] = last.copy(turnActions = turnActions)
             }
             if (latestTurn && (input != null || terminal != null || latestReply != null)) {
                 if (terminal?.status == "run.completed") {
                     completion =
                         ConversationCompletion(
-                            getOrNull(firstRowOfTurn)?.key,
+                            last?.key,
                             end,
                             terminalSequence = terminal.sourceSeqId,
+                            turnActions = if (last == null) turnActions else null,
                         )
                 }
                 latestTurn = false

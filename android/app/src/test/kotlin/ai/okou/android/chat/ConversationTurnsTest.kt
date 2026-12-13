@@ -366,13 +366,89 @@ class ConversationTurnsTest {
                 row(5),
                 row(6, "run.failed"),
             )
-        val forks = timeline.messages.mapNotNull { it.replyTarget?.forkMessage }
+        val forks = timeline.messages.mapNotNull { it.turnActions?.reply?.forkMessage }
         assertEquals(setOf("event-3", "event-5"), forks.map { it.id }.toSet())
         val reply = forks.first()
         assertFalse(reply.copy(streaming = true).canFork())
         assertFalse(reply.copy(sourceSeqId = null).canFork())
         assertFalse(reply.copy(runId = null).canFork())
         assertFalse(reply.copy(status = "run.completed").canFork())
+    }
+
+    @Test
+    fun textlessCompletedTurnAttachesRunActionsToUserPromptAndAnchorsCompletion() {
+        val timeline = content(row(1, "input.prompt"), row(2, "run.completed"))
+        val prompt = timeline.messages.single()
+        assertEquals("event-1", prompt.key)
+        assertEquals(ConversationTurnActions(runId = HISTORY_RUN), prompt.turnActions)
+        assertEquals("event-1", timeline.completion?.anchorKey)
+        assertNull(timeline.completion?.turnActions)
+    }
+
+    @Test
+    fun steeredTurnEndingWithEmptyCompletionAttachesRunActionsToEachTurn() {
+        val timeline =
+            content(
+                row(1, "input.prompt"),
+                row(2, "output.message"),
+                row(3, "input.prompt"),
+                row(4, "run.completed"),
+            )
+        assertEquals(listOf("event-1", "event-2", "event-3"), timeline.messages.map { it.key })
+        assertNull(timeline.messages[0].turnActions)
+        assertEquals(HISTORY_RUN, timeline.messages[1].turnActions?.runId)
+        assertEquals("event-2", timeline.messages[1].turnActions?.reply?.message?.id)
+        assertEquals(ConversationTurnActions(runId = HISTORY_RUN), timeline.messages[2].turnActions)
+        assertEquals("event-3", timeline.completion?.anchorKey)
+        assertNull(timeline.completion?.turnActions)
+    }
+
+    @Test
+    fun promptlessEmptyCompletionCarriesTurnActionsOnCompletionRow() {
+        val timeline = content(row(1, "run.completed"))
+        assertTrue(timeline.messages.isEmpty())
+        assertNull(timeline.completion?.anchorKey)
+        assertEquals(ConversationTurnActions(runId = HISTORY_RUN), timeline.completion?.turnActions)
+    }
+
+    @Test
+    fun conversationTimelineTransfersActionsToProcessingActivityAndRestoresWhenActivityClears() {
+        val active = content(row(1, "input.prompt"))
+        val prompt = active.messages.single()
+        assertEquals(ConversationTurnActions(runId = HISTORY_RUN), prompt.turnActions)
+
+        val running =
+            conversationTimeline(
+                content = active.messages,
+                activity = ai.okou.android.R.string.conversation_processing,
+                activeMessage = prompt,
+                replying = false,
+                completion = null,
+                summarizeRun = HISTORY_RUN,
+                nextModelNotice = null,
+            )
+        val activityRow = running.first() as ConversationActivityRow
+        val promptRow = running[1] as ConversationMessage
+        assertTrue(activityRow.showHeader)
+        assertEquals(ConversationTurnActions(runId = HISTORY_RUN), activityRow.turnActions)
+        assertNull(promptRow.turnActions)
+
+        // When stop settles and clears the active activity before run.cancelled arrives, the
+        // user prompt retains its turn actions with zero duplication.
+        val settled =
+            conversationTimeline(
+                content = active.messages,
+                activity = null,
+                activeMessage = null,
+                replying = false,
+                completion = null,
+                summarizeRun = null,
+                nextModelNotice = null,
+            )
+        assertEquals(
+            ConversationTurnActions(runId = HISTORY_RUN),
+            (settled.single() as ConversationMessage).turnActions,
+        )
     }
 
     private fun row(

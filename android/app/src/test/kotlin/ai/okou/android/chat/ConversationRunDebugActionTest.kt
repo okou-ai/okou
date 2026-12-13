@@ -66,33 +66,27 @@ class ConversationRunDebugActionTest {
     }
 
     @Test
-    fun hasVisibleReplyActionsIncludesDebugRunIdWhenNoOtherActionExists() {
+    fun resolvedTurnActionsVisibilityReflectsAnyEligibleAction() {
+        assertFalse(ResolvedTurnActions().isVisible)
+        assertFalse(ResolvedTurnActions(debugRunId = "   ").isVisible)
         assertFalse(
-            hasVisibleReplyActions(
-                reply = null,
-                canShare = false,
-                usageRunId = null,
-                usageResult = null,
-                debugRunId = null,
-            ),
+            ResolvedTurnActions(
+                    usageRunId = SAMPLE_RUN_ID,
+                    usageResult = RunUsageResult(revision = 0L, usage = null),
+                )
+                .isVisible,
         )
-        assertFalse(
-            hasVisibleReplyActions(
-                reply = null,
-                canShare = false,
-                usageRunId = null,
-                usageResult = null,
-                debugRunId = "   ",
-            ),
-        )
+        assertTrue(ResolvedTurnActions(debugRunId = SAMPLE_RUN_ID).isVisible)
+        assertTrue(ResolvedTurnActions(copyReply = sampleReply()).isVisible)
+        assertTrue(ResolvedTurnActions(shareReplyId = "reply-1").isVisible)
+        assertTrue(ResolvedTurnActions(forkMessage = sampleReply()).isVisible)
+        assertTrue(ResolvedTurnActions(usageRunId = SAMPLE_RUN_ID).isVisible)
         assertTrue(
-            hasVisibleReplyActions(
-                reply = null,
-                canShare = false,
-                usageRunId = null,
-                usageResult = null,
-                debugRunId = SAMPLE_RUN_ID,
-            ),
+            ResolvedTurnActions(
+                    usageRunId = SAMPLE_RUN_ID,
+                    usageResult = sampleUsageResult(),
+                )
+                .isVisible,
         )
     }
 
@@ -101,16 +95,7 @@ class ConversationRunDebugActionTest {
         compose.setContent {
             OkouTheme {
                 ConversationReplyActions(
-                    reply = null,
-                    artifacts = null,
-                    onCopyFeedback = {},
-                    onShare = null,
-                    shareOpened = false,
-                    usageRunId = null,
-                    usageResult = null,
-                    onUsage = {},
-                    usageOpened = false,
-                    debugRunId = "  ",
+                    actions = ResolvedTurnActions(debugRunId = "  "),
                 )
             }
         }
@@ -129,16 +114,15 @@ class ConversationRunDebugActionTest {
                 Column(Modifier.padding(horizontal = 24.dp)) {
                     ConversationMessageRow(ConversationMessage(reply))
                     ConversationReplyActions(
-                        reply = reply,
-                        artifacts = null,
-                        onCopyFeedback = {},
+                        actions =
+                            ResolvedTurnActions(
+                                debugRunId = SAMPLE_RUN_ID,
+                                copyReply = reply,
+                                shareReplyId = reply.id,
+                                usageRunId = SAMPLE_RUN_ID,
+                                usageResult = usage,
+                            ),
                         onShare = { true },
-                        shareOpened = false,
-                        usageRunId = SAMPLE_RUN_ID,
-                        usageResult = usage,
-                        onUsage = {},
-                        usageOpened = false,
-                        debugRunId = SAMPLE_RUN_ID,
                     )
                 }
             }
@@ -186,16 +170,13 @@ class ConversationRunDebugActionTest {
                     Column(Modifier.padding(horizontal = 24.dp)) {
                         ConversationMessageRow(ConversationMessage(reply))
                         ConversationReplyActions(
-                            reply = reply,
-                            artifacts = null,
-                            onCopyFeedback = {},
+                            actions =
+                                ResolvedTurnActions(
+                                    debugRunId = SAMPLE_RUN_ID,
+                                    copyReply = reply,
+                                    shareReplyId = reply.id,
+                                ),
                             onShare = { true },
-                            shareOpened = false,
-                            usageRunId = null,
-                            usageResult = null,
-                            onUsage = {},
-                            usageOpened = false,
-                            debugRunId = SAMPLE_RUN_ID,
                         )
                     }
                 }
@@ -235,16 +216,15 @@ class ConversationRunDebugActionTest {
                     Column(Modifier.width(320.dp).padding(horizontal = 24.dp)) {
                         ConversationMessageRow(ConversationMessage(reply))
                         ConversationReplyActions(
-                            reply = reply,
-                            artifacts = null,
-                            onCopyFeedback = {},
+                            actions =
+                                ResolvedTurnActions(
+                                    debugRunId = SAMPLE_RUN_ID,
+                                    copyReply = reply,
+                                    shareReplyId = reply.id,
+                                    usageRunId = SAMPLE_RUN_ID,
+                                    usageResult = usage,
+                                ),
                             onShare = { true },
-                            shareOpened = false,
-                            usageRunId = SAMPLE_RUN_ID,
-                            usageResult = usage,
-                            onUsage = {},
-                            usageOpened = false,
-                            debugRunId = SAMPLE_RUN_ID,
                         )
                     }
                 }
@@ -307,16 +287,7 @@ class ConversationRunDebugActionTest {
             ) {
                 OkouTheme {
                     ConversationReplyActions(
-                        reply = null,
-                        artifacts = null,
-                        onCopyFeedback = {},
-                        onShare = null,
-                        shareOpened = false,
-                        usageRunId = null,
-                        usageResult = null,
-                        onUsage = {},
-                        usageOpened = false,
-                        debugRunId = SAMPLE_RUN_ID,
+                        actions = ResolvedTurnActions(debugRunId = SAMPLE_RUN_ID),
                     )
                 }
             }
