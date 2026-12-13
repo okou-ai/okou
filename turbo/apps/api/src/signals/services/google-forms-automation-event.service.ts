@@ -16,15 +16,20 @@ import {
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import { command } from "ccstate";
 import { and, asc, eq, ne, sql } from "drizzle-orm";
-import { OAuth2Client } from "google-auth-library";
+
 import { literal, object, string, type infer as zInfer } from "zod";
 
 import { optionalEnv } from "../../lib/env";
+import {
+  verifyGooglePubSubPush,
+  type GooglePubSubResult,
+} from "./google-pubsub.service";
 import { logger } from "../../lib/log";
-import { testOverride } from "../../lib/singleton";
+
 import { now, nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
-import { safeJsonParse, settle, tapError } from "../utils";
+import { safeJsonParse, settle } from "../utils";
+import { resolveGoogleFormsAccess$ } from "./automation-connector-access.service";
 import { workflowAutomationColumns } from "./autonomy-budget-schema.service";
 import {
   AutomationEventSourceTiming,
@@ -40,7 +45,6 @@ import {
   googleFormResponsesSchema,
   type GoogleFormsWatchStateRow,
   type GoogleFormsFetchResult,
-  resolveGoogleFormsAccess$,
   googleFormsFetchJson,
   responsesListUrl,
   reconcileGoogleFormsWatchState$,
@@ -66,72 +70,6 @@ const pubSubPushSchema = object({
 });
 
 type GoogleFormResponse = zInfer<typeof googleFormResponseSchema>;
-
-interface PubSubOidcClaims {
-  readonly email: string | null;
-  readonly emailVerified: boolean;
-}
-
-type PubSubOidcVerifier = (
-  token: string,
-  audience: string,
-  signal: AbortSignal,
-) => Promise<PubSubOidcClaims>;
-
-const pubSubOidcVerifierOverride = testOverride<PubSubOidcVerifier | undefined>(
-  () => {
-    return undefined;
-  },
-);
-
-async function defaultPubSubOidcVerifier(
-  token: string,
-  audience: string,
-  signal: AbortSignal,
-): Promise<PubSubOidcClaims> {
-  const client = new OAuth2Client();
-  const ticket = await client.verifyIdToken({ idToken: token, audience });
-  signal.throwIfAborted();
-  const payload = ticket.getPayload();
-  return {
-    email: payload?.email ?? null,
-    emailVerified: payload?.email_verified === true,
-  };
-}
-
-async function verifyPubSubOidc(
-  args: {
-    readonly authorization: string | null;
-  },
-  signal: AbortSignal,
-): Promise<
-  | { readonly kind: "ok" }
-  | { readonly kind: "unauthorized" }
-  | { readonly kind: "config_error"; readonly message: string }
-> {
-  const audience = optionalEnv("GOOGLE_FORMS_PUBSUB_PUSH_AUDIENCE");
-  const expectedEmail = optionalEnv(
-    "GOOGLE_FORMS_PUBSUB_PUSH_SERVICE_ACCOUNT_EMAIL",
-  );
-  if (!audience || !expectedEmail) {
-    return {
-      kind: "config_error",
-      message: "Google Forms Pub/Sub push OIDC env vars are not configured",
-    };
-  }
-  if (!args.authorization?.startsWith("Bearer ")) {
-    return { kind: "unauthorized" };
-  }
-  const verifier =
-    pubSubOidcVerifierOverride.get() ?? defaultPubSubOidcVerifier;
-  const claims = await tapError(
-    verifier(args.authorization.slice("Bearer ".length), audience, signal),
-  );
-  signal.throwIfAborted();
-  return claims?.email === expectedEmail && claims.emailVerified
-    ? { kind: "ok" }
-    : { kind: "unauthorized" };
-}
 
 function decodePubSubPush(rawBody: string):
   | {
@@ -646,18 +584,6 @@ const dispatchGoogleFormsWatchState$ = command(
   },
 );
 
-type GoogleFormsPubSubPushResult =
-  | {
-      readonly kind: "ok";
-      readonly watchStates: number;
-      readonly dispatched: number;
-      readonly duplicates: number;
-    }
-  | { readonly kind: "unauthorized" }
-  | { readonly kind: "bad_request"; readonly message: string }
-  | { readonly kind: "config_error"; readonly message: string }
-  | { readonly kind: "run_error"; readonly message: string };
-
 export const dispatchGoogleFormsPubSubPush$ = command(
   async (
     { set },
@@ -667,11 +593,10 @@ export const dispatchGoogleFormsPubSubPush$ = command(
       readonly apiStartTime: number;
     },
     signal: AbortSignal,
-  ): Promise<GoogleFormsPubSubPushResult> => {
-    const auth = await verifyPubSubOidc(
-      {
-        authorization: args.authorization,
-      },
+  ): Promise<GooglePubSubResult> => {
+    const auth = await verifyGooglePubSubPush(
+      "forms",
+      args.authorization,
       signal,
     );
     signal.throwIfAborted();
