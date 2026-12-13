@@ -1,6 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.FeedbackReceipt
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.artifacts.ArtifactContent
 import ai.okou.android.artifacts.ArtifactExportFeedback
@@ -29,11 +31,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -177,7 +179,10 @@ internal fun ChatDiagramViewer(
     onBack: () -> Unit,
     current: () -> Boolean,
 ) {
-    LaunchedEffect(diagram) { diagram.prepare() }
+    LaunchedWhenInteractive(diagram) { diagram.prepare() }
+    val interactive by rememberUpdatedState(LocalDestinationInteractive.current)
+    fun canExport() = interactive && current()
+
     val bitmap = diagram.image ?: diagram.preview
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -199,12 +204,12 @@ internal fun ChatDiagramViewer(
             !diagram.picking &&
             !sharing &&
             result?.second != ArtifactSaveResult.Saving &&
-            current()
+            canExport()
 
     val save =
         rememberLauncherForActivityResult(CreateDocument(PngType)) { uri ->
             val selected = diagram.finishPicker() ?: return@rememberLauncherForActivityResult
-            if (uri == null || !current()) return@rememberLauncherForActivityResult
+            if (uri == null || !canExport()) return@rememberLauncherForActivityResult
             result = MermaidChatImageSource to ArtifactSaveResult.Saving
             scope.launch {
                 val outcome = selected.writeDiagram {
@@ -231,7 +236,7 @@ internal fun ChatDiagramViewer(
                 try {
                     shareOriginalFile(context, DiagramFile, PngType) { file ->
                         val written = selected.writeDiagram { file.outputStream() }
-                        if (current()) written else ArtifactSaveResult.Denied
+                        if (canExport()) written else ArtifactSaveResult.Denied
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -240,7 +245,7 @@ internal fun ChatDiagramViewer(
                 } finally {
                     sharing = false
                 }
-            if (outcome != ArtifactSaveResult.Saved && current())
+            if (outcome != ArtifactSaveResult.Saved && canExport())
                 failure = FeedbackReceipt(R.string.artifact_share_failed)
         }
     }

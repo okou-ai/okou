@@ -2190,6 +2190,9 @@ CSS, Shell (including Bash), YAML, TOML, Markdown, Swift, C, C++ and diff.
   system chooser and save through the system document picker. Keep the
   actions disabled during preparation and export. Show save confirmation
   or failure in the viewer. Cancelling the picker returns to the diagram.
+  Follow the [live destination rules](../shared/layout-and-navigation.md#primary-page-transitions)
+  during Back previews. Defer the larger render until the viewer is
+  interactive and discard a picker result delivered to an inactive viewer.
 - Give default chart labels `OnSurface` or `OnSurfaceVariant` and keep axes,
   borders, and gridlines visible on the card. Keep categorical and status hues
   distinct in both appearances. Use toned fills for dark appearance and verify
@@ -2457,7 +2460,8 @@ are reached through Find.
   Copy table, then Copy code before they finish. Paste only the code.
 - Zoom a wide diagram, save and share it, then open the resulting PNGs.
   Check dimensions and labels, cancellation, an unavailable destination,
-  a failed share, and Back to the original preview.
+  a failed share, an inactive viewer receiving a picker result, and Back
+  to the original preview.
 - In a wide window, expand Full Code. Cancel a Back gesture and verify the
   reader stays expanded. Commit the gesture or use toolbar Back and verify
   the exit continues as the list and conversation return.

@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import android.app.Activity
@@ -8,6 +9,8 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.net.Uri
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
@@ -125,6 +128,27 @@ class ConversationMermaidViewerTest {
     }
 
     @Test
+    fun coveredViewerDiscardsThePickerResultAndCanSaveAfterReturning() {
+        val interactive = mutableStateOf(true)
+        showDiagram(interactive = { interactive.value })
+        val destination = Uri.parse("content://save-fixture/covered.png")
+        val output = ByteArrayOutputStream()
+        shadowOf(compose.activity.contentResolver).registerOutputStream(destination, output)
+        pick(Activity.RESULT_OK, Intent().setData(destination)) {
+            compose.runOnIdle { interactive.value = false }
+            compose.waitForIdle()
+        }
+        compose.runOnIdle { interactive.value = true }
+        val next = Uri.parse("content://save-fixture/active.png")
+        val saved = ByteArrayOutputStream()
+        shadowOf(compose.activity.contentResolver).registerOutputStream(next, saved)
+        pick(Activity.RESULT_OK, Intent().setData(next))
+        compose.waitUntilExactlyOneExists(hasText("File saved"), 5_000)
+        assertEquals(0, output.size())
+        assertTrue(saved.size() > 0)
+    }
+
+    @Test
     fun wideDiagramGetsMoreZoomDetailWithoutReplacingTheCachedPreview() {
         val renderer = ConversationMermaidRenderer(compose.activity.applicationContext)
         val wide =
@@ -139,13 +163,18 @@ class ConversationMermaidViewerTest {
         }
     }
 
-    private fun showDiagram(current: () -> Boolean = { true }): MermaidDiagramVisit {
+    private fun showDiagram(
+        interactive: () -> Boolean = { true },
+        current: () -> Boolean = { true },
+    ): MermaidDiagramVisit {
         val renderer = ConversationMermaidRenderer(compose.activity.applicationContext)
         val preview = checkNotNull(runBlocking { renderer.render(request) }.bitmap)
         val visit = MermaidDiagramVisit(preview, renderer, request)
         compose.setContent {
             OkouTheme(false) {
-                ChatDiagramViewer(visit, "Mermaid diagram", false, {}, current)
+                CompositionLocalProvider(LocalDestinationInteractive provides interactive()) {
+                    ChatDiagramViewer(visit, "Mermaid diagram", false, {}, current)
+                }
             }
         }
         return visit
@@ -163,8 +192,8 @@ class ConversationMermaidViewerTest {
         assertEquals(Intent.ACTION_CREATE_DOCUMENT, launch.intent.action)
         assertEquals("image/png", launch.intent.type)
         assertEquals("diagram.png", launch.intent.getStringExtra(Intent.EXTRA_TITLE))
+        beforeResult()
         compose.activityRule.scenario.onActivity {
-            beforeResult()
             assertTrue(it.activityResultRegistry.dispatchResult(launch.requestCode, code, result))
         }
     }

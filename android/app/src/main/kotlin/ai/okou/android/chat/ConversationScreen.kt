@@ -1031,7 +1031,7 @@ internal fun ConversationRoute(
                 }
                 val codeFocus = LocalFocusManager.current
                 val codeKeyboard = LocalSoftwareKeyboardController.current
-                // Reply and table formatting can finish after another block has already been copied.
+                // Pending formatting must not overwrite a later copy.
                 val copyJob = remember(threadId) { LatestCopyJob() }
                 val code = codeReading?.let { reading ->
                     ConversationCodeActions(
