@@ -83,7 +83,6 @@ import androidx.pdf.PdfPasswordException
 import androidx.pdf.SandboxedPdfLoader
 import androidx.pdf.compose.PdfViewer
 import androidx.pdf.compose.rememberPdfViewerState
-import androidx.pdf.view.PdfView
 import java.io.Closeable
 import java.io.File
 import java.util.concurrent.atomic.AtomicReference
@@ -97,12 +96,14 @@ import okhttp3.HttpUrl
 
 private const val PdfSkeletonAspectRatio = 3f / 4f
 private const val PdfZoomLockFactor = 1.02f
+private const val PdfMinZoom = 0.5f
+private const val PdfMaxZoom = 25.0f
 
 internal fun pdfFitToWidthZoom(
     viewportWidthPx: Int,
     pageWidthPt: Int,
-    minZoom: Float = PdfView.MIN_PERMISSIBLE_ZOOM,
-    maxZoom: Float = PdfView.MAX_PERMISSIBLE_ZOOM,
+    minZoom: Float = PdfMinZoom,
+    maxZoom: Float = PdfMaxZoom,
 ): Float? {
     if (viewportWidthPx <= 0 || pageWidthPt <= 0) return null
     return (viewportWidthPx.toFloat() / pageWidthPt.toFloat()).coerceIn(minZoom, maxZoom)
@@ -112,8 +113,8 @@ internal fun pdfZoomLocksPaging(
     zoom: Float,
     viewportWidthPx: Int,
     pageWidthPt: Int,
-    minZoom: Float = PdfView.MIN_PERMISSIBLE_ZOOM,
-    maxZoom: Float = PdfView.MAX_PERMISSIBLE_ZOOM,
+    minZoom: Float = PdfMinZoom,
+    maxZoom: Float = PdfMaxZoom,
 ): Boolean {
     val fitZoom = pdfFitToWidthZoom(viewportWidthPx, pageWidthPt, minZoom, maxZoom) ?: return false
     return zoom > fitZoom * PdfZoomLockFactor
@@ -576,6 +577,8 @@ internal fun PdfViewerPage(
                         modifier = Modifier.fillMaxSize().testTag("artifact_pdf_surface"),
                         isFormFillingEnabled = false,
                         isImageSelectionEnabled = false,
+                        minZoom = PdfMinZoom,
+                        maxZoom = PdfMaxZoom,
                         onUrlLinkClicked = { uri ->
                             val validated = validatePdfExternalLink(uri)
                             if (validated != null) {
