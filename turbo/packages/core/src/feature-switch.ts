@@ -97,7 +97,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.LiveAgentContext]: {
     maintainer: "ethan@okou.ai",
     description:
-      "Show run duration, tokens, generation speed and context in chat. Keep diagnostics for 7 days. Requires Sandbox nodes.",
+      "Show tokens, generation speed and context beside the thinking indicator during a run. Requires Sandbox nodes.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },

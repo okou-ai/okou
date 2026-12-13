@@ -814,7 +814,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         "okou generate -h",
         "okou connector permission-request",
         "okou instructions view",
-        "okou workflow create|edit <name>",
+        "Create and edit durable content with `--instruction` or `--instruction-file`",
         "# Current User Info",
         "Name: Ava Lin",
         `Email: ${actor.email}`,
@@ -822,7 +822,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         "# Current Integration",
         "You are currently running inside: Web",
         "# Integration Note",
-        "okou web download-file -h",
+        "okou web upload-file -h",
       ];
       let cursor = -1;
       for (const snippet of orderedSnippets) {

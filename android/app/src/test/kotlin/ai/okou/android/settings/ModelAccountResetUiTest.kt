@@ -13,12 +13,15 @@ import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemSubsc
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemSubscriptionUsageWeekly
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
 import ai.okou.android.state.SettingsDestination
+import android.icu.util.Calendar
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
@@ -51,6 +54,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -60,12 +65,18 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.platform.app.InstrumentationRegistry
+import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -177,6 +188,96 @@ class ModelAccountResetUiTest {
         compose.onNode(hasText("Resets available") and hasText("1")).assertExists()
         compose.onAllNodesWithText("Reset usage").assertCountEquals(2)
         compose.onAllNodesWithText("Expires", substring = true).assertCountEquals(1)
+    }
+
+    @Test
+    fun expirationWithin24HoursUsesErrorMediumTextInLightAndDarkThemes() {
+        val localAnchor =
+            Calendar.getInstance(Locale.US).apply {
+                set(2025, Calendar.DECEMBER, 6, 23, 0, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+        val anchorNowMillis = localAnchor.timeInMillis
+        val anchorInstant = Instant.fromEpochMilliseconds(anchorNowMillis)
+        val sameDayImminent = (anchorInstant + 30.minutes).toString()
+        val crossMidnightImminent = (anchorInstant + 2.hours).toString()
+        val exact24hImminent = (anchorInstant + 24.hours).toString()
+        val beyond24h = (anchorInstant + 24.hours + 1.minutes).toString()
+
+        val dark = mutableStateOf(false)
+        val expiry = mutableStateOf(sameDayImminent)
+        var resolvedColors: ColorScheme? = null
+
+        compose.setContent {
+            OkouTheme(dark = dark.value) {
+                resolvedColors = MaterialTheme.colorScheme
+                val codex =
+                    account(
+                        id = "codex-active",
+                        email = "active@example.test",
+                        active = true,
+                        resetSupported = true,
+                        resetCredits = 2L,
+                        resetExpiry = expiry.value,
+                    )
+                Column(Modifier.width(360.dp)) {
+                    ModelAccounts(
+                        workspace = "Test workspace",
+                        state = WorkspaceSettingsState(accounts = SettingsRead(listOf(codex))),
+                        viewportHeight = 800.dp,
+                        activateAccount = {},
+                        openOnWeb = {},
+                        nowMillis = { anchorNowMillis },
+                    )
+                }
+            }
+        }
+
+        fun expiryLayout(): TextLayoutResult {
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText("Expires", substring = true).performSemanticsAction(
+                SemanticsActions.GetTextLayoutResult,
+            ) {
+                assertTrue(it(layouts))
+            }
+            return layouts.single()
+        }
+
+        val seenSchemes = mutableListOf<ColorScheme>()
+        for (isDark in listOf(false, true)) {
+            compose.runOnIdle { dark.value = isDark }
+            compose.waitForIdle()
+            val colors = requireNotNull(resolvedColors)
+            seenSchemes += colors
+            assertNotEquals(colors.error, colors.onSurfaceVariant)
+
+            compose.runOnIdle { expiry.value = sameDayImminent }
+            val sameDayLayout = expiryLayout()
+            assertTrue(sameDayLayout.layoutInput.text.text.contains("today"))
+            assertEquals(colors.error, sameDayLayout.layoutInput.style.color)
+            assertEquals(FontWeight.Medium, sameDayLayout.layoutInput.style.fontWeight)
+            assertEquals("tnum", sameDayLayout.layoutInput.style.fontFeatureSettings)
+
+            compose.runOnIdle { expiry.value = crossMidnightImminent }
+            val crossMidnightLayout = expiryLayout()
+            assertFalse(crossMidnightLayout.layoutInput.text.text.contains("today"))
+            assertEquals(colors.error, crossMidnightLayout.layoutInput.style.color)
+            assertEquals(FontWeight.Medium, crossMidnightLayout.layoutInput.style.fontWeight)
+            assertEquals("tnum", crossMidnightLayout.layoutInput.style.fontFeatureSettings)
+
+            compose.runOnIdle { expiry.value = exact24hImminent }
+            val exact24hLayout = expiryLayout()
+            assertEquals(colors.error, exact24hLayout.layoutInput.style.color)
+            assertEquals(FontWeight.Medium, exact24hLayout.layoutInput.style.fontWeight)
+            assertEquals("tnum", exact24hLayout.layoutInput.style.fontFeatureSettings)
+
+            compose.runOnIdle { expiry.value = beyond24h }
+            val beyond24hLayout = expiryLayout()
+            assertEquals(colors.onSurfaceVariant, beyond24hLayout.layoutInput.style.color)
+            assertEquals(FontWeight.Normal, beyond24hLayout.layoutInput.style.fontWeight)
+            assertEquals("tnum", beyond24hLayout.layoutInput.style.fontFeatureSettings)
+        }
+        assertNotEquals(seenSchemes[0].error, seenSchemes[1].error)
     }
 
     @Test

@@ -66,23 +66,20 @@ class ChatRunningWaveTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun runningDotContrastsWithOrdinaryAndSelectedRowsThroughoutThePulse() {
+    fun runningMarkContrastsWithOrdinaryAndSelectedRowsThroughoutTheCycle() {
         val frames =
             longArrayOf(
                 STATIC_RUNNING_FRAME,
                 0L,
-                624_000_000L,
-                1_080_000_000L,
-                1_164_000_000L,
-                // Previously failing frames near the easing endpoints.
-                1_247_999_553L,
-                1_247_999_680L,
-                1_247_999_809L,
-                1_248_000_000L,
-                1_800_000_000L,
-                2_399_999_617L,
-                2_400_000_000L,
+                200_000_000L,
+                400_000_000L,
+                799_999_999L,
+                800_000_000L,
+                1_200_000_000L,
+                1_599_999_999L,
+                1_600_000_000L,
             )
+        val paths = RunningWavePaths()
         for (palette in UserPreferencesColorTheme.entries) {
             for (dark in listOf(false, true)) {
                 val colors = resolvePalette(palette, dark)
@@ -93,76 +90,107 @@ class ChatRunningWaveTest {
                     )) {
                     for (frame in frames) {
                         val context = "$palette dark=$dark background=$background at ${frame}ns"
-                        val pixels = render(frame, colors, background)
-                        assertEquals(context, colors.secondary, pixels[32, 32])
-                        assertDotContrast(pixels, background, content, context)
+                        val pixels = render(frame, colors, background, paths)
+                        assertMarkContrast(pixels, colors.primary, background, content, context)
                     }
                 }
             }
         }
     }
 
-    private fun assertDotContrast(
+    private fun assertMarkContrast(
         pixels: PixelMap,
+        primary: Color,
         background: Color,
         content: Color,
         context: String,
     ) {
-        // At 4 px/dp the dot radius moves from 10 to 12 px.
-        assertTrue(
-            "$context missing gap",
-            (40..50).any { pixels[it, 32] == background && pixels[it + 1, 32] == background },
-        )
-        // Rest, hover and press layers cover both the dot and the row.
+        // The hollow center stays background across every frame so it never reads as an unread dot.
+        assertEquals("$context hollow center", background, pixels[32, 32])
+        // At 4 px/dp, r=19 px lies inside the solid four-petal ring (14.5 px < r < 23.5 px) at
+        // every angle.
+        val petalSamples = listOf(pixels[51, 32], pixels[13, 32], pixels[32, 51], pixels[32, 13])
+        for (sample in petalSamples) {
+            assertEquals("$context solid petal body", primary, sample)
+        }
+        // Rest, hover and press layers cover both the mark and the row.
         for (alpha in listOf(0f, 0.08f, 0.10f)) {
             val layer = content.copy(alpha = alpha)
-            val dot = layer.compositeOver(pixels[32, 32]).luminance()
+            val mark = layer.compositeOver(pixels[51, 32]).luminance()
             val row = layer.compositeOver(background).luminance()
-            val ratio = (maxOf(dot, row) + 0.05f) / (minOf(dot, row) + 0.05f)
+            val ratio = (maxOf(mark, row) + 0.05f) / (minOf(mark, row) + 0.05f)
             assertTrue("$context layer=$alpha contrast=$ratio", ratio >= 3f)
-            val ringContrast =
-                (52..61).maxOf {
-                    val ring = layer.compositeOver(pixels[it, 32]).luminance()
-                    (maxOf(ring, row) + 0.05f) / (minOf(ring, row) + 0.05f)
-                }
-            assertTrue("$context layer=$alpha ring contrast=$ringContrast", ringContrast >= 3f)
         }
     }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun ringRemainsVisibleWhileTheCenterAndRingBreathe() {
-        val start = render(0L)
-        val rising = render(624_000_000L)
-        val peak = render(1_248_000_000L)
-        val falling = render(1_824_000_000L)
-        val end = render(2_400_000_000L)
+    fun outerPetalsRotateByBeatWhileInnerOvalMorphsThroughCircleToOrthogonalOval() {
+        val beat0Start = render(0L)
+        val beat0Mid = render(400_000_000L)
+        val beat1Start = render(800_000_000L)
+        val beat1Mid = render(1_200_000_000L)
+        val wrap = render(1_600_000_000L)
 
-        assertEquals(1f, start[40, 32].alpha, 0f)
-        assertEquals(0f, start[43, 32].alpha, 0f)
-        assertEquals(0.8f, start[54, 32].alpha, 1f / 255f)
-        assertEquals(0.9f, rising[56, 32].alpha, 1f / 255f)
-        assertEquals(1f, peak[42, 32].alpha, 0f)
-        assertEquals(0f, peak[45, 32].alpha, 0f)
-        assertEquals(1f, peak[58, 32].alpha, 0f)
-        assertEquals(0.9f, falling[56, 32].alpha, 1f / 255f)
-        assertEquals(start[54, 32], end[54, 32])
+        // Outer four-petal tips sit on cardinal axes at beat rests (0°/90°/180°) and diagonals at
+        // mid-beats (45°/135°).
+        assertEquals(1f, beat0Start[60, 32].alpha, 0f)
+        assertEquals(0f, beat0Start[52, 52].alpha, 0f)
+        assertEquals(0f, beat0Mid[60, 32].alpha, 0f)
+        assertEquals(1f, beat0Mid[52, 52].alpha, 0f)
+        assertEquals(1f, beat1Start[60, 32].alpha, 0f)
+        assertEquals(0f, beat1Start[52, 52].alpha, 0f)
+        assertEquals(0f, beat1Mid[60, 32].alpha, 0f)
+        assertEquals(1f, beat1Mid[52, 52].alpha, 0f)
+
+        // Inner tilted oval (+24.59° from vertical):
+        // Beat 0 start: major axis (36, 22)/(38, 20) is hollow; 90°-rotated minor axis
+        // (41, 36)/(43, 38) is solid.
+        assertEquals(0f, beat0Start[36, 22].alpha, 0f)
+        assertEquals(0f, beat0Start[38, 20].alpha, 0f)
+        assertEquals(1f, beat0Start[41, 36].alpha, 0f)
+        assertEquals(1f, beat0Start[43, 38].alpha, 0f)
+
+        // Mid-beat 0: pure circle (r = 12.1 px) — both axes hollow at 10.5 px and solid at 13.2 px.
+        assertEquals(0f, beat0Mid[36, 22].alpha, 0f)
+        assertEquals(0f, beat0Mid[41, 36].alpha, 0f)
+        assertEquals(1f, beat0Mid[38, 20].alpha, 0f)
+        assertEquals(1f, beat0Mid[43, 38].alpha, 0f)
+
+        // Beat 1 start: 90°-orthogonal oval — original major axis is now solid, original minor axis
+        // is hollow.
+        assertEquals(1f, beat1Start[36, 22].alpha, 0f)
+        assertEquals(1f, beat1Start[38, 20].alpha, 0f)
+        assertEquals(0f, beat1Start[41, 36].alpha, 0f)
+        assertEquals(0f, beat1Start[43, 38].alpha, 0f)
+
+        // Mid-beat 1: returns through pure circle before wrapping cleanly back to beat 0 start.
+        assertEquals(0f, beat1Mid[36, 22].alpha, 0f)
+        assertEquals(0f, beat1Mid[41, 36].alpha, 0f)
+        assertEquals(1f, beat1Mid[38, 20].alpha, 0f)
+        assertEquals(1f, beat1Mid[43, 38].alpha, 0f)
+
+        assertEquals(beat0Start[60, 32], wrap[60, 32])
+        assertEquals(beat0Start[38, 20], wrap[38, 20])
+        assertEquals(beat0Start[41, 36], wrap[41, 36])
     }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun reducedMotionKeepsTheCenterAndRingStill() {
+    fun reducedMotionKeepsTheStaticUprightOkouMarkStill() {
         val pixels = render(STATIC_RUNNING_FRAME)
-        assertEquals(0f, pixels[3, 32].alpha, 0f)
-        assertEquals(1f, pixels[6, 32].alpha, 0f)
-        assertEquals(0f, pixels[17, 32].alpha, 0f)
-        assertEquals(1f, pixels[23, 32].alpha, 0f)
+        assertEquals(0f, pixels[32, 32].alpha, 0f)
+        assertEquals(1f, pixels[60, 32].alpha, 0f)
+        assertEquals(0f, pixels[52, 52].alpha, 0f)
+        assertEquals(0f, pixels[38, 20].alpha, 0f)
+        assertEquals(1f, pixels[41, 36].alpha, 0f)
     }
 
     private fun render(
         frame: Long,
         colors: ColorScheme = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false),
         background: Color = Color.Transparent,
+        paths: RunningWavePaths = RunningWavePaths(),
     ): PixelMap {
         val bitmap = ImageBitmap(64, 64)
         CanvasDrawScope().draw(
@@ -172,7 +200,7 @@ class ChatRunningWaveTest {
             Size(64f, 64f),
         ) {
             drawRect(background)
-            drawRunningWave(colors, frame, row = 0)
+            drawRunningWave(colors, frame, row = 0, paths = paths)
         }
         return bitmap.toPixelMap()
     }

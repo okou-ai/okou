@@ -115,11 +115,13 @@ mode to the app and system bars.
 - Use the page background under content and reading-edge fades. Use `OnSurface`
   for primary text and `OnSurfaceVariant` for supporting copy. Use `Primary`
   for unread, running, update-available, upload, and loading indicators.
-  The [chat running pulse](../features/inbox.md#running-pulse) uses
-  `Secondary` to distinguish it from the solid `Primary` unread dot. Use
+  The [chat running pulse](../features/inbox.md#running-pulse) shares the
+  `Primary` role with the unread dot and uses a hollow four-petal Okou mark
+  to distinguish the two states. Use
   `Error` for actionable account or authorization errors, field or upload
   failure, unavailable originals, confirmed email delivery failure (`Bounced`),
-  system incompatibility, and installation error. Run failure and temporary
+  system incompatibility, installation error, and imminent reset credit
+  expiration (24 hours or less remaining). Run failure and temporary
   update check/download failure use ordinary surfaces and supporting text.
   Snackbar uses its inverse roles.
 - On neutral surfaces use the theme's main text color for the independent
@@ -151,6 +153,7 @@ scopes, borders, and backgrounds when changing these surfaces.
 | [Inline composer mentions](../features/composer.md#at-sign-mention-suggestions)                               | Apply `SecondaryContainer` and `OnSecondaryContainer` to the reference text span with Medium weight.                                                                                                                                                              |
 | [Selected conversation share messages](../features/conversation.md#share-conversation)                        | The selected message row uses `SecondaryContainer` and `OnSecondaryContainer`.                                                                                                                                                                                    |
 | [Model account headers](../features/settings.md#model-accounts-and-quota)                                     | In a provider card group, active and standby headers share `SurfaceContainerLow` with their details. A native trailing Material 3 radio and semibold current status identify selection. |
+| [Model account reset credit expiration](../features/settings.md#model-accounts-and-quota)                     | When remaining duration is 24 hours or less, render the expiration text in `Error` with `Medium` weight on `SurfaceContainerLow`; keep `OnSurfaceVariant` regular weight beyond 24 hours. |
 | [For You read-only Send to](../features/for-you.md#directions-and-send-outcomes)                              | The read-only `InputChip` retains the enabled selected colors, including its `SecondaryContainer` background, throughout editing and submission.                                                                                                                  |
 | [App update preparing and downloading action](../features/app-updates.md#action-and-progress-appearance)      | Keep the primary button frame with a `SurfaceContainerHigh` container and `OnSurface` label. Once byte progress is known, show a 2dp line along the bottom with `Primary` fill on a `SecondaryContainer` track.                                                   |
 | [Workflow command label](../features/workflows.md#catalog-and-detail)                                         | Detail command badge uses `TertiaryContainer` container and `OnTertiaryContainer` text.                                                                                                                                                                           |

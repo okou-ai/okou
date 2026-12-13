@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.BuildConfig
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.definitivelyRejectedWrite
-import ai.okou.android.api.generated.ApiHeaders
 import ai.okou.android.api.generated.ConversationShareCreated
 import ai.okou.android.api.generated.ConversationShareVisibility
 import ai.okou.android.api.generated.ConversationShareVisibilityAudience
@@ -24,7 +23,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 interface ConversationShareService {
     suspend fun createConversationShare(
@@ -145,7 +143,8 @@ internal fun List<ConversationMessage>.sharedAttachmentNames(): Map<String, Stri
 
 internal fun HistoryMessage.hasIncompleteSharePreview(): Boolean = blocks.needsPreviewWarning()
 
-private fun List<HistoryBlock>.needsPreviewWarning(): Boolean = any { block ->
+private fun List<HistoryBlock>.needsPreviewWarning(): Boolean = indices.any { index ->
+    val block = this[index]
     when (block.kind) {
         HistoryBlockKind.Unsupported -> true
         HistoryBlockKind.Attachment -> block.title.isNullOrBlank()
@@ -156,37 +155,12 @@ private fun List<HistoryBlock>.needsPreviewWarning(): Boolean = any { block ->
             when (block.inlineReference) {
                 null -> true
                 HistoryInlineReference.Workspace -> false
-                HistoryInlineReference.Title -> title.hasSnapshotLink()
+                HistoryInlineReference.Title -> hasSnapshotLinkInTitle(index, title)
             }
         }
         else -> false
     }
 }
-
-// Include ECMAScript whitespace when checking candidate links on the JVM.
-private val snapshotLink = Regex("""(?:https?://|/artifacts/|/api/)[^\s\p{Z}\uFEFF<>"'`)\]]+""")
-
-private const val StorageHostSuffix = ".r2.cloudflarestorage.com"
-
-// The publisher normalizes extra slashes and empty user info before checking the host.
-private val zeroPortAuthority = Regex("""^([^:]+:[/\\]+(?::?@)?[^:/\\?#@]+):0+(?:[/\\?#]|$)""")
-
-private fun String.hasSnapshotLink(): Boolean =
-    snapshotLink.findAll(this).any { match ->
-        // The API accepts hostless artifact paths but resolves uploads and storage
-        // URLs by normalized pathname and hostname, never by query contents.
-        val link = match.value.trimEnd('.', ',', ';', '!')
-        if (link.startsWith('/')) return@any link.startsWith("/artifacts/")
-        val url = link.toHttpUrlOrNull()
-        if (url == null) {
-            // OkHttp rejects port zero. Only storage references depend on the host alone.
-            val (origin) = zeroPortAuthority.find(link)?.destructured ?: return@any false
-            return@any origin.toHttpUrlOrNull()?.host?.endsWith(StorageHostSuffix) == true
-        }
-        url.encodedPath.startsWith("/artifacts/") ||
-            url.encodedPath == ApiHeaders.CHAT_UPLOADED_FILE_PATH ||
-            url.host.endsWith(StorageHostSuffix)
-    }
 
 internal fun HistoryMessage.eligibleForConversationShare(history: HistoryTranscript): Boolean =
     sourceSeqId != null &&

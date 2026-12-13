@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.13.15](https://github.com/okou-ai/okou/compare/codex-mock-v0.13.14...codex-mock-v0.13.15) (2026-12-13)
+
 ## [0.13.14](https://github.com/okou-ai/okou/compare/codex-mock-v0.13.13...codex-mock-v0.13.14) (2026-12-13)
 
 ## [0.13.13](https://github.com/okou-ai/okou/compare/codex-mock-v0.13.12...codex-mock-v0.13.13) (2026-12-12)

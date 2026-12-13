@@ -356,6 +356,93 @@ class StructuredUserMessageTest {
     }
 
     @Test
+    fun shareChecksWholeUrlsAndAdjacentLinksInPublicTitles() {
+        val uploadPath = "/api/web/file-url?file_id=$artifactId"
+        val upload = "HTTPS://api.okou.ai$uploadPath"
+        val path = "/artifacts/ab12cd34ef.pdf"
+        val external = "https://example.org/docs(v2)$path"
+        for ((title, warning) in
+            listOf(
+                upload to true,
+                "HTTPS://example.org/browse?next=/artifacts/info#" to false,
+                external to false,
+                "hTtP://example.org$path" to false,
+                "hTtPs://app.okou.ai$path" to true,
+                "https://example.org/files[1](v2)-draft$path" to false,
+                // Only the Markdown target check folds long s (U+017F) to s.
+                "https://example.org/docs[report](http\u017F://example.org)v1$path" to true,
+                "https://example.org/docs[report](v2)v1$path" to false,
+                "http\u017F://example.org$path" to true,
+                "https://example.org/O'Reilly$path" to false,
+                "https://example.org/docs)二$path" to false,
+                "https://api.okou.ai/docs)𠀀/..$uploadPath" to true,
+                "https://api.okou.ai/docs]𝟚/..$uploadPath" to true,
+                // Letters added in Unicode 15.1 and 16 can be unassigned on the device.
+                "https://api.okou.ai/docs]\uD87A\uDFF0/..$uploadPath" to true,
+                "https://api.okou.ai/docs)\u1C89/..$uploadPath" to true,
+                "'https://api.okou.ai/docs'\u1C89/..$uploadPath" to true,
+                "https://api.okou.ai/files[1](v2)\u1C89/..$uploadPath" to true,
+                // The new symbol ends the first URL. The new letter continues the second.
+                "https://example.org/)\u2427https://api.okou.ai/docs)\u1C89/..$uploadPath" to true,
+                "https://example.org/)\u2427https://example.org/docs)\u1C89/info" to false,
+                "https://example.org/docs)\u1C89/info" to false,
+                "https://api.okou.ai/docs)😀/..$uploadPath" to false,
+                "https://example.org/docs]𝟚/info" to false,
+                "https://example.org/docs]𝟚/info[report]($path)" to true,
+                // Until #55973, an older publisher can copy this detached suffix.
+                "https://example.org/docs)𠀀$path" to true,
+                "[docs](https://example.org/files(v2(draft))$path)" to false,
+                "[docs](https://example.org/v2\\)$path)" to false,
+                "$external[report]($path)" to true,
+                "https://example.org[View file]($upload)" to true,
+                "['https://example.org/?q=','$path']" to true,
+            )) {
+            val project =
+                """{"type":"project","projectId":"$projectId","nameSnapshot":${JsonPrimitive(title)}}"""
+            val prompt = message(eventParts(project))
+            assertEquals(title, prompt.blocks.userSummaryText())
+            assertEquals(title, warning, prompt.hasIncompleteSharePreview())
+            val note =
+                message(eventParts("""{"type":"feedback","quote":"Quote","note":[$project]}"""))
+            assertEquals("Quote\n$title", note.blocks.userSummaryText())
+            assertEquals(title, warning, note.hasIncompleteSharePreview())
+        }
+    }
+
+    @Test
+    fun shareFollowsLinksFromTitleIntoAdjacentTextOnly() {
+        val path = "/artifacts/ab12cd34ef.pdf"
+        val app = "https://app.okou.ai/docs"
+        val label = "https://example.org/docs(v2)[$path"
+        val file =
+            """{"type":"file","fileId":"$artifactId","filenameSnapshot":"brief.pdf","contentType":"application/pdf"}"""
+        for ((title, suffix, warning) in
+            listOf(
+                Triple(app, "/..$path", true),
+                Triple(app, " /..$path", false),
+                Triple(app, "($path)", false),
+                Triple(label, "(notes)", true),
+                Triple(label, " (notes)", false),
+            )) {
+            val project =
+                """{"type":"project","projectId":"$projectId","nameSnapshot":${JsonPrimitive(title)}}"""
+            val text = """{"type":"text","text":${JsonPrimitive(suffix)}}"""
+            val note = """{"type":"feedback","quote":"Quote","note":[$project,$text]}"""
+            assertEquals(
+                suffix,
+                warning,
+                message(eventParts(project, text)).hasIncompleteSharePreview(),
+            )
+            assertEquals(
+                suffix,
+                warning,
+                message(eventParts(project, file, text)).hasIncompleteSharePreview(),
+            )
+            assertEquals(suffix, warning, message(eventParts(note)).hasIncompleteSharePreview())
+        }
+    }
+
+    @Test
     fun shareReusesTheFirstSelectedFilenameForEachPhysicalAttachment() {
         val original =
             """{"type":"file","fileId":"original","filenameSnapshot":".photo","contentType":"image/jpeg","annotatedFileId":"marked"}"""

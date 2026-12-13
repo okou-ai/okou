@@ -1678,6 +1678,19 @@ fi
 
 # The CLI shipped with Runner must use Browser RPC. The same cutover includes
 # the official-Runner Browser routes required by that RPC on the API.
+if ! retired_remote_storage_floor=$(git show "origin/main:.github/rollback-floors/retired-remote-storage"); then
+  fail "Cannot read the retired remote storage rollback floor from main."
+fi
+if [[ ! "$retired_remote_storage_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid retired remote storage rollback floor."
+fi
+if ! git merge-base --is-ancestor "$retired_remote_storage_floor" origin/main; then
+  fail "retired remote storage rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$retired_remote_storage_floor" "$TARGET_COMMIT"; then
+  fail "Rollback API target predates remote storage retirement preparation: ${retired_remote_storage_floor}."
+fi
+
 if ! runner_browser_rpc_floor=$(git show "origin/main:.github/rollback-floors/runner-browser-rpc"); then
   fail "Cannot read the Runner Browser RPC rollback floor from main."
 fi
@@ -1815,6 +1828,21 @@ if ! git merge-base --is-ancestor "$feishu_active_installation_api" "$TARGET_COM
   fail "Rollback API target predates the Feishu account-owned connection writer: ${feishu_active_installation_api}."
 fi
 
+# Android share previews rely on #55896 keeping external URLs intact. Older
+# publishers can copy an artifact from a URL suffix without a preview warning.
+if ! artifact_url_scanner_floor=$(git show origin/main:.github/rollback-floors/artifact-url-scanner-api); then
+  fail "Cannot read the artifact URL scanner rollback floor from main."
+fi
+if [[ ! "$artifact_url_scanner_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid artifact URL scanner rollback floor."
+fi
+if ! git merge-base --is-ancestor "$artifact_url_scanner_floor" origin/main; then
+  fail "Artifact URL scanner rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$artifact_url_scanner_floor" "$TARGET_COMMIT"; then
+  fail "Rollback API target predates the artifact URL scanner fix: ${artifact_url_scanner_floor}."
+fi
+
 deployments=$(curl -fsS --get "https://api.vercel.com/v6/deployments" \
   -H "Authorization: Bearer ${VERCEL_TOKEN}" \
   --data-urlencode "teamId=${VERCEL_ORG_ID}" \
@@ -1862,6 +1890,9 @@ if ! git merge-base --is-ancestor "$antigravity_guest_auth_floor" "$runner_tag_c
 fi
 if ! git merge-base --is-ancestor "$catalog_get_floor" "$runner_tag_commit"; then
   fail "Runner release ${runner_tag} predates Runner firewall catalog GET: ${catalog_get_floor}."
+fi
+if ! git merge-base --is-ancestor "$retired_remote_storage_floor" "$runner_tag_commit"; then
+  fail "Runner release ${runner_tag} predates remote storage retirement preparation: ${retired_remote_storage_floor}."
 fi
 if ! git merge-base --is-ancestor "$runner_browser_rpc_floor" "$runner_tag_commit"; then
   fail "Runner release ${runner_tag} predates Runner Browser RPC cutover: ${runner_browser_rpc_floor}."

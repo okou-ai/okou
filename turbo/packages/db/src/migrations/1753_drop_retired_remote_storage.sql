@@ -10,8 +10,8 @@ ALTER TABLE "phone_use_devices"
 DROP TABLE
   "chat_thread_ssh_access_overrides",
   "chat_thread_vnc_access_overrides",
-  "cloudflare_access_configs",
   "org_custom_connector_cloudflare_bindings",
+  "cloudflare_access_configs",
   "remote_devices",
   "ssh_authorizations",
   "ssh_connection_observations",

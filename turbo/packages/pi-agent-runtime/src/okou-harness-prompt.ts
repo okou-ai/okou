@@ -134,7 +134,7 @@ export function buildOkouHarnessSystemPrompt(
     ...(sessionRole ? [PI_SUBAGENT_GUIDANCE] : []),
     ...(sessionRole === "child"
       ? [
-          "You are an independent Pi subagent process in the same Run, with no parent lifecycle. Separately spawned subagents continue when you stop or exit. Any agent in this Run can kill any numeric subagent ID in this Run; kill does not cascade to separately spawned subagents. Write final deliverables to the workspace: stdout/stderr are direct file output and your disposable control directory is deleted best effort after completion or kill.",
+          "You are an independent Pi subagent process in this Run; the Pi subagents section above describes your lifecycle. Write your final deliverables to the workspace: your stdout/stderr files and control directory are disposable and deleted best effort after completion or kill.",
         ]
       : []),
   ].join("\n\n");

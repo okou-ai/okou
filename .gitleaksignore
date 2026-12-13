@@ -11,3 +11,5 @@ a936c6f1955e83125051dfdb5d307c585e3d84ba:.github/scripts/tests/cleanup-metal-tes
 2d9c2d5f767a341bd3604b36db0473fa02136d4c:fixtures/node-tunnel/tickets.json:jwt:40
 2d9c2d5f767a341bd3604b36db0473fa02136d4c:fixtures/node-tunnel/tickets.json:jwt:48
 2d9c2d5f767a341bd3604b36db0473fa02136d4c:fixtures/node-tunnel/tickets.json:jwt:56
+# Adjacent SQL table names cloudflare_access_configs and org_custom_connector_cloudflare_bindings in the original DROP, reordered in the final migration.
+c29542a016748d9eb38f5b2853e300346afb80cb:turbo/packages/db/src/migrations/1753_drop_retired_remote_storage.sql:cloudflare-api-key:13

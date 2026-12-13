@@ -45,6 +45,7 @@ billing_ledger_agent_runs_floor=$(<"${repo_root}/.github/rollback-floors/billing
 decoded_storage_reader_floor=$(<"${repo_root}/.github/rollback-floors/decoded-storage-capacity-reader")
 run_events_columns_independent_api=$(<"${repo_root}/.github/rollback-floors/run-events-columns-independent-api")
 runner_firewall_catalog_get_floor=$(<"${repo_root}/.github/rollback-floors/runner-firewall-catalog-get")
+retired_remote_storage_floor=$(<"${repo_root}/.github/rollback-floors/retired-remote-storage")
 runner_browser_rpc_floor=$(<"${repo_root}/.github/rollback-floors/runner-browser-rpc")
 antigravity_guest_auth_floor=$(<"${repo_root}/.github/rollback-floors/antigravity-guest-auth-synthesis")
 run_events_floor=$(<"${repo_root}/.github/rollback-floors/run-events-release-1")
@@ -69,6 +70,7 @@ connector_skill_view_floor=$(<"${repo_root}/.github/rollback-floors/custom-conne
 member_connector_policy_floor=$(<"${repo_root}/.github/rollback-floors/member-connector-account-policy")
 optional_storage_mount_path_floor=$(<"${repo_root}/.github/rollback-floors/optional-storage-mount-path-completion-reader")
 feishu_active_installation_api_floor=$(<"${repo_root}/.github/rollback-floors/feishu-active-installation-api")
+artifact_url_scanner_floor=$(<"${repo_root}/.github/rollback-floors/artifact-url-scanner-api")
 
 cat >"${fake_bin}/git" <<'SH'
 #!/usr/bin/env bash
@@ -214,6 +216,13 @@ case "${1:-}" in
           origin/main) exit 0 ;;
           bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) [ "${MOCK_RUNNER_FIREWALL_CATALOG_GET_RUNNER_VALID:-1}" = "1" ] ;;
           *) [ "${MOCK_RUNNER_FIREWALL_CATALOG_GET_API_VALID:-1}" = "1" ] ;;
+        esac
+        ;;
+      "$MOCK_RETIRED_REMOTE_STORAGE_FLOOR")
+        case "${4:-}" in
+          origin/main) [ "${MOCK_RETIRED_REMOTE_STORAGE_ON_MAIN:-1}" = "1" ] ;;
+          bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) [ "${MOCK_RETIRED_REMOTE_STORAGE_RUNNER_VALID:-1}" = "1" ] ;;
+          *) [ "${MOCK_RETIRED_REMOTE_STORAGE_API_VALID:-1}" = "1" ] ;;
         esac
         ;;
       "$MOCK_RUNNER_BROWSER_RPC_FLOOR")
@@ -587,6 +596,13 @@ case "${1:-}" in
         else
           [ "${MOCK_FEISHU_ACTIVE_INSTALLATION_API_VALID:-1}" = "1" ]
         fi
+        ;;
+      "$MOCK_ARTIFACT_URL_SCANNER_FLOOR")
+        case "${4:-}" in
+          origin/main) [ "${MOCK_ARTIFACT_URL_SCANNER_ON_MAIN:-1}" = "1" ] ;;
+          "$TARGET_COMMIT") [ "${MOCK_ARTIFACT_URL_SCANNER_TARGET_VALID:-1}" = "1" ] ;;
+          *) exit 1 ;;
+        esac
         ;;
       "$MOCK_MEMBER_MEMORY_PROTOCOL_FLOOR")
         if [ "${4:-}" = "origin/main" ]; then
@@ -1017,6 +1033,10 @@ case "${1:-}" in
         [ "${MOCK_FEISHU_ACTIVE_INSTALLATION_API_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_FEISHU_ACTIVE_INSTALLATION_API_COMMIT-$MOCK_FEISHU_ACTIVE_INSTALLATION_API_FLOOR}"
         ;;
+      "origin/main:.github/rollback-floors/artifact-url-scanner-api")
+        [ "${MOCK_ARTIFACT_URL_SCANNER_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_ARTIFACT_URL_SCANNER_COMMIT-$MOCK_ARTIFACT_URL_SCANNER_FLOOR}"
+        ;;
       "origin/main:.github/rollback-floors/member-memory-dual-writer")
         [ "${MOCK_MEMBER_MEMORY_PROTOCOL_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_MEMBER_MEMORY_PROTOCOL_COMMIT-$MOCK_MEMBER_MEMORY_PROTOCOL_FLOOR}"
@@ -1038,6 +1058,10 @@ case "${1:-}" in
         ;;
       "origin/main:.github/rollback-floors/runner-firewall-catalog-get")
         printf '%s\n' "$MOCK_RUNNER_FIREWALL_CATALOG_GET_FLOOR"
+        ;;
+      "origin/main:.github/rollback-floors/retired-remote-storage")
+        [ "${MOCK_RETIRED_REMOTE_STORAGE_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_RETIRED_REMOTE_STORAGE_COMMIT-$MOCK_RETIRED_REMOTE_STORAGE_FLOOR}"
         ;;
       "origin/main:.github/rollback-floors/runner-browser-rpc")
         [ "${MOCK_RUNNER_BROWSER_RPC_AVAILABLE:-1}" = "1" ] || exit 128
@@ -1247,6 +1271,7 @@ run_resolver() {
     MOCK_DECODED_STORAGE_READER_FLOOR="$decoded_storage_reader_floor" \
     MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API="$run_events_columns_independent_api" \
     MOCK_RUNNER_FIREWALL_CATALOG_GET_FLOOR="$runner_firewall_catalog_get_floor" \
+    MOCK_RETIRED_REMOTE_STORAGE_FLOOR="$retired_remote_storage_floor" \
     MOCK_RUNNER_BROWSER_RPC_FLOOR="$runner_browser_rpc_floor" \
     MOCK_ANTIGRAVITY_GUEST_AUTH_FLOOR="$antigravity_guest_auth_floor" \
     MOCK_RUN_EVENTS_FLOOR="$run_events_floor" \
@@ -1265,6 +1290,7 @@ run_resolver() {
     MOCK_MEMBER_CONNECTOR_POLICY_FLOOR="$member_connector_policy_floor" \
     MOCK_OPTIONAL_STORAGE_MOUNT_PATH_FLOOR="$optional_storage_mount_path_floor" \
     MOCK_FEISHU_ACTIVE_INSTALLATION_API_FLOOR="$feishu_active_installation_api_floor" \
+    MOCK_ARTIFACT_URL_SCANNER_FLOOR="$artifact_url_scanner_floor" \
     MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_FLOOR="$official_workflow_bundle_reader_floor" \
     MOCK_REGISTRY_ARCHIVE_READER_FLOOR="$registry_archive_reader_floor" \
     MOCK_STARTUP_INPUTS_FLOOR="$startup_inputs_floor" \
@@ -1375,6 +1401,15 @@ assert_failure() {
     fail "missing failure message: ${expected_message}"
   fi
 }
+
+# Reject publishers that could copy an external URL suffix without a preview warning.
+for scanner_case in \
+  "MOCK_ARTIFACT_URL_SCANNER_TARGET_VALID=0|Rollback API target predates the artifact URL scanner fix" \
+  "MOCK_ARTIFACT_URL_SCANNER_AVAILABLE=0|Cannot read the artifact URL scanner rollback floor from main" \
+  "MOCK_ARTIFACT_URL_SCANNER_COMMIT=invalid|Missing or invalid artifact URL scanner rollback floor" \
+  "MOCK_ARTIFACT_URL_SCANNER_ON_MAIN=0|Artifact URL scanner rollback floor is not on main"; do
+  queue_rejection "${scanner_case#*|}" '^(curl|ssh) ' '' '' "${scanner_case%%|*}"
+done
 
 # Identity constraints require the prepared writer, including during rollback.
 # Representative git-log loader error matrix: invalid history and old writers
@@ -1711,6 +1746,16 @@ queue_rejection "predates Runner firewall catalog GET" '^(curl|ssh) ' '' '' \
 queue_rejection "Runner release runner-rs-v1.2.3 predates Runner firewall catalog GET" '^curl .*releases/tags/|^ssh ' '' '' \
   MOCK_RUNNER_FIREWALL_CATALOG_GET_RUNNER_VALID=0
 
+queue_rejection "Cannot read the retired remote storage rollback floor from main" '^(curl|ssh) ' '' '' \
+  MOCK_RETIRED_REMOTE_STORAGE_AVAILABLE=0
+queue_rejection "Missing or invalid retired remote storage rollback floor" '^(curl|ssh) ' '' '' \
+  MOCK_RETIRED_REMOTE_STORAGE_COMMIT=not-a-commit
+queue_rejection "retired remote storage rollback floor is not on main" '^(curl|ssh) ' '' '' \
+  MOCK_RETIRED_REMOTE_STORAGE_ON_MAIN=0
+queue_rejection "Rollback API target predates remote storage retirement preparation" '^(curl|ssh) ' '' '' \
+  MOCK_RETIRED_REMOTE_STORAGE_API_VALID=0
+queue_rejection "Runner release runner-rs-v1.2.3 predates remote storage retirement preparation" '^curl .*releases/tags/|^ssh ' '' '' \
+  MOCK_RETIRED_REMOTE_STORAGE_RUNNER_VALID=0
 queue_rejection "Cannot read the Runner Browser RPC rollback floor from main" '^(curl|ssh) ' '' '' \
   MOCK_RUNNER_BROWSER_RPC_AVAILABLE=0
 queue_rejection "Missing or invalid Runner Browser RPC rollback floor" '^(curl|ssh) ' '' '' \
