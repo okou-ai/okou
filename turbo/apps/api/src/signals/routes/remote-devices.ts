@@ -1,3 +1,7 @@
+import {
+  CLIENT_TYPE_HEADER,
+  CLIENT_TYPE_IOS,
+} from "@okouai/api-contracts/contracts/client-headers";
 import { remotePipes } from "@okouai/db/schema/remote-sharing";
 import { shareConnection$ } from "../services/remote-sharing";
 import {
@@ -5,7 +9,10 @@ import {
   revokeRemotePipes$,
   servicePipes,
 } from "../services/remote-pipes";
-import { changeRemoteService$ } from "../services/remote-service-change";
+import {
+  changeRemoteService$,
+  type ServiceChange,
+} from "../services/remote-service-change";
 import { phoneUseDevices } from "@okouai/db/runtime/phone-use";
 import {
   readRemoteDeviceDirectory$,
@@ -35,7 +42,7 @@ import { badRequestMessage, notFound } from "../../lib/error";
 import { nowDate } from "../../lib/time";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { setResHeader$ } from "../context/hono";
+import { request$, setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
 import {
@@ -294,6 +301,59 @@ const setSharing$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 204 as const, body: undefined };
 });
 
+const applyServiceChange$ = command(
+  async (
+    { set },
+    owner: RemoteDeviceOwner,
+    deviceId: string,
+    change: ServiceChange,
+    signal: AbortSignal,
+  ) => {
+    const changed = await set(
+      changeRemoteService$,
+      owner,
+      deviceId,
+      change,
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!changed) {
+      return missing;
+    }
+    const close =
+      change.action === "deny" ||
+      change.action === "ask" ||
+      (changed.revoked && changed.service === "mac");
+    const closed =
+      !close ||
+      (await set(
+        revokeRemotePipes$,
+        servicePipes(owner.orgId, deviceId, owner.userId, changed.service),
+        signal,
+      ));
+    await set(
+      notifyDesktopHostsAccessChanged$,
+      {
+        owner,
+        deviceId,
+        revoked: !changed.managed && changed.revoked,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!closed) {
+      return revocationPending(503);
+    }
+    await publishRemoteDevicesChangedSafely(owner);
+    signal.throwIfAborted();
+    if (change.action === "approve") {
+      await publishChatThreadDetailChangedSafely(owner.userId, change.threadId);
+    }
+    signal.throwIfAborted();
+    return { status: 200 as const, body: changed };
+  },
+);
+
 const setServiceAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   const owner = get(organizationAuthContext$);
   const { deviceId } = get(
@@ -304,50 +364,16 @@ const setServiceAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
-  const changed = await set(
-    changeRemoteService$,
+  const result = await set(
+    applyServiceChange$,
     owner,
     deviceId,
     body.data,
     signal,
   );
-  signal.throwIfAborted();
-  if (!changed) {
-    return missing;
+  if (result.status !== 200) {
+    return result;
   }
-  const close =
-    body.data.action === "deny" ||
-    body.data.action === "ask" ||
-    (body.data.service === "mac" && changed.revoked);
-  const closed =
-    !close ||
-    (await set(
-      revokeRemotePipes$,
-      servicePipes(owner.orgId, deviceId, owner.userId, body.data.service),
-      signal,
-    ));
-  await set(
-    notifyDesktopHostsAccessChanged$,
-    {
-      owner,
-      deviceId,
-      revoked: !changed.managed && changed.revoked,
-    },
-    signal,
-  );
-  signal.throwIfAborted();
-  if (!closed) {
-    return revocationPending(503);
-  }
-  await publishRemoteDevicesChangedSafely(owner);
-  signal.throwIfAborted();
-  if (body.data.action === "approve") {
-    await publishChatThreadDetailChangedSafely(
-      owner.userId,
-      body.data.threadId,
-    );
-  }
-  signal.throwIfAborted();
   return { status: 204 as const, body: undefined };
 });
 
@@ -503,9 +529,35 @@ const approve$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   signal.throwIfAborted();
   if (remoteDevices === computerUseHosts) {
-    return badRequestMessage(
-      "Request approval for a specific computer service",
+    // Old iOS -> new API. Remove when the iOS floors require service-aware approvals (#56083).
+    if (get(request$).header(CLIENT_TYPE_HEADER) !== CLIENT_TYPE_IOS) {
+      return badRequestMessage(
+        "Request approval for a specific computer service",
+      );
+    }
+    const result = await set(
+      applyServiceChange$,
+      owner,
+      body.data.deviceId,
+      { service: "ios-connection", action: "approve", threadId },
+      signal,
     );
+    if (result.status === 503) {
+      return badRequestMessage("Waiting for previous access to close");
+    }
+    if (result.status === 404) {
+      return result;
+    }
+    const { id, displayName, expiresAt } = result.body;
+    return {
+      status: 200 as const,
+      body: {
+        id,
+        displayName,
+        accessAllowed: true,
+        accessExpiresAt: expiresAt?.toISOString() ?? null,
+      },
+    };
   }
   const remoteDeviceFields = connectionFields(remoteDevices);
   const ownedThread = exists(

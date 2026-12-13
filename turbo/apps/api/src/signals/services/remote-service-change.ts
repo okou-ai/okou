@@ -18,8 +18,11 @@ import { computerUseHosts as hosts } from "@okouai/db/runtime/computer-use-host"
 import { remoteServiceGrants as grants } from "@okouai/db/schema/remote-service-grant";
 import { command } from "ccstate";
 import { and, eq, gt, sql, or } from "drizzle-orm";
-import { boolean, object, uuid } from "zod";
-import { parseRawRows } from "../../lib/db-raw-rows";
+import { boolean, object, string, uuid } from "zod";
+import {
+  parseRawRows,
+  pgTimestampWithoutTimezoneToDateSchema,
+} from "../../lib/db-raw-rows";
 import { db$, writeDb$ } from "../external/db";
 import { auditEventSql, auditDetailsSql } from "./audit-event-sql";
 import { supportsScreenSharing } from "./computer-use.service";
@@ -32,10 +35,27 @@ import { hasActiveServiceGrant, macServices } from "./remote-service-access";
 
 const hours = { "1h": 1, "24h": 24, "7d": 168, always: null } as const;
 
+// Installed iOS sends a connection ID with no service. This target is
+// internal to approval and cannot be selected through service settings.
+export type ServiceChange =
+  | RemoteServiceChange
+  | {
+      service: "ios-connection";
+      action: "approve";
+      threadId: string;
+    };
+
+const savedChange = object({
+  id: uuid(),
+  displayName: string(),
+  expiresAt: pgTimestampWithoutTimezoneToDateSchema.nullable(),
+});
+
 function servicePolicyChange(
   owner: RemoteDeviceOwner,
   deviceId: string,
-  change: RemoteServiceChange,
+  change: ServiceChange,
+  includeDesktop: boolean,
 ) {
   const approval = change.action === "approve";
   const action = approval ? "allow" : change.action;
@@ -68,7 +88,14 @@ function servicePolicyChange(
   });
   const cutoff = action === "allow" ? expiry : timestamp;
   const mac = change.service === "mac";
-  const targets = mac ? macServices : [change.service];
+  // The original Node grant never included resource snapshots or
+  // screen sharing for recipients of a shared connection.
+  const legacyNode = change.service === "ios-connection";
+  const targets = mac
+    ? macServices
+    : legacyNode
+      ? ["exec", "fs", "forward", ...(includeDesktop ? ["desktop"] : [])]
+      : [change.service];
   const selected = sql.join(
     targets.map((service) => {
       return sql`(${service}::text)`;
@@ -100,13 +127,18 @@ function servicePolicyChange(
     action,
     timestamp,
     expiry,
-    audit,
     ownedThread,
     revoked,
     mac,
     selected,
     mayApprove,
-    targetCount: targets.length,
+    legacyNode,
+    // Renew shorter Node grants only for the one-hour connection confirmation.
+    replaceThrough: legacyNode ? expiry : timestamp,
+    result: sql`saved.id, saved.display_name AS "displayName", ${expiry} AS "expiresAt", ${audit} AS audit_event_id`,
+    changed: legacyNode
+      ? sql`EXISTS (SELECT 1 FROM changed)`
+      : sql`(SELECT count(*) FROM changed WHERE ${mac} OR changed.service=${change.service})=${targets.length}`,
   };
 }
 
@@ -115,12 +147,10 @@ export const changeRemoteService$ = command(
     { get, set },
     owner: RemoteDeviceOwner,
     deviceId: string,
-    change: RemoteServiceChange,
+    requested: ServiceChange,
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
-    const policy = servicePolicyChange(owner, deviceId, change);
-    const { approval, action, timestamp, expiry, audit, mac } = policy;
     const [host] = await get(db$)
       .select({
         userId: hosts.userId,
@@ -138,19 +168,31 @@ export const changeRemoteService$ = command(
       )
       .limit(1);
     signal.throwIfAborted();
-    if (!host) {
+    if (!host?.sessionId) {
       return undefined;
     }
+    const node = isNodeHostSessionId(host.sessionId);
+    const change =
+      requested.service === "ios-connection" && !node
+        ? { ...requested, service: "mac" as const }
+        : requested;
+    const desktop = supportsScreenSharing(host.sessionId, host.appVersion);
+    const policy = servicePolicyChange(
+      owner,
+      deviceId,
+      change,
+      desktop && host.userId === owner.userId,
+    );
+    const { approval, action, timestamp, expiry, mac, legacyNode } = policy;
     if (
       change.service === "resources" &&
       !host.capabilities.includes(NODE_RESOURCES_CAPABILITY)
     ) {
       return undefined;
     }
-    if (!host.sessionId || mac === isNodeHostSessionId(host.sessionId)) {
+    if (mac === node) {
       return undefined;
     }
-    const desktop = supportsScreenSharing(host.sessionId, host.appVersion);
     if (change.service === "desktop" && !desktop) {
       return undefined;
     }
@@ -165,7 +207,7 @@ export const changeRemoteService$ = command(
       // Serialize with audience edits. A removed member cannot insert a stale
       // grant after the owner's cleanup and regain it on a later invitation.
       const rows = parseRawRows(
-        object({ id: uuid() }),
+        savedChange,
         await set(writeDb$).execute(sql`
        WITH saved AS (
          SELECT ${hosts.id} AS id,${hosts.displayName} AS display_name
@@ -175,22 +217,23 @@ export const changeRemoteService$ = command(
          FOR SHARE OF ${shares}
        ), changed AS (
           INSERT INTO ${memberGrants} (connection_id,user_id,service,action,expires_at)
-          SELECT id,${owner.userId},${change.service},${action},${expiry} FROM saved
+          SELECT id,${owner.userId},target.service,${action},${expiry} FROM saved
+          CROSS JOIN (VALUES ${policy.selected}) AS target(service)
           ON CONFLICT(connection_id,user_id,service) DO UPDATE SET action=excluded.action,expires_at=excluded.expires_at
-          WHERE NOT ${approval} OR ${memberGrants.action}='ask' OR ${memberGrants.expiresAt}<=${timestamp}
+          WHERE NOT ${approval} OR ${memberGrants.action}='ask' OR ${memberGrants.expiresAt}<=${policy.replaceThrough}
           RETURNING connection_id
-       ) SELECT saved.id, ${audit} AS audit_event_id FROM saved JOIN changed ON changed.connection_id=saved.id
+       ) SELECT ${policy.result} FROM saved WHERE EXISTS (SELECT 1 FROM changed)
       `),
       );
       return rows[0]
-        ? { id: deviceId, revoked: false, managed: true }
+        ? { ...rows[0], service: change.service, revoked: false, managed: true }
         : undefined;
     }
     const managed = Boolean(
       !mac && host.capabilities.includes(REMOTE_SHARE_CAPABILITY),
     );
     const rows = parseRawRows(
-      object({ id: uuid(), revoked: boolean() }),
+      savedChange.extend({ revoked: boolean() }),
       await set(writeDb$).execute(sql`
     WITH owned AS MATERIALIZED (
       SELECT id, display_name, access_allowed, access_expires_at, ${desktop}::boolean AS desktop
@@ -215,14 +258,16 @@ export const changeRemoteService$ = command(
         AND other.service <> ${change.service} AND (other.service <> 'desktop' OR desktop)
       ON CONFLICT (connection_id,service) DO UPDATE
         SET action=excluded.action,expires_at=excluded.expires_at
-        WHERE (${mac} OR excluded.service=${change.service}) AND
-          (NOT ${approval} OR (${mac} AND ${grants.action}<>'deny') OR ${grants.action}='ask' OR ${grants.expiresAt} <= ${timestamp})
+        WHERE (${mac || legacyNode} OR excluded.service=${change.service}) AND
+          (NOT ${approval} OR (${mac} AND ${grants.action}<>'deny') OR ${grants.action}='ask' OR ${grants.expiresAt} <= ${policy.replaceThrough})
       RETURNING connection_id,service
-    ) SELECT saved.id, ${policy.revoked} AS revoked, ${audit} AS audit_event_id FROM saved
-      WHERE (SELECT count(*) FROM changed WHERE ${mac} OR changed.service=${change.service})=${policy.targetCount}
+    ) SELECT ${policy.result}, ${policy.revoked} AS revoked FROM saved
+      WHERE ${policy.changed}
   `),
     );
     signal.throwIfAborted();
-    return rows[0] ? { ...rows[0], managed } : undefined;
+    return rows[0]
+      ? { ...rows[0], service: change.service, managed }
+      : undefined;
   },
 );
