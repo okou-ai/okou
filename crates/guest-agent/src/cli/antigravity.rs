@@ -37,7 +37,7 @@ const CUSTOM_AGENT_NAME: &str = "okou";
 /// Using a custom main agent natively omits Antigravity's built-in identity,
 /// `conversation://` transcript rules, and `/goal`-style slash commands while
 /// scoping declared tools to Okou's allowed set. `inheritCustomizations: true`
-/// (without `excludeDefaultComponents: true`) preserves `~/.gemini/skills/`.
+/// (without `excludeDefaultComponents: true`) preserves inherited skills.
 /// `search_web` is appended only when native web search is enabled for the Run.
 const CUSTOM_AGENT_BASE_TOOLS: &[&str] = &[
     "read_file",
@@ -120,7 +120,7 @@ impl Launch {
             && !is_tool_disallowed(&runtime.disallowed_tools, "WebSearch");
         write_custom_agent(&agents_dir, enable_web_search)?;
         write_tool_policy(&agents_dir, &runtime.disallowed_tools)?;
-        write_skills_manifest(&agents_dir)?;
+        write_skills_manifest(&agents_dir, Path::new(runtime.home_dir.as_ref()))?;
 
         config::write_launch_config(runtime.home_dir.as_ref(), &settings())?;
 
@@ -321,8 +321,11 @@ fn write_custom_agent(agents_dir: &Path, enable_web_search: bool) -> Result<(), 
     Ok(())
 }
 
-fn write_skills_manifest(agents_dir: &Path) -> Result<(), AgentError> {
-    let manifest = json!({ "exclude": EXCLUDED_BUILTIN_SKILLS });
+fn write_skills_manifest(agents_dir: &Path, home: &Path) -> Result<(), AgentError> {
+    let manifest = json!({
+        "entries": [{"path": home.join(guest_contracts::storage_manifest::SHARED_SKILLS_DIR)}],
+        "exclude": EXCLUDED_BUILTIN_SKILLS,
+    });
     fs::write(
         agents_dir.join("skills.json"),
         serde_json::to_vec(&manifest)?,

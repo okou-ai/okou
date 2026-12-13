@@ -191,12 +191,12 @@ test("renders workspace examples and nested help", async () => {
   expect(rootHelp).toContain("access");
   expect(rootHelp).toContain("[private|viewer|editor]");
   expect(rootHelp).toContain("Make a private copy");
-  expect(rootHelp).toContain("/home/user/.gemini/skills");
+  expect(rootHelp).toContain("/home/user/.agents/skills");
 
   for (const [name, expected] of [
     ["copy", "workflow copy"],
-    ["create", "/home/user/.gemini/skills"],
-    ["edit", "/home/user/.gemini/skills"],
+    ["create", "/home/user/.agents/skills"],
+    ["edit", "/home/user/.agents/skills"],
   ] as const) {
     help.length = 0;
     const subcommand = workflowCommand.commands.find((cmd) => {

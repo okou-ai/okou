@@ -109,3 +109,29 @@ fn stuck_tool_tracker_enforces_id_size_limit() {
     assert!(tracker.contains_key(&maximum_id));
     assert!(!tracker.contains_key(&oversized_id));
 }
+
+#[test]
+fn claude_discovers_shared_skills_without_replacing_user_skills() {
+    let home = tempfile::tempdir().unwrap();
+    let personal = home.path().join(".claude/skills/personal");
+    let shared = home.path().join(".agents/skills/workflow");
+    for dir in [&personal, &shared] {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(dir.join("SKILL.md"), "skill").unwrap();
+    }
+
+    let mut cmd = vec!["claude".to_string()];
+    let guard = attach_skills(&mut cmd, home.path()).unwrap();
+    assert_eq!(cmd[1], "--add-dir");
+    let root = Path::new(&cmd[2]);
+    assert_eq!(
+        root.join(".claude/skills/workflow/SKILL.md")
+            .canonicalize()
+            .unwrap(),
+        shared.join("SKILL.md").canonicalize().unwrap()
+    );
+    drop(guard);
+    assert!(!root.exists());
+    assert!(shared.join("SKILL.md").is_file());
+    assert!(personal.join("SKILL.md").is_file());
+}

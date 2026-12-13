@@ -40,8 +40,7 @@ Persistence:
   body with --instruction or --instruction-file; SKILL.md is synthesized from
   the name, description, and instruction. --dir uploads supplementary files only
   and rejects a SKILL.md. Editing or creating folders under
-  /home/user/.codex/skills, /home/user/.claude/skills, or
-  /home/user/.gemini/skills changes only this runtime and will not persist or
+  /home/user/.agents/skills changes only this runtime and will not persist or
   sync back.
 
 Automations:

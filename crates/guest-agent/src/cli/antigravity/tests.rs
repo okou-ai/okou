@@ -1372,9 +1372,10 @@ fn custom_agent_definition_sets_okou_identity_and_web_search_tool_allowlist() {
 #[test]
 fn skills_manifest_excludes_antigravity_builtin_skills() {
     let dir = tempfile::tempdir().unwrap();
-    super::write_skills_manifest(dir.path()).unwrap();
+    super::write_skills_manifest(dir.path(), Path::new("/home/user")).unwrap();
     let manifest: serde_json::Value =
         serde_json::from_slice(&fs::read(dir.path().join("skills.json")).unwrap()).unwrap();
+    assert_eq!(manifest["entries"][0]["path"], "/home/user/.agents/skills");
     let excluded: Vec<&str> = manifest["exclude"]
         .as_array()
         .unwrap()

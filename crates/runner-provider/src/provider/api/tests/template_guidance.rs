@@ -79,7 +79,7 @@ fn publication_rejects_unsafe_template_owners_references_and_duplicate_mounts() 
 #[test]
 fn publication_applies_template_bundles_in_selection_order() {
     let mut body: Value = serde_json::from_str(RUNNER_EXECUTION_CONTEXT_FIXTURE).unwrap();
-    let target = "/home/user/.codex/skills/fixture-skill";
+    let target = "/home/user/.agents/skills/fixture-skill";
     body["startupInputs"]["contentBundles"]["templates"] =
         serde_json::json!([template("user-template"), template("presentation-template")]);
     let response = decode_execution_publication(&serde_json::to_vec(&body).unwrap()).unwrap();
