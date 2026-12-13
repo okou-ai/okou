@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.10.0](https://github.com/okou-ai/okou/compare/okou-gateway-v1.9.0...okou-gateway-v1.10.0) (2026-12-13)
+
+
+### Features
+
+* scope gateway access to registered connections and retire standalone remote hosts ([#55955](https://github.com/okou-ai/okou/issues/55955)) ([2066090](https://github.com/okou-ai/okou/commit/20660909a345b88f641fc6f0b76910e3fa99da3b))
+
 ## [1.9.0](https://github.com/okou-ai/okou/compare/okou-gateway-v1.8.0...okou-gateway-v1.9.0) (2026-12-12)
 
 

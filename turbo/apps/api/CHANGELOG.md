@@ -11,6 +11,30 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.30.0](https://github.com/okou-ai/okou/compare/api-v3.29.0...api-v3.30.0) (2026-12-13)
+
+
+### Features
+
+* scope gateway access to registered connections and retire standalone remote hosts ([#55955](https://github.com/okou-ai/okou/issues/55955)) ([2066090](https://github.com/okou-ai/okou/commit/20660909a345b88f641fc6f0b76910e3fa99da3b))
+* send voice messages directly to gpt-6.3 astra in codex ([#55832](https://github.com/okou-ai/okou/issues/55832)) ([6e98602](https://github.com/okou-ai/okou/commit/6e98602e930eb9fa51ce8f0491afc8b3038fcc1a))
+
+
+### Refactoring
+
+* **api:** share the thread event projection across sidebar pages ([#55946](https://github.com/okou-ai/okou/issues/55946)) ([654ce4c](https://github.com/okou-ai/okou/commit/654ce4c0ad8a0720ae4289a58ead5c0ceb452a6c))
+* bind api route policies and use typed app translation keys ([#55950](https://github.com/okou-ai/okou/issues/55950)) ([bc95289](https://github.com/okou-ai/okou/commit/bc9528961dda594a13dd31dee574426a84eefd3d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.26.0
+    * @okouai/core bumped to 8.950.1
+    * @okouai/db bumped to 3.13.0
+    * @okouai/pi-agent-runtime bumped to 1.55.2
+
 ## [3.29.0](https://github.com/okou-ai/okou/compare/api-v3.28.0...api-v3.29.0) (2026-12-12)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1](https://github.com/okou-ai/okou/compare/runner-rpc-client-v0.6.0...runner-rpc-client-v0.6.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **guest-agent:** use the standard runner rpc client for final diagnostics ([#55954](https://github.com/okou-ai/okou/issues/55954)) ([d25a44b](https://github.com/okou-ai/okou/commit/d25a44bea104bc1dd681b011149288ca72394611))
+
 ## [0.6.0](https://github.com/okou-ai/okou/compare/runner-rpc-client-v0.5.7...runner-rpc-client-v0.6.0) (2026-12-10)
 
 

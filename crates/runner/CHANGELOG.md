@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.267.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.266.0...runner-rs-v0.267.0) (2026-12-13)
+
+
+### Features
+
+* scope gateway access to registered connections and retire standalone remote hosts ([#55955](https://github.com/okou-ai/okou/issues/55955)) ([2066090](https://github.com/okou-ai/okou/commit/20660909a345b88f641fc6f0b76910e3fa99da3b))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.266.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.265.20...runner-rs-v0.266.0) (2026-12-12)
 
 

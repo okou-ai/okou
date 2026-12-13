@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.124.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.123.0...guest-agent-v0.124.0) (2026-12-13)
+
+
+### Features
+
+* send voice messages directly to gpt-6.3 astra in codex ([#55832](https://github.com/okou-ai/okou/issues/55832)) ([6e98602](https://github.com/okou-ai/okou/commit/6e98602e930eb9fa51ce8f0491afc8b3038fcc1a))
+
+
+### Bug Fixes
+
+* **guest-agent:** use the standard runner rpc client for final diagnostics ([#55954](https://github.com/okou-ai/okou/issues/55954)) ([d25a44b](https://github.com/okou-ai/okou/commit/d25a44bea104bc1dd681b011149288ca72394611))
+
 ## [0.123.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.122.0...guest-agent-v0.123.0) (2026-12-12)
 
 

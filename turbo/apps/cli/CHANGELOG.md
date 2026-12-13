@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.14.0](https://github.com/okou-ai/okou/compare/cli-v11.13.0...cli-v11.14.0) (2026-12-13)
+
+
+### Features
+
+* scope gateway access to registered connections and retire standalone remote hosts ([#55955](https://github.com/okou-ai/okou/issues/55955)) ([2066090](https://github.com/okou-ai/okou/commit/20660909a345b88f641fc6f0b76910e3fa99da3b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.26.0
+    * @okouai/core bumped to 8.950.1
+    * @okouai/pi-agent-runtime bumped to 1.55.2
+
 ## [11.13.0](https://github.com/okou-ai/okou/compare/cli-v11.12.0...cli-v11.13.0) (2026-12-12)
 
 
