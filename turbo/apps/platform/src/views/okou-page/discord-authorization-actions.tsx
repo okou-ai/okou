@@ -11,18 +11,12 @@ import { connectDiscordFromWorks$ } from "../../signals/okou-page/discord-connec
 
 export function discordDescription(data: DiscordOrgStatus): string {
   if (!data.isAvailable && data.isConnected) {
-    return i18n.t(($) => {
-      return $.works.discord.suspended;
-    });
+    return i18n.t("works.discord.suspended");
   }
   if (!data.isAvailable) {
-    return i18n.t(($) => {
-      return $.works.discord.unconfigured;
-    });
+    return i18n.t("works.discord.unconfigured");
   }
-  return i18n.t(($) => {
-    return $.works.discord.description;
-  });
+  return i18n.t("works.discord.description");
 }
 
 export function canAuthorizeDiscord(data: DiscordOrgStatus): boolean {
@@ -52,9 +46,7 @@ export function DiscordAuthorizationActions({
       variant="quiet"
       size="icon-xs"
       className="shrink-0 rounded-md border border-border/60"
-      aria-label={t(($) => {
-        return $.works.actions.connect;
-      })}
+      aria-label={t("works.actions.connect")}
       disabled={disabled || authorizationState.state === "loading"}
       onClick={() => {
         detach(authorize({}, pageSignal), Reason.DomCallback);

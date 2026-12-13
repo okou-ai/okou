@@ -47,9 +47,7 @@ function CaptureNetworkBodiesBlock() {
         </div>
         <div className="flex flex-1 flex-col gap-1 min-w-0">
           <Field.Label className="text-sm font-medium text-foreground">
-            {t(($) => {
-              return $.settings.preferences.debug.capture.title;
-            })}
+            {t("settings.preferences.debug.capture.title")}
           </Field.Label>
           <Field.Description className="text-sm text-muted-foreground">
             {enabled
@@ -61,9 +59,7 @@ function CaptureNetworkBodiesBlock() {
                     count: remaining,
                   },
                 )
-              : t(($) => {
-                  return $.settings.preferences.debug.capture.disabled;
-                })}
+              : t("settings.preferences.debug.capture.disabled")}
           </Field.Description>
         </div>
         <Switch

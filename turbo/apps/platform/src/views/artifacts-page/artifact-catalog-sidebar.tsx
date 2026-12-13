@@ -47,25 +47,19 @@ export function ArtifactCatalogSidebar() {
     return (
       <ArtifactCatalogSidebarEntry>
         <aside
-          aria-label={t(($) => {
-            return $.artifacts.sidebar.singularTitle;
-          })}
+          aria-label={t("artifacts.sidebar.singularTitle")}
           className="flex h-full w-full min-h-0 flex-col bg-background"
         >
           <div className="flex min-h-14 shrink-0 items-center gap-3 border-b border-border/60 px-4">
             <span className="min-w-0 flex-1 truncate text-sm font-medium">
-              {t(($) => {
-                return $.artifacts.sidebar.singularTitle;
-              })}
+              {t("artifacts.sidebar.singularTitle")}
             </span>
             <Button
               type="button"
               variant="quiet"
               size="icon-sm"
               onClick={close}
-              aria-label={t(($) => {
-                return $.artifacts.actions.closeArtifact;
-              })}
+              aria-label={t("artifacts.actions.closeArtifact")}
             >
               <X size={16} />
             </Button>
@@ -74,9 +68,7 @@ export function ArtifactCatalogSidebar() {
             {detail.state === "loading" ? (
               <Loader2 size={20} className="animate-spin" />
             ) : (
-              t(($) => {
-                return $.artifacts.sidebar.unavailable;
-              })
+              t("artifacts.sidebar.unavailable")
             )}
           </div>
         </aside>

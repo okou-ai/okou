@@ -146,57 +146,39 @@ function useCategoryOptions() {
   return [
     {
       value: "all",
-      label: t(($) => {
-        return $.artifacts.library.categories.all;
-      }),
+      label: t("artifacts.library.categories.all"),
     },
     {
       value: "document",
-      label: t(($) => {
-        return $.artifacts.library.categories.document;
-      }),
+      label: t("artifacts.library.categories.document"),
     },
     {
       value: "presentation",
-      label: t(($) => {
-        return $.artifacts.library.categories.presentation;
-      }),
+      label: t("artifacts.library.categories.presentation"),
     },
     {
       value: "website",
-      label: t(($) => {
-        return $.artifacts.library.categories.website;
-      }),
+      label: t("artifacts.library.categories.website"),
     },
     {
       value: "spreadsheet",
-      label: t(($) => {
-        return $.artifacts.library.categories.spreadsheet;
-      }),
+      label: t("artifacts.library.categories.spreadsheet"),
     },
     {
       value: "image",
-      label: t(($) => {
-        return $.artifacts.library.categories.image;
-      }),
+      label: t("artifacts.library.categories.image"),
     },
     {
       value: "video",
-      label: t(($) => {
-        return $.artifacts.library.categories.video;
-      }),
+      label: t("artifacts.library.categories.video"),
     },
     {
       value: "audio",
-      label: t(($) => {
-        return $.artifacts.library.categories.audio;
-      }),
+      label: t("artifacts.library.categories.audio"),
     },
     {
       value: "other",
-      label: t(($) => {
-        return $.artifacts.library.categories.other;
-      }),
+      label: t("artifacts.library.categories.other"),
     },
   ] satisfies { value: ArtifactCatalogCategory | "all"; label: string }[];
 }
@@ -582,12 +564,8 @@ function ArtifactLibrarySearch() {
       <Input
         type="search"
         value={search}
-        aria-label={t(($) => {
-          return $.artifacts.library.search;
-        })}
-        placeholder={t(($) => {
-          return $.artifacts.library.search;
-        })}
+        aria-label={t("artifacts.library.search")}
+        placeholder={t("artifacts.library.search")}
         className="pl-9 pr-9"
         onChange={(event) => {
           updateSearch(event.currentTarget.value);
@@ -599,9 +577,7 @@ function ArtifactLibrarySearch() {
           variant="quiet"
           size="icon-sm"
           className="absolute right-1 top-1/2 size-7 -translate-y-1/2"
-          aria-label={t(($) => {
-            return $.artifacts.library.clearSearch;
-          })}
+          aria-label={t("artifacts.library.clearSearch")}
           onClick={(event) => {
             // The button unmounts once the query is empty, so hand focus
             // back to the field instead of letting it fall to the body.
@@ -633,19 +609,13 @@ function ArtifactLibrarySort({
     <>
       <Icon size={16} aria-hidden="true" />
       <span className={PAGE_TOOLBAR_LABEL_CLASS}>
-        {t(($) => {
-          return $.artifacts.library.created;
-        })}
+        {t("artifacts.library.created")}
       </span>
       <span className="sr-only">
         {" "}
         {direction === "asc"
-          ? t(($) => {
-              return $.artifacts.library.sortDescending;
-            })
-          : t(($) => {
-              return $.artifacts.library.sortAscending;
-            })}
+          ? t("artifacts.library.sortDescending")
+          : t("artifacts.library.sortAscending")}
       </span>
     </>
   );
@@ -672,9 +642,7 @@ function ArtifactLibraryViewToggle({ view }: { readonly view: LibraryView }) {
   return (
     <SegmentControl<LibraryView>
       value={view}
-      aria-label={t(($) => {
-        return $.artifacts.library.view;
-      })}
+      aria-label={t("artifacts.library.view")}
       className="shrink-0"
       onValueChange={(next) => {
         detach(
@@ -687,18 +655,14 @@ function ArtifactLibraryViewToggle({ view }: { readonly view: LibraryView }) {
       <SegmentControlItem
         value="grid"
         className="aspect-square px-0"
-        aria-label={t(($) => {
-          return $.artifacts.library.gridView;
-        })}
+        aria-label={t("artifacts.library.gridView")}
       >
         <LayoutGrid aria-hidden="true" />
       </SegmentControlItem>
       <SegmentControlItem
         value="list"
         className="aspect-square px-0"
-        aria-label={t(($) => {
-          return $.artifacts.library.listView;
-        })}
+        aria-label={t("artifacts.library.listView")}
       >
         <List aria-hidden="true" />
       </SegmentControlItem>
@@ -714,9 +678,7 @@ function ArtifactLibraryCollectionToggle() {
   if (enabled.state !== "hasData" || !enabled.data) {
     return null;
   }
-  const label = t(($) => {
-    return $.artifacts.favorites.title;
-  });
+  const label = t("artifacts.favorites.title");
   return (
     <Button
       type="button"
@@ -747,9 +709,7 @@ function UnavailableFavorite({
   readonly renderDetails: boolean;
 }) {
   const { t } = useTranslation();
-  const title = t(($) => {
-    return $.artifacts.favorites.unavailable;
-  });
+  const title = t("artifacts.favorites.unavailable");
   const actions = renderDetails && (
     <ArtifactDeleteMoreMenu>
       <ArtifactFavoriteMenuItem artifactId={artifactId} favorited />
@@ -833,14 +793,10 @@ function ArtifactLibraryToolbar({ view }: { readonly view: LibraryView }) {
           {/* On a phone the top bar carries the page name. */}
           <div className="hidden min-w-0 md:block">
             <h1 className="text-lg font-semibold tracking-tight text-foreground">
-              {t(($) => {
-                return $.artifacts.title;
-              })}
+              {t("artifacts.title")}
             </h1>
             <p className="mt-0.5 text-sm text-muted-foreground">
-              {t(($) => {
-                return $.artifacts.catalog.description;
-              })}
+              {t("artifacts.catalog.description")}
             </p>
           </div>
         </div>
@@ -869,9 +825,7 @@ function ArtifactLibraryToolbar({ view }: { readonly view: LibraryView }) {
               <ScrollArea.Content>
                 <TabsList
                   variant="plain"
-                  aria-label={t(($) => {
-                    return $.artifacts.library.type;
-                  })}
+                  aria-label={t("artifacts.library.type")}
                   className="w-max justify-start"
                 >
                   {options.map((option) => {
@@ -963,9 +917,7 @@ function ArtifactLibraryTable({
         <TableHeader className="sr-only">
           <TableRow className="hover:bg-transparent">
             <TableHead className="px-3 text-xs font-normal text-muted-foreground">
-              {t(($) => {
-                return $.artifacts.library.name;
-              })}
+              {t("artifacts.library.name")}
             </TableHead>
             <TableHead
               aria-sort={
@@ -984,16 +936,10 @@ function ArtifactLibraryTable({
               })}
             </TableHead>
             <TableHead className="hidden px-3 text-xs font-normal text-muted-foreground @3xl:table-cell">
-              {t(($) => {
-                return $.artifacts.library.type;
-              })}
+              {t("artifacts.library.type")}
             </TableHead>
             <TableHead>
-              <span className="sr-only">
-                {t(($) => {
-                  return $.artifacts.actions.more;
-                })}
-              </span>
+              <span className="sr-only">{t("artifacts.actions.more")}</span>
             </TableHead>
           </TableRow>
         </TableHeader>
@@ -1060,9 +1006,7 @@ function ArtifactLibraryEmpty() {
       </h2>
       <p className="mt-1 text-sm text-muted-foreground">
         {filtered
-          ? t(($) => {
-              return $.artifacts.library.emptyDescription;
-            })
+          ? t("artifacts.library.emptyDescription")
           : t(($) => {
               return favorites
                 ? $.artifacts.favorites.emptyDescription
@@ -1082,9 +1026,7 @@ function ArtifactLibraryEmpty() {
             );
           }}
         >
-          {t(($) => {
-            return $.artifacts.library.clearFilters;
-          })}
+          {t("artifacts.library.clearFilters")}
         </Button>
       )}
     </div>
@@ -1139,12 +1081,7 @@ function ArtifactLibraryLoading({ view }: { readonly view: LibraryView }) {
     return index;
   });
   return (
-    <div
-      role="status"
-      aria-label={t(($) => {
-        return $.artifacts.catalog.loading;
-      })}
-    >
+    <div role="status" aria-label={t("artifacts.catalog.loading")}>
       <div className="mb-3 flex h-5 items-center">
         <Skeleton className="h-3.5 w-20" />
       </div>
@@ -1274,13 +1211,9 @@ function ArtifactLibraryArtifacts({
         {groupArtifactsByDate(artifacts, calendarDayFormat).map((group) => {
           const label =
             group.day === today
-              ? t(($) => {
-                  return $.artifacts.library.today;
-                })
+              ? t("artifacts.library.today")
               : group.day === today - 86_400_000
-                ? t(($) => {
-                    return $.artifacts.library.yesterday;
-                  })
+                ? t("artifacts.library.yesterday")
                 : dateLabelFormat.format(group.date);
           return (
             <section key={group.day} aria-label={label}>
@@ -1383,9 +1316,7 @@ function ArtifactLibraryContent({
         })}
       >
         <p className="text-sm font-medium text-foreground">
-          {t(($) => {
-            return $.artifacts.catalog.error;
-          })}
+          {t("artifacts.catalog.error")}
         </p>
         <Button
           variant="neutral"
@@ -1395,9 +1326,7 @@ function ArtifactLibraryContent({
             reload();
           }}
         >
-          {t(($) => {
-            return $.artifacts.library.retry;
-          })}
+          {t("artifacts.library.retry")}
         </Button>
       </div>
     );
@@ -1408,9 +1337,7 @@ function ArtifactLibraryContent({
         role="status"
         className="flex min-h-48 items-center justify-center text-sm text-muted-foreground"
       >
-        {t(($) => {
-          return $.artifacts.favorites.continueBrowsing;
-        })}
+        {t("artifacts.favorites.continueBrowsing")}
       </p>
     );
   }

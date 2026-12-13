@@ -89,12 +89,7 @@ export const setupHomeChatPage$ = command(
 
     await set(hideAppSkeleton$, signal);
 
-    set(
-      updateDocumentTitle$,
-      i18n.t(($) => {
-        return $.chat.documentTitle;
-      }),
-    );
+    set(updateDocumentTitle$, i18n.t("chat.documentTitle"));
     set(setupChatKeyboardShortcuts$, signal);
     await set(checkUnifiedSettingsParam$, signal);
 

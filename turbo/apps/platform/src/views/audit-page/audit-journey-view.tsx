@@ -37,14 +37,10 @@ function useJourneyHeading(group: AuditJourneyGroup): string {
       );
     }
     case "user_changes": {
-      return t(($) => {
-        return $.auditHistory.journey.otherChanges;
-      });
+      return t("auditHistory.journey.otherChanges");
     }
     case "system_activity": {
-      return t(($) => {
-        return $.auditHistory.journey.otherChanges;
-      });
+      return t("auditHistory.journey.otherChanges");
     }
   }
 }

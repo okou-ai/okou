@@ -12,9 +12,7 @@ export const setupTeamsConnectPage$ = command(
     set(updatePage$, createElement(TeamsConnectPage));
     set(
       updateDocumentTitle$,
-      i18n.t(($) => {
-        return $.connectors.providerConnect.teams.connectTitle;
-      }),
+      i18n.t("connectors.providerConnect.teams.connectTitle"),
     );
 
     await Promise.all([

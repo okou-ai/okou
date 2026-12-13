@@ -57,9 +57,7 @@ function TelegramLink({ username }: { username: string | undefined | null }) {
       rel="noopener noreferrer"
     >
       <BrandTelegram size={16} />
-      {t(($) => {
-        return $.connectors.providerConnect.telegram.open;
-      })}
+      {t("connectors.providerConnect.telegram.open")}
     </a>
   );
 }
@@ -101,16 +99,10 @@ function ConnectedTelegram({
       <CenterText
         title={
           mismatch
-            ? t(($) => {
-                return $.connectors.providerConnect.telegram.conflictTitle;
-              })
+            ? t("connectors.providerConnect.telegram.conflictTitle")
             : success
-              ? t(($) => {
-                  return $.connectors.providerConnect.telegram.successTitle;
-                })
-              : t(($) => {
-                  return $.connectors.providerConnect.telegram.alreadyTitle;
-                })
+              ? t("connectors.providerConnect.telegram.successTitle")
+              : t("connectors.providerConnect.telegram.alreadyTitle")
         }
         body={
           mismatch
@@ -121,9 +113,7 @@ function ConnectedTelegram({
                 },
                 { current: label, requested: target },
               )
-            : t(($) => {
-                return $.connectors.providerConnect.telegram.successDescription;
-              })
+            : t("connectors.providerConnect.telegram.successDescription")
         }
       />
       <div className="flex w-full flex-col gap-3">
@@ -134,9 +124,7 @@ function ConnectedTelegram({
             rel="noopener noreferrer"
             className={cn(buttonVariants({ variant: "outline" }), "w-full")}
           >
-            {t(($) => {
-              return $.connectors.providerConnect.telegram.manageConnection;
-            })}
+            {t("connectors.providerConnect.telegram.manageConnection")}
           </a>
         ) : (
           <TelegramLink username={status.botUsername ?? bot?.username} />
@@ -156,18 +144,11 @@ function TelegramSetupRequired({ isAdmin }: { isAdmin: boolean }) {
     <PageShell>
       <TelegramMark />
       <CenterText
-        title={t(($) => {
-          return $.connectors.providerConnect.telegram.setupTitle;
-        })}
+        title={t("connectors.providerConnect.telegram.setupTitle")}
         body={
           isAdmin
-            ? t(($) => {
-                return $.connectors.providerConnect.telegram.setupDescription;
-              })
-            : t(($) => {
-                return $.connectors.providerConnect.telegram
-                  .setupMemberDescription;
-              })
+            ? t("connectors.providerConnect.telegram.setupDescription")
+            : t("connectors.providerConnect.telegram.setupMemberDescription")
         }
       />
       {isAdmin ? (
@@ -177,9 +158,7 @@ function TelegramSetupRequired({ isAdmin }: { isAdmin: boolean }) {
           rel="noopener noreferrer"
           className={cn(buttonVariants(), "w-full")}
         >
-          {t(($) => {
-            return $.connectors.providerConnect.telegram.openSetup;
-          })}
+          {t("connectors.providerConnect.telegram.openSetup")}
         </a>
       ) : null}
       <SettingsBackLink />
@@ -204,9 +183,7 @@ function TelegramConnectForm({
     connection.state === "hasError"
       ? connectErrorMessage(
           connection.error,
-          t(($) => {
-            return $.connectors.providerConnect.telegram.errorFallback;
-          }),
+          t("connectors.providerConnect.telegram.errorFallback"),
         )
       : null;
   const interrupted = connection.state === "hasData" && !connection.data;
@@ -214,30 +191,20 @@ function TelegramConnectForm({
     <PageShell>
       <TelegramMark />
       <CenterText
-        title={t(($) => {
-          return $.connectors.providerConnect.telegram.connectTitle;
-        })}
-        body={t(($) => {
-          return $.connectors.providerConnect.telegram.connectDescription;
-        })}
+        title={t("connectors.providerConnect.telegram.connectTitle")}
+        body={t("connectors.providerConnect.telegram.connectDescription")}
       />
       <ConnectErrorAlert error={error} />
       {interrupted ? (
         <p role="status" className="text-sm text-muted-foreground">
-          {t(($) => {
-            return $.connectors.providerConnect.telegram.interrupted;
-          })}
+          {t("connectors.providerConnect.telegram.interrupted")}
         </p>
       ) : null}
       <ConnectSubmitButton
         connecting={connecting}
         onConnect={onConnect}
         label={
-          signed
-            ? undefined
-            : t(($) => {
-                return $.connectors.providerConnect.telegram.continue;
-              })
+          signed ? undefined : t("connectors.providerConnect.telegram.continue")
         }
       />
       {error ? <TelegramLink username={botUsername} /> : null}
@@ -258,9 +225,7 @@ function TelegramNotReady({
     <PageShell>
       <TelegramMark state="error" />
       <CenterText
-        title={t(($) => {
-          return $.connectors.providerConnect.common.connectionFailed;
-        })}
+        title={t("connectors.providerConnect.common.connectionFailed")}
         body={telegramReadinessErrorMessage(status)}
       />
       <TelegramLink
@@ -293,14 +258,12 @@ export function TelegramConnectPage() {
       <PageShell>
         <TelegramMark state="loading" />
         <CenterText
-          title={t(($) => {
-            return $.connectors.providerConnect.telegram
-              .checkingConnectionTitle;
-          })}
-          body={t(($) => {
-            return $.connectors.providerConnect.telegram
-              .checkingConnectionDescription;
-          })}
+          title={t(
+            "connectors.providerConnect.telegram.checkingConnectionTitle",
+          )}
+          body={t(
+            "connectors.providerConnect.telegram.checkingConnectionDescription",
+          )}
         />
       </PageShell>
     );
@@ -314,12 +277,8 @@ export function TelegramConnectPage() {
       <PageShell>
         <TelegramMark state="error" />
         <CenterText
-          title={t(($) => {
-            return $.connectors.providerConnect.common.connectionFailed;
-          })}
-          body={t(($) => {
-            return $.connectors.providerSettings.telegram.loadError;
-          })}
+          title={t("connectors.providerConnect.common.connectionFailed")}
+          body={t("connectors.providerSettings.telegram.loadError")}
         />
         <SettingsBackLink />
       </PageShell>

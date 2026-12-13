@@ -41,9 +41,7 @@ export function DeviceAuthDialogShell({
       <DialogContent
         maxWidth="md"
         aria-describedby={undefined}
-        closeLabel={t(($) => {
-          return $.settings.shared.close;
-        })}
+        closeLabel={t("settings.shared.close")}
       >
         <DialogHeader>
           <div className="flex items-center gap-3">

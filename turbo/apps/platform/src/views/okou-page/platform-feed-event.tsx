@@ -59,9 +59,7 @@ export function PlatformFeedEvent({
           </ForYouCardBody>
           <footer className="grid shrink-0 pt-5">
             <ForYouCardAction icon={CircleCheck} {...dismissProps}>
-              {t(($) => {
-                return $.feedEvents.creditExpiry.acknowledge;
-              })}
+              {t("feedEvents.creditExpiry.acknowledge")}
             </ForYouCardAction>
           </footer>
         </>
@@ -87,14 +85,10 @@ export function PlatformFeedEvent({
                   );
                 }}
               >
-                {t(($) => {
-                  return $.feedEvents.automationDisabled.enable;
-                })}
+                {t("feedEvents.automationDisabled.enable")}
               </Button>
               <Button variant="quiet" {...dismissProps}>
-                {t(($) => {
-                  return $.chat.agentSuggestions.dismiss;
-                })}
+                {t("chat.agentSuggestions.dismiss")}
               </Button>
             </div>
           </footer>
@@ -133,27 +127,19 @@ function CreditExpiryDetails({
         active={active}
         title={
           content.daysBeforeExpiry === 1
-            ? t(($) => {
-                return $.feedEvents.creditExpiry.lastDay;
-              })
-            : t(($) => {
-                return $.feedEvents.creditExpiry.week;
-              })
+            ? t("feedEvents.creditExpiry.lastDay")
+            : t("feedEvents.creditExpiry.week")
         }
         source={
           <span className="text-[13px] text-muted-foreground">
-            {t(($) => {
-              return $.chat.agentSuggestions.forYou.sources.systemUpdates;
-            })}
+            {t("chat.agentSuggestions.forYou.sources.systemUpdates")}
           </span>
         }
       />
       <dl className="my-auto divide-y divide-border">
         <div className={CREDIT_DETAIL_ROW}>
           <dt className="text-sm text-muted-foreground">
-            {t(($) => {
-              return $.feedEvents.creditExpiry.expiringCredits;
-            })}
+            {t("feedEvents.creditExpiry.expiringCredits")}
           </dt>
           <dd className="min-w-0 text-3xl font-medium tracking-tight wrap-break-word tabular-nums @min-[24rem]/suggestion:text-end">
             <span className="relative isolate before:pointer-events-none before:absolute before:-right-1 before:bottom-[0.02em] before:-left-1.25 before:-z-1 before:h-[0.38em] before:-rotate-2 before:rounded-[28%_9%_17%_8%/23%_35%_18%_26%] before:bg-primary/50 dark:before:bg-primary/32">
@@ -163,9 +149,7 @@ function CreditExpiryDetails({
         </div>
         <div className={CREDIT_DETAIL_ROW}>
           <dt className="text-sm text-muted-foreground">
-            {t(($) => {
-              return $.feedEvents.creditExpiry.expiresAt;
-            })}
+            {t("feedEvents.creditExpiry.expiresAt")}
           </dt>
           <dd className="min-w-0 text-sm font-medium leading-6 wrap-break-word @min-[24rem]/suggestion:text-end @min-[24rem]/suggestion:text-base">
             {dateTimeFormat ? (
@@ -196,9 +180,7 @@ function PausedAutomationDetails({
       <ForYouCardHeading
         id={id}
         active={active}
-        title={t(($) => {
-          return $.feedEvents.automationDisabled.title;
-        })}
+        title={t("feedEvents.automationDisabled.title")}
         description={content.automationDescription ?? undefined}
         source={
           <Link
@@ -213,9 +195,7 @@ function PausedAutomationDetails({
             target="_blank"
             rel="noopener noreferrer"
             className="inline-block max-w-full truncate rounded-md text-sm text-muted-foreground underline decoration-border underline-offset-4 hover:bg-state-hover hover:text-foreground"
-            aria-label={t(($) => {
-              return $.feedEvents.automationDisabled.viewAutomation;
-            })}
+            aria-label={t("feedEvents.automationDisabled.viewAutomation")}
           >
             {content.automationName}
           </Link>
@@ -223,9 +203,7 @@ function PausedAutomationDetails({
       />
       <div className="mt-5 mb-6 space-y-3 rounded-surface-compact bg-muted p-4">
         <p className="text-sm text-muted-foreground">
-          {t(($) => {
-            return $.feedEvents.automationDisabled.systemSource;
-          })}
+          {t("feedEvents.automationDisabled.systemSource")}
         </p>
         <p className="text-base leading-6 text-foreground">
           {t(
@@ -237,9 +215,7 @@ function PausedAutomationDetails({
         </p>
         {content.recoveryScheduled && (
           <p className="text-sm leading-6 text-muted-foreground">
-            {t(($) => {
-              return $.feedEvents.automationDisabled.recoveryScheduled;
-            })}
+            {t("feedEvents.automationDisabled.recoveryScheduled")}
           </p>
         )}
         {dateTimeFormat ? (

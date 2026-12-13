@@ -62,69 +62,43 @@ function VncProfileLabel({ profile }: { readonly profile: VncProfile }) {
   }
   switch (profile) {
     case "client_certificate_none": {
-      return t(($) => {
-        return $.vnc.security.clientCertificateNone;
-      });
+      return t("vnc.security.clientCertificateNone");
     }
     case "client_certificate_vnc": {
-      return t(($) => {
-        return $.vnc.security.clientCertificateVnc;
-      });
+      return t("vnc.security.clientCertificateVnc");
     }
     case "x509_none": {
-      return t(($) => {
-        return $.vnc.security.x509None;
-      });
+      return t("vnc.security.x509None");
     }
     case "x509_vnc": {
-      return t(($) => {
-        return $.vnc.security.x509Vnc;
-      });
+      return t("vnc.security.x509Vnc");
     }
     case "x509_plain": {
-      return t(($) => {
-        return $.vnc.security.x509Plain;
-      });
+      return t("vnc.security.x509Plain");
     }
     case "qemu_x509_sasl": {
-      return t(($) => {
-        return $.vnc.security.qemuX509Sasl;
-      });
+      return t("vnc.security.qemuX509Sasl");
     }
     case "qemu_kerberos_ticket": {
-      return t(($) => {
-        return $.vnc.kerberos.ticket;
-      });
+      return t("vnc.kerberos.ticket");
     }
     case "qemu_kerberos_keytab": {
-      return t(($) => {
-        return $.vnc.kerberos.keytab;
-      });
+      return t("vnc.kerberos.keytab");
     }
     case "qemu_kerberos_password": {
-      return t(($) => {
-        return $.vnc.kerberos.password;
-      });
+      return t("vnc.kerberos.password");
     }
     case "apple_vnc_password": {
-      return t(($) => {
-        return $.vnc.security.appleVncPassword;
-      });
+      return t("vnc.security.appleVncPassword");
     }
     case "apple_dh": {
-      return t(($) => {
-        return $.vnc.security.appleDh;
-      });
+      return t("vnc.security.appleDh");
     }
     case "apple_srp": {
-      return t(($) => {
-        return $.vnc.security.appleSrp;
-      });
+      return t("vnc.security.appleSrp");
     }
     case "apple_rsa_srp": {
-      return t(($) => {
-        return $.vnc.security.appleRsaSrp;
-      });
+      return t("vnc.security.appleRsaSrp");
     }
   }
   void (profile satisfies never);
@@ -165,9 +139,7 @@ function VncRebindWarning({
             );
           }}
         >
-          {t(($) => {
-            return $.tailscale.rebindAction;
-          })}
+          {t("tailscale.rebindAction")}
         </Button>
       )}
     </div>
@@ -190,25 +162,19 @@ function VncHostIdentity({
       {"credentialName" in connection && (
         <>
           <dt className="text-muted-foreground">
-            {t(($) => {
-              return $.remoteControlSetup.loginHeading;
-            })}
+            {t("remoteControlSetup.loginHeading")}
           </dt>
           <dd className="min-w-0 break-words">{connection.credentialName}</dd>
         </>
       )}
       <dt className="text-muted-foreground">
-        {t(($) => {
-          return $.remoteControlSetup.vncLoginMethod;
-        })}
+        {t("remoteControlSetup.vncLoginMethod")}
       </dt>
       <dd className="min-w-0 break-words">
         <VncProfileLabel profile={profile} />
       </dd>
       <dt className="text-muted-foreground">
-        {t(($) => {
-          return $.vnc.credential.authentication;
-        })}
+        {t("vnc.credential.authentication")}
       </dt>
       <dd className="min-w-0 break-words">
         <VncAuthenticationLabel
@@ -218,36 +184,22 @@ function VncHostIdentity({
       {isX509Security(connection.security) && (
         <>
           <dt className="text-muted-foreground">
-            {t(($) => {
-              return $.vnc.security.serverName;
-            })}
+            {t("vnc.security.serverName")}
           </dt>
           <dd className="min-w-0 break-all">
             {connection.security.serverName ?? connection.host}
           </dd>
-          <dt className="text-muted-foreground">
-            {t(($) => {
-              return $.vnc.security.title;
-            })}
-          </dt>
+          <dt className="text-muted-foreground">{t("vnc.security.title")}</dt>
           <dd className="min-w-0 break-words">
             {connection.security.trust.mode === "system"
-              ? t(($) => {
-                  return $.vnc.security.system;
-                })
-              : t(($) => {
-                  return $.vnc.security.custom;
-                })}
+              ? t("vnc.security.system")
+              : t("vnc.security.custom")}
           </dd>
         </>
       )}
       {"serverKeySha256" in connection.security && (
         <>
-          <dt className="text-muted-foreground">
-            {t(($) => {
-              return $.vnc.rsaAes.pin;
-            })}
-          </dt>
+          <dt className="text-muted-foreground">{t("vnc.rsaAes.pin")}</dt>
           <dd className="min-w-0 break-all font-mono text-xs leading-6">
             {connection.security.serverKeySha256}
           </dd>
@@ -308,33 +260,21 @@ function VncHostRouteDetails({
         <VncNativeRoute transport={connection.transport} />
       ) : (
         <p className="text-sm text-muted-foreground">
-          {sshConnectionId
-            ? t(($) => {
-                return $.vnc.transport.ssh;
-              })
-            : t(($) => {
-                return $.vnc.transport.direct;
-              })}
+          {sshConnectionId ? t("vnc.transport.ssh") : t("vnc.transport.direct")}
         </p>
       )}
       {sshConnectionId && (
         <p className="break-all text-sm">
-          {t(($) => {
-            return $.vnc.transport.via;
-          })}{" "}
+          {t("vnc.transport.via")}{" "}
           {sshConnection?.displayName ??
-            t(($) => {
-              return $.vnc.transport.selectionUnavailable;
-            })}
+            t("vnc.transport.selectionUnavailable")}
         </p>
       )}
       {connection.security.type === "qemu_x509_gssapi" &&
         connection.security.kdc && (
           <p className="break-all text-sm text-muted-foreground">
-            {t(($) => {
-              return $.vnc.kerberos.kdcRoute;
-            })}
-            : {connection.security.kdc.host}:{connection.security.kdc.port}
+            {t("vnc.kerberos.kdcRoute")}: {connection.security.kdc.host}:
+            {connection.security.kdc.port}
             <VncNativeRoute transport={connection.security.kdc.transport} />
           </p>
         )}
@@ -350,9 +290,7 @@ function VncHostSecurity({
   const { t } = useTranslation();
   return (
     <RemoteDisclosure
-      summary={t(($) => {
-        return $.remoteControlSetup.securityAndPermissions;
-      })}
+      summary={t("remoteControlSetup.securityAndPermissions")}
       bodyClassName="gap-5"
     >
       <VncHostProfileDetails connection={connection} />

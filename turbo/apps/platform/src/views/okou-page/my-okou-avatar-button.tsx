@@ -23,9 +23,7 @@ export function MyOkouAvatarButton({
     <IconButton
       type="button"
       className="group/avatar size-fit shrink-0 rounded-xl"
-      aria-label={t(($) => {
-        return $.myOkou.title;
-      })}
+      aria-label={t("myOkou.title")}
       aria-haspopup="dialog"
       showTooltip
       onClick={() => {

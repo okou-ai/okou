@@ -144,24 +144,14 @@ function AttachmentAnchorChip({
   const openDocument = useSet(openDocumentLightbox$);
   const kindLabel =
     kind === "markdown"
-      ? t(($) => {
-          return $.artifacts.preview.openKinds.markdown;
-        })
+      ? t("artifacts.preview.openKinds.markdown")
       : kind === "text"
-        ? t(($) => {
-            return $.artifacts.preview.openKinds.text;
-          })
+        ? t("artifacts.preview.openKinds.text")
         : kind === "json"
-          ? t(($) => {
-              return $.artifacts.preview.openKinds.json;
-            })
+          ? t("artifacts.preview.openKinds.json")
           : kind === "csv"
-            ? t(($) => {
-                return $.artifacts.preview.openKinds.csv;
-              })
-            : t(($) => {
-                return $.artifacts.preview.openKinds.pdf;
-              });
+            ? t("artifacts.preview.openKinds.csv")
+            : t("artifacts.preview.openKinds.pdf");
 
   return (
     <a
@@ -200,9 +190,7 @@ function AttachmentAnchorChip({
       <AttachmentCardArtwork
         accentClass={documentPreviewAccentClass(kind)}
         actionIcon={<Eye size={10} />}
-        actionLabel={t(($) => {
-          return $.artifacts.preview.badge;
-        })}
+        actionLabel={t("artifacts.preview.badge")}
         contentType={contentTypeForDocumentPreviewKind(kind)}
         filename={filename}
         iconTestId={`attachment-preview-${kind}-icon`}
@@ -378,9 +366,7 @@ function HtmlSitePreviewCard({
           return $.artifacts.preview.openKind;
         },
         {
-          kind: t(($) => {
-            return $.artifacts.preview.openKinds.html;
-          }),
+          kind: t("artifacts.preview.openKinds.html"),
           filename,
         },
       )}
@@ -492,12 +478,8 @@ function FileThumbnailPreview({
         }
         actionLabel={
           previewSupported
-            ? t(($) => {
-                return $.artifacts.preview.badge;
-              })
-            : t(($) => {
-                return $.artifacts.actions.download;
-              })
+            ? t("artifacts.preview.badge")
+            : t("artifacts.actions.download")
         }
         contentType={contentType}
         filename={filename}
@@ -545,9 +527,7 @@ function AudioPreview({
           return $.artifacts.preview.openKind;
         },
         {
-          kind: t(($) => {
-            return $.artifacts.preview.openKinds.audio;
-          }),
+          kind: t("artifacts.preview.openKinds.audio"),
           filename,
         },
       )}
@@ -557,9 +537,7 @@ function AudioPreview({
       <AttachmentCardArtwork
         accentClass={accentClass}
         actionIcon={<FileMusic size={10} />}
-        actionLabel={t(($) => {
-          return $.artifacts.preview.badge;
-        })}
+        actionLabel={t("artifacts.preview.badge")}
         contentType={contentType ?? "audio/mpeg"}
         filename={filename}
         iconTestId="attachment-preview-audio-icon"
@@ -603,9 +581,7 @@ function VideoThumbnailPreview({
           return $.artifacts.preview.openKind;
         },
         {
-          kind: t(($) => {
-            return $.artifacts.preview.openKinds.video;
-          }),
+          kind: t("artifacts.preview.openKinds.video"),
           filename,
         },
       )}
@@ -642,9 +618,7 @@ function VideoThumbnailPreview({
         </span>
         <div className="absolute right-2 top-2 z-30 inline-flex items-center gap-1 rounded-full bg-background/85 px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-muted-foreground opacity-0 group-hover/video-preview:opacity-100">
           <Video size={10} />
-          {t(($) => {
-            return $.artifacts.preview.badge;
-          })}
+          {t("artifacts.preview.badge")}
         </div>
         <div className="absolute inset-x-0 bottom-0 z-30 flex items-end justify-between gap-2 bg-gradient-to-t from-black/65 via-black/20 to-transparent px-2.5 py-2.5 text-white opacity-0 group-hover/video-preview:opacity-100">
           <div className="min-w-0">

@@ -124,35 +124,25 @@ export function RemoteUsernameHelp() {
           <IconButton
             type="button"
             className="size-7 text-muted-foreground"
-            aria-label={t(($) => {
-              return $.remoteControlSetup.usernameHelp;
-            })}
+            aria-label={t("remoteControlSetup.usernameHelp")}
           />
         }
       >
         <CircleHelp size={16} aria-hidden />
       </PopoverTrigger>
       <PopoverContent
-        aria-label={t(($) => {
-          return $.remoteControlSetup.usernameHelp;
-        })}
+        aria-label={t("remoteControlSetup.usernameHelp")}
         className="grid max-w-sm gap-3 text-sm leading-6"
       >
         <ul className="grid list-disc gap-3 pl-5 marker:text-muted-foreground">
           <li>
-            {t(($) => {
-              return $.remoteControlSetup.usernameExplanation;
-            })}
+            {t("remoteControlSetup.usernameExplanation")}
             <code className="mt-2 block rounded-lg bg-nested-fill px-3 py-2">
-              {t(($) => {
-                return $.remoteControlSetup.usernameCommand;
-              })}
+              {t("remoteControlSetup.usernameCommand")}
             </code>
           </li>
           <li className="text-muted-foreground">
-            {t(($) => {
-              return $.remoteControlSetup.usernameWindows;
-            })}
+            {t("remoteControlSetup.usernameWindows")}
           </li>
         </ul>
       </PopoverContent>

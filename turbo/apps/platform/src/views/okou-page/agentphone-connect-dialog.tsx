@@ -124,12 +124,10 @@ export function PhoneNumberCopyButton({
         },
         { phone: formatted },
       )}
-      successMessage={i18n.t(($) => {
-        return $.connectors.providerSettings.agentphone.copySuccess;
-      })}
-      errorMessage={i18n.t(($) => {
-        return $.connectors.providerSettings.agentphone.copyError;
-      })}
+      successMessage={i18n.t(
+        "connectors.providerSettings.agentphone.copySuccess",
+      )}
+      errorMessage={i18n.t("connectors.providerSettings.agentphone.copyError")}
       className={className}
     />
   );
@@ -189,9 +187,7 @@ export function AgentPhoneConnectionCodeContent({
             marginSize={1}
             bgColor="#ffffff"
             fgColor="#000000"
-            aria-label={t(($) => {
-              return $.connectors.providerSettings.agentphone.qrTitle;
-            })}
+            aria-label={t("connectors.providerSettings.agentphone.qrTitle")}
             data-testid="agentphone-link-qr"
             data-sms-href={messageHref}
           />
@@ -207,17 +203,13 @@ export function AgentPhoneConnectionCodeContent({
             )}
             data-testid="agentphone-open-messages"
           >
-            {t(($) => {
-              return $.connectors.providerSettings.agentphone.openMessages;
-            })}
+            {t("connectors.providerSettings.agentphone.openMessages")}
           </a>
         </div>
         <div className="flex min-w-0 flex-col gap-3">
           <dl className="flex flex-col gap-3">
             <ConnectionDetail
-              label={t(($) => {
-                return $.connectors.providerSettings.agentphone.codeLabel;
-              })}
+              label={t("connectors.providerSettings.agentphone.codeLabel")}
             >
               <CopyTextButton
                 value={connectionCode.code}
@@ -229,20 +221,17 @@ export function AgentPhoneConnectionCodeContent({
                   },
                   { code: connectionCode.code },
                 )}
-                successMessage={t(($) => {
-                  return $.connectors.providerSettings.agentphone
-                    .copyCodeSuccess;
-                })}
-                errorMessage={t(($) => {
-                  return $.connectors.providerSettings.agentphone.copyCodeError;
-                })}
+                successMessage={t(
+                  "connectors.providerSettings.agentphone.copyCodeSuccess",
+                )}
+                errorMessage={t(
+                  "connectors.providerSettings.agentphone.copyCodeError",
+                )}
                 className="-mx-1.5 rounded-md px-1.5 py-0.5 font-mono text-sm tracking-wide hover:bg-gray-50 hover:text-foreground"
               />
             </ConnectionDetail>
             <ConnectionDetail
-              label={t(($) => {
-                return $.connectors.providerSettings.agentphone.sendToLabel;
-              })}
+              label={t("connectors.providerSettings.agentphone.sendToLabel")}
             >
               <PhoneNumberCopyButton
                 phoneNumber={phoneNumber}
@@ -252,17 +241,13 @@ export function AgentPhoneConnectionCodeContent({
           </dl>
           <p className="text-xs text-muted-foreground">
             <time dateTime={connectionCode.expiresAt}>
-              {t(($) => {
-                return $.connectors.providerSettings.agentphone.codeExpiry;
-              })}
+              {t("connectors.providerSettings.agentphone.codeExpiry")}
             </time>
           </p>
         </div>
       </div>
       <p className="text-xs text-muted-foreground">
-        {t(($) => {
-          return $.connectors.providerSettings.agentphone.risk;
-        })}
+        {t("connectors.providerSettings.agentphone.risk")}
       </p>
     </div>
   );
@@ -275,9 +260,7 @@ export function AgentPhoneConnectionCodeLoading() {
       className="min-h-40"
       role="status"
       aria-busy="true"
-      aria-label={t(($) => {
-        return $.connectors.providerSettings.agentphone.creatingCode;
-      })}
+      aria-label={t("connectors.providerSettings.agentphone.creatingCode")}
     >
       <div aria-hidden="true" className="flex items-center gap-5">
         <Skeleton className="hidden size-40 shrink-0 sm:block" />
@@ -298,9 +281,7 @@ export function AgentPhoneConnectionCodeError() {
   return (
     <div className="flex min-h-40 flex-col items-center justify-center gap-3 text-center">
       <p className="max-w-72 text-sm text-muted-foreground" role="alert">
-        {t(($) => {
-          return $.connectors.providerSettings.agentphone.createCodeError;
-        })}
+        {t("connectors.providerSettings.agentphone.createCodeError")}
       </p>
     </div>
   );
@@ -339,9 +320,7 @@ function AgentPhoneConnectDialogBody({
           )}
         </DialogTitle>
         <DialogDescription>
-          {t(($) => {
-            return $.connectors.providerSettings.agentphone.connectDescription;
-          })}
+          {t("connectors.providerSettings.agentphone.connectDescription")}
         </DialogDescription>
       </DialogHeader>
       {reward !== null && <QuestRewardBadge amount={reward} />}

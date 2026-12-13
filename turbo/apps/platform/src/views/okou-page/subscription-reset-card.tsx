@@ -71,67 +71,43 @@ function useResetNotice(
 ): string | null {
   const { t } = useTranslation();
   if (readFailed) {
-    return t(($) => {
-      return $.chat.subscriptionReset.loadFailed;
-    });
+    return t("chat.subscriptionReset.loadFailed");
   }
   if (unavailable) {
-    return t(($) => {
-      return $.chat.subscriptionReset.unavailable;
-    });
+    return t("chat.subscriptionReset.unavailable");
   }
   if (!account) {
-    return t(($) => {
-      return $.chat.subscriptionReset.loading;
-    });
+    return t("chat.subscriptionReset.loading");
   }
   if (!resetSupported(account)) {
-    return t(($) => {
-      return $.chat.subscriptionReset.unsupported;
-    });
+    return t("chat.subscriptionReset.unsupported");
   }
   if (account.needsReconnect) {
-    return t(($) => {
-      return $.chat.subscriptionReset.reconnect;
-    });
+    return t("chat.subscriptionReset.reconnect");
   }
   if (operation.state === "hasError") {
-    return t(($) => {
-      return $.chat.subscriptionReset.error;
-    });
+    return t("chat.subscriptionReset.error");
   }
   if (operation.state === "loading") {
-    return t(($) => {
-      return $.chat.subscriptionReset.resetting;
-    });
+    return t("chat.subscriptionReset.resetting");
   }
   const outcome = operation.state === "hasData" ? operation.data : undefined;
   switch (outcome) {
     case "reset": {
-      return t(($) => {
-        return $.chat.subscriptionReset.reset;
-      });
+      return t("chat.subscriptionReset.reset");
     }
     case "nothingToReset": {
-      return t(($) => {
-        return $.chat.subscriptionReset.nothingToReset;
-      });
+      return t("chat.subscriptionReset.nothingToReset");
     }
     case "noCredit": {
-      return t(($) => {
-        return $.chat.subscriptionReset.noCredit;
-      });
+      return t("chat.subscriptionReset.noCredit");
     }
     case "alreadyRedeemed": {
-      return t(($) => {
-        return $.chat.subscriptionReset.alreadyRedeemed;
-      });
+      return t("chat.subscriptionReset.alreadyRedeemed");
     }
     case undefined: {
       return account.subscriptionResetCredits === 0
-        ? t(($) => {
-            return $.chat.subscriptionReset.noCredit;
-          })
+        ? t("chat.subscriptionReset.noCredit")
         : null;
     }
   }
@@ -208,9 +184,7 @@ function SubscriptionResetIdentity({
       notice={notice}
       loading={loading}
       labels={labels}
-      connected={t(($) => {
-        return $.settings.models.personal.status.connected;
-      })}
+      connected={t("settings.models.personal.status.connected")}
     />
   );
 }
@@ -247,16 +221,10 @@ function useResetIdentity(account: ModelProviderResponse | null) {
         {
           provider,
           account: identity,
-          plan:
-            plan ??
-            t(($) => {
-              return $.chat.subscriptionReset.unknown;
-            }),
+          plan: plan ?? t("chat.subscriptionReset.unknown"),
         },
       )
-    : t(($) => {
-        return $.chat.subscriptionReset.title;
-      });
+    : t("chat.subscriptionReset.title");
   const reset = account
     ? formatAccountUsageReset(account, resetDateFormat, numberFormat)
     : null;
@@ -356,9 +324,7 @@ function useResetCreditLabel(account: ModelProviderResponse | null): string {
   const { t } = useTranslation();
   const credits = account?.subscriptionResetCredits;
   return credits === null || credits === undefined
-    ? t(($) => {
-        return $.chat.subscriptionReset.creditsUnknown;
-      })
+    ? t("chat.subscriptionReset.creditsUnknown")
     : t(
         ($) => {
           return $.chat.subscriptionReset.credits;
@@ -404,9 +370,7 @@ function SubscriptionResetDetails({
       {notice ? <div role="status">{notice}</div> : null}
       {resetSupported(account) ? (
         <div className="text-muted-foreground">
-          {t(($) => {
-            return $.chat.subscriptionReset.confirmation;
-          })}
+          {t("chat.subscriptionReset.confirmation")}
         </div>
       ) : null}
     </div>
@@ -430,13 +394,9 @@ function SubscriptionResetControls({
   const creditLabel = useResetCreditLabel(account);
   const credits = account?.subscriptionResetCredits;
   const label = pending
-    ? t(($) => {
-        return $.chat.subscriptionReset.resetting;
-      })
+    ? t("chat.subscriptionReset.resetting")
     : credits === null || credits === undefined
-      ? t(($) => {
-          return $.chat.subscriptionReset.confirmUnknown;
-        })
+      ? t("chat.subscriptionReset.confirmUnknown")
       : t(
           ($) => {
             return $.chat.subscriptionReset.confirm;
@@ -467,11 +427,7 @@ function SubscriptionResetControls({
         {resetSupported(account) ? (
           <span className="sr-only">
             <span>{creditLabel}</span>
-            <span>
-              {t(($) => {
-                return $.chat.subscriptionReset.confirmation;
-              })}
-            </span>
+            <span>{t("chat.subscriptionReset.confirmation")}</span>
           </span>
         ) : null}
         <div className="flex h-9 min-w-24 shrink-0 justify-end">
@@ -480,9 +436,7 @@ function SubscriptionResetControls({
               size="sm"
               variant="outline"
               aria-label={label}
-              aria-description={`${creditLabel} ${t(($) => {
-                return $.chat.subscriptionReset.confirmation;
-              })}`}
+              aria-description={`${creditLabel} ${t("chat.subscriptionReset.confirmation")}`}
               disabled={disabled}
               className="h-9 min-w-24 shrink-0 gap-1.5"
               onClick={onConfirm}

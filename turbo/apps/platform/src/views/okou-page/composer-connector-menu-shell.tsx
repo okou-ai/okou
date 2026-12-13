@@ -14,9 +14,7 @@ function ConnectorSearch({
 }) {
   const { t } = useTranslation();
   if (bounded) {
-    const label = t(($) => {
-      return $.chat.connectors.find;
-    });
+    const label = t("chat.connectors.find");
     return (
       <div className="flex shrink-0 items-center gap-1.5 border-b border-divider px-2.5 py-2">
         <div className="relative min-w-0 flex-1">
@@ -42,9 +40,7 @@ function ConnectorSearch({
               size="icon-sm"
               variant="quiet"
               className="sm:hidden"
-              aria-label={t(($) => {
-                return $.workflows.common.close;
-              })}
+              aria-label={t("workflows.common.close")}
             />
           }
         >
@@ -62,12 +58,8 @@ function ConnectorSearch({
       />
       <input
         type="text"
-        aria-label={t(($) => {
-          return $.chat.connectors.find;
-        })}
-        placeholder={t(($) => {
-          return $.chat.connectors.find;
-        })}
+        aria-label={t("chat.connectors.find")}
+        placeholder={t("chat.connectors.find")}
         value={search}
         onChange={(event) => {
           onSearchChange(event.currentTarget.value);
@@ -94,9 +86,7 @@ function ConnectionSetupActions({
             <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-border/60 text-muted-foreground">
               <Plus size={13} />
             </span>
-            {t(($) => {
-              return $.chat.connectors.addConnectors;
-            })}
+            {t("chat.connectors.addConnectors")}
           </PopoverItem>
         }
       />
@@ -106,9 +96,7 @@ function ConnectionSetupActions({
             <span className="flex h-5 w-5 shrink-0 items-center justify-center text-muted-foreground">
               <Monitor size={16} aria-hidden />
             </span>
-            {t(($) => {
-              return $.chat.computerUse.connectMyComputer;
-            })}
+            {t("chat.computerUse.connectMyComputer")}
           </PopoverItem>
         }
       />
@@ -192,12 +180,7 @@ export function ComposerConnectorMenuShell({
             <div
               key={contentKey}
               role={contentRole}
-              aria-label={
-                contentLabel ??
-                t(($) => {
-                  return $.chat.connectors.title;
-                })
-              }
+              aria-label={contentLabel ?? t("chat.connectors.title")}
               className={cn(
                 "flex min-h-0 flex-1 flex-col overflow-y-auto pb-2",
                 !showSearch && "max-h-67 pt-1",

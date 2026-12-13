@@ -24,9 +24,7 @@ function InvoiceRowsSkeleton() {
   return (
     <div
       role="status"
-      aria-label={t(($) => {
-        return $.billing.invoices.loading;
-      })}
+      aria-label={t("billing.invoices.loading")}
       data-testid="invoice-list-skeleton"
     >
       {[0, 1, 2].map((row) => {
@@ -61,21 +59,9 @@ function InvoiceListHeader() {
           "px-4 py-3 text-sm font-medium text-foreground",
         )}
       >
-        <div className="text-left">
-          {t(($) => {
-            return $.billing.invoices.invoice;
-          })}
-        </div>
-        <div className="text-left">
-          {t(($) => {
-            return $.billing.invoices.date;
-          })}
-        </div>
-        <div className="text-left">
-          {t(($) => {
-            return $.billing.invoices.amount;
-          })}
-        </div>
+        <div className="text-left">{t("billing.invoices.invoice")}</div>
+        <div className="text-left">{t("billing.invoices.date")}</div>
+        <div className="text-left">{t("billing.invoices.amount")}</div>
         <div />
       </div>
       <div className="h-0 border-t border-t-gray-400 mx-4" />
@@ -98,9 +84,7 @@ export function OrgInvoicesTab() {
     return (
       <div className="flex flex-col gap-4">
         <p className="text-sm text-muted-foreground">
-          {t(($) => {
-            return $.billing.invoices.empty;
-          })}
+          {t("billing.invoices.empty")}
         </p>
       </div>
     );

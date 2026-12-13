@@ -46,22 +46,14 @@ function PayAsYouGoSummary({
       </div>
       <div className="grid gap-0.5 text-[13px] leading-5 text-muted-foreground">
         <p>
-          {t(($) => {
-            return $.chat.billing.payAsYouGo.oneTime;
-          })}
+          {t("chat.billing.payAsYouGo.oneTime")}
           {" · "}
-          {t(($) => {
-            return $.chat.billing.payAsYouGo.noSubscriptionTitle;
-          })}
+          {t("chat.billing.payAsYouGo.noSubscriptionTitle")}
         </p>
         <p>
-          {t(($) => {
-            return $.chat.billing.payAsYouGo.neverExpireTitle;
-          })}
+          {t("chat.billing.payAsYouGo.neverExpireTitle")}
           {" · "}
-          {t(($) => {
-            return $.chat.billing.payAsYouGo.flexibleTitle;
-          })}
+          {t("chat.billing.payAsYouGo.flexibleTitle")}
         </p>
       </div>
     </div>
@@ -78,9 +70,7 @@ function PayAsYouGoProOption({
     <div className="grid min-w-0 gap-1.5 border-t border-t-gray-400 pt-4">
       <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <p className="text-sm font-medium text-foreground max-[360px]:text-[13px]">
-          {t(($) => {
-            return $.chat.billing.payAsYouGo.proTitle;
-          })}
+          {t("chat.billing.payAsYouGo.proTitle")}
         </p>
         <DialogClose
           render={
@@ -92,16 +82,12 @@ function PayAsYouGoProOption({
           }
           onClick={onComparePlans}
         >
-          {t(($) => {
-            return $.chat.billing.comparePlans;
-          })}
+          {t("chat.billing.comparePlans")}
           <ArrowRight aria-hidden="true" />
         </DialogClose>
       </div>
       <p className="text-[13px] leading-5 text-muted-foreground">
-        {t(($) => {
-          return $.chat.billing.payAsYouGo.proHint;
-        })}
+        {t("chat.billing.payAsYouGo.proHint")}
       </p>
     </div>
   );
@@ -147,14 +133,10 @@ export function PayAsYouGoDialog({
         </div>
         <DialogHeader className="min-w-0 gap-0 pr-8 text-left">
           <DialogTitle className="break-words leading-6">
-            {t(($) => {
-              return $.chat.billing.payAsYouGo.title;
-            })}
+            {t("chat.billing.payAsYouGo.title")}
           </DialogTitle>
           <DialogDescription className="sr-only">
-            {t(($) => {
-              return $.chat.billing.payAsYouGo.description;
-            })}
+            {t("chat.billing.payAsYouGo.description")}
           </DialogDescription>
         </DialogHeader>
         <PayAsYouGoSummary amount={amount} credits={credits} />
@@ -183,9 +165,7 @@ export function PayAsYouGoDialog({
           render={
             <IconButton
               type="button"
-              aria-label={t(($) => {
-                return $.actions.close;
-              })}
+              aria-label={t("actions.close")}
               className="absolute top-4 right-4 text-brand-dark-gray hover:bg-brand-charcoal/5 hover:text-brand-charcoal"
             />
           }

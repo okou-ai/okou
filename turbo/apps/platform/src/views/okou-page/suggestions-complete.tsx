@@ -259,14 +259,10 @@ export function SuggestionsComplete({
           tabIndex={-1}
           className="mt-5 text-xl font-semibold focus:outline-none"
         >
-          {t(($) => {
-            return $.chat.agentSuggestions.homeCard.completeTitle;
-          })}
+          {t("chat.agentSuggestions.homeCard.completeTitle")}
         </h3>
         <p className="mt-2 max-w-90 text-sm text-muted-foreground">
-          {t(($) => {
-            return $.chat.agentSuggestions.homeCard.completeDescription;
-          })}
+          {t("chat.agentSuggestions.homeCard.completeDescription")}
         </p>
       </div>
     </div>

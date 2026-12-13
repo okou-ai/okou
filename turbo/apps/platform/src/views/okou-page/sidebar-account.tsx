@@ -107,11 +107,7 @@ function useAccountSessions() {
     .map((s) => {
       return {
         sessionId: s.id,
-        name:
-          s.user?.fullName ??
-          t(($) => {
-            return $.settings.accountMenu.userFallback;
-          }),
+        name: s.user?.fullName ?? t("settings.accountMenu.userFallback"),
         email: s.user?.primaryEmailAddress?.emailAddress ?? "",
         initial: s.user?.fullName
           ? s.user.fullName.charAt(0).toUpperCase()
@@ -427,11 +423,7 @@ function UnifiedSettingsGroup({
     <>
       <DropdownMenuItem onClick={onOpenSettings} className="gap-3 px-3">
         <Settings size={18} className="" />
-        <span>
-          {t(($) => {
-            return $.settings.accountMenu.settings;
-          })}
-        </span>
+        <span>{t("settings.accountMenu.settings")}</span>
       </DropdownMenuItem>
       {labEnabled && (
         <DropdownMenuItem
@@ -441,11 +433,7 @@ function UnifiedSettingsGroup({
           className="gap-3 px-3"
         >
           <FlaskConical size={18} className="" />
-          <span>
-            {t(($) => {
-              return $.settings.accountMenu.lab;
-            })}
-          </span>
+          <span>{t("settings.accountMenu.lab")}</span>
         </DropdownMenuItem>
       )}
       <DropdownMenuSeparator />
@@ -501,11 +489,7 @@ function AccountManagementGroup({
     return (
       <DropdownMenuItem onClick={onAddAccount} className="gap-3 px-3">
         <Plus size={18} className="" />
-        <span>
-          {t(($) => {
-            return $.settings.accountMenu.addAccount;
-          })}
-        </span>
+        <span>{t("settings.accountMenu.addAccount")}</span>
       </DropdownMenuItem>
     );
   }
@@ -514,9 +498,7 @@ function AccountManagementGroup({
       <DropdownMenuSubTrigger className="gap-3 px-3">
         <ArrowRightLeft size={18} className="" />
         <span className="flex-1">
-          {t(($) => {
-            return $.settings.accountMenu.switchAccount;
-          })}
+          {t("settings.accountMenu.switchAccount")}
         </span>
         <ChevronRight size={14} className="" />
       </DropdownMenuSubTrigger>
@@ -528,11 +510,7 @@ function AccountManagementGroup({
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={onAddAccount} className="gap-3 px-3">
           <Plus size={18} className="" />
-          <span>
-            {t(($) => {
-              return $.settings.accountMenu.addAccount;
-            })}
-          </span>
+          <span>{t("settings.accountMenu.addAccount")}</span>
         </DropdownMenuItem>
       </DropdownMenuSubContent>
     </DropdownMenuSub>
@@ -549,11 +527,7 @@ function ExtraAccountActions() {
       className="gap-3 px-3"
     >
       <DatabaseBackup size={18} className="" />
-      <span>
-        {t(($) => {
-          return $.settings.accountMenu.exportData;
-        })}
-      </span>
+      <span>{t("settings.accountMenu.exportData")}</span>
     </DropdownMenuItem>
   );
 }
@@ -572,11 +546,7 @@ function SignOutItem({
       className="gap-3 px-3"
     >
       <LogOut size={18} className="" />
-      <span>
-        {t(($) => {
-          return $.settings.accountMenu.signOut;
-        })}
-      </span>
+      <span>{t("settings.accountMenu.signOut")}</span>
     </DropdownMenuItem>
   );
 }
@@ -600,9 +570,7 @@ export function useAccountProfile() {
   const accountDisplay = accountDisplayFrom(
     user,
     current,
-    t(($) => {
-      return $.settings.accountMenu.userFallback;
-    }),
+    t("settings.accountMenu.userFallback"),
   );
   const others = accounts.filter((a) => {
     return !a.isActive;

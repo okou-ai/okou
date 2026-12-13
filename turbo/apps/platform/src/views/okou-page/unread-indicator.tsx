@@ -6,9 +6,7 @@ export function UnreadIndicator() {
   return (
     <span
       role="img"
-      aria-label={t(($) => {
-        return $.status.unread;
-      })}
+      aria-label={t("status.unread")}
       className="h-2 w-2 rounded-full bg-sky-600"
     />
   );

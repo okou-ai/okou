@@ -58,11 +58,7 @@ export function createChatConnectorAccountManagerSignals() {
           signal,
         );
         if (!connector) {
-          toast.error(
-            i18n.t(($) => {
-              return $.connectors.accounts.accountsUnavailable;
-            }),
-          );
+          toast.error(i18n.t("connectors.accounts.accountsUnavailable"));
           return false;
         }
         set(openBuiltinAccountManager$, connector, signal);

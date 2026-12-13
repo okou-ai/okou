@@ -256,17 +256,13 @@ function ToolInputDetails({
       return (
         <div className="font-mono text-xs">
           <span className="text-muted-foreground">
-            {t(($) => {
-              return $.activity.events.nameLabel;
-            })}{" "}
+            {t("activity.events.nameLabel")}{" "}
           </span>
           <span className="text-foreground">{skill}</span>
           {args && (
             <>
               <span className="text-muted-foreground ml-3">
-                {t(($) => {
-                  return $.activity.events.argsLabel;
-                })}{" "}
+                {t("activity.events.argsLabel")}{" "}
               </span>
               <span className="text-foreground">{args}</span>
             </>
@@ -384,9 +380,7 @@ function ToolResultDetails({
   if (!content || content.trim() === "") {
     return (
       <span className="text-xs text-muted-foreground italic">
-        {t(($) => {
-          return $.activity.events.emptyOutput;
-        })}
+        {t("activity.events.emptyOutput")}
       </span>
     );
   }

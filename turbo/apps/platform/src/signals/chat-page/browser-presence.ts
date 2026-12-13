@@ -140,9 +140,7 @@ export function createBrowserPresenceSignals({
     }
     await set(
       takeOver$,
-      i18n.t(($) => {
-        return $.browserSession.presence.takeOverMessage;
-      }),
+      i18n.t("browserSession.presence.takeOverMessage"),
       signal,
     );
   });

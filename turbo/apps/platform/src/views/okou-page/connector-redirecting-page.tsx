@@ -69,20 +69,12 @@ export function ConnectorRedirectingPage({
         {hasError ? (
           <div className="flex items-center gap-2 text-sm text-destructive">
             <AlertCircle size={16} aria-hidden="true" />
-            <span>
-              {t(($) => {
-                return $.connectors.redirect.errorStatus;
-              })}
-            </span>
+            <span>{t("connectors.redirect.errorStatus")}</span>
           </div>
         ) : (
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 size={16} className="animate-spin" aria-hidden="true" />
-            <span>
-              {t(($) => {
-                return $.connectors.redirect.preparing;
-              })}
-            </span>
+            <span>{t("connectors.redirect.preparing")}</span>
           </div>
         )}
         {!hasError && showMobileHint && (

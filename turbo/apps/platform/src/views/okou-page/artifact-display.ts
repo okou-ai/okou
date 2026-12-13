@@ -193,49 +193,31 @@ function artifactTitleKind(
 function artifactKindTitle(kind: ArtifactTitleKind): string {
   switch (kind) {
     case "presentation": {
-      return i18n.t(($) => {
-        return $.artifacts.kinds.presentation;
-      });
+      return i18n.t("artifacts.kinds.presentation");
     }
     case "hosted-site": {
-      return i18n.t(($) => {
-        return $.artifacts.kinds.hostedSite;
-      });
+      return i18n.t("artifacts.kinds.hostedSite");
     }
     case "code": {
-      return i18n.t(($) => {
-        return $.artifacts.kinds.code;
-      });
+      return i18n.t("artifacts.kinds.code");
     }
     case "document": {
-      return i18n.t(($) => {
-        return $.artifacts.kinds.document;
-      });
+      return i18n.t("artifacts.kinds.document");
     }
     case "data": {
-      return i18n.t(($) => {
-        return $.artifacts.kinds.data;
-      });
+      return i18n.t("artifacts.kinds.data");
     }
     case "image": {
-      return i18n.t(($) => {
-        return $.artifacts.kinds.image;
-      });
+      return i18n.t("artifacts.kinds.image");
     }
     case "video": {
-      return i18n.t(($) => {
-        return $.artifacts.kinds.video;
-      });
+      return i18n.t("artifacts.kinds.video");
     }
     case "audio": {
-      return i18n.t(($) => {
-        return $.artifacts.kinds.audio;
-      });
+      return i18n.t("artifacts.kinds.audio");
     }
     case "file": {
-      return i18n.t(($) => {
-        return $.artifacts.kinds.file;
-      });
+      return i18n.t("artifacts.kinds.file");
     }
   }
 }

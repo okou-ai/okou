@@ -42,19 +42,13 @@ function ComputerNetworkSelection() {
     <div className="grid gap-5">
       {networks.state === "loading" && (
         <LoadingSkeleton
-          label={t(($) => {
-            return $.remoteControlSetup.loading;
-          })}
+          label={t("remoteControlSetup.loading")}
           variant="fields"
           count={1}
         />
       )}
       {networks.state === "hasError" && (
-        <LoadErrorRow
-          message={t(($) => {
-            return $.remoteControlSetup.failedLoad;
-          })}
-        />
+        <LoadErrorRow message={t("remoteControlSetup.failedLoad")} />
       )}
       {available.length > 0 && (
         <div className="grid gap-2">
@@ -62,9 +56,7 @@ function ComputerNetworkSelection() {
             htmlFor="computer-network"
             className="text-sm font-medium text-foreground"
           >
-            {t(($) => {
-              return $.remoteControlSetup.network;
-            })}
+            {t("remoteControlSetup.network")}
           </label>
           <Select
             items={items}
@@ -80,9 +72,7 @@ function ComputerNetworkSelection() {
           >
             <SelectTrigger id="computer-network">
               <SelectValue
-                placeholder={t(($) => {
-                  return $.remoteComputerSetup.selectNetwork;
-                })}
+                placeholder={t("remoteComputerSetup.selectNetwork")}
               />
             </SelectTrigger>
             <SelectContent>
@@ -109,9 +99,7 @@ function ComputerNetworkSelection() {
                 }
               }}
             >
-              {t(($) => {
-                return $.remoteComputerSetup.continue;
-              })}
+              {t("remoteComputerSetup.continue")}
               <ArrowRight size={16} aria-hidden />
             </Button>
           )}
@@ -134,16 +122,12 @@ function AddComputerNetwork({ primary }: { readonly primary: boolean }) {
           detach(open(signal), Reason.DomCallback);
         }}
       >
-        {t(($) => {
-          return $.remoteComputerSetup.addNetwork;
-        })}
+        {t("remoteComputerSetup.addNetwork")}
         {primary && <ArrowRight size={16} aria-hidden />}
       </Button>
       {opening.state === "hasError" && (
         <p role="alert" className="text-sm text-destructive">
-          {t(($) => {
-            return $.remoteControlSetup.failedLoad;
-          })}
+          {t("remoteControlSetup.failedLoad")}
         </p>
       )}
     </div>
@@ -158,9 +142,7 @@ export function RemoteComputerNetwork() {
     <div className="grid gap-5 text-sm">
       <header className="grid gap-1.5">
         <h2 className="text-sm font-medium text-foreground">
-          {t(($) => {
-            return $.remoteComputerSetup.networkStep;
-          })}
+          {t("remoteComputerSetup.networkStep")}
         </h2>
         <p className="text-sm leading-relaxed text-muted-foreground">
           {t(($) => {
@@ -187,30 +169,17 @@ export function ComputerNetworkSummary() {
         })
       : undefined;
   if (networks.state === "hasError") {
-    return (
-      <LoadErrorRow
-        message={t(($) => {
-          return $.remoteControlSetup.failedLoad;
-        })}
-      />
-    );
+    return <LoadErrorRow message={t("remoteControlSetup.failedLoad")} />;
   }
   if (networks.state === "loading") {
     return (
-      <LoadingSkeleton
-        label={t(($) => {
-          return $.remoteControlSetup.loading;
-        })}
-        variant="text"
-      />
+      <LoadingSkeleton label={t("remoteControlSetup.loading")} variant="text" />
     );
   }
   if (!selected) {
     return (
       <p role="alert" className="text-sm text-destructive">
-        {t(($) => {
-          return $.remoteControlSetup.networkUnavailable;
-        })}
+        {t("remoteControlSetup.networkUnavailable")}
       </p>
     );
   }

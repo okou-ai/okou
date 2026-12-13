@@ -184,54 +184,22 @@ export function TiptapInstructionsEditor({
 }: TiptapInstructionsEditorProps) {
   const { t } = useTranslation();
   const labels: ToolbarLabels = {
-    bold: t(($) => {
-      return $.workflows.editor.toolbar.bold;
-    }),
-    italic: t(($) => {
-      return $.workflows.editor.toolbar.italic;
-    }),
-    strikethrough: t(($) => {
-      return $.workflows.editor.toolbar.strikethrough;
-    }),
-    inlineCode: t(($) => {
-      return $.workflows.editor.toolbar.inlineCode;
-    }),
-    heading1: t(($) => {
-      return $.workflows.editor.toolbar.heading1;
-    }),
-    heading2: t(($) => {
-      return $.workflows.editor.toolbar.heading2;
-    }),
-    heading3: t(($) => {
-      return $.workflows.editor.toolbar.heading3;
-    }),
-    bulletList: t(($) => {
-      return $.workflows.editor.toolbar.bulletList;
-    }),
-    orderedList: t(($) => {
-      return $.workflows.editor.toolbar.orderedList;
-    }),
-    blockquote: t(($) => {
-      return $.workflows.editor.toolbar.blockquote;
-    }),
+    bold: t("workflows.editor.toolbar.bold"),
+    italic: t("workflows.editor.toolbar.italic"),
+    strikethrough: t("workflows.editor.toolbar.strikethrough"),
+    inlineCode: t("workflows.editor.toolbar.inlineCode"),
+    heading1: t("workflows.editor.toolbar.heading1"),
+    heading2: t("workflows.editor.toolbar.heading2"),
+    heading3: t("workflows.editor.toolbar.heading3"),
+    bulletList: t("workflows.editor.toolbar.bulletList"),
+    orderedList: t("workflows.editor.toolbar.orderedList"),
+    blockquote: t("workflows.editor.toolbar.blockquote"),
     ...toolbarLabels,
   };
-  const resolvedAriaLabel =
-    ariaLabel ??
-    t(($) => {
-      return $.workflows.editor.aria;
-    });
-  const resolvedPlaceholder =
-    placeholder ??
-    t(($) => {
-      return $.workflows.editor.placeholder;
-    });
+  const resolvedAriaLabel = ariaLabel ?? t("workflows.editor.aria");
+  const resolvedPlaceholder = placeholder ?? t("workflows.editor.placeholder");
   const resolvedFooterHint =
-    footerHint === undefined
-      ? t(($) => {
-          return $.workflows.editor.footer;
-        })
-      : footerHint;
+    footerHint === undefined ? t("workflows.editor.footer") : footerHint;
   const editorClassName = cn(
     EDITOR_CLASSES,
     surface === "canvas" ? "min-h-[calc(100vh-10rem)] px-0 py-3" : "",

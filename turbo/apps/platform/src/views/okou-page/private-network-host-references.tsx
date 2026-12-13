@@ -27,9 +27,7 @@ export function PrivateNetworkHostReferences({
                 },
                 { count },
               )
-            : t(($) => {
-                return $.cloudflareAccess.unused;
-              })}
+            : t("cloudflareAccess.unused")}
         </p>
       )}
       {count > 0 && (
@@ -37,30 +35,19 @@ export function PrivateNetworkHostReferences({
           {sortRemoteHosts(config.sshHosts, collator).map((host) => {
             return (
               <li key={`ssh:${host.id}`}>
-                <span>{host.displayName}</span> ·{" "}
-                {t(($) => {
-                  return $.ssh.label;
-                })}
+                <span>{host.displayName}</span> · {t("ssh.label")}
               </li>
             );
           })}
           {sortRemoteHosts(config.vncHosts, collator).map((host) => {
             return (
               <li key={`vnc:${host.id}`}>
-                <span>{host.displayName}</span> ·{" "}
-                {t(($) => {
-                  return $.vnc.label;
-                })}{" "}
-                ·{" "}
+                <span>{host.displayName}</span> · {t("vnc.label")} ·{" "}
                 {host.roles
                   .map((role) => {
                     return role === "rfb"
-                      ? t(($) => {
-                          return $.vnc.native.rfbRole;
-                        })
-                      : t(($) => {
-                          return $.vnc.native.kdcRole;
-                        });
+                      ? t("vnc.native.rfbRole")
+                      : t("vnc.native.kdcRole");
                   })
                   .join(", ")}
               </li>

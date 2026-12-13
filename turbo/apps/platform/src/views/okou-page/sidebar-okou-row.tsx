@@ -69,11 +69,7 @@ export function OkouChatListRow() {
         {/* The rail entry carries the Okou mark, so New chat reads as an action. */}
         <Edit aria-hidden className="size-4 shrink-0 opacity-70" />
       </span>
-      <span className="min-w-0 flex-1 truncate">
-        {t(($) => {
-          return $.chat.newChat;
-        })}
-      </span>
+      <span className="min-w-0 flex-1 truncate">{t("chat.newChat")}</span>
       <RestingShortcutHint label={shortcutLabel} />
     </Link>
   );
@@ -109,9 +105,7 @@ export function ForYouChatListRow({
         />
       </span>
       <span className="min-w-0 flex-1 truncate">
-        {t(($) => {
-          return $.chat.agentSuggestions.forYou.title;
-        })}
+        {t("chat.agentSuggestions.forYou.title")}
       </span>
       <ForYouUnreadIndicator unread={unread} />
     </Link>

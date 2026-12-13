@@ -44,11 +44,7 @@ const initWorksRedirect$ = command(({ get, set }) => {
   if (error || feishuError) {
     toast.error(error ?? feishuError);
   } else if (feishuConnected) {
-    toast.success(
-      i18n.t(($) => {
-        return $.works.feishuConnected;
-      }),
-    );
+    toast.success(i18n.t("works.feishuConnected"));
   }
   params.delete("error");
   params.delete("feishuError");
@@ -82,12 +78,7 @@ export const setupWorksPage$ = command(
     set(reloadFeishuChannelStatus$);
     set(initWechat$);
     set(updatePage$, createElement(WorksPage), "sidebar");
-    set(
-      updateDocumentTitle$,
-      i18n.t(($) => {
-        return $.works.documentTitle;
-      }),
-    );
+    set(updateDocumentTitle$, i18n.t("works.documentTitle"));
     set(initWorksRedirect$);
     set(initSlackOrg$);
 

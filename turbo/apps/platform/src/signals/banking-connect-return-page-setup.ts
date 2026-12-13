@@ -23,9 +23,7 @@ export const setupBankingConnectReturnPage$ = command(
             searchParams.get("code") === "200"
           ? "success"
           : "error";
-    const label = i18n.t(($) => {
-      return $.chat.banking.accountFallback;
-    });
+    const label = i18n.t("chat.banking.accountFallback");
 
     set(
       updatePage$,
@@ -43,9 +41,7 @@ export const setupBankingConnectReturnPage$ = command(
         username: null,
         errorMessage:
           status === "error"
-            ? i18n.t(($) => {
-                return $.connectors.callback.errorFallback;
-              })
+            ? i18n.t("connectors.callback.errorFallback")
             : null,
       }),
     );

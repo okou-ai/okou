@@ -24,12 +24,8 @@ export function EmailUnsubscribePage() {
   if (status !== "done" && (status === "error" || !token)) {
     return (
       <BrandedErrorPage
-        title={t(($) => {
-          return $.lifecycle.emailUnsubscribe.errorTitle;
-        })}
-        description={t(($) => {
-          return $.lifecycle.emailUnsubscribe.errorBody;
-        })}
+        title={t("lifecycle.emailUnsubscribe.errorTitle")}
+        description={t("lifecycle.emailUnsubscribe.errorBody")}
       />
     );
   }
@@ -42,9 +38,7 @@ export function EmailUnsubscribePage() {
           <div className="flex flex-col items-center gap-2.5">
             <Check size={20} className="" />
             <h1 className="text-lg font-medium text-foreground">
-              {t(($) => {
-                return $.lifecycle.emailUnsubscribe.doneTitle;
-              })}
+              {t("lifecycle.emailUnsubscribe.doneTitle")}
             </h1>
             <p className="text-sm text-muted-foreground">
               {t(
@@ -59,9 +53,7 @@ export function EmailUnsubscribePage() {
           <div className="flex flex-col items-center gap-4">
             <div className="flex flex-col items-center gap-2.5">
               <h1 className="text-lg font-medium text-foreground">
-                {t(($) => {
-                  return $.lifecycle.emailUnsubscribe.confirmTitle;
-                })}
+                {t("lifecycle.emailUnsubscribe.confirmTitle")}
               </h1>
               <p className="text-sm text-muted-foreground">
                 {t(
@@ -81,9 +73,7 @@ export function EmailUnsubscribePage() {
               {status === "submitting" ? (
                 <Loader2 size={16} className="animate-spin" />
               ) : null}
-              {t(($) => {
-                return $.lifecycle.emailUnsubscribe.action;
-              })}
+              {t("lifecycle.emailUnsubscribe.action")}
             </Button>
           </div>
         )}

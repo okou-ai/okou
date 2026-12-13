@@ -100,9 +100,7 @@ export function AgentContextPanel({
     enabled && !expired && data.state === "hasData" ? data.data : undefined;
   const snapshot = details?.context;
   const usage = details?.usage;
-  const title = t(($) => {
-    return $.agentContext.title;
-  });
+  const title = t("agentContext.title");
   const runtime = snapshot ? runtimeNames[snapshot.runtime] : null;
   return (
     <section
@@ -117,9 +115,7 @@ export function AgentContextPanel({
           variant="quiet"
           size="icon-sm"
           onClick={close}
-          aria-label={t(($) => {
-            return $.actions.close;
-          })}
+          aria-label={t("actions.close")}
         >
           <X size={16} />
         </Button>
@@ -127,17 +123,9 @@ export function AgentContextPanel({
       <div className="min-h-0 flex-1 overflow-y-auto p-5">
         <div className="space-y-5 text-sm tabular-nums">
           <div className="flex items-center justify-between font-medium">
-            {t(($) => {
-              return $.agentContext.details;
-            })}
+            {t("agentContext.details")}
             <span className="font-normal text-muted-foreground">
-              {running
-                ? t(($) => {
-                    return $.agentContext.live;
-                  })
-                : t(($) => {
-                    return $.agentContext.ended;
-                  })}
+              {running ? t("agentContext.live") : t("agentContext.ended")}
             </span>
           </div>
           <RunStats
@@ -173,44 +161,15 @@ function ContextBreakdown({ snapshot }: { snapshot: ContextSnapshot }) {
     return null;
   }
   const categories = [
-    [
-      "results",
-      t(($) => {
-        return $.agentContext.results;
-      }),
-    ],
-    [
-      "calls",
-      t(($) => {
-        return $.agentContext.calls;
-      }),
-    ],
-    [
-      "instructions",
-      t(($) => {
-        return $.agentContext.instructions;
-      }),
-    ],
-    [
-      "user",
-      t(($) => {
-        return $.agentContext.user;
-      }),
-    ],
-    [
-      "assistant",
-      t(($) => {
-        return $.agentContext.assistant;
-      }),
-    ],
+    ["results", t("agentContext.results")],
+    ["calls", t("agentContext.calls")],
+    ["instructions", t("agentContext.instructions")],
+    ["user", t("agentContext.user")],
+    ["assistant", t("agentContext.assistant")],
   ] as const;
   return (
     <div className="space-y-4 border-t border-border/60 pt-5">
-      <h3 className="sr-only">
-        {t(($) => {
-          return $.agentContext.breakdown;
-        })}
-      </h3>
+      <h3 className="sr-only">{t("agentContext.breakdown")}</h3>
       {categories.map(([key, label]) => {
         if (!snapshot.bytes[key]) {
           return null;
@@ -361,27 +320,15 @@ function RunStats({
   const compact = useGet(compactNumberFormat$);
   const stats = [
     [
-      t(($) => {
-        return $.agentContext.duration;
-      }),
+      t("agentContext.duration"),
       <RunDuration
         key="time"
         startTime={section.startTime}
         endTime={running ? undefined : section.endTime}
       />,
     ],
-    [
-      t(($) => {
-        return $.agentContext.total;
-      }),
-      usage ? tokenCount(usage, compact) : "—",
-    ],
-    [
-      t(($) => {
-        return $.agentContext.speed;
-      }),
-      speed(usage, decimal),
-    ],
+    [t("agentContext.total"), usage ? tokenCount(usage, compact) : "—"],
+    [t("agentContext.speed"), speed(usage, decimal)],
   ] as const;
   return (
     <div className="grid grid-cols-3 gap-2">
@@ -406,52 +353,18 @@ function UsageRows({ usage }: { usage: NonNullable<Usage> }) {
   const timing = usage.timing;
   const input = usage.input + usage.cacheRead + usage.cacheCreation;
   const rows = [
+    [t("agentContext.uncached"), format.format(usage.input)],
+    [t("agentContext.read"), format.format(usage.cacheRead)],
+    [t("agentContext.write"), format.format(usage.cacheCreation)],
+    [t("agentContext.output"), format.format(usage.output)],
     [
-      t(($) => {
-        return $.agentContext.uncached;
-      }),
-      format.format(usage.input),
-    ],
-    [
-      t(($) => {
-        return $.agentContext.read;
-      }),
-      format.format(usage.cacheRead),
-    ],
-    [
-      t(($) => {
-        return $.agentContext.write;
-      }),
-      format.format(usage.cacheCreation),
-    ],
-    [
-      t(($) => {
-        return $.agentContext.output;
-      }),
-      format.format(usage.output),
-    ],
-    [
-      t(($) => {
-        return $.agentContext.hit;
-      }),
+      t("agentContext.hit"),
       input ? percent.format(usage.cacheRead / input) : "—",
     ],
+    [t("agentContext.requests"), format.format(usage.requests)],
+    [t("agentContext.calls"), timing ? format.format(timing.toolCalls) : "—"],
     [
-      t(($) => {
-        return $.agentContext.requests;
-      }),
-      format.format(usage.requests),
-    ],
-    [
-      t(($) => {
-        return $.agentContext.calls;
-      }),
-      timing ? format.format(timing.toolCalls) : "—",
-    ],
-    [
-      t(($) => {
-        return $.agentContext.first;
-      }),
+      t("agentContext.first"),
       timing?.firstTokenMs === undefined ? "—" : ms.format(timing.firstTokenMs),
     ],
   ] as const;
@@ -467,9 +380,7 @@ function UsageRows({ usage }: { usage: NonNullable<Usage> }) {
       })}
       {usage.partial ? (
         <p className="pt-2 text-xs text-muted-foreground">
-          {t(($) => {
-            return $.agentContext.partial;
-          })}
+          {t("agentContext.partial")}
         </p>
       ) : null}
     </div>
@@ -522,9 +433,7 @@ function Availability({ signals }: { signals: AgentContextSignals }) {
         <div role="status" className="text-muted-foreground">
           {data.state !== "loading" ? (
             <>
-              {t(($) => {
-                return $.agentContext.unavailable;
-              })}{" "}
+              {t("agentContext.unavailable")}{" "}
               <Button
                 variant="quiet"
                 size="sm"
@@ -532,15 +441,11 @@ function Availability({ signals }: { signals: AgentContextSignals }) {
                   return retry(signals);
                 }}
               >
-                {t(($) => {
-                  return $.agentContext.retry;
-                })}
+                {t("agentContext.retry")}
               </Button>
             </>
           ) : (
-            t(($) => {
-              return $.agentContext.connecting;
-            })
+            t("agentContext.connecting")
           )}
         </div>
       ) : null}
@@ -558,11 +463,7 @@ function Availability({ signals }: { signals: AgentContextSignals }) {
       ) : null}
       {!expired &&
       (!enabled || (!running && !details && data.state !== "loading")) ? (
-        <p className="text-muted-foreground">
-          {t(($) => {
-            return $.agentContext.missing;
-          })}
-        </p>
+        <p className="text-muted-foreground">{t("agentContext.missing")}</p>
       ) : null}
     </>
   );

@@ -105,9 +105,7 @@ function ElicitationActionCardBody({
           className="col-start-1 row-start-1 text-sm text-muted-foreground"
           role="status"
         >
-          {t(($) => {
-            return $.chat.actionUnavailable.title;
-          })}
+          {t("chat.actionUnavailable.title")}
         </p>
       )}
     </>
@@ -124,11 +122,7 @@ function ElicitationCardHeader({
   readonly message: string;
 }) {
   const { t } = useTranslation();
-  const resolvedTitle =
-    title ??
-    t(($) => {
-      return $.chat.elicitation.defaultTitle;
-    });
+  const resolvedTitle = title ?? t("chat.elicitation.defaultTitle");
 
   return (
     <div className="flex items-start gap-3">
@@ -191,15 +185,11 @@ function ElicitationFormFooter({
               pending={submitting && !answered}
               aria-label={
                 submitting && !answered
-                  ? t(($) => {
-                      return $.chat.elicitation.submitting;
-                    })
+                  ? t("chat.elicitation.submitting")
                   : undefined
               }
             >
-              {t(($) => {
-                return $.chat.elicitation.submit;
-              })}
+              {t("chat.elicitation.submit")}
             </Button>
             <Button
               type="button"
@@ -209,9 +199,7 @@ function ElicitationFormFooter({
               pending={declining && !answered}
               onClick={onDecline}
             >
-              {t(($) => {
-                return $.chat.elicitation.decline;
-              })}
+              {t("chat.elicitation.decline")}
             </Button>
           </div>
           <div
@@ -226,9 +214,7 @@ function ElicitationFormFooter({
               className="size-4 shrink-0 text-brand-text"
               aria-hidden="true"
             />
-            {t(($) => {
-              return $.chat.elicitation.submitted;
-            })}
+            {t("chat.elicitation.submitted")}
           </div>
         </div>
         <ElicitationFormAlert kind={answered ? null : alertKind} />
@@ -239,9 +225,7 @@ function ElicitationFormFooter({
           options={{ pathParams: { threadId } }}
           className="shrink-0 text-xs font-medium text-link underline-offset-4 hover:text-link-hover hover:underline"
         >
-          {t(($) => {
-            return $.chat.elicitation.openConversation;
-          })}
+          {t("chat.elicitation.openConversation")}
         </Link>
       )}
     </div>
@@ -315,17 +299,13 @@ function ElicitationFormAlert({
         aria-hidden={kind !== "load"}
         className="col-start-2 row-start-1 aria-hidden:invisible"
       >
-        {t(($) => {
-          return $.chat.elicitation.loadFailed;
-        })}
+        {t("chat.elicitation.loadFailed")}
       </span>
       <span
         aria-hidden={kind !== "submit"}
         className="col-start-2 row-start-1 aria-hidden:invisible"
       >
-        {t(($) => {
-          return $.chat.elicitation.submitFailed;
-        })}
+        {t("chat.elicitation.submitFailed")}
       </span>
     </span>
   );
@@ -744,11 +724,7 @@ function ElicitationSingleSelectControl({
         aria-description={description}
         aria-invalid={hasError || undefined}
       >
-        <SelectValue
-          placeholder={t(($) => {
-            return $.chat.elicitation.selectPlaceholder;
-          })}
-        />
+        <SelectValue placeholder={t("chat.elicitation.selectPlaceholder")} />
       </SelectTrigger>
       <SelectContent>
         {options.map((option) => {
@@ -799,9 +775,7 @@ function ElicitationTextInputControl({
       disabled={disabled}
       placeholder={
         format === "date-time"
-          ? t(($) => {
-              return $.chat.elicitation.dateTimePlaceholder;
-            })
+          ? t("chat.elicitation.dateTimePlaceholder")
           : undefined
       }
       aria-label={label}

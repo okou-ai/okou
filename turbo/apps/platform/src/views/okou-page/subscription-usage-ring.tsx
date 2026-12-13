@@ -74,9 +74,7 @@ export function SubscriptionUsageRing({
             const { label } = row;
             const value =
               remaining === 0
-                ? t(($) => {
-                    return $.settings.accountMenu.subscriptions.limitReached;
-                  })
+                ? t("settings.accountMenu.subscriptions.limitReached")
                 : remaining === null
                   ? "—"
                   : t(

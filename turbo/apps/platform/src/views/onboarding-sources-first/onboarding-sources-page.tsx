@@ -68,9 +68,7 @@ function SourcesSkipDialogContent({ onSkip }: { readonly onSkip: () => void }) {
     <DialogContent
       maxWidth={560}
       contentClassName="gap-8 px-6 py-10 sm:p-10"
-      closeLabel={t(($) => {
-        return $.connectors.actions.close;
-      })}
+      closeLabel={t("connectors.actions.close")}
     >
       <img
         src={connectToolsIllustrationImg}
@@ -79,29 +77,21 @@ function SourcesSkipDialogContent({ onSkip }: { readonly onSkip: () => void }) {
       />
       <DialogHeader className="gap-4 sm:text-center">
         <DialogTitle className="text-xl leading-7">
-          {t(($) => {
-            return $.onboarding.sourcesFirst.sources.skipDialog.title;
-          })}
+          {t("onboarding.sourcesFirst.sources.skipDialog.title")}
         </DialogTitle>
         <DialogDescription className="leading-6">
-          {t(($) => {
-            return $.onboarding.sourcesFirst.sources.skipDialog.description;
-          })}
+          {t("onboarding.sourcesFirst.sources.skipDialog.description")}
         </DialogDescription>
       </DialogHeader>
       <DialogFooter className="mx-auto w-full max-w-xs flex-col gap-3 sm:flex-col">
         <DialogClose render={<Button type="button" size="lg" />}>
-          {t(($) => {
-            return $.onboarding.sourcesFirst.sources.skipDialog.connect;
-          })}
+          {t("onboarding.sourcesFirst.sources.skipDialog.connect")}
         </DialogClose>
         <DialogClose
           render={<Button type="button" size="lg" variant="quiet" />}
           onClick={onSkip}
         >
-          {t(($) => {
-            return $.onboarding.sourcesFirst.sources.skipDialog.skip;
-          })}
+          {t("onboarding.sourcesFirst.sources.skipDialog.skip")}
         </DialogClose>
       </DialogFooter>
     </DialogContent>
@@ -124,12 +114,8 @@ function useSourceExplanation(
         ? $.onboarding.sourcesFirst.outcomes.title
         : $.onboarding.sourcesFirst.sources.title;
     }),
-    description: t(($) => {
-      return $.onboarding.sourcesFirst.sources.copy;
-    }),
-    mobileDescription: t(($) => {
-      return $.onboarding.sourcesFirst.mobile.sourcesCopy;
-    }),
+    description: t("onboarding.sourcesFirst.sources.copy"),
+    mobileDescription: t("onboarding.sourcesFirst.mobile.sourcesCopy"),
     illustration: showOutcome && (
       <OnboardingSourceOutcome
         industry={outcomeIndustry}
@@ -172,23 +158,15 @@ export function OnboardingSourcesPage() {
         mobileFooter={
           <details className="text-sm text-muted-foreground">
             <summary className="cursor-default rounded-lg py-3 hover:text-foreground">
-              {t(($) => {
-                return $.onboarding.sourcesFirst.mobile.permissionsLabel;
-              })}
+              {t("onboarding.sourcesFirst.mobile.permissionsLabel")}
             </summary>
             <p className="mt-1 leading-6">
-              {t(($) => {
-                return $.onboarding.sourcesFirst.sources.permissions;
-              })}
+              {t("onboarding.sourcesFirst.sources.permissions")}
             </p>
             <OnboardingSecurityLink />
           </details>
         }
-        trustPoints={[
-          t(($) => {
-            return $.onboarding.sourcesFirst.sources.permissions;
-          }),
-        ]}
+        trustPoints={[t("onboarding.sourcesFirst.sources.permissions")]}
         footnote={
           <a
             className="text-brand-text hover:text-brand-text-hover"
@@ -199,14 +177,10 @@ export function OnboardingSourcesPage() {
             target="_blank"
             rel="noopener noreferrer"
           >
-            {t(($) => {
-              return $.onboarding.sourcesFirst.sources.securityLink;
-            })}
+            {t("onboarding.sourcesFirst.sources.securityLink")}
           </a>
         }
-        primaryLabel={t(($) => {
-          return $.onboarding.sourcesFirst.common.continue;
-        })}
+        primaryLabel={t("onboarding.sourcesFirst.common.continue")}
         onPrimary={() => {
           const industry = flow.draft.industry;
           if (industry) {
@@ -239,9 +213,7 @@ export function OnboardingSourcesPage() {
               />
             }
           >
-            {t(($) => {
-              return $.onboarding.common.skip;
-            })}
+            {t("onboarding.common.skip")}
           </DialogTrigger>
         }
         onBack={flow.goBack}

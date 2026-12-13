@@ -79,9 +79,7 @@ export function ComposerWebsiteExamples({
                   role="status"
                   className="py-8 text-center text-sm text-muted-foreground"
                 >
-                  {t(($) => {
-                    return $.templates.loadFailed;
-                  })}
+                  {t("templates.loadFailed")}
                 </p>
               ) : matches.length === 0 ? (
                 <div className="flex flex-col items-center gap-2 py-8">

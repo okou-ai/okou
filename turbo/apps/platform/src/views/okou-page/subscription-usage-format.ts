@@ -97,16 +97,12 @@ export function formatCodexResetCreditExpiry(
 }
 
 function resetTimePassed(): string {
-  return i18n.t(($) => {
-    return $.settings.models.usage.resetTimePassed;
-  });
+  return i18n.t("settings.models.usage.resetTimePassed");
 }
 
 function formatResetTooltipTitle(relativeText: string): string {
   if (relativeText === resetTimePassed()) {
-    return i18n.t(($) => {
-      return $.settings.models.usage.resetTimePassedTitle;
-    });
+    return i18n.t("settings.models.usage.resetTimePassedTitle");
   }
   return i18n.t(
     ($) => {
@@ -124,9 +120,7 @@ function formatRelativeResetTime(
     return resetTimePassed();
   }
   if (remainingMs < MINUTE_MS) {
-    return i18n.t(($) => {
-      return $.settings.models.usage.inLessThanMinute;
-    });
+    return i18n.t("settings.models.usage.inLessThanMinute");
   }
 
   const totalMinutes = Math.floor(remainingMs / MINUTE_MS);

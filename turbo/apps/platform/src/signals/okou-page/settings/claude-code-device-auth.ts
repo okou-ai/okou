@@ -264,18 +264,16 @@ function createClaudeCodeSubmit$(ctx: ClaudeCodeDeviceAuthSignalContext) {
         set(ctx.reloadProviders$);
         set(ctx.internalFlowState$, {
           status: "expired",
-          message: i18n.t(($) => {
-            return $.settings.models.deviceAuth.claude.expired;
-          }),
+          message: i18n.t("settings.models.deviceAuth.claude.expired"),
         });
         return false;
       }
       if (!current.authorizationCode.trim()) {
         set(ctx.internalFlowState$, {
           ...current,
-          errorMessage: i18n.t(($) => {
-            return $.settings.models.deviceAuth.claude.codeRequired;
-          }),
+          errorMessage: i18n.t(
+            "settings.models.deviceAuth.claude.codeRequired",
+          ),
         });
         return false;
       }
@@ -308,11 +306,7 @@ function createClaudeCodeSubmit$(ctx: ClaudeCodeDeviceAuthSignalContext) {
       }
 
       set(ctx.resetFlowSignal$);
-      toast.success(
-        i18n.t(($) => {
-          return $.settings.models.deviceAuth.claude.connectedToast;
-        }),
-      );
+      toast.success(i18n.t("settings.models.deviceAuth.claude.connectedToast"));
       set(ctx.internalDialogState$, createInitialDialogState());
       set(ctx.internalFlowState$, createIdleFlowState());
       set(ctx.internalStartOperation$, null);

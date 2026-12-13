@@ -80,9 +80,7 @@ function ConnectorAccountActionCardError() {
     >
       <AlertCircle className="h-5 w-5 shrink-0 text-destructive" />
       <div className="min-w-0 flex-1 line-clamp-3 text-sm leading-5 text-muted-foreground">
-        {t(($) => {
-          return $.chat.connectorAccountApproval.loadFailed;
-        })}
+        {t("chat.connectorAccountApproval.loadFailed")}
       </div>
     </div>
   );
@@ -113,14 +111,10 @@ function UnavailableConnectorAccountActionCard() {
       </div>
       <div className="min-w-0">
         <div className="truncate text-[0.9375rem] font-medium leading-5 text-foreground">
-          {t(($) => {
-            return $.chat.connectorAccountApproval.unavailableTitle;
-          })}
+          {t("chat.connectorAccountApproval.unavailableTitle")}
         </div>
         <div className="mt-0.5 line-clamp-2 text-sm leading-5 text-muted-foreground">
-          {t(($) => {
-            return $.chat.connectorAccountApproval.unavailableDescription;
-          })}
+          {t("chat.connectorAccountApproval.unavailableDescription")}
         </div>
       </div>
     </div>
@@ -145,15 +139,9 @@ function ConnectorAccountActionNotice({
 }) {
   const { t } = useTranslation();
   const accountStatus = [
-    failed
-      ? t(($) => {
-          return $.chat.connectorAccountApproval.actionFailed;
-        })
-      : null,
+    failed ? t("chat.connectorAccountApproval.actionFailed") : null,
     reconnectRequired
-      ? t(($) => {
-          return $.chat.connectorAccountApproval.reconnectRequired;
-        })
+      ? t("chat.connectorAccountApproval.reconnectRequired")
       : null,
   ]
     .filter(Boolean)
@@ -182,9 +170,7 @@ function MemberApprovalTitle({
   const { t } = useTranslation();
   const receipt = useCardReceiptLabel(followup);
   if (followup === "sent") {
-    return t(($) => {
-      return $.chat.connectorAccountApproval.continuationSent;
-    });
+    return t("chat.connectorAccountApproval.continuationSent");
   }
   return (
     receipt ??
@@ -221,14 +207,12 @@ function ReadyConnectorAccountActionCard({
   const failed = !followup && operation.state === "hasError";
   const accountLabel = connectorAccountEffectiveLabel(
     status.account,
-    t(($) => {
-      return $.chat.connectorAccountApproval.accountFallback;
-    }),
+    t("chat.connectorAccountApproval.accountFallback"),
   );
   const identity = connectorAccountExternalIdentity(status.account);
-  const customConnectorLabel = t(($) => {
-    return $.chat.connectorAccountApproval.customConnector;
-  });
+  const customConnectorLabel = t(
+    "chat.connectorAccountApproval.customConnector",
+  );
   const target = accountTargetLabel(status.account, customConnectorLabel);
   const connector =
     connectorLoadable.state === "hasData" ? connectorLoadable.data : null;
@@ -279,9 +263,7 @@ function ReadyConnectorAccountActionCard({
           </div>
           {!allowed && !followup && (
             <p className="mt-1 text-xs leading-4 text-muted-foreground">
-              {t(($) => {
-                return $.chat.connectorAccountApproval.memberScope;
-              })}
+              {t("chat.connectorAccountApproval.memberScope")}
             </p>
           )}
           <ConnectorAccountActionNotice
@@ -305,16 +287,10 @@ function ReadyConnectorAccountActionCard({
             <Loader2 className="mr-2 h-4 w-4 animate-spin" />
           ) : null}
           {submitting
-            ? t(($) => {
-                return $.chat.connectorAccountApproval.continuing;
-              })
+            ? t("chat.connectorAccountApproval.continuing")
             : allowed
-              ? t(($) => {
-                  return $.chat.connectorAccountApproval.continue;
-                })
-              : t(($) => {
-                  return $.chat.connectorAccountApproval.allowForHour;
-                })}
+              ? t("chat.connectorAccountApproval.continue")
+              : t("chat.connectorAccountApproval.allowForHour")}
         </Button>
       )}
     </div>

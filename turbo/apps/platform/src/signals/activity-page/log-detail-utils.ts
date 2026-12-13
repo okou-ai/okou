@@ -99,9 +99,7 @@ function stringifyObjectJsonValue(
     if (inspectedFields >= MAX_STRINGIFY_OBJECT_FIELDS) {
       entries.push(
         `${quoteJsonString("...")}:${quoteJsonString(
-          i18n.t(($) => {
-            return $.activity.events.truncated;
-          }),
+          i18n.t("activity.events.truncated"),
         )}`,
       );
       break;
@@ -803,11 +801,7 @@ function processToolResult(params: {
     toolOperations: [
       {
         toolUseId: toolUseId ?? fallbackToolUseIdValue,
-        toolName:
-          fallbackToolName ??
-          i18n.t(($) => {
-            return $.activity.events.unknownTool;
-          }),
+        toolName: fallbackToolName ?? i18n.t("activity.events.unknownTool"),
         keyParam: fallbackToolName
           ? extractKeyParam(fallbackToolName, fallbackInput)
           : "",

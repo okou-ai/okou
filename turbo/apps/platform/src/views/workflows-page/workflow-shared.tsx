@@ -86,17 +86,11 @@ export function automationKindLabel(
   automation: WorkflowAutomationSummary,
 ): string {
   if (automation.kind === "schedule") {
-    return i18n.t(($) => {
-      return $.workflows.automations.common.scheduleAutomation;
-    });
+    return i18n.t("workflows.automations.common.scheduleAutomation");
   }
   return automation.eventType === "webhook-received"
-    ? i18n.t(($) => {
-        return $.workflows.automations.common.webhookAutomation;
-      })
-    : i18n.t(($) => {
-        return $.workflows.automations.common.eventAutomation;
-      });
+    ? i18n.t("workflows.automations.common.webhookAutomation")
+    : i18n.t("workflows.automations.common.eventAutomation");
 }
 
 export function githubAutomationFilterValueLabel(
@@ -107,94 +101,58 @@ export function githubAutomationFilterValueLabel(
 ): string {
   switch (value) {
     case "success": {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.success;
-      });
+      return i18n.t("workflows.automations.github.option.success");
     }
     case "failure": {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.failure;
-      });
+      return i18n.t("workflows.automations.github.option.failure");
     }
     case "cancelled": {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.cancelled;
-      });
+      return i18n.t("workflows.automations.github.option.cancelled");
     }
     case "timed_out": {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.timedOut;
-      });
+      return i18n.t("workflows.automations.github.option.timedOut");
     }
     case "action_required": {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.actionRequired;
-      });
+      return i18n.t("workflows.automations.github.option.actionRequired");
     }
     case "neutral": {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.neutral;
-      });
+      return i18n.t("workflows.automations.github.option.neutral");
     }
     case "skipped": {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.skipped;
-      });
+      return i18n.t("workflows.automations.github.option.skipped");
     }
     case "stale": {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.stale;
-      });
+      return i18n.t("workflows.automations.github.option.stale");
     }
     case "startup_failure": {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.startupFailure;
-      });
+      return i18n.t("workflows.automations.github.option.startupFailure");
     }
     case "approved": {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.approved;
-      });
+      return i18n.t("workflows.automations.github.option.approved");
     }
     case "changes_requested": {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.changesRequested;
-      });
+      return i18n.t("workflows.automations.github.option.changesRequested");
     }
     case "commented": {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.commented;
-      });
+      return i18n.t("workflows.automations.github.option.commented");
     }
     case "error": {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.error;
-      });
+      return i18n.t("workflows.automations.github.option.error");
     }
     case "pending": {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.pending;
-      });
+      return i18n.t("workflows.automations.github.option.pending");
     }
     case "in_progress": {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.inProgress;
-      });
+      return i18n.t("workflows.automations.github.option.inProgress");
     }
     case "queued": {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.queued;
-      });
+      return i18n.t("workflows.automations.github.option.queued");
     }
     case "waiting": {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.waiting;
-      });
+      return i18n.t("workflows.automations.github.option.waiting");
     }
     case "inactive": {
-      return i18n.t(($) => {
-        return $.workflows.automations.github.option.inactive;
-      });
+      return i18n.t("workflows.automations.github.option.inactive");
     }
   }
 }
@@ -210,41 +168,31 @@ export const GMAIL_TEXT_FIELDS: readonly {
   {
     field: "from",
     get label() {
-      return i18n.t(($) => {
-        return $.workflows.automations.gmail.field.from;
-      });
+      return i18n.t("workflows.automations.gmail.field.from");
     },
   },
   {
     field: "subject",
     get label() {
-      return i18n.t(($) => {
-        return $.workflows.automations.gmail.field.subject;
-      });
+      return i18n.t("workflows.automations.gmail.field.subject");
     },
   },
   {
     field: "body",
     get label() {
-      return i18n.t(($) => {
-        return $.workflows.automations.gmail.field.body;
-      });
+      return i18n.t("workflows.automations.gmail.field.body");
     },
   },
   {
     field: "to",
     get label() {
-      return i18n.t(($) => {
-        return $.workflows.automations.gmail.field.to;
-      });
+      return i18n.t("workflows.automations.gmail.field.to");
     },
   },
   {
     field: "cc",
     get label() {
-      return i18n.t(($) => {
-        return $.workflows.automations.gmail.field.cc;
-      });
+      return i18n.t("workflows.automations.gmail.field.cc");
     },
   },
 ];
@@ -336,19 +284,13 @@ export function chatRunFinishedStatusLabel(
 ): string {
   switch (status) {
     case "completed": {
-      return i18n.t(($) => {
-        return $.workflows.automations.chat.statusCompleted;
-      });
+      return i18n.t("workflows.automations.chat.statusCompleted");
     }
     case "failed": {
-      return i18n.t(($) => {
-        return $.workflows.automations.chat.statusFailed;
-      });
+      return i18n.t("workflows.automations.chat.statusFailed");
     }
     case "cancelled": {
-      return i18n.t(($) => {
-        return $.workflows.automations.chat.statusCancelled;
-      });
+      return i18n.t("workflows.automations.chat.statusCancelled");
     }
   }
 }
@@ -358,9 +300,7 @@ function chatRunFinishedAutomationSummary(
 ): string {
   const statusText = config.runStatuses
     ? config.runStatuses.map(chatRunFinishedStatusLabel).join(", ")
-    : i18n.t(($) => {
-        return $.workflows.automations.chat.anyStatus;
-      });
+    : i18n.t("workflows.automations.chat.anyStatus");
   return config.outputPattern
     ? `${statusText} · ${quote(config.outputPattern)}`
     : statusText;
@@ -451,9 +391,7 @@ function formatGmailMatchSummary(config: GmailNewMessageEventConfig): string {
   }
   return parts.length > 0
     ? parts.join("; ")
-    : i18n.t(($) => {
-        return $.workflows.automations.gmail.allInboundMessages;
-      });
+    : i18n.t("workflows.automations.gmail.allInboundMessages");
 }
 
 export function gmailAutomationTitle(
@@ -463,93 +401,57 @@ export function gmailAutomationTitle(
     return automation.scheduleSummary;
   }
   if (automation.eventType === "chat-run-finished") {
-    return i18n.t(($) => {
-      return $.workflows.automations.chat.runFinishedTitle;
-    });
+    return i18n.t("workflows.automations.chat.runFinishedTitle");
   }
   if (automation.eventType === "gmail-label-applied") {
-    return i18n.t(($) => {
-      return $.workflows.automations.gmail.labelAppliedTitle;
-    });
+    return i18n.t("workflows.automations.gmail.labelAppliedTitle");
   }
   if (automation.eventType === "gmail-new-message") {
-    return i18n.t(($) => {
-      return $.workflows.automations.gmail.newMessageTitle;
-    });
+    return i18n.t("workflows.automations.gmail.newMessageTitle");
   }
   if (automation.eventType === "github-pull-request") {
-    return i18n.t(($) => {
-      return $.workflows.automations.github.pullRequestTitle;
-    });
+    return i18n.t("workflows.automations.github.pullRequestTitle");
   }
   if (automation.eventType === "github-workflow-job-completed") {
-    return i18n.t(($) => {
-      return $.workflows.automations.github.workflowJobTitle;
-    });
+    return i18n.t("workflows.automations.github.workflowJobTitle");
   }
   if (automation.eventType === "github-pull-request-review-submitted") {
-    return i18n.t(($) => {
-      return $.workflows.automations.github.reviewTitle;
-    });
+    return i18n.t("workflows.automations.github.reviewTitle");
   }
   if (automation.eventType === "github-deployment-status-created") {
-    return i18n.t(($) => {
-      return $.workflows.automations.github.deploymentStatusTitle;
-    });
+    return i18n.t("workflows.automations.github.deploymentStatusTitle");
   }
   if (automation.eventType === "github-issue-comment-created") {
-    return i18n.t(($) => {
-      return $.workflows.automations.github.issueCommentTitle;
-    });
+    return i18n.t("workflows.automations.github.issueCommentTitle");
   }
   if (automation.eventType === "github-workflow-run-completed") {
-    return i18n.t(($) => {
-      return $.workflows.automations.github.workflowRunTitle;
-    });
+    return i18n.t("workflows.automations.github.workflowRunTitle");
   }
   if (automation.eventType === "google-calendar-event-created") {
-    return i18n.t(($) => {
-      return $.workflows.automations.calendar.createdTitle;
-    });
+    return i18n.t("workflows.automations.calendar.createdTitle");
   }
   if (automation.eventType === "google-calendar-event-updated") {
-    return i18n.t(($) => {
-      return $.workflows.automations.calendar.updatedTitle;
-    });
+    return i18n.t("workflows.automations.calendar.updatedTitle");
   }
   if (automation.eventType === "google-calendar-event-cancelled") {
-    return i18n.t(($) => {
-      return $.workflows.automations.calendar.cancelledTitle;
-    });
+    return i18n.t("workflows.automations.calendar.cancelledTitle");
   }
   if (automation.eventType === "google-forms-response-submitted") {
-    return i18n.t(($) => {
-      return $.workflows.automations.forms.responseSubmittedTitle;
-    });
+    return i18n.t("workflows.automations.forms.responseSubmittedTitle");
   }
   if (automation.eventType === "google-meet-transcript-generated") {
-    return i18n.t(($) => {
-      return $.workflows.automations.meet.transcriptReadyTitle;
-    });
+    return i18n.t("workflows.automations.meet.transcriptReadyTitle");
   }
   if (automation.eventType === "notion-child-page-created") {
-    return i18n.t(($) => {
-      return $.workflows.automations.notion.childPageTitle;
-    });
+    return i18n.t("workflows.automations.notion.childPageTitle");
   }
   if (automation.eventType === "notion-database-item-created") {
-    return i18n.t(($) => {
-      return $.workflows.automations.notion.databaseItemTitle;
-    });
+    return i18n.t("workflows.automations.notion.databaseItemTitle");
   }
   if (automation.eventType === "notion-page-content-updated") {
-    return i18n.t(($) => {
-      return $.workflows.automations.notion.contentUpdatedTitle;
-    });
+    return i18n.t("workflows.automations.notion.contentUpdatedTitle");
   }
-  return i18n.t(($) => {
-    return $.workflows.automations.common.webhookAutomation;
-  });
+  return i18n.t("workflows.automations.common.webhookAutomation");
 }
 
 function githubAutomationSummary(
@@ -565,20 +467,14 @@ function githubAutomationSummary(
       return (
         automation.eventConfig.filters.conclusions
           ?.map(githubAutomationFilterValueLabel)
-          .join(", ") ??
-        i18n.t(($) => {
-          return $.workflows.automations.github.anyResult;
-        })
+          .join(", ") ?? i18n.t("workflows.automations.github.anyResult")
       );
     }
     case "github-pull-request-review-submitted": {
       return (
         automation.eventConfig.filters.reviewStates
           ?.map(githubAutomationFilterValueLabel)
-          .join(", ") ??
-        i18n.t(($) => {
-          return $.workflows.automations.github.anyReview;
-        })
+          .join(", ") ?? i18n.t("workflows.automations.github.anyReview")
       );
     }
     case "github-deployment-status-created": {
@@ -586,17 +482,13 @@ function githubAutomationSummary(
         automation.eventConfig.filters.states
           ?.map(githubAutomationFilterValueLabel)
           .join(", ") ??
-        i18n.t(($) => {
-          return $.workflows.automations.github.anyDeploymentState;
-        })
+        i18n.t("workflows.automations.github.anyDeploymentState")
       );
     }
     case "github-issue-comment-created": {
       return (
         automation.eventConfig.filters.commentPrefixes?.join(", ") ??
-        i18n.t(($) => {
-          return $.workflows.automations.github.anyComment;
-        })
+        i18n.t("workflows.automations.github.anyComment")
       );
     }
     default: {
@@ -650,9 +542,7 @@ export function gmailAutomationSummary(
     );
   }
   if (automation.eventType === "google-meet-transcript-generated") {
-    return i18n.t(($) => {
-      return $.workflows.automations.meet.summary;
-    });
+    return i18n.t("workflows.automations.meet.summary");
   }
   if (automation.eventType === "notion-child-page-created") {
     const title = automation.eventConfig.parentPage.title;
@@ -663,9 +553,7 @@ export function gmailAutomationSummary(
           },
           { title: quote(title) },
         )
-      : i18n.t(($) => {
-          return $.workflows.automations.notion.configuredParentPage;
-        });
+      : i18n.t("workflows.automations.notion.configuredParentPage");
   }
   if (automation.eventType === "notion-database-item-created") {
     const title = automation.eventConfig.dataSource.title;
@@ -676,9 +564,7 @@ export function gmailAutomationSummary(
           },
           { title: quote(title) },
         )
-      : i18n.t(($) => {
-          return $.workflows.automations.notion.configuredDatabase;
-        });
+      : i18n.t("workflows.automations.notion.configuredDatabase");
   }
   if (automation.eventType === "notion-page-content-updated") {
     if (automation.eventConfig.scope.type === "page") {
@@ -690,9 +576,7 @@ export function gmailAutomationSummary(
             },
             { title: quote(title) },
           )
-        : i18n.t(($) => {
-            return $.workflows.automations.notion.configuredPage;
-          });
+        : i18n.t("workflows.automations.notion.configuredPage");
     }
     const title = automation.eventConfig.scope.dataSource.title;
     return title
@@ -702,9 +586,7 @@ export function gmailAutomationSummary(
           },
           { title: quote(title) },
         )
-      : i18n.t(($) => {
-          return $.workflows.automations.notion.configuredDatabase;
-        });
+      : i18n.t("workflows.automations.notion.configuredDatabase");
   }
   return null;
 }

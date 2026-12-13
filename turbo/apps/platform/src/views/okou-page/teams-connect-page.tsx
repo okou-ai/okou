@@ -31,9 +31,7 @@ function PageContent() {
   const { t } = useTranslation();
   const params = useGet(searchParams$);
   const status = useLoadable(teamsConnectPageState$);
-  const failure = t(($) => {
-    return $.connectors.providerConnect.common.connectionFailed;
-  });
+  const failure = t("connectors.providerConnect.common.connectionFailed");
   return (
     <>
       <ConnectErrorAlert error={params.get("error")} />
@@ -44,9 +42,7 @@ function PageContent() {
       ) : (
         <CenterText
           title={failure}
-          body={t(($) => {
-            return $.connectors.providerConnect.teams.statusFailed;
-          })}
+          body={t("connectors.providerConnect.teams.statusFailed")}
         />
       )}
       <div className="flex w-full flex-col gap-3">
@@ -67,9 +63,7 @@ function PageContent() {
               alt=""
               className="h-4 w-4"
             />
-            {t(($) => {
-              return $.connectors.providerConnect.teams.open;
-            })}
+            {t("connectors.providerConnect.teams.open")}
           </a>
         )}
         <div className="flex justify-center">
@@ -103,12 +97,8 @@ function ConnectionHeading({ page }: PageProps) {
   if (page.success) {
     return (
       <CenterText
-        title={t(($) => {
-          return $.connectors.providerConnect.teams.successTitle;
-        })}
-        body={t(($) => {
-          return $.connectors.providerConnect.teams.connectedDescription;
-        })}
+        title={t("connectors.providerConnect.teams.successTitle")}
+        body={t("connectors.providerConnect.teams.connectedDescription")}
       />
     );
   }
@@ -117,21 +107,13 @@ function ConnectionHeading({ page }: PageProps) {
     <CenterText
       title={
         pending
-          ? t(($) => {
-              return $.connectors.providerConnect.teams.pendingTitle;
-            })
-          : t(($) => {
-              return $.connectors.providerConnect.teams.connectTitle;
-            })
+          ? t("connectors.providerConnect.teams.pendingTitle")
+          : t("connectors.providerConnect.teams.connectTitle")
       }
       body={
         pending
-          ? t(($) => {
-              return $.connectors.providerConnect.teams.pendingDescription;
-            })
-          : t(($) => {
-              return $.connectors.providerConnect.teams.connectDescription;
-            })
+          ? t("connectors.providerConnect.teams.pendingDescription")
+          : t("connectors.providerConnect.teams.connectDescription")
       }
     />
   );
@@ -143,18 +125,14 @@ function TargetNotice({ page }: PageProps) {
     case "invalid": {
       return (
         <ConnectErrorAlert
-          error={t(($) => {
-            return $.connectors.providerConnect.teams.invalidContext;
-          })}
+          error={t("connectors.providerConnect.teams.invalidContext")}
         />
       );
     }
     case "different": {
       return (
         <p role="status" className="text-center text-sm text-muted-foreground">
-          {t(($) => {
-            return $.connectors.providerConnect.teams.identityMismatch;
-          })}
+          {t("connectors.providerConnect.teams.identityMismatch")}
         </p>
       );
     }
@@ -174,9 +152,7 @@ function PermissionActions({ page }: PageProps) {
   return (
     <>
       <p role="status" className="text-center text-sm text-muted-foreground">
-        {t(($) => {
-          return $.works.teams.permissionsUpdated;
-        })}
+        {t("works.teams.permissionsUpdated")}
       </p>
       {data.isAdmin && data.reinstallUrl && (
         <TeamsInstallLink url={data.reinstallUrl} reinstall />
@@ -206,16 +182,12 @@ function AuthorizationHelp({ page }: PageProps) {
             openFreshOAuth(oauthUrl);
           }}
         >
-          {t(($) => {
-            return $.connectors.providerConnect.teams.authorize;
-          })}
+          {t("connectors.providerConnect.teams.authorize")}
         </Button>
       )}
       {!page.success && data.isAdmin && !canAuthorize && !data.installUrl && (
         <p role="status" className="text-center text-sm text-muted-foreground">
-          {t(($) => {
-            return $.connectors.providerConnect.teams.unavailable;
-          })}
+          {t("connectors.providerConnect.teams.unavailable")}
         </p>
       )}
     </>
@@ -238,12 +210,8 @@ function TeamsInstallLink({
       className={cn(buttonVariants(), "w-full")}
     >
       {reinstall
-        ? t(($) => {
-            return $.connectors.providerConnect.teams.reinstall;
-          })
-        : t(($) => {
-            return $.connectors.providerConnect.teams.install;
-          })}
+        ? t("connectors.providerConnect.teams.reinstall")
+        : t("connectors.providerConnect.teams.install")}
     </a>
   );
 }

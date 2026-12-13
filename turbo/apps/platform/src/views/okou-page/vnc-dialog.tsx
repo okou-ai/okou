@@ -96,56 +96,38 @@ function useDialogCopy(kind: VncDialogState["kind"] | undefined) {
   switch (kind) {
     case "create": {
       return {
-        title: t(($) => {
-          return $.vnc.add;
-        }),
+        title: t("vnc.add"),
         description: null,
       };
     }
     case "edit": {
       return {
-        title: t(($) => {
-          return $.vnc.edit;
-        }),
-        description: t(($) => {
-          return $.vnc.editHelp;
-        }),
+        title: t("vnc.edit"),
+        description: t("vnc.editHelp"),
       };
     }
     case "delete": {
       return {
-        title: t(($) => {
-          return $.remoteControlSetup.deleteConnection;
-        }),
-        description: t(($) => {
-          return $.vnc.deleteHelp;
-        }),
+        title: t("remoteControlSetup.deleteConnection"),
+        description: t("vnc.deleteHelp"),
       };
     }
     case "create-credential": {
       return {
-        title: t(($) => {
-          return $.vnc.credential.add;
-        }),
+        title: t("vnc.credential.add"),
         description: null,
       };
     }
     case "edit-credential": {
       return {
-        title: t(($) => {
-          return $.vnc.credential.edit;
-        }),
+        title: t("vnc.credential.edit"),
         description: null,
       };
     }
     case "delete-credential": {
       return {
-        title: t(($) => {
-          return $.vnc.credential.delete;
-        }),
-        description: t(($) => {
-          return $.vnc.credential.deleteHelp;
-        }),
+        title: t("vnc.credential.delete"),
+        description: t("vnc.credential.deleteHelp"),
       };
     }
     case undefined: {
@@ -167,13 +149,8 @@ export function VncSaveNotice({ step }: { readonly step?: RemoteVncStep }) {
     <div role="alert" className="grid gap-2 text-sm text-muted-foreground">
       <p className="text-destructive">
         {uncertain
-          ? t(($) => {
-              return $.vnc.saveRecovery.uncertain;
-            })
-          : (localizedVncError(message ?? "") ??
-            t(($) => {
-              return $.vnc.errors.failed;
-            }))}
+          ? t("vnc.saveRecovery.uncertain")
+          : (localizedVncError(message ?? "") ?? t("vnc.errors.failed"))}
       </p>
     </div>
   );
@@ -339,9 +316,7 @@ function VncGuidedNextAction() {
         update({ vncStep: VNC_NEXT_STEP[step] });
       }}
     >
-      {t(($) => {
-        return $.remoteControlSetup.next;
-      })}
+      {t("remoteControlSetup.next")}
     </Button>
   );
 }
@@ -378,9 +353,7 @@ function VncSetupReview() {
     <div className="grid gap-4">
       <dl className="grid gap-4 rounded-xl bg-gray-50 p-4 text-sm sm:grid-cols-[8rem_minmax(0,1fr)]">
         <dt className="text-muted-foreground">
-          {t(($) => {
-            return $.remoteControlSetup.connectionMethod;
-          })}
+          {t("remoteControlSetup.connectionMethod")}
         </dt>
         <dd className="break-words">
           {route}
@@ -393,9 +366,7 @@ function VncSetupReview() {
               : ""}
         </dd>
         <dt className="text-muted-foreground">
-          {t(($) => {
-            return $.remoteControlSetup.deviceAddress;
-          })}
+          {t("remoteControlSetup.deviceAddress")}
         </dt>
         <dd className="break-all font-mono">
           {editor.transport === "ssh" &&
@@ -404,9 +375,7 @@ function VncSetupReview() {
             : editor.destinationHost}
         </dd>
         <dt className="text-muted-foreground">
-          {t(($) => {
-            return $.remoteControlSetup.vncLoginMethod;
-          })}
+          {t("remoteControlSetup.vncLoginMethod")}
         </dt>
         <dd>
           <VncAuthenticationLabel
@@ -432,9 +401,7 @@ function VncTrustFields({
       {guided && <VncSetupReview />}
       {guided && !requiresVncProtectiveRoute(profile) && (
         <p className="text-sm text-muted-foreground">
-          {t(($) => {
-            return $.remoteControlSetup.trustHelp;
-          })}
+          {t("remoteControlSetup.trustHelp")}
         </p>
       )}
       <VncTlsFields disabled={disabled} />
@@ -530,9 +497,7 @@ function VncHostFields({
         )}
         <VncDisplayNameField connection={dialog.connection} />
         <RemoteDisclosure
-          summary={t(($) => {
-            return $.remoteControlSetup.connectionSettings;
-          })}
+          summary={t("remoteControlSetup.connectionSettings")}
           summaryClassName="text-foreground"
         >
           <VncSecurityProfileField disabled={disabled} compact />
@@ -558,9 +523,7 @@ function VncHostFields({
     <>
       <fieldset className="grid min-w-0 gap-4">
         <legend hidden={guided} className="mb-3 text-sm font-semibold">
-          {t(($) => {
-            return $.ssh.hostSection;
-          })}
+          {t("ssh.hostSection")}
         </legend>
         {!guided && <VncDisplayNameField connection={dialog.connection} />}
         <VncSetupStep step="profile" guided={guided}>
@@ -663,9 +626,7 @@ function useVncFormSubmission(
     inlineCreate,
     setup,
     submitLabel: saving
-      ? t(($) => {
-          return $.vnc.saving;
-        })
+      ? t("vnc.saving")
       : dialog.kind === "delete" || dialog.kind === "delete-credential"
         ? title
         : t(($) => {
@@ -855,9 +816,7 @@ function VncForm({
           )}
           {dialog.connectionSaved && (
             <p role="alert" className="text-sm text-muted-foreground">
-              {t(($) => {
-                return $.remoteControlSetup.partialLoginSave;
-              })}
+              {t("remoteControlSetup.partialLoginSave")}
             </p>
           )}
         </DialogBody>
@@ -890,9 +849,7 @@ function useVncPresentation(dialog: VncDialogState | null, inline: boolean) {
         );
       });
     });
-    const label = t(($) => {
-      return $.vnc.label;
-    });
+    const label = t("vnc.label");
     return {
       title: dialog.connection.displayName,
       description: owner ? `${label} · ${owner.displayName}` : label,
@@ -921,9 +878,7 @@ function useVncPresentation(dialog: VncDialogState | null, inline: boolean) {
               : $.remoteControlSetup.vncProfileDescription;
           })
         : setup.vncStep === "connection"
-          ? t(($) => {
-              return $.remoteControlSetup.vncConnectionDescription;
-            })
+          ? t("remoteControlSetup.vncConnectionDescription")
           : base.description,
   };
 }

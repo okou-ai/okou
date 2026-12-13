@@ -205,13 +205,9 @@ function feedbackPlaceholder(
   suggestionContext: SuggestionContext | null,
 ): string {
   if (suggestionContext) {
-    return i18n.t(($) => {
-      return $.chat.agentSuggestions.customPlaceholder;
-    });
+    return i18n.t("chat.agentSuggestions.customPlaceholder");
   }
-  return i18n.t(($) => {
-    return $.chat.feedback.placeholder;
-  });
+  return i18n.t("chat.feedback.placeholder");
 }
 
 /** A suggestion quote asks for its own direction in every composer. */
@@ -721,12 +717,7 @@ function buildFeedbackItemChrome(
     removeButton.append(
       createComposerIcon(14, 1.8, ["M18 6l-12 12", "M6 6l12 12"]),
     );
-    removeButton.setAttribute(
-      "aria-label",
-      i18n.t(($) => {
-        return $.chat.feedback.remove;
-      }),
-    );
+    removeButton.setAttribute("aria-label", i18n.t("chat.feedback.remove"));
     removeButton.addEventListener("click", onRemove);
     quoteChip.append(removeButton);
   }
@@ -990,36 +981,24 @@ function templateAttachmentTypeLabel(
   type: ComposerTemplateAttachmentType,
 ): string {
   if (type === "document") {
-    return i18n.t(($) => {
-      return $.documentTemplates.title;
-    });
+    return i18n.t("documentTemplates.title");
   }
   if (type === "presentation") {
-    return i18n.t(($) => {
-      return $.chat.templates.categories.presentation;
-    });
+    return i18n.t("chat.templates.categories.presentation");
   }
   if (type === "illustration") {
-    return i18n.t(($) => {
-      return $.chat.templates.categories.illustration;
-    });
+    return i18n.t("chat.templates.categories.illustration");
   }
   if (type === "website") {
-    return i18n.t(($) => {
-      return $.chat.templates.categories.website;
-    });
+    return i18n.t("chat.templates.categories.website");
   }
   if (type === "custom") {
     // One chip type for the whole catalog, the same word the picker tab uses.
     // What a custom template produces lives on its row, and the chip is built
     // from the selection alone.
-    return i18n.t(($) => {
-      return $.templates.custom;
-    });
+    return i18n.t("templates.custom");
   }
-  return i18n.t(($) => {
-    return $.chat.templates.categories.workflow;
-  });
+  return i18n.t("chat.templates.categories.workflow");
 }
 
 function createTemplateAttachmentNodeView(
@@ -1874,9 +1853,7 @@ function createWorkflowEditor(runtime: WorkflowComposerRuntime): Editor {
     content: valueToWorkflowComposerDoc(""),
     editorProps: {
       attributes: {
-        "aria-label": i18n.t(($) => {
-          return $.chat.composer.message;
-        }),
+        "aria-label": i18n.t("chat.composer.message"),
         tabindex: "0",
         class: EDITOR_CONTENT_CLASS,
       },
@@ -1980,9 +1957,7 @@ function configureMountedWorkflowEditor(editor: Editor): void {
       clipboardTextSerializer: workflowComposerClipboardText,
       attributes: {
         ...editor.options.editorProps.attributes,
-        "aria-label": i18n.t(($) => {
-          return $.chat.composer.message;
-        }),
+        "aria-label": i18n.t("chat.composer.message"),
         tabindex: "0",
         class: EDITOR_CONTENT_CLASS,
       },
@@ -1996,9 +1971,7 @@ function refreshMountedWorkflowEditorLocalization(editor: Editor): void {
       ...editor.options.editorProps,
       attributes: {
         ...editor.options.editorProps.attributes,
-        "aria-label": i18n.t(($) => {
-          return $.chat.composer.message;
-        }),
+        "aria-label": i18n.t("chat.composer.message"),
       },
     },
   });
@@ -2273,16 +2246,10 @@ function createSuggestionHintPlugin(
         }
         const hint =
           kind === "slash"
-            ? i18n.t(($) => {
-                return $.chat.composer.slashPanel.hint;
-              })
+            ? i18n.t("chat.composer.slashPanel.hint")
             : kind === "artifactMention"
-              ? i18n.t(($) => {
-                  return $.chat.composer.mentionArtifactHint;
-                })
-              : i18n.t(($) => {
-                  return $.chat.composer.mentionHint;
-                });
+              ? i18n.t("chat.composer.mentionArtifactHint")
+              : i18n.t("chat.composer.mentionHint");
         const attributes = {
           class:
             "after:pointer-events-none after:select-none " +

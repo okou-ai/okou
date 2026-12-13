@@ -53,9 +53,7 @@ export function GoogleCalendarReconnectAction({
       {connectorLoadable.state === "loading" ? (
         <Loader2 size={13} className="animate-spin" />
       ) : null}
-      {i18n.t(($) => {
-        return $.workflows.automations.calendar.reconnectGoogleCalendar;
-      })}
+      {i18n.t("workflows.automations.calendar.reconnectGoogleCalendar")}
     </Button>
   );
 }

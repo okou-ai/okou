@@ -46,9 +46,7 @@ function SkillImportPromptBody({
       // whatever holds the prompt.
       role="region"
       tabIndex={0}
-      aria-label={t(($) => {
-        return $.onboarding.sourcesFirst.skills.promptLabel;
-      })}
+      aria-label={t("onboarding.sourcesFirst.skills.promptLabel")}
       className={cn(
         "max-h-[240px] overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] p-4 font-mono text-xs leading-5 text-muted-foreground",
         embedded
@@ -78,9 +76,7 @@ function SkillImportPromptPending({
       )}
     >
       <Loader2 size={16} className="animate-spin" aria-hidden="true" />
-      {t(($) => {
-        return $.onboarding.sourcesFirst.skills.preparing;
-      })}
+      {t("onboarding.sourcesFirst.skills.preparing")}
     </p>
   );
 }
@@ -96,9 +92,7 @@ function SkillImportPromptFailed({ embedded }: { readonly embedded: boolean }) {
       )}
     >
       <p role="alert" className="text-sm text-muted-foreground">
-        {t(($) => {
-          return $.onboarding.sourcesFirst.skills.startError;
-        })}
+        {t("onboarding.sourcesFirst.skills.startError")}
       </p>
     </div>
   );
@@ -142,11 +136,7 @@ export function SkillImportCopyButton({
             if (await copyPrompt(pageSignal)) {
               return;
             }
-            toast.error(
-              t(($) => {
-                return $.onboarding.sourcesFirst.skills.copyError;
-              }),
-            );
+            toast.error(t("onboarding.sourcesFirst.skills.copyError"));
           })(),
           Reason.DomCallback,
         );
@@ -158,13 +148,8 @@ export function SkillImportCopyButton({
         <Copy size={14} aria-hidden="true" />
       )}
       {copied
-        ? t(($) => {
-            return $.onboarding.sourcesFirst.skills.copied;
-          })
-        : (label ??
-          t(($) => {
-            return $.onboarding.sourcesFirst.skills.copyPrompt;
-          }))}
+        ? t("onboarding.sourcesFirst.skills.copied")
+        : (label ?? t("onboarding.sourcesFirst.skills.copyPrompt"))}
     </Button>
   );
 }
@@ -186,9 +171,7 @@ function ImportedSkillRow({ skill }: { readonly skill: WorkflowSummary }) {
           {skill.displayName ?? skill.name}
         </span>
         <span className="block truncate text-xs text-muted-foreground">
-          {t(($) => {
-            return $.onboarding.sourcesFirst.skills.importedCopy;
-          })}
+          {t("onboarding.sourcesFirst.skills.importedCopy")}
         </span>
       </span>
       <Check size={16} className="shrink-0 text-emerald-600" />
@@ -214,9 +197,7 @@ function ImportedSkillList({
   return (
     <div>
       <p className="text-sm font-medium text-foreground">
-        {t(($) => {
-          return $.onboarding.sourcesFirst.skills.importedLabel;
-        })}
+        {t("onboarding.sourcesFirst.skills.importedLabel")}
         {skills.length > 0 ? (
           <span className="ml-1.5 font-normal text-muted-foreground">
             {skills.length}
@@ -232,9 +213,7 @@ function ImportedSkillList({
               : "mt-2 rounded-xl border border-dashed border-border/70 px-4 py-3",
           )}
         >
-          {t(($) => {
-            return $.onboarding.sourcesFirst.skills.waiting;
-          })}
+          {t("onboarding.sourcesFirst.skills.waiting")}
         </p>
       ) : (
         <div
@@ -273,18 +252,14 @@ function SkillImportResultsContent({
         role="alert"
         className="flex flex-col items-start gap-2 text-sm text-muted-foreground"
       >
-        {t(($) => {
-          return $.onboarding.sourcesFirst.skills.resultsError;
-        })}
+        {t("onboarding.sourcesFirst.skills.resultsError")}
       </div>
     );
   }
   if (result.state === "loading") {
     return (
       <LoadingSkeleton
-        label={t(($) => {
-          return $.onboarding.sourcesFirst.skills.loadingResults;
-        })}
+        label={t("onboarding.sourcesFirst.skills.loadingResults")}
         variant="rows"
       />
     );
@@ -332,9 +307,7 @@ export function SkillImportStatus({ count }: { readonly count: number }) {
       <Loader2 size={14} className="shrink-0 animate-spin" aria-hidden="true" />
       <span className="truncate">
         {count === 0
-          ? t(($) => {
-              return $.onboarding.sourcesFirst.skills.waiting;
-            })
+          ? t("onboarding.sourcesFirst.skills.waiting")
           : t(
               ($) => {
                 return $.onboarding.sourcesFirst.skills.importedCount;
@@ -383,12 +356,8 @@ function SkillImportFullPromptToggle({
         )}
       />
       {toggle.shown
-        ? t(($) => {
-            return $.onboarding.sourcesFirst.skills.hideFullPrompt;
-          })
-        : t(($) => {
-            return $.onboarding.sourcesFirst.skills.showFullPrompt;
-          })}
+        ? t("onboarding.sourcesFirst.skills.hideFullPrompt")
+        : t("onboarding.sourcesFirst.skills.showFullPrompt")}
     </Button>
   );
 }
@@ -413,11 +382,7 @@ function CompactSkillImportPanel({
   return (
     <div className={surfaceVariants({ className: "overflow-hidden" })}>
       <ol className="list-inside list-decimal space-y-2 p-5 text-sm leading-6">
-        <li>
-          {t(($) => {
-            return $.onboarding.sourcesFirst.mobile.copyImportPrompt;
-          })}
-        </li>
+        <li>{t("onboarding.sourcesFirst.mobile.copyImportPrompt")}</li>
         <li>
           {t(
             ($) => {
@@ -437,9 +402,7 @@ function CompactSkillImportPanel({
               "flex w-full list-none justify-between [&::-webkit-details-marker]:hidden",
             )}
           >
-            {t(($) => {
-              return $.onboarding.sourcesFirst.mobile.instructions;
-            })}
+            {t("onboarding.sourcesFirst.mobile.instructions")}
             <ChevronDown
               aria-hidden="true"
               className="transition-transform group-open:rotate-180"
@@ -553,9 +516,7 @@ export function SkillImportPanel({
             )}
           </p>
           <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
-            {t(($) => {
-              return $.onboarding.sourcesFirst.skills.promptCopy;
-            })}
+            {t("onboarding.sourcesFirst.skills.promptCopy")}
           </p>
         </div>
         {session === null ? null : (

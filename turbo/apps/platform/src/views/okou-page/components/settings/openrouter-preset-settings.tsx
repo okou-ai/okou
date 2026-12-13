@@ -34,9 +34,7 @@ function PresetSelect() {
   const items = [
     {
       value: SYSTEM_DEFAULT,
-      label: t(($) => {
-        return $.settings.preferences.debug.openrouterPreset.systemDefault;
-      }),
+      label: t("settings.preferences.debug.openrouterPreset.systemDefault"),
     },
     ...presetItems,
   ];
@@ -51,35 +49,25 @@ function PresetSelect() {
       : parsed.success
         ? parsed.data
         : null;
-  const title = t(($) => {
-    return $.settings.preferences.debug.openrouterPreset.title;
-  });
+  const title = t("settings.preferences.debug.openrouterPreset.title");
   const placeholder =
     preset.state === "loading" ? (
       <LoadingSkeleton
         variant="text"
-        label={t(($) => {
-          return $.settings.preferences.debug.openrouterPreset.loading;
-        })}
+        label={t("settings.preferences.debug.openrouterPreset.loading")}
       />
     ) : preset.state === "hasError" ? (
-      t(($) => {
-        return $.settings.preferences.debug.openrouterPreset.unavailable;
-      })
+      t("settings.preferences.debug.openrouterPreset.unavailable")
     ) : (
       (current ??
-      t(($) => {
-        return $.settings.preferences.debug.openrouterPreset.systemDefault;
-      }))
+      t("settings.preferences.debug.openrouterPreset.systemDefault"))
     );
 
   return (
     <PreferenceCardRow
       icon={Bug}
       title={title}
-      description={t(($) => {
-        return $.settings.preferences.debug.openrouterPreset.description;
-      })}
+      description={t("settings.preferences.debug.openrouterPreset.description")}
     >
       <div className="w-full shrink-0 sm:w-64">
         <Select

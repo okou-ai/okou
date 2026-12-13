@@ -33,20 +33,12 @@ export function MyOkouSection() {
   const setTab = useSet(setMyOkouTab$);
   return (
     <Tabs value={tab} onValueChange={setTab}>
-      <TabsList
-        aria-label={t(($) => {
-          return $.myOkou.title;
-        })}
-      >
+      <TabsList aria-label={t("myOkou.title")}>
         <TabsTrigger value="proactive">
-          {t(($) => {
-            return $.settings.dialog.sections.proactiveLearning.title;
-          })}
+          {t("settings.dialog.sections.proactiveLearning.title")}
         </TabsTrigger>
         <TabsTrigger value="instructions">
-          {t(($) => {
-            return $.myOkou.instructions;
-          })}
+          {t("myOkou.instructions")}
         </TabsTrigger>
       </TabsList>
       <TabsContent value="proactive" className="mt-4">
@@ -79,9 +71,7 @@ function LoadingInstructions() {
     <div
       role="status"
       aria-busy="true"
-      aria-label={t(($) => {
-        return $.settings.shared.loading;
-      })}
+      aria-label={t("settings.shared.loading")}
     >
       <div
         aria-hidden="true"
@@ -132,9 +122,7 @@ function PersonalInstructions({
       {draft !== null &&
         (result.state === "hasError" || reloadResult.state === "hasError") && (
           <p role="alert" className="mt-3 text-sm text-destructive">
-            {t(($) => {
-              return $.myOkou.saveError;
-            })}
+            {t("myOkou.saveError")}
           </p>
         )}
       {conflict && (
@@ -161,21 +149,9 @@ function PersonalInstructions({
           onSave={() => {
             detach(save(signal), Reason.DomCallback);
           }}
-          saveLabel={
-            saving
-              ? t(($) => {
-                  return $.myOkou.saving;
-                })
-              : t(($) => {
-                  return $.myOkou.save;
-                })
-          }
-          discardLabel={t(($) => {
-            return $.myOkou.discard;
-          })}
-          message={t(($) => {
-            return $.myOkou.unsaved;
-          })}
+          saveLabel={saving ? t("myOkou.saving") : t("myOkou.save")}
+          discardLabel={t("myOkou.discard")}
+          message={t("myOkou.unsaved")}
         />
       )}
     </div>
@@ -203,20 +179,14 @@ function PersonalInstructionsEditor({
         <LoadingInstructions />
       ) : saved.state === "hasError" ? (
         <div role="alert" className="space-y-3 text-sm text-destructive">
-          <p>
-            {t(($) => {
-              return $.myOkou.loadError;
-            })}
-          </p>
+          <p>{t("myOkou.loadError")}</p>
           <Button
             variant="outline"
             onClick={() => {
               retry();
             }}
           >
-            {t(($) => {
-              return $.myOkou.retry;
-            })}
+            {t("myOkou.retry")}
           </Button>
         </div>
       ) : (
@@ -227,15 +197,9 @@ function PersonalInstructionsEditor({
             edit(value, saved.data);
           }}
           disabled={disabled}
-          ariaLabel={t(($) => {
-            return $.myOkou.instructions;
-          })}
-          placeholder={t(($) => {
-            return $.myOkou.placeholder;
-          })}
-          footerHint={t(($) => {
-            return $.myOkou.markdown;
-          })}
+          ariaLabel={t("myOkou.instructions")}
+          placeholder={t("myOkou.placeholder")}
+          footerHint={t("myOkou.markdown")}
         />
       )}
     </>
@@ -246,16 +210,10 @@ function InstructionsHints({ dirty }: { readonly dirty: boolean }) {
   const { t } = useTranslation();
   return (
     <>
-      <p className="mt-3 text-sm text-muted-foreground">
-        {t(($) => {
-          return $.myOkou.timing;
-        })}
-      </p>
+      <p className="mt-3 text-sm text-muted-foreground">{t("myOkou.timing")}</p>
       {dirty && (
         <p className="mt-3 text-xs text-muted-foreground">
-          {t(($) => {
-            return $.myOkou.draftKept;
-          })}
+          {t("myOkou.draftKept")}
         </p>
       )}
     </>

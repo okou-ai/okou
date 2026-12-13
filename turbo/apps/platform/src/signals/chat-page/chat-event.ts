@@ -146,11 +146,7 @@ export const deleteChatThread$ = command(
     );
     signal.throwIfAborted();
 
-    toast.success(
-      i18n.t(($) => {
-        return $.chat.toasts.deleted;
-      }),
-    );
+    toast.success(i18n.t("chat.toasts.deleted"));
 
     if (get(currentChatThreadId$) === threadId) {
       await set(navigateToNewChat$, signal);

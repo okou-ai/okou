@@ -202,9 +202,7 @@ function SharedAssistantNameLine({
 
 function SharedMessageCopyButton({ content }: { readonly content: string }) {
   const { t } = useTranslation();
-  const label = t(($) => {
-    return $.chat.actions.copyMessage;
-  });
+  const label = t("chat.actions.copyMessage");
 
   return (
     <Button
@@ -221,18 +219,10 @@ function SharedMessageCopyButton({ content }: { readonly content: string }) {
           (async () => {
             const didCopy = await writeToClipboard(content);
             if (didCopy) {
-              toast.success(
-                t(($) => {
-                  return $.chat.actions.copied;
-                }),
-              );
+              toast.success(t("chat.actions.copied"));
               return;
             }
-            toast.error(
-              t(($) => {
-                return $.chat.sharing.copyFailed;
-              }),
-            );
+            toast.error(t("chat.sharing.copyFailed"));
           })(),
           Reason.DomCallback,
           "copy shared message",
@@ -432,9 +422,7 @@ function SharedThreadHandoff({
               <div className="flex items-center justify-between gap-3 px-4 py-3">
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-semibold text-foreground">
-                    {t(($) => {
-                      return $.sharedThread.makeConversationYours;
-                    })}
+                    {t("sharedThread.makeConversationYours")}
                   </p>
                   <p className="hidden truncate text-xs text-muted-foreground sm:block">
                     {t(
@@ -454,18 +442,14 @@ function SharedThreadHandoff({
                         size: "sm",
                       })}
                     >
-                      {t(($) => {
-                        return $.sharedThread.signIn;
-                      })}
+                      {t("sharedThread.signIn")}
                     </a>
                   ) : null}
                   <a
                     href={handoffUrl}
                     className={buttonVariants({ size: "sm" })}
                   >
-                    {t(($) => {
-                      return $.sharedThread.tryItYourself;
-                    })}
+                    {t("sharedThread.tryItYourself")}
                   </a>
                 </div>
               </div>
@@ -542,16 +526,12 @@ function SharedThreadHeader({
               "hidden sm:inline-flex",
             )}
           >
-            {t(($) => {
-              return $.sharedThread.signIn;
-            })}
+            {t("sharedThread.signIn")}
           </a>
         ) : null}
         {signUpUrl !== null ? (
           <a href={signUpUrl} className={buttonVariants({ size: "sm" })}>
-            {t(($) => {
-              return $.sharedThread.signUp;
-            })}
+            {t("sharedThread.signUp")}
           </a>
         ) : null}
       </div>
@@ -620,35 +600,23 @@ function SharedThreadNotFound({
   return (
     <main className="min-h-0 flex-1 overflow-y-auto">
       <ResourceAccessCard
-        title={t(($) => {
-          return $.sharedThread.accessTitle;
-        })}
+        title={t("sharedThread.accessTitle")}
         description={
           user
-            ? t(($) => {
-                return $.artifacts.access.signedInDescription;
-              })
-            : t(($) => {
-                return $.artifacts.access.description;
-              })
+            ? t("artifacts.access.signedInDescription")
+            : t("artifacts.access.description")
         }
-        help={t(($) => {
-          return $.artifacts.access.help;
-        })}
+        help={t("artifacts.access.help")}
         email={user?.primaryEmailAddress?.emailAddress}
         error={
           switchState.state === "hasError"
-            ? t(($) => {
-                return $.artifacts.access.switchAccountFailed;
-              })
+            ? t("artifacts.access.switchAccountFailed")
             : undefined
         }
       >
         {signInUrl ? (
           <a href={signInUrl} className={buttonVariants({ size: "sm" })}>
-            {t(($) => {
-              return $.sharedThread.signIn;
-            })}
+            {t("sharedThread.signIn")}
           </a>
         ) : (
           <Button
@@ -661,9 +629,7 @@ function SharedThreadNotFound({
               );
             }}
           >
-            {t(($) => {
-              return $.artifacts.access.switchAccount;
-            })}
+            {t("artifacts.access.switchAccount")}
           </Button>
         )}
       </ResourceAccessCard>

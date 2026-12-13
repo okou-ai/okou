@@ -207,9 +207,7 @@ function SubscriptionTokenChartTooltip({
       </div>
       {entries.length === 0 ? (
         <p className="text-muted-foreground">
-          {t(($) => {
-            return $.usage.subscriptionTokens.noBucketUsage;
-          })}
+          {t("usage.subscriptionTokens.noBucketUsage")}
         </p>
       ) : (
         <div className="flex flex-col gap-1.5">
@@ -670,9 +668,7 @@ function SubscriptionTokenUsageHeader({
     <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
       <div className="flex flex-col gap-1">
         <p className="text-xs font-medium text-muted-foreground">
-          {t(($) => {
-            return $.usage.subscriptionTokens.title;
-          })}
+          {t("usage.subscriptionTokens.title")}
         </p>
         <p className="flex items-baseline gap-1.5">
           <span
@@ -686,9 +682,7 @@ function SubscriptionTokenUsageHeader({
             )}
           </span>
           <span className="text-xs text-muted-foreground">
-            {t(($) => {
-              return $.usage.subscriptionTokens.tokensUnit;
-            })}
+            {t("usage.subscriptionTokens.tokensUnit")}
           </span>
         </p>
         <p className="font-mono text-xs text-muted-foreground tabular-nums">
@@ -715,9 +709,7 @@ function SubscriptionTokenUsageHeader({
 
       <div className="flex flex-col gap-1 sm:items-end sm:text-right">
         <p className="text-xs font-medium text-muted-foreground">
-          {t(($) => {
-            return $.usage.subscriptionTokens.cacheHitRateTitle;
-          })}
+          {t("usage.subscriptionTokens.cacheHitRateTitle")}
         </p>
         <p
           className="font-mono text-2xl font-semibold tracking-tight text-foreground tabular-nums"
@@ -769,12 +761,8 @@ function SubscriptionTokenUsageCard({
   });
   const emptyMessage =
     range === "billingPeriod" && !data.period
-      ? t(($) => {
-          return $.usage.subscriptionTokens.emptyBillingPeriod;
-        })
-      : t(($) => {
-          return $.usage.subscriptionTokens.emptyRange;
-        });
+      ? t("usage.subscriptionTokens.emptyBillingPeriod")
+      : t("usage.subscriptionTokens.emptyRange");
 
   return (
     <section
@@ -834,9 +822,7 @@ export function SubscriptionTokenUsage({
         data-testid="subscription-token-usage-error"
       >
         <p className="text-sm text-muted-foreground" role="alert">
-          {t(($) => {
-            return $.usage.subscriptionTokens.loadError;
-          })}
+          {t("usage.subscriptionTokens.loadError")}
         </p>
       </section>
     );

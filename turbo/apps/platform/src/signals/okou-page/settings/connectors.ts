@@ -425,9 +425,7 @@ export function builtinConnectorExpiryCountdownText(
     );
   }
   if (remainingMs < HOUR_MS) {
-    return i18n.t(($) => {
-      return $.connectors.expiration.lessThanHour;
-    });
+    return i18n.t("connectors.expiration.lessThanHour");
   }
   return i18n.t(
     ($) => {
@@ -1174,19 +1172,13 @@ function getOAuthDeviceAuthTerminalMessage(
   }
   switch (result.status) {
     case "denied": {
-      return i18n.t(($) => {
-        return $.connectors.connectDialog.errors.denied;
-      });
+      return i18n.t("connectors.connectDialog.errors.denied");
     }
     case "expired": {
-      return i18n.t(($) => {
-        return $.connectors.connectDialog.errors.expired;
-      });
+      return i18n.t("connectors.connectDialog.errors.expired");
     }
     case "error": {
-      return i18n.t(($) => {
-        return $.connectors.connectDialog.errors.failed;
-      });
+      return i18n.t("connectors.connectDialog.errors.failed");
     }
   }
 }
@@ -1237,9 +1229,9 @@ export const openBuiltinConnectorOAuthDeviceAuthVerificationPage$ = command(
     if (!verificationWindow) {
       set(internalConnectorOAuthDeviceAuthState$, {
         ...current,
-        errorMessage: i18n.t(($) => {
-          return $.connectors.connectDialog.errors.verificationOpen;
-        }),
+        errorMessage: i18n.t(
+          "connectors.connectDialog.errors.verificationOpen",
+        ),
       });
       return false;
     }
@@ -1446,9 +1438,7 @@ const pollConnectorOAuthDeviceAuth$ = command(
         status: "expired",
         connectorSlug,
         authMethod,
-        message: i18n.t(($) => {
-          return $.connectors.connectDialog.errors.expired;
-        }),
+        message: i18n.t("connectors.connectDialog.errors.expired"),
       });
     }
     return connectionId ? { connectionId } : false;
@@ -1789,9 +1779,7 @@ const completeConnectorExternalCode$ = command(
         status: "expired",
         connectorSlug,
         authMethod,
-        message: i18n.t(($) => {
-          return $.connectors.connectDialog.errors.expired;
-        }),
+        message: i18n.t("connectors.connectDialog.errors.expired"),
       });
       return false;
     }
@@ -2174,9 +2162,7 @@ const openConnectorOAuthAuthCodeWindow$ = command(
 
     if (!authWindow && !standalone) {
       throw new ConnectorConnectionError(
-        i18n.t(($) => {
-          return $.connectors.connectDialog.errors.authorizationWindow;
-        }),
+        i18n.t("connectors.connectDialog.errors.authorizationWindow"),
       );
     }
     if (authWindow) {

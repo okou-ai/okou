@@ -61,9 +61,7 @@ function ChatThreadSidebarResizeHandle({
   return (
     <ResizeSeam
       ref={resizeHandleRef}
-      label={t(($) => {
-        return $.chat.threadSidebar.resize;
-      })}
+      label={t("chat.threadSidebar.resize")}
       valueMin={CHAT_THREAD_SIDEBAR_MIN_WIDTH}
       valueNow={width}
       resizing={resizing}

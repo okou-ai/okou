@@ -64,15 +64,9 @@ export function UsageRecordsSection() {
           }}
         >
           <TabsList>
-            <TabsTrigger value="mine">
-              {t(($) => {
-                return $.usage.records.myUsage;
-              })}
-            </TabsTrigger>
+            <TabsTrigger value="mine">{t("usage.records.myUsage")}</TabsTrigger>
             <TabsTrigger value="team">
-              {t(($) => {
-                return $.usage.records.teamUsage;
-              })}
+              {t("usage.records.teamUsage")}
             </TabsTrigger>
           </TabsList>
         </Tabs>

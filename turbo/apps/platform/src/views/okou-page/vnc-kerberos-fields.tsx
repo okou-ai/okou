@@ -90,11 +90,7 @@ export function KerberosCredentialInputs({
       }}
     >
       <label className="grid gap-2 text-sm">
-        <span>
-          {t(($) => {
-            return $.vnc.kerberos.realm;
-          })}
-        </span>
+        <span>{t("vnc.kerberos.realm")}</span>
         <Input
           name="kerberosRealm"
           required
@@ -104,11 +100,7 @@ export function KerberosCredentialInputs({
         />
       </label>
       <label className="grid gap-2 text-sm">
-        <span>
-          {t(($) => {
-            return $.vnc.kerberos.initiator;
-          })}
-        </span>
+        <span>{t("vnc.kerberos.initiator")}</span>
         <Textarea
           name="kerberosComponents"
           required
@@ -122,9 +114,7 @@ export function KerberosCredentialInputs({
         id="vnc-kerberos-components-help"
         className="text-sm text-muted-foreground"
       >
-        {t(($) => {
-          return $.vnc.kerberos.componentsHelp;
-        })}
+        {t("vnc.kerberos.componentsHelp")}
       </p>
       {method === "qemu_kerberos_ticket" && (
         <KerberosTicketServiceFields credential={existing} />
@@ -134,12 +124,8 @@ export function KerberosCredentialInputs({
           <label className="grid gap-2 text-sm">
             <span>
               {method === "qemu_kerberos_ticket"
-                ? t(($) => {
-                    return $.vnc.kerberos.ticketFile;
-                  })
-                : t(($) => {
-                    return $.vnc.kerberos.keytabFile;
-                  })}
+                ? t("vnc.kerberos.ticketFile")
+                : t("vnc.kerberos.keytabFile")}
             </span>
             <Input
               type="file"
@@ -164,12 +150,8 @@ export function KerberosCredentialInputs({
       )}
       <p className="text-sm text-muted-foreground">
         {method === "qemu_kerberos_ticket"
-          ? t(($) => {
-              return $.vnc.kerberos.offlineHelp;
-            })
-          : t(($) => {
-              return $.vnc.kerberos.onlineHelp;
-            })}
+          ? t("vnc.kerberos.offlineHelp")
+          : t("vnc.kerberos.onlineHelp")}
       </p>
     </div>
   );
@@ -188,11 +170,7 @@ function KerberosTicketServiceFields({
   return (
     <>
       <label className="grid gap-2 text-sm">
-        <span>
-          {t(($) => {
-            return $.vnc.kerberos.serviceRealm;
-          })}
-        </span>
+        <span>{t("vnc.kerberos.serviceRealm")}</span>
         <Input
           name="kerberosTicketRealm"
           required
@@ -202,11 +180,7 @@ function KerberosTicketServiceFields({
         />
       </label>
       <label className="grid gap-2 text-sm">
-        <span>
-          {t(($) => {
-            return $.vnc.kerberos.serviceInstance;
-          })}
-        </span>
+        <span>{t("vnc.kerberos.serviceInstance")}</span>
         <Input
           name="kerberosTicketInstance"
           required
@@ -238,11 +212,7 @@ export function KerberosConnectionFields({
   return (
     <fieldset className="grid gap-3">
       <label className="grid gap-2 text-sm">
-        <span>
-          {t(($) => {
-            return $.vnc.kerberos.serviceRealm;
-          })}
-        </span>
+        <span>{t("vnc.kerberos.serviceRealm")}</span>
         <Input
           name="kerberosServiceRealm"
           required
@@ -251,11 +221,7 @@ export function KerberosConnectionFields({
         />
       </label>
       <label className="grid gap-2 text-sm">
-        <span>
-          {t(($) => {
-            return $.vnc.kerberos.serviceInstance;
-          })}
-        </span>
+        <span>{t("vnc.kerberos.serviceInstance")}</span>
         <Input
           name="kerberosServiceInstance"
           required
@@ -289,9 +255,7 @@ function KerberosKdcSshFields({ disabled }: { readonly disabled: boolean }) {
   return (
     <>
       <label htmlFor="vnc-kdc-ssh" className="text-sm">
-        {t(($) => {
-          return $.vnc.transport.sshConnection;
-        })}
+        {t("vnc.transport.sshConnection")}
       </label>
       <Select
         items={routes}
@@ -302,11 +266,7 @@ function KerberosKdcSshFields({ disabled }: { readonly disabled: boolean }) {
         }}
       >
         <SelectTrigger id="vnc-kdc-ssh">
-          <SelectValue
-            placeholder={t(($) => {
-              return $.vnc.transport.select;
-            })}
-          />
+          <SelectValue placeholder={t("vnc.transport.select")} />
         </SelectTrigger>
         <SelectContent>
           {routes.map((route) => {
@@ -324,9 +284,7 @@ function KerberosKdcSshFields({ disabled }: { readonly disabled: boolean }) {
           return host.id === editor.kdcSshConnectionId;
         }) && (
           <p role="alert" className="text-sm text-muted-foreground">
-            {t(($) => {
-              return $.vnc.transport.selectionUnavailable;
-            })}
+            {t("vnc.transport.selectionUnavailable")}
           </p>
         )}
     </>
@@ -346,9 +304,7 @@ function KerberosKdcFields({
   return (
     <>
       <p className="text-sm text-muted-foreground">
-        {t(($) => {
-          return $.vnc.kerberos.onlineHelp;
-        })}
+        {t("vnc.kerberos.onlineHelp")}
       </p>
       <VncNetworkFields role="kdc" disabled={disabled} />
       {editor.kdcTransport === "ssh" && (
@@ -361,11 +317,7 @@ function KerberosKdcFields({
         readOnly
       />
       <label className="grid gap-2 text-sm">
-        <span>
-          {t(($) => {
-            return $.vnc.kerberos.kdcHost;
-          })}
-        </span>
+        <span>{t("vnc.kerberos.kdcHost")}</span>
         <Input
           name="kdcHost"
           required
@@ -383,17 +335,11 @@ function KerberosKdcFields({
       </label>
       {editor.kdcTransport === "direct" && (
         <p className="text-sm text-muted-foreground">
-          {t(($) => {
-            return $.vnc.transport.privateDirectHelp;
-          })}
+          {t("vnc.transport.privateDirectHelp")}
         </p>
       )}
       <label className="grid gap-2 text-sm">
-        <span>
-          {t(($) => {
-            return $.vnc.kerberos.kdcPort;
-          })}
-        </span>
+        <span>{t("vnc.kerberos.kdcPort")}</span>
         <Input
           key={editor.kdcTransport}
           name="kdcPort"
@@ -423,11 +369,7 @@ function KerberosLifetimeFields({
   return (
     <>
       <label className="grid gap-2 text-sm">
-        <span>
-          {t(($) => {
-            return $.vnc.kerberos.lifetime;
-          })}
-        </span>
+        <span>{t("vnc.kerberos.lifetime")}</span>
         <Input
           name="kerberosLifetime"
           type="number"
@@ -438,11 +380,7 @@ function KerberosLifetimeFields({
         />
       </label>
       <label className="grid gap-2 text-sm">
-        <span>
-          {t(($) => {
-            return $.vnc.kerberos.renewableLifetime;
-          })}
-        </span>
+        <span>{t("vnc.kerberos.renewableLifetime")}</span>
         <Input
           name="kerberosRenewableLifetime"
           type="number"

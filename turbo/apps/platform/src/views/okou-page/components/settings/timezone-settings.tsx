@@ -28,72 +28,28 @@ import { PreferenceCardRow } from "./preference-card-row.tsx";
 function useTimezoneNames(): Readonly<Record<string, string>> {
   const { t } = useTranslation();
   return {
-    "Etc/UTC": t(($) => {
-      return $.settings.preferences.timezone.zones.utc;
-    }),
-    "America/New_York": t(($) => {
-      return $.settings.preferences.timezone.zones.eastern;
-    }),
-    "America/Chicago": t(($) => {
-      return $.settings.preferences.timezone.zones.central;
-    }),
-    "America/Denver": t(($) => {
-      return $.settings.preferences.timezone.zones.mountain;
-    }),
-    "America/Los_Angeles": t(($) => {
-      return $.settings.preferences.timezone.zones.losAngeles;
-    }),
-    "America/Anchorage": t(($) => {
-      return $.settings.preferences.timezone.zones.alaska;
-    }),
-    "Pacific/Honolulu": t(($) => {
-      return $.settings.preferences.timezone.zones.hawaii;
-    }),
-    "America/Toronto": t(($) => {
-      return $.settings.preferences.timezone.zones.toronto;
-    }),
-    "America/Vancouver": t(($) => {
-      return $.settings.preferences.timezone.zones.vancouver;
-    }),
-    "America/Sao_Paulo": t(($) => {
-      return $.settings.preferences.timezone.zones.brasilia;
-    }),
-    "Europe/London": t(($) => {
-      return $.settings.preferences.timezone.zones.london;
-    }),
-    "Europe/Berlin": t(($) => {
-      return $.settings.preferences.timezone.zones.berlin;
-    }),
-    "Europe/Paris": t(($) => {
-      return $.settings.preferences.timezone.zones.paris;
-    }),
-    "Europe/Moscow": t(($) => {
-      return $.settings.preferences.timezone.zones.moscow;
-    }),
-    "Asia/Dubai": t(($) => {
-      return $.settings.preferences.timezone.zones.dubai;
-    }),
-    "Asia/Kolkata": t(($) => {
-      return $.settings.preferences.timezone.zones.india;
-    }),
-    "Asia/Shanghai": t(($) => {
-      return $.settings.preferences.timezone.zones.shanghai;
-    }),
-    "Asia/Tokyo": t(($) => {
-      return $.settings.preferences.timezone.zones.tokyo;
-    }),
-    "Asia/Seoul": t(($) => {
-      return $.settings.preferences.timezone.zones.seoul;
-    }),
-    "Asia/Singapore": t(($) => {
-      return $.settings.preferences.timezone.zones.singapore;
-    }),
-    "Australia/Sydney": t(($) => {
-      return $.settings.preferences.timezone.zones.sydney;
-    }),
-    "Pacific/Auckland": t(($) => {
-      return $.settings.preferences.timezone.zones.auckland;
-    }),
+    "Etc/UTC": t("settings.preferences.timezone.zones.utc"),
+    "America/New_York": t("settings.preferences.timezone.zones.eastern"),
+    "America/Chicago": t("settings.preferences.timezone.zones.central"),
+    "America/Denver": t("settings.preferences.timezone.zones.mountain"),
+    "America/Los_Angeles": t("settings.preferences.timezone.zones.losAngeles"),
+    "America/Anchorage": t("settings.preferences.timezone.zones.alaska"),
+    "Pacific/Honolulu": t("settings.preferences.timezone.zones.hawaii"),
+    "America/Toronto": t("settings.preferences.timezone.zones.toronto"),
+    "America/Vancouver": t("settings.preferences.timezone.zones.vancouver"),
+    "America/Sao_Paulo": t("settings.preferences.timezone.zones.brasilia"),
+    "Europe/London": t("settings.preferences.timezone.zones.london"),
+    "Europe/Berlin": t("settings.preferences.timezone.zones.berlin"),
+    "Europe/Paris": t("settings.preferences.timezone.zones.paris"),
+    "Europe/Moscow": t("settings.preferences.timezone.zones.moscow"),
+    "Asia/Dubai": t("settings.preferences.timezone.zones.dubai"),
+    "Asia/Kolkata": t("settings.preferences.timezone.zones.india"),
+    "Asia/Shanghai": t("settings.preferences.timezone.zones.shanghai"),
+    "Asia/Tokyo": t("settings.preferences.timezone.zones.tokyo"),
+    "Asia/Seoul": t("settings.preferences.timezone.zones.seoul"),
+    "Asia/Singapore": t("settings.preferences.timezone.zones.singapore"),
+    "Australia/Sydney": t("settings.preferences.timezone.zones.sydney"),
+    "Pacific/Auckland": t("settings.preferences.timezone.zones.auckland"),
   };
 }
 
@@ -153,14 +109,10 @@ export function TimezoneSettings() {
         icon={Clock}
         title={
           <Field.Label render={<span />} nativeLabel={false}>
-            {t(($) => {
-              return $.settings.preferences.timezone.rowTitle;
-            })}
+            {t("settings.preferences.timezone.rowTitle")}
           </Field.Label>
         }
-        description={t(($) => {
-          return $.settings.preferences.timezone.rowDescription;
-        })}
+        description={t("settings.preferences.timezone.rowDescription")}
       >
         <div className="relative w-full shrink-0 sm:w-64">
           <Select

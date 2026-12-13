@@ -315,9 +315,7 @@ function ArtifactDialogSplitViewButton({ onClick }: { onClick: () => void }) {
   const { t } = useTranslation();
   return (
     <DialogIconButton
-      ariaLabel={t(($) => {
-        return $.artifacts.actions.openSplitView;
-      })}
+      ariaLabel={t("artifacts.actions.openSplitView")}
       onClick={onClick}
     >
       <Columns2 size={18} />
@@ -337,12 +335,8 @@ function ArtifactDialogFullscreenButton({
     <DialogIconButton
       ariaLabel={
         fullscreen
-          ? t(($) => {
-              return $.artifacts.actions.exitFullscreen;
-            })
-          : t(($) => {
-              return $.artifacts.actions.enterFullscreen;
-            })
+          ? t("artifacts.actions.exitFullscreen")
+          : t("artifacts.actions.enterFullscreen")
       }
       onClick={onClick}
     >
@@ -538,9 +532,7 @@ function ArtifactDialogMarkdownBody({
       <ArtifactDialogStage>
         <ArtifactDialogCard>
           <ArtifactDialogUnavailableBody
-            label={t(($) => {
-              return $.artifacts.kinds.markdown;
-            })}
+            label={t("artifacts.kinds.markdown")}
           />
         </ArtifactDialogCard>
       </ArtifactDialogStage>
@@ -567,16 +559,10 @@ function ArtifactDialogTextBody({
   const { t } = useTranslation();
   const kindLabel =
     kind === "json"
-      ? t(($) => {
-          return $.artifacts.kinds.json;
-        })
+      ? t("artifacts.kinds.json")
       : kind === "csv"
-        ? t(($) => {
-            return $.artifacts.kinds.csv;
-          })
-        : t(($) => {
-            return $.artifacts.kinds.text;
-          });
+        ? t("artifacts.kinds.csv")
+        : t("artifacts.kinds.text");
   return (
     <TextPreviewLoader text$={text$}>
       {({ status, text, preview }) => {
@@ -692,9 +678,7 @@ function ArtifactDialogImageBody({
           ) : resourceUrl === null ? (
             <div
               role="status"
-              aria-label={t(($) => {
-                return $.artifacts.catalog.loading;
-              })}
+              aria-label={t("artifacts.catalog.loading")}
               className="flex h-full items-center justify-center text-muted-foreground"
             >
               <Loader2 className="animate-spin" aria-hidden />
@@ -711,12 +695,7 @@ function ArtifactDialogImageBody({
               imageClassName="rounded-lg shadow-sm"
               canvasTestId="artifact-dialog-image-stage"
               pendingContent={
-                <div
-                  role="status"
-                  aria-label={t(($) => {
-                    return $.artifacts.catalog.loading;
-                  })}
-                >
+                <div role="status" aria-label={t("artifacts.catalog.loading")}>
                   <Loader2 className="animate-spin" aria-hidden />
                 </div>
               }
@@ -894,9 +873,7 @@ function ArtifactDialogGenericFileBody({
             {filename}
           </p>
           <p className="text-xs text-muted-foreground">
-            {t(($) => {
-              return $.artifacts.preview.noInline;
-            })}
+            {t("artifacts.preview.noInline")}
           </p>
         </div>
         <Button
@@ -924,24 +901,18 @@ function ArtifactDialogGenericFileBody({
         >
           {downloading ? (
             <ProgressRing
-              label={t(($) => {
-                return $.artifacts.actions.download;
-              })}
+              label={t("artifacts.actions.download")}
               percent={downloadPercent}
               className="size-3.5"
             />
           ) : (
             <Download size={14} aria-hidden />
           )}
-          {t(($) => {
-            return $.artifacts.actions.download;
-          })}
+          {t("artifacts.actions.download")}
         </Button>
         {downloadLoadable.state === "hasError" && (
           <p role="alert" className="text-xs text-destructive">
-            {t(($) => {
-              return $.artifacts.toasts.downloadFailed;
-            })}
+            {t("artifacts.toasts.downloadFailed")}
           </p>
         )}
       </div>
@@ -1010,9 +981,7 @@ function ArtifactDialogResourceError({
   return (
     <ArtifactDialogStage centered>
       <p role="status" className="text-sm text-muted-foreground">
-        {t(($) => {
-          return $.artifacts.preview.genericUnavailable;
-        })}
+        {t("artifacts.preview.genericUnavailable")}
       </p>
     </ArtifactDialogStage>
   );
@@ -1340,9 +1309,7 @@ function ArtifactPreviewDialogActions({
             variant="quiet"
             size="icon-sm"
             data-testid="artifact-dialog-annotate"
-            aria-label={t(($) => {
-              return $.artifacts.annotation.open;
-            })}
+            aria-label={t("artifacts.annotation.open")}
             onClick={() => {
               annotateLightboxImage();
             }}
@@ -1354,9 +1321,7 @@ function ArtifactPreviewDialogActions({
           <ArtifactShareButton
             surface="dialog"
             shareUrl={shareUrl}
-            ariaLabel={t(($) => {
-              return $.artifacts.actions.share;
-            })}
+            ariaLabel={t("artifacts.actions.share")}
             iconSize={18}
             url={preview.url}
           />
@@ -1364,9 +1329,7 @@ function ArtifactPreviewDialogActions({
         <ArtifactDownloadMenu
           surface="dialog"
           key={`${preview.url}:${filename}`}
-          ariaLabel={t(($) => {
-            return $.artifacts.actions.downloadOptions;
-          })}
+          ariaLabel={t("artifacts.actions.downloadOptions")}
           artifactKind={downloadMetadata.artifactKind}
           contentType={downloadMetadata.contentType}
           previewKind={preview.kind}
@@ -1655,28 +1618,16 @@ export function PreviewableFileAttachmentChip({
   const openDocumentLightbox = useSet(openDocumentLightbox$);
   const kindLabel =
     kind === "markdown"
-      ? t(($) => {
-          return $.artifacts.preview.openKinds.markdown;
-        })
+      ? t("artifacts.preview.openKinds.markdown")
       : kind === "text"
-        ? t(($) => {
-            return $.artifacts.preview.openKinds.text;
-          })
+        ? t("artifacts.preview.openKinds.text")
         : kind === "json"
-          ? t(($) => {
-              return $.artifacts.preview.openKinds.json;
-            })
+          ? t("artifacts.preview.openKinds.json")
           : kind === "csv"
-            ? t(($) => {
-                return $.artifacts.preview.openKinds.csv;
-              })
+            ? t("artifacts.preview.openKinds.csv")
             : kind === "pdf"
-              ? t(($) => {
-                  return $.artifacts.preview.openKinds.pdf;
-                })
-              : t(($) => {
-                  return $.artifacts.preview.openKinds.html;
-                });
+              ? t("artifacts.preview.openKinds.pdf")
+              : t("artifacts.preview.openKinds.html");
 
   return (
     <button
@@ -1759,9 +1710,7 @@ export function PreviewableAudioAttachmentChip({
           return $.artifacts.preview.openKind;
         },
         {
-          kind: t(($) => {
-            return $.artifacts.preview.openKinds.audio;
-          }),
+          kind: t("artifacts.preview.openKinds.audio"),
           filename,
         },
       )}
@@ -1874,9 +1823,7 @@ function ComposerMediaPreviewButton({
             return $.artifacts.preview.openKind;
           },
           {
-            kind: t(($) => {
-              return $.artifacts.preview.openKinds.video;
-            }),
+            kind: t("artifacts.preview.openKinds.video"),
             filename,
           },
         )

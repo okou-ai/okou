@@ -24,9 +24,7 @@ export function formatCodexResetCredits(
   expiresAt?: string | null,
 ): string {
   if (value === null || value === undefined) {
-    return i18n.t(($) => {
-      return $.settings.models.reset.remainingUnavailable;
-    });
+    return i18n.t("settings.models.reset.remainingUnavailable");
   }
 
   // Nothing is left to expire once the count reaches zero, so the deadline is
@@ -64,9 +62,7 @@ function formatCodexResetCreditsDisplay(
   numberFormat: Intl.NumberFormat,
 ): string {
   if (value === null) {
-    return i18n.t(($) => {
-      return $.settings.models.reset.remainingUnknown;
-    });
+    return i18n.t("settings.models.reset.remainingUnknown");
   }
   return formatCodexResetCredits(value, numberFormat);
 }
@@ -168,11 +164,7 @@ export function CodexResetUsageDialog({
         }
       }}
     >
-      <DialogContent
-        closeLabel={t(($) => {
-          return $.settings.shared.close;
-        })}
-      >
+      <DialogContent closeLabel={t("settings.shared.close")}>
         <CodexResetUsageDialogBody
           resetCredits={resetCredits}
           resetting={resetting}
@@ -199,11 +191,7 @@ function CodexResetUsageDialogBody({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>
-          {t(($) => {
-            return $.settings.models.reset.title;
-          })}
-        </DialogTitle>
+        <DialogTitle>{t("settings.models.reset.title")}</DialogTitle>
         <DialogDescription>
           {t(
             ($) => {
@@ -229,9 +217,7 @@ function CodexResetUsageDialogBody({
             onOpenChange(false);
           }}
         >
-          {t(($) => {
-            return $.settings.shared.cancel;
-          })}
+          {t("settings.shared.cancel")}
         </Button>
         <Button
           type="button"
@@ -239,12 +225,8 @@ function CodexResetUsageDialogBody({
           onClick={onConfirm}
         >
           {resetting
-            ? t(($) => {
-                return $.settings.models.reset.progress;
-              })
-            : t(($) => {
-                return $.settings.models.actions.resetUsage;
-              })}
+            ? t("settings.models.reset.progress")
+            : t("settings.models.actions.resetUsage")}
         </Button>
       </DialogFooter>
     </>

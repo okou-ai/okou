@@ -73,11 +73,7 @@ const uploadTable$ = command(
       signal,
     );
     if (!uploaded.ok) {
-      toast.error(
-        i18n.t(($) => {
-          return $.markdown.tableExport.uploadFailed;
-        }),
-      );
+      toast.error(i18n.t("markdown.tableExport.uploadFailed"));
       throw new Error(`Table upload failed: ${uploaded.status}`);
     }
     const completed = await accept(
@@ -137,12 +133,8 @@ const saveTableFile$ = command(
         ...params,
         successMessage:
           params.mode === "google"
-            ? i18n.t(($) => {
-                return $.markdown.tableExport.savedSheets;
-              })
-            : i18n.t(($) => {
-                return $.markdown.tableExport.savedDrive;
-              }),
+            ? i18n.t("markdown.tableExport.savedSheets")
+            : i18n.t("markdown.tableExport.savedDrive"),
       },
       signal,
     );
@@ -250,11 +242,7 @@ const offerTableConnection$ = command(
     );
     signal.throwIfAborted();
     if (!method || get(connection$) !== previous) {
-      toast.error(
-        i18n.t(($) => {
-          return $.markdown.tableExport.googleUnavailable;
-        }),
-      );
+      toast.error(i18n.t("markdown.tableExport.googleUnavailable"));
       return;
     }
     // Uploads and metadata requests can outlive browser user activation.
@@ -291,11 +279,7 @@ const saveTableToGoogle$ = command(
       return;
     }
     if (recovery?.action !== "connect" && recovery?.action !== "reconnect") {
-      toast.error(
-        i18n.t(($) => {
-          return $.markdown.tableExport.googleUnavailable;
-        }),
-      );
+      toast.error(i18n.t("markdown.tableExport.googleUnavailable"));
       return;
     }
     await set(
@@ -324,9 +308,7 @@ export const exportMarkdownTable$ = command(
   ) => {
     signal.throwIfAborted();
     const rows = readMarkdownTable(table);
-    const filename = `${i18n.t(($) => {
-      return $.markdown.tableExport.filename;
-    })}.xlsx`;
+    const filename = `${i18n.t("markdown.tableExport.filename")}.xlsx`;
     const workbook = writeTableWorkbook(rows);
     if (mode === "excel") {
       triggerBlobDownload(workbook, filename, signal);
@@ -334,11 +316,7 @@ export const exportMarkdownTable$ = command(
     }
     const cache = get(uploadedTables$);
     if (!threadId) {
-      toast.error(
-        i18n.t(($) => {
-          return $.markdown.tableExport.googleUnavailable;
-        }),
-      );
+      toast.error(i18n.t("markdown.tableExport.googleUnavailable"));
       return;
     }
     const content = JSON.stringify(rows);

@@ -101,11 +101,7 @@ function suggestionContextDocument(
 }
 
 function showSuggestionSent(): void {
-  toast.success(
-    i18n.t(($) => {
-      return $.chat.agentSuggestions.sent;
-    }),
-  );
+  toast.success(i18n.t("chat.agentSuggestions.sent"));
 }
 
 const resolveDirectionThreadMeta$ = createThreadMetaLookup();
@@ -222,11 +218,7 @@ const finishSuggestionDirection$ = command(
     if (sent.newThread) {
       showSuggestionSent();
     } else {
-      toast.success(
-        i18n.t(($) => {
-          return $.chat.agentSuggestions.sentToChat;
-        }),
-      );
+      toast.success(i18n.t("chat.agentSuggestions.sentToChat"));
     }
     set(
       settleAgentSuggestion$,

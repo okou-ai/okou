@@ -12,9 +12,7 @@ export const setupSlackConnectPage$ = command(
     set(updatePage$, createElement(SlackConnectPage));
     set(
       updateDocumentTitle$,
-      i18n.t(($) => {
-        return $.connectors.providerConnect.slack.connectTitle;
-      }),
+      i18n.t("connectors.providerConnect.slack.connectTitle"),
     );
     await Promise.all([
       set(hideAppSkeleton$, signal),

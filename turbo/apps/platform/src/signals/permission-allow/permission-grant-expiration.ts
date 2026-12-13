@@ -43,9 +43,7 @@ export function permissionGrantExpiryText(
   }
   const remainingMs = expiresAtMs - nowMs;
   if (remainingMs <= 0) {
-    return i18n.t(($) => {
-      return $.authorization.permission.expiration.expired;
-    });
+    return i18n.t("authorization.permission.expiration.expired");
   }
   // Round before choosing a unit so tiny clock differences keep the same label.
   const hourCount = Math.round(remainingMs / HOUR_MS);

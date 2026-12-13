@@ -90,9 +90,7 @@ export const prepareUserMessageFromDraft$ = command(
     const finalPrompt =
       trimmedPrompt ||
       (hasVoice
-        ? i18n.t(($) => {
-            return $.chat.messageDocument.voice;
-          })
+        ? i18n.t("chat.messageDocument.voice")
         : ATTACH_ONLY_PLACEHOLDER);
 
     const attachments: ResolvedAttachFile[] | undefined =

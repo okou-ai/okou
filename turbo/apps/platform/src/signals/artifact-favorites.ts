@@ -63,9 +63,7 @@ export const changeArtifactFavorite$ = command(
         ? {
             ...TEXT_TOAST_ACTION,
             action: {
-              label: i18n.t(($) => {
-                return $.artifacts.favorites.view;
-              }),
+              label: i18n.t("artifacts.favorites.view"),
               onClick: onDomEventFn(async () => {
                 if (await get(artifactFavoritesEnabled$)) {
                   await set(

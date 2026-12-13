@@ -26,13 +26,9 @@ export function OnboardingSkillsPage() {
   const provider = flow.draft.provider;
   const providerName =
     provider === "codex"
-      ? t(($) => {
-          return $.onboarding.sourcesFirst.subscription.codex;
-        })
+      ? t("onboarding.sourcesFirst.subscription.codex")
       : provider === "claudeCode"
-        ? t(($) => {
-            return $.onboarding.sourcesFirst.subscription.claudeCode;
-          })
+        ? t("onboarding.sourcesFirst.subscription.claudeCode")
         : null;
 
   if (provider === null || providerName === null) {
@@ -46,12 +42,8 @@ export function OnboardingSkillsPage() {
       totalSteps={flow.totalSteps}
       title={
         imported
-          ? t(($) => {
-              return $.onboarding.sourcesFirst.skills.importedTitle;
-            })
-          : t(($) => {
-              return $.onboarding.sourcesFirst.skills.title;
-            })
+          ? t("onboarding.sourcesFirst.skills.importedTitle")
+          : t("onboarding.sourcesFirst.skills.title")
       }
       description={t(
         ($) => {
@@ -61,12 +53,8 @@ export function OnboardingSkillsPage() {
       )}
       mobileTitle={
         imported
-          ? t(($) => {
-              return $.onboarding.sourcesFirst.skills.importedTitle;
-            })
-          : t(($) => {
-              return $.onboarding.sourcesFirst.mobile.skillsTitle;
-            })
+          ? t("onboarding.sourcesFirst.skills.importedTitle")
+          : t("onboarding.sourcesFirst.mobile.skillsTitle")
       }
       mobileDescription={
         imported
@@ -89,22 +77,16 @@ export function OnboardingSkillsPage() {
             primary
             showPending
             size="lg"
-            label={t(($) => {
-              return $.onboarding.sourcesFirst.mobile.copyImportPrompt;
-            })}
+            label={t("onboarding.sourcesFirst.mobile.copyImportPrompt")}
             className="w-full"
           />
         ) : undefined
       }
-      primaryLabel={t(($) => {
-        return $.onboarding.sourcesFirst.common.continue;
-      })}
+      primaryLabel={t("onboarding.sourcesFirst.common.continue")}
       // Continue waits for an imported skill; Not now leaves without one.
       onPrimary={flow.goNext}
       primaryDisabled={!imported}
-      secondaryLabel={t(($) => {
-        return $.onboarding.sourcesFirst.common.notNow;
-      })}
+      secondaryLabel={t("onboarding.sourcesFirst.common.notNow")}
       onSecondary={flow.goSkip}
       onBack={flow.goBack}
     >

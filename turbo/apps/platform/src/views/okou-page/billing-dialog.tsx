@@ -115,22 +115,16 @@ export function AutoRechargeSection({
     <>
       <section className="flex flex-col gap-3">
         <h3 className="text-sm font-medium text-foreground">
-          {t(($) => {
-            return $.billing.autoRecharge.title;
-          })}
+          {t("billing.autoRecharge.title")}
         </h3>
         <div className="overflow-hidden rounded-xl bg-card border border-surface-border">
           <div className="flex items-center justify-between gap-4 px-5 py-4">
             <div className="min-w-0">
               <p className="text-sm font-medium text-foreground">
-                {t(($) => {
-                  return $.billing.autoRecharge.automaticTopUps;
-                })}
+                {t("billing.autoRecharge.automaticTopUps")}
               </p>
               <p className="text-[13px] text-muted-foreground mt-0.5">
-                {t(($) => {
-                  return $.billing.autoRecharge.description;
-                })}
+                {t("billing.autoRecharge.description")}
               </p>
             </div>
             <Switch
@@ -140,9 +134,7 @@ export function AutoRechargeSection({
               }}
               disabled={loading || saving}
               className="shrink-0"
-              aria-label={t(($) => {
-                return $.billing.autoRecharge.enableAria;
-              })}
+              aria-label={t("billing.autoRecharge.enableAria")}
             />
           </div>
           {config.disabledReason === "consecutive_failures" && (
@@ -150,9 +142,7 @@ export function AutoRechargeSection({
               role="status"
               className="px-5 pb-4 text-[13px] text-amber-600 dark:text-amber-400"
             >
-              {t(($) => {
-                return $.billing.autoRecharge.disabledAfterFailures;
-              })}
+              {t("billing.autoRecharge.disabledAfterFailures")}
             </p>
           )}
           {displayEnabled && (
@@ -161,14 +151,10 @@ export function AutoRechargeSection({
               <div className="flex items-center justify-between gap-4 px-5 py-4">
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-foreground">
-                    {t(($) => {
-                      return $.billing.autoRecharge.thresholdTitle;
-                    })}
+                    {t("billing.autoRecharge.thresholdTitle")}
                   </p>
                   <p className="text-[13px] text-muted-foreground mt-0.5">
-                    {t(($) => {
-                      return $.billing.autoRecharge.thresholdDescription;
-                    })}
+                    {t("billing.autoRecharge.thresholdDescription")}
                   </p>
                 </div>
                 <Input
@@ -182,13 +168,9 @@ export function AutoRechargeSection({
                     }
                     setThreshold(v);
                   }}
-                  placeholder={t(($) => {
-                    return $.billing.autoRecharge.thresholdPlaceholder;
-                  })}
+                  placeholder={t("billing.autoRecharge.thresholdPlaceholder")}
                   className={inputRowClass}
-                  aria-label={t(($) => {
-                    return $.billing.autoRecharge.thresholdAria;
-                  })}
+                  aria-label={t("billing.autoRecharge.thresholdAria")}
                 />
               </div>
               <div className="h-0 border-t border-t-gray-400 mx-5" />
@@ -198,9 +180,7 @@ export function AutoRechargeSection({
                     {dollarAmount}
                   </span>
                   <p className="text-[13px] font-normal text-muted-foreground">
-                    {t(($) => {
-                      return $.billing.autoRecharge.amountTitle;
-                    })}
+                    {t("billing.autoRecharge.amountTitle")}
                   </p>
                 </div>
                 <div className="relative w-[200px] shrink-0">
@@ -217,17 +197,13 @@ export function AutoRechargeSection({
                     }}
                     placeholder="100000"
                     className={`${inputRowClass} pr-[4.25rem] tabular-nums`}
-                    aria-label={t(($) => {
-                      return $.billing.autoRecharge.amountAria;
-                    })}
+                    aria-label={t("billing.autoRecharge.amountAria")}
                   />
                   <span
                     className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[13px] text-muted-foreground"
                     aria-hidden
                   >
-                    {t(($) => {
-                      return $.billing.common.credits;
-                    })}
+                    {t("billing.common.credits")}
                   </span>
                 </div>
               </div>

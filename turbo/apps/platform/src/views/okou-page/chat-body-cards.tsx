@@ -549,14 +549,10 @@ function UnavailableActionCard({ fillFrame = false }: { fillFrame?: boolean }) {
       </div>
       <div className="min-w-0">
         <div className="truncate text-[0.9375rem] font-medium text-foreground">
-          {t(($) => {
-            return $.chat.actionUnavailable.title;
-          })}
+          {t("chat.actionUnavailable.title")}
         </div>
         <div className="mt-0.5 line-clamp-2 text-sm leading-5 text-muted-foreground">
-          {t(($) => {
-            return $.chat.actionUnavailable.description;
-          })}
+          {t("chat.actionUnavailable.description")}
         </div>
       </div>
     </ChatCard>
@@ -638,9 +634,7 @@ function ExactReconnectConnectorActionCard({
     return (
       <ChatCard className="flex h-full w-full items-center gap-3 px-4 py-3">
         <span className="min-w-0 flex-1 line-clamp-3 text-sm leading-5 text-muted-foreground">
-          {t(($) => {
-            return $.chat.connectorAccountApproval.loadFailed;
-          })}
+          {t("chat.connectorAccountApproval.loadFailed")}
         </span>
       </ChatCard>
     );
@@ -658,12 +652,8 @@ function ExactReconnectConnectorActionCard({
   const accountLabel = accountLabelOf(status.account);
   const connectionState =
     status.account.connectionStatus === "connected"
-      ? t(($) => {
-          return $.connectors.card.connected;
-        })
-      : t(($) => {
-          return $.connectors.accounts.reconnectRequired;
-        });
+      ? t("connectors.card.connected")
+      : t("connectors.accounts.reconnectRequired");
   return (
     <ConnectorCard
       variant="action"
@@ -832,9 +822,7 @@ export function PlanUpgradeCard({ signals }: { signals: PlanUpgradeSignals }) {
         disabled={!available}
         className="h-9 w-full shrink-0 truncate @[640px]:w-auto @[640px]:max-w-[50%]"
       >
-        {t(($) => {
-          return $.chat.billing.comparePlans;
-        })}
+        {t("chat.billing.comparePlans")}
       </Button>
     </ChatNoticeCard>
   );
@@ -855,19 +843,13 @@ type PermissionActionCardStatus =
 
 function permissionActionVerb(action: PermissionAction): string {
   return action === "allow"
-    ? i18n.t(($) => {
-        return $.chat.permissions.allow;
-      })
-    : i18n.t(($) => {
-        return $.chat.permissions.deny;
-      });
+    ? i18n.t("chat.permissions.allow")
+    : i18n.t("chat.permissions.deny");
 }
 
 function permissionActionPermissionLabel(permissionName: string): string {
   if (permissionName === UNKNOWN_PERMISSION_GRANT) {
-    return i18n.t(($) => {
-      return $.chat.permissions.otherEndpoints;
-    });
+    return i18n.t("chat.permissions.otherEndpoints");
   }
   return permissionName;
 }
@@ -879,30 +861,22 @@ function permissionActionStatusText(
   if (status.kind === "saved") {
     return action === "allow"
       ? {
-          label: i18n.t(($) => {
-            return $.chat.permissions.updated;
-          }),
+          label: i18n.t("chat.permissions.updated"),
           className: "text-green-600",
         }
       : {
-          label: i18n.t(($) => {
-            return $.chat.permissions.denied;
-          }),
+          label: i18n.t("chat.permissions.denied"),
           className: "text-destructive",
         };
   }
   if (status.kind === "already-applied") {
     return action === "allow"
       ? {
-          label: i18n.t(($) => {
-            return $.chat.permissions.alreadyAllowed;
-          }),
+          label: i18n.t("chat.permissions.alreadyAllowed"),
           className: "text-green-600",
         }
       : {
-          label: i18n.t(($) => {
-            return $.chat.permissions.alreadyDenied;
-          }),
+          label: i18n.t("chat.permissions.alreadyDenied"),
           className: "text-destructive",
         };
   }
@@ -930,13 +904,7 @@ function PermissionActionButton({
       className="inline-flex h-9 w-full min-w-0 flex-1 items-center justify-center gap-2 rounded-lg border border-border bg-background px-3 text-[0.9375rem] font-medium text-foreground transition-colors hover:bg-state-hover @[640px]:w-auto @[640px]:flex-none"
     >
       {saving && <Loader2 size={15} className="animate-spin" />}
-      {saving
-        ? t(($) => {
-            return $.chat.actions.saving;
-          })
-        : t(($) => {
-            return $.chat.actions.confirm;
-          })}
+      {saving ? t("chat.actions.saving") : t("chat.actions.confirm")}
     </button>
   );
 }
@@ -977,11 +945,7 @@ function PermissionActionInlineStatus({
       return (
         <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
           <Loader2 size={13} className="animate-spin" />
-          <span>
-            {t(($) => {
-              return $.chat.permissions.checking;
-            })}
-          </span>
+          <span>{t("chat.permissions.checking")}</span>
         </div>
       );
     }
@@ -990,9 +954,7 @@ function PermissionActionInlineStatus({
         <div className={errorClassName}>
           <AlertCircle size={13} className="shrink-0" />
           <span className={textClassName}>
-            {t(($) => {
-              return $.chat.permissions.loadFailed;
-            })}
+            {t("chat.permissions.loadFailed")}
           </span>
         </div>
       );
@@ -1002,9 +964,7 @@ function PermissionActionInlineStatus({
         <div className={errorClassName}>
           <AlertCircle size={13} className="shrink-0" />
           <span className={textClassName}>
-            {t(($) => {
-              return $.chat.permissions.updateFailed;
-            })}
+            {t("chat.permissions.updateFailed")}
           </span>
         </div>
       );
@@ -1014,9 +974,7 @@ function PermissionActionInlineStatus({
         <div className={errorClassName}>
           <AlertCircle size={13} className="shrink-0" />
           <span className={textClassName}>
-            {t(($) => {
-              return $.chat.permissions.memberNotFound;
-            })}
+            {t("chat.permissions.memberNotFound")}
           </span>
         </div>
       );
@@ -1025,11 +983,7 @@ function PermissionActionInlineStatus({
       return (
         <div className={errorClassName}>
           <AlertCircle size={13} className="shrink-0" />
-          <span className={textClassName}>
-            {t(($) => {
-              return $.chat.permissions.unknown;
-            })}
-          </span>
+          <span className={textClassName}>{t("chat.permissions.unknown")}</span>
         </div>
       );
     }
@@ -1073,9 +1027,7 @@ function permissionActionExpiryText(
   return !expirationAvailable || !Number.isFinite(expiresAtMs)
     ? null
     : remainingMs <= 0
-      ? i18n.t(($) => {
-          return $.chat.permissions.expired;
-        })
+      ? i18n.t("chat.permissions.expired")
       : hourCount > 24
         ? i18n.t(
             ($) => {
@@ -1192,9 +1144,7 @@ function PermissionActionCardContent({
                 value={expiresIn}
                 onValueChange={onExpiresInChange}
                 disabled={status.kind === "saving"}
-                ariaLabel={t(($) => {
-                  return $.chat.permissions.duration;
-                })}
+                ariaLabel={t("chat.permissions.duration")}
               />
             )}
             <PermissionActionTerminalStatus

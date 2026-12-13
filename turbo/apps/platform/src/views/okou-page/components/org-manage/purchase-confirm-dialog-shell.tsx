@@ -85,9 +85,7 @@ export function PurchaseConfirmDialogShell({
             onClick={close}
             className="h-auto min-h-9 w-full min-w-0 whitespace-normal break-words py-2 text-center sm:w-auto"
           >
-            {t(($) => {
-              return $.billing.common.cancel;
-            })}
+            {t("billing.common.cancel")}
           </Button>
           <Button
             disabled={confirming}
@@ -96,11 +94,7 @@ export function PurchaseConfirmDialogShell({
               detach(confirm(pageSignal), Reason.DomCallback);
             }}
           >
-            {confirming
-              ? t(($) => {
-                  return $.billing.common.updating;
-                })
-              : confirmLabel}
+            {confirming ? t("billing.common.updating") : confirmLabel}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -35,18 +35,12 @@ export function telegramReadinessErrorMessage(
       ? "bot_not_configured"
       : "domain_not_verified");
   if (reason === "domain_check_failed") {
-    return i18n.t(($) => {
-      return $.connectors.providerConnect.telegram.connectionCheckFailed;
-    });
+    return i18n.t("connectors.providerConnect.telegram.connectionCheckFailed");
   }
   if (reason === "bot_not_configured") {
-    return i18n.t(($) => {
-      return $.connectors.providerConnect.telegram.botNotConfigured;
-    });
+    return i18n.t("connectors.providerConnect.telegram.botNotConfigured");
   }
-  return i18n.t(($) => {
-    return $.connectors.providerConnect.telegram.domainNotVerified;
-  });
+  return i18n.t("connectors.providerConnect.telegram.domainNotVerified");
 }
 
 const resetAuthorization$ = resetSignal();
@@ -173,9 +167,7 @@ const connectTelegramInTab$ = command(
         signal.throwIfAborted();
         owner.assertCurrent();
         toast.success(
-          i18n.t(($) => {
-            return $.connectors.providerConnect.telegram.successTitle;
-          }),
+          i18n.t("connectors.providerConnect.telegram.successTitle"),
         );
         await operation.finish("linked");
         signal.throwIfAborted();

@@ -270,11 +270,7 @@ function createAudienceSignals(source: ArtifactShareSource) {
           new URL(details.copyUrl).hash,
         ),
       });
-      toast.success(
-        i18n.t(($) => {
-          return $.artifacts.sharing.permissionsUpdated;
-        }),
-      );
+      toast.success(i18n.t("artifacts.sharing.permissionsUpdated"));
     },
   );
   return { details$, pending$, change$: persist$, initialize$ };

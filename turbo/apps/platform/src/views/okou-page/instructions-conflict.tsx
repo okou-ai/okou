@@ -11,15 +11,9 @@ export function InstructionsConflict({
   const { t } = useTranslation();
   return (
     <div role="alert" className="mt-4 space-y-3 text-sm">
-      <p>
-        {t(($) => {
-          return $.myOkou.conflict;
-        })}
-      </p>
+      <p>{t("myOkou.conflict")}</p>
       <Button variant="outline" disabled={loading} onClick={onReload}>
-        {t(($) => {
-          return $.myOkou.reload;
-        })}
+        {t("myOkou.reload")}
       </Button>
     </div>
   );

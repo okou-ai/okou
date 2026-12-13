@@ -102,24 +102,14 @@ function AccountStatus({ account }: { account: ConnectorAccountConnection }) {
         )}
       >
         {account.reconnectReason === "configuration_invalid"
-          ? t(($) => {
-              return $.connectors.accounts.setupUnavailable;
-            })
+          ? t("connectors.accounts.setupUnavailable")
           : account.reconnectReason === "configuration_incomplete"
-            ? t(($) => {
-                return $.connectors.accounts.setupIncomplete;
-              })
+            ? t("connectors.accounts.setupIncomplete")
             : needsReconnect
-              ? t(($) => {
-                  return $.connectors.accounts.reconnectRequired;
-                })
+              ? t("connectors.accounts.reconnectRequired")
               : needsScopeReview
-                ? t(($) => {
-                    return $.connectors.card.updatePermissions;
-                  })
-                : t(($) => {
-                    return $.connectors.accounts.connected;
-                  })}
+                ? t("connectors.card.updatePermissions")
+                : t("connectors.accounts.connected")}
       </span>
     </span>
   );
@@ -163,9 +153,7 @@ function AccountActions({
             type="button"
             variant="quiet"
             size="icon"
-            aria-label={t(($) => {
-              return $.connectors.accounts.actions;
-            })}
+            aria-label={t("connectors.accounts.actions")}
           />
         }
       >
@@ -181,9 +169,7 @@ function AccountActions({
               return onReviewScopes(account);
             }}
           >
-            {t(($) => {
-              return $.connectors.card.reviewPermissions;
-            })}
+            {t("connectors.card.reviewPermissions")}
           </DropdownMenuItem>
         ) : null}
         {account.connectionStatus !== "reconnect-required" ? (
@@ -192,9 +178,7 @@ function AccountActions({
               return onReconnect(account);
             }}
           >
-            {t(($) => {
-              return $.connectors.actions.reconnect;
-            })}
+            {t("connectors.actions.reconnect")}
           </DropdownMenuItem>
         ) : null}
         <DropdownMenuItem
@@ -202,9 +186,7 @@ function AccountActions({
             return startRename(account);
           }}
         >
-          {t(($) => {
-            return $.connectors.accounts.rename;
-          })}
+          {t("connectors.accounts.rename")}
         </DropdownMenuItem>
         <DropdownMenuItem
           className="text-destructive focus:text-destructive"
@@ -212,9 +194,7 @@ function AccountActions({
             detach(prepareDisconnect(account, signal), Reason.DomCallback);
           }}
         >
-          {t(($) => {
-            return $.connectors.actions.disconnect;
-          })}
+          {t("connectors.actions.disconnect")}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -279,9 +259,7 @@ function AccountRow({
                   return onReconnect(account);
                 }}
               >
-                {t(($) => {
-                  return $.connectors.actions.reconnect;
-                })}
+                {t("connectors.actions.reconnect")}
               </Button>
             </>
           ) : null}
@@ -384,9 +362,7 @@ function AccountsCard({
       {messageKey ? <AccountsMessage messageKey={messageKey} /> : null}
       {policiesLoadable.state === "hasError" && (
         <p role="alert" className="pb-2 text-sm text-destructive">
-          {t(($) => {
-            return $.connectorChatAccess.memberPolicyLoadFailed;
-          })}
+          {t("connectorChatAccess.memberPolicyLoadFailed")}
         </p>
       )}
       {displayedRows.length > 0 ? (
@@ -403,9 +379,7 @@ function AccountsSkeleton() {
   return (
     <div
       role="status"
-      aria-label={t(($) => {
-        return $.connectors.accounts.loading;
-      })}
+      aria-label={t("connectors.accounts.loading")}
       className="overflow-hidden rounded-xl bg-card border border-surface-border"
     >
       <div aria-hidden="true">
@@ -445,12 +419,8 @@ function AccountsMessage({
   return (
     <p className="py-8 text-center text-sm text-muted-foreground">
       {messageKey === "accountsUnavailable"
-        ? t(($) => {
-            return $.connectors.accounts.accountsUnavailable;
-          })
-        : t(($) => {
-            return $.connectors.accounts.noAccountsFound;
-          })}
+        ? t("connectors.accounts.accountsUnavailable")
+        : t("connectors.accounts.noAccountsFound")}
     </p>
   );
 }
@@ -480,9 +450,7 @@ function RenameAccountForm({
     <form className="space-y-4 px-5 py-4" onSubmit={submit}>
       <div className="flex flex-col gap-1.5">
         <label className="text-sm font-medium" htmlFor="account-rename">
-          {t(($) => {
-            return $.connectors.accounts.accountName;
-          })}
+          {t("connectors.accounts.accountName")}
         </label>
         <Input
           ref={inputRef}
@@ -502,14 +470,10 @@ function RenameAccountForm({
             clear(listed);
           }}
         >
-          {t(($) => {
-            return $.connectors.actions.cancel;
-          })}
+          {t("connectors.actions.cancel")}
         </Button>
         <Button type="submit" disabled={renameLoadable.state === "loading"}>
-          {t(($) => {
-            return $.connectors.actions.save;
-          })}
+          {t("connectors.actions.save")}
         </Button>
       </div>
     </form>
@@ -550,9 +514,7 @@ function DisconnectAccountConfirmation() {
           </DialogTitle>
           <DialogDescription>
             {draft.explicitSelectionCount === 0
-              ? t(($) => {
-                  return $.connectors.accounts.disconnectDescription;
-                })
+              ? t("connectors.accounts.disconnectDescription")
               : t(
                   ($) => {
                     return $.connectors.accounts.disconnectDescriptionWithCount;
@@ -563,9 +525,7 @@ function DisconnectAccountConfirmation() {
         </DialogHeader>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={clear}>
-            {t(($) => {
-              return $.connectors.actions.cancel;
-            })}
+            {t("connectors.actions.cancel")}
           </Button>
           <Button
             type="button"
@@ -576,12 +536,8 @@ function DisconnectAccountConfirmation() {
             }}
           >
             {disconnecting
-              ? t(($) => {
-                  return $.connectors.actions.disconnecting;
-                })
-              : t(($) => {
-                  return $.connectors.accounts.disconnectAccount;
-                })}
+              ? t("connectors.actions.disconnecting")
+              : t("connectors.accounts.disconnectAccount")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -603,16 +559,12 @@ function ConnectorAccountSearch({ value }: { readonly value: string }) {
       <Input
         data-account-search
         className="pl-9"
-        aria-label={t(($) => {
-          return $.connectors.accounts.find;
-        })}
+        aria-label={t("connectors.accounts.find")}
         value={value}
         onChange={(event) => {
           return setSearch(event.target.value, signal);
         }}
-        placeholder={t(($) => {
-          return $.connectors.accounts.find;
-        })}
+        placeholder={t("connectors.accounts.find")}
       />
     </div>
   );
@@ -761,9 +713,7 @@ function LoadedConnectorAccountManagerDialog({
                 return detach(loadMore(signal), Reason.DomCallback);
               }}
             >
-              {t(($) => {
-                return $.connectors.accounts.loadMore;
-              })}
+              {t("connectors.accounts.loadMore")}
             </Button>
           ) : null}
         </div>
@@ -783,9 +733,7 @@ function LoadedConnectorAccountManagerDialog({
                 return leave(onAdd);
               }}
             >
-              {t(($) => {
-                return $.connectors.accounts.addAccount;
-              })}
+              {t("connectors.accounts.addAccount")}
             </Button>
           </DialogFooter>
         ) : null}

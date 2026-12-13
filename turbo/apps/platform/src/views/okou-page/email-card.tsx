@@ -50,14 +50,10 @@ export function EmailCard() {
         <WorksChannelCardContent
           actionsPlacement={email ? "footer" : "header"}
           icon={<EmailMark className="size-5" />}
-          title={t(($) => {
-            return $.works.email.title;
-          })}
+          title={t("works.email.title")}
           description={
             <>
-              {t(($) => {
-                return $.works.channelExamples.email;
-              })}
+              {t("works.channelExamples.email")}
               {address ? (
                 <a
                   href={`mailto:${address}`}
@@ -83,9 +79,7 @@ export function EmailCard() {
                           variant="quiet"
                           size="icon-xs"
                           className="shrink-0"
-                          aria-label={t(($) => {
-                            return $.works.email.options;
-                          })}
+                          aria-label={t("works.email.options")}
                         >
                           <Settings size={16} />
                         </Button>
@@ -118,9 +112,7 @@ export function EmailCard() {
                           setConnectOpen(true);
                         }}
                       >
-                        {t(($) => {
-                          return $.works.email.manage;
-                        })}
+                        {t("works.email.manage")}
                       </PopoverClose>
                     </PopoverContent>
                   </Popover>
@@ -133,9 +125,7 @@ export function EmailCard() {
                   variant="quiet"
                   size="icon-xs"
                   className="shrink-0 rounded-md border border-border/60"
-                  aria-label={t(($) => {
-                    return $.works.actions.connect;
-                  })}
+                  aria-label={t("works.actions.connect")}
                   onClick={() => {
                     detach(addEmail(signal), Reason.DomCallback);
                   }}

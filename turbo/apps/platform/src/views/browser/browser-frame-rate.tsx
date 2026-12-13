@@ -23,11 +23,7 @@ export function BrowserFrameRateMenu({
   const change = useSet(signals.changeEnabled$);
   return (
     <DropdownMenuSub>
-      <DropdownMenuSubTrigger>
-        {t(($) => {
-          return $.browserViewer.fps;
-        })}
-      </DropdownMenuSubTrigger>
+      <DropdownMenuSubTrigger>{t("browserViewer.fps")}</DropdownMenuSubTrigger>
       <DropdownMenuSubContent side="left">
         <DropdownMenuRadioGroup
           value={enabled ? "on" : "off"}
@@ -43,13 +39,7 @@ export function BrowserFrameRateMenu({
                 value={value ? "on" : "off"}
               >
                 <span className="flex-1">
-                  {value
-                    ? t(($) => {
-                        return $.browserViewer.fpsOn;
-                      })
-                    : t(($) => {
-                        return $.browserViewer.fpsOff;
-                      })}
+                  {value ? t("browserViewer.fpsOn") : t("browserViewer.fpsOff")}
                 </span>
                 <DropdownMenuRadioItemIndicator />
               </DropdownMenuRadioItem>
@@ -120,11 +110,7 @@ function FrameRateDisplay({ signals }: { readonly signals: FrameRateSignals }) {
         >
           <div className="flex w-11 shrink-0 flex-col items-center justify-center px-0.5">
             <span className="text-xl leading-6">{snapshot.value ?? "—"}</span>
-            <span className="text-xs leading-4">
-              {t(($) => {
-                return $.browserViewer.fps;
-              })}
-            </span>
+            <span className="text-xs leading-4">{t("browserViewer.fps")}</span>
           </div>
           <svg
             viewBox="0 0 84 48"

@@ -10,12 +10,7 @@ import { updatePage$ } from "../react-router.ts";
 export const setupBrowserAuthorizationPage$ = command(
   async ({ set }, signal: AbortSignal) => {
     set(updatePage$, createElement(BrowserAuthorizationPage), "standalone");
-    set(
-      updateDocumentTitle$,
-      i18n.t(($) => {
-        return $.authorization.browser.title;
-      }),
-    );
+    set(updateDocumentTitle$, i18n.t("authorization.browser.title"));
     await set(hideAppSkeleton$, signal);
   },
 );

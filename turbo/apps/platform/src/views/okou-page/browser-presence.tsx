@@ -38,9 +38,7 @@ export function BrowserPresence({
             className="size-1.5 shrink-0 animate-pulse rounded-full bg-primary"
           />
           <span role="status" className="truncate">
-            {t(($) => {
-              return $.browserSession.presence.agentWorking;
-            })}
+            {t("browserSession.presence.agentWorking")}
           </span>
           <Button
             type="button"
@@ -50,9 +48,7 @@ export function BrowserPresence({
             onClick={() => {
               detach(
                 takeOver(
-                  t(($) => {
-                    return $.browserSession.presence.takeOverMessage;
-                  }),
+                  t("browserSession.presence.takeOverMessage"),
                   rootSignal,
                 ),
                 Reason.DomCallback,
@@ -62,9 +58,7 @@ export function BrowserPresence({
             className="shrink-0 rounded-full text-[13px]"
           >
             <Hand />
-            {t(($) => {
-              return $.browserSession.presence.takeOver;
-            })}
+            {t("browserSession.presence.takeOver")}
           </Button>
         </div>
       </>
@@ -80,9 +74,7 @@ export function BrowserPresence({
           className="shrink-0 text-muted-foreground"
         />
         <span role="status" className="truncate">
-          {t(($) => {
-            return $.browserSession.presence.memberInControl;
-          })}
+          {t("browserSession.presence.memberInControl")}
         </span>
         <Button
           type="button"
@@ -94,9 +86,7 @@ export function BrowserPresence({
           onClick={() => {
             detach(
               handBack(
-                t(($) => {
-                  return $.browserSession.presence.handBackMessage;
-                }),
+                t("browserSession.presence.handBackMessage"),
                 rootSignal,
               ),
               Reason.DomCallback,
@@ -105,9 +95,7 @@ export function BrowserPresence({
           }}
           className="shrink-0 rounded-full text-[13px]"
         >
-          {t(($) => {
-            return $.browserSession.presence.handBack;
-          })}
+          {t("browserSession.presence.handBack")}
         </Button>
       </div>
     );

@@ -52,16 +52,10 @@ export function useWorkflowAccessDescription(detail: WorkflowDetailResponse) {
   const access = useLastResolved(currentWorkflowAccess$);
   const canManage =
     access?.workflowId === detail.id ? access.canManage : detail.canManage;
-  const baseHelp = t(($) => {
-    return $.workflows.detail.access.help;
-  });
+  const baseHelp = t("workflows.detail.access.help");
   const roleHelp = canManage
-    ? t(($) => {
-        return $.workflows.detail.access.ownerHelp;
-      })
-    : t(($) => {
-        return $.workflows.detail.access.sharedHelp;
-      });
+    ? t("workflows.detail.access.ownerHelp")
+    : t("workflows.detail.access.sharedHelp");
   return `${baseHelp} ${roleHelp}`;
 }
 
@@ -82,11 +76,7 @@ export function WorkflowSharingControl({
   if (loadable.state === "hasError") {
     return (
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        <span>
-          {t(($) => {
-            return $.artifacts.sharing.loadFailed;
-          })}
-        </span>
+        <span>{t("artifacts.sharing.loadFailed")}</span>
         <Button
           variant="quiet"
           size="xs"
@@ -94,9 +84,7 @@ export function WorkflowSharingControl({
             return reload();
           }}
         >
-          {t(($) => {
-            return $.artifacts.actions.retry;
-          })}
+          {t("artifacts.actions.retry")}
         </Button>
       </div>
     );
@@ -170,19 +158,13 @@ function WorkflowAudienceSelect({
 }) {
   const { t } = useTranslation();
   const org = useLastResolved(currentOrgInfo$);
-  const workspaceLabel = t(($) => {
-    return $.artifacts.people.workspace;
-  });
+  const workspaceLabel = t("artifacts.people.workspace");
   const orgLabel = org?.name ?? workspaceLabel;
   const options = [
     {
       value: "private" as const,
-      label: t(($) => {
-        return $.artifacts.sharing.onlyMeOption;
-      }),
-      description: t(($) => {
-        return $.workflows.detail.access.onlyMeHelp;
-      }),
+      label: t("artifacts.sharing.onlyMeOption"),
+      description: t("workflows.detail.access.onlyMeHelp"),
       Icon: LockKeyhole,
     },
     {
@@ -216,9 +198,7 @@ function WorkflowAudienceSelect({
       }}
     >
       <SelectTrigger
-        aria-label={t(($) => {
-          return $.workflows.detail.access.label;
-        })}
+        aria-label={t("workflows.detail.access.label")}
         aria-description={current?.description}
         aria-busy={saving}
         className="w-auto min-w-0 max-w-full"
@@ -285,21 +265,13 @@ function WorkflowRoleSelect({
   const options = [
     {
       value: "viewer" as const,
-      label: t(($) => {
-        return $.artifacts.people.canView;
-      }),
-      description: t(($) => {
-        return $.workflows.detail.access.viewerHelp;
-      }),
+      label: t("artifacts.people.canView"),
+      description: t("workflows.detail.access.viewerHelp"),
     },
     {
       value: "editor" as const,
-      label: t(($) => {
-        return $.artifacts.people.canEdit;
-      }),
-      description: t(($) => {
-        return $.workflows.detail.access.editorHelp;
-      }),
+      label: t("artifacts.people.canEdit"),
+      description: t("workflows.detail.access.editorHelp"),
     },
   ];
   const items = options.map(({ value, label }) => {
@@ -321,9 +293,7 @@ function WorkflowRoleSelect({
       }}
     >
       <SelectTrigger
-        aria-label={t(($) => {
-          return $.artifacts.people.workspace;
-        })}
+        aria-label={t("artifacts.people.workspace")}
         aria-description={current?.description}
         className="w-auto shrink-0"
       >
@@ -377,14 +347,10 @@ function WorkflowPrivateConfirmation({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            {t(($) => {
-              return $.workflows.detail.visibility.confirmTitle;
-            })}
+            {t("workflows.detail.visibility.confirmTitle")}
           </DialogTitle>
           <DialogDescription>
-            {t(($) => {
-              return $.workflows.detail.visibility.confirmDescription;
-            })}
+            {t("workflows.detail.visibility.confirmDescription")}
           </DialogDescription>
         </DialogHeader>
         <p className="text-sm text-muted-foreground">
@@ -405,9 +371,7 @@ function WorkflowPrivateConfirmation({
               return setConfirmOpen(false);
             }}
           >
-            {t(($) => {
-              return $.workflows.common.cancel;
-            })}
+            {t("workflows.common.cancel")}
           </Button>
           <Button
             disabled={saving}
@@ -431,9 +395,7 @@ function WorkflowPrivateConfirmation({
             }}
           >
             {saving && <Loader2 size={14} className="animate-spin" />}
-            {t(($) => {
-              return $.workflows.detail.visibility.makePrivate;
-            })}
+            {t("workflows.detail.visibility.makePrivate")}
           </Button>
         </DialogFooter>
       </DialogContent>

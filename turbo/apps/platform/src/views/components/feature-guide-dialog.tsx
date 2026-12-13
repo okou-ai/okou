@@ -116,9 +116,7 @@ function GuideMedia({
         >
           <ArrowLeft />
           <span className="sr-only sm:not-sr-only">
-            {t(($) => {
-              return $.featureGuide.previous;
-            })}
+            {t("featureGuide.previous")}
           </span>
         </Button>
         <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">
@@ -133,9 +131,7 @@ function GuideMedia({
           }}
         >
           <span className="sr-only sm:not-sr-only">
-            {t(($) => {
-              return $.featureGuide.next;
-            })}
+            {t("featureGuide.next")}
           </span>
           <ArrowRight />
         </Button>
@@ -161,15 +157,9 @@ function FeatureGuideNavigation({
       })}
       index={itemIndex}
       onSelect={selectItem}
-      label={t(($) => {
-        return $.featureGuide.navigation;
-      })}
-      previousLabel={t(($) => {
-        return $.featureGuide.previousFeature;
-      })}
-      nextLabel={t(($) => {
-        return $.featureGuide.nextFeature;
-      })}
+      label={t("featureGuide.navigation")}
+      previousLabel={t("featureGuide.previousFeature")}
+      nextLabel={t("featureGuide.nextFeature")}
     />
   );
 }
@@ -268,9 +258,7 @@ function GuideContents({
     <>
       <div className="flex shrink-0 flex-wrap items-center gap-2 pr-10 text-xs font-medium text-muted-foreground">
         <Sparkles size={14} aria-hidden="true" />
-        {t(($) => {
-          return $.featureGuide.label;
-        })}
+        {t("featureGuide.label")}
         <span className="ml-1 text-muted-foreground/60" aria-hidden="true">
           ·
         </span>
@@ -302,9 +290,7 @@ function GuideContents({
               return onTry(prompt);
             }}
           >
-            {t(($) => {
-              return $.featureGuide.tryPrompt;
-            })}
+            {t("featureGuide.tryPrompt")}
             <ArrowUpRight aria-hidden="true" />
           </Button>
         ) : null}
@@ -368,9 +354,7 @@ export function FeatureGuideDialog() {
         position="top"
         scrollable={false}
         contentClassName="flex flex-col gap-5 font-(family-name:--font-family-sans) sm:gap-6"
-        closeLabel={t(($) => {
-          return $.featureGuide.close;
-        })}
+        closeLabel={t("featureGuide.close")}
       >
         {snapshot && (
           <GuideContents snapshot={snapshot} onClose={close} onTry={onTry} />

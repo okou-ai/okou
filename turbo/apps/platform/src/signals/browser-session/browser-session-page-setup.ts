@@ -25,12 +25,7 @@ export const setupBrowserSessionPage$ = command(
       set(signals.browser.subscribe$, signal);
     }
     set(updatePage$, createElement(BrowserSessionPage), "standalone");
-    set(
-      updateDocumentTitle$,
-      i18n.t(($) => {
-        return $.browserSession.documentTitle;
-      }),
-    );
+    set(updateDocumentTitle$, i18n.t("browserSession.documentTitle"));
     await set(hideAppSkeleton$, signal);
     signal.throwIfAborted();
   },

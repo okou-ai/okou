@@ -93,11 +93,7 @@ export const activatePersonalOAuthCredentialAccount$ = command(
   async ({ set }, id: string, signal: AbortSignal) => {
     await set(activatePersonalModelProviderAccount$, id, signal);
     signal.throwIfAborted();
-    toast.success(
-      i18n.t(($) => {
-        return $.settings.models.toasts.accountSwitched;
-      }),
-    );
+    toast.success(i18n.t("settings.models.toasts.accountSwitched"));
     signal.throwIfAborted();
   },
 );
@@ -113,11 +109,7 @@ export const confirmPersonalAccountDisconnect$ = command(
     if (get(internalPersonalAccountDisconnectDialog$) === dialog) {
       set(setPersonalAccountDisconnectDialog$, null);
     }
-    toast.success(
-      i18n.t(($) => {
-        return $.settings.models.toasts.accountDisconnected;
-      }),
-    );
+    toast.success(i18n.t("settings.models.toasts.accountDisconnected"));
   },
 );
 
@@ -133,27 +125,15 @@ const runPersonalCodexSubscriptionUsageReset$ = command(
     switch (result.outcome) {
       case "reset":
       case "alreadyRedeemed": {
-        toast.success(
-          i18n.t(($) => {
-            return $.settings.models.toasts.reset;
-          }),
-        );
+        toast.success(i18n.t("settings.models.toasts.reset"));
         break;
       }
       case "nothingToReset": {
-        toast.info(
-          i18n.t(($) => {
-            return $.settings.models.toasts.resetUnneeded;
-          }),
-        );
+        toast.info(i18n.t("settings.models.toasts.resetUnneeded"));
         break;
       }
       case "noCredit": {
-        toast.error(
-          i18n.t(($) => {
-            return $.settings.models.toasts.resetUnavailable;
-          }),
-        );
+        toast.error(i18n.t("settings.models.toasts.resetUnavailable"));
         break;
       }
     }
