@@ -47,10 +47,12 @@ import { chatEventsRoutes } from "./routes/chat-events";
 import { projectChatRoutes } from "./routes/project-chat";
 import { projectRoutes } from "./routes/projects";
 import { chatThreadRoutes } from "./routes/chat-threads";
-import { antigravityDeviceAuthRoutes } from "./routes/antigravity-device-auth";
-import { claudeCodeDeviceAuthRoutes } from "./routes/claude-code-device-auth";
+import {
+  antigravityDeviceAuthRoutes,
+  claudeCodeDeviceAuthRoutes,
+  codexDeviceAuthRoutes,
+} from "./routes/model-provider-device-auth";
 import { cliAuthRoutes } from "./routes/cli-auth";
-import { codexDeviceAuthRoutes } from "./routes/codex-device-auth";
 import { computerUseRoutes } from "./routes/computer-use";
 import { nodeTunnelRoutes } from "./routes/node-tunnel";
 import { computerUseAuthorizationRoutes } from "./routes/computer-use-authorization";

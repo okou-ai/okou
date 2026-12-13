@@ -16,7 +16,7 @@ import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { createDeferredPromise, settleIncludingAbort } from "../../utils";
-import { antigravityDeviceAuthRoutes } from "../antigravity-device-auth";
+import { antigravityDeviceAuthRoutes } from "../model-provider-device-auth";
 import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
 import {
   meModelProvidersListRoutes,

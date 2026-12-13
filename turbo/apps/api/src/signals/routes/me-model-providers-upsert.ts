@@ -1,13 +1,12 @@
 import { command } from "ccstate";
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
-import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { badRequestMessage } from "../../lib/error";
-import { handleCodexAuthJsonPaste } from "../services/codex-auth-json-paste-handler";
+import { importCodexAuthJson$ } from "../services/codex-auth-json-paste-handler";
 import type { RouteEntry } from "../route-entry";
 import { userFeatureSwitchContext } from "../services/feature-switches.service";
 import { upsertPersonalModelProviderAccount$ } from "../services/model-provider-account.service";
@@ -21,48 +20,6 @@ function shapeAccountUpsertResult(
     body: { provider, created },
   };
 }
-
-const upsertPersonalCodexAuthJson$ = command(
-  async (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly rawAuthJson: string;
-      readonly featureSwitchContext: FeatureSwitchContext;
-    },
-    signal: AbortSignal,
-  ) => {
-    return await handleCodexAuthJsonPaste(
-      {
-        orgId: args.orgId,
-        userId: args.userId,
-        rawAuthJson: args.rawAuthJson,
-        upsert: async (pasteArgs) => {
-          const result = await set(
-            upsertPersonalModelProviderAccount$,
-            {
-              orgId: args.orgId,
-              userId: args.userId,
-              type: "codex-oauth-token",
-              authMethod: pasteArgs.authMethod,
-              secretValues: pasteArgs.secretValues,
-              metadata: pasteArgs.metadata,
-              mode: { kind: "replace-active" },
-              featureSwitchContext: args.featureSwitchContext,
-            },
-            signal,
-          );
-          if ("status" in result) {
-            throw new Error(result.body.error.message);
-          }
-          return result;
-        },
-      },
-      signal,
-    );
-  },
-);
 
 const upsertInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
@@ -87,16 +44,21 @@ const upsertInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     if (!raw) {
       return badRequestMessage("Missing CODEX_AUTH_JSON secret");
     }
-    return await set(
-      upsertPersonalCodexAuthJson$,
+    const imported = await set(
+      importCodexAuthJson$,
       {
         orgId: auth.orgId,
         userId: auth.userId,
         rawAuthJson: raw,
+        mode: { kind: "replace-active" },
         featureSwitchContext,
       },
       signal,
     );
+    signal.throwIfAborted();
+    return "status" in imported
+      ? imported
+      : shapeAccountUpsertResult(imported.provider, imported.created);
   }
 
   // Codex subscriptions are connected only through the auth_json paste flow.

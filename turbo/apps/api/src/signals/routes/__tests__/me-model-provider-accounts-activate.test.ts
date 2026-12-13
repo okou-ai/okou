@@ -13,8 +13,10 @@ import { describe, expect, it } from "vitest";
 import { testContext, accept } from "../../../__tests__/test-context";
 import { mockNow } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { claudeCodeDeviceAuthRoutes } from "../claude-code-device-auth";
-import { codexDeviceAuthRoutes } from "../codex-device-auth";
+import {
+  claudeCodeDeviceAuthRoutes,
+  codexDeviceAuthRoutes,
+} from "../model-provider-device-auth";
 import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
 import { meModelProvidersListRoutes } from "../me-model-providers-list";
 import { jwt } from "./helpers/codex-reset-credit-expiry";

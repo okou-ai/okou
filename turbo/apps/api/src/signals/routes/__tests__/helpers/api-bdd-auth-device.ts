@@ -27,8 +27,10 @@ import type { RouteEntry } from "../../../route-entry";
 import { authMeRoutes } from "../../auth-me";
 import { cliAuthRoutes } from "../../cli-auth";
 import { billingStatusRoutes } from "../../billing-status";
-import { claudeCodeDeviceAuthRoutes } from "../../claude-code-device-auth";
-import { codexDeviceAuthRoutes } from "../../codex-device-auth";
+import {
+  claudeCodeDeviceAuthRoutes,
+  codexDeviceAuthRoutes,
+} from "../../model-provider-device-auth";
 import { realtimeTokenRoutes } from "../../realtime-token";
 import type { ApiTestUser } from "./api-bdd";
 import { createRouteMocks } from "./route-test";
