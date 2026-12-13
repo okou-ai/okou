@@ -14,6 +14,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1276.0](https://github.com/okou-ai/okou/compare/app-v0.1275.0...app-v0.1276.0) (2026-12-13)
+
+
+### Features
+
+* manage remote computer permissions by service ([#56022](https://github.com/okou-ai/okou/issues/56022)) ([1b07bbd](https://github.com/okou-ai/okou/commit/1b07bbd92f4b16eb43c36ce31899e169fedcab6e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.30.0
+    * @okouai/core bumped to 8.954.0
+    * @okouai/ui bumped to 1.29.9
+
 ## [0.1275.0](https://github.com/okou-ai/okou/compare/app-v0.1274.0...app-v0.1275.0) (2026-12-13)
 
 

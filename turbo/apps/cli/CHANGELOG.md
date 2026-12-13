@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.18.0](https://github.com/okou-ai/okou/compare/cli-v11.17.0...cli-v11.18.0) (2026-12-13)
+
+
+### Features
+
+* manage remote computer permissions by service ([#56022](https://github.com/okou-ai/okou/issues/56022)) ([1b07bbd](https://github.com/okou-ai/okou/commit/1b07bbd92f4b16eb43c36ce31899e169fedcab6e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.30.0
+    * @okouai/core bumped to 8.954.0
+    * @okouai/pi-agent-runtime bumped to 1.55.9
+
 ## [11.17.0](https://github.com/okou-ai/okou/compare/cli-v11.16.1...cli-v11.17.0) (2026-12-13)
 
 
