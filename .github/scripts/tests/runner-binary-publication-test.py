@@ -8,16 +8,22 @@ import select
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
+from collections import Counter
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "runner"
 SECRET = "X-Amz-Signature=fixture-private-signature"
-AWS = r"""#!/usr/bin/env python3
-import json, os, pathlib, signal, subprocess, sys, time
-root = pathlib.Path(os.environ["FIXTURE_ROOT"])
+PYTHON_SHEBANG = (
+    f"#!{sys.executable} -ISB\n"
+    if " " not in sys.executable
+    else "#!/usr/bin/env python3\n"
+)
+AWS = r"""import json, os, sys
+root = os.environ["FIXTURE_ROOT"]
 args = sys.argv[1:]
 assert args.pop(0) == "s3api"
 operation = args.pop(0)
@@ -33,12 +39,16 @@ assert os.environ["AWS_RETRY_MODE"] == "standard"
 assert os.environ["AWS_CLI_ERROR_FORMAT"] == "json"
 key = options["--key"]
 stage = ("reference" if key.endswith(".json") else "binary") + "-" + operation.split("-")[0]
-log = root / "requests"
-requests = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+log = os.path.join(root, "requests")
+if os.path.exists(log):
+    with open(log) as handle:
+        requests = [json.loads(line) for line in handle.read().splitlines()]
+else:
+    requests = []
 attempt = sum(record["stage"] == stage for record in requests) + 1
-with log.open("a") as output:
+with open(log, "a") as output:
     output.write(json.dumps({"stage": stage, "key": key, "attempt": attempt}) + "\n")
-object_path = root / "store" / key
+object_path = os.path.join(root, "store", key)
 mode = os.environ["FIXTURE_MODE"]
 failing = stage == os.environ.get("FIXTURE_STAGE", "binary-put")
 failing = failing and (not mode.endswith("-once") or attempt == 1)
@@ -47,15 +57,18 @@ def error(code):
     print(json.dumps({"Code": code, "Message": "Read timeout on endpoint URL: " + secret}), file=sys.stderr)
     sys.exit(254)
 def commit():
-    object_path.parent.mkdir(parents=True, exist_ok=True)
-    body = pathlib.Path(options["--body"]).read_bytes()
+    os.makedirs(os.path.dirname(object_path), exist_ok=True)
+    with open(options["--body"], "rb") as source:
+        body = source.read()
     if failing and mode == "committed-corrupt":
         body = b"conflicting retained bytes"
-    object_path.write_bytes(body)
+    with open(object_path, "wb") as destination:
+        destination.write(body)
 if failing and mode in ("cancel", "hang", "hard-timeout-once"):
+    import signal, time
     if mode == "cancel":
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
-        with (root / "ready").open("w") as output:
+        with open(os.path.join(root, "ready"), "w") as output:
             output.write(str(os.getpid()) + "\n")
     time.sleep(300)
 if failing and mode.startswith("committed-"):
@@ -68,7 +81,8 @@ if failing and (mode.startswith("connect") or mode == "cancel-backoff"):
 if failing and mode == "service-once":
     error("ServiceUnavailable")
 if failing and mode == "read-once":
-    pathlib.Path(positional[0]).write_bytes(b"partial")
+    with open(positional[0], "wb") as destination:
+        destination.write(b"partial")
     print("aws: [ERROR]: Read timeout on endpoint URL: " + secret, file=sys.stderr)
     sys.exit(255)
 if failing and mode == "authorization":
@@ -78,66 +92,97 @@ if failing and mode == "unknown":
 if failing and mode == "signal":
     sys.exit(130)
 if operation == "put-object":
-    if "--if-none-match" in options and object_path.exists():
+    if "--if-none-match" in options and os.path.exists(object_path):
         error("PreconditionFailed")
     commit()
 elif operation == "head-object":
-    if not object_path.exists():
+    if not os.path.exists(object_path):
         error("404")
-    print(json.dumps({"ContentLength": object_path.stat().st_size}))
+    print(json.dumps({"ContentLength": os.stat(object_path).st_size}))
 elif operation == "get-object":
-    if not object_path.exists():
+    if not os.path.exists(object_path):
         error("NoSuchKey")
-    destination = pathlib.Path(positional[0])
-    assert not destination.exists(), "partial read was reused"
-    destination.write_bytes(object_path.read_bytes())
+    destination = positional[0]
+    assert not os.path.exists(destination), "partial read was reused"
+    with open(object_path, "rb") as source, open(destination, "wb") as target:
+        target.write(source.read())
 else:
     raise AssertionError(operation)
 """
 
-SLEEP = r"""#!/usr/bin/env python3
-import os, pathlib, signal, sys, time
-root = pathlib.Path(os.environ["FIXTURE_ROOT"])
-with (root / "backoff").open("a") as output:
-    output.write(sys.argv[1] + "\n")
-if os.environ["FIXTURE_MODE"] == "cancel-backoff":
-    signal.signal(signal.SIGTERM, signal.SIG_IGN)
-    with (root / "ready").open("w") as output:
-        output.write(str(os.getpid()) + "\n")
-    time.sleep(300)
+SLEEP = """#!/bin/sh
+set -eu
+printf '%s\\n' "$1" >>"$FIXTURE_ROOT/backoff"
+if [ "${FIXTURE_MODE:-}" = "cancel-backoff" ]; then
+    trap '' TERM
+    printf '%s\\n' "$$" >"$FIXTURE_ROOT/ready"
+    exec "$REAL_SLEEP" 300
+fi
 """
 
-TIMEOUT = r"""#!/usr/bin/env python3
-import json, os, pathlib, sys
-root = pathlib.Path(os.environ["FIXTURE_ROOT"])
-args = sys.argv[1:]
-if "aws" in args:
-    with (root / "deadlines").open("a") as output:
-        output.write(json.dumps(args[:2]) + "\n")
-    marker = root / "shortened"
-    if os.environ["FIXTURE_MODE"] == "hard-timeout-once" and not marker.exists():
-        marker.touch()
-        args[1] = "1s"
-os.execv(os.environ["REAL_TIMEOUT"], ["timeout", *args])
+TIMEOUT = """#!/bin/sh
+set -eu
+has_aws=0
+for arg in "$@"; do
+    if [ "$arg" = "aws" ]; then
+        has_aws=1
+        break
+    fi
+done
+if [ "$has_aws" -eq 1 ]; then
+    printf '["%s","%s"]\\n' "$1" "$2" >>"$FIXTURE_ROOT/deadlines"
+    if [ "${FIXTURE_MODE:-}" = "hard-timeout-once" ] && [ ! -e "$FIXTURE_ROOT/shortened" ]; then
+        : >"$FIXTURE_ROOT/shortened"
+        first=$1
+        shift 2
+        exec "$REAL_TIMEOUT" "$first" 1s "$@"
+    fi
+fi
+exec "$REAL_TIMEOUT" "$@"
 """
 
-COMPRESSOR = r"""#!/usr/bin/env python3
-import os, pathlib, signal, time
-signal.signal(signal.SIGTERM, signal.SIG_IGN)
-with (pathlib.Path(os.environ["FIXTURE_ROOT"]) / "ready").open("w") as output:
-    output.write(str(os.getpid()) + "\n")
-time.sleep(300)
+COMPRESSOR = """#!/bin/sh
+set -eu
+trap '' TERM
+printf '%s\\n' "$$" >"$FIXTURE_ROOT/ready"
+exec "$REAL_SLEEP" 300
 """
 
 
 class PublicationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.real_timeout = shutil.which("timeout")
+        cls.real_sleep = shutil.which("sleep")
+        assert cls.real_timeout and cls.real_sleep
+        toolchain, *guests = subprocess.check_output(
+            [
+                "bash",
+                "-c",
+                (
+                    'source "$1/runner-binary-build/contract.env"; '
+                    'source "$1/runner-guest-binaries.sh"; runner_guest_binaries_load; '
+                    'printf "%s\\n" "$RUNNER_BINARY_TOOLCHAIN_IMAGE" "${RUNNER_GUEST_BINARIES[@]}"'
+                ),
+                "fixture",
+                str(SCRIPTS),
+            ],
+            text=True,
+        ).splitlines()
+        cls.toolchain = toolchain
+        cls.guests = guests
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="runner-publication-test-")
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         fixture_bin = self.root / "bin"
         fixture_bin.mkdir()
-        for name, source in (("aws", AWS), ("sleep", SLEEP), ("timeout", TIMEOUT)):
+        for name, source in (
+            ("aws", PYTHON_SHEBANG + AWS),
+            ("sleep", SLEEP),
+            ("timeout", TIMEOUT),
+        ):
             path = fixture_bin / name
             path.write_text(source)
             path.chmod(0o755)
@@ -146,7 +191,8 @@ class PublicationTests(unittest.TestCase):
             "PATH": f"{fixture_bin}:{os.environ['PATH']}",
             "FIXTURE_ROOT": str(self.root),
             "FIXTURE_MODE": "success",
-            "REAL_TIMEOUT": shutil.which("timeout"),
+            "REAL_TIMEOUT": self.real_timeout,
+            "REAL_SLEEP": self.real_sleep,
             "EXPECTED_TARGET": "aarch64-unknown-linux-musl",
             "EXPECTED_BINARY_INPUT_DIGEST": "a" * 64,
             "R2_ACCOUNT_ID": "fixture-account",
@@ -166,20 +212,6 @@ class PublicationTests(unittest.TestCase):
             "OUTPUT_DIR": str(self.root / "output"),
         }
         self.env.pop("RUNNER_BINARY_PUBLICATION_DEADLINE", None)
-        toolchain, *guests = subprocess.check_output(
-            [
-                "bash",
-                "-c",
-                (
-                    'source "$1/runner-binary-build/contract.env"; '
-                    'source "$1/runner-guest-binaries.sh"; runner_guest_binaries_load; '
-                    'printf "%s\\n" "$RUNNER_BINARY_TOOLCHAIN_IMAGE" "${RUNNER_GUEST_BINARIES[@]}"'
-                ),
-                "fixture",
-                str(SCRIPTS),
-            ],
-            text=True,
-        ).splitlines()
         self.binary = b"complete runner publication fixture\n"
         (self.root / "runner").write_bytes(self.binary)
         (self.root / "metadata.json").write_text(
@@ -188,10 +220,10 @@ class PublicationTests(unittest.TestCase):
                     "schemaVersion": 1,
                     "target": self.env["EXPECTED_TARGET"],
                     "binaryInputDigest": "a" * 64,
-                    "toolchainImage": toolchain,
+                    "toolchainImage": self.toolchain,
                     "runnerSha256": hashlib.sha256(self.binary).hexdigest(),
                     "runnerSizeBytes": len(self.binary),
-                    "guestSha256": {guest: "c" * 64 for guest in guests},
+                    "guestSha256": {guest: "c" * 64 for guest in self.guests},
                 }
             )
         )
@@ -215,15 +247,43 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(list(self.root.glob("runner-binary-transport.*")), [])
         self.assertEqual(list(self.root.glob("runner-binary-publish.*")), [])
 
+    def publication_progress(self):
+        # Report only fixture counts and stage names, never stderr or secrets.
+        records = self.requests()
+        stages = dict(sorted(Counter(record["stage"] for record in records).items()))
+        backoff = self.root / "backoff"
+        backoffs = backoff.read_bytes().count(b"\n") if backoff.exists() else 0
+        return f"requests={len(records)}, stages={stages}, backoffs={backoffs}"
+
     def run_publication(self, mode, stage="binary-put", success=True, **extra):
-        result = subprocess.run(
+        with subprocess.Popen(
             self.command,
             env={**self.env, "FIXTURE_MODE": mode, "FIXTURE_STAGE": stage, **extra},
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
-            timeout=12,
-            check=False,
-        )
+            start_new_session=True,
+        ) as process:
+            try:
+                stdout, stderr = process.communicate(timeout=12)
+            except subprocess.TimeoutExpired:
+                progress = self.publication_progress()
+                # Let the transport script retire its supervised timeout group first.
+                process.terminate()
+                try:
+                    process.communicate(timeout=3)
+                except subprocess.TimeoutExpired:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    process.communicate()
+                self.fail(
+                    f"publication timed out after 12s ({mode}/{stage}): {progress}"
+                )
+            result = subprocess.CompletedProcess(
+                self.command, process.returncode, stdout, stderr
+            )
         self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
         self.assertNotIn(SECRET, result.stdout + result.stderr)
         if success:
