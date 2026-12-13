@@ -2,6 +2,7 @@
 //! `svc:meta|fs|exec` services, and TCP forwarding.
 //! Contract: `docs/node-tunnel-protocol.md`.
 
+pub(crate) mod carrier;
 pub mod context;
 pub mod control;
 pub(crate) mod desktop;
@@ -17,6 +18,7 @@ pub(crate) mod link_webrtc;
 pub mod link_ws;
 pub(crate) mod mux;
 pub mod pipe;
+pub mod policy;
 mod registry;
 mod resources;
 pub mod sandbox;

@@ -39,7 +39,7 @@ impl TicketClaims {
     pub(super) fn delegated(&self) -> bool {
         self.managed_link
             .as_deref()
-            .is_some_and(|link| link.starts_with("relay:delegate:"))
+            .is_some_and(super::policy::is_delegated_link)
     }
 
     pub fn allows(&self, scope: &str) -> bool {
@@ -170,7 +170,7 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
     let loopback_only = match payload.link.as_deref() {
         None => false,
         Some(LINK_LOOPBACK) => true,
-        Some(link) if link.starts_with("relay:") => false,
+        Some(link) if super::policy::is_relay_link(link) => false,
         Some(_) => return Err(TicketError::Invalid),
     };
     Ok(TicketClaims {
@@ -181,7 +181,9 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
         access_exp: payload.access_exp,
         jti: payload.jti,
         loopback_only,
-        managed_link: payload.link.filter(|link| link.starts_with("relay:")),
+        managed_link: payload
+            .link
+            .filter(|link| super::policy::is_relay_link(link)),
     })
 }
 

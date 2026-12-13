@@ -17,6 +17,7 @@ use webrtc::{
 };
 
 use super::{
+    carrier::{self, BridgeTermination},
     context::NodeContext,
     session::{self, LinkKind},
 };
@@ -24,7 +25,6 @@ use super::{
 const CHANNEL: &str = "okou-node-v2";
 const SETUP_TIMEOUT: Duration = Duration::from_secs(15);
 const SCTP_CHUNK_BYTES: usize = 16 * 1024;
-const DRAIN_TIMEOUT: Duration = Duration::from_secs(1);
 
 #[derive(Deserialize)]
 struct Message {
@@ -134,13 +134,6 @@ pub(super) async fn run_on(
     deadline: Option<u64>,
 ) {
     let Ok(pc) = remote_peer().await else { return };
-    let serve = async {
-        let Ok(Some(channel)) = time::timeout(SETUP_TIMEOUT, connect(&pc, pipe_id, token)).await
-        else {
-            return;
-        };
-        bridge(channel, |io| session::run(io, ctx, kind)).await;
-    };
     let expiry = async {
         if let Some(end) = deadline {
             time::sleep(Duration::from_secs(
@@ -151,10 +144,23 @@ pub(super) async fn run_on(
             std::future::pending::<()>().await;
         }
     };
-    tokio::select! {
-        () = expiry => {}
-        () = cancel.cancelled() => {}
-        () = serve => {}
+    tokio::pin!(expiry);
+    let channel = tokio::select! {
+        () = &mut expiry => None,
+        () = cancel.cancelled() => None,
+        result = time::timeout(SETUP_TIMEOUT, connect(&pc, pipe_id, token)) => {
+            result.ok().flatten()
+        }
+    };
+    if let Some(channel) = channel {
+        bridge(channel, |io| async {
+            tokio::select! {
+                () = &mut expiry => {}
+                () = cancel.cancelled() => {}
+                _ = session::run(io, ctx, kind) => {}
+            }
+        })
+        .await;
     }
     let _ = pc.close().await;
 }
@@ -188,53 +194,65 @@ where
     }
 }
 
-async fn bridge<C, F>(channel: C, run: impl FnOnce(io::DuplexStream) -> F)
+async fn bridge<C, F>(channel: C, run: impl FnOnce(io::DuplexStream) -> F) -> BridgeTermination
+where
+    C: io::AsyncRead + io::AsyncWrite + Unpin,
+    F: Future,
+{
+    bridge_with_timeout(channel, carrier::DRAIN_TIMEOUT, run).await
+}
+
+async fn bridge_with_timeout<C, F>(
+    channel: C,
+    drain_timeout: Duration,
+    run: impl FnOnce(io::DuplexStream) -> F,
+) -> BridgeTermination
 where
     C: io::AsyncRead + io::AsyncWrite + Unpin,
     F: Future,
 {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-    let (io, bridge) = io::duplex(64 * 1024);
     let (mut chan_read, mut chan_write) = io::split(channel);
-    let (mut bridge_read, mut bridge_write) = io::split(bridge);
     // Keep SCTP messages within the interoperable 16 KiB size, and finish
     // draining outbound frames (e.g. Control::Error or Goaway) after `run` exits.
-    let receive = async {
-        let mut buf = vec![0u8; SCTP_CHUNK_BYTES];
-        loop {
-            match chan_read.read(&mut buf).await {
-                Ok(0) | Err(_) => return true,
-                Ok(n) => {
-                    if bridge_write
-                        .write_all(buf.get(..n).unwrap_or_default())
-                        .await
-                        .is_err()
-                    {
-                        return false;
+    let outcome = {
+        let chan_read = &mut chan_read;
+        let chan_write = &mut chan_write;
+        carrier::run_bridge(
+            drain_timeout,
+            |mut bridge_write| async move {
+                let mut buf = vec![0u8; SCTP_CHUNK_BYTES];
+                loop {
+                    match chan_read.read(&mut buf).await {
+                        Ok(0) | Err(_) => return Some(()),
+                        Ok(n) => {
+                            if bridge_write
+                                .write_all(buf.get(..n).unwrap_or_default())
+                                .await
+                                .is_err()
+                            {
+                                return None;
+                            }
+                        }
                     }
                 }
-            }
-        }
+            },
+            |mut bridge_read| async move {
+                copy_chunks(&mut bridge_read, chan_write)
+                    .await
+                    .map_err(|_| ())
+            },
+            |io| async move {
+                let _ = run(io).await;
+            },
+        )
+        .await
     };
-    let serve_and_drain = async {
-        let transmit = copy_chunks(&mut bridge_read, &mut chan_write);
-        tokio::pin!(transmit);
-        let serve = async {
-            let _ = run(io).await;
-        };
-        tokio::pin!(serve);
-        tokio::select! {
-            _ = &mut transmit => {}
-            () = &mut serve => {
-                let _ = time::timeout(DRAIN_TIMEOUT, &mut transmit).await;
-            }
-        }
-    };
-    tokio::select! {
-        true = receive => {}
-        () = serve_and_drain => {}
+    if outcome.termination.should_graceful_close() {
+        let _ = time::timeout(drain_timeout, chan_write.shutdown()).await;
     }
+    outcome.termination
 }
 
 async fn offer(
@@ -349,5 +367,168 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
+    }
+
+    #[derive(Clone, Copy)]
+    enum WriteBehavior {
+        Immediate,
+        Stall,
+        Fail,
+    }
+
+    #[derive(Clone, Copy)]
+    enum ReadBehavior {
+        Pending,
+        ImmediateEof,
+    }
+
+    struct MockChannel {
+        read: ReadBehavior,
+        write: WriteBehavior,
+        written: Arc<std::sync::Mutex<Vec<u8>>>,
+        shutdown_called: Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    impl io::AsyncRead for MockChannel {
+        fn poll_read(
+            self: std::pin::Pin<&mut Self>,
+            _cx: &mut std::task::Context<'_>,
+            _buf: &mut io::ReadBuf<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            match self.read {
+                ReadBehavior::Pending => std::task::Poll::Pending,
+                ReadBehavior::ImmediateEof => std::task::Poll::Ready(Ok(())),
+            }
+        }
+    }
+
+    impl io::AsyncWrite for MockChannel {
+        fn poll_write(
+            self: std::pin::Pin<&mut Self>,
+            _cx: &mut std::task::Context<'_>,
+            buf: &[u8],
+        ) -> std::task::Poll<std::io::Result<usize>> {
+            match self.write {
+                WriteBehavior::Immediate => {
+                    self.written.lock().unwrap().extend_from_slice(buf);
+                    std::task::Poll::Ready(Ok(buf.len()))
+                }
+                WriteBehavior::Stall => std::task::Poll::Pending,
+                WriteBehavior::Fail => std::task::Poll::Ready(Err(std::io::Error::new(
+                    std::io::ErrorKind::BrokenPipe,
+                    "channel broken",
+                ))),
+            }
+        }
+
+        fn poll_flush(
+            self: std::pin::Pin<&mut Self>,
+            _cx: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            match self.write {
+                WriteBehavior::Immediate => std::task::Poll::Ready(Ok(())),
+                WriteBehavior::Stall => std::task::Poll::Pending,
+                WriteBehavior::Fail => std::task::Poll::Ready(Err(std::io::Error::new(
+                    std::io::ErrorKind::BrokenPipe,
+                    "channel broken",
+                ))),
+            }
+        }
+
+        fn poll_shutdown(
+            self: std::pin::Pin<&mut Self>,
+            _cx: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            self.shutdown_called
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+            std::task::Poll::Ready(Ok(()))
+        }
+    }
+
+    #[tokio::test]
+    async fn bridge_calls_shutdown_on_clean_drain() {
+        let written = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let shutdown_called = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let channel = MockChannel {
+            read: ReadBehavior::Pending,
+            write: WriteBehavior::Immediate,
+            written: written.clone(),
+            shutdown_called: shutdown_called.clone(),
+        };
+
+        let termination =
+            bridge_with_timeout(channel, Duration::from_millis(200), |mut io| async move {
+                io.write_all(b"goodbye").await.unwrap();
+                io.flush().await.unwrap();
+            })
+            .await;
+
+        assert_eq!(termination, BridgeTermination::Drained);
+        assert_eq!(*written.lock().unwrap(), b"goodbye");
+        assert!(shutdown_called.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn bridge_abandons_shutdown_promptly_when_peer_stalls() {
+        let shutdown_called = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let channel = MockChannel {
+            read: ReadBehavior::Pending,
+            write: WriteBehavior::Stall,
+            written: Arc::new(std::sync::Mutex::new(Vec::new())),
+            shutdown_called: shutdown_called.clone(),
+        };
+
+        let termination = time::timeout(
+            Duration::from_secs(1),
+            bridge_with_timeout(channel, Duration::from_millis(50), |mut io| async move {
+                io.write_all(b"buffered-frame").await.unwrap();
+                io.flush().await.unwrap();
+            }),
+        )
+        .await
+        .expect("bridge must not hang when peer stops reading");
+
+        assert_eq!(termination, BridgeTermination::DrainTimedOut);
+        assert!(!shutdown_called.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn bridge_skips_shutdown_on_transmit_error() {
+        let shutdown_called = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let channel = MockChannel {
+            read: ReadBehavior::Pending,
+            write: WriteBehavior::Fail,
+            written: Arc::new(std::sync::Mutex::new(Vec::new())),
+            shutdown_called: shutdown_called.clone(),
+        };
+
+        let termination =
+            bridge_with_timeout(channel, Duration::from_millis(200), |mut io| async move {
+                io.write_all(b"frame").await.unwrap();
+                std::future::pending::<()>().await;
+            })
+            .await;
+
+        assert_eq!(termination, BridgeTermination::TransmitFailed);
+        assert!(!shutdown_called.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn bridge_runs_bounded_shutdown_on_peer_close() {
+        let shutdown_called = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let channel = MockChannel {
+            read: ReadBehavior::ImmediateEof,
+            write: WriteBehavior::Immediate,
+            written: Arc::new(std::sync::Mutex::new(Vec::new())),
+            shutdown_called: shutdown_called.clone(),
+        };
+
+        let termination = bridge_with_timeout(channel, Duration::from_millis(200), |_io| {
+            std::future::pending::<()>()
+        })
+        .await;
+
+        assert_eq!(termination, BridgeTermination::PeerClosed);
+        assert!(shutdown_called.load(std::sync::atomic::Ordering::SeqCst));
     }
 }

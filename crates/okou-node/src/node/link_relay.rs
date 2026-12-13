@@ -5,7 +5,7 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_util::sync::CancellationToken;
 
 use crate::config::validate_wss_or_loopback;
-use crate::node::{context::NodeContext, link_ws, session::LinkKind};
+use crate::node::{context::NodeContext, link_ws, policy, session::LinkKind};
 use crate::pipe_host::{CONNECT_TIMEOUT, HEARTBEAT_INTERVAL, PIPE_PAIR_TIMEOUT, dial_relay};
 
 /// Dials the relay as `role=host` and serves one tunnel session over it.
@@ -20,9 +20,9 @@ pub async fn run_relay_tunnel(
             let subject = url.query_pairs().find(|(key, _)| key == "sub");
             let port = url.query_pairs().find(|(key, _)| key == "port");
             if let (Some((_, sub)), Some((_, value))) = (subject, port)
-                && let Ok(port @ 17..=127) = value.parse::<u16>()
+                && let Ok(port) = value.parse::<u16>()
             {
-                managed = Some(format!("relay:{sub}:{port}"));
+                managed = policy::managed_link(&sub, port);
             }
             url.query_pairs_mut().append_pair("mode", "tunnel");
             url.to_string()
@@ -113,7 +113,7 @@ pub(crate) async fn run_woken_tunnel(
             ()=cancel.cancelled()=>return ctx.cancel_reason().to_string(),
             result=pair(url.as_ref(),None)=>match result {Ok(ws)=>ws, Err(reason)=>return reason},
         };
-        let managed = Some(format!("relay:delegate:{pipe_id}"));
+        let managed = Some(policy::delegated_link(pipe_id));
         let child = cancel.child_token();
         let direct = async {
             if let Some(token) = token {
