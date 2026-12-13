@@ -153,13 +153,19 @@ if args[2]=='-c':
     signal.alarm(10)
     ready = worker.stdout.readline()
     signal.alarm(0)
-    if json.loads(ready) != {'ready': [int(n) for n in args[5:]]}:
-     sys.exit('invalid worker readiness')
+    if not ready.endswith('\n') or json.loads(ready) != {'ready': [int(n) for n in args[5:]]}:
+     raise ValueError('invalid worker readiness')
     sys.stdout.write('{"ready":')
     sys.stdout.flush()
     (root / 'partial-ready').touch()
     worker.stdin.close()
-    worker.wait(timeout=5)
+    # Only simulate SSH exit 255 after the worker handled stdin EOF.
+    if worker.wait(timeout=5) != 128 + signal.SIGTERM:
+     (root / 'unexpected-worker-exit').touch()
+     sys.exit('unexpected worker exit after partial readiness')
+   except ValueError:
+    (root / 'invalid-worker-ready').touch()
+    sys.exit('invalid worker readiness')
    except subprocess.TimeoutExpired:
     (root / 'worker-exit-timeout').touch()
     sys.exit('worker exit timed out after partial readiness')
@@ -502,13 +508,7 @@ class CleanupTests(unittest.TestCase):
 
         milestones = [
             name
-            for name in (
-                "worker-ready-timeout",
-                "partial-ready",
-                "worker-exit-timeout",
-                "diagnosing-b",
-                "delay-complete",
-            )
+            for name in ("partial-ready", "diagnosing-b", "delay-complete")
             if (self.root / name).exists()
         ]
         return (
@@ -519,6 +519,17 @@ class CleanupTests(unittest.TestCase):
         )
 
     def controller(self, *args, **env):
+        reset_errors = ()
+        if env.get("READY_FAILURE"):
+            reset_errors = (
+                "worker-ready-timeout",
+                "invalid-worker-ready",
+                "worker-exit-timeout",
+                "unexpected-worker-exit",
+            )
+            # Readiness subtests share one fixture directory.
+            for name in (*reset_errors, "partial-ready"):
+                (self.root / name).unlink(missing_ok=True)
         with subprocess.Popen(
             [sys.executable, str(TOOLS / "cleanup-metal-runners.py"), *args],
             env={**self.env, **env},
@@ -541,6 +552,10 @@ class CleanupTests(unittest.TestCase):
                     except subprocess.TimeoutExpired:
                         process.kill()
                         process.wait(timeout=5)
+            # A fixture error must not count as expected retry exhaustion.
+            for error in reset_errors:
+                if (self.root / error).exists():
+                    self.fail(f"{error}: {self.controller_progress()}")
             return subprocess.CompletedProcess(
                 process.args, process.returncode, output, errors
             )
