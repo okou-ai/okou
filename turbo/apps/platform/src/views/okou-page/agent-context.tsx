@@ -67,11 +67,10 @@ function ContextMetric({
     return null;
   }
   const ratio = input / limit;
-  const estimate = snapshot.runtime === "pi" ? "≈" : "";
   const label = t(($) => {
     return $.agentContext.title;
   });
-  const value = estimate + percent.format(ratio);
+  const value = percent.format(ratio);
   return (
     <>
       {separator ? <span aria-hidden>·</span> : null}
@@ -88,7 +87,7 @@ function ContextMetric({
                   return $.agentContext.tokens;
                 },
                 {
-                  input: estimate + format.format(input),
+                  input: format.format(input),
                   limit: format.format(limit),
                 },
               )}
@@ -184,18 +183,11 @@ function ContextBreakdown({ snapshot }: { snapshot: ContextSnapshot }) {
   );
 }
 
-function Rate({
-  value,
-  estimated = false,
-}: {
-  value: number;
-  estimated?: boolean;
-}) {
+function Rate({ value }: { value: number }) {
   const { t } = useTranslation();
   const decimal = useGet(oneDecimalFormat$);
   return (
     <span>
-      {estimated && value > 0 ? "≈" : ""}
       {t(
         ($) => {
           return $.agentContext.rate;
@@ -274,7 +266,7 @@ function TokenMetric({
       {rate !== undefined ? (
         <span className="hidden items-center gap-1.5 @2xs/thinking:inline-flex">
           <span aria-hidden>·</span>
-          <Rate value={rate} estimated />
+          <Rate value={rate} />
         </span>
       ) : null}
     </Metric>
@@ -300,7 +292,7 @@ export function ThinkingUsage({
       {usage ? (
         <TokenMetric usage={usage} rate={rate} />
       ) : rate !== undefined ? (
-        <Rate value={rate} estimated />
+        <Rate value={rate} />
       ) : null}
       {context ? (
         <ContextMetric

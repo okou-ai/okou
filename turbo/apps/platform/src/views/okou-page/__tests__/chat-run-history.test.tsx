@@ -368,7 +368,7 @@ test("the first stream shows an estimated speed before usage settles", async () 
   );
   const pane = transcript(await screen.findByText("Reading order"));
   await expect(
-    within(pane).findByText("≈55.0 t/s"),
+    within(pane).findByText("55.0 t/s"),
   ).resolves.toBeInTheDocument();
 });
 
@@ -377,7 +377,7 @@ test("the thinking indicator shows live usage and releases it when the run finis
   mockLiveDiagnostics({
     recentOutputTokens: 0,
     context: {
-      runtime: "codex",
+      runtime: "pi",
       input: 420,
       window: 1000,
       bytes: {
