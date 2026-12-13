@@ -1408,6 +1408,7 @@ class SessionModel(
                     owner.artifacts,
                     cache = chats.cache,
                     catalogChanges = chats.artifactCatalogChanges,
+                    warmedChatEvictions = chats.history.warmedChatEvictions,
                     unavailableChat =
                         chats.history.uiState
                             .map { history ->

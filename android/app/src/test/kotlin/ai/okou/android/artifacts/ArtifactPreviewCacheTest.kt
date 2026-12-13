@@ -1,6 +1,8 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.ArtifactApiFixture
+import ai.okou.android.CHAT_IN_PROJECT
+import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.testImageContext
@@ -8,9 +10,11 @@ import androidx.lifecycle.ViewModelStore
 import coil3.imageLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import okhttp3.mockwebserver.MockResponse
@@ -28,6 +32,45 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
 class ArtifactPreviewCacheTest {
+    @Test
+    fun backgroundAccessLossKeepsPreviewsFromOtherChats() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val owners = ViewModelStore()
+        try {
+            ChatListApiFixture().use { api ->
+                val fixture = ArtifactApiFixture(api).apply { install() }
+                val evictions = MutableSharedFlow<String>()
+                val model =
+                    ArtifactCatalogModel(api.service.artifacts, warmedChatEvictions = evictions) {
+                        throw it
+                    }
+                owners.put("catalog", model)
+                val id = fixture.summary.id
+                model.setActive(true, showCatalog = false)
+                model.select(id)
+                val loaded = checkNotNull(model.state.first { it.preview?.content != null }.preview)
+                assertEquals(CHAT_PERSONAL, loaded.info?.sourceChatId)
+                model.setActive(false)
+                model.select(null)
+
+                evictions.emit(CHAT_IN_PROJECT)
+                runCurrent()
+                model.select(id)
+                val cached = model.state.value.preview?.content as? ArtifactContent.Text
+                assertEquals(fixture.summaryBody, cached?.rendered?.text)
+                model.select(null)
+
+                evictions.emit(CHAT_PERSONAL)
+                runCurrent()
+                model.select(id)
+                assertNull(model.state.value.preview?.content)
+            }
+        } finally {
+            owners.clear()
+            Dispatchers.resetMain()
+        }
+    }
+
     @Test
     fun reopeningAWebsiteUsesCoilForItsCoverAfterMemoryEviction() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))

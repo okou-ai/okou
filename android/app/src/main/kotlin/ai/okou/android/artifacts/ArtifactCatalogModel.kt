@@ -153,6 +153,7 @@ internal constructor(
     private val cache: ChatCacheStore.Lease? = null,
     catalogChanges: Flow<ChatChanges> = emptyFlow(),
     unavailableChat: Flow<String?> = emptyFlow(),
+    warmedChatEvictions: Flow<String> = emptyFlow(),
     private val wallMillis: () -> Long = System::currentTimeMillis,
     private val snapshotClock: TimeSource = MemorySnapshotClock,
     private val onCatalogDenied: () -> Unit = {},
@@ -249,12 +250,15 @@ internal constructor(
         viewModelScope.launch {
             unavailableChat.collect { threadId ->
                 missingThread = threadId
-                if (threadId != null) {
-                    inlineImages.invalidate(setOf(threadId))
-                    evictChatCatalog(threadId)
-                }
+                if (threadId != null) onChatUnavailable(threadId)
             }
         }
+        viewModelScope.launch { warmedChatEvictions.collect(::onChatUnavailable) }
+    }
+
+    private fun onChatUnavailable(threadId: String) {
+        inlineImages.invalidate(setOf(threadId))
+        evictChatCatalog(threadId)
     }
 
     private fun startCatalogReads(currentQuery: ArtifactQuery) {
@@ -1260,7 +1264,11 @@ internal constructor(
             .filter { it.isFullScreenMedia && it.info?.sourceChatId == threadId }
             .distinctBy { it.id }
             .forEach(::forgetImage)
-        previews.clear()
+        // Only retain previews known to come from a different chat.
+        previews.values.removeAll {
+            val source = it.state.info?.sourceChatId
+            source == null || source == threadId
+        }
         cache?.let {
             storeCatalog {
                 it.deleteArtifactCatalog(threadId)

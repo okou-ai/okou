@@ -28,7 +28,9 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -144,6 +146,8 @@ class ConversationHistoryModel(
 
     // A background eviction must update an open Back preview even when selection is unchanged.
     private var recent by mutableStateOf<Map<String, RecentConversation>>(emptyMap())
+    private val warmedEvictions = MutableSharedFlow<String>()
+    internal val warmedChatEvictions = warmedEvictions.asSharedFlow()
 
     /** A Back preview neither consumes the entry nor provides a read confirmation. */
     internal fun peekCachedConversation(threadId: String): ConversationUiState? {

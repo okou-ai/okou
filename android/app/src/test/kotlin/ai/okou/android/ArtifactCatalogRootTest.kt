@@ -1215,7 +1215,11 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
         assertArtifactFilterSelected("Presentations")
         compose.onNodeWithText(failure).assertDoesNotExist()
     }
+}
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
+internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h380dp")
     fun chatResourcesResumesTheSameFailedPageAndEvictsOnConfirmedRevocation() {
@@ -1426,16 +1430,20 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
         }
     }
 
-    @Test
-    fun backStopsPreviewingResourcesWhenTheSourceChatIsHidden() {
-        val fixture = ArtifactApiFixture(app.fixture)
-        installRelatedChats(fixture)
-        val remote = app.fixture.rowEventTail()
+    private fun openRelatedChat(fixture: ArtifactApiFixture) {
         app.responseGate.countDown()
         openChatResources(fixture.sourceTitle)
         awaitText(fixture.summary.title)
         awaitText("Handoff conversation")
         compose.onNodeWithText("Handoff conversation").performClick()
+    }
+
+    @Test
+    fun backStopsPreviewingResourcesWhenTheSourceChatIsHidden() {
+        val fixture = ArtifactApiFixture(app.fixture)
+        installRelatedChats(fixture)
+        val remote = app.fixture.rowEventTail()
+        openRelatedChat(fixture)
         val chat = compose.onNodeWithTag("conversation").assertIsDisplayed()
         val back = PredictiveBackGesture(compose)
         back.assertShrinks(chat)
@@ -1462,6 +1470,53 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
         resource.assertDoesNotExist()
         back.commit()
         compose.onNodeWithTag("chat_list").assertIsDisplayed()
+    }
+
+    @Test
+    fun backDropsCachedResourcesWhenTheSourceChatLosesAccess() {
+        val fixture = ArtifactApiFixture(app.fixture)
+        installRelatedChats(fixture)
+        openRelatedChat(fixture)
+        val chat = compose.onNodeWithTag("conversation").assertIsDisplayed()
+        val chats = ready.chats
+        waitUntilMainIdle("source resources persisted", 10_000) {
+            runBlocking {
+                chats.cache.loadArtifactCatalog(CHAT_PERSONAL) != null &&
+                    chats.cache.loadRelatedResources(CHAT_PERSONAL) != null
+            }
+        }
+        val requests = fixture.catalogScopes.toList()
+        val back = PredictiveBackGesture(compose)
+        back.assertShrinks(chat)
+        val resource = compose.onNodeWithText(fixture.summary.title, useUnmergedTree = true)
+        resource.assertExists()
+
+        app.fixture.historyCatchUp = {
+            jsonResponse("""{"events":{},"notFoundThreads":["$CHAT_PERSONAL"]}""")
+        }
+        app.fixture.historySnapshot = { MockResponse().setResponseCode(403) }
+        runBlocking { chats.warming.warmThread(CHAT_PERSONAL) }
+        val unavailable =
+            compose.onNodeWithText(
+                "This conversation was deleted or is unavailable.",
+                useUnmergedTree = true,
+            )
+        unavailable.assertExists()
+        resource.assertDoesNotExist()
+        back.cancel()
+        chat.assertIsDisplayed()
+        back.assertShrinks(chat)
+        unavailable.assertExists()
+        resource.assertDoesNotExist()
+        back.cancel()
+        assertEquals(CHAT_IN_PROJECT, chats.history.uiState.value.thread?.id)
+        assertEquals(requests, fixture.catalogScopes.toList())
+        waitUntilMainIdle("source resources evicted", 10_000) {
+            runBlocking {
+                chats.cache.loadArtifactCatalog(CHAT_PERSONAL) == null &&
+                    chats.cache.loadRelatedResources(CHAT_PERSONAL) == null
+            }
+        }
     }
 
     @Test
