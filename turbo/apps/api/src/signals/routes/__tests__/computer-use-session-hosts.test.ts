@@ -748,7 +748,6 @@ describe("Native Computer Use session authentication", () => {
       items: [{ clientId: "node" }],
     });
     await updateFeatureSwitchesForUser(context, owner, {
-      [FeatureSwitchKey.NodeWebRtc]: true,
       [FeatureSwitchKey.WebTerminal]: true,
     });
     signInDesktop(owner);
@@ -917,7 +916,6 @@ describe("Native Computer Use session authentication", () => {
     for (const actor of [owner, recipient]) {
       await updateFeatureSwitchesForUser(context, actor, {
         [FeatureSwitchKey.WebTerminal]: true,
-        [FeatureSwitchKey.NodeWebRtc]: true,
       });
     }
     const list = async () => {

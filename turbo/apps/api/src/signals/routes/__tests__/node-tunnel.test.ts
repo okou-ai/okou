@@ -1,7 +1,5 @@
 import { server } from "../../../mocks/server";
 import { http, HttpResponse } from "msw";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createPublicKey, randomUUID, verify } from "node:crypto";
 import {
   nodeTunnelContract,
@@ -66,13 +64,6 @@ describe("node tunnel routes", () => {
         body: { connectionId, services },
       });
     };
-    await updateFeatureSwitchesForUser(context, owner, {
-      [FeatureSwitchKey.NodeWebRtc]: false,
-    });
-    await accept(delegate("tcp"), [404]);
-    await updateFeatureSwitchesForUser(context, owner, {
-      [FeatureSwitchKey.NodeWebRtc]: true,
-    });
     await accept(delegate("tcp"), [403]);
     await accept(
       remoteDevicesApi.setServiceAccess({
@@ -315,9 +306,6 @@ describe("node tunnel routes", () => {
     expect(issued.body.ticketExp).toBeGreaterThan(Math.floor(now() / 1000));
 
     // The relay pipe wakes the node in tunnel mode; it opens no node port.
-    await updateFeatureSwitchesForUser(context, owner, {
-      [FeatureSwitchKey.NodeWebRtc]: false,
-    });
     const pipe = await accept(
       nodeTunnelApi.createPipe({
         headers,
@@ -327,7 +315,7 @@ describe("node tunnel routes", () => {
     );
     expect(pipe.body).toMatchObject({ mode: "tunnel", port: 1 });
     expect("hostSig" in pipe.body).toBeFalsy();
-    expect(pipe.body.webRtcToken).toBeUndefined();
+    expect(pipe.body.webRtcToken).toBeTruthy();
     const wakes = publishedChannelMessages(
       context.mocks,
       computerUsePipeWakeEvent,
@@ -340,9 +328,6 @@ describe("node tunnel routes", () => {
       exp: pipe.body.exp,
       mode: "tunnel",
       relayUrl: pipe.body.relayUrl,
-    });
-    await updateFeatureSwitchesForUser(context, owner, {
-      [FeatureSwitchKey.NodeWebRtc]: true,
     });
     const {
       body: { authorization, grant, pairingKey },

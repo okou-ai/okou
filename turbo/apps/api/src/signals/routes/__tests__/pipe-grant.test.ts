@@ -491,9 +491,6 @@ describe("Node tunnel grants", () => {
     );
     expect(cappedPipe.body.exp).toBe(Math.floor(grantTimeMs / 1000) + 120);
 
-    await updateFeatureSwitchesForUser(context, memberIdentity, {
-      [FeatureSwitchKey.NodeWebRtc]: true,
-    });
     const delegated = await withMockNowForTest(grantTimeMs, () => {
       return accept(
         tunnel.delegate({ headers: agentHeaders, body: tunnelTicketBody }),

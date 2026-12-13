@@ -67,7 +67,7 @@ describe("isFeatureEnabled", () => {
     }
   });
 
-  it.each([FeatureSwitchKey.ComposerPlaceholder, FeatureSwitchKey.NodeWebRtc])(
+  it.each([FeatureSwitchKey.ComposerPlaceholder])(
     "enables %s for everyone and honors Lab overrides",
     (key) => {
       expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("released");
