@@ -38,8 +38,10 @@ internal sealed interface ConversationActionBlock {
 
     val originalUrl: String
 
-    data class Unavailable(override val originalUrl: String, val retiredShell: Boolean = false) :
-        ConversationActionBlock
+    data class Unavailable(
+        override val originalUrl: String,
+        val retiredRemoteAccess: Boolean = false,
+    ) : ConversationActionBlock
 
     data class Connector(
         override val originalUrl: String,
@@ -49,10 +51,6 @@ internal sealed interface ConversationActionBlock {
     data class RemoteDevice(
         override val originalUrl: String,
         val request: RemoteDeviceRequest,
-    ) : ConversationActionBlock
-
-    data class RemoteAuthorization(
-        override val originalUrl: String,
     ) : ConversationActionBlock
 
     data class WorkspaceAction(
@@ -87,6 +85,7 @@ internal sealed interface ConversationActionBlock {
 }
 
 private const val ComputerUseAuthorizationPath = "/computer-use/authorize/"
+private const val DesktopShellAuthorizationPath = "/computer-use/shell/authorize/"
 
 internal data class ParsedHttpUrl(val url: HttpUrl, val relative: Boolean, val rawPath: String) {
     val hasParentTraversal: Boolean
@@ -455,8 +454,9 @@ internal fun HttpUrl.withFormQuerySpaces(): HttpUrl {
     return newBuilder().encodedQuery(rawQuery.replace("+", "%20")).build()
 }
 
-internal fun isRetiredShellAuthorizationUrl(url: HttpUrl): Boolean =
-    url.encodedPath.startsWith("/computer-use/shell/authorize/")
+internal fun isRetiredRemoteAuthorizationUrl(url: HttpUrl): Boolean =
+    url.encodedPath.startsWith(DesktopShellAuthorizationPath) ||
+        url.encodedPath.startsWith(ComputerUseAuthorizationPath)
 
 internal fun isRemoteDeviceApprovalUrl(url: HttpUrl): Boolean {
     val path = url.encodedPath
@@ -478,8 +478,6 @@ private val connectorActionPath =
 private val connectorAccountActionPath =
     Regex("^/connectors/accounts/([^/]+)/(select|member-approval)$")
 private val remoteDeviceApprovalPath = Regex("^/chats/([^/]+)/?$")
-private val computerUseAuthorizationToken =
-    Regex("^vm0_computer_use_authorization_request_[A-Za-z0-9_-]{43}$")
 private val browserUserActionPath = Regex("^/browser/actions/([^/]+)$")
 private val browserUserActionTokenPattern = Regex("^vm0_browser_user_action_[A-Za-z0-9_-]{43}$")
 private val permissionExpiresInValues = setOf("1h", "24h", "7d", "always")
@@ -590,8 +588,8 @@ internal fun classifyConversationActionUrl(
     }
     val url =
         TrustedPlatformUrls.parseTrustedPlatformUrl(value, webOrigin, apiOrigin) ?: return null
-    if (isRetiredShellAuthorizationUrl(url)) {
-        return ConversationActionBlock.Unavailable(value, retiredShell = true)
+    if (isRetiredRemoteAuthorizationUrl(url)) {
+        return ConversationActionBlock.Unavailable(value, retiredRemoteAccess = true)
     }
     val searchUrl = url.withFormQuerySpaces()
     val path = url.encodedPath
@@ -746,17 +744,6 @@ internal fun classifyConversationActionUrl(
                 searchUrl.queryParameter("callbackPrompt"),
             ),
         )
-    }
-
-    if (path.startsWith(ComputerUseAuthorizationPath)) {
-        val id = path.removePrefix(ComputerUseAuthorizationPath)
-        return if (
-            computerUseAuthorizationToken.matches(id) &&
-                searchUrl.querySize == searchUrl.queryParameterNames.size &&
-                isValidOptionalCallback(searchUrl, context)
-        )
-            ConversationActionBlock.RemoteAuthorization(value)
-        else invalid
     }
 
     if (path == PermissionBatchPath) {

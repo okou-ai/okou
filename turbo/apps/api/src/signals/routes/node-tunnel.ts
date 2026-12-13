@@ -177,6 +177,8 @@ const resolveTransport$ = command(
     }: { enabled: boolean; terminal: boolean; requiredCapability: string },
   ): Promise<NodeAccess> => {
     const auth = get(organizationAuthContext$);
+    const servicePermissions = await get(servicePermissionsEnabled$);
+    signal.throwIfAborted();
     if (
       auth.tokenType === "session" &&
       requiredCapability !== NODE_DELEGATE_CAPABILITY
@@ -189,6 +191,7 @@ const resolveTransport$ = command(
           targetHostId: connectionId,
           ownerSession: terminal || enabled,
           terminal,
+          servicePermissions,
           requiredCapability: NODE_TUNNEL_CAPABILITY,
           remoteDesktop: services.includes("desktop"),
           services: services.length ? services : ["fs"],
@@ -249,6 +252,7 @@ const resolveTransport$ = command(
         runId,
         terminal,
         services,
+        servicePermissions,
         targetHostId,
         requiredCapability,
       },

@@ -319,7 +319,10 @@ const setServiceAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!changed) {
     return missing;
   }
-  const close = body.data.action === "deny" || body.data.action === "ask";
+  const close =
+    body.data.action === "deny" ||
+    body.data.action === "ask" ||
+    (body.data.service === "mac" && changed.revoked);
   const closed =
     !close ||
     (await set(

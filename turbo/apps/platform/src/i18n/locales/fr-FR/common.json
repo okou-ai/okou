@@ -294,7 +294,6 @@
         "type": "Type",
         "urlHost": "URL / Host"
       },
-      "loadMore": "Charger plus",
       "no": "Non",
       "noMatchingLogs": "Aucun journal correspondant dans les résultats chargés",
       "unknown": "Inconnu",
@@ -1040,9 +1039,6 @@
       "unavailableTitle": "Lien d'autorisation indisponible"
     },
     "callbackFailed": "Accès activé, mais la conversation n’a pas pu continuer. Réessayez.",
-    "computerUse": {
-      "authorized": "Autorisé"
-    },
     "permission": {
       "confirm": "Confirmer",
       "duration": "Durée",
@@ -2083,9 +2079,6 @@
         "permissionCount_many": "{{count}} autorisations",
         "permissionCount_other": "{{count}} autorisations",
         "previousCategories": "Catégories précédentes",
-        "showAll_one": "Afficher les {{count}}",
-        "showAll_many": "Afficher les {{count}}",
-        "showAll_other": "Afficher les {{count}}",
         "tabCustom": "Personnalisés",
         "tabDiscover": "Découvrir"
       },
@@ -2664,14 +2657,12 @@
       "all": "Toutes",
       "archive": "Archiver",
       "archived": "Archivées",
-      "chatsWith": "Discussions avec {{assistantName}}",
       "chatThreads": "Fils de discussion",
       "deleteDescription": "Cela supprimera définitivement cette discussion. Toute tâche en cours dans cette discussion sera arrêtée immédiatement. Toutes les automatisations liées seront mises en pause. Cette action est irréversible.",
       "deleteTitle": "Supprimer la discussion ?",
       "draft": "Brouillon",
       "empty": "Commencez une conversation et elle apparaîtra ici",
       "filter": "Filtrer",
-      "filteredTitle": "{{filter}} · {{title}}",
       "inbox": "Boîte de réception",
       "inboxEmpty": "Votre boîte de réception est vide",
       "markUnread": "Marquer comme non lu",
@@ -2679,7 +2670,6 @@
       "movePinUp": "Déplacer vers le haut",
       "mute": "Mettre en sourdine",
       "muted": "En sourdine",
-      "newChatWith": "Nouvelle discussion avec {{assistantName}}",
       "noArchived": "Aucune discussion archivée",
       "noMuted": "Aucune discussion en sourdine",
       "noUnarchived": "Aucune discussion non archivée",
@@ -5382,6 +5372,7 @@
     "latencyHelp": "Temps aller-retour entre cet ordinateur et le service de messagerie d’Okou. Plus il est court, mieux c’est.",
     "latencyMs": "{{ms}} ms",
     "loadFailed": "Impossible de charger les appareils distants.",
+    "macAccessScope": "Dans toutes vos discussions, l’agent peut exécuter des commandes, accéder aux fichiers et au réseau, contrôler ce Mac et consulter l’utilisation des ressources.",
     "manage": "Gérer les appareils",
     "managedHelp": "Ces autorisations concernent votre agent dans toutes vos discussions. Les transferts exigent les commandes et les fichiers. Les commandes peuvent accéder aux données locales et au réseau.",
     "moreOptions": "Plus d’options pour {{name}}",

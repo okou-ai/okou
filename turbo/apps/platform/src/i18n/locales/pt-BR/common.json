@@ -294,7 +294,6 @@
         "type": "Tipo",
         "urlHost": "URL / Host"
       },
-      "loadMore": "Carregar mais",
       "no": "Não",
       "noMatchingLogs": "Nenhum log correspondente nos resultados carregados",
       "unknown": "desconhecido",
@@ -1040,9 +1039,6 @@
       "unavailableTitle": "Link de autorização indisponível"
     },
     "callbackFailed": "Acesso ativado, mas não foi possível continuar a conversa. Tente novamente.",
-    "computerUse": {
-      "authorized": "Autorizado"
-    },
     "permission": {
       "confirm": "Confirmar",
       "duration": "Duração",
@@ -2083,9 +2079,6 @@
         "permissionCount_many": "{{count}} permissões",
         "permissionCount_other": "{{count}} permissões",
         "previousCategories": "Categorias anteriores",
-        "showAll_one": "Ver todos os {{count}}",
-        "showAll_many": "Ver todos os {{count}}",
-        "showAll_other": "Ver todos os {{count}}",
         "tabCustom": "Personalizados",
         "tabDiscover": "Descobrir"
       },
@@ -2664,14 +2657,12 @@
       "all": "Todas",
       "archive": "Arquivar",
       "archived": "Arquivadas",
-      "chatsWith": "Conversas com {{assistantName}}",
       "chatThreads": "Conversas",
       "deleteDescription": "Esta conversa será excluída permanentemente. Qualquer tarefa em execução nesta conversa será interrompida imediatamente. Todas as automações vinculadas serão pausadas. Esta ação não pode ser desfeita.",
       "deleteTitle": "Excluir conversa?",
       "draft": "Rascunho",
       "empty": "Nenhuma conversa ainda",
       "filter": "Filtrar",
-      "filteredTitle": "{{filter}} · {{title}}",
       "inbox": "Caixa de entrada",
       "inboxEmpty": "Sua caixa de entrada está vazia",
       "markUnread": "Marcar como não lida",
@@ -2679,7 +2670,6 @@
       "movePinUp": "Mover para cima",
       "mute": "Silenciar",
       "muted": "Silenciada",
-      "newChatWith": "Nova conversa com {{assistantName}}",
       "noArchived": "Nenhuma conversa arquivada",
       "noMuted": "Nenhuma conversa silenciada",
       "noUnarchived": "Nenhuma conversa não arquivada",
@@ -5382,6 +5372,7 @@
     "latencyHelp": "Tempo de ida e volta entre este computador e o serviço de mensagens do Okou. Quanto menor, melhor.",
     "latencyMs": "{{ms}} ms",
     "loadFailed": "Não foi possível carregar os dispositivos remotos.",
+    "macAccessScope": "Em todas as suas conversas, o agente pode executar comandos, acessar arquivos e a rede, controlar este Mac e consultar o uso de recursos.",
     "manage": "Gerenciar dispositivos",
     "managedHelp": "As permissões valem para seu agente em todas as conversas. Transferências exigem comandos e arquivos. Comandos podem acessar dados locais e a rede.",
     "moreOptions": "Mais opções para {{name}}",

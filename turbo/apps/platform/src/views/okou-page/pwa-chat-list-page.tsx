@@ -91,7 +91,7 @@ function PwaChatListHeader() {
         >
           <SquarePen aria-hidden="true" />
         </Button>
-        <ChatThreadsListMenu showMarkAllRead touch />
+        <ChatThreadsListMenu touch />
       </div>
     </header>
   );

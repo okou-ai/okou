@@ -180,6 +180,7 @@ import {
 import { Markdown, MarkdownEventBody } from "../components/markdown.tsx";
 import { QuotedMathText } from "../components/math-formula.tsx";
 import { i18n } from "../../i18n/index.ts";
+import type enUSCommon from "../../i18n/locales/en-US/common.json";
 import { artifactFallbackSubtitle } from "./artifact-display.ts";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { MessageMediaPreview } from "./chat-body-cards.tsx";
@@ -4715,331 +4716,200 @@ function AssistantErrorCard({
   );
 }
 
-type StructuredFailureTitle = () => string;
-
-function inputTooLargeTitle(): string {
-  return i18n.t(($) => {
-    return $.chat.errors.recovery.inputTooLargeTitle;
-  });
-}
-
-function filesystemFullTitle(): string {
-  return i18n.t(($) => {
-    return $.chat.errors.recovery.filesystemFullTitle;
-  });
-}
-
 function genericFailureTitle(): string {
   return i18n.t(($) => {
     return $.chat.errors.genericTitle;
   });
 }
 
-const STRUCTURED_FAILURE_TITLES = Object.freeze({
-  unknown: genericFailureTitle,
-  finalization_failed: genericFailureTitle,
-  provider_stream_error: genericFailureTitle,
-  session_history_limit: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.sessionHistoryTitle;
-    });
-  },
-  guest_root_filesystem_full: filesystemFullTitle,
-  guest_home_filesystem_full: filesystemFullTitle,
-  guest_memory_oom_killed: genericFailureTitle,
-  execution_timeout: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.timeoutTitle;
-    });
-  },
-  insufficient_credits: () => {
-    return i18n.t(($) => {
-      return $.chat.billing.outOfCredits;
-    });
-  },
-  provider_insufficient_credits: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.providerBalanceTitle;
-    });
-  },
-  invalid_api_key: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.invalidApiKeyTitle;
-    });
-  },
-  invalid_credentials: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.invalidCredentialsTitle;
-    });
-  },
-  terms_acceptance_required: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.termsTitle;
-    });
-  },
-  account_verification_required: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.accountVerificationTitle;
-    });
-  },
-  context_window_exceeded: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.contextWindowTitle;
-    });
-  },
-  input_too_large: inputTooLargeTitle,
-  provider_image_too_large: inputTooLargeTitle,
-  output_token_limit: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.outputLimitTitle;
-    });
-  },
-  provider_rate_limited: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.providerRateLimitedTitle;
-    });
-  },
-  provider_overloaded: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.capacityTitle;
-    });
-  },
-  provider_stream_timeout: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.providerStreamTimeoutTitle;
-    });
-  },
-  provider_request_timeout: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.providerStreamTimeoutTitle;
-    });
-  },
-  provider_queue_timeout: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.providerQueueTimeoutTitle;
-    });
-  },
-  codex_access_program_unavailable: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.accessProgramTitle;
-    });
-  },
-  provider_server_error: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.providerServerErrorTitle;
-    });
-  },
-  provider_bad_request: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.providerBadRequestTitle;
-    });
-  },
-  firewall_auth_failed: genericFailureTitle,
-  response_connection_lost: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.connectionLostTitle;
-    });
-  },
-  safety_policy_refusal: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.safetyTitle;
-    });
-  },
-  reconnect_required: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.reconnectTitle;
-    });
-  },
-  unsupported_model: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.unavailableTitle;
-    });
-  },
-  provider_model_restricted: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.unavailableTitle;
-    });
-  },
-  usage_limit: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.usageFallbackTitle;
-    });
-  },
-} satisfies Record<KnownRunFailureReason, StructuredFailureTitle>);
+type RecoveryKey = keyof typeof enUSCommon.chat.errors.recovery;
 
-type StructuredFailureDescription = (t: TFunction<"common">) => string;
-
-const FAILURE_DESCRIPTIONS = Object.freeze({
-  transient: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.runErrors.transient;
-    });
-  },
-  newChat: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.chat.errors.recovery.newChatDescription;
-    });
-  },
-  filesystemFull: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.chat.errors.recovery.filesystemFullDescription;
-    });
-  },
-  timeout: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.chat.errors.recovery.timeoutDescription;
-    });
-  },
-  providerBalance: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.chat.errors.recovery.providerBalanceDescription;
-    });
-  },
-  providerConnection: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.chat.errors.recovery.providerConnectionDescription;
-    });
-  },
-  terms: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.chat.errors.recovery.termsDescription;
-    });
-  },
-  inputTooLarge: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.chat.errors.recovery.inputTooLargeDescription;
-    });
-  },
-  outputLimit: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.chat.errors.recovery.outputLimitDescription;
-    });
-  },
-  capacity: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.chat.errors.recovery.capacityDescription;
-    });
-  },
-  accessProgram: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.chat.errors.recovery.accessProgramDescription;
-    });
-  },
-  safety: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.chat.errors.recovery.safetyDescription;
-    });
-  },
-  unavailable: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.chat.errors.recovery.unavailableDescription;
-    });
-  },
-  usage: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.chat.errors.recovery.usageDescription;
-    });
-  },
-});
-
-const STRUCTURED_FAILURE_DESCRIPTIONS = Object.freeze({
-  unknown: FAILURE_DESCRIPTIONS.transient,
-  finalization_failed: FAILURE_DESCRIPTIONS.transient,
-  provider_stream_error: FAILURE_DESCRIPTIONS.transient,
-  session_history_limit: FAILURE_DESCRIPTIONS.newChat,
-  guest_root_filesystem_full: FAILURE_DESCRIPTIONS.filesystemFull,
-  guest_home_filesystem_full: FAILURE_DESCRIPTIONS.filesystemFull,
-  guest_memory_oom_killed: FAILURE_DESCRIPTIONS.transient,
-  execution_timeout: FAILURE_DESCRIPTIONS.timeout,
-  insufficient_credits: () => {
-    return "";
-  },
-  provider_insufficient_credits: FAILURE_DESCRIPTIONS.providerBalance,
-  invalid_api_key: FAILURE_DESCRIPTIONS.providerConnection,
-  invalid_credentials: FAILURE_DESCRIPTIONS.providerConnection,
-  terms_acceptance_required: FAILURE_DESCRIPTIONS.terms,
-  account_verification_required: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.chat.errors.recovery.accountVerificationDescription;
-    });
-  },
-  context_window_exceeded: FAILURE_DESCRIPTIONS.newChat,
-  input_too_large: FAILURE_DESCRIPTIONS.inputTooLarge,
-  provider_image_too_large: FAILURE_DESCRIPTIONS.inputTooLarge,
-  output_token_limit: FAILURE_DESCRIPTIONS.outputLimit,
-  provider_rate_limited: FAILURE_DESCRIPTIONS.capacity,
-  provider_overloaded: FAILURE_DESCRIPTIONS.capacity,
-  provider_stream_timeout: FAILURE_DESCRIPTIONS.capacity,
-  provider_request_timeout: FAILURE_DESCRIPTIONS.capacity,
-  provider_queue_timeout: FAILURE_DESCRIPTIONS.capacity,
-  codex_access_program_unavailable: FAILURE_DESCRIPTIONS.accessProgram,
-  provider_server_error: FAILURE_DESCRIPTIONS.capacity,
-  provider_bad_request: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.chat.errors.recovery.providerBadRequestDescription;
-    });
-  },
-  firewall_auth_failed: FAILURE_DESCRIPTIONS.transient,
-  response_connection_lost: FAILURE_DESCRIPTIONS.capacity,
-  safety_policy_refusal: FAILURE_DESCRIPTIONS.safety,
-  reconnect_required: FAILURE_DESCRIPTIONS.providerConnection,
-  unsupported_model: FAILURE_DESCRIPTIONS.unavailable,
-  provider_model_restricted: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.runErrors.modelUnavailable;
-    });
-  },
-  usage_limit: FAILURE_DESCRIPTIONS.usage,
-} satisfies Record<KnownRunFailureReason, StructuredFailureDescription>);
-
-const GENERIC_FAILURE_REASONS: ReadonlySet<KnownRunFailureReason> = new Set([
-  "unknown",
-  "finalization_failed",
-  "provider_stream_error",
-  "firewall_auth_failed",
-]);
-
-function structuredFailureIcon(reason: KnownRunFailureReason): LucideIcon {
-  if (
-    reason === "execution_timeout" ||
-    reason === "output_token_limit" ||
-    reason === "provider_rate_limited" ||
-    reason === "provider_stream_timeout" ||
-    reason === "provider_request_timeout" ||
-    reason === "provider_queue_timeout" ||
-    reason === "usage_limit"
-  ) {
-    return Clock;
-  }
-  if (reason === "safety_policy_refusal") {
-    return Hand;
-  }
-  if (
-    GENERIC_FAILURE_REASONS.has(reason) ||
-    reason === "invalid_api_key" ||
-    reason === "invalid_credentials" ||
-    reason === "reconnect_required" ||
-    reason === "terms_acceptance_required" ||
-    reason === "account_verification_required" ||
-    reason === "context_window_exceeded" ||
-    reason === "input_too_large" ||
-    reason === "provider_image_too_large" ||
-    reason === "session_history_limit"
-  ) {
-    return AlertCircle;
-  }
-  return Coffee;
+function recoveryTitle(key: Extract<RecoveryKey, `${string}Title`>) {
+  return i18n.t(($) => {
+    return $.chat.errors.recovery[key];
+  });
 }
+
+function recoveryDescription(
+  t: TFunction<"common">,
+  key: Extract<RecoveryKey, `${string}Description`>,
+) {
+  return t(($) => {
+    return $.chat.errors.recovery[key];
+  });
+}
+
+type FailureCard = (t: TFunction<"common">) => AssistantErrorCardContent;
+
+function recoveryCard(
+  icon: LucideIcon,
+  title: Extract<RecoveryKey, `${string}Title`>,
+  description: Extract<RecoveryKey, `${string}Description`>,
+): FailureCard {
+  return (t) => {
+    return {
+      icon,
+      title: recoveryTitle(title),
+      description: recoveryDescription(t, description),
+    };
+  };
+}
+
+function transientFailure(icon: LucideIcon): FailureCard {
+  return (t) => {
+    return {
+      icon,
+      title: genericFailureTitle(),
+      description: t(($) => {
+        return $.runErrors.transient;
+      }),
+    };
+  };
+}
+
+const genericFailure = transientFailure(AlertCircle);
+const filesystemFull = recoveryCard(
+  Coffee,
+  "filesystemFullTitle",
+  "filesystemFullDescription",
+);
+const inputTooLarge = recoveryCard(
+  AlertCircle,
+  "inputTooLargeTitle",
+  "inputTooLargeDescription",
+);
+const providerTimeout = recoveryCard(
+  Clock,
+  "providerStreamTimeoutTitle",
+  "capacityDescription",
+);
+
+/** One presentation per reason. Translate at render time for the current locale. */
+const failureCards = Object.freeze({
+  unknown: genericFailure,
+  finalization_failed: genericFailure,
+  provider_stream_error: genericFailure,
+  session_history_limit: recoveryCard(
+    AlertCircle,
+    "sessionHistoryTitle",
+    "newChatDescription",
+  ),
+  guest_root_filesystem_full: filesystemFull,
+  guest_home_filesystem_full: filesystemFull,
+  guest_memory_oom_killed: transientFailure(Coffee),
+  execution_timeout: recoveryCard(Clock, "timeoutTitle", "timeoutDescription"),
+  insufficient_credits: () => {
+    return {
+      icon: Coffee,
+      title: i18n.t(($) => {
+        return $.chat.billing.outOfCredits;
+      }),
+      description: "",
+    };
+  },
+  provider_insufficient_credits: recoveryCard(
+    Coffee,
+    "providerBalanceTitle",
+    "providerBalanceDescription",
+  ),
+  invalid_api_key: recoveryCard(
+    AlertCircle,
+    "invalidApiKeyTitle",
+    "providerConnectionDescription",
+  ),
+  invalid_credentials: recoveryCard(
+    AlertCircle,
+    "invalidCredentialsTitle",
+    "providerConnectionDescription",
+  ),
+  terms_acceptance_required: recoveryCard(
+    AlertCircle,
+    "termsTitle",
+    "termsDescription",
+  ),
+  account_verification_required: recoveryCard(
+    AlertCircle,
+    "accountVerificationTitle",
+    "accountVerificationDescription",
+  ),
+  context_window_exceeded: recoveryCard(
+    AlertCircle,
+    "contextWindowTitle",
+    "newChatDescription",
+  ),
+  input_too_large: inputTooLarge,
+  provider_image_too_large: inputTooLarge,
+  output_token_limit: recoveryCard(
+    Clock,
+    "outputLimitTitle",
+    "outputLimitDescription",
+  ),
+  provider_rate_limited: recoveryCard(
+    Clock,
+    "providerRateLimitedTitle",
+    "capacityDescription",
+  ),
+  provider_overloaded: recoveryCard(
+    Coffee,
+    "capacityTitle",
+    "capacityDescription",
+  ),
+  provider_stream_timeout: providerTimeout,
+  provider_request_timeout: providerTimeout,
+  provider_queue_timeout: recoveryCard(
+    Clock,
+    "providerQueueTimeoutTitle",
+    "capacityDescription",
+  ),
+  codex_access_program_unavailable: recoveryCard(
+    Coffee,
+    "accessProgramTitle",
+    "accessProgramDescription",
+  ),
+  provider_server_error: recoveryCard(
+    Coffee,
+    "providerServerErrorTitle",
+    "capacityDescription",
+  ),
+  provider_bad_request: recoveryCard(
+    Coffee,
+    "providerBadRequestTitle",
+    "providerBadRequestDescription",
+  ),
+  firewall_auth_failed: genericFailure,
+  response_connection_lost: recoveryCard(
+    Coffee,
+    "connectionLostTitle",
+    "capacityDescription",
+  ),
+  safety_policy_refusal: recoveryCard(Hand, "safetyTitle", "safetyDescription"),
+  reconnect_required: recoveryCard(
+    AlertCircle,
+    "reconnectTitle",
+    "providerConnectionDescription",
+  ),
+  unsupported_model: recoveryCard(
+    Coffee,
+    "unavailableTitle",
+    "unavailableDescription",
+  ),
+  provider_model_restricted: (t) => {
+    return {
+      icon: Coffee,
+      title: recoveryTitle("unavailableTitle"),
+      description: t(($) => {
+        return $.runErrors.modelUnavailable;
+      }),
+    };
+  },
+  usage_limit: recoveryCard(Clock, "usageFallbackTitle", "usageDescription"),
+} satisfies Record<KnownRunFailureReason, FailureCard>);
 
 function structuredFailureContent(
   reason: KnownRunFailureReason,
   t: TFunction<"common">,
 ): AssistantErrorCardContent {
-  return {
-    icon: structuredFailureIcon(reason),
-    title: STRUCTURED_FAILURE_TITLES[reason](),
-    description: STRUCTURED_FAILURE_DESCRIPTIONS[reason](t),
-  };
+  return failureCards[reason](t);
 }
 
 function assistantRecoveryFrameworkLabel(
@@ -5103,7 +4973,7 @@ function assistantRecoveryCopy(
               framework: assistantRecoveryFrameworkLabel(recovery.framework, t),
             },
           )
-        : STRUCTURED_FAILURE_TITLES.usage_limit();
+        : recoveryTitle("usageFallbackTitle");
     const sourceDescription = assistantRecoverySourceDescription(recovery, t);
     const resetTexts = assistantRecoveryResetTexts(recovery, resetFormats);
     const details = [sourceDescription, ...resetTexts].filter(
@@ -5113,7 +4983,7 @@ function assistantRecoveryCopy(
     );
     const descriptionTitle = details.length
       ? details.join(" · ")
-      : FAILURE_DESCRIPTIONS.usage(t);
+      : recoveryDescription(t, "usageDescription");
     return {
       icon: Clock,
       title,

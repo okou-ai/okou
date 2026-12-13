@@ -280,7 +280,6 @@
         "type": "種類",
         "urlHost": "URL / ホスト"
       },
-      "loadMore": "さらにロードする",
       "no": "いいえ",
       "noMatchingLogs": "ロードされた結果に一致するログがありません",
       "unknown": "不明",
@@ -1021,9 +1020,6 @@
       "unavailableTitle": "認証リンクは使用できません"
     },
     "callbackFailed": "アクセスは有効になりましたが、会話を続行できませんでした。もう一度お試しください。",
-    "computerUse": {
-      "authorized": "認可された"
-    },
     "permission": {
       "confirm": "確認する",
       "duration": "期間",
@@ -2042,7 +2038,6 @@
         "otherCategory": "その他",
         "permissionCount_other": "{{count}} 件の権限",
         "previousCategories": "前のカテゴリ",
-        "showAll_other": "すべて表示 ({{count}})",
         "tabCustom": "カスタム",
         "tabDiscover": "見つける"
       },
@@ -2585,14 +2580,12 @@
       "all": "すべて",
       "archive": "アーカイブ",
       "archived": "アーカイブ済み",
-      "chatsWith": "{{assistantName}} とのチャット",
       "chatThreads": "チャットスレッド",
       "deleteDescription": "これにより、このチャットは完全に削除されます。このチャットで現在実行中のタスクはすぐに停止されます。リンクされている自動化は一時停止されます。この操作は元に戻すことができません。",
       "deleteTitle": "チャットを削除しますか?",
       "draft": "草案",
       "empty": "会話を開始するとここに表示されます",
       "filter": "フィルター",
-      "filteredTitle": "{{filter}} · {{title}}",
       "inbox": "受信トレイ",
       "inboxEmpty": "受信トレイは空です",
       "markUnread": "未読にする",
@@ -2600,7 +2593,6 @@
       "movePinUp": "上に移動",
       "mute": "ミュート",
       "muted": "ミュート中",
-      "newChatWith": "{{assistantName}} との新しいチャット",
       "noArchived": "アーカイブ済みのチャットはありません",
       "noMuted": "ミュート中のチャットはありません",
       "noUnarchived": "未アーカイブのチャットはありません",
@@ -5279,6 +5271,7 @@
     "latencyHelp": "このコンピュータと Okou のメッセージサービス間の往復時間です。値が小さいほど高速です。",
     "latencyMs": "{{ms}} ms",
     "loadFailed": "リモートデバイスを読み込めませんでした。",
+    "macAccessScope": "すべてのチャットで、エージェントはコマンドの実行、ファイルとネットワークへのアクセス、このMacの操作、リソース使用状況の確認ができます。",
     "manage": "デバイスを管理",
     "managedHelp": "すべてのチャットで自分のエージェントに適用されます。転送にはコマンドとファイルの両方の許可が必要です。コマンドはローカルデータとネットワークにアクセスできます。",
     "moreOptions": "{{name}} のその他のオプション",

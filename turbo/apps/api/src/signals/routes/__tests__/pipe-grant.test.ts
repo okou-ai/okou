@@ -626,13 +626,17 @@ describe("Node tunnel grants", () => {
       headers: { authorization: "Bearer clerk-session" },
       params: { deviceId: directDevice.id },
     };
-    await accept(
-      remoteDevices.setServiceAccess({
-        ...request,
-        body: { service: "exec", action: "deny" },
-      }),
-      [204],
+    // An old blanket grant did not include resources. Ask again before
+    // allowing the full Mac, even when the existing grant was permanent.
+    const directory = await accept(
+      remoteDevices.list({ headers: request.headers }),
+      [200],
     );
+    expect(
+      directory.body.devices.find((device) => {
+        return device.id === directDevice.id;
+      }),
+    ).toMatchObject({ unifiedAccess: true, accessAllowed: false });
     const openTerminal = () => {
       return tunnel.openTerminal({
         headers: agentHeaders,
@@ -651,59 +655,10 @@ describe("Node tunnel grants", () => {
       tunnel.createTicket({ headers: agentHeaders, body: tunnelTicketBody }),
       [403],
     );
-    await accept(
-      tunnel.createTicket({
-        headers: agentHeaders,
-        body: { connectionId: directHost.hostId, services: ["tcp"] },
-      }),
-      [200],
-    );
-    await accept(
-      remoteDevices.setServiceAccess({
-        ...request,
-        body: { service: "exec", action: "allow", expiresIn: "1h" },
-      }),
-      [204],
-    );
-    const authorizedTerminal = (await accept(openTerminal(), [200])).body;
-    expect(authorizedTerminal.authorization).not.toHaveProperty("threadId");
-    const terminalClaims: unknown = JSON.parse(
-      Buffer.from(
-        authorizedTerminal.authorization.ticket.split(".")[1] ?? "",
-        "base64url",
-      ).toString(),
-    );
-    expect(terminalClaims).toMatchObject({
-      scope: ["svc:terminal"],
-      aud: directHost.hostId,
-      access_exp: expect.any(Number),
-    });
-    expect(terminalClaims).not.toHaveProperty("owner");
-    await accept(
-      remoteDevices.setServiceAccess({
-        ...request,
-        body: { service: "forward", action: "ask" },
-      }),
-      [204],
-    );
-    await accept(
-      tunnel.createTicket({
-        headers: agentHeaders,
-        body: { connectionId: directHost.hostId, services: ["tcp"] },
-      }),
-      [403],
-    );
-    await accept(
-      tunnel.createTicket({
-        headers: agentHeaders,
-        body: { connectionId: directHost.hostId, services: ["svc:exec"] },
-      }),
-      [200],
-    );
     const approval = {
       ...request,
       body: {
-        service: "forward",
+        service: "mac",
         action: "approve",
         threadId: authorizedLaunch.threadId,
       },
@@ -723,11 +678,12 @@ describe("Node tunnel grants", () => {
     await accept(
       remoteDevices.setServiceAccess({
         ...request,
-        body: { service: "forward", action: "deny" },
+        body: { service: "mac", action: "deny" },
       }),
       [204],
     );
     await accept(remoteDevices.setServiceAccess(approval), [404]);
+    await accept(openTerminal(), [403]);
     await accept(
       tunnel.createTicket({ headers: agentHeaders, body: tunnelTicketBody }),
       [403],
@@ -744,28 +700,35 @@ describe("Node tunnel grants", () => {
         body: { connectionId: directHost.hostId, services: ["svc:resources"] },
       });
     };
-    // An existing file grant does not include machine data.
+    // Resource access follows the same Mac permission.
     await accept(resources(), [403]);
     await accept(
       remoteDevices.setServiceAccess({
         ...request,
-        body: { service: "resources", action: "allow", expiresIn: "1h" },
+        body: { service: "mac", action: "allow", expiresIn: "1h" },
       }),
       [204],
     );
     await accept(resources(), [200]);
+    const authorizedTerminal = (await accept(openTerminal(), [200])).body;
+    expect(authorizedTerminal.authorization).not.toHaveProperty("threadId");
+    const terminalClaims: unknown = JSON.parse(
+      Buffer.from(
+        authorizedTerminal.authorization.ticket.split(".")[1] ?? "",
+        "base64url",
+      ).toString(),
+    );
+    expect(terminalClaims).toMatchObject({
+      scope: ["svc:terminal"],
+      aud: directHost.hostId,
+      access_exp: expect.any(Number),
+    });
+    expect(terminalClaims).not.toHaveProperty("owner");
+
     await accept(
       tunnel.createTicket({ headers: agentHeaders, body: tunnelTicketBody }),
-      [403],
+      [200],
     );
-    await accept(
-      remoteDevices.setServiceAccess({
-        ...request,
-        body: { service: "resources", action: "deny" },
-      }),
-      [204],
-    );
-    await accept(resources(), [403]);
     await hosts.stop(directHost, (fn) => {
       return fn();
     });

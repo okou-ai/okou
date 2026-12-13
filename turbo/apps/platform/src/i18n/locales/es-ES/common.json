@@ -294,7 +294,6 @@
         "type": "Tipo",
         "urlHost": "URL / Host"
       },
-      "loadMore": "Cargar más",
       "no": "No",
       "noMatchingLogs": "No hay registros coincidentes en los resultados cargados",
       "unknown": "Desconocido",
@@ -1040,9 +1039,6 @@
       "unavailableTitle": "Enlace de autorización no disponible"
     },
     "callbackFailed": "Acceso habilitado, pero la conversación no pudo continuar. Inténtalo de nuevo.",
-    "computerUse": {
-      "authorized": "Autorizado"
-    },
     "permission": {
       "confirm": "Confirmar",
       "duration": "Duración",
@@ -2083,9 +2079,6 @@
         "permissionCount_many": "{{count}} permisos",
         "permissionCount_other": "{{count}} permisos",
         "previousCategories": "Categorías anteriores",
-        "showAll_one": "Ver los {{count}}",
-        "showAll_many": "Ver los {{count}}",
-        "showAll_other": "Ver los {{count}}",
         "tabCustom": "Personalizados",
         "tabDiscover": "Descubrir"
       },
@@ -2664,14 +2657,12 @@
       "all": "Todos",
       "archive": "Archivar",
       "archived": "Archivados",
-      "chatsWith": "Conversaciones con {{assistantName}}",
       "chatThreads": "Conversaciones",
       "deleteDescription": "Esto eliminará permanentemente este chat. Cualquier tarea que se esté ejecutando en este chat se detendrá inmediatamente. Todas las automatizaciones vinculadas se pausarán. Esta acción no puede deshacerse.",
       "deleteTitle": "¿Eliminar el chat?",
       "draft": "Borrador",
       "empty": "Empieza una conversación y aparecerá aquí",
       "filter": "Filtrar",
-      "filteredTitle": "{{filter}} · {{title}}",
       "inbox": "Bandeja de entrada",
       "inboxEmpty": "Tu bandeja de entrada está vacía",
       "markUnread": "Marcar como no leído",
@@ -2679,7 +2670,6 @@
       "movePinUp": "Mover hacia arriba",
       "mute": "Silenciar",
       "muted": "Silenciado",
-      "newChatWith": "Nuevo chat con {{assistantName}}",
       "noArchived": "No hay chats archivados",
       "noMuted": "No hay chats silenciados",
       "noUnarchived": "No hay chats sin archivar",
@@ -5382,6 +5372,7 @@
     "latencyHelp": "Tiempo de ida y vuelta entre este equipo y el servicio de mensajes de Okou. Cuanto menor, mejor.",
     "latencyMs": "{{ms}} ms",
     "loadFailed": "No se pudieron cargar los dispositivos remotos.",
+    "macAccessScope": "En todos tus chats, el agente puede ejecutar comandos, acceder a archivos y a la red, controlar este Mac y consultar el uso de recursos.",
     "manage": "Gestionar dispositivos",
     "managedHelp": "Los permisos se aplican a tu agente en todos tus chats. Las transferencias requieren comandos y archivos. Los comandos pueden acceder a datos locales y a la red.",
     "moreOptions": "Más opciones para {{name}}",

@@ -516,7 +516,7 @@ function DeviceActions({
           }}
         >
           {t(($) => {
-            return device.ownerAccess
+            return device.ownerAccess || device.unifiedAccess
               ? $.remoteDevices.agentAccess
               : $.connectors.card.managePermissions;
           })}
@@ -1014,7 +1014,7 @@ function RemoteDeviceDetails({
           <div className="grid gap-1.5">
             <span className="text-sm font-medium text-foreground">
               {t(($) => {
-                return device.ownerAccess
+                return device.ownerAccess || device.unifiedAccess
                   ? $.remoteDevices.agentAccess
                   : $.activity.context.access;
               })}
@@ -1331,7 +1331,7 @@ function DeviceEntry({
         });
   }
   const summary = device.services
-    ? serviceSummary(device.services, time)
+    ? serviceSummary(device.services, time, device.unifiedAccess)
     : allowed
       ? device.accessExpiresAt
         ? remoteDeviceAccessUntilText(device.accessExpiresAt)
@@ -1373,7 +1373,7 @@ function DeviceEntry({
             )}
           />
           {t(($) => {
-            return device.ownerAccess
+            return device.ownerAccess || device.unifiedAccess
               ? $.remoteDevices.agentAccess
               : $.activity.context.access;
           })}{" "}
@@ -1538,7 +1538,6 @@ function PairedConnectionDetails({
   });
   return (
     <RemoteEditorFrame
-      formLayout
       title={connection?.displayName ?? connectionKindLabel(selected.kind)}
       description={`${device.displayName} · ${connectionKindLabel(selected.kind)}`}
       onClose={close}
@@ -1595,7 +1594,6 @@ export function SelectedRemoteDevice({
   }
   return (
     <RemoteEditorFrame
-      formLayout
       title={t(($) => {
         return $.remoteDevices.title;
       })}

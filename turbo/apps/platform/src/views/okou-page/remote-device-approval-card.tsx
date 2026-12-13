@@ -166,7 +166,8 @@ function approvalFailure(
 function RemoteDeviceApprovalLayout({
   presentation,
   title,
-  reason,
+  reason: purpose,
+  unified,
   refreshing,
   showSkeleton,
   busy,
@@ -176,12 +177,21 @@ function RemoteDeviceApprovalLayout({
   readonly presentation: "inline" | "dialog";
   readonly title: string;
   readonly reason: string;
+  readonly unified?: boolean;
   readonly refreshing: boolean;
   readonly showSkeleton: boolean;
   readonly busy: boolean;
   readonly status: ReactNode;
   readonly actions: ReactNode;
 }) {
+  const { t } = useTranslation();
+  const reason = unified
+    ? t(($) => {
+        return $.remoteDevices.macAccessScope;
+      }) +
+      "\n" +
+      purpose
+    : purpose;
   if (presentation === "dialog") {
     return (
       <>
@@ -293,6 +303,7 @@ export function RemoteDeviceApprovalCard({
           : title
       }
       reason={signals.action.reason}
+      unified={device?.unifiedAccess}
       refreshing={loading}
       showSkeleton={loading && !device}
       busy={loading || pending}

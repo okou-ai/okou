@@ -18387,6 +18387,7 @@ data class RemoteDeviceDirectoryDevicesItem(
     val `managed`: CanonicalTrue? = null,
     val `ownerAccess`: Boolean? = null,
     val `supportsResources`: Boolean? = null,
+    val `unifiedAccess`: Boolean? = null,
     val `services`: List<RemoteDeviceDirectoryDevicesItemServicesItem>? = null,
     val `resourcePolicy`: RemoteDeviceDirectoryDevicesItemResourcePolicy? = null,
 )

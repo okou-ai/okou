@@ -837,28 +837,33 @@ test("a computer row counts allowed services and edits one grant without enablin
   ]);
 });
 
-test("a chat requests only the named service even when file access is already allowed", async () => {
-  const link = new URL(
-    authorizationLink("a0000000-0000-4000-8000-000000000004"),
-  );
-  link.searchParams.set("remoteService", "exec");
+test("a single Mac permission replaces service counts and applies to every chat", async () => {
+  const user = userEvent.setup();
   const changes: unknown[] = [];
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, { enabled: [FeatureSwitchKey.RemoteHostStatus] });
+  });
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
       devices: [
         {
           id: deviceId,
-          displayName: "Build Mac",
-          accessAllowed: true,
+          displayName: "Studio Mac",
+          accessAllowed: false,
           accessExpiresAt: null,
-          connections: [],
-          services: [
-            { service: "fs", action: "allow", expiresAt: null },
+          unifiedAccess: true,
+          connections: [
             {
-              service: "exec",
-              action: changes.length ? "allow" : "ask",
-              expiresAt: null,
+              id: deviceId,
+              kind: "desktop",
+              displayName: "Studio Mac",
+              lastSeenAt: null,
+              sshDependencyIds: [],
             },
+          ],
+          services: [
+            { service: "exec", action: "ask", expiresAt: null },
+            { service: "fs", action: "ask", expiresAt: null },
           ],
         },
       ],
@@ -866,40 +871,100 @@ test("a chat requests only the named service even when file access is already al
   });
   context.mocks.api(
     remoteDevicesContract.setServiceAccess,
-    ({ body, params, respond }) => {
-      changes.push({ deviceId: params.deviceId, body });
+    ({ body, respond }) => {
+      changes.push(body);
       return respond(204);
     },
   );
-  installMessageExperienceChat({
-    threadId: context.resourceId,
-    chatEvents: [
-      {
-        id: "scoped-approval",
-        role: "assistant",
-        content: link.href,
-        runId,
-        seqId: 1,
-        createdAt: "2026-11-26T06:00:00Z",
-      },
-    ],
-  });
-  await setupPage({ context, path: `/chats/${context.resourceId}` });
-  const card = await screen.findByTestId("remote-device-approval-card");
-  await within(card).findByText("Run commands · Allow access to Build Mac?");
-  click(await findFastControl("button", "Allow for 1 hour", card));
-  await within(card).findByText("Device access granted");
-  expect(changes).toStrictEqual([
-    {
-      deviceId,
-      body: {
-        service: "exec",
-        action: "approve",
-        threadId: context.resourceId,
-      },
-    },
-  ]);
+  await setupPage({ context, path: "/connectors?scope=remote-control" });
+  await user.click(await screen.findByText("Ask"));
+  await user.click(await screen.findByText("Agent permissions"));
+  const group = await screen.findByRole("group", { name: "Agent permissions" });
+  await screen.findByText(/Across all your chats/);
+  await user.click(await findFastControl("button", "Deny", group));
+  expect(changes).toStrictEqual([{ service: "mac", action: "deny" }]);
 });
+
+test.each([true, false])(
+  "a chat requests the displayed scope for unifiedAccess=%s",
+  async (unifiedAccess) => {
+    const link = new URL(
+      authorizationLink("a0000000-0000-4000-8000-000000000004"),
+    );
+    if (!unifiedAccess) {
+      link.searchParams.set("remoteService", "exec");
+    }
+    const changes: unknown[] = [];
+    context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+      return respond(200, {
+        devices: [
+          {
+            id: deviceId,
+            displayName: "Build Mac",
+            unifiedAccess,
+            accessAllowed: !unifiedAccess || changes.length > 0,
+            accessExpiresAt: null,
+            connections: [],
+            services: [
+              {
+                service: "fs",
+                action: !unifiedAccess || changes.length ? "allow" : "ask",
+                expiresAt: null,
+              },
+              {
+                service: "exec",
+                action: changes.length ? "allow" : "ask",
+                expiresAt: null,
+              },
+            ],
+          },
+        ],
+      });
+    });
+    context.mocks.api(
+      remoteDevicesContract.setServiceAccess,
+      ({ body, params, respond }) => {
+        changes.push({ deviceId: params.deviceId, body });
+        return respond(204);
+      },
+    );
+    installMessageExperienceChat({
+      threadId: context.resourceId,
+      chatEvents: [
+        {
+          id: "scoped-approval",
+          role: "assistant",
+          content: link.href,
+          runId,
+          seqId: 1,
+          createdAt: "2026-11-26T06:00:00Z",
+        },
+      ],
+    });
+    await setupPage({ context, path: `/chats/${context.resourceId}` });
+    const card = await screen.findByTestId("remote-device-approval-card");
+    if (unifiedAccess) {
+      await within(card).findByText("Allow access to Build Mac?");
+      await within(card).findByText(/Across all your chats/);
+    } else {
+      await within(card).findByText(
+        "Run commands · Allow access to Build Mac?",
+      );
+    }
+    click(await findFastControl("button", "Allow for 1 hour", card));
+    await within(card).findByText("Device access granted");
+    expect(changes).toStrictEqual([
+      {
+        deviceId,
+        body: {
+          service: unifiedAccess ? "mac" : "exec",
+          action: "approve",
+          threadId: context.resourceId,
+        },
+      },
+    ]);
+  },
+);
 
 test("the owner can select a workspace member without granting any service", async () => {
   const user = userEvent.setup();

@@ -2,7 +2,7 @@ import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 import { Toolbar } from "@base-ui/react/toolbar";
 import { useLoadable, useSet, type LoadableState } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { ArrowRight, Plus, Search, TriangleAlert } from "lucide-react";
+import { Plus, Search } from "lucide-react";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import { isIntegrationManagedCustomConnector } from "@okouai/api-contracts/validators/custom-connectors";
 import type { CustomConnectorResponse } from "@okouai/api-contracts/contracts/custom-connectors";
@@ -67,52 +67,20 @@ type RenderConnectorCard = (
 
 function DirectorySection({
   title,
-  showAllCount,
-  tone = "default",
-  onShowAll,
   children,
   connectorGroupKey,
 }: {
   readonly title: string;
-  readonly showAllCount?: number;
-  readonly tone?: "default" | "warning";
-  readonly onShowAll?: () => void;
   readonly children: React.ReactNode;
   /** Ordered connector IDs define one keyboard-navigation collection. */
   readonly connectorGroupKey?: string;
 }) {
-  const { t } = useTranslation();
   return (
     <div className="mb-5 last:mb-0">
       <div className="mb-2 flex items-center gap-2">
-        <h3
-          className={cn(
-            "flex items-center gap-1.5 text-xs font-medium",
-            tone === "warning"
-              ? "text-amber-600 dark:text-amber-400"
-              : "text-muted-foreground",
-          )}
-        >
-          {tone === "warning" && <TriangleAlert size={14} aria-hidden="true" />}
+        <h3 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
           {title}
         </h3>
-        {onShowAll && showAllCount !== undefined && (
-          <Button
-            type="button"
-            variant="quiet"
-            size="xs"
-            className="ml-auto gap-1.5"
-            onClick={onShowAll}
-          >
-            {t(
-              ($) => {
-                return $.chat.connectors.directory.showAll;
-              },
-              { count: showAllCount },
-            )}
-            <ArrowRight size={14} aria-hidden="true" />
-          </Button>
-        )}
       </div>
       {connectorGroupKey !== undefined ? (
         <Toolbar.Root

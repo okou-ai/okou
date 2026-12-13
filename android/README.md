@@ -322,8 +322,8 @@ Use JDK 21, Python 3.9+, curl and unzip on Linux/macOS. The build targets JVM 17
 Versions are pinned in `gradle/libs.versions.toml` and
 `gradle/wrapper/gradle-wrapper.properties`: Gradle 9.9.3, Kotlin/Compose compiler
 2.5.0, AGP 9.5.3 with built-in Kotlin, Compose BOM 2026.12.00 and Clerk 1.5.1.
-Compile SDK is 37.2 and build tools are 37.0.0. The app targets API 37 and supports API 24
-(Android 7.0). Java 21 runs the build; app bytecode targets JVM 17.
+Compile SDK is 37.2 and build tools are 37.0.0. The app targets API 37 and supports API 28
+(Android 9). Java 21 runs the build; app bytecode targets JVM 17.
 These pins align with the Clerk SDK release and are validated together.
 
 Use the repository's Node and pnpm versions for palette verification.
@@ -823,7 +823,7 @@ during preparation is not queued against a later version or recovery result.
 Users initiate credential-free APK downloads inside Okou. The app streams into
 private files, validates byte count, SHA-256, package/version and signer, then
 continues automatically through a narrowly scoped FileProvider and Android's
-installer once the Activity is resumed. Android 8+ may require installation-source
+installer once the Activity is resumed. Android may require installation-source
 authorization. A cancellation leaves the verified package available to retry.
 Activity recreation retains work; OS process termination can interrupt it. A later launch
 discards partial files and offers explicit retry, or revalidates a completed APK.

@@ -136,7 +136,6 @@ export interface BrowserSessionSignals extends BrowserSessionDescriptor {
   >;
   readonly browser: BrowserSignals;
   readonly reload$: Command<void, []>;
-  readonly reloadPanel$: Command<void, []>;
   readonly start$: Command<Promise<void>, [AbortSignal]>;
   readonly close$: Command<Promise<void>, [AbortSignal]>;
   readonly subscribe$: Command<void, [AbortSignal]>;
@@ -751,7 +750,6 @@ export function createBrowserSessionSignals(
     ...startSignals,
     ...closeSignals,
     reload$,
-    reloadPanel$: reload$,
     ...subscriptionSignals,
     ...keepAliveSignals,
   };

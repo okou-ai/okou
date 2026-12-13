@@ -15,6 +15,7 @@ import { servicePolicies } from "./remote-service-access";
 import {
   REMOTE_SHARE_CAPABILITY,
   type RemoteDevice,
+  type RemoteServicePolicy,
   type RemoteDeviceConnectionKind,
   type RemoteDeviceDirectoryItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
@@ -198,6 +199,24 @@ function ownerFeatures(
   return { ownerAccess: true, supportsResources };
 }
 
+function directoryAccess(
+  services: RemoteServicePolicy[] | undefined,
+  unified: boolean,
+) {
+  if (!services) {
+    return {};
+  }
+  const policy = unified ? services[0] : undefined;
+  return {
+    services,
+    ...(policy ? { unifiedAccess: true } : {}),
+    accessAllowed: services.some((item) => {
+      return item.action === "allow";
+    }),
+    accessExpiresAt: policy?.expiresAt ?? null,
+  };
+}
+
 function directoryDevice(
   row: Pick<
     typeof computerUseHosts.$inferSelect,
@@ -228,22 +247,18 @@ function directoryDevice(
   const supported = row.capabilities?.includes(NODE_TUNNEL_CAPABILITY);
   const supportsRemoteDesktop =
     supported === true && screenSharing(row.sessionId, row.appVersion);
-  const managed =
-    row.sessionId &&
-    isNodeHostSessionId(row.sessionId) &&
-    row.capabilities?.includes(REMOTE_SHARE_CAPABILITY);
+  const node = row.sessionId && isNodeHostSessionId(row.sessionId);
+  const managed = node && row.capabilities?.includes(REMOTE_SHARE_CAPABILITY);
   const canShare = sharing && managed;
   const features = ownerFeatures(row.capabilities, ownerAccess);
+  const unified = node === false;
   const services =
     kind === "desktop" && (enabled || saved || managed)
       ? supported
-        ? servicePolicies(
-            supportsRemoteDesktop,
-            saved ?? [],
-            row,
-            nowDate(),
-            features.supportsResources,
-          )
+        ? servicePolicies(supportsRemoteDesktop, saved ?? [], row, nowDate(), {
+            resources: features.supportsResources,
+            unified,
+          })
         : []
       : undefined;
   return {
@@ -253,15 +268,7 @@ function directoryDevice(
     ...(!runActive && (canShare || share)
       ? { sharing: audience(share ?? null) }
       : {}),
-    ...(services
-      ? {
-          services,
-          accessAllowed: services.some((policy) => {
-            return policy.action === "allow";
-          }),
-          accessExpiresAt: null,
-        }
-      : {}),
+    ...directoryAccess(services, unified),
     connections: [
       {
         id: row.id,

@@ -115,30 +115,33 @@ class OkouThemeTest {
     }
 
     @Test
-    @Config(sdk = [24], application = TestOkouApplication::class)
-    fun geistFontFamilyResolvesLegacyWeightsOnApi24() {
+    @Config(sdk = [28], application = TestOkouApplication::class)
+    fun geistFontFamilyResolvesWeightedGeistOnApi28() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val resolver = createFontFamilyResolver(context)
 
-        val normal = resolver.resolve(GeistFontFamily, FontWeight.Normal).value as Typeface
-        val medium = resolver.resolve(GeistFontFamily, FontWeight.Medium).value as Typeface
-        val semiBold = resolver.resolve(GeistFontFamily, FontWeight.SemiBold).value as Typeface
-        val bold = resolver.resolve(GeistFontFamily, FontWeight.Bold).value as Typeface
-        val italic =
-            resolver.resolve(GeistFontFamily, FontWeight.Normal, FontStyle.Italic).value as Typeface
-        val semiBoldItalic =
-            resolver.resolve(GeistFontFamily, FontWeight.SemiBold, FontStyle.Italic).value
-                as Typeface
-        val boldItalic =
-            resolver.resolve(GeistFontFamily, FontWeight.Bold, FontStyle.Italic).value as Typeface
+        val checkedWeights =
+            listOf(
+                FontWeight.Normal,
+                FontWeight.Medium,
+                FontWeight.SemiBold,
+                FontWeight.Bold,
+                FontWeight.ExtraBold,
+                FontWeight.Black,
+            )
+        for (weight in checkedWeights) {
+            val upright =
+                resolver.resolve(GeistFontFamily, weight, FontStyle.Normal).value as Typeface
+            assertEquals(weight.weight, upright.weight)
+            assertEquals(weight >= FontWeight.SemiBold, upright.isBold)
+            assertFalse(upright.isItalic)
 
-        assertEquals(Typeface.NORMAL, normal.style)
-        assertEquals(Typeface.NORMAL, medium.style)
-        assertEquals(Typeface.BOLD, semiBold.style)
-        assertEquals(Typeface.BOLD, bold.style)
-        assertEquals(Typeface.ITALIC, italic.style)
-        assertEquals(Typeface.BOLD_ITALIC, semiBoldItalic.style)
-        assertEquals(Typeface.BOLD_ITALIC, boldItalic.style)
+            val italic =
+                resolver.resolve(GeistFontFamily, weight, FontStyle.Italic).value as Typeface
+            assertEquals(weight.weight, italic.weight)
+            assertEquals(weight >= FontWeight.SemiBold, italic.isBold)
+            assertTrue(italic.isItalic)
+        }
     }
 
     @Test

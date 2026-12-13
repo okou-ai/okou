@@ -12,7 +12,6 @@ import ai.okou.android.push.PushRegistrationOutcome
 import ai.okou.android.push.isPlayServicesAvailable
 import ai.okou.android.settingsDetailsStacked
 import android.app.NotificationManager
-import android.os.Build
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -52,24 +51,19 @@ internal fun PushDiagnosticsSettings(diagnostics: PushDiagnostics, foregroundRev
         produceState<DevicePushStatus?>(null, foregroundRevision, context) {
             value =
                 withContext(Dispatchers.IO) {
+                    val manager = context.getSystemService(NotificationManager::class.java)
+                    val importance =
+                        manager
+                            ?.getNotificationChannel(
+                                PushNotificationRenderer.CHANNEL_ID_CHAT_RUNS,
+                            )
+                            ?.importance
                     val channel =
-                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-                            R.string.settings_push_diagnostics_not_applicable
-                        } else {
-                            val manager = context.getSystemService(NotificationManager::class.java)
-                            val importance =
-                                manager
-                                    ?.getNotificationChannel(
-                                        PushNotificationRenderer.CHANNEL_ID_CHAT_RUNS,
-                                    )
-                                    ?.importance
-                            when {
-                                importance == null ->
-                                    R.string.settings_push_diagnostics_channel_missing
-                                importance == NotificationManager.IMPORTANCE_NONE ->
-                                    R.string.settings_notifications_off
-                                else -> R.string.settings_notifications_on
-                            }
+                        when {
+                            importance == null -> R.string.settings_push_diagnostics_channel_missing
+                            importance == NotificationManager.IMPORTANCE_NONE ->
+                                R.string.settings_notifications_off
+                            else -> R.string.settings_notifications_on
                         }
                     DevicePushStatus(
                         isPlayServicesAvailable(context),

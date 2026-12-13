@@ -280,7 +280,6 @@
         "type": "Typ",
         "urlHost": "URL / Host"
       },
-      "loadMore": "Mehr laden",
       "no": "Nein",
       "noMatchingLogs": "Keine passenden Protokolle in den geladenen Ergebnissen",
       "unknown": "unbekannt",
@@ -1022,9 +1021,6 @@
       "unavailableTitle": "Autorisierungslink nicht verfügbar"
     },
     "callbackFailed": "Der Zugriff ist aktiviert, aber die Unterhaltung konnte nicht fortgesetzt werden. Versuche es erneut.",
-    "computerUse": {
-      "authorized": "Autorisiert"
-    },
     "permission": {
       "confirm": "Bestätigen",
       "duration": "Dauer",
@@ -2050,8 +2046,6 @@
         "permissionCount_one": "{{count}} Berechtigung",
         "permissionCount_other": "{{count}} Berechtigungen",
         "previousCategories": "Vorherige Kategorien",
-        "showAll_one": "Alle {{count}} anzeigen",
-        "showAll_other": "Alle {{count}} anzeigen",
         "tabCustom": "Eigene",
         "tabDiscover": "Entdecken"
       },
@@ -2607,14 +2601,12 @@
       "all": "Alle",
       "archive": "Archivieren",
       "archived": "Archiviert",
-      "chatsWith": "Chats mit {{assistantName}}",
       "chatThreads": "Chat-Threads",
       "deleteDescription": "Dadurch wird dieser Chat dauerhaft gelöscht. Jede derzeit in diesem Chat ausgeführte Aufgabe wird sofort gestoppt. Alle verknüpften Automatisierungen werden pausiert. Diese Aktion kann nicht rückgängig gemacht werden.",
       "deleteTitle": "Chat löschen?",
       "draft": "Entwurf",
       "empty": "Starten Sie eine Konversation; sie wird dann hier angezeigt",
       "filter": "Filter",
-      "filteredTitle": "{{filter}} · {{title}}",
       "inbox": "Posteingang",
       "inboxEmpty": "Dein Posteingang ist leer",
       "markUnread": "Als ungelesen markieren",
@@ -2622,7 +2614,6 @@
       "movePinUp": "Nach oben verschieben",
       "mute": "Stummschalten",
       "muted": "Stummgeschaltet",
-      "newChatWith": "Neuer Chat mit {{assistantName}}",
       "noArchived": "Keine archivierten Chats",
       "noMuted": "Keine stummgeschalteten Chats",
       "noUnarchived": "Keine nicht archivierten Chats",
@@ -5309,6 +5300,7 @@
     "latencyHelp": "Hin- und Rückweg zwischen diesem Computer und dem Nachrichtendienst von Okou. Je kürzer, desto besser.",
     "latencyMs": "{{ms}} ms",
     "loadFailed": "Remote-Geräte konnten nicht geladen werden.",
+    "macAccessScope": "In allen deinen Chats kann der Agent Befehle ausführen, auf Dateien und das Netzwerk zugreifen, diesen Mac steuern und die Ressourcennutzung anzeigen.",
     "manage": "Geräte verwalten",
     "managedHelp": "Diese Rechte gelten für deinen Agenten in allen Chats. Übertragungen erfordern Befehle und Dateien. Befehle können lokale Daten und das Netzwerk nutzen.",
     "moreOptions": "Weitere Optionen für {{name}}",

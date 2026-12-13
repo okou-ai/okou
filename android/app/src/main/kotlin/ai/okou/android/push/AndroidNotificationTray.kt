@@ -5,7 +5,6 @@ import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.auth.NativeSession
 import android.app.NotificationManager
 import android.content.Context
-import android.os.Build
 import java.util.UUID
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -49,10 +48,7 @@ internal class SystemNotificationTrayStore(context: Context) : NotificationTrayS
             }
         return notifications.mapNotNull { item ->
             if (item.id != PushNotificationRenderer.NOTIFICATION_ID_CHAT_RUN) return@mapNotNull null
-            if (
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                    item.notification.channelId != PushNotificationRenderer.CHANNEL_ID_CHAT_RUNS
-            ) {
+            if (item.notification.channelId != PushNotificationRenderer.CHANNEL_ID_CHAT_RUNS) {
                 return@mapNotNull null
             }
             val extras = item.notification.extras

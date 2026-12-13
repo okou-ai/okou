@@ -11,7 +11,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [24, 35])
+@Config(sdk = [28, 35])
 class LocalActivityDatesTest {
     @Test
     fun bothOccurrencesOfLocalMidnightBelongToTheSameDay() {

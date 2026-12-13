@@ -1,4 +1,3 @@
-import { Loader2 } from "lucide-react";
 import {
   surfaceVariants,
   Tooltip,
@@ -17,7 +16,6 @@ import {
   getTriggerSourceLabel,
   type LogStatus,
   type TriggerSource,
-  type AgentEvent,
   type LogDetail,
 } from "../../signals/okou-page/log-types.ts";
 import {
@@ -68,13 +66,11 @@ export function ActivityHeaderCard({
   detail,
   duration,
   time,
-  showModelDetail,
 }: {
   displayName: string;
   status: LogStatus;
   triggerSource: TriggerSource | null;
   detail: {
-    id: string;
     modelProvider?: string | null;
     selectedModel?: string | null;
     framework?: string | null;
@@ -82,10 +78,12 @@ export function ActivityHeaderCard({
   };
   duration: string | null | undefined;
   time: string;
-  events?: AgentEvent[];
-  showModelDetail: boolean;
 }) {
   const { t } = useTranslation();
+  const provider = detail.modelProvider
+    ? (MODEL_PROVIDER_LABELS[detail.modelProvider as ModelProviderType] ??
+      detail.modelProvider)
+    : detail.framework;
   return (
     <div className={surfaceVariants({ className: "shrink-0 px-4 py-3" })}>
       <div className="flex flex-col gap-1.5">
@@ -101,7 +99,7 @@ export function ActivityHeaderCard({
                 return $.activity.detail.fields.status;
               })}
             </span>
-            <StatusBadge status={status} shellStyle />
+            <StatusBadge status={status} />
           </div>
           <span
             className="w-px h-3.5 shrink-0 bg-divider self-center"
@@ -134,7 +132,7 @@ export function ActivityHeaderCard({
                     return $.activity.detail.fields.model;
                   })}
                 </span>
-                {showModelDetail && detail.selectedModel ? (
+                {detail.selectedModel ? (
                   <TooltipProvider>
                     <Tooltip>
                       <TooltipTrigger
@@ -151,11 +149,7 @@ export function ActivityHeaderCard({
                           },
                           {
                             model: detail.selectedModel,
-                            provider: detail.modelProvider
-                              ? (MODEL_PROVIDER_LABELS[
-                                  detail.modelProvider as ModelProviderType
-                                ] ?? detail.modelProvider)
-                              : detail.framework,
+                            provider,
                           },
                         )}
                       </TooltipContent>
@@ -163,11 +157,7 @@ export function ActivityHeaderCard({
                   </TooltipProvider>
                 ) : (
                   <span className="text-foreground whitespace-nowrap">
-                    {detail.modelProvider
-                      ? (MODEL_PROVIDER_LABELS[
-                          detail.modelProvider as ModelProviderType
-                        ] ?? detail.modelProvider)
-                      : detail.framework}
+                    {provider}
                   </span>
                 )}
               </div>
@@ -219,18 +209,15 @@ export function StepsList({
   appendSystemPrompt,
   groups,
   stepSearch,
-  isLoading,
   startedAt,
 }: {
   prompt: string;
   appendSystemPrompt: string;
   groups: EventGroup[];
   stepSearch: string;
-  isLoading: boolean;
   startedAt?: string | null;
 }) {
   const { t } = useTranslation();
-  const normalizedStepSearch = stepSearch.trim();
   const hasSystemPrompt = appendSystemPrompt.trim().length > 0;
   const hasPrompt = prompt.trim().length > 0;
   const hasContent = hasSystemPrompt || hasPrompt || groups.length > 0;
@@ -254,11 +241,7 @@ export function StepsList({
           showConnector={groups.length > 0}
         />
       )}
-      {isLoading ? (
-        <div className="flex justify-center py-8">
-          <Loader2 size={20} className="animate-spin text-muted-foreground" />
-        </div>
-      ) : groups.length === 0 && !hasContent ? (
+      {!hasContent ? (
         <div className="py-8 text-center text-muted-foreground">
           {t(($) => {
             return $.activity.detail.steps.noEvents;
@@ -270,7 +253,7 @@ export function StepsList({
             <EventGroupCard
               key={eventGroupKey(group)}
               group={group}
-              searchTerm={normalizedStepSearch}
+              searchTerm={stepSearch}
               showConnector={index < groups.length - 1}
               startedAt={startedAt}
             />

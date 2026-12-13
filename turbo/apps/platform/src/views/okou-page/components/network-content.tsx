@@ -1,10 +1,4 @@
-import {
-  Check,
-  ChevronDown,
-  ChevronRight,
-  Filter,
-  Loader2,
-} from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Filter } from "lucide-react";
 import { useGet, useSet } from "ccstate-react";
 import {
   IconButton,
@@ -848,14 +842,8 @@ function NetworkLogRow({
 
 export function NetworkContent({
   networkLogs,
-  hasMore,
-  loading,
-  onLoadMore,
 }: {
   networkLogs: NetworkLogEntry[];
-  hasMore?: boolean;
-  loading?: boolean;
-  onLoadMore?: () => void;
 }) {
   const { t } = useTranslation();
   const typeFilter = useGet(networkLogTypeFilter$);
@@ -946,23 +934,6 @@ export function NetworkContent({
           )}
         </TableBody>
       </Table>
-      {hasMore && onLoadMore && (
-        <div className="flex justify-center py-4">
-          {loading ? (
-            <Loader2 className="h-5 w-5 animate-spin" />
-          ) : (
-            <button
-              type="button"
-              className="text-sm text-muted-foreground hover:text-foreground transition-colors"
-              onClick={onLoadMore}
-            >
-              {t(($) => {
-                return $.activity.network.loadMore;
-              })}
-            </button>
-          )}
-        </div>
-      )}
     </div>
   );
 }

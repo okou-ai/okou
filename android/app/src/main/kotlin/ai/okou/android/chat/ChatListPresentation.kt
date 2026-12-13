@@ -81,8 +81,22 @@ internal data class ChatListSection(
     val firstChatRow: Int
         get() = if (group.project == null) firstRow else firstRow + 1
 
-    val pinTail: Int
-        get() = group.pinnedTailIndex(hasProvisional = provisionalChats.isNotEmpty())
+    val childRowCount: Int
+        get() =
+            when {
+                collapsed -> 0
+                showsEmptyProjectAction -> 1
+                else -> group.threads.size + provisionalChats.size
+            }
+
+    val pinTail =
+        if (collapsed) -1 else group.pinnedTailIndex(hasProvisional = provisionalChats.isNotEmpty())
+
+    // A divider has its own scroll position but does not count as a running indicator row.
+    val dividerKey = if (pinTail < 0) null else "pin_divider_${group.projectId}"
+
+    fun childItemOffset(rowsBefore: Int): Int =
+        if (dividerKey != null && rowsBefore > pinTail) rowsBefore + 1 else rowsBefore
 }
 
 internal fun chatListSections(
@@ -102,7 +116,7 @@ internal fun chatListSections(
                 group.threads.isEmpty() &&
                 provisional.isEmpty()
         val section = ChatListSection(group, row, collapsed, provisional, showsEmptyProjectAction)
-        row = section.firstChatRow + if (collapsed) 0 else group.threads.size + provisional.size
+        row = section.firstChatRow + section.childRowCount
         section
     }
 }

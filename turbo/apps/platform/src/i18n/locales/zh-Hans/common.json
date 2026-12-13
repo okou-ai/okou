@@ -280,7 +280,6 @@
         "type": "类型",
         "urlHost": "URL / 主机"
       },
-      "loadMore": "加载更多",
       "no": "否",
       "noMatchingLogs": "已加载的结果中没有匹配的日志",
       "unknown": "未知",
@@ -1021,9 +1020,6 @@
       "unavailableTitle": "授权链接不可用"
     },
     "callbackFailed": "访问已启用，但对话未能继续。请重试。",
-    "computerUse": {
-      "authorized": "已授权"
-    },
     "permission": {
       "confirm": "确认",
       "duration": "有效期",
@@ -2042,7 +2038,6 @@
         "otherCategory": "其他",
         "permissionCount_other": "{{count}} 项权限",
         "previousCategories": "上一组分类",
-        "showAll_other": "显示全部 {{count}} 个",
         "tabCustom": "自定义",
         "tabDiscover": "发现"
       },
@@ -2585,14 +2580,12 @@
       "all": "全部",
       "archive": "归档",
       "archived": "已归档",
-      "chatsWith": "与{{assistantName}}的聊天",
       "chatThreads": "聊天会话",
       "deleteDescription": "这将永久删除该聊天。聊天中正在运行的任务会立即停止，关联的自动化会被暂停。此操作无法撤销。",
       "deleteTitle": "删除聊天？",
       "draft": "草稿",
       "empty": "发起对话后，会显示在这里",
       "filter": "筛选",
-      "filteredTitle": "{{filter}} · {{title}}",
       "inbox": "收件箱",
       "inboxEmpty": "收件箱是空的",
       "markUnread": "标为未读",
@@ -2600,7 +2593,6 @@
       "movePinUp": "上移",
       "mute": "静音",
       "muted": "已静音",
-      "newChatWith": "与{{assistantName}}新建聊天",
       "noArchived": "没有已归档的聊天",
       "noMuted": "没有已静音的聊天",
       "noUnarchived": "没有未归档的聊天",
@@ -5279,6 +5271,7 @@
     "latencyHelp": "这台电脑与 Okou 消息服务之间的往返时间，数值越小越快。",
     "latencyMs": "{{ms}} ms",
     "loadFailed": "无法加载远程设备。",
+    "macAccessScope": "授权对你的所有聊天生效。Agent 可以执行命令、访问文件和网络、控制这台 Mac 并查看资源用量。",
     "manage": "管理设备",
     "managedHelp": "授权仅适用于你在各个对话中的 Agent。文件传输需要同时允许命令和文件。命令本身也能访问本机数据和网络。",
     "moreOptions": "{{name}} 的更多选项",
