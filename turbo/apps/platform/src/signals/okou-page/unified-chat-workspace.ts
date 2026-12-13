@@ -140,9 +140,98 @@ export function createResizeMask(
   return element;
 }
 
-/** Release coordinates are valid resize samples, including the viewport origin. */
-export function resizePointerClientX(event: PointerEvent): number | null {
-  return Number.isFinite(event.clientX) ? event.clientX : null;
+/** Both dividers capture before mounting their mask, and commit only once. */
+export function bindWorkspaceResize(
+  {
+    handle,
+    pointerId,
+    mask,
+    onMove,
+    finish,
+    onAbort,
+  }: {
+    handle: HTMLDivElement;
+    pointerId: number;
+    mask: HTMLDivElement;
+    onMove: (pointerX: number) => void;
+    finish: () => Promise<void>;
+    onAbort: () => void;
+  },
+  dragSignal: AbortSignal,
+) {
+  let finishing = false;
+  function releaseCapture() {
+    if (handle.hasPointerCapture(pointerId)) {
+      handle.releasePointerCapture(pointerId);
+    }
+  }
+  function finishResize(): Promise<void> | undefined {
+    if (dragSignal.aborted || finishing) {
+      return;
+    }
+    finishing = true;
+    mask.remove();
+    releaseCapture();
+    return finish();
+  }
+
+  function moveResize(pointerX: number): void {
+    if (dragSignal.aborted || finishing || !Number.isFinite(pointerX)) {
+      return;
+    }
+    onMove(pointerX);
+  }
+
+  function endResize(event: PointerEvent): Promise<void> | undefined {
+    if (event.pointerId !== pointerId || dragSignal.aborted || finishing) {
+      return;
+    }
+    // Pointerup at the viewport origin is a valid sample.
+    if (event.type === "pointerup") {
+      moveResize(event.clientX);
+    }
+    return finishResize();
+  }
+
+  handle.addEventListener(
+    "pointermove",
+    onDomEventFn<PointerEvent>((event) => {
+      if (event.pointerId !== pointerId || dragSignal.aborted || finishing) {
+        return;
+      }
+      if (event.buttons === 0) {
+        return finishResize();
+      }
+      moveResize(event.clientX);
+      return;
+    }),
+    { signal: dragSignal },
+  );
+  for (const type of [
+    "pointerup",
+    "pointercancel",
+    "lostpointercapture",
+  ] as const) {
+    handle.addEventListener(type, onDomEventFn(endResize), {
+      signal: dragSignal,
+    });
+  }
+  window.addEventListener("blur", onDomEventFn(finishResize), {
+    signal: dragSignal,
+  });
+
+  dragSignal.addEventListener(
+    "abort",
+    () => {
+      releaseCapture();
+      mask.remove();
+      onAbort();
+    },
+    { once: true },
+  );
+
+  document.body.append(mask);
+  return moveResize;
 }
 
 const resizeChatList$ = command(
@@ -192,84 +281,34 @@ const startChatListResize$ = command(
     handle.setPointerCapture(pointerId);
     const mask = createResizeMask("data-chat-list-resize-mask", "col-resize");
 
-    let finishing = false;
-    function finishResize(): Promise<void> | undefined {
-      if (dragSignal.aborted || finishing) {
-        return;
-      }
-      finishing = true;
-      mask.remove();
-      if (handle.hasPointerCapture(pointerId)) {
-        handle.releasePointerCapture(pointerId);
-      }
-      return set(finishChatListResize$, dragSignal, ownerSignal);
-    }
-
-    function moveResize(pointerX: number): void {
-      if (dragSignal.aborted || finishing || !Number.isFinite(pointerX)) {
-        return;
-      }
-      const desired = startWidth + pointerX - startX;
-      const hidden = set(resizeChatList$, desired, startedHidden, dragSignal);
-      mask.style.cursor = hidden
-        ? "e-resize"
-        : desired >= CHAT_LIST_MAX_WIDTH
-          ? "w-resize"
-          : "col-resize";
-    }
-
-    function endResize(event: PointerEvent): Promise<void> | undefined {
-      if (event.pointerId !== pointerId || dragSignal.aborted || finishing) {
-        return;
-      }
-      const pointerX =
-        event.type === "pointerup" ? resizePointerClientX(event) : null;
-      if (pointerX !== null) {
-        moveResize(pointerX);
-      }
-      return finishResize();
-    }
-
-    handle.addEventListener(
-      "pointermove",
-      onDomEventFn<PointerEvent>((event) => {
-        if (event.pointerId !== pointerId || dragSignal.aborted || finishing) {
-          return;
-        }
-        if (event.buttons === 0) {
-          return finishResize();
-        }
-        moveResize(event.clientX);
-        return;
-      }),
-      { signal: dragSignal },
-    );
-    handle.addEventListener("pointerup", onDomEventFn(endResize), {
-      signal: dragSignal,
-    });
-    handle.addEventListener("pointercancel", onDomEventFn(endResize), {
-      signal: dragSignal,
-    });
-    handle.addEventListener("lostpointercapture", onDomEventFn(endResize), {
-      signal: dragSignal,
-    });
-    window.addEventListener("blur", onDomEventFn(finishResize), {
-      signal: dragSignal,
-    });
-
-    dragSignal.addEventListener(
-      "abort",
-      () => {
-        if (handle.hasPointerCapture(pointerId)) {
-          handle.releasePointerCapture(pointerId);
-        }
-        mask.remove();
-        set(internalChatListResizing$, false);
+    bindWorkspaceResize(
+      {
+        handle,
+        pointerId,
+        mask,
+        onMove: (pointerX) => {
+          const desired = startWidth + pointerX - startX;
+          const hidden = set(
+            resizeChatList$,
+            desired,
+            startedHidden,
+            dragSignal,
+          );
+          mask.style.cursor = hidden
+            ? "e-resize"
+            : desired >= CHAT_LIST_MAX_WIDTH
+              ? "w-resize"
+              : "col-resize";
+        },
+        finish: () => {
+          return set(finishChatListResize$, dragSignal, ownerSignal);
+        },
+        onAbort: () => {
+          set(internalChatListResizing$, false);
+        },
       },
-      { once: true },
+      dragSignal,
     );
-
-    document.body.append(mask);
     set(internalChatListResizing$, true);
   },
 );

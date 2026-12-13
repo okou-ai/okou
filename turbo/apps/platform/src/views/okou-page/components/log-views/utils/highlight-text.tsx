@@ -1,37 +1,14 @@
 import type { ReactNode } from "react";
 
-interface HighlightResult {
-  element: ReactNode;
-  matchCount: number;
-}
-
-interface HighlightOptions {
-  searchTerm: string;
-  currentMatchIndex?: number;
-  matchStartIndex?: number;
-}
-
-/**
- * Highlights search term matches in text with support for current match styling.
- *
- * @param text - The text to search within
- * @param options - Highlight options
- * @returns Object with highlighted element and match count
- */
-export function highlightText(
-  text: string,
-  options: HighlightOptions,
-): HighlightResult {
-  const { searchTerm, currentMatchIndex = -1, matchStartIndex = 0 } = options;
-
+/** Highlight matches inside a visible tool parameter or result. */
+export function highlightText(text: string, searchTerm: string): ReactNode {
   if (!searchTerm.trim() || !text) {
-    return { element: text, matchCount: 0 };
+    return text;
   }
 
   const lowered = text.toLowerCase();
   const target = searchTerm.toLowerCase();
   const elements: ReactNode[] = [];
-  let matchCount = 0;
   let cursor = 0;
   let idx = lowered.indexOf(target, cursor);
 
@@ -41,25 +18,12 @@ export function highlightText(
     }
 
     const part = text.slice(idx, idx + target.length);
-    const globalIndex = matchStartIndex + matchCount;
-    const isCurrent = globalIndex === currentMatchIndex;
-
     elements.push(
-      <mark
-        key={`match-${globalIndex}-${idx}`}
-        data-match-index={globalIndex}
-        data-current-match={isCurrent ? "true" : undefined}
-        className={
-          isCurrent
-            ? "bg-orange-200 text-orange-900 rounded px-0.5"
-            : "bg-orange-100 text-orange-800 rounded px-0.5"
-        }
-      >
+      <mark key={idx} className="bg-orange-100 text-orange-800 rounded px-0.5">
         {part}
       </mark>,
     );
 
-    matchCount++;
     cursor = idx + target.length;
     idx = lowered.indexOf(target, cursor);
   }
@@ -68,8 +32,5 @@ export function highlightText(
     elements.push(text.slice(cursor));
   }
 
-  return {
-    element: elements.length > 0 ? <>{elements}</> : text,
-    matchCount,
-  };
+  return <>{elements}</>;
 }

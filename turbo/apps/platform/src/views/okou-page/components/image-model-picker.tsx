@@ -25,7 +25,6 @@ import {
   SelectValue,
 } from "@okouai/ui/components/ui/select";
 import { useGet, useLoadable, useSet } from "ccstate-react";
-import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { billingStatusAsync$ } from "../../../signals/okou-page/billing.ts";
 import type { ImageModelUpgradeDialogSignals } from "../../../signals/okou-page/image-model-picker.ts";
@@ -124,7 +123,6 @@ export function ImageModelPicker({
   disabled,
   onSelect,
   upgrade,
-  trigger,
 }: {
   readonly composer?: boolean;
   readonly preferred: ImageModel | null;
@@ -132,10 +130,6 @@ export function ImageModelPicker({
   readonly disabled: boolean;
   readonly onSelect: (model: ImageModel) => void;
   readonly upgrade: ImageModelUpgradeDialogSignals;
-  readonly trigger?: {
-    readonly className: string;
-    readonly leadingIcon: ReactNode;
-  };
 }) {
   const bindTrigger = useSet(upgrade.bindTrigger$);
   const setShowUpgrade = useSet(upgrade.open$);
@@ -196,7 +190,7 @@ export function ImageModelPicker({
         <SelectTrigger
           ref={bindTrigger}
           aria-label={label}
-          variant={composer || trigger ? "default" : "neutral"}
+          variant={composer ? "default" : "neutral"}
           className={
             // A narrow composer gives the task's line to its parameters, so the
             // name truncates only when that line runs out; inline at the width
@@ -204,10 +198,9 @@ export function ImageModelPicker({
             // sit beside the actions from the composer-task-inline width.
             composer
               ? "h-8 w-auto min-w-0 max-w-none gap-1 border-transparent bg-transparent px-1.5 text-xs text-muted-foreground hover:bg-state-hover [&>[data-slot=select-icon]>svg]:size-3 composer-wide:max-w-40 composer-wide:px-2"
-              : trigger?.className
+              : undefined
           }
         >
-          {trigger?.leadingIcon}
           <SelectValue>
             {current &&
               (composer ? (

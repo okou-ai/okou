@@ -11,12 +11,11 @@ import type { ModelSettings } from "@okouai/api-contracts/contracts/model-reason
 import type { V2ModelsResponse } from "@okouai/api-contracts/contracts/models";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { toast } from "@okouai/ui/components/ui/sonner";
-import { command, computed } from "ccstate";
+import { command } from "ccstate";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { nowDate } from "../../lib/time.ts";
 import type { ModelProviderSelection } from "../../views/okou-page/components/model-provider-picker.tsx";
-import { currentChatThreadId$ } from "../chat-thread-list.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { findUserModel, userModels$ } from "../external/user-models.ts";
@@ -44,7 +43,6 @@ import { detachedNavigateTo$, searchParams$ } from "../route.ts";
 import { sendChatEvent } from "./chat-event-api.ts";
 import type { ChatForwardContext } from "./chat-forward.ts";
 import { registerOptimisticChatThreadEvent$ } from "./chat-thread-event-sourcing.ts";
-import { loadRightThread$ } from "./chat-thread-pane-navigation.ts";
 import {
   apiServiceTierFromSelection,
   runOptionsFromModelProviderSelection,
@@ -57,20 +55,10 @@ import {
 } from "./optimistic-chat-events.ts";
 import { prepareUserMessageFromDraft$ } from "./resolve-draft-attachments.ts";
 
-export type NewChatThreadPane = "main" | "sidebar";
-
-interface NewChatThreadTarget {
-  readonly projectId?: string;
-}
-
 const SIDEBAR_PARAM = "sidebar";
 const PWA_COMPOSE_PARAM = "compose";
 
 const L = logger("NewChatThread");
-
-export const newChatThreadDisabled$ = computed(() => {
-  return false;
-});
 
 interface SendNewThreadMessageRequest {
   /** A prepared title skips automatic title generation. */
@@ -245,7 +233,9 @@ const routeMainChatThread$ = command(
       readonly threadId: string;
       readonly searchParams?: URLSearchParams;
     },
+    signal: AbortSignal,
   ) => {
+    signal.throwIfAborted();
     const next = new URLSearchParams(args.searchParams ?? get(searchParams$));
     if (next.get(SIDEBAR_PARAM) === args.threadId) {
       next.delete(SIDEBAR_PARAM);
@@ -256,42 +246,6 @@ const routeMainChatThread$ = command(
       pathParams: { threadId: args.threadId },
       searchParams: next,
     });
-  },
-);
-
-const routeSidebarChatThread$ = command(
-  ({ get, set }, threadId: string): void => {
-    if (!get(currentChatThreadId$)) {
-      return;
-    }
-    set(loadRightThread$, threadId);
-  },
-);
-
-const routeChatThread$ = command(
-  async (
-    { set },
-    {
-      pane,
-      threadId,
-      searchParams,
-    }: {
-      readonly pane: NewChatThreadPane;
-      readonly threadId: string;
-      readonly searchParams?: URLSearchParams;
-    },
-    signal: AbortSignal,
-  ) => {
-    signal.throwIfAborted();
-
-    if (pane === "main") {
-      set(routeMainChatThread$, {
-        threadId,
-        ...(searchParams ? { searchParams } : {}),
-      });
-    } else {
-      await set(routeSidebarChatThread$, threadId);
-    }
   },
 );
 
@@ -368,82 +322,6 @@ async function createChatThread(
   );
   signal.throwIfAborted();
 }
-
-export const startNewChatThreadCreate$ = command(
-  async (
-    { get, set },
-    target: NewChatThreadTarget,
-    signal: AbortSignal,
-  ): Promise<{
-    readonly threadId: string;
-    readonly createResult: Promise<void>;
-  }> => {
-    const { projectId } = target;
-    const threadId = crypto.randomUUID();
-    const eventId = crypto.randomUUID();
-    const models = await get(userModels$);
-    signal.throwIfAborted();
-    const modelSelection = resolveNewThreadModelSelection(null, models);
-    if (!modelSelection) {
-      throw new Error("A model selection is required");
-    }
-    signal.throwIfAborted();
-    await set(
-      mintOptimisticThreadWithEvent$,
-      {
-        threadId,
-        eventId,
-        projectId,
-        selectedModel: modelSelection.selectedModel,
-        modelSettings: modelSelection.modelSettings ?? {},
-        serviceTier: apiServiceTierFromSelection(modelSelection),
-        workspace: null,
-      },
-      signal,
-    );
-
-    const createClient = get(apiClient$);
-    L.debug("startNewChatThreadCreate$ POST chat-threads start", { threadId });
-    const createResult = (async (): Promise<void> => {
-      await createChatThread(
-        {
-          createClient,
-          projectId,
-          title: undefined,
-          clientThreadId: threadId,
-          eventId,
-          modelSelection,
-          models,
-        },
-        signal,
-      );
-      L.debug("startNewChatThreadCreate$ POST chat-threads 201", { threadId });
-      signal.throwIfAborted();
-    })();
-
-    return { threadId, createResult };
-  },
-);
-
-export const createNewChatThread$ = command(
-  async (
-    { get, set },
-    target: NewChatThreadTarget,
-    pane: NewChatThreadPane,
-    signal: AbortSignal,
-  ) => {
-    const targetPane =
-      pane === "sidebar" && get(currentChatThreadId$) ? "sidebar" : "main";
-    const result = await set(startNewChatThreadCreate$, target, signal);
-
-    await set(
-      routeChatThread$,
-      { pane: targetPane, threadId: result.threadId },
-      signal,
-    );
-    await result.createResult;
-  },
-);
 
 /** The thread row, created alongside the send it is about to carry. */
 async function createNewThreadRecord(
@@ -766,9 +644,8 @@ export const sendNewThread$ = command(
     }
 
     await set(
-      routeChatThread$,
+      routeMainChatThread$,
       {
-        pane: "main",
         threadId: result.threadId,
         ...(request.routeSearchParams
           ? { searchParams: request.routeSearchParams }

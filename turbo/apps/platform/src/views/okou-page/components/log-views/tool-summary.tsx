@@ -19,8 +19,6 @@ import { formatSize } from "../network-badge.tsx";
 interface ToolSummaryProps {
   operation: ToolOperation;
   searchTerm?: string;
-  currentMatchIndex?: number;
-  matchStartIndex?: number;
   timestamp?: string;
 }
 
@@ -106,8 +104,6 @@ function ToolSummaryHeader({
 export function ToolSummary({
   operation,
   searchTerm,
-  currentMatchIndex,
-  matchStartIndex,
   timestamp,
 }: ToolSummaryProps) {
   const { t } = useTranslation();
@@ -133,13 +129,7 @@ export function ToolSummary({
       : null;
 
   const keyParamElement =
-    searchTerm && keyParam
-      ? highlightText(keyParam, {
-          searchTerm,
-          currentMatchIndex,
-          matchStartIndex,
-        }).element
-      : keyParam;
+    searchTerm && keyParam ? highlightText(keyParam, searchTerm) : keyParam;
 
   // Get error message to display in header
   const errorMessage = isError && result?.content ? result.content : undefined;
@@ -175,12 +165,7 @@ export function ToolSummary({
           )}
 
           {result && (
-            <ToolResultDetails
-              result={result}
-              searchTerm={searchTerm}
-              currentMatchIndex={currentMatchIndex}
-              matchStartIndex={matchStartIndex}
-            />
+            <ToolResultDetails result={result} searchTerm={searchTerm} />
           )}
         </div>
       </div>
@@ -325,35 +310,23 @@ function ToolInputDetails({
     return null;
   }
 
-  const formatValue = (val: unknown): string => {
-    if (typeof val === "string") {
-      return val.length > 50 ? `${val.slice(0, 47)}...` : val;
-    }
-    return stringifyUnknownValue(val);
-  };
-
-  const getFullValue = (val: unknown): string => {
-    if (typeof val === "string") {
-      return val;
-    }
-    return stringifyUnknownValue(val);
-  };
-
-  const fullText = entries
-    .map(([key, val]) => {
-      return `${key}: ${getFullValue(val)}`;
-    })
-    .join(", ");
-
+  const full: string[] = [];
+  const summary: string[] = [];
+  for (const [key, value] of entries) {
+    const text = stringifyUnknownValue(value);
+    const short =
+      typeof value === "string" && value.length > 50
+        ? `${value.slice(0, 47)}...`
+        : text;
+    full.push(`${key}: ${text}`);
+    summary.push(`${key}: ${short}`);
+  }
   return (
-    <span className="text-xs text-muted-foreground" aria-description={fullText}>
-      (
-      {entries
-        .map(([key, val]) => {
-          return `${key}: ${formatValue(val)}`;
-        })
-        .join(", ")}
-      )
+    <span
+      className="text-xs text-muted-foreground"
+      aria-description={full.join(", ")}
+    >
+      ({summary.join(", ")})
     </span>
   );
 }
@@ -361,13 +334,9 @@ function ToolInputDetails({
 function ToolResultDetails({
   result,
   searchTerm,
-  currentMatchIndex,
-  matchStartIndex,
 }: {
   result: NonNullable<ToolOperation["result"]>;
   searchTerm?: string;
-  currentMatchIndex?: number;
-  matchStartIndex?: number;
 }) {
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
@@ -402,11 +371,7 @@ function ToolResultDetails({
     content.toLowerCase().includes(searchTerm.toLowerCase());
 
   const contentElement = searchTerm
-    ? highlightText(content, {
-        searchTerm,
-        currentMatchIndex,
-        matchStartIndex,
-      }).element
+    ? highlightText(content, searchTerm)
     : content;
 
   if (isError) {

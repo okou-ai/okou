@@ -753,12 +753,10 @@ function AccountCodexResetDialog({
 
 export function AccountDropdown({
   onAccountAction,
-  hidePreferences = false,
   showSubscriptionEntry = false,
   showKeyboardShortcuts = false,
 }: {
   onAccountAction?: (action: AccountAction) => void;
-  hidePreferences?: boolean;
   showSubscriptionEntry?: boolean;
   /** Only surfaces that mount the shortcut help dialog list it under Help. */
   showKeyboardShortcuts?: boolean;
@@ -798,9 +796,6 @@ export function AccountDropdown({
     if (!open) {
       return;
     }
-    if (hidePreferences) {
-      return;
-    }
     // Refresh credit balances every time the menu opens so the displayed
     // remaining credits reflect the latest usage.
     detach(
@@ -824,7 +819,7 @@ export function AccountDropdown({
 
   return (
     <>
-      {!hidePreferences && showSubscriptionEntry && (
+      {showSubscriptionEntry && (
         <SidebarSubscriptionUsage resetPending={resetAction.actionPending} />
       )}
       <DropdownMenu onOpenChange={handleMenuOpenChange}>
@@ -846,23 +841,19 @@ export function AccountDropdown({
             display={accountDisplay}
             visible={accountVisible}
           />
-          {!hidePreferences && (
-            <AccountUsageGroup
-              onOpenCreditBalance={handleOpenCreditBalance}
-              onOpenModel={handleOpenModel}
-              onResetCodexUsage={handleOpenCodexReset}
-              resetPending={resetAction.actionPending}
-              subscriptionRowsCacheKey={subscriptionRowsCacheKey}
-              showSubscriptions={!showSubscriptionEntry}
-            />
-          )}
-          {!hidePreferences && (
-            <UnifiedSettingsGroup
-              labEnabled={labEnabled}
-              onAccountAction={handleAccountAction}
-              onOpenSettings={handleOpenSettings}
-            />
-          )}
+          <AccountUsageGroup
+            onOpenCreditBalance={handleOpenCreditBalance}
+            onOpenModel={handleOpenModel}
+            onResetCodexUsage={handleOpenCodexReset}
+            resetPending={resetAction.actionPending}
+            subscriptionRowsCacheKey={subscriptionRowsCacheKey}
+            showSubscriptions={!showSubscriptionEntry}
+          />
+          <UnifiedSettingsGroup
+            labEnabled={labEnabled}
+            onAccountAction={handleAccountAction}
+            onOpenSettings={handleOpenSettings}
+          />
           <AccountManagementGroup
             others={others}
             onSwitchSession={handleSwitchSession}

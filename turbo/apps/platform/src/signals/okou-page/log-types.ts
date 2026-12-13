@@ -10,109 +10,26 @@ import { i18n } from "../../i18n/index.ts";
 // Re-export from core contract to stay in sync with the API schema
 export type { LogStatus, TriggerSource };
 
-/** Build a display label for a trigger source. */
-function usesLarkIntegration(appendSystemPrompt: string | null | undefined) {
-  const isLark =
-    appendSystemPrompt
-      ?.split("# Current Integration\n")[1]
-      ?.startsWith("You are currently running inside: Lark\n") ?? false;
-  return isLark;
-}
-
-export function getTriggerSourceLabel(
-  source: TriggerSource,
-  appendSystemPrompt?: string | null,
-): string {
-  switch (source) {
-    case "web": {
-      return i18n.t(($) => {
-        return $.activity.sources.web;
-      });
-    }
-    case "wechat": {
-      return i18n.t(($) => {
-        return $.activity.sources.wechat;
-      });
-    }
-    case "discord": {
-      return i18n.t(($) => {
-        return $.activity.sources.discord;
-      });
-    }
-    case "slack": {
-      return i18n.t(($) => {
-        return $.activity.sources.slack;
-      });
-    }
-    case "teams": {
-      return i18n.t(($) => {
-        return $.activity.sources.teams;
-      });
-    }
-    case "feishu": {
-      // Historical Lark runs retain the shared Feishu source. Preserve their
-      // existing label only when the captured integration prompt identifies Lark.
-      const isLark = usesLarkIntegration(appendSystemPrompt);
-      return i18n.t(($) => {
-        return $.activity.sources[isLark ? "lark" : "feishu"];
-      });
-    }
-    case "lark": {
-      return i18n.t(($) => {
-        return $.activity.sources.lark;
-      });
-    }
-    case "email": {
-      return i18n.t(($) => {
-        return $.activity.sources.email;
-      });
-    }
-    case "telegram": {
-      return i18n.t(($) => {
-        return $.activity.sources.telegram;
-      });
-    }
-    case "agentphone": {
-      return i18n.t(($) => {
-        return $.activity.sources.agentphone;
-      });
-    }
-    case "github": {
-      return i18n.t(($) => {
-        return $.activity.sources.github;
-      });
-    }
-    case "test": {
-      return i18n.t(($) => {
-        return $.activity.sources.test;
-      });
-    }
-    case "agent": {
-      return i18n.t(($) => {
-        return $.activity.sources.agent;
-      });
-    }
-    case "webhook": {
-      return i18n.t(($) => {
-        return $.activity.sources.webhook;
-      });
-    }
-    case "proactive": {
-      return i18n.t(($) => {
-        return $.settings.dialog.sections.proactiveLearning.title;
-      });
-    }
-    case "automation-schedule": {
-      return i18n.t(($) => {
-        return $.activity.sources.automationSchedule;
-      });
-    }
-    case "automation-event": {
-      return i18n.t(($) => {
-        return $.activity.sources.automationEvent;
-      });
-    }
+/** Inspect shows the source recorded in the exported log. */
+export function getTriggerSourceLabel(source: TriggerSource): string {
+  if (source === "proactive") {
+    return i18n.t(($) => {
+      return $.settings.dialog.sections.proactiveLearning.title;
+    });
   }
+  if (source === "automation-schedule") {
+    return i18n.t(($) => {
+      return $.activity.sources.automationSchedule;
+    });
+  }
+  if (source === "automation-event") {
+    return i18n.t(($) => {
+      return $.activity.sources.automationEvent;
+    });
+  }
+  return i18n.t(($) => {
+    return $.activity.sources[source];
+  });
 }
 
 // Detail response - full log information

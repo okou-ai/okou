@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { ArtifactCatalogKind } from "@okouai/api-contracts/contracts/artifact-catalog";
-import { useGet, useLastLoadable } from "ccstate-react";
+import { useLastLoadable } from "ccstate-react";
 import {
   File,
   FileText,
@@ -16,30 +16,52 @@ import {
 import { cn } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 import type { CatalogArtifact } from "../../signals/artifacts-page/create-artifact-catalog-signals.ts";
-import type { ArtifactKind } from "../../signals/chat-page/artifact-card-signals.ts";
 import { classifyChatAttachment } from "../../signals/chat-page/parse-body-blocks.ts";
+import { artifactKindTitle } from "../okou-page/artifact-display.ts";
 import { ArtifactThumbnailImage } from "../okou-page/artifact-thumbnail.tsx";
-import {
-  FilePreviewIcon,
-  getFilePreviewAccentClass,
-} from "../okou-page/file-preview-icon.tsx";
+import { FilePreviewIcon } from "../okou-page/file-preview-icon.tsx";
 import { officeFilePreviewKind } from "../okou-page/office-file-preview.ts";
 import {
   TEMPLATE_TILE_COVER,
   TEMPLATE_TILE_MEDIA,
 } from "../okou-page/template-tile.ts";
 
-export type ArtifactCatalogAppearance = "card" | "gallery";
 type ArtifactDisplayKind =
-  ArtifactCatalogKind | ArtifactKind | "document" | "spreadsheet";
+  | ArtifactCatalogKind
+  | "markdown"
+  | "text"
+  | "audio"
+  | "video"
+  | "document"
+  | "data"
+  | "spreadsheet";
 
 export function artifactGalleryKind(
   artifact: CatalogArtifact,
 ): ArtifactDisplayKind {
-  return artifact.kind === "file"
-    ? (officeFilePreviewKind(artifact.title) ??
-        classifyChatAttachment({ filename: artifact.title }))
-    : artifact.kind;
+  if (artifact.kind !== "file") {
+    return artifact.kind;
+  }
+  const kind =
+    officeFilePreviewKind(artifact.title) ??
+    classifyChatAttachment({ filename: artifact.title });
+  switch (kind) {
+    case "html": {
+      return "hosted-site";
+    }
+    case "csv": {
+      return "spreadsheet";
+    }
+    case "pdf": {
+      return "document";
+    }
+    case "json": {
+      return "data";
+    }
+    default: {
+      return kind;
+    }
+  }
 }
 
 export function artifactKindIcon(
@@ -48,7 +70,7 @@ export function artifactKindIcon(
 ): ReactNode {
   return kind === "presentation" ? (
     <Presentation size={size} />
-  ) : kind === "hosted-site" || kind === "html" ? (
+  ) : kind === "hosted-site" ? (
     <Globe size={size} />
   ) : kind === "image" ? (
     <Image size={size} />
@@ -60,12 +82,9 @@ export function artifactKindIcon(
     <MessagesSquare size={size} />
   ) : kind === "audio" ? (
     <Music size={size} />
-  ) : kind === "csv" || kind === "json" || kind === "spreadsheet" ? (
+  ) : kind === "data" || kind === "spreadsheet" ? (
     <Table2 size={size} />
-  ) : kind === "document" ||
-    kind === "markdown" ||
-    kind === "pdf" ||
-    kind === "text" ? (
+  ) : kind === "document" || kind === "markdown" || kind === "text" ? (
     <FileText size={size} />
   ) : (
     <File size={size} />
@@ -74,63 +93,7 @@ export function artifactKindIcon(
 
 export function useArtifactKindLabel(kind: ArtifactDisplayKind): string {
   const { t } = useTranslation();
-  if (kind === "csv" || kind === "spreadsheet") {
-    return t(($) => {
-      return $.artifacts.kinds.spreadsheet;
-    });
-  }
-  if (kind === "markdown") {
-    return t(($) => {
-      return $.artifacts.kinds.markdown;
-    });
-  }
-  if (kind === "pdf" || kind === "document") {
-    return t(($) => {
-      return $.artifacts.kinds.document;
-    });
-  }
-  if (kind === "text") {
-    return t(($) => {
-      return $.artifacts.kinds.text;
-    });
-  }
-  if (kind === "json") {
-    return t(($) => {
-      return $.artifacts.kinds.data;
-    });
-  }
-  if (kind === "audio") {
-    return t(($) => {
-      return $.artifacts.kinds.audio;
-    });
-  }
-  return kind === "presentation"
-    ? t(($) => {
-        return $.artifacts.kinds.presentation;
-      })
-    : kind === "hosted-site" || kind === "html"
-      ? t(($) => {
-          return $.artifacts.kinds.hostedSite;
-        })
-      : kind === "image"
-        ? t(($) => {
-            return $.artifacts.kinds.image;
-          })
-        : kind === "video"
-          ? t(($) => {
-              return $.artifacts.kinds.video;
-            })
-          : kind === "avatar"
-            ? t(($) => {
-                return $.artifacts.kinds.avatar;
-              })
-            : kind === "shared-thread"
-              ? t(($) => {
-                  return $.artifacts.kinds.sharedConversation;
-                })
-              : t(($) => {
-                  return $.artifacts.kinds.file;
-                });
+  return artifactKindTitle(kind, t);
 }
 
 function useArtifactKindIconLabel(kind: ArtifactCatalogKind): string {
@@ -144,44 +107,15 @@ function useArtifactKindIconLabel(kind: ArtifactCatalogKind): string {
   );
 }
 
-function ArtifactKindIcon({ kind }: { readonly kind: ArtifactCatalogKind }) {
-  const label = useArtifactKindIconLabel(kind);
-  return (
-    <span
-      role="img"
-      aria-label={label}
-      data-testid={`artifact-catalog-kind-icon-${kind}`}
-      className="pointer-events-none absolute left-3 top-3 z-10 inline-flex h-8 w-8 items-center justify-center rounded-full bg-black/55 text-white shadow-sm ring-1 ring-white/15"
-    >
-      {artifactKindIcon(kind, 16)}
-    </span>
-  );
-}
-
 function ArtifactCatalogFallbackPreview({
   artifact,
-  appearance,
 }: {
   readonly artifact: CatalogArtifact;
-  readonly appearance: ArtifactCatalogAppearance;
 }) {
   const kindIconLabel = useArtifactKindIconLabel(artifact.kind);
   const showsFileFormat = artifact.kind === "file";
   return (
-    <span
-      className={cn(
-        "relative flex h-full w-full items-center justify-center overflow-hidden p-6",
-        // A gallery fallback sits on the tile frame's own ground.
-        appearance !== "gallery" &&
-          cn("bg-gradient-to-br", getFilePreviewAccentClass(artifact.title)),
-      )}
-    >
-      {appearance === "card" && (
-        <>
-          <span className="absolute inset-0 bg-[radial-gradient(circle_at_top,rgba(255,255,255,0.45),transparent_55%)] dark:bg-[radial-gradient(circle_at_top,rgba(255,255,255,0.08),transparent_55%)]" />
-          <span className="absolute inset-x-0 top-0 h-10 bg-gradient-to-b from-black/10 to-transparent" />
-        </>
-      )}
+    <span className="relative flex h-full w-full items-center justify-center overflow-hidden p-6">
       <span
         role={showsFileFormat ? undefined : "img"}
         aria-label={showsFileFormat ? undefined : kindIconLabel}
@@ -210,32 +144,20 @@ function ArtifactCatalogFallbackPreview({
 /** Reuse the catalog's producer-owned thumbnail and broken-image state. */
 export function ArtifactCatalogCover({
   artifact,
-  appearance = "gallery",
 }: {
   readonly artifact: CatalogArtifact;
-  readonly appearance?: ArtifactCatalogAppearance;
 }) {
-  const gallery = appearance === "gallery";
   const thumbnailLoadable = useLastLoadable(artifact.thumbnailUrl$);
   const thumbnailUrl =
     thumbnailLoadable.state === "hasData" ? thumbnailLoadable.data : null;
   const fallbackPreview = (
-    <ArtifactCatalogFallbackPreview
-      artifact={artifact}
-      appearance={appearance}
-    />
+    <ArtifactCatalogFallbackPreview artifact={artifact} />
   );
-  const thumbnailFailed = useGet(artifact.thumbnailLoad.status$) === "error";
-  const kindCoverShown =
-    artifact.kind !== "file" && (thumbnailUrl === null || thumbnailFailed);
   const content = thumbnailUrl ? (
     <ArtifactThumbnailImage
       src={thumbnailUrl}
       load={artifact.thumbnailLoad}
-      className={cn(
-        "h-full w-full",
-        gallery ? "object-contain" : "object-cover",
-      )}
+      className="h-full w-full object-contain"
       fallback={fallbackPreview}
       testId="artifact-catalog-thumbnail"
     />
@@ -250,17 +172,10 @@ export function ArtifactCatalogCover({
         // A gallery cover is a template tile: the same frame, hairline and
         // ground as the template picker and the home shelves, and the same
         // hover, the cover easing closer inside a frame that stays put.
-        gallery ? TEMPLATE_TILE_MEDIA : "bg-background",
+        TEMPLATE_TILE_MEDIA,
       )}
     >
-      {gallery ? (
-        <span className={TEMPLATE_TILE_COVER}>{content}</span>
-      ) : (
-        content
-      )}
-      {gallery || kindCoverShown ? null : (
-        <ArtifactKindIcon kind={artifact.kind} />
-      )}
+      <span className={TEMPLATE_TILE_COVER}>{content}</span>
     </span>
   );
 }

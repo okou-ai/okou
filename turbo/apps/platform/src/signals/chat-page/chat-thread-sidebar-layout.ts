@@ -8,7 +8,7 @@ import {
   chatListWidth$,
   commitChatListWidth$,
   createResizeMask,
-  resizePointerClientX,
+  bindWorkspaceResize,
   setLiveChatListWidth$,
   setStoredChatListHidden$,
   storedChatListHidden$,
@@ -278,95 +278,36 @@ const startChatThreadSidebarResize$ = command(
     handle.setPointerCapture(pointerId);
     const dragMaskEl = get(chatThreadSidebarDragMaskEl$);
 
-    let finishing = false;
-    function resetResize(): Promise<void> | undefined {
-      if (dragSignal.aborted || finishing) {
-        return;
-      }
-      finishing = true;
-      dragMaskEl.remove();
-      if (handle.hasPointerCapture(pointerId)) {
-        handle.releasePointerCapture(pointerId);
-      }
-      return set(finishChatThreadSidebarResize$, dragSignal, ownerSignal);
-    }
-
-    function moveResize(pointerX: number): void {
-      if (dragSignal.aborted || finishing || !Number.isFinite(pointerX)) {
-        return;
-      }
-      const next = sidebarDragLayout(
-        geometry,
-        pointerX - grabOffset,
-        listFolded,
-      );
-      listFolded = next.listHidden;
-      // At a limit the cursor points the only way the divider can still go.
-      dragMaskEl.style.cursor = next.atMax
-        ? "e-resize"
-        : next.atMin
-          ? "w-resize"
-          : "col-resize";
-      set(resizeSidebar$, widthKey, next, geometry.listWidth, dragSignal);
-    }
-
-    function endPointerResize(event: PointerEvent): Promise<void> | undefined {
-      if (event.pointerId !== pointerId || dragSignal.aborted || finishing) {
-        return;
-      }
-      const pointerX =
-        event.type === "pointerup" ? resizePointerClientX(event) : null;
-      if (pointerX !== null) {
-        moveResize(pointerX);
-      }
-      return resetResize();
-    }
-
-    handle.addEventListener(
-      "pointermove",
-      onDomEventFn<PointerEvent>((event) => {
-        if (event.pointerId !== pointerId || dragSignal.aborted || finishing) {
-          return;
-        }
-        if (event.buttons === 0) {
-          return resetResize();
-        }
-        moveResize(event.clientX);
-        return;
-      }),
-      { signal: dragSignal },
-    );
-    handle.addEventListener("pointerup", onDomEventFn(endPointerResize), {
-      signal: dragSignal,
-    });
-    handle.addEventListener("pointercancel", onDomEventFn(endPointerResize), {
-      signal: dragSignal,
-    });
-    handle.addEventListener(
-      "lostpointercapture",
-      onDomEventFn(endPointerResize),
+    const moveResize = bindWorkspaceResize(
       {
-        signal: dragSignal,
+        handle,
+        pointerId,
+        mask: dragMaskEl,
+        onMove: (pointerX) => {
+          const next = sidebarDragLayout(
+            geometry,
+            pointerX - grabOffset,
+            listFolded,
+          );
+          listFolded = next.listHidden;
+          // At a limit the cursor points the only way the divider can still go.
+          dragMaskEl.style.cursor = next.atMax
+            ? "e-resize"
+            : next.atMin
+              ? "w-resize"
+              : "col-resize";
+          set(resizeSidebar$, widthKey, next, geometry.listWidth, dragSignal);
+        },
+        finish: () => {
+          return set(finishChatThreadSidebarResize$, dragSignal, ownerSignal);
+        },
+        onAbort: () => {
+          dragMaskEl.style.cursor = "col-resize";
+          set(internalChatThreadSidebarResizing$, false);
+        },
       },
+      dragSignal,
     );
-    window.addEventListener("blur", onDomEventFn(resetResize), {
-      signal: dragSignal,
-    });
-
-    dragSignal.addEventListener(
-      "abort",
-      () => {
-        if (handle.hasPointerCapture(pointerId)) {
-          handle.releasePointerCapture(pointerId);
-        }
-        dragMaskEl.remove();
-        dragMaskEl.style.cursor = "col-resize";
-        set(internalChatThreadSidebarResizing$, false);
-      },
-      { once: true },
-    );
-
-    document.body.append(dragMaskEl);
     set(internalChatThreadSidebarResizing$, true);
     // Freeze a measurable seam before cancelling an in-flight width animation.
     if (handleRect.width > 0) {
