@@ -470,13 +470,23 @@ escape the installed-reader inventory. Android builds also run for canonical
 contract/validator/binding changes. Regeneration and native ownership commands
 belong in the [Android README](../android/README.md#canonical-api-bindings-and-transport).
 
-The native two-proof policy applies independently: an available, verified
-Android floor raise can prove a breaking change, or a matching Android-only
-`2xx` response transform can preserve the old body. Transform entries belong in
+**Pre-launch policy:** Android is not publicly released on an app store yet, so
+do not add Android backward-compatibility logic, response transforms, or retired
+route bindings. Keep
 [`client-transforms/android.ts`](../turbo/packages/api-contracts/src/client-transforms/android.ts)
-and their actual runtime route; a proof for another client never covers Android.
-Request/error/route changes cannot be proven by a success transform. Lowered or
-removed floors and unreachable transforms fail as for Desktop/iOS.
+empty and keep
+[`android-routes.ts`](../turbo/packages/api-contracts/src/runtime-api-schema/android-routes.ts)
+limited to current `kotlinRouteBindings`. When an API change breaks older
+Android builds, raise `minimumSupportedVersion` directly in
+[`android-client-compatibility.json`](../turbo/apps/api/src/lib/android-client-compatibility.json)
+instead of maintaining compatibility shims. Revisit this policy only after
+public store launch.
+
+The runtime compatibility gate still enforces the Android floor policy: a
+verified floor raise proves breaking changes (up to the published version
+reported by the oracle below), and lowered or removed floors and unreachable
+transforms fail as for Desktop/iOS. A proof for another client never covers
+Android.
 
 The Android publication oracle reads `release.version` from the same public
 `GET https://api.okou.ai/api/android/updates` discovery used by the installed

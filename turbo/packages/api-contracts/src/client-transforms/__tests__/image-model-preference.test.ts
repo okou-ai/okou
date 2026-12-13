@@ -1,13 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { fromJSONSchema, type core } from "zod";
 
-import { androidResponseTransforms } from "../android";
 import { iosResponseTransforms } from "../ios";
 import { selectClientResponseTransforms } from "../select";
 import production from "./fixtures/image-preferences-production.json";
 
 // Exact 200 schemas from the runtime-api-compat-report current.json artifact
-// of run 48519682931 (2026-12-10). Both native owners share these shapes.
+// of run 48519682931 (2026-12-10).
 const previousPreferenceSchema = fromJSONSchema(
   production.preference as core.JSONSchema.JSONSchema,
 );
@@ -24,16 +23,13 @@ const preference = {
   updatedAt: null,
 };
 
-describe.each([
-  { client: "iOS", registry: iosResponseTransforms },
-  { client: "Android", registry: androidResponseTransforms },
-])("image preference compatibility for $client", ({ client, registry }) => {
+describe("image preference compatibility for iOS", () => {
   it.each(["GET", "PUT", "PATCH"])(
     "keeps %s preferences readable by the production contract",
     (method) => {
       const selected = selectClientResponseTransforms({
-        transforms: registry,
-        client,
+        transforms: iosResponseTransforms,
+        client: "iOS",
         version: "0.122.1",
         method,
         path: "/api/user-model-preference",
@@ -59,8 +55,8 @@ describe.each([
   it("keeps the model list readable without altering the stored choice", () => {
     const body = { preference, models: [] };
     const selected = selectClientResponseTransforms({
-      transforms: registry,
-      client,
+      transforms: iosResponseTransforms,
+      client: "iOS",
       version: "0.122.1",
       method: "GET",
       path: "/api/v2/models",
@@ -92,8 +88,8 @@ describe.each([
       selectedExpandedImageModel: "google/gemini-nano-banana-2.1",
     };
     const selected = selectClientResponseTransforms({
-      transforms: registry,
-      client,
+      transforms: iosResponseTransforms,
+      client: "iOS",
       version: "0.122.1",
       method: "GET",
       path: "/api/user-model-preference",
@@ -103,25 +99,5 @@ describe.each([
       return entry.transform(current);
     }, body);
     expect(previousPreferenceSchema.parse(compatible)).toStrictEqual(body);
-  });
-});
-
-describe("expanded image preferences on Android builds with the tolerant reader", () => {
-  it.each([
-    { method: "GET", path: "/api/v2/models" },
-    { method: "PATCH", path: "/api/user-model-preference" },
-  ])("preserves Nano Banana 3 in $method $path", ({ method, path }) => {
-    const transforms = (version: string) => {
-      return selectClientResponseTransforms({
-        transforms: androidResponseTransforms,
-        client: "Android",
-        version,
-        method,
-        path,
-        status: 200,
-      });
-    };
-    expect(transforms("0.134.0")).toHaveLength(1);
-    expect(transforms("0.134.1")).toEqual([]);
   });
 });

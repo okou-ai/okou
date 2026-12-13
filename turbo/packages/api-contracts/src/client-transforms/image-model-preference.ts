@@ -3,13 +3,11 @@ import { modelsV2Contract } from "../contracts/models";
 import { userModelPreferenceContract } from "../contracts/user-model-preference";
 import type { ClientResponseTransform } from "./types";
 
-// Old native app -> new API: installed response contracts cannot decode Nano
+// Old iOS app -> new API: installed response contracts cannot decode Nano
 // Banana 3. Omit only that optional value, preserving the member's stored choice.
-// Android builds after 0.134.0 read expanded image IDs as optional strings.
-// Keep the iOS transform until iOS adopts that model. Remove each transform
-// when its native floor excludes incompatible builds (#55486).
-const LAST_ANDROID_LEGACY_IMAGE_MODEL_VERSION = "0.134.0";
-
+// Remove these transforms, route mounts, registries and tests once the enforced
+// iOS floor excludes incompatible builds (#55486). Android is pre-launch and
+// uses its minimum supported version floor instead of response transforms.
 function nativeImagePreference<
   T extends { readonly selectedExpandedImageModel?: ExpandedImageModel },
 >(preference: T) {
@@ -24,32 +22,28 @@ export const imageModelPreferenceTransforms: readonly ClientResponseTransform[] 
     userModelPreferenceContract.get,
     userModelPreferenceContract.update,
     userModelPreferenceContract.updateImageModel,
-  ].flatMap((route) => {
-    return (["ios", "android"] as const).map((client) => {
-      return {
-        client,
-        method: route.method,
-        path: route.path,
-        status: 200,
-        maxVersion:
-          client === "android" ? LAST_ANDROID_LEGACY_IMAGE_MODEL_VERSION : null,
-        since: "#55473",
-        transform: (body) => {
-          return nativeImagePreference(route.responses[200].parse(body));
-        },
-      };
-    });
+  ].map((route) => {
+    return {
+      client: "ios",
+      method: route.method,
+      path: route.path,
+      status: 200,
+      maxVersion: null,
+      since: "#55473",
+      transform: (body) => {
+        return nativeImagePreference(route.responses[200].parse(body));
+      },
+    };
   });
 
 export const modelListImagePreferenceTransforms: readonly ClientResponseTransform[] =
-  (["ios", "android"] as const).map((client) => {
-    return {
-      client,
+  [
+    {
+      client: "ios",
       method: modelsV2Contract.list.method,
       path: modelsV2Contract.list.path,
       status: 200,
-      maxVersion:
-        client === "android" ? LAST_ANDROID_LEGACY_IMAGE_MODEL_VERSION : null,
+      maxVersion: null,
       since: "#55473",
       transform: (body) => {
         const parsed = modelsV2Contract.list.responses[200].parse(body);
@@ -58,5 +52,5 @@ export const modelListImagePreferenceTransforms: readonly ClientResponseTransfor
           preference: nativeImagePreference(parsed.preference),
         };
       },
-    };
-  });
+    },
+  ];
