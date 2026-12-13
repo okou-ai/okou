@@ -378,7 +378,6 @@ export function ComposerRemoteDevicesMenu({
         )}
       >
         <ChatConnectorMenu
-          bounded
           signals={signals}
           onOpenAddDialog={onOpenAddDialog}
           footer={

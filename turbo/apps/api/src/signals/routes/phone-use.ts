@@ -587,9 +587,9 @@ const ownedThread$ = command(
   },
 );
 // Surface: old web/app -> API. Pre-cutover Web bundles still read chatGrant$ or
-// submit grant$ for Chat-scoped Phone Use access. Keep these DB-free responses
-// until the replacement Web app is live and the Web client-version floor
-// excludes pre-cutover bundles (#55971).
+// submit grant$ for Chat-scoped Phone Use access. Keep these phone_use_grants-
+// free responses until the replacement Web app is live and the Web
+// client-version floor excludes pre-cutover bundles (#55971).
 const chatGrant$ = command(async ({ get, set }, signal: AbortSignal) => {
   const { threadId } = get(pathParamsOf(contract.chatGrant));
   await set(ownedThread$, threadId, signal);

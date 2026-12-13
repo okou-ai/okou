@@ -540,11 +540,9 @@ export function ChatConnectorMenu({
   signals,
   footer,
   onOpenAddDialog,
-  bounded = false,
 }: {
   readonly signals: ComposerSignals;
   readonly footer: ReactNode;
-  readonly bounded?: boolean;
   readonly onOpenAddDialog: () => void;
 }) {
   const { entries, loading, failed, error } = useConnectorOverview(signals);
@@ -553,22 +551,17 @@ export function ChatConnectorMenu({
   const setComputerUseDownloadDialogOpen = useSet(
     signals.computer.setComputerUseDownloadDialogOpen$,
   );
-  const showSearch = bounded || entries.length > 20;
-  const filtered =
-    showSearch && ui.popoverSearch.trim()
-      ? entries.filter((entry) => {
-          return entry.label
-            .toLowerCase()
-            .includes(ui.popoverSearch.toLowerCase());
-        })
-      : entries;
+  const filtered = ui.popoverSearch.trim()
+    ? entries.filter((entry) => {
+        return entry.label
+          .toLowerCase()
+          .includes(ui.popoverSearch.toLowerCase());
+      })
+    : entries;
   return (
     <ComposerConnectorMenuShell
-      bounded={bounded}
       loading={loading}
-      hasContent={entries.length > 0 || failed}
       error={error}
-      showSearch={showSearch}
       search={ui.popoverSearch}
       onSearchChange={searchConnectors}
       onOpenAddDialog={onOpenAddDialog}

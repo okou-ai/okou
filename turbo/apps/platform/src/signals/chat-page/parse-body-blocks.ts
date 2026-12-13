@@ -653,7 +653,7 @@ class WalletActionTokenizer extends Tokenizer {
   }
 }
 
-function createComputerAuthorizationBlock(
+function createBrowserAuthorizationBlock(
   url: string,
 ): CardDescriptorBlock | null {
   const browserAuthorization = parseBrowserAuthorizationUrl(url);
@@ -841,9 +841,9 @@ function createActionBlockFromUrl(
     return elicitationAction;
   }
 
-  const computerAuthorization = createComputerAuthorizationBlock(url);
-  if (computerAuthorization) {
-    return computerAuthorization;
+  const browserAuthorization = createBrowserAuthorizationBlock(url);
+  if (browserAuthorization) {
+    return browserAuthorization;
   }
 
   const planUpgrade = parsePlanUpgradeUrl(url);
