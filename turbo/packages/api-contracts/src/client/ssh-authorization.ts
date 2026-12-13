@@ -7,20 +7,6 @@ import type { ClientDescriptor } from "./types";
 export const sshAuthorizationContract: ClientDescriptor<
   typeof OriginalSshAuthorizationContract
 > = {
-  create: {
-    method: "POST",
-    path: "/api/ssh/authorizations",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      409: true,
-      410: true,
-      503: true,
-    },
-  },
   get: {
     method: "GET",
     path: "/api/ssh/authorizations/:id",
@@ -38,20 +24,6 @@ export const sshAuthorizationContract: ClientDescriptor<
   approve: {
     method: "POST",
     path: "/api/ssh/authorizations/:id/approve",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      409: true,
-      410: true,
-      503: true,
-    },
-  },
-  deny: {
-    method: "POST",
-    path: "/api/ssh/authorizations/:id/deny",
     statuses: {
       200: true,
       400: true,

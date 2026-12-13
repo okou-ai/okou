@@ -96,11 +96,6 @@ interface ComposerConnectorFixture {
   readonly completeOAuth: (connectionId: string) => void;
   readonly createdThreadRequests: readonly {
     readonly threadId: string | undefined;
-    readonly initialRemoteAccessOverrides?: readonly {
-      protocol: "ssh" | "vnc";
-      connectionId: string;
-      enabled: boolean;
-    }[];
   }[];
   readonly lifecycle: ReturnType<
     ReturnType<
@@ -510,21 +505,13 @@ export function createComposerConnectorHelpers(context: TestContext) {
     let oauthAttemptId = crypto.randomUUID();
     const createdThreadRequests: {
       threadId: string | undefined;
-      initialRemoteAccessOverrides?: readonly {
-        protocol: "ssh" | "vnc";
-        connectionId: string;
-        enabled: boolean;
-      }[];
     }[] = [];
     const lifecycle = installMessageExperienceChat({
       onRunCreate: options.onFirstRun,
       threadId: fixtureThreadId,
-      onThreadCreate: ({ clientThreadId, initialRemoteAccessOverrides }) => {
+      onThreadCreate: ({ clientThreadId }) => {
         createdThreadRequests.push({
           threadId: clientThreadId,
-          ...(initialRemoteAccessOverrides === undefined
-            ? {}
-            : { initialRemoteAccessOverrides }),
         });
       },
     });

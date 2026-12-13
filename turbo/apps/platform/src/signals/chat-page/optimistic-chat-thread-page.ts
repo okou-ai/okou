@@ -1,5 +1,4 @@
 import { suggestionFeedbacks } from "@okouai/api-contracts/contracts/suggestion-context";
-import type { InitialRemoteAccessOverride } from "@okouai/api-contracts/contracts/chat-remote-access";
 import { chatThreadsContract } from "@okouai/api-contracts/client/chat-threads";
 import type {
   ChatThreadWorkspace,
@@ -93,7 +92,6 @@ interface SendNewThreadMessageRequest {
   forward?: ChatForwardContext;
   /** Runs once the new thread is published, before its send is confirmed. */
   onOptimisticSend?: (threadId: string) => void;
-  initialRemoteAccessOverrides?: readonly InitialRemoteAccessOverride[];
   initialPhoneUse?: PhoneUseSelection;
   workspace?: ChatThreadWorkspace;
 }
@@ -342,7 +340,6 @@ async function createChatThread(
     readonly eventId: string;
     readonly modelSelection: ModelProviderSelection;
     readonly models: V2ModelsResponse;
-    readonly initialRemoteAccessOverrides?: readonly InitialRemoteAccessOverride[];
     readonly initialPhoneUse?: PhoneUseSelection;
     readonly workspace?: ChatThreadWorkspace;
   },
@@ -367,13 +364,6 @@ async function createChatThread(
           : { reasoningEffort: selectedEffort }),
         ...(args.title ? { title: args.title } : {}),
         ...(args.workspace ? { workspace: args.workspace } : {}),
-        ...(args.initialRemoteAccessOverrides?.length
-          ? {
-              initialRemoteAccessOverrides: [
-                ...args.initialRemoteAccessOverrides,
-              ],
-            }
-          : {}),
       },
       fetchOptions: { signal },
     }),
@@ -590,7 +580,6 @@ const reserveNewThreadSubmissionIdentity$ = command(
             title: request.title,
             userMessage,
             modelSelection,
-            initialRemoteAccessOverrides: request.initialRemoteAccessOverrides,
             initialPhoneUse: request.initialPhoneUse,
             workspace: request.workspace,
           }),
@@ -650,7 +639,6 @@ function newThreadRecordOptions(args: {
     eventId: identity.chatThreadEventId,
     modelSelection: resolved.modelSelection,
     models: resolved.models,
-    initialRemoteAccessOverrides: request.initialRemoteAccessOverrides,
     initialPhoneUse: request.initialPhoneUse,
     workspace: request.workspace,
   };

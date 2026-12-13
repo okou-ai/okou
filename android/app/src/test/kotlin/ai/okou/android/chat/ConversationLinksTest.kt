@@ -98,20 +98,6 @@ class ConversationLinksTest {
             ),
             conversationLink("/?settings=billing&billingView=plans"),
         )
-        assertEquals(
-            ConversationLink.Web(
-                "${BuildConfig.WEB_ORIGIN}/ssh/authorize/75000000-0000-4000-8000-000000000001"
-                    .toHttpUrl(),
-            ),
-            conversationLink("/ssh/authorize/75000000-0000-4000-8000-000000000001"),
-        )
-        assertEquals(
-            ConversationLink.Web(
-                "${BuildConfig.WEB_ORIGIN}/vnc/authorize/75000000-0000-4000-8000-000000000002"
-                    .toHttpUrl(),
-            ),
-            conversationLink("/vnc/authorize/75000000-0000-4000-8000-000000000002"),
-        )
         assertNull(conversationLink("/etc/passwd"))
         assertNull(conversationLink("/connectors/../etc/passwd"))
         assertNull(conversationLink("/connectors/%2e%2E/etc/passwd"))
@@ -144,7 +130,7 @@ class ConversationLinksTest {
     @Test
     fun remoteDeviceApprovalChatUrlDoesNotMisrouteAsPlainChatJump() {
         val query =
-            "remoteDeviceApproval=11111111-1111-4111-8111-111111111111&actionId=22222222-2222-4222-8222-222222222222&reason=SSH"
+            "remoteDeviceApproval=11111111-1111-4111-8111-111111111111&actionId=22222222-2222-4222-8222-222222222222&reason=Build"
         for (slash in listOf("", "/")) {
             val approval = "/chats/$CHAT_IN_PROJECT$slash?$query"
             assertEquals(

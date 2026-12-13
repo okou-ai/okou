@@ -344,15 +344,10 @@ describe("client contract import metadata", () => {
       source: "validators/chat-threads",
       imported: "composerDraftSchema",
     });
-    expect(bindings("ssh-connections")).toContainEqual({
-      name: "SSH_DISPLAY_NAME_MAX_LENGTH",
-      source: "validators/ssh-credentials",
-      imported: "SSH_DISPLAY_NAME_MAX_LENGTH",
-    });
-    expect(bindings("vnc-connections")).toContainEqual({
-      name: "VNC_HOST_MAX_LENGTH",
-      source: "contracts/vnc-transport",
-      imported: "VNC_HOST_MAX_LENGTH",
+    expect(bindings("browser")).toContainEqual({
+      name: "BROWSER_IDLE_LEASE_MINUTES",
+      source: "validators/browser",
+      imported: "BROWSER_IDLE_LEASE_MINUTES",
     });
     const routeModules = new Set<string>(
       clientContractImportManifest.map(({ module }) => {

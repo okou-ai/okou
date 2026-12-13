@@ -3185,51 +3185,6 @@
       "useThisFolder": "Utiliser ce dossier"
     }
   },
-  "cloudflareAccess": {
-    "affectedMembers_one": "{{count}} membre",
-    "affectedMembers_many": "",
-    "affectedMembers_other": "{{count}} membres",
-    "bindingUnavailable": "Indisponible",
-    "cancel": "Annuler",
-    "changed": "Ce Cloudflare Access a changé pendant la modification. Vos changements n'ont pas été enregistrés.",
-    "clientIdPlaceholder": "Collez le Client ID du Service Token",
-    "clientSecretPlaceholder": "Collez le Client Secret du Service Token",
-    "configuration": "Cloudflare Access",
-    "connectorAdvanced": "Paramètres avancés",
-    "connectorHint": "Pour les services protégés par Cloudflare Access.",
-    "connectorMissing": "Ce connecteur personnalisé n’est plus disponible.",
-    "connectorRemoval": "Cloudflare Access sera retiré à l’enregistrement",
-    "connectorUnavailable": "Cette configuration est indisponible. Choisissez-en une autre ou supprimez l’exigence d’accès.",
-    "customConnectors": "Connecteurs personnalisés",
-    "deleteHelp": "Supprimer ce Cloudflare Access ? Le Service Token enregistré ne pourra pas être récupéré. Vous devez d'abord relier vos propres hôtes à une autre configuration.",
-    "deleteUncertain": "Impossible de confirmer la suppression.",
-    "edit": "Modifier Cloudflare Access",
-    "failed": "Impossible d’enregistrer la modification Cloudflare Access.",
-    "forbidden": "Seuls les administrateurs de l'organisation peuvent modifier l'accès Cloudflare partagé.",
-    "impactChanged": "Les hôtes concernés ont changé. La modification n’a pas été appliquée.",
-    "inUse": "Ce Cloudflare Access est encore utilisé. Dissociez ou réassociez d’abord les hôtes et connecteurs personnalisés qui en dépendent.",
-    "invalidInput": "Certains paramètres Cloudflare Access ne sont pas valides. Vérifiez les champs et réessayez.",
-    "loadFailed": "Impossible de charger Cloudflare Access.",
-    "loading": "Chargement de Cloudflare Access…",
-    "manage": "Gérer Cloudflare Access",
-    "memberIdentifier": " (ID {{identifier}})",
-    "missing": "Ce Cloudflare Access n’est plus disponible. Sélectionnez-en un autre ou créez-en un.",
-    "nameUnavailable": "Nom indisponible",
-    "noConnectorAccess": "Sans Cloudflare Access",
-    "organization": "Organisation",
-    "personal": "Personnel",
-    "replace": "Remplacer le Service Token",
-    "resourceIdConflict": "Cet identifiant de ressource ne peut pas être utilisé.",
-    "revisionExhausted": "Cette configuration ne peut plus être mise à jour. Créez-en une nouvelle.",
-    "saveUncertain": "Échec de l’enregistrement.",
-    "scope": "Qui peut l'utiliser",
-    "title": "Cloudflare Access",
-    "unavailable": "Cloudflare Access n’est pas disponible pour ce compte.",
-    "unused": "Aucun de vos hôtes ne l'utilise",
-    "usedBy_one": "Utilisée par {{count}} de vos hôtes :",
-    "usedBy_many": "Utilisée par {{count}} de vos hôtes :",
-    "usedBy_other": "Utilisée par {{count}} de vos hôtes :"
-  },
   "connectorChatAccess": {
     "accountAccess": "Accès de {{account}}",
     "manageAccounts": "Gérer les comptes",
@@ -3428,9 +3383,6 @@
       "noConnectorsAlt": "Aucun connecteur",
       "otherCategory": "Autre",
       "remoteAccess": "Accès à distance",
-      "remoteControl": {
-        "type": "Type"
-      },
       "scope": {
         "aria": "Portée des connecteurs",
         "connected": "Connecté",
@@ -3604,6 +3556,7 @@
       "moreOptions": "Plus d'options",
       "toasts": {
         "connected": "Connecté",
+        "connectorMissing": "Ce connecteur personnalisé n’est plus disponible.",
         "created": "Créé \"{{connector}}\"",
         "deleted": "Connecteur personnalisé supprimé",
         "updated": "Mis à jour \"{{connector}}\""
@@ -4128,28 +4081,6 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "La requête a échoué"
-    }
-  },
-  "hostAuthorization": {
-    "blocked": {
-      "chat_busy": "Attendez la fin du Run en cours dans ce chat avant d’approuver.",
-      "host_changed": "La configuration de l’hôte a changé. Demandez un nouvel accès.",
-      "permissions_required": "Approuvez d’abord les autorisations du connecteur associées.",
-      "run_active": "Attendez la fin du Run à l’origine de la demande avant d’approuver.",
-      "run_unavailable": "Le Run à l’origine de la demande est indisponible. Demandez une nouvelle demande dans ce chat.",
-      "ssh_access_required": "Autorisez d’abord les hôtes SSH requis."
-    },
-    "effect": {
-      "ssh": "Autorise les commandes et transferts de fichiers avec cet utilisateur distant jusqu’à la désactivation de l’accès.",
-      "vnc": "Autorise l’affichage et le contrôle de ce bureau jusqu’à la désactivation de l’accès. Les hôtes SSH nécessitent une autorisation distincte."
-    },
-    "status": {
-      "approved": "Accès {{protocol}} autorisé",
-      "denied": "Accès {{protocol}} refusé",
-      "expired": "Demande {{protocol}} expirée",
-      "pending": "Accès {{protocol}}",
-      "revoked": "Accès {{protocol}} révoqué",
-      "stale": "Demande {{protocol}} modifiée"
     }
   },
   "ideation": {
@@ -5336,29 +5267,6 @@
       }
     }
   },
-  "privateNetworkDialog": {
-    "description": "Enregistrez un réseau pour connecter vos appareils.",
-    "discard": "Abandonner les modifications",
-    "discardHelp": "Vos identifiants et modifications non enregistrés seront effacés.",
-    "discardTitle": "Abandonner cette configuration ?",
-    "done": "Terminé",
-    "getCredentials": "Obtenir les identifiants",
-    "hideGuide": "Masquer le guide",
-    "notTested": "La connexion de l’appareil n’a pas été testée.",
-    "oauthCredentials": "Identifiants OAuth",
-    "pasteHelp": "Vous pouvez coller les deux en-têtes CF-Access dans l’un des champs.",
-    "saved": "Réseau enregistré",
-    "savedHelp": "Utilisez ce réseau lors de l’ajout d’un appareil."
-  },
-  "privateNetworkSettings": {
-    "cancelReplacement": "Annuler le remplacement",
-    "discard": "Abandonner les modifications",
-    "discardDescription": "Vos modifications n’ont pas été enregistrées.",
-    "discardTitle": "Abandonner les modifications ?",
-    "noConnections": "Aucune connexion pour le moment",
-    "replace": "Remplacer",
-    "saveChanges": "Enregistrer les modifications"
-  },
   "projects": {
     "attachLocalFolder": "Associer un dossier local",
     "back": "Back",
@@ -5469,30 +5377,11 @@
     "bannerTitle": "Comment utiliser l’accès à distance"
   },
   "remoteControlSetup": {
-    "addNetwork": "Ajouter un réseau",
-    "addNetworkInline": "Ajouter un réseau privé",
-    "allowedTags": "Tags autorisés",
-    "allowedTagsHelp": "Saisissez le tag complet, par exemple tag:okou.",
     "back": "Retour",
-    "catalogDescription": "Connectez vos applications, appareils et réseaux privés.",
+    "catalogDescription": "Connectez vos applications et vos appareils.",
     "computerUse": "Computer use",
-    "deleteNetwork": "Supprimer le réseau",
-    "editNetwork": "Modifier le réseau",
-    "failedLoad": "Impossible de charger cette étape. Vos saisies sont conservées dans le formulaire.",
-    "hideSecret": "Masquer la valeur saisie",
-    "linkedConnections": "Connexions utilisant ce réseau",
-    "loading": "Chargement…",
-    "networkCloudflareHelp": "Accéder aux appareils avec Cloudflare Access",
-    "networkCredentials": "Identifiants de connexion",
-    "networkEmptyTitle": "Aucun réseau ajouté pour le moment",
-    "networkProviderHelp": "Choisissez le réseau utilisé par votre appareil.",
-    "networkSettings": "Paramètres du réseau privé",
-    "networkTailscaleHelp": "Se connecter aux appareils avec Tailscale",
-    "networkTitle": "Réseaux privés",
     "next": "Continuer",
-    "resourceUnavailable": "Cette configuration n’est pas disponible ou vous n’y avez plus accès.",
-    "securelySaved": "Enregistré de manière sécurisée",
-    "showSecret": "Afficher la valeur saisie"
+    "resourceUnavailable": "Cette configuration n’est pas disponible ou vous n’y avez plus accès."
   },
   "remoteDesktop": {
     "connect": "Connexion",
@@ -5568,98 +5457,6 @@
     "saveFailed": "Impossible d’enregistrer la modification de l’appareil.",
     "title": "Appareils distants",
     "unavailable": "Cet appareil est indisponible."
-  },
-  "remoteNetworkGuide": {
-    "action": "Action",
-    "authKeys": "Keys → Auth keys",
-    "cf1c": "Zero Trust › Access controls › Service credentials › Service Tokens",
-    "cf2a": "Cliquez sur Create Service Token.",
-    "cf2b": "Saisissez Okou dans Name et choisissez une durée dans Service Token Duration.",
-    "cf2c": "Cliquez sur Generate token et laissez la page de résultat ouverte pour copier les identifiants.",
-    "cf2Title": "Créer un Service Token",
-    "cf3a": "Zero Trust › Access controls › Applications",
-    "cf3b": "Ouvrez l’application correspondant au nom d’hôte de l’appareil et ajoutez une règle dans Policies.",
-    "cf3d": "Enregistrez la règle sans modifier les règles existantes.",
-    "cf3Title": "Autoriser l’accès à l’application cible",
-    "cf4a": "Revenez à la page de résultat du token et copiez le Client ID dans le champ {{clientId}} d’Okou.",
-    "cf4b": "Copiez le Client Secret dans {{clientSecret}}. Laissez la page de résultat ouverte jusqu’à ce que les deux valeurs soient copiées.",
-    "cf4c": "Revenez au formulaire et cliquez sur {{saveAction}}.",
-    "cf4Title": "Saisir les identifiants de connexion",
-    "cfBlocker": "Demandez à l’administrateur de l’appareil de créer une application pour son nom d’hôte, puis reprenez la configuration.",
-    "cfBlockerTitle": "Vous ne trouvez pas l’application ?",
-    "clientId": "Client ID",
-    "clientIdHelp": "Copiez l’identifiant client de vos identifiants {{provider}}.",
-    "clientSecret": "Client Secret",
-    "clientSecretHelp": "Copiez le secret client des mêmes identifiants {{provider}}.",
-    "cloudflareTitle": "Configuration de la connexion Cloudflare",
-    "createdToken": "Le token Okou que vous venez de créer",
-    "downloadTailscale": "Télécharger Tailscale",
-    "existingCredentials": "Saisir des identifiants existants",
-    "fieldName": "Name",
-    "installedContinue": "Installé, continuer",
-    "installTailscaleHelp": "Installez Tailscale sur l’ordinateur à connecter, connectez-vous et laissez la connexion active.",
-    "missingTags": "Renseignez les Tags autorisés dans le formulaire, puis sélectionnez-les ici sous Tags.",
-    "next": "Continuer",
-    "Okou": "Okou",
-    "open": "Comment obtenir des identifiants de connexion ?",
-    "openCloudflare": "Ouvrir le tableau de bord Cloudflare",
-    "openPolicy": "Ouvrir Access controls dans un autre onglet",
-    "openTailscale": "Ouvrir Trust credentials",
-    "returnToForm": "Retour au formulaire",
-    "selector": "Include → Selector",
-    "serviceAuth": "Service Auth",
-    "serviceToken": "Service Token",
-    "tags": "Tags",
-    "tailscaleTitle": "Configuration de la connexion Tailscale",
-    "ts2a": "Sur la page Trust credentials, cliquez sur « + Credential », puis choisissez « OAuth ».",
-    "ts2Title": "Créer un identifiant OAuth",
-    "ts3a": "Définissez les deux valeurs suivantes dans les autorisations de l’identifiant.",
-    "ts3c": "Laissez les autres autorisations décochées.",
-    "ts3Title": "Définir les autorisations et les tags",
-    "ts4a": "Cliquez sur Generate credential et laissez la page Credential created ouverte pour copier l’identifiant.",
-    "ts4b": "Dans Okou, saisissez le Client ID dans {{clientId}} et le Client secret dans {{clientSecret}}.",
-    "ts4c": "Après avoir saisi les deux valeurs, cliquez sur « {{saveAction}} ».",
-    "ts4Title": "Générer et copier l’identifiant",
-    "tsBlocker": "Demandez à votre administrateur réseau de confirmer que vous pouvez gérer les identifiants ou de créer l’identifiant pour vous.",
-    "tsBlockerTitle": "Vous ne trouvez pas Credential ou OAuth ?",
-    "tsTag1": "Dans un nouvel onglet, ouvrez Access controls → Definitions → Tags, puis cliquez sur Create tag.",
-    "tsTag2": "Saisissez {{tagNames}} dans Tag name sans le préfixe tag:. Conservez le propriétaire administrateur par défaut et cliquez sur Save tag. Créez séparément chaque tag manquant.",
-    "tsTag3": "Revenez à la page des identifiants et sélectionnez le tag. Ne modifiez pas les règles d’accès existantes de l’ordinateur.",
-    "tsTagTitle": "Vous ne trouvez pas le tag ?",
-    "value": "Value",
-    "write": "Write"
-  },
-  "remoteNetworkScope": {
-    "acknowledge": "Je comprends que les membres concernés devront sélectionner un autre réseau avant de pouvoir réutiliser leurs connexions enregistrées.",
-    "addCloudflare": "Ajouter un réseau Cloudflare Access",
-    "addTailscale": "Ajouter un réseau Tailscale",
-    "adminRule": "Les administrateurs de l’organisation créent et gèrent les réseaux de l’organisation.",
-    "connectionCount_one": "Votre {{count}} connexion",
-    "connectionCount_many": "Used by {{count}} of your connections",
-    "connectionCount_other": "Vos {{count}} connexions",
-    "find": "Rechercher des réseaux privés",
-    "impactVisibility": "Les détails des connexions des autres membres restent privés.",
-    "keepEditing": "Continuer la modification",
-    "members": "Membres de l’organisation",
-    "networkName": "Nom du réseau",
-    "networkNameHelp": "Donnez au réseau un nom facile à reconnaître lorsque vous ajoutez un appareil.",
-    "networkNamePlaceholder": "Par exemple, réseau personnel ou réseau du bureau",
-    "noMatches": "Aucun réseau privé correspondant",
-    "onlyMe": "Moi uniquement",
-    "organizationGroup": "Réseaux de l’organisation",
-    "organizationHelp": "Les membres de {{organization}} peuvent utiliser ce réseau pour connecter des appareils.",
-    "personalGroup": "Réseaux personnels",
-    "personalHelp": "Vous seul pouvez utiliser ce réseau.",
-    "restrictAction": "Rendre personnel",
-    "restrictHelp": "Les connexions des autres membres restent enregistrées, mais ils devront sélectionner un autre réseau pour les réutiliser. Vos connexions ne sont pas affectées.",
-    "restrictTitle": "Réserver ce réseau à votre usage ?",
-    "reviewLoading": "Chargement des connexions concernées…",
-    "scopeConflict": "Le réseau ou les connexions qui lui sont associées ont changé. Votre brouillon est conservé. Rouvrez le réseau et vérifiez les derniers paramètres avant de modifier les personnes autorisées à l’utiliser.",
-    "scopeDescription": "Nommez le réseau et choisissez qui peut l’utiliser.",
-    "scopeSaved": "Les paramètres de partage du réseau sont enregistrés. Les autres modifications ne le sont pas encore. Enregistrez-les ou revenez aux détails du réseau.",
-    "scopeUnavailable": "Ce réseau n’est pas disponible ou vous n’avez plus les autorisations d’administration requises.",
-    "scopeUncertain": "Nous n'avons pas pu confirmer la modification. Les paramètres enregistrés n'ont pas été vérifiés.",
-    "unknownOrganization": "votre organisation"
   },
   "runErrors": {
     "actions": {
@@ -6467,42 +6264,8 @@
       "threads": "Fils de discussion"
     }
   },
-  "ssh": {
-    "errors": {
-      "configurationChanged": "Cet hôte a changé pendant la modification. Vos changements n'ont pas été enregistrés ; votre brouillon est conservé.",
-      "credentialChanged": "Cet identifiant a changé pendant la modification. Vos changements n'ont pas été enregistrés ; votre brouillon est conservé.",
-      "credentialInUse": "Ces identifiants sont utilisés. Réaffectez ou supprimez les hôtes concernés d’abord.",
-      "credentialUnavailable": "Ces identifiants SSH ne sont plus disponibles. Sélectionnez-en d’autres ou créez-en de nouveaux.",
-      "hostInUse": "Cet hôte SSH est utilisé par une route VNC. Sélectionnez un autre hôte SSH pour ces routes VNC, passez-les explicitement en accès direct ou supprimez-les avant de supprimer cet hôte.",
-      "hostUnavailable": "Cet hôte SSH n’est plus disponible. Revenez à la liste et choisissez un hôte existant.",
-      "invalidHost": "Saisissez un nom d’hôte ou une adresse IP sans protocole d’URL, chemin ni espaces.",
-      "invalidInput": "Certains paramètres SSH ne sont pas valides. Vérifiez les champs et réessayez.",
-      "revisionExhausted": "Cette configuration SSH ne peut plus être modifiée. Créez de nouveaux identifiants ou un nouvel hôte."
-    },
-    "label": "SSH",
-    "save": "Enregistrer",
-    "saveRecovery": {
-      "resourceIdConflict": "Cet identifiant de ressource ne peut pas être utilisé."
-    },
-    "unavailable": "L’accès SSH n’est pas disponible pour ce compte."
-  },
   "status": {
     "unread": "Non lu"
-  },
-  "tailscale": {
-    "changed": "Ce réseau Tailscale a changé. Vos changements n'ont pas été enregistrés ; votre brouillon est conservé.",
-    "deleteHelp": "Supprimer ce réseau ? Les identifiants enregistrés ne pourront pas être récupérés. Réassociez d'abord vos propres hôtes.",
-    "edit": "Modifier Tailscale",
-    "failed": "Impossible d'enregistrer la modification Tailscale.",
-    "forbidden": "Vous ne pouvez pas gérer ce réseau Tailscale. Les réseaux d'organisation nécessitent un administrateur.",
-    "inUse": "Vos hôtes SSH utilisent encore ce réseau. Réassociez-les ou supprimez-les d'abord.",
-    "invalid": "Certains paramètres Tailscale sont invalides. Vérifiez les champs et réessayez.",
-    "loadFailed": "Impossible de charger Tailscale.",
-    "loading": "Chargement de Tailscale…",
-    "missing": "Ce réseau Tailscale n'est plus disponible. Choisissez-en un autre ou créez-en un.",
-    "replace": "Remplacer les identifiants OAuth",
-    "title": "Tailscale",
-    "uncertain": "Échec de l’enregistrement."
   },
   "templates": {
     "actions": {
@@ -6595,62 +6358,6 @@
       "thread_many": "{{value}} fils",
       "thread_other": "{{value}} fils"
     }
-  },
-  "vnc": {
-    "connectionStatus": {
-      "reasons": {
-        "access_protocol_failure": "Le protocole de connexion Cloudflare a échoué.",
-        "access_rejected": "Cloudflare Access a refusé le jeton de service.",
-        "access_tls_failure": "La vérification du certificat de la passerelle Cloudflare a échoué.",
-        "authentication_failed": "L’authentification ou la vérification de l’identité du serveur a échoué.",
-        "disconnected": "Le serveur s’est déconnecté pendant la tentative de connexion.",
-        "invalid_credential": "Les identifiants enregistrés n’ont pas pu être utilisés.",
-        "kerberos_expired": "Les identifiants Kerberos ont expiré.",
-        "kerberos_non_renewable": "Les identifiants Kerberos ne peuvent pas être renouvelés.",
-        "kerberos_renewal_exhausted": "La limite de renouvellement des identifiants Kerberos a été atteinte.",
-        "network_failure": "Le transport de la connexion a échoué.",
-        "origin_tls_failure": "La vérification du certificat TLS d’origine a échoué.",
-        "protocol": "Le serveur n’a pas terminé le protocole de connexion sélectionné.",
-        "tailscale_unavailable": "Le pair Tailscale sélectionné est indisponible.",
-        "timed_out": "La tentative de connexion a expiré.",
-        "unsafe_destination": "La destination a été refusée par la politique réseau.",
-        "unsupported_profile": "Le serveur ne prend pas en charge le profil de sécurité sélectionné."
-      }
-    },
-    "credential": {
-      "inUse": "Supprimez les hôtes utilisant ces identifiants ou attribuez-leur d’autres identifiants avant de les supprimer."
-    },
-    "errors": {
-      "configurationChanged": "Cet hôte a changé depuis son ouverture.",
-      "credentialChanged": "Ces identifiants ont changé depuis leur ouverture.",
-      "credentialUnavailable": "Les identifiants sélectionnés ne sont plus disponibles.",
-      "hostUnavailable": "Cet hôte n’est plus disponible.",
-      "invalidHost": "Saisissez un nom d’hôte ou une adresse IP valides, sans URL, nom d’utilisateur ni port.",
-      "invalidInput": "Vérifiez la configuration VNC et réessayez.",
-      "invalidTrust": "Saisissez un ensemble valide de 8 certificats publics d’AC maximum, ne dépassant pas 64 KiB.",
-      "revisionExhausted": "Cette configuration ne peut plus être mise à jour. Créez-en une nouvelle."
-    },
-    "label": "VNC",
-    "native": {
-      "hostCount_one": "{{count}} hôte",
-      "hostCount_many": "{{count}} hôtes",
-      "hostCount_other": "{{count}} hôtes",
-      "impactConfirm": "Je comprends que les hôtes de ces membres resteront enregistrés, mais ne pourront pas se connecter tant que leurs propriétaires ne les auront pas réassociés.",
-      "impactSummary": "Éléments concernés : {{members}} et {{hosts}}. Leurs hôtes resteront enregistrés, mais ne pourront pas se connecter tant que leurs propriétaires ne les auront pas réassociés. Aucun hôte ne passera automatiquement en connexion directe.",
-      "inUse": "Vos hôtes SSH ou VNC utilisent encore ce réseau. Réassociez-les ou supprimez-les d’abord.",
-      "kdcRole": "Serveur d’authentification",
-      "rfbRole": "Bureau"
-    },
-    "saveRecovery": {
-      "resourceIdConflict": "Impossible de créer cette ressource."
-    },
-    "transport": {
-      "appleDhDestinationHelp": "Pour Apple DH, saisissez 127.0.0.1 ou ::1. Il s’agit de l’adresse de bouclage du Mac, accessible via l’hôte SSH sélectionné.",
-      "appleRsaSrpDestinationHelp": "Pour Apple RSA/SRP, saisissez 127.0.0.1 ou ::1 sur le Mac accessible via l’hôte SSH sélectionné.",
-      "appleSrpDestinationHelp": "Pour Apple Direct SRP, saisissez 127.0.0.1 ou ::1. Il s’agit de l’adresse de bouclage du Mac, accessible via l’hôte SSH sélectionné.",
-      "appleVncPasswordDestinationHelp": "Pour le mot de passe VNC classique, saisissez 127.0.0.1 ou ::1 sur le Mac joint par SSH enregistré."
-    },
-    "unavailable": "VNC n’est pas disponible dans cet espace de travail."
   },
   "workflows": {
     "automations": {

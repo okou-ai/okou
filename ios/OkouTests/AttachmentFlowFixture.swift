@@ -201,7 +201,7 @@ final class AttachmentFlowFixture: Sendable {
     case "/api/remotes/overview":
       return ChatHTTPResponse(
         body:
-          #"{"computerUseHosts":[],"cloudBrowserAvailable":true,"cloudBrowserEnabledByDefault":false,"sshHosts":[],"vncHosts":[]}"#
+          #"{"computerUseHosts":[],"cloudBrowserAvailable":true,"cloudBrowserEnabledByDefault":false}"#
       )
     case "/api/feature-switches/enabled": return ChatHTTPResponse(body: #"{"enabled":[]}"#)
     case "/api/v2/models": return userModelsResponse()

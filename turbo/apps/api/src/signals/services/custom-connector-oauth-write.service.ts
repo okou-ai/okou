@@ -25,7 +25,6 @@ import {
   type Column,
 } from "drizzle-orm";
 import { PgDialect, QueryBuilder } from "drizzle-orm/pg-core";
-import type { CustomConnectorNetworkSnapshot } from "./custom-connector-network-authority.service";
 import { customConnectorNetworkPublicationCondition } from "./custom-connector-network-publication";
 
 export const customConnectorOAuthStartResultSchema = object({
@@ -36,7 +35,6 @@ export const customConnectorOAuthStartResultSchema = object({
 
 interface CustomOAuthStart {
   readonly definitionUpdatedAt: Date;
-  readonly networkSnapshot?: CustomConnectorNetworkSnapshot;
   readonly orgId: string;
   readonly userId: string;
   readonly connectorId: string;
@@ -322,7 +320,6 @@ export function automaticNoAuthPublicationSql(
   preserveOAuth: boolean,
   network: {
     readonly definitionUpdatedAt: Date;
-    readonly networkSnapshot?: CustomConnectorNetworkSnapshot;
   },
 ): SQL {
   if (args.target.kind !== "custom" || args.authMethod !== "none") {

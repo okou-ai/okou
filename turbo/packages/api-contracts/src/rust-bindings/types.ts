@@ -27,8 +27,6 @@ import {
 } from "../contracts/webhooks";
 import { browserTypeBindings } from "./browser-types";
 import { ephemeralTaskTypeBindings } from "./ephemeral-task-types";
-import { sshTypeBindings } from "./ssh-types";
-import { vncTypeBindings } from "./vnc-types";
 
 export interface RustTypeBinding {
   readonly schema: ZodType;
@@ -71,14 +69,6 @@ export const rustTypeModuleDocs = [
   {
     rustModulePath: ["runners", "browser"],
     rustDoc: ["Private official Runner Browser authority DTOs."],
-  },
-  {
-    rustModulePath: ["runners", "ssh"],
-    rustDoc: ["Private Runner SSH authority DTOs."],
-  },
-  {
-    rustModulePath: ["runners", "vnc"],
-    rustDoc: ["Private Runner VNC credentials and current authorization DTOs."],
   },
   {
     rustModulePath: ["runners", "ephemeral_tasks"],
@@ -248,8 +238,6 @@ export const rustTypeBindings = [
   },
   ...browserTypeBindings,
   ...ephemeralTaskTypeBindings,
-  ...sshTypeBindings,
-  ...vncTypeBindings,
   {
     schema: modelProviderCodexRuntimeConfigSchema,
     rustModulePath: ["runners", "runs"],

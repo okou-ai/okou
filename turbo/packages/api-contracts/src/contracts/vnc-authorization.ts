@@ -8,10 +8,7 @@ import {
 } from "zod";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
-import {
-  hostAuthorizationSchema,
-  hostAuthorizationPermissionsSchema,
-} from "./host-authorization";
+import { hostAuthorizationSchema } from "./host-authorization";
 
 export const vncAuthorizationSchema = hostAuthorizationSchema.extend({
   requiredSshHosts: array(
@@ -43,19 +40,6 @@ const action = {
   responses,
 };
 export const vncAuthorizationContract = c.router({
-  create: {
-    method: "POST",
-    path: "/api/vnc/authorizations",
-    headers: authHeadersSchema,
-    body: object({
-      connectionId: uuid(),
-      reason: string().trim().min(1).max(500),
-      callbackPrompt: string().trim().min(1).max(200),
-      requiredPermissions: hostAuthorizationPermissionsSchema.default([]),
-    }).strict(),
-    responses,
-    summary: "Request access to one VNC host in the current Web Chat",
-  },
   get: {
     method: "GET",
     path: "/api/vnc/authorizations/:id",
@@ -68,11 +52,6 @@ export const vncAuthorizationContract = c.router({
     ...action,
     path: "/api/vnc/authorizations/:id/approve",
     summary: "Allow this chat to use the requested VNC host and continue",
-  },
-  deny: {
-    ...action,
-    path: "/api/vnc/authorizations/:id/deny",
-    summary: "Deny a VNC chat access request",
   },
   revoke: {
     ...action,

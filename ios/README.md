@@ -57,7 +57,7 @@ document-scan attachments where the device supports them. The native composer Co
 sheet supports service access, conversation account choices, permission grants, a
 Manus-style catalog (category chips, cards that connect with "+", connector detail
 pages) and
-connection, Cloud Browser, Computer Use, and SSH/VNC conversation access. Separate
+connection, Cloud Browser, and Computer Use. Separate
 setup/settings destinations open in Safari and refresh on return. An answer can be
 copied, shared as text, or shared as a workspace or public link to that exchange;
 artifact publishing remains on the web. Mail drafts and Desktop Shell authorizations
@@ -93,11 +93,6 @@ first message creates a conversation. Account overrides and current
 choices are saved before the first message; a failed initialization retains the
 draft for ordinary retry. An uncertain settings write requires fresh
 readback before another message can be sent.
-
-Debug and Staging builds accept `--ssh-access-cards` for on-demand native
-acceptance. This catalog renders the production transcript, SSH cards and detail
-sheet against an isolated `.invalid` HTTP fixture; it grants no real host access
-and bypasses authentication. The entry point is excluded from Release builds.
 
 ## Local setup
 

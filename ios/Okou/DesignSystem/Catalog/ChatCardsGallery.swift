@@ -133,8 +133,6 @@
         "\(base)/browser/authorize/preview_browser",
         "\(base)/computer-use/shell/authorize/75000000-0000-4000-8000-000000000061?threadId=\(threadID)&callbackPrompt=Continue+after+shell+approval",
         "\(base)/connectors/github/connect?threadId=\(threadID)&callbackPrompt=Continue+after+connecting+GitHub",
-        "\(base)/ssh/authorize/75000000-0000-4000-8000-000000000001",
-        "\(base)/vnc/authorize/75000000-0000-4000-8000-000000000002",
         "\(base)/browser/actions/\(token)?threadId=\(threadID)&callbackPrompt=Continue+after+sign+in",
         "\(base)/browsers/\(threadID)",
         "\(base)/banking/access?reason=Inspect+recent+cloud+invoices&threadId=\(threadID)&callbackPrompt=Continue+banking+check",

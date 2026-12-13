@@ -56,10 +56,7 @@
   "crates/runner-rpc-proto": "0.6.0",
   "crates/guest-home-mount": "0.2.152",
   "crates/linux-mountinfo": "0.2.0",
-  "crates/kerberos-worker": "0.3.11",
-  "crates/rfb-client": "0.25.12",
   "ios": "0.94.0",
-  "crates/kerberos-credentials": "0.2.0",
   "crates/okou-gateway": "1.10.0",
   "desktop": "1.10.2"
 }

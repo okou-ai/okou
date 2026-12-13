@@ -54,7 +54,6 @@ describe("Okou CLI program", () => {
       "proactive",
       "model",
       "connector",
-      "remote-control",
       "mcp",
       "run",
       "mail",

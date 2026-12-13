@@ -21,6 +21,8 @@ export const orgCustomConnectorCloudflareBindings = pgTable(
   },
   (table) => {
     return [
+      // Freeze writes from draining API instances until the next schema cutover.
+      check("chk_custom_connector_binding_retired", sql`false`),
       foreignKey({
         name: "fk_custom_connector_cloudflare_connector",
         columns: [table.connectorId, table.orgId],

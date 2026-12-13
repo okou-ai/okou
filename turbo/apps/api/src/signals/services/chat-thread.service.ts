@@ -23,7 +23,6 @@ import {
   type Indicators,
   persistedAttachmentSchema,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import type { InitialRemoteAccessOverride } from "@okouai/api-contracts/contracts/chat-remote-access";
 import type { ModelSettings } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import {
@@ -50,10 +49,7 @@ import {
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 
 import { settle } from "../utils";
-import {
-  pgBooleanDecoder,
-  pgTextDecoder,
-} from "../../lib/db-structured-result";
+import { pgTextDecoder } from "../../lib/db-structured-result";
 import {
   parseRawRows,
   pgTimestampWithoutTimezoneToDateSchema,
@@ -382,7 +378,6 @@ interface CreateChatThreadArgs {
   readonly workspaceId?: string | null;
   readonly codexServiceTier: CodexServiceTier | null;
   readonly committedThread?: ExistingChatThread;
-  readonly initialRemoteAccessOverrides?: readonly InitialRemoteAccessOverride[];
   /** Welcome delivery seeds one immutable message only for the winning INSERT. */
   readonly initialAssistantMessage?: string;
   readonly replayExisting?: false;
@@ -473,14 +468,6 @@ function createdThreadResult(thread: {
   return { kind: "created", id: thread.id, createdAt: thread.createdAt };
 }
 
-function initialRemoteOwnershipSelection(args: CreateChatThreadArgs) {
-  return {
-    owned: sql`${!args.initialRemoteAccessOverrides?.length}::boolean`.mapWith(
-      pgBooleanDecoder,
-    ),
-  };
-}
-
 /** The winning thread INSERT supplies the target; replays cannot invent a parent. */
 function createdChatRelationCtes(args: CreateChatThreadArgs) {
   if (args.sourceRunId === undefined) {
@@ -511,57 +498,45 @@ export const createChatThread$ = command(
       return args.committedThread;
     }
     const readDb = get(db$);
-    const [remoteOwnership] =
-      (args.initialRemoteAccessOverrides?.length ?? 0) > 0
-        ? await readDb
-            .select(initialRemoteOwnershipSelection(args))
-            .from(sql`(SELECT 1) AS initial_remote_ownership`)
-        : [{ owned: true }];
+    const plan = ordinaryChatThreadInsertPlan(args);
+    const [read] = await readDb
+      .with(...plan.defaults)
+      .select(ordinaryInitializationRead(plan))
+      .from(sql`(SELECT 1) AS initial_thread_values`);
     signal.throwIfAborted();
-    if (!remoteOwnership) {
-      throw new Error("Initial remote access ownership result is missing");
+    if (!read) {
+      throw new Error("Initial chat thread values are missing");
     }
-    if (remoteOwnership.owned) {
-      const plan = ordinaryChatThreadInsertPlan(args);
-      const [read] = await readDb
-        .with(...plan.defaults)
-        .select(ordinaryInitializationRead(plan))
-        .from(sql`(SELECT 1) AS initial_thread_values`);
-      signal.throwIfAborted();
-      if (!read) {
-        throw new Error("Initial chat thread values are missing");
-      }
-      const prepared = preparedOrdinaryThread(args, plan, read);
-      const db = set(writeDb$);
-      const insertion = normalChatInputInsertSql(
-        chatThreads,
-        prepared.values,
-        sql`true`,
-        sql`DO NOTHING`,
-        sql`${chatThreads.id}, ${chatThreads.createdAt}`,
-      );
-      const ctes = [
-        sql`created_chat_thread AS (${insertion})`,
-        ...createdChatRelationCtes(args),
-        ...chatThreadInitializationCtes({
-          orgId: args.orgId,
-          eventId: args.eventId,
-          thread: prepared.thread,
-          assistantMessage: args.initialAssistantMessage,
-        }),
-      ];
-      const [created] = parseRawRows(
-        initializedThreadRowSchema,
-        await db.execute(sql`WITH ${sql.join(ctes, sql`, `)}
+    const prepared = preparedOrdinaryThread(args, plan, read);
+    const db = set(writeDb$);
+    const insertion = normalChatInputInsertSql(
+      chatThreads,
+      prepared.values,
+      sql`true`,
+      sql`DO NOTHING`,
+      sql`${chatThreads.id}, ${chatThreads.createdAt}`,
+    );
+    const ctes = [
+      sql`created_chat_thread AS (${insertion})`,
+      ...createdChatRelationCtes(args),
+      ...chatThreadInitializationCtes({
+        orgId: args.orgId,
+        eventId: args.eventId,
+        thread: prepared.thread,
+        assistantMessage: args.initialAssistantMessage,
+      }),
+    ];
+    const [created] = parseRawRows(
+      initializedThreadRowSchema,
+      await db.execute(sql`WITH ${sql.join(ctes, sql`, `)}
           SELECT id, created_at::text AS "createdAt" FROM created_chat_thread`),
-      );
-      signal.throwIfAborted();
-      if (created) {
-        return {
-          ...createdThreadResult(created),
-          projectId: args.projectId ?? null,
-        };
-      }
+    );
+    signal.throwIfAborted();
+    if (created) {
+      return {
+        ...createdThreadResult(created),
+        projectId: args.projectId ?? null,
+      };
     }
     if (canReplayClientThread(args)) {
       // A conflicting INSERT may have waited for an uncommitted winner.
@@ -576,12 +551,7 @@ export const createChatThread$ = command(
         return { kind: "existing" as const, ...existing };
       }
     }
-    return remoteOwnership.owned
-      ? { kind: "client_thread_conflict" as const }
-      : {
-          kind: "invalid_remote_access_selection" as const,
-          message: "Remote access host not found",
-        };
+    return { kind: "client_thread_conflict" as const };
   },
 );
 

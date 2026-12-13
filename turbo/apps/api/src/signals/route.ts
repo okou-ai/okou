@@ -38,7 +38,6 @@ import { billingFeedbackRoutes } from "./routes/billing-feedback";
 import { billingRestoreRoutes } from "./routes/billing-restore";
 import { billingStatusRoutes } from "./routes/billing-status";
 import { billingUsagePackCreditsRoutes } from "./routes/billing-usage-pack-credits";
-import { tailscaleRoutes } from "./routes/tailscale";
 import { browserRoutes } from "./routes/browser";
 import { browserAuthorizationRoutes } from "./routes/browser-authorization";
 import { browserUserActionRoutes } from "./routes/browser-user-actions";
@@ -51,7 +50,6 @@ import { chatThreadRoutes } from "./routes/chat-threads";
 import { antigravityDeviceAuthRoutes } from "./routes/antigravity-device-auth";
 import { claudeCodeDeviceAuthRoutes } from "./routes/claude-code-device-auth";
 import { cliAuthRoutes } from "./routes/cli-auth";
-import { cloudflareAccessRoutes } from "./routes/cloudflare-access";
 import { codexDeviceAuthRoutes } from "./routes/codex-device-auth";
 import { computerUseRoutes } from "./routes/computer-use";
 import { nodeTunnelRoutes } from "./routes/node-tunnel";
@@ -406,8 +404,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...mcpConnectorsRoutes,
   ...mcpOAuthClientMetadataRoutes,
   ...mcpServerRoutes,
-  ...cloudflareAccessRoutes,
-  ...tailscaleRoutes,
   ...runnerBrowserRoutes,
   ...browserRoutes,
   ...browserAuthorizationRoutes,

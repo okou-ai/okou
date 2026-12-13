@@ -1,4 +1,3 @@
-import type { SshConnectionMode } from "@okouai/api-contracts/contracts/ssh-connections";
 import {
   boolean,
   integer,
@@ -27,7 +26,7 @@ export function sshConnectionColumns() {
         "cloudflare_access",
         "tailscale",
         "tailscale_ssh",
-      ] as const satisfies readonly SshConnectionMode[],
+      ] as const,
     }).notNull(),
     learnedHostKeyAlgorithm: varchar("learned_host_key_algorithm", {
       length: 64,

@@ -47,7 +47,6 @@ import type {
   CustomConnectorAccountMutationOptions,
 } from "./connector-account-dialogs.ts";
 import { showCreatedDirectoryConnector$ } from "./connector-directory-route.ts";
-import { invalidateCloudflareAccess$ } from "../../cloudflare-access.ts";
 import { isOrgAdmin$ } from "../../org.ts";
 import { replaceSearchParams$, searchParams$ } from "../../route.ts";
 
@@ -128,9 +127,6 @@ export const createCustomConnector$ = command(
     signal.throwIfAborted();
     const connector = customConnectorResponseSchema.parse(result.body);
     set(bumpReload$);
-    if (connector.networkBinding) {
-      set(invalidateCloudflareAccess$);
-    }
     toast.success(
       i18n.t(
         ($) => {
@@ -172,9 +168,6 @@ export const updateCustomConnector$ = command(
     signal.throwIfAborted();
     const connector = customConnectorResponseSchema.parse(result.body);
     set(bumpReload$);
-    if (connector.networkBinding || args.body.networkBinding !== undefined) {
-      set(invalidateCloudflareAccess$);
-    }
     toast.success(
       i18n.t(
         ($) => {
@@ -204,9 +197,6 @@ export const deleteCustomConnector$ = command(
     );
     signal.throwIfAborted();
     set(bumpReload$);
-    if (dialog.kind === "delete" && dialog.connector.networkBinding) {
-      set(invalidateCloudflareAccess$);
-    }
     toast.success(
       i18n.t(($) => {
         return $.connectors.custom.toasts.deleted;
@@ -711,7 +701,7 @@ export const openLinkedCustomConnector$ = command(
     } else {
       toast.error(
         i18n.t(($) => {
-          return $.cloudflareAccess.connectorMissing;
+          return $.connectors.custom.toasts.connectorMissing;
         }),
       );
     }
@@ -728,7 +718,6 @@ export interface CustomConnectorCreateForm {
   iconDataUrl: string;
   prefixesRaw: string;
   mcpEndpoint: string;
-  cloudflareConfigId: string;
   headerName: string;
   headerTemplate: string;
   authMethodTypes: readonly CustomConnectorAuthMethodType[];
@@ -780,7 +769,6 @@ const CREATE_FORM_DEFAULTS = {
   iconDataUrl: "",
   prefixesRaw: "",
   mcpEndpoint: "",
-  cloudflareConfigId: "",
   headerName: "Authorization",
   headerTemplate: "Bearer {{secret}}",
   authMethodTypes: [],
@@ -821,7 +809,6 @@ function createFormFromConnector(
     prefixesRaw:
       connector.kind === "http" ? connector.prefixTemplates.join("\n") : "",
     mcpEndpoint: connector.kind === "mcp" ? connector.endpoint : "",
-    cloudflareConfigId: connector.networkBinding?.configId ?? "",
     headerName: firstHeader?.name ?? CREATE_FORM_DEFAULTS.headerName,
     headerTemplate:
       firstHeader?.valueTemplate.replaceAll(

@@ -1,4 +1,3 @@
-import { remoteDraftBoundary$ } from "../../signals/remote-form-draft.ts";
 import {
   Tooltip,
   TooltipContent,
@@ -19,31 +18,15 @@ import { useTranslation } from "react-i18next";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import { numberFormat$ } from "../../signals/locale-formatters.ts";
 import {
-  connectorsScopeSearchParams,
-  setConnectorsScope$,
-  type RemoteAccessScope,
-} from "../../signals/okou-page/settings/connector-directory-route.ts";
-import {
   connectorsSearch$,
   setConnectorsSearch$,
 } from "../../signals/okou-page/settings/connectors.ts";
-import { setRemoteNetworkPicker$ } from "../../signals/remote-control-setup.ts";
 import {
   remoteDeviceDirectory$,
   remoteDevicesEnabled$,
 } from "../../signals/remote-devices.ts";
-import { privateNetworkDirectorySummary$ } from "../../signals/remote-resource-detail.ts";
-import { searchParams$ } from "../../signals/route.ts";
-import { shouldHandleLinkClick } from "../router/link-click.ts";
-import { Link } from "../router/link.tsx";
-import {
-  ConnectorDirectorySearch,
-  DirectoryAddButton,
-} from "./connector-directory-controls.tsx";
-import {
-  PrivateNetworkPanel,
-  RemoteControlPanel,
-} from "./connectors-remote-panels.tsx";
+import { ConnectorDirectorySearch } from "./connector-directory-controls.tsx";
+import { RemoteControlPanel } from "./connectors-remote-panels.tsx";
 
 function Count({ value }: { readonly value?: number }) {
   const numberFormat = useGet(numberFormat$);
@@ -58,34 +41,6 @@ function DeviceCount() {
   const devices = useLastResolved(remoteDeviceDirectory$);
   return <Count value={devices?.length} />;
 }
-function NetworkCount() {
-  return (
-    <Count
-      value={useLastResolved(privateNetworkDirectorySummary$)?.configuredCount}
-    />
-  );
-}
-function useResourceLabels() {
-  const { t } = useTranslation();
-  const flag = useLastLoadable(remoteDevicesEnabled$);
-  return [
-    {
-      value: "remote-control" as const,
-      label: t(($) => {
-        return $.remoteAccessDirectory.devices;
-      }),
-      count: flag.state === "hasData" && flag.data ? <DeviceCount /> : null,
-    },
-    {
-      value: "private-network" as const,
-      label: t(($) => {
-        return $.remoteControlSetup.networkTitle;
-      }),
-      count: <NetworkCount />,
-    },
-  ];
-}
-
 function RemoteGuideButton() {
   const { t, i18n } = useTranslation();
   const enabled = useLastLoadable(remoteDevicesEnabled$);
@@ -125,13 +80,13 @@ function RemoteGuideButton() {
   );
 }
 
-function ResourceControls({ network }: { readonly network: boolean }) {
+function ResourceControls() {
   const { t } = useTranslation();
   const flag = useLastLoadable(remoteDevicesEnabled$);
   const devices = flag.state === "hasData" && flag.data;
   const search = useGet(connectorsSearch$);
   const setSearch = useSet(setConnectorsSearch$);
-  const addNetwork = useSet(setRemoteNetworkPicker$);
+
   return (
     <div className="flex min-w-0 flex-1 basis-72 items-center justify-end gap-2">
       <RemoteGuideButton />
@@ -139,118 +94,37 @@ function ResourceControls({ network }: { readonly network: boolean }) {
         <ConnectorDirectorySearch
           id="connector-directory-search"
           label={t(($) => {
-            return network
-              ? $.remoteNetworkScope.find
-              : devices
-                ? $.remoteDevices.find
-                : $.remoteDevices.findConnections;
+            return devices
+              ? $.remoteDevices.find
+              : $.remoteDevices.findConnections;
           })}
           value={search}
           onChange={setSearch}
         />
       </div>
-      {network && (
-        <DirectoryAddButton
-          primary
-          id="remote-directory-add"
-          label={t(($) => {
-            return $.remoteControlSetup.addNetwork;
-          })}
-          onClick={() => {
-            addNetwork(true);
-          }}
-        />
-      )}
     </div>
   );
 }
 
-export function RemoteAccessDirectory({
-  scope,
-  covered,
-}: {
-  readonly scope: RemoteAccessScope;
-  readonly covered: boolean;
-}) {
+export function RemoteAccessDirectory() {
   const session = useGet(authenticatedSessionKey$);
-  return session ? (
-    <OwnerDirectory key={session} scope={scope} covered={covered} />
-  ) : null;
-}
-
-/**
- * Devices, private networks and saved logins use toolbar-height links because
- * each scope has its own address. The selected fill matches the Artifacts
- * catalog's kind filter.
- */
-function RemoteAccessTabs({ scope }: { readonly scope: RemoteAccessScope }) {
   const { t } = useTranslation();
-  const items = useResourceLabels();
-  const params = useGet(searchParams$);
-  const setScope = useSet(setConnectorsScope$);
-  return (
-    <nav
-      aria-label={t(($) => {
-        return $.connectors.catalog.remoteAccess;
-      })}
-      className="flex min-w-0 flex-wrap items-center gap-0.5"
-    >
-      {items.map(({ value, label, count }) => {
-        return (
-          <Link
-            key={value}
-            pathname="/connectors"
-            options={{
-              searchParams: connectorsScopeSearchParams(params, value),
-            }}
-            onClick={(event) => {
-              if (shouldHandleLinkClick(event)) {
-                // Keep the current directory mounted while switching resources.
-                event.preventDefault();
-                if (scope !== value) {
-                  setScope(value);
-                }
-              }
-            }}
-            aria-current={scope === value ? "page" : undefined}
-            data-testid={`connectors-scope-${value}`}
-            className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 text-sm font-medium text-muted-foreground outline-none transition-colors not-aria-[current=page]:hover:bg-state-hover not-aria-[current=page]:hover:text-foreground aria-[current=page]:bg-muted aria-[current=page]:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {label}
-            {count}
-          </Link>
-        );
-      })}
-    </nav>
-  );
-}
-
-function OwnerDirectory({
-  scope,
-  covered,
-}: {
-  readonly scope: RemoteAccessScope;
-  readonly covered: boolean;
-}) {
-  const items = useResourceLabels();
-  const mountDraft = useSet(useGet(remoteDraftBoundary$));
-  const current = items.find((item) => {
-    return item.value === scope;
-  });
-  return (
-    <div className="@container grid min-w-0 gap-4" ref={mountDraft}>
-      <h2 id="remote-resource-heading" className="sr-only">
-        {current?.label}
-      </h2>
+  const enabled = useLastLoadable(remoteDevicesEnabled$);
+  return session ? (
+    <div key={session} className="@container grid min-w-0 gap-4">
       <div className="flex min-w-0 flex-wrap items-center gap-3">
-        <RemoteAccessTabs scope={scope} />
-        <ResourceControls network={scope === "private-network"} />
+        <h2
+          id="remote-resource-heading"
+          className="flex items-center gap-2 text-sm font-medium"
+        >
+          {t(($) => {
+            return $.remoteAccessDirectory.devices;
+          })}
+          {enabled.state === "hasData" && enabled.data && <DeviceCount />}
+        </h2>
+        <ResourceControls />
       </div>
-      {scope === "private-network" ? (
-        <PrivateNetworkPanel covered={covered} />
-      ) : (
-        <RemoteControlPanel covered={covered} />
-      )}
+      <RemoteControlPanel />
     </div>
-  );
+  ) : null;
 }

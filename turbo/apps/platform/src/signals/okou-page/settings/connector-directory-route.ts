@@ -1,22 +1,15 @@
-import { clearRemoteSetupParams } from "../../remote-control-setup.ts";
-import { clearRemoteNetworkParams } from "../../remote-network-location.ts";
 import { command, computed, state } from "ccstate";
 import { pathname$, searchParams$, updateSearchParams$ } from "../../route.ts";
 import { onRef } from "../../utils.ts";
 
-export type RemoteAccessScope =
-  "remote-control" | "private-network" | "credentials";
+export type RemoteAccessScope = "remote-control";
 export type ConnectorsScope =
   "discover" | "connected" | "custom" | RemoteAccessScope;
 
 export function isRemoteAccessScope(
   scope: ConnectorsScope,
 ): scope is RemoteAccessScope {
-  return (
-    scope === "remote-control" ||
-    scope === "private-network" ||
-    scope === "credentials"
-  );
+  return scope === "remote-control";
 }
 
 const CONNECTORS_SCOPE_PARAM = "scope";
@@ -24,20 +17,7 @@ const CONNECTORS_SCOPE_PARAM = "scope";
 export const connectorsScope$ = computed((get): ConnectorsScope => {
   const params = get(searchParams$);
   const raw = params.get(CONNECTORS_SCOPE_PARAM);
-  if (
-    raw === "remote-control" &&
-    params.get("remoteView") === "credentials" &&
-    !params.has("setup") &&
-    !params.has("remoteResource")
-  ) {
-    return "credentials";
-  }
-  if (
-    raw === "connected" ||
-    raw === "custom" ||
-    raw === "remote-control" ||
-    raw === "private-network"
-  ) {
+  if (raw === "connected" || raw === "custom" || raw === "remote-control") {
     return raw;
   }
   return "discover";
@@ -48,24 +28,17 @@ export const connectorDirectoryCustomScope$ = computed((get) => {
   return get(connectorsScope$) === "custom";
 });
 
-/** The three Remote access sections retain their existing shareable URLs. */
 export function connectorsScopeSearchParams(
   current: URLSearchParams,
   scope: ConnectorsScope,
 ) {
   const params = new URLSearchParams(current);
-  clearRemoteSetupParams(params);
-  clearRemoteNetworkParams(params);
   for (const key of [
     "type",
     "setup",
     "remoteDevice",
     "connectionSearch",
     "remoteResource",
-    "returnNetwork",
-    "remoteView",
-    "remoteCredential",
-    "networkConnections",
     "keywords",
     "category",
     "connection",
@@ -75,9 +48,6 @@ export function connectorsScopeSearchParams(
   }
   if (scope === "discover") {
     params.delete(CONNECTORS_SCOPE_PARAM);
-  } else if (scope === "credentials") {
-    params.set(CONNECTORS_SCOPE_PARAM, "remote-control");
-    params.set("remoteView", "credentials");
   } else {
     params.set(CONNECTORS_SCOPE_PARAM, scope);
   }

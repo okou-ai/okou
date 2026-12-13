@@ -15,7 +15,7 @@ final class ComposerConnectorStoreTests: XCTestCase {
       if request.url!.path == "/api/remotes/overview" {
         return ChatHTTPResponse(
           body: """
-            {"computerUseHosts":[{"id":"\(FixtureData.accountID)","displayName":"Studio Mac","status":"\(status.withLock { $0 })"},{"id":"\(FixtureData.siblingID)","displayName":"Travel Mac","status":"offline"},{"id":"\(FixtureData.customID)","displayName":"Travel Mac","status":"offline"}],"cloudBrowserAvailable":true,"cloudBrowserEnabledByDefault":false,"sshHosts":[],"vncHosts":[]}
+            {"computerUseHosts":[{"id":"\(FixtureData.accountID)","displayName":"Studio Mac","status":"\(status.withLock { $0 })"},{"id":"\(FixtureData.siblingID)","displayName":"Travel Mac","status":"offline"},{"id":"\(FixtureData.customID)","displayName":"Travel Mac","status":"offline"}],"cloudBrowserAvailable":true,"cloudBrowserEnabledByDefault":false}
             """)
       }
       if matchesChatRequest(request, method: "GET", path: "/api/connector-account-access") {

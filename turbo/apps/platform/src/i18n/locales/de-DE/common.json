@@ -3125,49 +3125,6 @@
       "useThisFolder": "Diesen Ordner verwenden"
     }
   },
-  "cloudflareAccess": {
-    "affectedMembers_one": "{{count}} Mitglied",
-    "affectedMembers_other": "{{count}} Mitglieder",
-    "bindingUnavailable": "Nicht verfügbar",
-    "cancel": "Abbrechen",
-    "changed": "Dieser Cloudflare Access wurde während der Bearbeitung geändert. Deine Änderungen wurden nicht gespeichert.",
-    "clientIdPlaceholder": "Client-ID des Service-Tokens einfügen",
-    "clientSecretPlaceholder": "Client-Secret des Service-Tokens einfügen",
-    "configuration": "Cloudflare Access",
-    "connectorAdvanced": "Erweiterte Einstellungen",
-    "connectorHint": "Für Dienste, die durch Cloudflare Access geschützt sind.",
-    "connectorMissing": "Dieser benutzerdefinierte Connector ist nicht mehr verfügbar.",
-    "connectorRemoval": "Cloudflare Access wird beim Speichern entfernt",
-    "connectorUnavailable": "Diese Konfiguration ist nicht verfügbar. Wähle eine andere aus oder entferne die Zugriffsanforderung.",
-    "customConnectors": "Benutzerdefinierte Connectors",
-    "deleteHelp": "Diesen Cloudflare Access löschen? Das gespeicherte Service-Token kann nicht wiederhergestellt werden. Eigene Hosts müssen zuvor neu zugewiesen werden.",
-    "deleteUncertain": "Der Löschvorgang konnte nicht bestätigt werden.",
-    "edit": "Cloudflare Access bearbeiten",
-    "failed": "Die Cloudflare-Access-Änderung konnte nicht gespeichert werden.",
-    "forbidden": "Nur Organisationsadministratoren können gemeinsam genutzten Cloudflare Access ändern.",
-    "impactChanged": "Die betroffenen Hosts haben sich geändert. Die Änderung wurde nicht angewendet.",
-    "inUse": "Dieser Cloudflare Access wird noch verwendet. Lösen oder ändern Sie zuerst die Zuordnung der abhängigen Hosts und benutzerdefinierten Connectors.",
-    "invalidInput": "Einige Cloudflare-Access-Einstellungen sind ungültig. Überprüfe die Felder und versuche es erneut.",
-    "loadFailed": "Cloudflare Access konnte nicht geladen werden.",
-    "loading": "Cloudflare Access wird geladen…",
-    "manage": "Cloudflare Access verwalten",
-    "memberIdentifier": " (ID {{identifier}})",
-    "missing": "Dieser Cloudflare Access ist nicht mehr verfügbar. Wählen oder erstellen Sie einen anderen.",
-    "nameUnavailable": "Name vorübergehend nicht verfügbar",
-    "noConnectorAccess": "Ohne Cloudflare Access",
-    "organization": "Organisation",
-    "personal": "Persönlich",
-    "replace": "Service-Token ersetzen",
-    "resourceIdConflict": "Diese Ressourcen-ID kann nicht verwendet werden.",
-    "revisionExhausted": "Diese Konfiguration kann nicht mehr aktualisiert werden. Erstelle eine neue.",
-    "saveUncertain": "Speichern fehlgeschlagen.",
-    "scope": "Wer kann dies verwenden",
-    "title": "Cloudflare Access",
-    "unavailable": "Cloudflare Access ist für dieses Konto nicht verfügbar.",
-    "unused": "Von keinem deiner Hosts verwendet",
-    "usedBy_one": "Von {{count}} deiner Hosts verwendet:",
-    "usedBy_other": "Von {{count}} deiner Hosts verwendet:"
-  },
   "connectorChatAccess": {
     "accountAccess": "Zugriff für {{account}}",
     "manageAccounts": "Konten verwalten",
@@ -3365,9 +3322,6 @@
       "noConnectorsAlt": "Keine Integrationen",
       "otherCategory": "Andere",
       "remoteAccess": "Fernzugriff",
-      "remoteControl": {
-        "type": "Typ"
-      },
       "scope": {
         "aria": "Connector-Bereich",
         "connected": "Verbunden",
@@ -3540,6 +3494,7 @@
       "moreOptions": "Weitere Optionen",
       "toasts": {
         "connected": "Verbunden",
+        "connectorMissing": "Dieser benutzerdefinierte Connector ist nicht mehr verfügbar.",
         "created": "Erstellt „{{connector}}“",
         "deleted": "Benutzerdefinierte Integration gelöscht",
         "updated": "Aktualisiert „{{connector}}“"
@@ -4060,28 +4015,6 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "Die Anfrage ist fehlgeschlagen"
-    }
-  },
-  "hostAuthorization": {
-    "blocked": {
-      "chat_busy": "Warte vor der Genehmigung, bis der aktuelle Run in diesem Chat beendet ist.",
-      "host_changed": "Die Host-Konfiguration hat sich geändert. Fordere eine neue Anfrage an.",
-      "permissions_required": "Genehmige zuerst die zugehörigen Connector-Berechtigungen.",
-      "run_active": "Warte vor der Genehmigung, bis der anfragende Run beendet ist.",
-      "run_unavailable": "Der anfragende Run ist nicht verfügbar. Bitte in diesem Chat um eine neue Anfrage.",
-      "ssh_access_required": "Genehmigen Sie zuerst die erforderlichen SSH-Hosts."
-    },
-    "effect": {
-      "ssh": "Erlaubt Befehle und Dateiübertragungen als dieser entfernte Benutzer, bis der Zugriff deaktiviert wird.",
-      "vnc": "Erlaubt das Anzeigen und Steuern dieses Desktops, bis der Zugriff deaktiviert wird. SSH-Hosts müssen separat genehmigt werden."
-    },
-    "status": {
-      "approved": "{{protocol}}-Zugriff erlaubt",
-      "denied": "{{protocol}}-Zugriff abgelehnt",
-      "expired": "{{protocol}}-Anfrage abgelaufen",
-      "pending": "{{protocol}}-Zugriff",
-      "revoked": "{{protocol}}-Zugriff widerrufen",
-      "stale": "{{protocol}}-Anfrage geändert"
     }
   },
   "ideation": {
@@ -5265,29 +5198,6 @@
       }
     }
   },
-  "privateNetworkDialog": {
-    "description": "Speichere ein Netzwerk, um deine Geräte damit zu verbinden.",
-    "discard": "Änderungen verwerfen",
-    "discardHelp": "Deine ungespeicherten Zugangsdaten und Änderungen werden gelöscht.",
-    "discardTitle": "Diese Einrichtung verwerfen?",
-    "done": "Fertig",
-    "getCredentials": "Zugangsdaten abrufen",
-    "hideGuide": "Anleitung ausblenden",
-    "notTested": "Die Geräteverbindung wurde noch nicht getestet.",
-    "oauthCredentials": "OAuth-Zugangsdaten",
-    "pasteHelp": "Du kannst beide CF-Access-Header in eines der Felder einfügen.",
-    "saved": "Netzwerk gespeichert",
-    "savedHelp": "Verwende dieses Netzwerk beim Hinzufügen eines Geräts."
-  },
-  "privateNetworkSettings": {
-    "cancelReplacement": "Ersetzen abbrechen",
-    "discard": "Änderungen verwerfen",
-    "discardDescription": "Deine Änderungen wurden nicht gespeichert.",
-    "discardTitle": "Änderungen verwerfen?",
-    "noConnections": "Noch keine Verbindungen",
-    "replace": "Ersetzen",
-    "saveChanges": "Änderungen speichern"
-  },
   "projects": {
     "attachLocalFolder": "Lokalen Ordner verknüpfen",
     "back": "Back",
@@ -5393,30 +5303,11 @@
     "bannerTitle": "So nutzt du den Fernzugriff"
   },
   "remoteControlSetup": {
-    "addNetwork": "Netzwerk hinzufügen",
-    "addNetworkInline": "Privates Netzwerk hinzufügen",
-    "allowedTags": "Zulässige Tags",
-    "allowedTagsHelp": "Gib das vollständige Tag ein, zum Beispiel tag:okou.",
     "back": "Zurück",
-    "catalogDescription": "Verbinde deine Apps, Geräte und privaten Netzwerke.",
+    "catalogDescription": "Verbinde deine Apps und Geräte.",
     "computerUse": "Computer use",
-    "deleteNetwork": "Netzwerk löschen",
-    "editNetwork": "Netzwerk bearbeiten",
-    "failedLoad": "Dieser Schritt kann nicht geladen werden. Deine Eingaben sind im Formular gespeichert.",
-    "hideSecret": "Eingegebenen Wert ausblenden",
-    "linkedConnections": "Verbindungen über dieses Netzwerk",
-    "loading": "Wird geladen …",
-    "networkCloudflareHelp": "Mit Cloudflare Access auf Geräte zugreifen",
-    "networkCredentials": "Verbindungszugangsdaten",
-    "networkEmptyTitle": "Noch keine Netzwerke hinzugefügt",
-    "networkProviderHelp": "Wähle das Netzwerk aus, das dein Gerät verwendet.",
-    "networkSettings": "Einstellungen für private Netzwerke",
-    "networkTailscaleHelp": "Mit Tailscale auf Geräte zugreifen",
-    "networkTitle": "Private Netzwerke",
     "next": "Weiter",
-    "resourceUnavailable": "Diese Konfiguration ist nicht verfügbar oder du hast keinen Zugriff mehr darauf.",
-    "securelySaved": "Sicher gespeichert",
-    "showSecret": "Eingegebenen Wert anzeigen"
+    "resourceUnavailable": "Diese Konfiguration ist nicht verfügbar oder du hast keinen Zugriff mehr darauf."
   },
   "remoteDesktop": {
     "connect": "Verbinden",
@@ -5492,97 +5383,6 @@
     "saveFailed": "Die Änderung am Gerät konnte nicht gespeichert werden.",
     "title": "Remote-Geräte",
     "unavailable": "Dieses Gerät ist nicht verfügbar."
-  },
-  "remoteNetworkGuide": {
-    "action": "Action",
-    "authKeys": "Keys → Auth keys",
-    "cf1c": "Zero Trust › Access controls › Service credentials › Service Tokens",
-    "cf2a": "Klicke auf Create Service Token.",
-    "cf2b": "Gib unter Name Okou ein und wähle eine Service Token Duration.",
-    "cf2c": "Klicke auf Generate token und lass die Ergebnisseite geöffnet, um die Zugangsdaten zu kopieren.",
-    "cf2Title": "Service Token erstellen",
-    "cf3a": "Zero Trust › Access controls › Applications",
-    "cf3b": "Öffne die Anwendung für den Hostnamen des Geräts und füge unter Policies eine Regel hinzu.",
-    "cf3d": "Speichere die Regel und lass vorhandene Regeln unverändert.",
-    "cf3Title": "Zugriff auf die Zielanwendung erlauben",
-    "cf4a": "Kehre zur Ergebnisseite des Tokens zurück und kopiere die Client ID in das Feld {{clientId}} in Okou.",
-    "cf4b": "Kopiere Client Secret in {{clientSecret}}. Lass die Ergebnisseite geöffnet, bis beide Werte kopiert sind.",
-    "cf4c": "Kehre zum Formular zurück und klicke auf {{saveAction}}.",
-    "cf4Title": "Verbindungszugangsdaten eingeben",
-    "cfBlocker": "Bitte die Geräteadministration, eine Anwendung für den Hostnamen des Geräts zu erstellen. Fahre danach mit der Einrichtung fort.",
-    "cfBlockerTitle": "Anwendung nicht gefunden?",
-    "clientId": "Client ID",
-    "clientIdHelp": "Kopiere die Client-ID aus deinen {{provider}}-Zugangsdaten.",
-    "clientSecret": "Client Secret",
-    "clientSecretHelp": "Kopiere das Client-Secret aus denselben {{provider}}-Zugangsdaten.",
-    "cloudflareTitle": "Cloudflare-Verbindung einrichten",
-    "createdToken": "Das soeben erstellte Okou-Token",
-    "downloadTailscale": "Tailscale herunterladen",
-    "existingCredentials": "Vorhandene Zugangsdaten eingeben",
-    "fieldName": "Name",
-    "installedContinue": "Installiert, weiter",
-    "installTailscaleHelp": "Installiere Tailscale auf dem Computer, den du verbinden möchtest, melde dich an und lasse die Verbindung aktiv.",
-    "missingTags": "Gib im Formular Zulässige Tags ein und wähle sie hier unter Tags aus.",
-    "next": "Weiter",
-    "Okou": "Okou",
-    "open": "Wie erhalte ich Verbindungszugangsdaten?",
-    "openCloudflare": "Cloudflare-Dashboard öffnen",
-    "openPolicy": "Access controls in einem neuen Tab öffnen",
-    "openTailscale": "Trust credentials öffnen",
-    "returnToForm": "Zurück zum Formular",
-    "selector": "Include → Selector",
-    "serviceAuth": "Service Auth",
-    "serviceToken": "Service Token",
-    "tags": "Tags",
-    "tailscaleTitle": "Tailscale-Verbindung einrichten",
-    "ts2a": "Klicke auf der Seite Trust credentials auf „+ Credential“ und wähle „OAuth“.",
-    "ts2Title": "OAuth-Zugangsdaten erstellen",
-    "ts3a": "Lege in den Berechtigungseinstellungen der Zugangsdaten die folgenden zwei Werte fest.",
-    "ts3c": "Lass die anderen Berechtigungen deaktiviert.",
-    "ts3Title": "Berechtigungen und Tags festlegen",
-    "ts4a": "Klicke auf Generate credential und lass die Seite Credential created geöffnet, um die Zugangsdaten zu kopieren.",
-    "ts4b": "Gib in Okou Client ID in {{clientId}} und Client secret in {{clientSecret}} ein.",
-    "ts4c": "Klicke nach der Eingabe beider Werte auf „{{saveAction}}“.",
-    "ts4Title": "Zugangsdaten erstellen und kopieren",
-    "tsBlocker": "Bitte deine Netzwerkadministration, deine Berechtigung zum Verwalten von Zugangsdaten zu bestätigen oder die Zugangsdaten für dich zu erstellen.",
-    "tsBlockerTitle": "Credential oder OAuth nicht gefunden?",
-    "tsTag1": "Öffne in einem neuen Tab Access controls → Definitions → Tags und klicke auf Create tag.",
-    "tsTag2": "Gib unter Tag name {{tagNames}} ohne das Präfix tag: ein. Lass die standardmäßigen Administratorrechte unverändert und klicke auf Save tag. Erstelle jedes fehlende Tag einzeln.",
-    "tsTag3": "Kehre zur Seite mit den Zugangsdaten zurück und wähle das Tag aus. Lass die vorhandenen Zugriffsregeln des Computers unverändert.",
-    "tsTagTitle": "Tag nicht gefunden?",
-    "value": "Value",
-    "write": "Write"
-  },
-  "remoteNetworkScope": {
-    "acknowledge": "Mir ist klar, dass betroffene Mitglieder ein anderes Netzwerk auswählen müssen, bevor sie ihre gespeicherten Verbindungen wieder verwenden können.",
-    "addCloudflare": "Cloudflare-Access-Netzwerk hinzufügen",
-    "addTailscale": "Tailscale-Netzwerk hinzufügen",
-    "adminRule": "Organisationsnetzwerke werden von Organisationsadministratoren erstellt und verwaltet.",
-    "connectionCount_one": "Deine {{count}} Verbindung",
-    "connectionCount_other": "Deine {{count}} Verbindungen",
-    "find": "Private Netzwerke suchen",
-    "impactVisibility": "Die Verbindungsdetails anderer Mitglieder bleiben privat.",
-    "keepEditing": "Weiter bearbeiten",
-    "members": "Organisationsmitglieder",
-    "networkName": "Netzwerkname",
-    "networkNameHelp": "Gib dem Netzwerk einen Namen, den du beim Hinzufügen eines Geräts wiedererkennst.",
-    "networkNamePlaceholder": "z. B. Heimnetzwerk, Büronetzwerk",
-    "noMatches": "Keine passenden privaten Netzwerke",
-    "onlyMe": "Nur ich",
-    "organizationGroup": "Organisationsnetzwerke",
-    "organizationHelp": "Mitglieder von {{organization}} können über dieses Netzwerk Geräte verbinden.",
-    "personalGroup": "Persönliche Netzwerke",
-    "personalHelp": "Nur du kannst dieses Netzwerk verwenden.",
-    "restrictAction": "Persönlich machen",
-    "restrictHelp": "Die Verbindungen anderer Mitglieder bleiben gespeichert, aber sie müssen ein anderes Netzwerk auswählen, um sie wieder zu verwenden. Deine Verbindungen sind nicht betroffen.",
-    "restrictTitle": "Dieses Netzwerk nur für dich verfügbar machen?",
-    "reviewLoading": "Betroffene Verbindungen werden geladen …",
-    "scopeConflict": "Das Netzwerk oder seine verknüpften Verbindungen wurden geändert. Dein Entwurf bleibt erhalten. Öffne das Netzwerk erneut und prüfe die aktuellen Einstellungen, bevor du änderst, wer es verwenden kann.",
-    "scopeDescription": "Benenne das Netzwerk und wähle aus, wer es verwenden kann.",
-    "scopeSaved": "Die Freigabeeinstellungen des Netzwerks wurden gespeichert. Andere Änderungen sind noch nicht gespeichert. Speichere sie oder kehre zu den Netzwerkdetails zurück.",
-    "scopeUnavailable": "Dieses Netzwerk ist nicht verfügbar oder dir fehlt die erforderliche Administratorberechtigung.",
-    "scopeUncertain": "Die Änderung konnte nicht bestätigt werden. Die gespeicherten Einstellungen wurden nicht überprüft.",
-    "unknownOrganization": "deine Organisation"
   },
   "runErrors": {
     "actions": {
@@ -6385,42 +6185,8 @@
       "threads": "Threads"
     }
   },
-  "ssh": {
-    "errors": {
-      "configurationChanged": "Dieser Host wurde während der Bearbeitung geändert. Deine Änderungen wurden nicht gespeichert; dein Entwurf bleibt erhalten.",
-      "credentialChanged": "Diese Zugangsdaten wurden während der Bearbeitung geändert. Deine Änderungen wurden nicht gespeichert; dein Entwurf bleibt erhalten.",
-      "credentialInUse": "Diese Zugangsdaten werden verwendet. Weisen Sie den Hosts andere zu oder löschen Sie die Hosts zuerst.",
-      "credentialUnavailable": "Diese SSH-Zugangsdaten sind nicht mehr verfügbar. Wählen oder erstellen Sie andere Zugangsdaten.",
-      "hostInUse": "Dieser SSH-Host wird von einer VNC-Route verwendet. Wähle für diese VNC-Routen einen anderen SSH-Host, stelle sie ausdrücklich auf Direkt um oder lösche sie, bevor du diesen Host löschst.",
-      "hostUnavailable": "Dieser SSH-Host ist nicht mehr verfügbar. Kehre zur Hostliste zurück und wähle einen vorhandenen Host.",
-      "invalidHost": "Gib einen Hostnamen oder eine IP-Adresse ohne URL-Schema, Pfad oder Leerzeichen ein.",
-      "invalidInput": "Einige SSH-Einstellungen sind ungültig. Überprüfe die Felder und versuche es erneut.",
-      "revisionExhausted": "Diese SSH-Konfiguration kann nicht weiter aktualisiert werden. Erstellen Sie neue Zugangsdaten oder einen neuen Host."
-    },
-    "label": "SSH",
-    "save": "Speichern",
-    "saveRecovery": {
-      "resourceIdConflict": "Diese Ressourcen-ID kann nicht verwendet werden."
-    },
-    "unavailable": "SSH-Zugriff ist für dieses Konto nicht verfügbar."
-  },
   "status": {
     "unread": "Ungelesen"
-  },
-  "tailscale": {
-    "changed": "Dieses Tailscale-Netzwerk wurde geändert. Deine Änderungen wurden nicht gespeichert; dein Entwurf bleibt erhalten.",
-    "deleteHelp": "Dieses Netzwerk löschen? Gespeicherte Zugangsdaten können nicht wiederhergestellt werden. Binde zuerst deine eigenen Hosts neu.",
-    "edit": "Tailscale bearbeiten",
-    "failed": "Die Tailscale-Änderung konnte nicht gespeichert werden.",
-    "forbidden": "Du kannst dieses Tailscale-Netzwerk nicht verwalten. Organisationsnetzwerke erfordern einen Administrator.",
-    "inUse": "Deine SSH-Hosts verwenden dieses Netzwerk noch. Binde sie zuerst neu oder lösche sie.",
-    "invalid": "Einige Tailscale-Einstellungen sind ungültig. Prüfe die Felder und versuche es erneut.",
-    "loadFailed": "Tailscale konnte nicht geladen werden.",
-    "loading": "Tailscale wird geladen…",
-    "missing": "Dieses Tailscale-Netzwerk ist nicht mehr verfügbar. Wähle ein anderes oder erstelle eines.",
-    "replace": "OAuth-Zugangsdaten ersetzen",
-    "title": "Tailscale",
-    "uncertain": "Speichern fehlgeschlagen."
   },
   "templates": {
     "actions": {
@@ -6511,61 +6277,6 @@
       "thread_one": "{{value}} Thread",
       "thread_other": "{{value}} Threads"
     }
-  },
-  "vnc": {
-    "connectionStatus": {
-      "reasons": {
-        "access_protocol_failure": "Das Cloudflare-Verbindungsprotokoll ist fehlgeschlagen.",
-        "access_rejected": "Cloudflare Access hat das Service-Token abgelehnt.",
-        "access_tls_failure": "Die Zertifikatsprüfung des Cloudflare-Gateways ist fehlgeschlagen.",
-        "authentication_failed": "Authentifizierung oder Überprüfung der Serveridentität fehlgeschlagen.",
-        "disconnected": "Der Server hat die Verbindung während des Verbindungsversuchs getrennt.",
-        "invalid_credential": "Die gespeicherten Zugangsdaten konnten nicht verwendet werden.",
-        "kerberos_expired": "Die Kerberos-Zugangsdaten sind abgelaufen.",
-        "kerberos_non_renewable": "Die Kerberos-Zugangsdaten können nicht erneuert werden.",
-        "kerberos_renewal_exhausted": "Das Erneuerungslimit der Kerberos-Zugangsdaten wurde erreicht.",
-        "network_failure": "Der Verbindungstransport ist fehlgeschlagen.",
-        "origin_tls_failure": "Die TLS-Zertifikatsprüfung des Ursprungsservers ist fehlgeschlagen.",
-        "protocol": "Der Server hat das gewählte Verbindungsprotokoll nicht abgeschlossen.",
-        "tailscale_unavailable": "Der ausgewählte Tailscale-Peer ist nicht verfügbar.",
-        "timed_out": "Der Verbindungsversuch hat das Zeitlimit überschritten.",
-        "unsafe_destination": "Das Ziel wurde durch die Netzwerkrichtlinie abgelehnt.",
-        "unsupported_profile": "Der Server unterstützt das gewählte Sicherheitsprofil nicht."
-      }
-    },
-    "credential": {
-      "inUse": "Lösche die Hosts, die diese Zugangsdaten verwenden, oder weise ihnen andere zu, bevor du die Zugangsdaten löschst."
-    },
-    "errors": {
-      "configurationChanged": "Dieser Host wurde seit dem Öffnen geändert.",
-      "credentialChanged": "Diese Zugangsdaten wurden seit dem Öffnen geändert.",
-      "credentialUnavailable": "Die ausgewählten Zugangsdaten sind nicht mehr verfügbar.",
-      "hostUnavailable": "Dieser Host ist nicht mehr verfügbar.",
-      "invalidHost": "Gib einen gültigen Hostnamen oder eine IP-Adresse ohne URL, Benutzernamen oder Port ein.",
-      "invalidInput": "Prüfe die VNC-Konfiguration und versuche es erneut.",
-      "invalidTrust": "Gib ein gültiges Paket mit bis zu 8 öffentlichen CA-Zertifikaten und maximal 64 KiB ein.",
-      "revisionExhausted": "Diese Konfiguration kann nicht mehr aktualisiert werden. Erstelle eine neue."
-    },
-    "label": "VNC",
-    "native": {
-      "hostCount_one": "{{count}} Host",
-      "hostCount_other": "{{count}} Hosts",
-      "impactConfirm": "Ich verstehe, dass die Hosts dieser Mitglieder gespeichert bleiben, aber erst wieder eine Verbindung herstellen können, wenn ihre Besitzer sie neu zuordnen.",
-      "impactSummary": "Betroffen: {{members}} und {{hosts}}. Die Hosts bleiben gespeichert, können aber erst nach erneuter Zuordnung durch ihre Besitzer wieder eine Verbindung herstellen. Kein Host wechselt automatisch zur Direktverbindung.",
-      "inUse": "Ihre SSH- oder VNC-Hosts verwenden dieses Netzwerk noch. Ordnen Sie diese Hosts zuerst neu zu oder löschen Sie sie.",
-      "kdcRole": "Authentifizierungsserver",
-      "rfbRole": "Desktop"
-    },
-    "saveRecovery": {
-      "resourceIdConflict": "Diese Ressource konnte nicht erstellt werden."
-    },
-    "transport": {
-      "appleDhDestinationHelp": "Geben Sie für Apple DH 127.0.0.1 oder ::1 ein. Dies ist die Loopback-Adresse des Mac, die über den ausgewählten SSH-Host erreicht wird.",
-      "appleRsaSrpDestinationHelp": "Geben Sie für Apple RSA/SRP 127.0.0.1 oder ::1 auf dem Mac über den ausgewählten SSH-Host ein.",
-      "appleSrpDestinationHelp": "Geben Sie für Apple Direct SRP 127.0.0.1 oder ::1 ein. Dies ist die Loopback-Adresse des Mac, die über den ausgewählten SSH-Host erreicht wird.",
-      "appleVncPasswordDestinationHelp": "Für das klassische Mac-VNC-Passwort 127.0.0.1 oder ::1 auf dem über gespeichertes SSH erreichten Mac eingeben."
-    },
-    "unavailable": "VNC ist in diesem Workspace nicht verfügbar."
   },
   "workflows": {
     "automations": {

@@ -982,7 +982,7 @@ internal abstract class RemoteDeviceActionFixture {
             "01a24a49-3810-796a-a869-67ff8a19c3ee",
             "11111111-1111-4111-8111-111111111111",
             "22222222-2222-4222-8222-222222222222",
-            "Check SSH",
+            "Check build",
             "Continue the device check",
         )
 

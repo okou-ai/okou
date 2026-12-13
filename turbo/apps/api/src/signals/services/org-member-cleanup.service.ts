@@ -22,7 +22,6 @@ import type { ReleasedRunSlot } from "./agent-run-terminal-transition.service";
 import { memberRunRevocationSql } from "./org-member-run-revocation";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { object, string } from "zod";
-import { eraseRemoteOwnerData$ } from "./remote-owner-erasure.service";
 import { deleteDiscordOrgMemberData$ } from "./discord-owner-cleanup.service";
 import { eraseMailNotifications$ } from "./mail-notification.service";
 import { publishBrowserInvalidationsForRuns } from "./remote-runtime-wakeup.service";
@@ -149,11 +148,6 @@ export const cleanupOrgMemberResources$ = command(
     const db = set(writeDb$);
     const revoked = await set(commitOrgMemberRunRevocation$, args, signal);
     await notifyRevokedOrgMemberRuns(revoked, onSlotsReleased, signal);
-    await set(
-      eraseRemoteOwnerData$,
-      { kind: "owner", orgId: args.orgId, userId: args.userId },
-      signal,
-    );
     await set(cleanupMemberMessageIntegrations$, args, signal);
     const currentTime = nowDate();
     // Ordinary event and schedule automations stop immediately on departure.

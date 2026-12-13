@@ -231,7 +231,6 @@ public final class ConnectorAccessHTTPFixture: Sendable {
       return ChatHTTPResponse(
         body: FixtureData.metadata.replacingOccurrences(of: FixtureData.threadID, with: id))
     }
-    if parts[3] == "remote-access" { return ChatHTTPResponse(body: "{\"ssh\":[],\"vnc\":[]}") }
     return nil
   }
 
@@ -268,7 +267,7 @@ public final class ConnectorAccessHTTPFixture: Sendable {
     if method == "GET", path == "/api/remotes/overview" {
       return ChatHTTPResponse(
         body:
-          "{\"computerUseHosts\":[],\"cloudBrowserAvailable\":true,\"cloudBrowserEnabledByDefault\":false,\"sshHosts\":[],\"vncHosts\":[]}"
+          "{\"computerUseHosts\":[],\"cloudBrowserAvailable\":true,\"cloudBrowserEnabledByDefault\":false}"
       )
     }
     if method == "GET", let response = catalogResponse(path: path) { return response }

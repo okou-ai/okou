@@ -185,8 +185,6 @@ async fn run_supervisor(
     connection.shutdown().await;
 }
 
-// Only delivered authority messages can change SSH authorization. Subscription
-// health is not evidence of revoked access.
 async fn handle_ably_event(
     config: &SupervisorTaskConfig,
     event: Option<ably_subscriber::Event>,

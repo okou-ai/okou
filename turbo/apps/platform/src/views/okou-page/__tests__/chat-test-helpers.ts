@@ -431,11 +431,6 @@ export function mockChatLifecycle(
       modelSelection: ModelSelectionRequest | null;
       serviceTier?: ChatThreadServiceTier | null;
       reasoningEffort?: ReasoningEffort;
-      initialRemoteAccessOverrides?: readonly {
-        protocol: "ssh" | "vnc";
-        connectionId: string;
-        enabled: boolean;
-      }[];
     }) => void;
     onModelSelectionUpdate?: (body: {
       model?: string | null;
@@ -931,7 +926,6 @@ export function mockChatLifecycle(
       modelSelection,
       serviceTier: body.serviceTier,
       reasoningEffort: body.reasoningEffort,
-      initialRemoteAccessOverrides: body.initialRemoteAccessOverrides,
     });
     return respond(201, {
       id: threadId,

@@ -130,8 +130,7 @@ ci="$repo/.github/scripts"
 native="crates/runner/tests/behavior/tests/owned-test.sh"
 mkdir -p "$ci/tests/fixtures" "$repo/crates/runner/tests/behavior/tests" \
   "$repo/crates/sandbox-firecracker/tests/native/tests" \
-  "$repo/crates/nbd-cow/tests/infrastructure" \
-  "$repo/crates/kerberos-worker/tests/infrastructure"
+  "$repo/crates/nbd-cow/tests/infrastructure"
 cp "$RUNNER" "$ci/run-workflow-script-test-shard.sh"
 cp "$SCRIPT_DIR/tests/fixtures/use-installed-rust-toolchain.sh" "$ci/tests/fixtures/"
 cp "$TESTS_DIR/alpha-test.sh" "$ci/tests/alpha-test.sh"

@@ -118,6 +118,21 @@ describe("node tunnel routes", () => {
       "REMOTE_DEVICE_ACCESS_REQUIRED",
     );
     const directory = await accept(remoteDevicesApi.list({ headers }), [200]);
+    const channels = directory.body.devices.flatMap((device) => {
+      return device.connections;
+    });
+    expect(channels).toContainEqual(
+      expect.objectContaining({
+        id: nodeHost.hostId,
+        supportsRemoteDesktop: true,
+      }),
+    );
+    expect(channels).toContainEqual(
+      expect.objectContaining({
+        id: legacyHost.hostId,
+        supportsRemoteDesktop: false,
+      }),
+    );
     await Promise.all(
       directory.body.devices.map((device) => {
         return accept(

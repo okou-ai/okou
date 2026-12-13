@@ -4,16 +4,6 @@ use runner_types::ids::RunId;
 use serde_json::Value;
 use uuid::Uuid;
 
-pub(crate) struct Notification {
-    pub(crate) run: RunId,
-    pub(crate) connection: Option<Uuid>,
-}
-
-pub(crate) fn parse(data: &Value) -> Option<Notification> {
-    let (run, connection) = parse_scope(data, "connectionId")?;
-    Some(Notification { run, connection })
-}
-
 pub(crate) fn parse_scope(data: &Value, scope_key: &str) -> Option<(RunId, Option<Uuid>)> {
     let data = data.as_object()?;
     if data.len() != 2 {

@@ -51,7 +51,6 @@ const COMMAND_CAPABILITY_MAP: Record<
     "computer-use:shell:write",
     "sandbox-node:publish",
   ],
-  "remote-control": ["connector:read", "connector:write"],
   mcp: "connector:read",
   run: null,
   mail: "connector:read",
@@ -208,14 +207,6 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
     description: "Check third-party service connections (GitHub, Slack, etc.)",
     load: async () => {
       return (await import("./commands/connector")).connectorCommand;
-    },
-  },
-  {
-    name: "remote-control",
-    description:
-      "Manage Cloudflare Access and Tailscale private-network configurations",
-    load: async () => {
-      return (await import("./commands/remote-control")).remoteControlCommand;
     },
   },
   {

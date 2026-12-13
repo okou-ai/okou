@@ -1,8 +1,5 @@
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import { orgCustomConnectorOauthConfigs } from "@okouai/db/schema/org-custom-connector-oauth-config";
-import { customConnectorNetworkBindingSelection } from "./custom-connector-network-binding";
-import type { infer as zInfer } from "zod";
-import type { customConnectorNetworkMetadataSchema } from "@okouai/api-contracts/validators/custom-connector-network";
 import type {
   CustomConnectorHttpRow,
   CustomConnectorMcpRow,
@@ -35,9 +32,6 @@ export type CustomConnectorExecutionDefinition =
 
 export function customConnectorDefinitionSelection() {
   return {
-    networkBinding: customConnectorNetworkBindingSelection().as(
-      "connector_network_binding",
-    ),
     id: orgCustomConnectors.id,
     orgId: orgCustomConnectors.orgId,
     slug: orgCustomConnectors.slug,
@@ -62,21 +56,11 @@ export function customConnectorDefinitionSelection() {
 
 export type CustomConnectorDefinitionRow = Pick<
   typeof orgCustomConnectors.$inferSelect,
-  Exclude<
-    keyof ReturnType<typeof customConnectorDefinitionSelection>,
-    "networkBinding"
-  >
-> & {
-  readonly networkBinding?: zInfer<
-    typeof customConnectorNetworkMetadataSchema
-  > | null;
-};
+  keyof ReturnType<typeof customConnectorDefinitionSelection>
+>;
 
 export function customConnectorExecutionDefinitionSelection() {
   return {
-    networkBinding: customConnectorNetworkBindingSelection().as(
-      "connector_network_binding",
-    ),
     id: orgCustomConnectors.id,
     slug: orgCustomConnectors.slug,
     displayName: orgCustomConnectors.displayName,

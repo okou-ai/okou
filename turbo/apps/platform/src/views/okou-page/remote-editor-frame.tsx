@@ -1,5 +1,3 @@
-import { authenticatedSessionKey$ } from "../../signals/auth.ts";
-import { searchParams$ } from "../../signals/route.ts";
 import type { ReactNode } from "react";
 import {
   DialogStep,
@@ -7,7 +5,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@okouai/ui";
-import { useGet } from "ccstate-react";
 
 export interface RemoteSetupEntry {
   readonly title: ReactNode;
@@ -70,24 +67,5 @@ export function RemoteEditorFrame({
       {entry?.content}
       {children}
     </DialogStep>
-  );
-}
-
-export function useRemoteNetworkEditorVisible(
-  inline: boolean,
-  dialog:
-    | { readonly sessionKey: string | null; readonly kind: string }
-    | null
-    | undefined,
-) {
-  const sessionKey = useGet(authenticatedSessionKey$);
-  const params = useGet(searchParams$);
-  if (!dialog || dialog.sessionKey !== sessionKey) {
-    return false;
-  }
-  return (
-    inline ||
-    params.get("scope") !== "private-network" ||
-    (dialog.kind !== "edit" && dialog.kind !== "create")
   );
 }

@@ -3125,49 +3125,6 @@
       "useThisFolder": "Use this folder"
     }
   },
-  "cloudflareAccess": {
-    "affectedMembers_one": "{{count}} member",
-    "affectedMembers_other": "{{count}} members",
-    "bindingUnavailable": "Unavailable",
-    "cancel": "Cancel",
-    "changed": "This Cloudflare Access changed while you were editing. Your changes were not saved.",
-    "clientIdPlaceholder": "Paste the Service Token Client ID",
-    "clientSecretPlaceholder": "Paste the Service Token Client Secret",
-    "configuration": "Cloudflare Access",
-    "connectorAdvanced": "Advanced settings",
-    "connectorHint": "Use this for a service protected by Cloudflare Access.",
-    "connectorMissing": "This custom connector is no longer available.",
-    "connectorRemoval": "Cloudflare Access will be removed on save",
-    "connectorUnavailable": "This configuration is unavailable. Select another one or remove the requirement.",
-    "customConnectors": "Custom connectors",
-    "deleteHelp": "Delete this Cloudflare Access? Its stored Service Token cannot be recovered. Your own hosts must be rebound first.",
-    "deleteUncertain": "We could not confirm the deletion.",
-    "edit": "Edit Cloudflare Access",
-    "failed": "Could not save the Cloudflare Access change.",
-    "forbidden": "Only organization admins can change shared Cloudflare Access.",
-    "impactChanged": "The affected hosts changed. The change was not applied.",
-    "inUse": "This Cloudflare Access is still in use. Unbind or rebind its dependent hosts and custom connectors first.",
-    "invalidInput": "Some Cloudflare Access settings are invalid. Check the fields and try again.",
-    "loadFailed": "Could not load Cloudflare Access.",
-    "loading": "Loading Cloudflare Access…",
-    "manage": "Manage Cloudflare Access",
-    "memberIdentifier": " (ID {{identifier}})",
-    "missing": "This Cloudflare Access is no longer available. Select another one or create one.",
-    "nameUnavailable": "Name unavailable",
-    "noConnectorAccess": "No Cloudflare Access",
-    "organization": "Organization",
-    "personal": "Personal",
-    "replace": "Replace Service Token",
-    "resourceIdConflict": "This resource ID cannot be used.",
-    "revisionExhausted": "This configuration can no longer be updated. Create a new one.",
-    "saveUncertain": "Save failed.",
-    "scope": "Who can use this",
-    "title": "Cloudflare Access",
-    "unavailable": "Cloudflare Access is not available for this account.",
-    "unused": "Not used by any of your hosts",
-    "usedBy_one": "Used by {{count}} of your hosts:",
-    "usedBy_other": "Used by {{count}} of your hosts:"
-  },
   "connectorChatAccess": {
     "accountAccess": "{{account}} access",
     "manageAccounts": "Manage accounts",
@@ -3363,9 +3320,6 @@
       "noConnectorsAlt": "No connectors",
       "otherCategory": "Other",
       "remoteAccess": "Remote access",
-      "remoteControl": {
-        "type": "Type"
-      },
       "scope": {
         "aria": "Connector scope",
         "connected": "Connected",
@@ -3538,6 +3492,7 @@
       "moreOptions": "More options",
       "toasts": {
         "connected": "Connected",
+        "connectorMissing": "This custom connector is no longer available.",
         "created": "Created \"{{connector}}\"",
         "deleted": "Custom connector deleted",
         "updated": "Updated \"{{connector}}\""
@@ -4058,28 +4013,6 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "Request failed"
-    }
-  },
-  "hostAuthorization": {
-    "blocked": {
-      "chat_busy": "Wait for the current Run in this chat to finish before approving.",
-      "host_changed": "The host configuration changed. Ask for a new request.",
-      "permissions_required": "Approve the accompanying connector permissions first.",
-      "run_active": "Wait for the requesting Run to finish before approving.",
-      "run_unavailable": "The requesting Run is unavailable. Ask for a new request in this chat.",
-      "ssh_access_required": "Approve the required SSH hosts first."
-    },
-    "effect": {
-      "ssh": "Allows commands and file transfers as this remote user until access is disabled.",
-      "vnc": "Allows viewing and controlling this desktop until access is disabled. SSH hosts require separate approval."
-    },
-    "status": {
-      "approved": "{{protocol}} access allowed",
-      "denied": "{{protocol}} access denied",
-      "expired": "{{protocol}} request expired",
-      "pending": "{{protocol}} access",
-      "revoked": "{{protocol}} access revoked",
-      "stale": "{{protocol}} request changed"
     }
   },
   "ideation": {
@@ -5263,29 +5196,6 @@
       }
     }
   },
-  "privateNetworkDialog": {
-    "description": "Save a network to use when connecting your devices.",
-    "discard": "Discard changes",
-    "discardHelp": "Your unsaved credentials and changes will be cleared.",
-    "discardTitle": "Discard this setup?",
-    "done": "Done",
-    "getCredentials": "Get credentials",
-    "hideGuide": "Hide guide",
-    "notTested": "Device connectivity has not been tested.",
-    "oauthCredentials": "OAuth credentials",
-    "pasteHelp": "You can paste both CF-Access headers into either field.",
-    "saved": "Network saved",
-    "savedHelp": "Use this network when adding a device."
-  },
-  "privateNetworkSettings": {
-    "cancelReplacement": "Cancel replacement",
-    "discard": "Discard changes",
-    "discardDescription": "Your changes have not been saved.",
-    "discardTitle": "Discard changes?",
-    "noConnections": "No connections yet",
-    "replace": "Replace",
-    "saveChanges": "Save changes"
-  },
   "projects": {
     "attachLocalFolder": "Attach local folder",
     "back": "Back",
@@ -5391,30 +5301,11 @@
     "bannerTitle": "How to use remote access"
   },
   "remoteControlSetup": {
-    "addNetwork": "Add network",
-    "addNetworkInline": "Add a private network",
-    "allowedTags": "Allowed tags",
-    "allowedTagsHelp": "Enter the complete tag, such as tag:okou.",
     "back": "Back",
-    "catalogDescription": "Connect your apps, devices, and private networks.",
+    "catalogDescription": "Connect your apps and devices.",
     "computerUse": "Computer use",
-    "deleteNetwork": "Delete network",
-    "editNetwork": "Edit network",
-    "failedLoad": "Unable to load this step. Your entries are saved in the form.",
-    "hideSecret": "Hide entered value",
-    "linkedConnections": "Connections using this network",
-    "loading": "Loading…",
-    "networkCloudflareHelp": "Access devices with Cloudflare Access",
-    "networkCredentials": "Connection credentials",
-    "networkEmptyTitle": "No networks added yet",
-    "networkProviderHelp": "Choose the network your device uses.",
-    "networkSettings": "Private network settings",
-    "networkTailscaleHelp": "Connect to devices with Tailscale",
-    "networkTitle": "Private networks",
     "next": "Continue",
-    "resourceUnavailable": "This configuration is unavailable or you no longer have access.",
-    "securelySaved": "Securely saved",
-    "showSecret": "Show entered value"
+    "resourceUnavailable": "This configuration is unavailable or you no longer have access."
   },
   "remoteDesktop": {
     "connect": "Connect",
@@ -5490,97 +5381,6 @@
     "saveFailed": "Could not save the device change.",
     "title": "Remote devices",
     "unavailable": "This device is unavailable."
-  },
-  "remoteNetworkGuide": {
-    "action": "Action",
-    "authKeys": "Keys → Auth keys",
-    "cf1c": "Zero Trust › Access controls › Service credentials › Service Tokens",
-    "cf2a": "Click Create Service Token.",
-    "cf2b": "Enter Okou for Name and choose a Service Token Duration.",
-    "cf2c": "Click Generate token and keep the result page open to copy the credentials.",
-    "cf2Title": "Create a Service Token",
-    "cf3a": "Zero Trust › Access controls › Applications",
-    "cf3b": "Open the application for the device’s hostname and add a rule under Policies.",
-    "cf3d": "Save the rule and keep existing rules unchanged.",
-    "cf3Title": "Allow access to the target application",
-    "cf4a": "Return to the token result page and copy Client ID into the {{clientId}} field in Okou.",
-    "cf4b": "Copy Client Secret into {{clientSecret}}. Keep the result page open until both values are copied.",
-    "cf4c": "Return to the form and click {{saveAction}}.",
-    "cf4Title": "Enter connection credentials",
-    "cfBlocker": "Ask the device administrator to create an application for the device’s hostname, then continue setup.",
-    "cfBlockerTitle": "Can’t find the application?",
-    "clientId": "Client ID",
-    "clientIdHelp": "Copy the Client ID from your {{provider}} credential.",
-    "clientSecret": "Client Secret",
-    "clientSecretHelp": "Copy the Client secret from the same {{provider}} credential.",
-    "cloudflareTitle": "Cloudflare connection setup",
-    "createdToken": "The Okou token you just created",
-    "downloadTailscale": "Download Tailscale",
-    "existingCredentials": "Enter existing credentials",
-    "fieldName": "Name",
-    "installedContinue": "Installed, continue",
-    "installTailscaleHelp": "Install Tailscale on the computer you want to connect, sign in, and keep it connected.",
-    "missingTags": "Enter Allowed tags in the form, then select them under Tags here.",
-    "next": "Continue",
-    "Okou": "Okou",
-    "open": "How do I get connection credentials?",
-    "openCloudflare": "Open Cloudflare dashboard",
-    "openPolicy": "Open Access controls in another tab",
-    "openTailscale": "Open Trust credentials",
-    "returnToForm": "Return to form",
-    "selector": "Include → Selector",
-    "serviceAuth": "Service Auth",
-    "serviceToken": "Service Token",
-    "tags": "Tags",
-    "tailscaleTitle": "Tailscale connection setup",
-    "ts2a": "On the Trust credentials page, click “+ Credential” and choose “OAuth”.",
-    "ts2Title": "Create an OAuth credential",
-    "ts3a": "Set the following two values in the credential’s permission settings.",
-    "ts3c": "Leave other permissions unselected.",
-    "ts3Title": "Set permissions and tags",
-    "ts4a": "Click Generate credential and keep the Credential created page open to copy the credential.",
-    "ts4b": "In Okou, enter Client ID in {{clientId}} and Client secret in {{clientSecret}}.",
-    "ts4c": "After entering both values, click “{{saveAction}}”.",
-    "ts4Title": "Generate and copy the credential",
-    "tsBlocker": "Ask your network administrator to confirm your permission to manage credentials or to create the credential for you.",
-    "tsBlockerTitle": "Can’t find Credential or OAuth?",
-    "tsTag1": "In a new tab, open Access controls → Definitions → Tags and click Create tag.",
-    "tsTag2": "Enter {{tagNames}} in Tag name without the tag: prefix. Keep the default administrator owner and click Save tag. Create each missing tag separately.",
-    "tsTag3": "Return to the credential page and select the tag. Keep the computer’s existing access rules unchanged.",
-    "tsTagTitle": "Can’t find the tag?",
-    "value": "Value",
-    "write": "Write"
-  },
-  "remoteNetworkScope": {
-    "acknowledge": "I understand that affected members must select another network before using their saved connections again.",
-    "addCloudflare": "Add a Cloudflare Access network",
-    "addTailscale": "Add a Tailscale network",
-    "adminRule": "Organization administrators create and manage organization networks.",
-    "connectionCount_one": "Your {{count}} connection",
-    "connectionCount_other": "Your {{count}} connections",
-    "find": "Find private networks",
-    "impactVisibility": "Other members’ connection details remain private.",
-    "keepEditing": "Continue editing",
-    "members": "Organization members",
-    "networkName": "Network name",
-    "networkNameHelp": "Give the network a name you can recognize when adding a device.",
-    "networkNamePlaceholder": "e.g. Home network, Office network",
-    "noMatches": "No matching private networks",
-    "onlyMe": "Only me",
-    "organizationGroup": "Organization networks",
-    "organizationHelp": "Members of {{organization}} can use this network to connect devices.",
-    "personalGroup": "Personal networks",
-    "personalHelp": "Only you can use this network.",
-    "restrictAction": "Make personal",
-    "restrictHelp": "Other members’ connections remain saved, but they must select another network to use them again. Your connections are unaffected.",
-    "restrictTitle": "Make this network available only to you?",
-    "reviewLoading": "Loading affected connections…",
-    "scopeConflict": "The network or its linked connections changed. Your draft is kept. Reopen the network and review the latest settings before changing who can use it.",
-    "scopeDescription": "Name the network and choose who can use it.",
-    "scopeSaved": "Network sharing settings are saved. Other changes are not saved yet. Save them or return to network details.",
-    "scopeUnavailable": "This network is unavailable or you no longer have the required administrator permission.",
-    "scopeUncertain": "We could not confirm the change. The saved settings have not been verified.",
-    "unknownOrganization": "your organization"
   },
   "runErrors": {
     "actions": {
@@ -6383,42 +6183,8 @@
       "threads": "Threads"
     }
   },
-  "ssh": {
-    "errors": {
-      "configurationChanged": "This host changed while you were editing. Your changes were not saved; your draft is preserved.",
-      "credentialChanged": "This credential changed while you were editing. Your changes were not saved; your draft is preserved.",
-      "credentialInUse": "This credential is used by a host. Select another credential for its hosts or delete those hosts first.",
-      "credentialUnavailable": "This SSH credential is no longer available. Select an existing credential or create a new one.",
-      "hostInUse": "This SSH host is used by a VNC route. Select another SSH host for those VNC routes, switch them explicitly to Direct, or delete them before deleting this host.",
-      "hostUnavailable": "This SSH host is no longer available. Return to the host list and choose an existing host.",
-      "invalidHost": "Enter a hostname or IP address without a URL scheme, path or spaces.",
-      "invalidInput": "Some SSH settings are invalid. Check the fields and try again.",
-      "revisionExhausted": "This SSH configuration cannot be updated further. Create a replacement credential or host."
-    },
-    "label": "SSH",
-    "save": "Save",
-    "saveRecovery": {
-      "resourceIdConflict": "This resource ID cannot be used."
-    },
-    "unavailable": "SSH access is not available for this account."
-  },
   "status": {
     "unread": "Unread"
-  },
-  "tailscale": {
-    "changed": "This Tailscale network changed. Your changes were not saved; your draft is preserved.",
-    "deleteHelp": "Delete this network? Its stored credentials cannot be recovered. Your own hosts must be rebound first.",
-    "edit": "Edit Tailscale",
-    "failed": "Could not save the Tailscale change.",
-    "forbidden": "You cannot manage this Tailscale network. Organization networks require an admin.",
-    "inUse": "Your SSH hosts still use this network. Rebind or delete those hosts first.",
-    "invalid": "Some Tailscale settings are invalid. Check the fields and try again.",
-    "loadFailed": "Could not load Tailscale.",
-    "loading": "Loading Tailscale…",
-    "missing": "This Tailscale network is no longer available. Select another one or create one.",
-    "replace": "Replace OAuth credentials",
-    "title": "Tailscale",
-    "uncertain": "Save failed."
   },
   "templates": {
     "actions": {
@@ -6509,61 +6275,6 @@
       "thread_one": "{{value}} thread",
       "thread_other": "{{value}} threads"
     }
-  },
-  "vnc": {
-    "connectionStatus": {
-      "reasons": {
-        "access_protocol_failure": "The Cloudflare connection protocol failed.",
-        "access_rejected": "Cloudflare Access rejected the service token.",
-        "access_tls_failure": "Cloudflare gateway certificate verification failed.",
-        "authentication_failed": "Authentication or server identity verification failed.",
-        "disconnected": "The server disconnected during the connection attempt.",
-        "invalid_credential": "The saved credential could not be used.",
-        "kerberos_expired": "The Kerberos credential expired.",
-        "kerberos_non_renewable": "The Kerberos credential cannot be renewed.",
-        "kerberos_renewal_exhausted": "The Kerberos credential renewal limit was reached.",
-        "network_failure": "The connection transport failed.",
-        "origin_tls_failure": "Origin TLS certificate verification failed.",
-        "protocol": "The server did not complete the selected connection protocol.",
-        "tailscale_unavailable": "The selected Tailscale peer is unavailable.",
-        "timed_out": "The connection attempt timed out.",
-        "unsafe_destination": "The destination was rejected by network policy.",
-        "unsupported_profile": "The server does not support the selected security profile."
-      }
-    },
-    "credential": {
-      "inUse": "Delete or reassign the hosts using this credential before deleting it."
-    },
-    "errors": {
-      "configurationChanged": "This host changed since you opened it.",
-      "credentialChanged": "This credential changed since you opened it.",
-      "credentialUnavailable": "The selected credential is no longer available.",
-      "hostUnavailable": "This host is no longer available.",
-      "invalidHost": "Enter a valid hostname or IP address without a URL, username, or port.",
-      "invalidInput": "Check the VNC configuration and try again.",
-      "invalidTrust": "Enter a valid bundle of up to 8 public CA certificates, no larger than 64 KiB.",
-      "revisionExhausted": "This configuration can no longer be updated. Create a new one."
-    },
-    "label": "VNC",
-    "native": {
-      "hostCount_one": "{{count}} host",
-      "hostCount_other": "{{count}} hosts",
-      "impactConfirm": "I understand these members' hosts will remain saved but cannot connect until their owners rebind them.",
-      "impactSummary": "Affected: {{members}} and {{hosts}}. Their hosts will stay saved but cannot connect until their owners rebind them. No host switches to Direct automatically.",
-      "inUse": "Your SSH or VNC hosts still use this network. Rebind or delete those hosts first.",
-      "kdcRole": "Authentication server",
-      "rfbRole": "Desktop"
-    },
-    "saveRecovery": {
-      "resourceIdConflict": "This resource could not be created."
-    },
-    "transport": {
-      "appleDhDestinationHelp": "For Apple DH, enter 127.0.0.1 or ::1. This is the Mac's own loopback address reached through the selected SSH host.",
-      "appleRsaSrpDestinationHelp": "For Apple RSA/SRP, enter 127.0.0.1 or ::1 on the Mac reached through the selected SSH host.",
-      "appleSrpDestinationHelp": "For Apple Direct SRP, enter 127.0.0.1 or ::1. This is the Mac's own loopback address reached through the selected SSH host.",
-      "appleVncPasswordDestinationHelp": "For Mac classic VNC password, enter 127.0.0.1 or ::1 on the Mac reached through the saved SSH host."
-    },
-    "unavailable": "VNC is not available in this workspace."
   },
   "workflows": {
     "automations": {

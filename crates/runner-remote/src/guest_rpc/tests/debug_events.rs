@@ -29,7 +29,7 @@ fn assigned_run(
 
     let (proxy, _crash_rx) = MitmProxy::noop();
     let usage = crate::run_usage::Runtime::new(MitmUsageHandle::from(&proxy));
-    let mut runtime = Runtime::new(None, None, Some(usage));
+    let mut runtime = Runtime::new(Some(usage));
     runtime.debug_events = Some(sink);
     let run = runtime.install(&sandbox, &context, &cancelled).unwrap();
     Harness {

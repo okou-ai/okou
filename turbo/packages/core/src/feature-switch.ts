@@ -125,19 +125,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Internal cloud-controlled iOS device automation.",
     enabled: false,
   },
-  [FeatureSwitchKey.PrivateNetworkSettings]: {
-    maintainer: "ming@okou.ai",
-    description: "Open private network settings as a single editable form.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.PrivateNetworkDialog]: {
-    maintainer: "ming@okou.ai",
-    description:
-      "Configure a private network in one dialog with optional setup help.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.ChatConnectionsSidebar]: {
     maintainer: "ethan@okou.ai",
     description: "Manage connectors and remote devices in the chat sidebar.",

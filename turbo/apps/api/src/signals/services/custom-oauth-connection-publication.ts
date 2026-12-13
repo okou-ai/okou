@@ -16,7 +16,6 @@ import {
 } from "drizzle-orm";
 import { PgDialect, QueryBuilder } from "drizzle-orm/pg-core";
 import { nowDate } from "../../lib/time";
-import type { CustomConnectorNetworkSnapshot } from "./custom-connector-network-authority.service";
 import { customConnectorNetworkPublicationCondition } from "./custom-connector-network-publication";
 import {
   tokenConnectionMetadataClauses,
@@ -30,7 +29,6 @@ import { marketingRewardOAuthEventInsert } from "./marketing-reward-event-public
 interface CustomOAuthPublication {
   readonly marketingRewardEventId: string;
   readonly definitionUpdatedAt: Date;
-  readonly networkSnapshot?: CustomConnectorNetworkSnapshot;
   readonly orgId: string;
   readonly userId: string;
   readonly connectorId: string;

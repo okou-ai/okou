@@ -53,7 +53,6 @@ internal sealed interface ConversationActionBlock {
 
     data class RemoteAuthorization(
         override val originalUrl: String,
-        val kind: RemoteAuthorizationKind,
     ) : ConversationActionBlock
 
     data class WorkspaceAction(
@@ -87,11 +86,7 @@ internal sealed interface ConversationActionBlock {
     }
 }
 
-internal enum class RemoteAuthorizationKind(val pathPrefix: String) {
-    ComputerUse("/computer-use/authorize/"),
-    Ssh("/ssh/authorize/"),
-    Vnc("/vnc/authorize/"),
-}
+private const val ComputerUseAuthorizationPath = "/computer-use/authorize/"
 
 internal data class ParsedHttpUrl(val url: HttpUrl, val relative: Boolean, val rawPath: String) {
     val hasParentTraversal: Boolean
@@ -118,8 +113,6 @@ internal object TrustedPlatformUrls {
             "/browsers/",
             ElicitationPath,
             "/computer-use/",
-            "/ssh/authorize/",
-            "/vnc/authorize/",
             "/agents/",
             "/?settings=billing&billingView=",
             "/artifacts/",
@@ -755,22 +748,16 @@ internal fun classifyConversationActionUrl(
         )
     }
 
-    RemoteAuthorizationKind.entries
-        .firstOrNull { path.startsWith(it.pathPrefix) }
-        ?.let { kind ->
-            val id = path.removePrefix(kind.pathPrefix)
-            val validId =
-                if (kind == RemoteAuthorizationKind.ComputerUse)
-                    computerUseAuthorizationToken.matches(id)
-                else isStrictUuid(id)
-            return if (
-                validId &&
-                    searchUrl.querySize == searchUrl.queryParameterNames.size &&
-                    isValidOptionalCallback(searchUrl, context)
-            )
-                ConversationActionBlock.RemoteAuthorization(value, kind)
-            else invalid
-        }
+    if (path.startsWith(ComputerUseAuthorizationPath)) {
+        val id = path.removePrefix(ComputerUseAuthorizationPath)
+        return if (
+            computerUseAuthorizationToken.matches(id) &&
+                searchUrl.querySize == searchUrl.queryParameterNames.size &&
+                isValidOptionalCallback(searchUrl, context)
+        )
+            ConversationActionBlock.RemoteAuthorization(value)
+        else invalid
+    }
 
     if (path == PermissionBatchPath) {
         if (!isValidPermissionBatchUrl(value, url, searchUrl, context)) return invalid

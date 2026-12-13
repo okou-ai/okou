@@ -12,10 +12,6 @@ import platform_api
 import platform_http_transport as transport
 from aws_sigv4 import AwsSigV4Credentials
 
-_MAX_CLOUDFLARE_TOKEN_LENGTH = 4096
-_MAX_CLOUDFLARE_GENERATION = 2**31 - 1
-_CLOUDFLARE_TOKEN_MIN_CODEPOINT = 0x21
-_CLOUDFLARE_TOKEN_MAX_CODEPOINT = 0x7E
 _STRUCTURED_FIREWALL_AUTH_ERROR_CODES = frozenset(
     {
         "FORBIDDEN",
@@ -308,36 +304,6 @@ def _parse_firewall_auth_success(
         if value.get("kind") == "direct":
             if value != {"kind": "direct"} or expected != {"kind": "direct"}:
                 raise _malformed_firewall_auth_success("network intent changed")
-        elif value.get("kind") == "cloudflare_access":
-            if (
-                set(value) != {"kind", "configId", "generation", "headers"}
-                or not isinstance(expected, dict)
-                or set(expected) != {"kind", "configId", "generation"}
-                or expected.get("kind") != "cloudflare_access"
-                or expected.get("configId") != value.get("configId")
-                or isinstance(value.get("generation"), bool)
-                or not isinstance(value.get("generation"), int)
-                or value["generation"] <= 0
-                or value["generation"] > _MAX_CLOUDFLARE_GENERATION
-            ):
-                raise _malformed_firewall_auth_success("invalid Cloudflare network identity")
-            pair = value.get("headers")
-            if not isinstance(pair, dict) or set(pair) != {
-                "CF-Access-Client-Id",
-                "CF-Access-Client-Secret",
-            }:
-                raise _malformed_firewall_auth_success("invalid Cloudflare network headers")
-            for token in pair.values():
-                if (
-                    not isinstance(token, str)
-                    or not 1 <= len(token) <= _MAX_CLOUDFLARE_TOKEN_LENGTH
-                    or any(
-                        ord(char) < _CLOUDFLARE_TOKEN_MIN_CODEPOINT
-                        or ord(char) > _CLOUDFLARE_TOKEN_MAX_CODEPOINT
-                        for char in token
-                    )
-                ):
-                    raise _malformed_firewall_auth_success("invalid Cloudflare header value")
         else:
             raise _malformed_firewall_auth_success("unsupported network admission")
         network_admission = value

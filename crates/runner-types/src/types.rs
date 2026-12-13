@@ -299,12 +299,6 @@ fn validate_firewall_shape(name: &str, apis: &[FirewallApi]) -> Result<(), Strin
 pub enum CustomConnectorNetworkIntent {
     #[serde(rename = "direct")]
     Direct,
-    #[serde(rename = "cloudflare_access")]
-    CloudflareAccess {
-        #[serde(rename = "configId")]
-        config_id: String,
-        generation: u32,
-    },
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

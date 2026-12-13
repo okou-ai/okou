@@ -484,42 +484,6 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
-    module: "cloudflare-access",
-    contracts: ["cloudflareAccessContract"],
-    bindings: [
-      {
-        name: "CLOUDFLARE_ACCESS_TOKEN_MAX_LENGTH",
-        source: "validators/cloudflare-access-credentials",
-        imported: "CLOUDFLARE_ACCESS_TOKEN_MAX_LENGTH",
-      },
-      {
-        name: "cloudflareAccessConfigSchema",
-        source: "validators/cloudflare-access",
-        imported: "cloudflareAccessConfigSchema",
-      },
-      {
-        name: "cloudflareAccessCredentialsSchema",
-        source: "validators/cloudflare-access-credentials",
-        imported: "cloudflareAccessCredentialsSchema",
-      },
-      {
-        name: "createCloudflareAccessConfigRequestSchema",
-        source: "validators/cloudflare-access",
-        imported: "createCloudflareAccessConfigRequestSchema",
-      },
-      {
-        name: "createCloudflareAccessRequestSchema",
-        source: "validators/cloudflare-access",
-        imported: "createCloudflareAccessRequestSchema",
-      },
-      {
-        name: "scopedCloudflareAccessConfigSchema",
-        source: "validators/cloudflare-access",
-        imported: "scopedCloudflareAccessConfigSchema",
-      },
-    ],
-  },
-  {
     module: "codex-device-auth",
     contracts: ["codexDeviceAuthContract"],
     bindings: [],
@@ -1656,24 +1620,8 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
-    module: "runner-ssh",
-    contracts: ["runnerSshContract"],
-    bindings: [
-      {
-        name: "SSH_PASSWORD_MAX_LENGTH",
-        source: "validators/ssh-credentials",
-        imported: "SSH_PASSWORD_MAX_LENGTH",
-      },
-    ],
-  },
-  {
     module: "runner-startup",
     contracts: ["runnersRunStartupContract"],
-    bindings: [],
-  },
-  {
-    module: "runner-vnc",
-    contracts: ["runnerVncContract"],
     bindings: [],
   },
   {
@@ -1821,153 +1769,9 @@ export const clientContractImportManifest = [
     ],
   },
   {
-    module: "ssh-access",
-    contracts: ["sshHostsContract"],
-    bindings: [
-      {
-        name: "sshChangedPayloadSchema",
-        source: "validators/ssh-access",
-        imported: "sshChangedPayloadSchema",
-      },
-    ],
-  },
-  {
     module: "ssh-authorization",
     contracts: ["sshAuthorizationContract"],
     bindings: [],
-  },
-  {
-    module: "ssh-connections",
-    contracts: ["sshConnectionsContract"],
-    bindings: [
-      {
-        name: "SSH_DISPLAY_NAME_MAX_LENGTH",
-        source: "validators/ssh-credentials",
-        imported: "SSH_DISPLAY_NAME_MAX_LENGTH",
-      },
-      {
-        name: "SSH_HOST_MAX_LENGTH",
-        source: "validators/ssh-connections",
-        imported: "SSH_HOST_MAX_LENGTH",
-      },
-      {
-        name: "SSH_PASSPHRASE_MAX_LENGTH",
-        source: "validators/ssh-credentials",
-        imported: "SSH_PASSPHRASE_MAX_LENGTH",
-      },
-      {
-        name: "SSH_PRIVATE_KEY_MAX_LENGTH",
-        source: "validators/ssh-credentials",
-        imported: "SSH_PRIVATE_KEY_MAX_LENGTH",
-      },
-      {
-        name: "SSH_USERNAME_MAX_LENGTH",
-        source: "validators/ssh-credentials",
-        imported: "SSH_USERNAME_MAX_LENGTH",
-      },
-      {
-        name: "createSshConnectionRequestSchema",
-        source: "validators/ssh-connections",
-        imported: "createSshConnectionRequestSchema",
-      },
-      {
-        name: "updateSshConnectionRequestSchema",
-        source: "validators/ssh-connections",
-        imported: "updateSshConnectionRequestSchema",
-      },
-    ],
-  },
-  {
-    module: "ssh-credentials",
-    contracts: ["sshCredentialsContract"],
-    bindings: [
-      {
-        name: "SSH_DISPLAY_NAME_MAX_LENGTH",
-        source: "validators/ssh-credentials",
-        imported: "SSH_DISPLAY_NAME_MAX_LENGTH",
-      },
-      {
-        name: "SSH_PASSPHRASE_MAX_LENGTH",
-        source: "validators/ssh-credentials",
-        imported: "SSH_PASSPHRASE_MAX_LENGTH",
-      },
-      {
-        name: "SSH_PASSWORD_MAX_LENGTH",
-        source: "validators/ssh-credentials",
-        imported: "SSH_PASSWORD_MAX_LENGTH",
-      },
-      {
-        name: "SSH_PRIVATE_KEY_MAX_LENGTH",
-        source: "validators/ssh-credentials",
-        imported: "SSH_PRIVATE_KEY_MAX_LENGTH",
-      },
-      {
-        name: "SSH_USERNAME_MAX_LENGTH",
-        source: "validators/ssh-credentials",
-        imported: "SSH_USERNAME_MAX_LENGTH",
-      },
-      {
-        name: "createSshCredentialRequestSchema",
-        source: "validators/ssh-credentials",
-        imported: "createSshCredentialRequestSchema",
-      },
-      {
-        name: "sshAuthenticationSchema",
-        source: "validators/ssh-credentials",
-        imported: "sshAuthenticationSchema",
-      },
-      {
-        name: "sshCredentialSelectionSchema",
-        source: "validators/ssh-credentials",
-        imported: "sshCredentialSelectionSchema",
-      },
-      {
-        name: "updateSshCredentialRequestSchema",
-        source: "validators/ssh-credentials",
-        imported: "updateSshCredentialRequestSchema",
-      },
-    ],
-  },
-  {
-    module: "tailscale",
-    contracts: ["tailscaleContract"],
-    bindings: [
-      {
-        name: "TAILSCALE_CREDENTIAL_MAX_LENGTH",
-        source: "validators/tailscale",
-        imported: "TAILSCALE_CREDENTIAL_MAX_LENGTH",
-      },
-      {
-        name: "createTailscaleConfigRequestSchema",
-        source: "validators/tailscale",
-        imported: "createTailscaleConfigRequestSchema",
-      },
-      {
-        name: "createTailscaleRequestSchema",
-        source: "validators/tailscale",
-        imported: "createTailscaleRequestSchema",
-      },
-      {
-        name: "tailscaleChangedPayloadSchema",
-        source: "validators/tailscale",
-        imported: "tailscaleChangedPayloadSchema",
-      },
-      {
-        name: "tailscaleCredentialsSchema",
-        source: "validators/tailscale",
-        imported: "tailscaleCredentialsSchema",
-      },
-      {
-        name: "tailscaleTagsSchema",
-        source: "validators/tailscale",
-        imported: "tailscaleTagsSchema",
-      },
-      {
-        name: "updateTailscaleConfigRequestSchema",
-        source: "validators/tailscale",
-        imported: "updateTailscaleConfigRequestSchema",
-      },
-    ],
   },
   {
     module: "teams-bot",
@@ -2071,11 +1875,6 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
-    module: "vnc-access",
-    contracts: ["vncHostsContract"],
-    bindings: [],
-  },
-  {
     module: "vnc-authorization",
     contracts: ["vncAuthorizationContract"],
     bindings: [],
@@ -2083,159 +1882,7 @@ export const clientContractImportManifest = [
   {
     module: "vnc-connections",
     contracts: ["vncConnectionsContract"],
-    bindings: [
-      {
-        name: "VNC_CA_BUNDLE_MAX_LENGTH",
-        source: "contracts/vnc-transport",
-        imported: "VNC_CA_BUNDLE_MAX_LENGTH",
-      },
-      {
-        name: "VNC_CA_CERTIFICATES_MAX_COUNT",
-        source: "contracts/vnc-transport",
-        imported: "VNC_CA_CERTIFICATES_MAX_COUNT",
-      },
-      {
-        name: "VNC_HOST_MAX_LENGTH",
-        source: "contracts/vnc-transport",
-        imported: "VNC_HOST_MAX_LENGTH",
-      },
-      {
-        name: "createVncConnectionRequestSchema",
-        source: "validators/vnc-connections",
-        imported: "createVncConnectionRequestSchema",
-      },
-      {
-        name: "updateVncConnectionRequestSchema",
-        source: "validators/vnc-connections",
-        imported: "updateVncConnectionRequestSchema",
-      },
-      {
-        name: "vncConnectionCredentialSchema",
-        source: "validators/vnc-connections",
-        imported: "vncConnectionCredentialSchema",
-      },
-      {
-        name: "vncQemuGssapiSecuritySchema",
-        source: "validators/vnc-connections",
-        imported: "vncQemuGssapiSecuritySchema",
-      },
-      {
-        name: "vncSecuritySchema",
-        source: "validators/vnc-connections",
-        imported: "vncSecuritySchema",
-      },
-      {
-        name: "vncTransportSchema",
-        source: "contracts/vnc-transport",
-        imported: "vncTransportSchema",
-      },
-      {
-        name: "vncTrustSchema",
-        source: "contracts/vnc-transport",
-        imported: "vncTrustSchema",
-      },
-    ],
-  },
-  {
-    module: "vnc-credentials",
-    contracts: ["vncCredentialsContract"],
-    bindings: [
-      {
-        name: "APPLE_DH_FIELD_MAX_BYTES",
-        source: "validators/vnc-credentials",
-        imported: "APPLE_DH_FIELD_MAX_BYTES",
-      },
-      {
-        name: "APPLE_RSA_SRP_USERNAME_MAX_BYTES",
-        source: "validators/vnc-credentials",
-        imported: "APPLE_RSA_SRP_USERNAME_MAX_BYTES",
-      },
-      {
-        name: "VNC_CLIENT_CHAIN_PEM_MAX_LENGTH",
-        source: "validators/vnc-credentials",
-        imported: "VNC_CLIENT_CHAIN_PEM_MAX_LENGTH",
-      },
-      {
-        name: "VNC_CLIENT_KEY_PEM_MAX_LENGTH",
-        source: "validators/vnc-credentials",
-        imported: "VNC_CLIENT_KEY_PEM_MAX_LENGTH",
-      },
-      {
-        name: "VNC_DISPLAY_NAME_MAX_LENGTH",
-        source: "validators/vnc-credentials",
-        imported: "VNC_DISPLAY_NAME_MAX_LENGTH",
-      },
-      {
-        name: "VNC_PASSWORD_MAX_LENGTH",
-        source: "validators/vnc-credentials",
-        imported: "VNC_PASSWORD_MAX_LENGTH",
-      },
-      {
-        name: "VNC_USERNAME_MAX_BYTES",
-        source: "validators/vnc-credentials",
-        imported: "VNC_USERNAME_MAX_BYTES",
-      },
-      {
-        name: "VNC_USERNAME_PASSWORD_MAX_BYTES",
-        source: "validators/vnc-credentials",
-        imported: "VNC_USERNAME_PASSWORD_MAX_BYTES",
-      },
-      {
-        name: "createVncCredentialRequestSchema",
-        source: "validators/vnc-credentials",
-        imported: "createVncCredentialRequestSchema",
-      },
-      {
-        name: "updateVncCredentialRequestSchema",
-        source: "validators/vnc-credentials",
-        imported: "updateVncCredentialRequestSchema",
-      },
-      {
-        name: "vncAppleDhAuthenticationSchema",
-        source: "validators/vnc-credentials",
-        imported: "vncAppleDhAuthenticationSchema",
-      },
-      {
-        name: "vncAppleRsaSrpAuthenticationSchema",
-        source: "validators/vnc-credentials",
-        imported: "vncAppleRsaSrpAuthenticationSchema",
-      },
-      {
-        name: "vncAppleSrpAuthenticationSchema",
-        source: "validators/vnc-credentials",
-        imported: "vncAppleSrpAuthenticationSchema",
-      },
-      {
-        name: "vncAuthenticationSchema",
-        source: "validators/vnc-credentials",
-        imported: "vncAuthenticationSchema",
-      },
-      {
-        name: "vncCredentialSelectionSchema",
-        source: "validators/vnc-credentials",
-        imported: "vncCredentialSelectionSchema",
-      },
-      {
-        name: "vncLegacyAuthenticationSchema",
-        source: "validators/vnc-credentials",
-        imported: "vncLegacyAuthenticationSchema",
-      },
-      {
-        name: "vncQemuScramAuthenticationSchema",
-        source: "validators/vnc-credentials",
-        imported: "vncQemuScramAuthenticationSchema",
-      },
-      {
-        name: "vncRsaAesAuthenticationSchema",
-        source: "validators/vnc-credentials",
-        imported: "vncRsaAesAuthenticationSchema",
-      },
-      {
-        name: "vncUsernamePasswordAuthenticationSchema",
-        source: "validators/vnc-credentials",
-        imported: "vncUsernamePasswordAuthenticationSchema",
-      },
-    ],
+    bindings: [],
   },
   {
     module: "voice-io-polish",

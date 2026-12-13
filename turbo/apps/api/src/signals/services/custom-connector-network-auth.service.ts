@@ -7,7 +7,7 @@ import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 
 import { matchFirewallRequestDecision } from "@okouai/connectors/firewall-rule-matcher";
-import { badRequestMessage, resourceUnavailable } from "../../lib/error";
+import { resourceUnavailable } from "../../lib/error";
 import type { FirewallAuth } from "../../types/auth";
 import { writeDb$ } from "../external/db";
 import { settle } from "../utils";
@@ -53,16 +53,11 @@ function validateNetworkRequestScope(args: {
   const api = firewall.apis.find((candidate) => {
     return candidate.id === matched.apiId;
   });
-  // Observed config generations invalidate cached network credentials. A fresh
-  // lookup may advance that generation when a rotation notification was missed.
   if (
     !api ||
     firewall.name !== matched.name ||
-    api.networkIntent === undefined ||
-    api.networkIntent.kind !== request.intent.kind ||
-    (api.networkIntent.kind === "cloudflare_access" &&
-      (request.intent.kind !== "cloudflare_access" ||
-        api.networkIntent.configId !== request.intent.configId))
+    api.networkIntent?.kind !== "direct" ||
+    request.intent.kind !== "direct"
   ) {
     return {
       error: resourceUnavailable(
@@ -80,17 +75,6 @@ function validateNetworkRequestScope(args: {
     return {
       error: resourceUnavailable(
         "The request does not match the current custom connector firewall permission",
-      ),
-    };
-  }
-  if (
-    api.networkIntent.kind === "cloudflare_access" &&
-    (new URL(request.url).protocol !== "https:" ||
-      ["CONNECT", "TRACE"].includes(request.method.toUpperCase()))
-  ) {
-    return {
-      error: badRequestMessage(
-        "Cloudflare Access requires HTTPS and a method that can carry managed credentials",
       ),
     };
   }

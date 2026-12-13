@@ -6,9 +6,8 @@ import {
   remoteDevicesEnabled$,
 } from "../../signals/remote-devices.ts";
 import { RemoteDeviceDirectory } from "./remote-device-directory.tsx";
-import { GuidedPrivateNetworkPanel } from "./remote-guided-directory.tsx";
 
-export function RemoteControlPanel(_props: { readonly covered: boolean }) {
+export function RemoteControlPanel() {
   const enabled = useLastLoadable(remoteDevicesEnabled$);
   const session = useGet(authenticatedSessionKey$);
   const mount = useSet(mountRemoteDeviceDirectory$);
@@ -23,12 +22,4 @@ export function RemoteControlPanel(_props: { readonly covered: boolean }) {
     );
   }
   return null;
-}
-
-export function PrivateNetworkPanel({
-  covered,
-}: {
-  readonly covered: boolean;
-}) {
-  return <GuidedPrivateNetworkPanel covered={covered} />;
 }

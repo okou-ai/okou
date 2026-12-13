@@ -272,7 +272,6 @@ final class RemoteDeviceResources {
       return true
     } catch {
       if !closed {
-        // A refused deletion names its reason, such as a VNC route that still uses SSH here.
         let message: String
         if case .delete = mutation {
           message = ChatRequestFailure.message(for: error)

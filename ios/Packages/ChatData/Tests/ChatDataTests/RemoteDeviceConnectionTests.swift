@@ -15,16 +15,16 @@ import Testing
     requests.withLock { $0.append("\(request.httpMethod ?? "") \(path)") }
     return ChatHTTPResponse(
       body: """
-        {"devices":[{"id":"\(UUID())","displayName":"Build Mac","accessAllowed":true,
-        "accessExpiresAt":null,"connections":[{"id":"\(connectionID)","kind":"ssh",
-        "displayName":"Build login","lastSeenAt":null,"sshDependencyIds":[]}]}]}
+        {"devices":[{"id":"\(connectionID)","displayName":"Build Mac","accessAllowed":true,
+        "accessExpiresAt":null,"connections":[{"id":"\(connectionID)","kind":"desktop",
+        "displayName":"Build Mac","lastSeenAt":null}]}]}
         """)
   }
   let service = ChatRemoteDevices(client: fixture.client)
   let devices = try await service.list()
   let connection = try #require(devices.first?.connections.first)
   #expect(connection.id == connectionID)
-  #expect(connection.kind == .ssh)
+  #expect(connection.kind == .desktop)
 
   let recorded = requests.withLock { $0 }
   #expect(recorded == ["GET /api/remote-devices/directory"])

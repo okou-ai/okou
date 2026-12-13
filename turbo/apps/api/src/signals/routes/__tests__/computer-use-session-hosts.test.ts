@@ -7,6 +7,7 @@ import {
   computerUseAccessChangedEvent,
   computerUseAccessRevokedEvent,
 } from "@okouai/api-contracts/contracts/realtime";
+import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
@@ -26,6 +27,7 @@ import { server } from "../../../mocks/server";
 import { authMeRoutes } from "../auth-me";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { computerUseRoutes } from "../computer-use";
+import { nodeTunnelRoutes } from "../node-tunnel";
 import { remoteDevicesRoutes } from "../remote-devices";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
@@ -957,6 +959,35 @@ describe("Native Computer Use session authentication", () => {
     if (!deviceB) {
       throw new Error("Expected Host B device in remote devices directory");
     }
+    expect(deviceB.connections).toContainEqual(
+      expect.objectContaining({
+        id: registeredB.body.hostId,
+        supportsRemoteDesktop: false,
+      }),
+    );
+    await accept(
+      remoteDevices.setAccess({
+        headers: sessionHeaders,
+        params: { deviceId: deviceB.id },
+        body: { mode: "always" },
+      }),
+      [200],
+    );
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: "gateway" }],
+    });
+    const tunnel = setupApp({ context, routes: nodeTunnelRoutes })(
+      nodeTunnelContract,
+    );
+    const unsupported = await accept(
+      tunnel.openDesktop({
+        headers: sessionHeaders,
+        body: { connectionId: registeredB.body.hostId },
+      }),
+      [409],
+    );
+    expect(unsupported.body.error.code).toBe("HOST_UNSUPPORTED");
+
     await accept(
       remoteDevices.delete({
         headers: sessionHeaders,

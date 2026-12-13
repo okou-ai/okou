@@ -39,11 +39,6 @@ import { customConnectorsContract } from "@okouai/api-contracts/contracts/custom
 import { connectedConnectorsContract } from "@okouai/api-contracts/contracts/connected-connectors";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
-import { remotesContract } from "@okouai/api-contracts/contracts/remotes";
-import { sshConnectionsContract } from "@okouai/api-contracts/contracts/ssh-connections";
-import { vncConnectionsContract } from "@okouai/api-contracts/contracts/vnc-connections";
-import { sshCredentialsContract } from "@okouai/api-contracts/contracts/ssh-credentials";
-import { cloudflareAccessContract } from "@okouai/api-contracts/contracts/cloudflare-access";
 import { mockApi } from "../msw-contract.ts";
 import {
   testConnectorCatalogDefinitions,
@@ -404,33 +399,6 @@ export const apiConnectorsHandlers = [
   }),
   mockApi(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, { devices: [] });
-  }),
-  mockApi(remotesContract.overview, ({ respond }) => {
-    return respond(200, {
-      computerUseHosts: [],
-      cloudBrowserAvailable: true,
-      cloudBrowserEnabledByDefault: true,
-      sshHosts: [],
-      vncHosts: [],
-    });
-  }),
-  mockApi(sshConnectionsContract.list, ({ respond }) => {
-    return respond(200, { connections: [] });
-  }),
-  mockApi(sshConnectionsContract.summary, ({ respond }) => {
-    return respond(200, { configuredCount: 0 });
-  }),
-  mockApi(sshCredentialsContract.list, ({ respond }) => {
-    return respond(200, { credentials: [] });
-  }),
-  mockApi(cloudflareAccessContract.list, ({ respond }) => {
-    return respond(200, { configs: [] });
-  }),
-  mockApi(sshConnectionsContract.observations, ({ respond }) => {
-    return respond(200, { observations: [] });
-  }),
-  mockApi(vncConnectionsContract.observations, ({ respond }) => {
-    return respond(200, { observations: [] });
   }),
   mockApi(builtinConnectorsMainContract.list, ({ respond }) => {
     return respond(200, {
