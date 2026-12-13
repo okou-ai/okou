@@ -86,6 +86,8 @@ enum Command {
 }
 
 fn main() -> ExitCode {
+    // WebRTC enables ring alongside the existing AWS-LC TLS provider.
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let cli = Cli::parse();
 
     let _ = raise_open_file_limit();
@@ -128,9 +130,18 @@ fn init_tracing() {
         .ok()
         .and_then(|val| val.trim().parse::<tracing::Level>().ok())
         .unwrap_or(tracing::Level::INFO);
-    let _ = tracing_subscriber::fmt()
-        .with_max_level(max_level)
-        .with_writer(std::io::stderr)
+    // ICE diagnostics can contain private and public candidate addresses.
+    use tracing_subscriber::{filter::Targets, prelude::*};
+    let filter = Targets::new()
+        .with_default(max_level)
+        .with_target("webrtc", tracing::level_filters::LevelFilter::OFF)
+        .with_target("dtls", tracing::level_filters::LevelFilter::OFF);
+    let _ = tracing_subscriber::registry()
+        .with(
+            tracing_subscriber::fmt::layer()
+                .with_writer(std::io::stderr)
+                .with_filter(filter),
+        )
         .try_init();
 }
 

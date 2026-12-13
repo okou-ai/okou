@@ -54,3 +54,21 @@ pub async fn run_relay_tunnel(
     }
     link_ws::run_ws_link(ws, ctx, cancel, LinkKind::Relay).await
 }
+
+/// The two links have independent lifetimes. Revocation cancels both.
+pub(crate) async fn run_woken_tunnel(
+    host_url: &str,
+    pipe_id: &str,
+    token: Option<String>,
+    ctx: Arc<NodeContext>,
+    cancel: CancellationToken,
+) -> String {
+    let relay = run_relay_tunnel(host_url, ctx.clone(), cancel.clone());
+    if let Some(token) = token {
+        let direct = super::link_webrtc::run(pipe_id, &token, ctx, cancel);
+        let (reason, ()) = tokio::join!(relay, direct);
+        reason
+    } else {
+        relay.await
+    }
+}

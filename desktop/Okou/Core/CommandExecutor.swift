@@ -4,6 +4,7 @@ import Foundation
 public actor CommandExecutor {
   public static let capabilities = [
     NodeProcessManager.nodeTunnelCapability,
+    "node.webrtc.v1",
   ]
   public let directories: DirectoryBrowser
   public let node: NodeProcessManager

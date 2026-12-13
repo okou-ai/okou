@@ -1437,6 +1437,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
       registered["supportedCapabilities"],
       .strings([
         NodeProcessManager.nodeTunnelCapability,
+        "node.webrtc.v1",
       ]))
     // Tunnel clients compare `welcome.nodeId` with the registered host ID.
     XCTAssertEqual(first.messages.last?["type"].string, "configure")
