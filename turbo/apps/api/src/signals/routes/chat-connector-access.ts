@@ -10,7 +10,6 @@ import { publishConnectorAccountAccessChangedSafely } from "../external/realtime
 import type { RouteEntry } from "../route-entry";
 
 import {
-  chatConnectorAccess,
   connectorAccountPolicies,
   grantMemberConnectorAccount$,
   updateConnectorAccountPolicy$,
@@ -103,20 +102,19 @@ const defaultsHandler$ = command(({ set }) => {
   set(setResHeader$, "Cache-Control", "no-store");
   return { status: 200 as const, body: [] };
 });
-const threadScope$ = computed((get) => {
-  return {
-    ...get(owner$),
-    chatThreadId: get(pathParamsOf(chatConnectorAccessContract.getThread))
-      .threadId,
-    target: get(queryOf(chatConnectorAccessContract.getThread)),
-  };
-});
-const threadAccess$ = chatConnectorAccess(threadScope$);
-const threadHandler$ = command(async ({ get, set }, signal: AbortSignal) => {
+// Surface: old web/app -> API. Keep the response shape for frozen iOS 0.73.0 (252) builds.
+// Remove once a replacement iOS build is live and the iOS client floor excludes 0.73.0 (#50170, #56017).
+const threadHandler$ = command(({ get, set }) => {
   set(setResHeader$, "Cache-Control", "no-store");
-  const body = await get(threadAccess$);
-  signal.throwIfAborted();
-  return body ? { status: 200 as const, body } : missing;
+  return {
+    status: 200 as const,
+    body: {
+      target: get(queryOf(chatConnectorAccessContract.getThread)),
+      accounts: [],
+      currentConnectionId: null,
+      available: false,
+    },
+  };
 });
 
 // Keep the response shape for older iOS clients that can still call this route.

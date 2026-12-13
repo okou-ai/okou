@@ -3,6 +3,7 @@ import { REMOTE_SHARE_CAPABILITY } from "@okouai/api-contracts/contracts/remote-
 
 import { remotePipes, remoteShares } from "@okouai/db/schema/remote-sharing";
 import { revokeRemotePipes$ } from "./remote-pipes";
+import { NODE_WEBRTC_CAPABILITY } from "@okouai/api-contracts/contracts/node-tunnel";
 import type { RemoteService } from "@okouai/api-contracts/validators/remote-device-approval";
 import {
   computerAccessAllowed,
@@ -884,6 +885,8 @@ function hostTransport(host: ComputerUseHostRow) {
   return {
     ownerId: host.userId,
     managed,
+    webRtc:
+      !managed && host.supportedCapabilities.includes(NODE_WEBRTC_CAPABILITY),
     localPort: managed ? null : host.localPort,
   };
 }
@@ -961,6 +964,7 @@ export const resolveAgentNodeAccess$ = command(
         readonly connectionGeneration: number;
         readonly ownerId: string;
         readonly managed: boolean;
+        readonly webRtc: boolean;
         readonly localPort: number | null;
         readonly maxTtlSeconds?: number;
         readonly accessDeadline?: number;
@@ -1106,6 +1110,7 @@ export const resolveBrowserNodeAccess$ = command(
         readonly connectionGeneration: number;
         readonly ownerId: string;
         readonly managed: boolean;
+        readonly webRtc: boolean;
         readonly localPort: number | null;
         readonly maxTtlSeconds?: number;
         readonly accessDeadline?: number;

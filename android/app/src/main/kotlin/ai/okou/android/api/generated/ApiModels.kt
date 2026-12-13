@@ -14826,6 +14826,7 @@ data class UserModelsPreference(
     val `modelSettings`: Map<String, UserModelsPreferenceModelSettingsValue>,
     val `updatedAt`: String? = null,
     val `selectedImageModel`: String? = null,
+    val `selectedExpandedImageModel`: String? = null,
 )
 
 @Serializable
@@ -14920,6 +14921,7 @@ data class DefaultModelPreference(
     val `serviceTier`: DefaultModelPreferenceServiceTier?,
     val `modelSettings`: Map<String, DefaultModelPreferenceModelSettingsValue>,
     val `selectedImageModel`: String? = null,
+    val `selectedExpandedImageModel`: String? = null,
 )
 
 @Serializable

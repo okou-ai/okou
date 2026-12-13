@@ -65,7 +65,7 @@ describe("Official Runner Browser connections", () => {
           },
           status: 401,
         },
-        { headers: { authorization: `Bearer ${cli.token}` }, status: 403 },
+        { headers: { authorization: `Bearer ${cli.token}` }, status: 401 },
       ] as const;
 
       for (const { headers, status } of denied) {

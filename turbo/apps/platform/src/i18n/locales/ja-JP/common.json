@@ -315,22 +315,16 @@
     }
   },
   "agentContext": {
-    "assistant": "アシスタントのメッセージ",
     "averageRate": "平均速度",
     "averageTtft": "平均 TTFT",
     "calls": "ツール呼び出し",
-    "inputTokens": "{{input}} トークン",
-    "instructions": "指示",
     "now": "現在",
     "peak": "最大 {{rate}} t/s",
     "rate": "{{rate}} t/s",
-    "results": "ツールの結果",
     "secondsAgo": "30 秒前",
     "speedHistory": "出力速度",
     "title": "コンテキスト使用率",
-    "tokens": "{{input}} / {{limit}} トークン",
-    "total": "合計トークン数",
-    "user": "ユーザーメッセージ"
+    "total": "合計トークン数"
   },
   "appShell": {
     "pwaNavigation": {
@@ -6344,7 +6338,6 @@
         "deploymentStatusDescription": "一致する展開ステータスが作成されたときに実行します。",
         "deploymentStatusRule": "一致する GitHub デプロイメント ステータスが作成されたとき",
         "deploymentStatusTitle": "GitHub デプロイメントステータスが作成されました",
-        "editLabel": "ラベルを編集する",
         "editWebhookFilters": "{{title}} フィルターを編集する",
         "editWorkflowFilters": "GitHub ワークフロー フィルターを編集する",
         "environments": "環境",
@@ -6659,13 +6652,7 @@
       "workflows": "ワークフロー"
     },
     "createDialog": {
-      "addAutomation": "オートメーションを追加する",
-      "chooseWorkflow": "自動化するワークフローを選択するか、チャットでワークフローを作成します。",
-      "createAutomation": "オートメーションの作成",
-      "createInChat": "チャットで作成",
-      "createInChatDescription": "ワークフローがまだ適合していない場合は、会話から始めます。",
-      "createWorkflow": "ワークフローの作成",
-      "noWorkflows": "ワークフローはまだありません。続行するには、チャットで作成してください。"
+      "createWorkflow": "ワークフローの作成"
     },
     "detail": {
       "access": {

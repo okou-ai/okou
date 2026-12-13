@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -661,9 +662,9 @@ internal fun ConversationRoute(
                         // edge.
                         tail is ConversationActivityRow && tail.modelNotice != null ->
                             ConversationTaskEndSpace
+                        tail is ConversationActivityRow -> ConversationActivityEndInset
                         tailHasTurnActions -> ConversationTaskEndSpace - ReplyActionEndInset
-                        tail is ConversationActivityRow ||
-                            tail is ConversationMessage && tail.message.status == "run.cancelled" ->
+                        tail is ConversationMessage && tail.message.status == "run.cancelled" ->
                             ConversationActivityEndInset
                         tail is ConversationMessage && tail.message.isTurnFeedback() ->
                             ConversationTaskEndSpace
@@ -1198,6 +1199,11 @@ internal fun ConversationRoute(
                                                         )
                                                         .conversationEntrance(entrance),
                                                 ) {
+                                                    if (hasActions) {
+                                                        ConversationReplyHeader(
+                                                            phase = ReplyPhase.Completed,
+                                                        )
+                                                    }
                                                     ConversationTurnActionsBar(
                                                         actions = rowActions,
                                                         artifacts = visibleArtifacts,
@@ -1237,7 +1243,10 @@ internal fun ConversationRoute(
                                             }
                                         }
                                         is ConversationActivityRow -> {
-                                            val hasTurnActions = rowActions?.isVisible == true
+                                            val previous = timeline.getOrNull(index + 1)
+                                            val followsTurnActions =
+                                                previous != null &&
+                                                    turnActionsFor(previous)?.isVisible == true
                                             Column(
                                                 trackSize
                                                     .fillMaxWidth()
@@ -1246,6 +1255,8 @@ internal fun ConversationRoute(
                                                             when {
                                                                 index == timeline.lastIndex -> 0.dp
                                                                 entry.showHeader -> 20.dp
+                                                                followsTurnActions ->
+                                                                    8.dp - ReplyActionEndInset
                                                                 else -> 8.dp
                                                             },
                                                     )
@@ -1258,6 +1269,21 @@ internal fun ConversationRoute(
                                                                 animateCurrentTurn &&
                                                                     entry.runId == activeRun
                                                             },
+                                                    )
+                                                }
+                                                if (rowActions != null) {
+                                                    ConversationTurnActionsBar(
+                                                        actions = rowActions,
+                                                        artifacts = visibleArtifacts,
+                                                        onCopyFeedback = copyActions.feedback,
+                                                        onShareReply = onShareReply,
+                                                        shareReplyId = shareReplyId,
+                                                        onForkReply = onForkReply,
+                                                        forkReplyId = forkReplyId,
+                                                        onUsage = { usageSelection = it },
+                                                        usageSelection = usageSelection,
+                                                        active = interactive,
+                                                        topGap = 0.dp,
                                                     )
                                                 }
                                                 ConversationActivity(
@@ -1273,24 +1299,8 @@ internal fun ConversationRoute(
                                                             it?.currentRunId == entry.runId
                                                         },
                                                     alignTail =
-                                                        index == 0 &&
-                                                            entry.modelNotice == null &&
-                                                            !hasTurnActions,
+                                                        index == 0 && entry.modelNotice == null,
                                                 )
-                                                if (rowActions != null) {
-                                                    ConversationTurnActionsBar(
-                                                        actions = rowActions,
-                                                        artifacts = visibleArtifacts,
-                                                        onCopyFeedback = copyActions.feedback,
-                                                        onShareReply = onShareReply,
-                                                        shareReplyId = shareReplyId,
-                                                        onForkReply = onForkReply,
-                                                        forkReplyId = forkReplyId,
-                                                        onUsage = { usageSelection = it },
-                                                        usageSelection = usageSelection,
-                                                        active = interactive,
-                                                    )
-                                                }
                                                 entry.modelNotice?.let {
                                                     ConversationModelNotice(
                                                         it,
@@ -1467,6 +1477,14 @@ internal fun ConversationRoute(
                                                         )
                                                     }
                                                     if (rowActions != null) {
+                                                        val isUserTurnActions =
+                                                            entry.message.role == HistoryRole.User
+                                                        if (isUserTurnActions && hasTurnActions) {
+                                                            Spacer(Modifier.height(20.dp))
+                                                            ConversationReplyHeader(
+                                                                phase = ReplyPhase.Completed,
+                                                            )
+                                                        }
                                                         ConversationTurnActionsBar(
                                                             actions = rowActions,
                                                             artifacts = visibleArtifacts,
@@ -1479,11 +1497,7 @@ internal fun ConversationRoute(
                                                             usageSelection = usageSelection,
                                                             active = interactive,
                                                             topGap =
-                                                                if (
-                                                                    entry.message.role ==
-                                                                        HistoryRole.User
-                                                                )
-                                                                    UserTurnActionTopGap
+                                                                if (isUserTurnActions) 0.dp
                                                                 else ReplyActionTopGap,
                                                         )
                                                     }
@@ -1721,14 +1735,6 @@ internal fun conversationTimeline(
                     summarizeRun,
                     nextModelNotice,
                 )
-            if (
-                activityRow.turnActions != null &&
-                    anchor != null &&
-                    anchor.message.role == HistoryRole.User &&
-                    anchor.turnActions == activityRow.turnActions
-            ) {
-                this[anchorIndex] = anchor.copy(turnActions = null)
-            }
             add(anchorIndex.coerceAtLeast(0), activityRow)
         }
     }

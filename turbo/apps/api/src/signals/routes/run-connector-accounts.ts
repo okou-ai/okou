@@ -1,10 +1,7 @@
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { setResHeader$ } from "../context/hono";
 import { db$ } from "../external/db";
-import {
-  setChatConnectorCurrent$,
-  approveMemberConnectorAccount$,
-} from "../services/chat-connector-access.service";
+import { setChatConnectorCurrent$ } from "../services/chat-connector-access.service";
 import { runConnectorAccountsContract } from "@okouai/api-contracts/contracts/run-connector-accounts";
 import { connectorAccountTargetKey } from "@okouai/api-contracts/contracts/connector-accounts";
 
@@ -17,7 +14,7 @@ import { command, computed } from "ccstate";
 
 import { badRequestMessage, notFound } from "../../lib/error";
 import { authRoute } from "../auth/auth-route";
-import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
+import { bodyResultOf } from "../context/request";
 import { nowDate } from "../../lib/time";
 import { activeMemberConnectorPermissionCondition } from "../services/member-connector-selection";
 import type { RouteEntry } from "../route-entry";
@@ -152,19 +149,7 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!inventory) {
     return missing;
   }
-  if (
-    get(queryOf(runConnectorAccountsContract.list)).includeApprovalScope !==
-    "true"
-  ) {
-    return { status: 200 as const, body: inventory };
-  }
-  return {
-    status: 200 as const,
-    body: {
-      ...inventory,
-      approvalScope: "member" as const,
-    },
-  };
+  return { status: 200 as const, body: inventory };
 });
 const select$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
@@ -213,32 +198,10 @@ const ownerAuth = {
   missingOrganizationStatus: 401,
 } as const;
 
-const approveMember$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const route = runConnectorAccountsContract.approveMember;
-  const body = await get(bodyResultOf(route));
-  signal.throwIfAborted();
-  if (!body.ok) {
-    return body.response;
-  }
-  const owner = {
-    ...(await get(identity$)),
-    chatThreadId: get(pathParamsOf(route)).threadId,
-    target: body.data.target,
-  };
-  signal.throwIfAborted();
-  if (
-    !(await set(
-      approveMemberConnectorAccount$,
-      owner,
-      body.data.connectionId,
-      signal,
-    ))
-  ) {
-    return missing;
-  }
-  await publishChatThreadDetailChangedSafely(owner.userId, owner.chatThreadId);
-  signal.throwIfAborted();
-  return { status: 200 as const, body: body.data };
+// Surface: old web/app -> API. Retired thread-scoped approval routes kept as 404 stubs for frozen iOS 0.73.0 (252).
+// Remove once a replacement iOS build is live and the iOS client floor excludes 0.73.0 (#50170, #56017).
+const retiredApproval$ = command(() => {
+  return missing;
 });
 export const runConnectorAccountRoutes: readonly RouteEntry[] = [
   {
@@ -251,16 +214,10 @@ export const runConnectorAccountRoutes: readonly RouteEntry[] = [
   },
   {
     route: runConnectorAccountsContract.approve,
-    // Old approval links only authorized a single Chat (#50170).
-    handler: authRoute(
-      ownerAuth,
-      command(() => {
-        return missing;
-      }),
-    ),
+    handler: authRoute(ownerAuth, retiredApproval$),
   },
   {
     route: runConnectorAccountsContract.approveMember,
-    handler: authRoute(ownerAuth, approveMember$),
+    handler: authRoute(ownerAuth, retiredApproval$),
   },
 ];

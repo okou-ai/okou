@@ -24,7 +24,11 @@ class DataToolCatalogTest {
             DataToolCatalog(server.url("/mcp").toString()).use { catalog ->
                 assertEquals(
                     listOf(
-                        DataToolFamily("finance", mapOf("en-US" to "Financial data")),
+                        DataToolFamily(
+                            "finance",
+                            mapOf("en-US" to "Financial data"),
+                            mapOf("en-US" to "Look up market data.", "zh-Hans" to "查询金融数据。"),
+                        ),
                         DataToolFamily("social", mapOf("en-US" to "Social media")),
                     ),
                     catalog.read(),
@@ -62,7 +66,7 @@ class DataToolCatalogTest {
               "result": {
                 "tools": [$tools], "nextCursor": "$cursor",
                 "_meta": {"ai.okou/data": {"families": [
-                  {"id":"finance","title":{"en-US":"Financial data"},"description":{}},
+                  {"id":"finance","title":{"en-US":"Financial data"},"description":{"en-US":"Look up market data.","zh-Hans":"查询金融数据。"}},
                   {"id":"web-search","title":{"en-US":"Search the web"},"description":{}},
                   {"id":"unused","title":{"en-US":"Unavailable"},"description":{}},
                   {"id":"social","title":{"en-US":"Social media"},"description":{}},

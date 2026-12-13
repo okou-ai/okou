@@ -315,22 +315,16 @@
     }
   },
   "agentContext": {
-    "assistant": "어시스턴트 메시지",
     "averageRate": "평균 속도",
     "averageTtft": "평균 TTFT",
     "calls": "도구 호출",
-    "inputTokens": "{{input}} 토큰",
-    "instructions": "지침",
     "now": "현재",
     "peak": "최고 {{rate}} t/s",
     "rate": "{{rate}} t/s",
-    "results": "도구 결과",
     "secondsAgo": "30초 전",
     "speedHistory": "출력 속도",
     "title": "컨텍스트 사용률",
-    "tokens": "{{input}} / {{limit}} 토큰",
-    "total": "총 토큰 수",
-    "user": "사용자 메시지"
+    "total": "총 토큰 수"
   },
   "appShell": {
     "pwaNavigation": {
@@ -6344,7 +6338,6 @@
         "deploymentStatusDescription": "일치하는 배포 상태가 생성될 때 실행됩니다.",
         "deploymentStatusRule": "일치하는 GitHub 배포 상태가 생성될 때",
         "deploymentStatusTitle": "GitHub 배포 상태 생성됨",
-        "editLabel": "라벨 편집",
         "editWebhookFilters": "{{title}} 필터 편집",
         "editWorkflowFilters": "GitHub 워크플로 필터 편집",
         "environments": "환경",
@@ -6659,13 +6652,7 @@
       "workflows": "워크플로"
     },
     "createDialog": {
-      "addAutomation": "자동화 추가",
-      "chooseWorkflow": "자동화할 워크플로를 선택하거나 채팅에서 새로 만드세요.",
-      "createAutomation": "자동화 생성",
-      "createInChat": "채팅에서 생성",
-      "createInChatDescription": "아직 적합한 워크플로가 없을 때 대화에서 시작하세요.",
-      "createWorkflow": "워크플로 생성",
-      "noWorkflows": "아직 워크플로가 없습니다. 계속하려면 채팅에서 만드세요."
+      "createWorkflow": "워크플로 생성"
     },
     "detail": {
       "access": {

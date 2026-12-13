@@ -1,6 +1,6 @@
 import { createConnection, type Socket } from "node:net";
 import { object, string, uuid, record, unknown } from "zod";
-import { buildRelayClientUrl, type openRelayTunnel } from "./index";
+import { buildRelayClientUrl, type RelayDial } from "./index";
 import { startTunnelSession, type StreamChannel } from "./session";
 
 // Keep the protocol and ticket renewal shared with the browser client. Only
@@ -95,7 +95,7 @@ export function localChannel(socket: Socket): StreamChannel {
   };
 }
 
-export function dialGuestRelay(runId: string): typeof openRelayTunnel {
+export function dialGuestRelay(runId: string): RelayDial {
   return async (options) => {
     const control = createConnection({
       path: "/tmp/okou-node-" + uuid().parse(runId) + ".sock",

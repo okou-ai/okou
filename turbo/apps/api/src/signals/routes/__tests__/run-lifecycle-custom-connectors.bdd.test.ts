@@ -3728,55 +3728,67 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
       const memberPat = await runs.createCliToken(actor);
       const colleaguePat = await runs.createCliToken(colleague);
 
-      const [memberCompleted, colleagueCompleted, memberMissing, memberFailed] =
-        await Promise.all([
-          accept(
-            runnerSyncApi.sync({
-              headers: bearerHeaders(memberPat.token),
-              params: { runId: completedRun.runId },
-              body: { targets: [SLACK_TARGET] },
-            }),
-            [409],
-          ),
-          accept(
-            runnerSyncApi.sync({
-              headers: bearerHeaders(colleaguePat.token),
-              params: { runId: completedRun.runId },
-              body: { targets: [SLACK_TARGET] },
-            }),
-            [409],
-          ),
-          accept(
-            runnerSyncApi.sync({
-              headers: bearerHeaders(memberPat.token),
-              params: { runId: randomUUID() },
-              body: { targets: [SLACK_TARGET] },
-            }),
-            [409],
-          ),
-          accept(
-            runnerSyncApi.sync({
-              headers: bearerHeaders(memberPat.token),
-              params: { runId: failedRun.runId },
-              body: { targets: [SLACK_TARGET] },
-            }),
-            [409],
-          ),
-        ]);
+      const [
+        officialCompleted,
+        officialMissing,
+        officialFailed,
+        memberCompleted,
+        colleagueCompleted,
+      ] = await Promise.all([
+        accept(
+          runnerSyncApi.sync({
+            headers: officialRunnerHeaders(),
+            params: { runId: completedRun.runId },
+            body: { targets: [SLACK_TARGET] },
+          }),
+          [409],
+        ),
+        accept(
+          runnerSyncApi.sync({
+            headers: officialRunnerHeaders(),
+            params: { runId: randomUUID() },
+            body: { targets: [SLACK_TARGET] },
+          }),
+          [409],
+        ),
+        accept(
+          runnerSyncApi.sync({
+            headers: officialRunnerHeaders(),
+            params: { runId: failedRun.runId },
+            body: { targets: [SLACK_TARGET] },
+          }),
+          [409],
+        ),
+        accept(
+          runnerSyncApi.sync({
+            headers: bearerHeaders(memberPat.token),
+            params: { runId: completedRun.runId },
+            body: { targets: [SLACK_TARGET] },
+          }),
+          [401],
+        ),
+        accept(
+          runnerSyncApi.sync({
+            headers: bearerHeaders(colleaguePat.token),
+            params: { runId: completedRun.runId },
+            body: { targets: [SLACK_TARGET] },
+          }),
+          [401],
+        ),
+      ]);
 
-      expect(memberCompleted.body.error).toMatchObject({
+      expect(officialCompleted.body.error).toMatchObject({
         code: CONNECTOR_RUNTIME_SYNC_RUN_TERMINAL_ERROR_CODE,
         message: "Run is terminal",
       });
-      expect(colleagueCompleted.body.error.code).toBe(
+      expect(officialMissing.body.error.code).toBe(
         CONNECTOR_RUNTIME_SYNC_RUN_TERMINAL_ERROR_CODE,
       );
-      expect(memberMissing.body.error.code).toBe(
+      expect(officialFailed.body.error.code).toBe(
         CONNECTOR_RUNTIME_SYNC_RUN_TERMINAL_ERROR_CODE,
       );
-      expect(memberFailed.body.error.code).toBe(
-        CONNECTOR_RUNTIME_SYNC_RUN_TERMINAL_ERROR_CODE,
-      );
+      expect(memberCompleted.body.error.code).toBe("UNAUTHORIZED");
+      expect(colleagueCompleted.body.error.code).toBe("UNAUTHORIZED");
     },
   );
 

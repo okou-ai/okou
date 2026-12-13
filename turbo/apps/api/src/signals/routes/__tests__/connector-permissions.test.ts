@@ -1,4 +1,3 @@
-import { chatThreadConnectorSelectionContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { randomUUID } from "node:crypto";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
@@ -14,7 +13,6 @@ import { mockNow } from "../../../lib/time";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { connectorPermissionsRoutes } from "../connector-permissions";
-import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import {
@@ -24,14 +22,10 @@ import {
 } from "./helpers/api-bdd-connectors";
 import { createChatConnectorAccessApi } from "./helpers/chat-connector-access";
 import { createRouteMocks } from "./helpers/route-test";
+import { createRunConnectorSelectionHelper } from "./helpers/run-connector-selection";
 
 const context = testContext();
-
-function connectorSelections() {
-  return setupApp({ context, routes: chatThreadConnectorSelectionRoutes })(
-    chatThreadConnectorSelectionContract,
-  );
-}
+const runSelections = createRunConnectorSelectionHelper(context);
 const bdd = createBddApi(context);
 const connectors = createConnectorBddApi(context);
 const chats = createChatFilesBddApi(context);
@@ -76,17 +70,15 @@ async function readGrants(actor: ApiTestUser, target: ConnectorAccountTarget) {
   return response.body.grants;
 }
 
-async function readThreadAccess(
+async function readAccountPolicies(
   actor: ApiTestUser,
-  threadId: string,
   target: ConnectorAccountTarget,
 ) {
   const response = await accept(
     setupApp({ context, routes: chatConnectorAccessRoutes })(
       chatConnectorAccessContract,
-    ).getThread({
+    ).accountPolicies({
       headers: sessionHeaders(actor),
-      params: { threadId },
       query: target,
     }),
     [200],
@@ -207,16 +199,23 @@ describe("member connector permissions", () => {
     expect(saved.grants).toStrictEqual(deny);
 
     const second = { connectionId: secondAccount.connectionId, target };
-    await accept(
-      connectorSelections().update({
-        headers: sessionHeaders(member),
-        params: { id: thread.id },
-        body: second,
-      }),
-      [200],
+    const selectedInventory = await runSelections.withThreadRun(
+      member,
+      thread.id,
+      async ({ headers: runHeaders, api }) => {
+        await accept(api.select({ headers: runHeaders, body: second }), [200]);
+        return (
+          await accept(api.list({ headers: runHeaders, query: {} }), [200])
+        ).body;
+      },
     );
-    const selected = await readThreadAccess(member, thread.id, target);
-    expect(selected.currentConnectionId).toBe(second.connectionId);
+    expect(selectedInventory.accounts).toContainEqual(
+      expect.objectContaining({
+        connectionId: second.connectionId,
+        target,
+        isCurrent: true,
+      }),
+    );
     await expect(readGrants(member, target)).resolves.toStrictEqual(deny);
 
     await access.setPolicy(member, second, false);
@@ -255,29 +254,29 @@ describe("member connector permissions", () => {
     );
     expect(rejected.status).toBe(400);
     await expect(readGrants(member, target)).resolves.toStrictEqual(allow);
+    const policies = await readAccountPolicies(member, target);
     expect(
-      (await readThreadAccess(member, thread.id, target)).available,
+      policies.some((policy) => {
+        return policy.enabled;
+      }),
     ).toBeFalsy();
   });
 
   it("connector-permissions-002 (1/2) shares the saved Slack rules across Chats while member policy denies the account", async () => {
-    const { owner, firstChat, secondChat, saved } =
-      await slackRulesWithFirstChatDisabled();
+    const { owner, saved } = await slackRulesWithDeniedAccount();
 
     expect(byPermission(saved.grants)).toStrictEqual(INITIAL_SLACK_GRANTS);
-    const [firstAccess, secondAccess] = await Promise.all([
-      readThreadAccess(owner, firstChat.id, slackTarget),
-      readThreadAccess(owner, secondChat.id, slackTarget),
+    const policies = await readAccountPolicies(owner, slackTarget);
+    expect(policies).toStrictEqual([
+      expect.objectContaining({ allowed: false, enabled: false }),
     ]);
-    expect(firstAccess.available).toBeFalsy();
-    expect(secondAccess.available).toBeFalsy();
     expect(byPermission(await readGrants(owner, slackTarget))).toStrictEqual(
       INITIAL_SLACK_GRANTS,
     );
   });
 
   it("connector-permissions-002 (2/2) keeps the read deadline on patch, drops it after expiry and clears every grant", async () => {
-    const { owner } = await slackRulesWithFirstChatDisabled();
+    const { owner } = await slackRulesWithDeniedAccount();
 
     const patched = await patchLaterChatWrite(owner);
     expect(byPermission(patched.grants)).toStrictEqual(
@@ -352,15 +351,11 @@ async function connectSlack(actor: ApiTestUser) {
   return await connectors.readDefaultBuiltinAccount(actor, "slack");
 }
 
-/** A member with two Chats and a Slack account saves rules, then disables it in the first Chat. */
-async function slackRulesWithFirstChatDisabled() {
+/** A member with a Slack account saves rules, then denies the account in member policy. */
+async function slackRulesWithDeniedAccount() {
   mockNow(SLACK_RULES_START);
   const owner = bdd.user();
-  const [account, firstChat, secondChat] = await Promise.all([
-    connectSlack(owner),
-    chats.createThread(owner, { model: null }),
-    chats.createThread(owner, { model: null }),
-  ]);
+  const account = await connectSlack(owner);
   const saved = await access.applyPermissions(owner, {
     target: slackTarget,
     mode: "replace",
@@ -375,7 +370,7 @@ async function slackRulesWithFirstChatDisabled() {
     { target: slackTarget, connectionId: account.id },
     false,
   );
-  return { owner, firstChat, secondChat, saved };
+  return { owner, saved };
 }
 
 async function patchLaterChatWrite(owner: ApiTestUser) {

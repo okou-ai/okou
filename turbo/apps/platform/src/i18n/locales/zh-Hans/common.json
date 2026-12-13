@@ -315,22 +315,16 @@
     }
   },
   "agentContext": {
-    "assistant": "助手消息",
     "averageRate": "平均速度",
     "averageTtft": "平均首 Token 耗时",
     "calls": "工具调用",
-    "inputTokens": "{{input}} tokens",
-    "instructions": "指令",
     "now": "现在",
     "peak": "峰值 {{rate}} t/s",
     "rate": "{{rate}} t/s",
-    "results": "工具返回",
     "secondsAgo": "30 秒前",
     "speedHistory": "输出速度",
     "title": "上下文使用率",
-    "tokens": "{{input}} / {{limit}} tokens",
-    "total": "Token 总数",
-    "user": "用户消息"
+    "total": "Token 总数"
   },
   "appShell": {
     "pwaNavigation": {
@@ -6344,7 +6338,6 @@
         "deploymentStatusDescription": "当创建匹配的部署状态时运行。",
         "deploymentStatusRule": "当创建匹配的 GitHub 部署状态时",
         "deploymentStatusTitle": "GitHub 部署状态已创建",
-        "editLabel": "编辑标签",
         "editWebhookFilters": "编辑{{title}}筛选条件",
         "editWorkflowFilters": "编辑 GitHub 工作流筛选条件",
         "environments": "环境",
@@ -6659,13 +6652,7 @@
       "workflows": "工作流"
     },
     "createDialog": {
-      "addAutomation": "添加自动化",
-      "chooseWorkflow": "选择要自动化的工作流，或在对话中创建一个。",
-      "createAutomation": "创建自动化",
-      "createInChat": "在对话中创建",
-      "createInChatDescription": "还没有合适的工作流时，从一段对话开始。",
-      "createWorkflow": "创建工作流",
-      "noWorkflows": "还没有工作流。在对话中创建一个即可继续。"
+      "createWorkflow": "创建工作流"
     },
     "detail": {
       "access": {

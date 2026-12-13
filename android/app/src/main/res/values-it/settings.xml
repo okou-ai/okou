@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_built_in_tools">Strumenti integrati</string>
-    <string name="settings_tool_scope">Gli strumenti che usi in %1$s consumano crediti.</string>
+    <string name="settings_tool_scope">Questi strumenti consumano crediti. Le modifiche si applicano alle tue prossime esecuzioni in «%1$s». Le attività già preparate o in corso possono mantenere le impostazioni precedenti.</string>
+    <string name="settings_tool_web_search_detail">Cerca sul Web con la ricerca integrata di Okou.</string>
+    <string name="settings_tool_image_generation_detail">Crea immagini con i modelli integrati.</string>
+    <string name="settings_tool_paid_plan_required">Richiede un piano a pagamento</string>
+    <string name="settings_tool_image_plan_unavailable">Impossibile verificare il piano dell’area di lavoro.</string>
     <string name="settings_common_tools">Strumenti comuni</string>
     <string name="settings_data_tools">Strumenti per i dati</string>
     <string name="settings_tool_web_search">Ricerca sul web</string>

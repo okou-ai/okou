@@ -315,22 +315,16 @@
     }
   },
   "agentContext": {
-    "assistant": "Pesan asisten",
     "averageRate": "Kecepatan rata-rata",
     "averageTtft": "TTFT rata-rata",
     "calls": "Panggilan alat",
-    "inputTokens": "{{input}} token",
-    "instructions": "Instruksi",
     "now": "Kini",
     "peak": "Puncak {{rate}} t/s",
     "rate": "{{rate}} t/s",
-    "results": "Hasil alat",
     "secondsAgo": "30 dtk lalu",
     "speedHistory": "Kecepatan output",
     "title": "Konteks terpakai",
-    "tokens": "{{input}} / {{limit}} token",
-    "total": "Total token",
-    "user": "Pesan pengguna"
+    "total": "Total token"
   },
   "appShell": {
     "pwaNavigation": {
@@ -6344,7 +6338,6 @@
         "deploymentStatusDescription": "Jalankan saat status deployment yang cocok dibuat.",
         "deploymentStatusRule": "Saat status deployment GitHub yang cocok dibuat",
         "deploymentStatusTitle": "Status deployment GitHub dibuat",
-        "editLabel": "Ubah label",
         "editWebhookFilters": "Edit filter {{title}}",
         "editWorkflowFilters": "Edit filter workflow GitHub",
         "environments": "Lingkungan",
@@ -6659,13 +6652,7 @@
       "workflows": "Alur kerja"
     },
     "createDialog": {
-      "addAutomation": "Tambahkan otomatisasi",
-      "chooseWorkflow": "Pilih alur kerja untuk diotomatisasi, atau buat satu di chat.",
-      "createAutomation": "Buat Otomatisasi",
-      "createInChat": "Buat di chat",
-      "createInChatDescription": "Mulai dari percakapan saat belum ada alur kerja yang cocok.",
-      "createWorkflow": "Buat alur kerja",
-      "noWorkflows": "Belum ada alur kerja. Buat satu di chat untuk melanjutkan."
+      "createWorkflow": "Buat alur kerja"
     },
     "detail": {
       "access": {

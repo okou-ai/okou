@@ -4,6 +4,8 @@
  * Session types and errors live in `./session`, HTTP requests in `./http`,
  * and commands in `./exec`.
  */
+import { raceTunnels } from "./direct";
+import { openWebRtcLink, nativePeer, type PeerFactory } from "./webrtc";
 import { LoopbackLink, RelayLink, type RelayLinkOptions } from "./links";
 import {
   startTunnelSession,
@@ -18,6 +20,7 @@ export interface NodeTunnelPipeGrant {
   readonly port: number;
   readonly exp: number;
   readonly clientSig: string;
+  readonly webRtcToken?: string;
 }
 
 const DEFAULT_LOOPBACK_CONNECT_TIMEOUT_MS = 150;
@@ -66,21 +69,50 @@ export function buildRelayClientUrl(grant: NodeTunnelPipeGrant): string {
   return url.toString();
 }
 
-/** Opens a session through the pipe relay once the woken node pairs. */
-export async function openRelayTunnel(options: {
+interface RelayTunnelOptions {
   readonly grant: NodeTunnelPipeGrant;
   readonly ticket: string;
   readonly expectedNodeId: string;
   readonly client: NodeTunnelClientInfo;
   readonly signal: AbortSignal;
   readonly relay?: RelayLinkOptions;
-}): Promise<NodeTunnelSession> {
-  const link = await RelayLink.open(
-    buildRelayClientUrl(options.grant),
+  readonly createPeer?: PeerFactory;
+}
+
+export type RelayDial = (
+  options: RelayTunnelOptions,
+) => Promise<NodeTunnelSession>;
+
+/** Race the relay and direct clients only when the grant permits a direct link. */
+export async function openRelayTunnel(
+  options: RelayTunnelOptions & { readonly dial?: RelayDial },
+): Promise<NodeTunnelSession> {
+  const relay = async (signal: AbortSignal) => {
+    if (options.dial) return options.dial({ ...options, signal });
+    const link = await RelayLink.open(
+      buildRelayClientUrl(options.grant),
+      signal,
+      options.relay,
+    );
+    return startTunnelSession(link, { ...options, signal });
+  };
+  const { pipeId, webRtcToken } = options.grant;
+  const createPeer = options.createPeer ?? nativePeer();
+  if (!webRtcToken || !createPeer) return relay(options.signal);
+  return raceTunnels(
+    relay,
+    async (parent) => {
+      const signal = AbortSignal.any([parent, AbortSignal.timeout(15_000)]);
+      const link = await openWebRtcLink(
+        createPeer,
+        pipeId,
+        webRtcToken,
+        signal,
+      );
+      return startTunnelSession(link, { ...options, signal });
+    },
     options.signal,
-    options.relay,
   );
-  return startTunnelSession(link, options);
 }
 
 /** No window of `openWokenRelayTunnel` saw the node pair and answer. */
@@ -130,8 +162,9 @@ function abortError(signal: AbortSignal): Error {
  * the open fails with `RelayWakeTimeoutError`.
  */
 export async function openWokenRelayTunnel(options: {
+  /** Use the Guest for the relay leg while keeping direct negotiation independent. */
+  readonly dial?: RelayDial;
   /** Requests a pipe grant, which wakes the node. A rejection ends the open. */
-  readonly dial?: typeof openRelayTunnel;
   readonly requestPipe: (signal: AbortSignal) => Promise<NodeTunnelPipeGrant>;
   /** How long each attempt waits for the node to pair and answer. */
   readonly windowsMs: readonly number[];
@@ -140,6 +173,7 @@ export async function openWokenRelayTunnel(options: {
   readonly client: NodeTunnelClientInfo;
   readonly signal: AbortSignal;
   readonly relay?: RelayLinkOptions;
+  readonly createPeer?: PeerFactory;
   /** Called before attempt `attempt` (from 2) of `total` wakes the node again. */
   readonly onRewake?: (attempt: number, total: number) => void;
   /** Measures a window; real timers unless the caller keeps its own clock. */
@@ -170,7 +204,7 @@ export async function openWokenRelayTunnel(options: {
       },
     );
     try {
-      return await (options.dial ?? openRelayTunnel)({
+      return await openRelayTunnel({
         ...options,
         grant,
         signal,

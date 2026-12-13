@@ -37,7 +37,7 @@ import {
   workflowOwnerProfileIdentity$,
 } from "../../signals/workflows-page/workflow-owner-profile.ts";
 import { i18n } from "../../i18n/index.ts";
-import { openCreateWorkflowDialog$ } from "../../signals/automation-page/workflow-automation-dialog.ts";
+import { setCreateWorkflowDialogOpen$ } from "../../signals/automation-page/workflow-automation-dialog.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { openSkillImportDialog$ } from "../../signals/skill-import/skill-import-dialog.ts";
 import {
@@ -73,10 +73,7 @@ export function workflowAutomationEntryMap(
 
 function automationDotClass(entry: WorkflowAutomationEntry): string {
   const automation = entry.automation;
-  if (
-    isGoogleCalendarWorkflowAutomation(automation) &&
-    automation.warning !== undefined
-  ) {
+  if (isActionRequiredEntry(entry)) {
     return "bg-amber-500";
   }
   if (automation.kind === "schedule") {
@@ -106,15 +103,13 @@ function connectorNames(entries: readonly WorkflowAutomationEntry[]): string {
 function connectorPillClassName({
   interactive = false,
   muted = false,
-  redesigned = false,
 }: {
   readonly interactive?: boolean;
   readonly muted?: boolean;
-  readonly redesigned?: boolean;
 }) {
   return cn(
     "inline-flex h-6 items-center gap-1.5 rounded-full border border-border/80 bg-white px-2 text-[11px] font-medium leading-none shadow-[0_0_2px_rgba(0,0,0,0.06)]",
-    redesigned ? "min-w-0 max-w-full" : "shrink-0",
+    interactive || muted ? "min-w-0 max-w-full" : "shrink-0",
     muted ? "text-muted-foreground" : "text-foreground/70",
     interactive &&
       "transition-colors hover:border-border hover:bg-state-hover hover:text-foreground",
@@ -279,7 +274,12 @@ function ConnectorPopoverList({
                 </span>
               </>
             )}
-            <WorkflowAutomationEnabledSwitch entry={entry} size="sm" />
+            <WorkflowAutomationEnabledSwitch
+              automation={entry.automation}
+              title={title}
+              canManage={entry.workflow.canManage}
+              compact
+            />
           </div>
         );
       })}
@@ -289,14 +289,12 @@ function ConnectorPopoverList({
 
 export function ConnectorCell({
   entries,
-  redesigned = false,
 }: {
   readonly entries: readonly WorkflowAutomationEntry[];
-  readonly redesigned?: boolean;
 }) {
   if (entries.length === 0) {
     return (
-      <span className={connectorPillClassName({ muted: true, redesigned })}>
+      <span className={connectorPillClassName({ muted: true })}>
         <ConnectorPillMarker dotClassName="bg-muted-foreground/40" />
         {i18n.t(($) => {
           return $.workflows.common.manual;
@@ -319,7 +317,7 @@ export function ConnectorCell({
                   <button
                     type="button"
                     className={cn(
-                      connectorPillClassName({ interactive: true, redesigned }),
+                      connectorPillClassName({ interactive: true }),
                       actionRequiredEntry &&
                         "border-amber-300/80 bg-amber-50 text-amber-700 hover:border-amber-400 hover:bg-amber-100 hover:text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-400 dark:hover:bg-amber-950/50",
                     )}
@@ -331,7 +329,7 @@ export function ConnectorCell({
                         dotClassName={automationDotClass(lead)}
                       />
                     ) : null}
-                    <span className={redesigned ? "truncate" : undefined}>
+                    <span className="truncate">
                       {actionRequiredEntry
                         ? i18n.t(($) => {
                             return $.workflows.list.actionRequired;
@@ -339,12 +337,7 @@ export function ConnectorCell({
                         : connectorNames(entries)}
                     </span>
                     {!actionRequiredEntry && remaining > 0 ? (
-                      <span
-                        className={cn(
-                          "text-muted-foreground",
-                          redesigned && "shrink-0",
-                        )}
-                      >
+                      <span className="text-muted-foreground shrink-0">
                         +{remaining}
                       </span>
                     ) : null}
@@ -387,17 +380,11 @@ function WorkflowHoverContent({
     profile?.displayName || profile?.imageUrl
       ? profile.displayName?.trim() || workflow.ownerUserId
       : undefined;
-  const ownerStatus = failed
-    ? i18n.t(($) => {
-        return $.workflows.list.ownerUnavailable;
-      })
-    : profile
-      ? i18n.t(($) => {
-          return $.workflows.list.ownerUnavailable;
-        })
-      : i18n.t(($) => {
-          return $.workflows.list.ownerLoading;
-        });
+  const ownerStatus = i18n.t(($) => {
+    return loading
+      ? $.workflows.list.ownerLoading
+      : $.workflows.list.ownerUnavailable;
+  });
   return (
     <div className="min-w-0 wrap-anywhere">
       <p className="text-sm font-semibold text-foreground">{title}</p>
@@ -514,13 +501,6 @@ export function WorkflowRowIcon({
   );
 }
 
-export function hasAutomations(
-  workflowId: string,
-  entriesByWorkflowId: WorkflowAutomationEntryMap,
-): boolean {
-  return (entriesByWorkflowId.get(workflowId)?.length ?? 0) > 0;
-}
-
 /** Opens the import skills dialog. */
 export function useImportSkills(): () => void {
   const openSkillImportDialog = useSet(openSkillImportDialog$);
@@ -531,21 +511,14 @@ export function useImportSkills(): () => void {
 
 export function WorkflowsHeaderActions({
   onImportSkills,
-  redesigned = false,
 }: {
   readonly onImportSkills: () => void;
-  readonly redesigned?: boolean;
 }) {
   const { t } = useTranslation();
-  const openCreateWorkflowDialog = useSet(openCreateWorkflowDialog$);
+  const setCreateWorkflowDialogOpen = useSet(setCreateWorkflowDialogOpen$);
 
   return (
-    <div
-      className={cn(
-        "flex shrink-0 items-center gap-2",
-        redesigned && "max-w-full flex-wrap",
-      )}
-    >
+    <div className="flex shrink-0 items-center gap-2 max-w-full flex-wrap">
       <Button
         type="button"
         variant="neutral"
@@ -564,7 +537,7 @@ export function WorkflowsHeaderActions({
         size="sm"
         className="h-9 shrink-0 gap-2 rounded-lg"
         onClick={() => {
-          openCreateWorkflowDialog();
+          setCreateWorkflowDialogOpen(true);
         }}
       >
         <Plus size={14} />

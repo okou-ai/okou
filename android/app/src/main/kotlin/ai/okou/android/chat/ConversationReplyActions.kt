@@ -86,7 +86,6 @@ private val UsageContentPadding =
     )
 private val UsageSlotWidth = 72.dp
 internal val ReplyActionTopGap = 4.dp
-internal val UserTurnActionTopGap = 8.dp
 private val ReplyActionWrappedRowGap = 4.dp
 
 // 6dp lower inset inside the 32dp Extra Small container plus ~2dp optical glyph margin.

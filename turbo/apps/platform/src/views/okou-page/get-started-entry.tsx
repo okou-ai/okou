@@ -1,6 +1,15 @@
-import type { GetStartedQuestKey } from "@okouai/api-contracts/contracts/get-started";
+import type {
+  GetStartedProgress,
+  GetStartedQuestKey,
+} from "@okouai/api-contracts/contracts/get-started";
 import type { ReactNode } from "react";
-import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
+import {
+  useGet,
+  useLastLoadable,
+  useLastResolved,
+  useLoadable,
+  useSet,
+} from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import {
@@ -36,6 +45,7 @@ import {
   summarizeGetStarted,
   getStartedMenuOpen$,
   getStartedProgress$,
+  getStartedPanelProgress$,
   getStartedQuests$,
   getStartedSummary$,
   rewardsNoteOpen$,
@@ -44,7 +54,7 @@ import {
   setGetStartedMenuOpen$,
   setGetStartedMenuTrigger$,
   type GetStartedQuest,
-  type GetStartedSummary,
+  hasCurrentGetStartedPanel$,
 } from "../../signals/okou-page/get-started.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { numberFormat$ } from "../../signals/locale-formatters.ts";
@@ -557,16 +567,12 @@ function RewardsNote() {
 }
 
 function GetStartedPanel({
-  hasCampaign,
-  quests,
-  summary,
   handoffs,
 }: {
-  hasCampaign: boolean;
-  quests: readonly GetStartedQuest[];
-  summary: GetStartedSummary;
   handoffs: ReturnType<typeof useQuestHandoffs>;
 }) {
+  const { quests, summary, hasCampaign, retry } = useQuestPanel();
+  const setMenuOpen = useSet(setGetStartedMenuOpen$);
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
   const copy = useQuestCopy();
@@ -576,6 +582,22 @@ function GetStartedPanel({
   const actions = useQuestActions(handoffs, () => {
     detach(checkIn(pageSignal), Reason.DomCallback);
   });
+  if (quests.length === 0) {
+    return retry ? (
+      <DropdownMenuItem
+        onClick={() => {
+          setMenuOpen(true);
+        }}
+        closeOnClick={false}
+      >
+        {t(($) => {
+          return $.chat.workspace.retry;
+        })}
+      </DropdownMenuItem>
+    ) : (
+      <Skeleton className="h-12 w-full" aria-busy="true" />
+    );
+  }
   const opensModal = (quest: GetStartedQuest): boolean => {
     return quest.key === "imessage" || questHasIntro(quest.key);
   };
@@ -606,7 +628,7 @@ function GetStartedPanel({
   // user ever claimed, across workspaces and past its expiry, so it never
   // matched the balance.
   return (
-    <DropdownMenuContent align="end" className="w-[420px] rounded-[16px] p-2">
+    <>
       {hasCampaign && (
         <p className="min-w-0 truncate px-3 pb-2 pt-1.5 text-[13px] font-semibold tabular-nums">
           {t(
@@ -635,7 +657,7 @@ function GetStartedPanel({
         })}
       </div>
       {hasCampaign && <RewardsNote />}
-    </DropdownMenuContent>
+    </>
   );
 }
 
@@ -721,11 +743,67 @@ function useQuestPanel() {
 }
 
 function GetStartedMenu() {
-  const { t } = useTranslation();
   const entry = useLastLoadable(getStartedProgress$);
-  const progress = entry.state === "hasData" ? entry.data : null;
+  if (entry.state === "hasError") {
+    return null;
+  }
+  if (entry.state === "loading") {
+    return <GetStartedEntrySkeleton />;
+  }
+  return entry.data ? <QuestMenu counter={entry.data} /> : <LegacyMenu />;
+}
+
+// Only a pre-progress API needs the quest list to render the home counter.
+function LegacyMenu() {
   const panel = useQuestPanel();
-  const { quests, summary, hasCampaign } = panel;
+  if (panel.failed) {
+    return null;
+  }
+  return panel.loading ? (
+    <GetStartedEntrySkeleton />
+  ) : (
+    <QuestMenu counter={panel.summary} />
+  );
+}
+
+function QuestCounter({ progress }: { progress: GetStartedProgress }) {
+  const hasPanel = useGet(hasCurrentGetStartedPanel$);
+  return hasPanel ? (
+    <PanelCounter fallback={progress} />
+  ) : (
+    <ProgressCount counter={progress} />
+  );
+}
+
+function PanelCounter({ fallback }: { fallback: GetStartedProgress }) {
+  const latest = useLastResolved(getStartedPanelProgress$);
+  return <ProgressCount counter={latest ?? fallback} />;
+}
+
+function ProgressCount({ counter }: { counter: GetStartedProgress }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <QuestRing completed={counter.completed} total={counter.total} />
+      <span className="text-[13px] font-medium">
+        {t(($) => {
+          return $.chat.homePage.getStarted.title;
+        })}
+      </span>
+      <span aria-hidden="true" className="h-4 w-px shrink-0 bg-divider" />
+      <span className="text-xs font-semibold tabular-nums text-muted-foreground">
+        {t(
+          ($) => {
+            return $.chat.homePage.getStarted.stepCount;
+          },
+          { completed: counter.completed, total: counter.total },
+        )}
+      </span>
+    </>
+  );
+}
+
+function QuestMenu({ counter }: { counter: GetStartedProgress }) {
   const menuOpen = useGet(getStartedMenuOpen$);
   const setMenuOpen = useSet(setGetStartedMenuOpen$);
   const setMenuTrigger = useSet(setGetStartedMenuTrigger$);
@@ -744,19 +822,9 @@ function GetStartedMenu() {
     setConnectOpen(true);
   });
 
-  if (entry.state === "hasError" || (!progress && panel.failed)) {
-    return null;
-  }
-  if (entry.state === "loading" || (!progress && panel.loading)) {
-    return <GetStartedEntrySkeleton />;
-  }
-  const counter = hasCampaign ? summary : (progress ?? summary);
   if (counter.total === 0) {
     return null;
   }
-  const imessageQuest = quests.find((quest) => {
-    return quest.key === "imessage";
-  });
 
   return (
     <>
@@ -773,63 +841,24 @@ function GetStartedMenu() {
             />
           }
         >
-          <QuestRing completed={counter.completed} total={counter.total} />
-          <span className="text-[13px] font-medium">
-            {t(($) => {
-              return $.chat.homePage.getStarted.title;
-            })}
-          </span>
-          <span aria-hidden="true" className="h-4 w-px shrink-0 bg-divider" />
-          <span className="text-xs font-semibold tabular-nums text-muted-foreground">
-            {t(
-              ($) => {
-                return $.chat.homePage.getStarted.stepCount;
-              },
-              { completed: counter.completed, total: counter.total },
-            )}
-          </span>
+          <QuestCounter progress={counter} />
         </DropdownMenuTrigger>
-        {quests.length === 0 ? (
-          <DropdownMenuContent
-            align="end"
-            className="w-[420px] rounded-[16px] p-2"
-          >
-            {panel.retry ? (
-              <DropdownMenuItem
-                onClick={() => {
-                  setMenuOpen(true);
-                }}
-                closeOnClick={false}
-              >
-                {t(($) => {
-                  return $.chat.workspace.retry;
-                })}
-              </DropdownMenuItem>
-            ) : (
-              <Skeleton className="h-12 w-full" aria-busy="true" />
-            )}
-          </DropdownMenuContent>
-        ) : (
-          <GetStartedPanel
-            hasCampaign={hasCampaign}
-            quests={quests}
-            summary={summary}
-            handoffs={handoffs}
-          />
-        )}
+        <DropdownMenuContent
+          align="end"
+          className="w-[420px] rounded-[16px] p-2"
+        >
+          <GetStartedPanel handoffs={handoffs} />
+        </DropdownMenuContent>
       </DropdownMenu>
       <GetStartedQuestIntroDialog onInvite={handoffs.invite} />
-      {/* The link is only read when the quest dialog opens. */}
-      {imessageQuest && (
-        <AgentPhoneConnectDialog
-          connectionCode={
-            connectionCodeLoadable.state === "hasData"
-              ? connectionCodeLoadable.data
-              : null
-          }
-          connectionCodeFailed={connectionCodeLoadable.state === "hasError"}
-        />
-      )}
+      <AgentPhoneConnectDialog
+        connectionCode={
+          connectionCodeLoadable.state === "hasData"
+            ? connectionCodeLoadable.data
+            : null
+        }
+        connectionCodeFailed={connectionCodeLoadable.state === "hasError"}
+      />
     </>
   );
 }

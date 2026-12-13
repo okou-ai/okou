@@ -1,12 +1,4 @@
-import {
-  array,
-  boolean,
-  enum as zEnum,
-  literal,
-  object,
-  string,
-  uuid,
-} from "zod";
+import { array, boolean, enum as zEnum, object, string, uuid } from "zod";
 import { authHeadersSchema, initContract } from "./base";
 import {
   connectorAccountSelectionSchema,
@@ -26,13 +18,10 @@ export const runConnectorAccountsContract = c.router({
     method: "GET",
     path: "/api/run/connector-accounts",
     headers: authHeadersSchema,
-    query: object({
-      includeApprovalScope: literal("true").optional(),
-    }).strict(),
+    query: object({}).strict(),
     responses: {
       200: object({
         chatThreadId: uuid(),
-        approvalScope: zEnum(["chat", "member"]).optional(),
         accounts: array(
           object({
             target: connectorAccountTargetSchema,

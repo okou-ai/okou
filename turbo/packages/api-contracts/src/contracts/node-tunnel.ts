@@ -16,6 +16,8 @@ import { apiErrorSchema } from "./errors";
 /** Capability a Desktop/Node host advertises when it runs the resident node tunnel. */
 export const NODE_TUNNEL_CAPABILITY = "node.tunnel.v2";
 
+export const NODE_WEBRTC_CAPABILITY = "node.webrtc.v1";
+
 const nodeTunnelServiceSchema = zEnum([
   "svc:meta",
   "svc:fs",
@@ -52,6 +54,7 @@ const nodeTunnelPipeGrantSchema = object({
   port: number().int().min(1).max(65_535),
   exp: number().int().positive(),
   clientSig: pipeTokenSchema,
+  webRtcToken: string().min(1).optional(),
   relayUrl: string().min(1),
 });
 

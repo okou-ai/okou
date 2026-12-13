@@ -1069,7 +1069,7 @@ export const heartbeatBodySchema = object({
   heldSandboxStates: array(heldSandboxStateSchema).max(1024),
   heldHomeStates: array(heldHomeStateSchema).max(MAX_HEARTBEAT_HOME_CACHES),
   activeReuseProducers: array(activeReuseProducerSchema).max(1024),
-  // Old/PAT writers may omit this; absence clears earlier service activity.
+  // Older official Runners may omit this; absence clears earlier service activity.
   ingressServiceActive: boolean().optional(),
   mode: zEnum(["starting", "running", "draining", "stopping"]),
 }).superRefine((heartbeat, ctx) => {

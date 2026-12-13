@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { raceTunnels } from "../direct";
 import {
   EXEC_MESSAGE,
   ExecMessageDecoder,
@@ -112,6 +113,135 @@ function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
   }
   return out;
 }
+
+describe("remote tunnel routing", () => {
+  it("keeps existing streams on Pipe, upgrades new ones and never replays a failed open", async () => {
+    const pipe = fakeNode((stream) => {
+      return stream.accept();
+    });
+    const direct = fakeNode(
+      (stream) => {
+        return stream.reset();
+      },
+      {
+        ...WELCOME,
+        sessionId: "direct",
+      },
+    );
+    let upgrade!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      upgrade = resolve;
+    });
+    const rtc = await start(direct);
+    const session = await raceTunnels(
+      () => {
+        return start(pipe);
+      },
+      async () => {
+        await ready;
+        return rtc;
+      },
+      new AbortController().signal,
+    );
+    const running = await session.openStream("svc:exec");
+    upgrade();
+    await expect
+      .poll(() => {
+        return session.welcome.sessionId;
+      })
+      .toBe("direct");
+    await session.reauth("renewed");
+    expect(direct.node.controls.at(-1)).toMatchObject({ type: "reauth" });
+    expect(pipe.node.controls.at(-1)).toMatchObject({ type: "reauth" });
+    await expect(session.openStream("svc:exec")).rejects.toThrow();
+    expect(direct.node.opens).toHaveLength(1);
+    expect(pipe.node.opens).toHaveLength(1);
+    rtc.close("lost ICE");
+    await expect
+      .poll(() => {
+        return session.welcome.sessionId;
+      })
+      .toBe(WELCOME.sessionId);
+    await session.openStream("svc:meta");
+    expect(pipe.node.opens).toHaveLength(2);
+    expect(pipe.node.resets).toHaveLength(0);
+    running.reset("cancelled", "done");
+    session.close();
+    await session.closed;
+  });
+
+  it("keeps a renewed Pipe usable when direct disconnects during renewal", async () => {
+    const pipe = fakeNode((stream) => {
+      return stream.accept();
+    });
+    const direct = fakeNode(undefined, { ...WELCOME, sessionId: "direct" });
+    const [relay, rtc] = await Promise.all([start(pipe), start(direct)]);
+    const session = await raceTunnels(
+      () => {
+        return Promise.resolve(relay);
+      },
+      () => {
+        return Promise.resolve(rtc);
+      },
+      new AbortController().signal,
+    );
+    expect(session.welcome.sessionId).toBe("direct");
+    const renewal = session.reauth("renewed");
+    rtc.close("lost ICE");
+    await renewal;
+    expect(session.welcome.ticketExp).toBe(42);
+    await session.openStream("svc:meta");
+    expect(pipe.node.opens).toHaveLength(1);
+    session.close();
+  });
+
+  it("rejects renewal when the last carrier disconnects", async () => {
+    const relay = await start(fakeNode());
+    const session = await raceTunnels(
+      () => {
+        return Promise.resolve(relay);
+      },
+      () => {
+        return Promise.reject(new Error("ICE failed"));
+      },
+      new AbortController().signal,
+    );
+    const renewal = session.reauth("renewed");
+    relay.close("Pipe disconnected");
+    await expect(renewal).rejects.toThrow("Pipe disconnected");
+    await session.closed;
+  });
+
+  it("keeps the direct session available when Pipe fails and preserves the relay error if both fail", async () => {
+    const pipeError = new Error("relay disconnected");
+    const relay = () => {
+      return Promise.reject(pipeError);
+    };
+    const signal = new AbortController().signal;
+    const direct = fakeNode((stream) => {
+      return stream.accept();
+    });
+    const session = await raceTunnels(
+      relay,
+      () => {
+        return start(direct);
+      },
+      signal,
+    );
+    await session.openStream("svc:meta");
+    expect(direct.node.opens).toHaveLength(1);
+    session.close();
+    await expect(
+      raceTunnels(
+        relay,
+        () => {
+          return Promise.reject(new Error("ICE failed"));
+        },
+        signal,
+      ),
+    ).rejects.toBe(pipeError);
+  });
+});
 
 describe("node tunnel session", () => {
   it("completes the handshake and exposes the welcome", async () => {

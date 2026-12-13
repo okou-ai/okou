@@ -41,9 +41,6 @@ final class ChatModelCommandTests: XCTestCase {
         case "/api/chat/events" where request.httpMethod == "POST":
           sends.withLock { $0.append(chatRequestBody(request)) }
           return ChatHTTPResponse(body: "{\"threadId\":\"\(ModelHTTPFixtures.threadID)\"}")
-        case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/connector-selections"
-        where request.httpMethod == "GET":
-          return ChatHTTPResponse(body: "{\"selections\":[]}")
         case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/event-snapshot"
         where request.httpMethod == "GET":
           return missingHistorySnapshot()
@@ -187,9 +184,6 @@ final class ChatModelCommandTests: XCTestCase {
         if request.httpMethod == "PATCH" { return ChatHTTPResponse(status: 204, body: "") }
         guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
         return ChatHTTPResponse(body: "{}")
-      case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/connector-selections"
-      where request.httpMethod == "GET":
-        return ChatHTTPResponse(body: "{\"selections\":[]}")
       case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/event-snapshot"
       where request.httpMethod == "GET":
         return missingHistorySnapshot()

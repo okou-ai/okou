@@ -44,5 +44,11 @@ For persisted state, also read [Android local storage](../docs/android/android-l
 - Run applicable README checks. Use Spotless/ktfmt and Android lint without
   broad suppressions/baselines. Test current public state/actions and lifecycle
   outcomes; do not retain tests solely to mimic a replaced TS mechanism.
+- Android is pre-launch (not publicly released on an app store): do not add
+  Android API backward-compatibility shims, response transforms, or retired
+  route bindings. When an API contract change breaks older Android builds, raise
+  `minimumSupportedVersion` directly in
+  `turbo/apps/api/src/lib/android-client-compatibility.json` instead (see
+  [Android Contract Gate](../docs/deployment-compatibility.md#android-contract-gate)).
 - Distinguish a local preview, passing tests/build, device acceptance, remote
   writes and store publication. Report only the stages actually verified.

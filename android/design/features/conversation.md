@@ -524,11 +524,12 @@ steer's send time as the boundary between turns within a run.
 For an active visible chat, update the
 current-task activity summary about every 15 seconds and fall back to
 `Working…` or `Replying…` if unknown or unavailable. End activity polling
-on departure and keep summaries scoped to the current task. Before
-the first reply place it below the Okou header after the user message.
-After a reply, place it beneath the latest reply and results, 8dp from
-the preceding content. Keep the previous turn's summary above the
-new user message.
+on departure and keep summaries scoped to the current task. Before the first
+reply, place it below the Okou header (and any visible turn actions) after the
+user message. After a reply or mid-run error, place it beneath the latest
+content and any visible turn actions, keeping 8dp from preceding content
+without visible actions or 0dp layout gap (`24dp` optical gap) after visible
+turn actions. Keep the previous turn's summary above the new user message.
 
 The activity row uses page background, a 16dp status slot, 8dp gaps
 to content and a 48dp Stop slot. Use at least 48dp height when queued
@@ -790,12 +791,18 @@ whenever at least one action is available for a display turn — including a
 pending cold Credit usage slot — and omit the row when zero actions are
 available or during Share conversation selection. Place available actions in a
 transparent `FlowRow` at the end of the display turn: after the reply, artifact
-cards, and any failure or stopped status when present; below the active
-`Processing…` activity row before the first reply (and above any pending
-model-change preview notice); below the turn's user message on a textless
-completed, stopped-before-cancel, or steered turn without an activity row; or
-above the completion finish mark on a promptless textless completed turn. Keep
-the finish mark and follow-up below the actions. Present View run logs (only
+cards, and any failure or stopped status when present; between the Okou header
+and the active `Processing…` activity row before the first reply (keeping any
+pending model-change preview notice below the activity row); or beneath a
+standard completed Okou reply header on an ended textless `run.completed` turn
+(latest or mid-history, single-turn, steered-final, or promptless) when at least
+one action is visible, omitting both the synthesized Okou header and the action
+row with zero extra space when no actions are visible or during Share
+conversation selection. Non-ended bare user-only turns (consecutive same-run
+textless steers, stopped-before-cancel prompts before cancellation arrives, and
+live pre-reply prompts whose actions live on the activity row) omit turn
+actions. Keep the live activity row, finish mark, and follow-up
+below the actions. Present View run logs (only
 when the active workspace enables `_debug` and the turn has a non-blank run
 ID), Copy reply, Share reply, Fork from here, and Credit usage in that order.
 
@@ -814,22 +821,28 @@ horizontal gap (`12dp` between `20dp` icon bounds, matching Web and iOS reply
 action bars) while preserving native ripple and focus clipping to each `32dp`
 container and Compose's `48dp` vertical touch-target expansion. Align the
 first visible glyph with the start of the reply text or card via a `6dp`
-start outset. Leave a `4dp` layout gap above the action row after text,
-activity, or stopped status (`8dp` after an outlined code, table, image,
-artifact, failure frame, or user message bubble, and `0dp` at the top of a
-promptless completed turn) so icons stay clear of descenders, links, and
-borders. Keep `24dp` visible clearance from the action glyphs to the completion
-mark or, when no completion footer follows (and no pending model notice sits
-beneath them), to the composer frame (`12dp` end spacer plus the composer's
-`4dp` top inset and the button's `8dp` lower glyph inset). Wrap the actions
+start outset. Leave a `4dp` layout gap above the action row after text or stopped status
+(`8dp` after an outlined code, table, image, artifact, or failure frame; and
+`0dp` directly below the `Okou` header—reusing the header's `4dp` bottom gap—on
+pre-first-reply activity rows and ended textless completed turns, where the
+synthesized header itself sits `20dp` below any preceding bubble or earlier
+turn and `0dp` when first in the transcript) so icons stay clear of descenders,
+links, and borders. Keep `24dp` visible clearance from the
+action glyphs to a following live activity row (`0dp` layout gap plus the
+activity row's `16dp` top inset and the button's `8dp` lower glyph inset), to
+the completion mark, or, when no live activity row or completion footer follows,
+to the composer frame (`12dp` end spacer plus the composer's `4dp` top inset and
+the button's `8dp` lower glyph inset). Wrap the actions
 with a `4dp` vertical row gap at constrained widths and font sizes. Android
 selection owns text long press. Links, cards, tables and text selection have
 independent interaction bounds.
 
 Show View run logs only when `_debug` is confirmed enabled for the active
 workspace and the display turn has a non-blank run ID, including in-progress
-`Processing…`, streaming, steered, and textless completed, failed, or stopped
-turns. Restore and refresh `_debug` through the shared workspace-scoped
+`Processing…`, streaming, steered, ended textless completed (latest or
+mid-history, single-turn, steered-final, or promptless), failed, or stopped
+turns (omitted on non-ended bare user-only rows such as consecutive same-run
+textless steers and stopped-before-cancel prompts). Restore and refresh `_debug` through the shared workspace-scoped
 [Developer options](settings.md#developer-options) state when a foreground
 conversation is visible so cached debug visibility appears without layout jumps
 and changes from Settings take effect immediately. Activating View run logs
@@ -876,9 +889,10 @@ turn with a reply, and Back from the event link.
 
 ### Credit usage
 
-Show settled usage once per run, at its last display turn, including textless
-completed, steered-final, promptless completed, failed, and stopped turns. A
-steer can split a run into several display turns. Read visible ended runs in
+Show settled usage once per run, at its last eligible display turn, including
+ended textless completed (latest or mid-history, single-turn, steered-final, or
+promptless), failed, and stopped turns, while omitting intermediate bare
+same-run steers. A steer can split a run into several display turns. Read visible ended runs in
 batches of at most 100. Use settled usage for the total and breakdown,
 including a confirmed zero.
 
@@ -942,9 +956,11 @@ focus to the usage action when the panel closes.
 - With `_debug` disabled, verify View run logs is hidden and reply action
   geometry is unchanged. With `_debug` enabled, verify View run logs appears at
   the start of the action row before Copy reply, Share reply, and Credit usage
-  on in-progress `Processing…`, completed, streaming, steered, and textless
-  completed, failed, or stopped turns with a run ID, is omitted when no run ID
-  exists, opens `https://debug.okou.ai/runs/<encodedRunId>` via Custom Tabs,
+  on in-progress `Processing…`, completed, streaming, steered, ended textless
+  completed (under a standard Okou header), failed, or stopped turns with a run
+  ID, is omitted on non-ended bare user-only turns (such as consecutive
+  same-run textless steers) and when no run ID exists, opens
+  `https://debug.okou.ai/runs/<encodedRunId>` via Custom Tabs,
   shows `Couldn’t open a browser.` in the conversation Snackbar if launching
   fails, hides during Share conversation selection, and disappears immediately
   after turning `_debug` off in Developer options or switching to a workspace

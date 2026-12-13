@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_built_in_tools">內建工具</string>
-    <string name="settings_tool_scope">你在「%1$s」中使用工具會消耗點數。</string>
+    <string name="settings_tool_scope">內建工具會消耗點數。變更適用於你在「%1$s」中的後續執行。已準備或正在執行的任務可能仍沿用原設定。</string>
+    <string name="settings_tool_web_search_detail">透過 Okou 內建搜尋查找網頁資訊。</string>
+    <string name="settings_tool_image_generation_detail">用內建模型生成圖片。</string>
+    <string name="settings_tool_paid_plan_required">需要付費方案</string>
+    <string name="settings_tool_image_plan_unavailable">暫時無法確認工作區方案。</string>
     <string name="settings_common_tools">常用工具</string>
     <string name="settings_data_tools">資料工具</string>
     <string name="settings_tool_web_search">網頁搜尋</string>

@@ -329,22 +329,16 @@
     }
   },
   "agentContext": {
-    "assistant": "Messages de l’assistant",
     "averageRate": "Vitesse moyenne",
     "averageTtft": "TTFT moyen",
     "calls": "Appels d’outils",
-    "inputTokens": "{{input}} jetons",
-    "instructions": "Instructions",
     "now": "Maintenant",
     "peak": "Pic {{rate}} t/s",
     "rate": "{{rate}} t/s",
-    "results": "Résultats des outils",
     "secondsAgo": "Il y a 30 s",
     "speedHistory": "Débit de sortie",
     "title": "Contexte utilisé",
-    "tokens": "{{input}} / {{limit}} jetons",
-    "total": "Total des tokens",
-    "user": "Messages utilisateur"
+    "total": "Total des tokens"
   },
   "appShell": {
     "pwaNavigation": {
@@ -6459,7 +6453,6 @@
         "deploymentStatusDescription": "Exécuter lorsqu'un état de déploiement correspondant est créé.",
         "deploymentStatusRule": "Lorsqu'un état de déploiement GitHub correspondant est créé",
         "deploymentStatusTitle": "État de déploiement GitHub créé",
-        "editLabel": "Modifier l'étiquette",
         "editWebhookFilters": "Modifier les filtres {{title}}",
         "editWorkflowFilters": "Modifier les filtres de workflow GitHub",
         "environments": "Environnements",
@@ -6774,13 +6767,7 @@
       "workflows": "Workflows"
     },
     "createDialog": {
-      "addAutomation": "Ajouter l'automatisation",
-      "chooseWorkflow": "Choisissez un workflow à automatiser, ou créez-en un en chat.",
-      "createAutomation": "Créer une automatisation",
-      "createInChat": "Créer en chat",
-      "createInChatDescription": "Commencez à partir d'une conversation lorsque aucun workflow ne correspond encore.",
-      "createWorkflow": "Créer un workflow",
-      "noWorkflows": "Pas encore de workflow. Créez-en un en chat pour continuer."
+      "createWorkflow": "Créer un workflow"
     },
     "detail": {
       "access": {

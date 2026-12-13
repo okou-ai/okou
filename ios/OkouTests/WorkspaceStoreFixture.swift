@@ -36,7 +36,6 @@ func workspaceStoreFixture(
       _ = try listEventsCursor(request, path: path)
     case "/api/indicators", "/api/chat-thread-drafts",
       "/api/chat-threads/\(storeThreadID)/event-snapshot",
-      "/api/chat-threads/\(storeThreadID)/connector-selections",
       "/api/chat-threads/\(storeThreadID)/metadata":
       guard matchesChatRequest(request, method: "GET", path: path) else {
         throw URLError(.unsupportedURL)

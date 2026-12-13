@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_built_in_tools">Integrierte Tools</string>
-    <string name="settings_tool_scope">Tools in %1$s verbrauchen Guthaben.</string>
+    <string name="settings_tool_scope">Diese Tools verbrauchen Guthaben. Änderungen gelten für deine künftigen Ausführungen in „%1$s“. Vorbereitete oder laufende Aufgaben können ihre bisherigen Einstellungen behalten.</string>
+    <string name="settings_tool_web_search_detail">Mit der integrierten Suche von Okou im Web suchen.</string>
+    <string name="settings_tool_image_generation_detail">Bilder mit integrierten Modellen erstellen.</string>
+    <string name="settings_tool_paid_plan_required">Kostenpflichtiger Tarif erforderlich</string>
+    <string name="settings_tool_image_plan_unavailable">Der Tarif des Arbeitsbereichs konnte nicht geprüft werden.</string>
     <string name="settings_common_tools">Häufige Tools</string>
     <string name="settings_data_tools">Datentools</string>
     <string name="settings_tool_web_search">Websuche</string>

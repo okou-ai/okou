@@ -72,9 +72,6 @@ final class WorkspaceStoreTests: XCTestCase {
         return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
       case "/api/indicators":
         return ChatHTTPResponse(body: "{\"unreadAt\":{},\"threads\":{}}")
-      case "/api/chat-threads/\(storeThreadID)/connector-selections"
-      where request.httpMethod == "GET":
-        return ChatHTTPResponse(body: "{\"selections\":[],\"selectedConnections\":[]}")
       case "/api/chat-threads/\(storeThreadID)/metadata":
         return ChatHTTPResponse(
           body: """

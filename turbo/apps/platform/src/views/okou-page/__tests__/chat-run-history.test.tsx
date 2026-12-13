@@ -438,9 +438,9 @@ test("the thinking indicator shows live usage and releases it when the run finis
   const pane = transcript(await screen.findByText("Checking total"));
   const speed = await within(pane).findByText("0.0 t/s");
   const indicator = speed.closest("[data-thinking-indicator]");
-  expect(indicator).toContainElement(within(pane).getByText("360+ tokens"));
+  expect(indicator).toHaveTextContent(/^Thinking\.\.\.\s*0\.0 t\/s$/u);
   const user = userEvent.setup({ delay: null });
-  await user.hover(speed);
+  await user.hover(within(pane).getByText("Thinking..."));
   const panel = within(await screen.findByRole("dialog"));
   const total = panel.getByText("Total tokens");
   expect(total.parentElement).toHaveTextContent("360");
@@ -454,12 +454,9 @@ test("the thinking indicator shows live usage and releases it when the run finis
   expect(screen.getByText("Tool calls").parentElement).toHaveTextContent("12");
   const contextRow = panel.getByText("Context used");
   expect(contextRow.parentElement).toHaveTextContent("42%");
-  click(contextRow);
-  await expect(screen.findByText("420 / 1,000 tokens")).resolves.toBeVisible();
-  expect(screen.getByText("75%")).toBeVisible();
   service.completeRun();
   await expect(within(pane).findByText(/^Worked for /u)).resolves.toBeVisible();
-  expect(within(pane).queryByText("360+ tokens")).toBeNull();
+  expect(within(pane).queryByText("0.0 t/s")).toBeNull();
   click(await findEnabledButton("Expand work history", pane));
   await expect(within(pane).findByText("Reading order")).resolves.toBeVisible();
 });

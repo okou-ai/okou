@@ -1,89 +1,34 @@
-import { command, computed } from "ccstate";
+import { command } from "ccstate";
 
-import { setChatConnectorCurrent$ } from "../services/chat-connector-access.service";
 import { chatThreadConnectorSelectionContract } from "@okouai/api-contracts/contracts/chat-threads";
 
-import { badRequestMessage, notFound } from "../../lib/error";
-import { organizationAuthContext$ } from "../auth/auth-context";
+import { notFound } from "../../lib/error";
 import { authRoute } from "../auth/auth-route";
-import { bodyResultOf, pathParamsOf } from "../context/request";
-import { publishChatThreadDetailChangedSafely } from "../external/realtime";
-
-import { connectorSelectionsForChatThread } from "../services/chat-thread-connector-selection.service";
-
+import { setResHeader$ } from "../context/hono";
 import type { RouteEntry } from "../route-entry";
 
-const selectionScope$ = computed((get) => {
-  const auth = get(organizationAuthContext$);
-  const params = get(pathParamsOf(chatThreadConnectorSelectionContract.get));
-  return {
-    orgId: auth.orgId,
-    userId: auth.userId,
-    chatThreadId: params.id,
-  };
-});
-const selections$ = connectorSelectionsForChatThread(selectionScope$);
-
-const getSelectionsInner$ = computed(async (get): Promise<unknown> => {
-  const result = await get(selections$);
-  if (!result) {
-    return notFound("Chat thread not found");
-  }
+// Surface: old web/app -> API. Keep the empty response shape for frozen iOS 0.73.0 (252) builds.
+// Remove once a replacement iOS build is live and the iOS client floor excludes 0.73.0 (#50170, #56017).
+const getSelectionsInner$ = command(({ set }) => {
+  set(setResHeader$, "Cache-Control", "no-store");
   return {
     status: 200 as const,
     body: {
-      selections: [...result.selections],
-      selectedConnections: [...result.selectedConnections],
+      selections: [],
+      selectedConnections: [],
     },
   };
 });
-const updateSelectionInner$ = command(
-  async ({ get, set }, signal: AbortSignal): Promise<unknown> => {
-    const auth = get(organizationAuthContext$);
-    const params = get(
-      pathParamsOf(chatThreadConnectorSelectionContract.update),
-    );
-    const body = await get(
-      bodyResultOf(chatThreadConnectorSelectionContract.update),
-    );
-    signal.throwIfAborted();
-    if (!body.ok) {
-      return body.response;
-    }
-    const saved = await set(
-      setChatConnectorCurrent$,
-      {
-        orgId: auth.orgId,
-        userId: auth.userId,
-        chatThreadId: params.id,
-        target: body.data.target,
-      },
-      body.data.connectionId,
-      signal,
-    );
-    if (saved) {
-      await publishChatThreadDetailChangedSafely(auth.userId, params.id);
-      signal.throwIfAborted();
-    }
-    return saved
-      ? { status: 200 as const, body: body.data }
-      : badRequestMessage("Account is unavailable or not allowed in this Chat");
-  },
-);
-const clearSelectionInner$ = command(
-  async ({ get }, signal: AbortSignal): Promise<unknown> => {
-    const body = await get(
-      bodyResultOf(chatThreadConnectorSelectionContract.clear),
-    );
-    signal.throwIfAborted();
-    if (!body.ok) {
-      return body.response;
-    }
-    return badRequestMessage(
-      "Manage this Chat's account access instead of clearing its current account",
-    );
-  },
-);
+
+// Surface: old web/app -> API. Retired chat-scoped selection writes kept as 404 stubs for frozen iOS 0.73.0 (252).
+// Active account switching uses PUT /api/run/connector-accounts/current.
+// Remove once a replacement iOS build is live and the iOS client floor excludes 0.73.0 (#50170, #56017).
+const retiredSelectionWrite$ = command(({ set }) => {
+  set(setResHeader$, "Cache-Control", "no-store");
+  return notFound(
+    "Chat connector selections are no longer editable here. Switch accounts inside a Run or manage access in connector settings.",
+  );
+});
 
 const readAuth = {
   requireOrganization: true,
@@ -104,10 +49,10 @@ export const chatThreadConnectorSelectionRoutes: readonly RouteEntry[] = [
   },
   {
     route: chatThreadConnectorSelectionContract.update,
-    handler: authRoute(writeAuth, updateSelectionInner$),
+    handler: authRoute(writeAuth, retiredSelectionWrite$),
   },
   {
     route: chatThreadConnectorSelectionContract.clear,
-    handler: authRoute(writeAuth, clearSelectionInner$),
+    handler: authRoute(writeAuth, retiredSelectionWrite$),
   },
 ];

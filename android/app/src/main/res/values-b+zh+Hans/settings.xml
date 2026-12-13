@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_built_in_tools">内置工具</string>
-    <string name="settings_tool_scope">你在「%1$s」中使用工具会消耗积分。</string>
+    <string name="settings_tool_scope">内置工具会消耗积分。改动对你在「%1$s」中的后续运行生效。已准备或正在运行的任务可能仍沿用原设置。</string>
+    <string name="settings_tool_web_search_detail">使用 Okou 内置搜索查找网页信息。</string>
+    <string name="settings_tool_image_generation_detail">用内置模型生成图片。</string>
+    <string name="settings_tool_paid_plan_required">需要付费套餐</string>
+    <string name="settings_tool_image_plan_unavailable">暂时无法确认工作区套餐。</string>
     <string name="settings_common_tools">常用工具</string>
     <string name="settings_data_tools">数据工具</string>
     <string name="settings_tool_web_search">网页搜索</string>

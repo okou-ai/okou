@@ -293,7 +293,7 @@ pub async fn run_node(
                                             // The claim above only de-duplicates the wake.
                                             let session_cancel = node.session_token();
                                             tokio::spawn(async move {
-                                                let reason = link_relay::run_relay_tunnel(&req.host_url, node_ref, session_cancel).await;
+                                                let reason = link_relay::run_woken_tunnel(&req.host_url, &req.pipe_id, req.web_rtc_token, node_ref, session_cancel).await;
                                                 tracing::info!(%reason, "Relay tunnel session closed");
                                                 pipes_ref.lock().await.finish(&pipe_id);
                                             });
@@ -352,7 +352,10 @@ pub async fn run_node(
 }
 
 pub fn supported_capabilities() -> Vec<String> {
-    vec![NODE_TUNNEL_CAPABILITY.to_string()]
+    vec![
+        NODE_TUNNEL_CAPABILITY.to_string(),
+        "node.webrtc.v1".to_string(),
+    ]
 }
 
 async fn register_with_retry(

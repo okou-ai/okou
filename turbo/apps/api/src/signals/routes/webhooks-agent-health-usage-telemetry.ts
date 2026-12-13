@@ -16,10 +16,6 @@ import {
 } from "@okouai/api-contracts/contracts/webhooks";
 import { createErrorResponse } from "@okouai/api-contracts/contracts/errors";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
-import {
-  chatEvents,
-  chatEventTerminalPredicate,
-} from "@okouai/db/schema/chat-event";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { infer as zInfer } from "zod";
 
@@ -48,7 +44,7 @@ import {
   recordSandboxOperations,
   type SandboxOperationAttrs,
 } from "../external/sandbox-op-log";
-import { runnerAuth$ } from "../auth/runner-auth";
+import { isOfficialRunnerAuthorization } from "../auth/runner-auth";
 import type { RouteEntry } from "../route-entry";
 import {
   RUN_TIME_BUDGET_STEER_AT_MS,
@@ -977,99 +973,30 @@ function recordTelemetrySandboxOperations(
   }
 }
 
-const allUserRunnerRunsOwned$ = command(
-  async (
-    { get },
-    args: { readonly userId: string; readonly runIds: readonly string[] },
-    signal: AbortSignal,
-  ): Promise<boolean> => {
-    const db = get(db$);
-    const active = await db
-      .select({ id: activeAgentRuns.runId })
-      .from(activeAgentRuns)
-      .where(
-        and(
-          inArray(activeAgentRuns.runId, args.runIds),
-          eq(activeAgentRuns.userId, args.userId),
-        ),
-      );
-    signal.throwIfAborted();
-    const owned = new Set(
-      active.map((row) => {
-        return row.id;
-      }),
+function handleRunlessRunnerTelemetry(
+  body: TelemetryBody,
+  authHeader: string | undefined,
+) {
+  if (
+    body.systemLog !== undefined ||
+    body.metrics !== undefined ||
+    body.networkLogs !== undefined ||
+    body.oomEvidence !== undefined ||
+    body.sandboxId !== undefined ||
+    !body.sandboxOperations?.length
+  ) {
+    return badRequestMessage(
+      "Runless telemetry accepts sandbox operations only",
     );
-    const remaining = args.runIds.filter((id) => {
-      return !owned.has(id);
-    });
-    if (remaining.length > 0) {
-      const terminal = await db
-        .select({ id: chatEvents.runId })
-        .from(chatEvents)
-        .where(
-          and(
-            inArray(chatEvents.runId, remaining),
-            eq(chatEvents.userId, args.userId),
-            chatEventTerminalPredicate(chatEvents.eventType),
-          ),
-        );
-      signal.throwIfAborted();
-      for (const row of terminal) {
-        if (row.id) {
-          owned.add(row.id);
-        }
-      }
-    }
-    return owned.size === args.runIds.length;
-  },
-);
-
-const runnerTelemetry$ = command(
-  async ({ get, set }, body: TelemetryBody, signal: AbortSignal) => {
-    if (
-      body.systemLog !== undefined ||
-      body.metrics !== undefined ||
-      body.networkLogs !== undefined ||
-      body.oomEvidence !== undefined ||
-      body.sandboxId !== undefined ||
-      !body.sandboxOperations?.length
-    ) {
-      return badRequestMessage(
-        "Runless telemetry accepts sandbox operations only",
-      );
-    }
-    const runnerAuth = await set(runnerAuth$, get(authorization$), signal);
-    signal.throwIfAborted();
-    if (!runnerAuth) {
-      return unauthorizedRunMismatch;
-    }
-    if (runnerAuth.type === "user") {
-      const runIds = [
-        ...new Set(
-          body.sandboxOperations.flatMap((op) => {
-            return op.run_id === undefined ? [] : [op.run_id];
-          }),
-        ),
-      ];
-      if (
-        runIds.length > 0 &&
-        !(await set(
-          allUserRunnerRunsOwned$,
-          { userId: runnerAuth.userId, runIds },
-          signal,
-        ))
-      ) {
-        return unauthorizedRunMismatch;
-      }
-    }
-    recordTelemetrySandboxOperations(
-      body,
-      { runnerAuthType: runnerAuth.type },
-      runnerAuth.type === "user" ? runnerAuth.userId : undefined,
-    );
-    return { status: 200 as const, body: { success: true } };
-  },
-);
+  }
+  if (!isOfficialRunnerAuthorization(authHeader)) {
+    return unauthorizedRunMismatch;
+  }
+  recordTelemetrySandboxOperations(body, {
+    runnerAuthType: "official-runner",
+  });
+  return { status: 200 as const, body: { success: true } };
+}
 
 function networkTelemetryEvents(
   entries: NonNullable<TelemetryBody["networkLogs"]>,
@@ -1089,7 +1016,7 @@ const runOperationAttributionColumns = Object.freeze({
   modelProvider: activeAgentRuns.modelProvider,
 });
 
-const telemetry$ = command(async ({ get, set }, signal: AbortSignal) => {
+const telemetry$ = command(async ({ get }, signal: AbortSignal) => {
   const bodyResult = await get(telemetryBody$);
   signal.throwIfAborted();
   if (!bodyResult.ok) {
@@ -1099,7 +1026,7 @@ const telemetry$ = command(async ({ get, set }, signal: AbortSignal) => {
   const body = bodyResult.data;
   const runId = body.runId;
   if (runId === undefined) {
-    return set(runnerTelemetry$, body, signal);
+    return handleRunlessRunnerTelemetry(body, get(authorization$));
   }
   const authResult = resolveSandboxAuthForRun(runId, get(authorization$));
   if (!authResult.ok) {

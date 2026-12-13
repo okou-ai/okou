@@ -430,7 +430,6 @@ export function GetStartedQuestIntroDialog({
   const openKey = useGet(questIntroKey$);
   const lastOpenKey = useGet(questIntroLastKey$);
   const setOpenKey = useSet(setQuestIntroKey$);
-  const setSelectedSlug = useSet(setSelectedBuiltinConnectorSlug$);
   const isOpen = openKey !== null && isIntroduced(openKey);
   // While closing, keep rendering the last quest so the exit animation shows
   // the same content instead of an emptied shell.
@@ -445,20 +444,6 @@ export function GetStartedQuestIntroDialog({
     onInvite();
     close();
   };
-  // The quest list the panel already loaded is where the price lives, so the
-  // dialog reads it rather than being handed a second copy of the same number.
-  const quests = useLastResolved(getStartedQuests$);
-  const reward =
-    quests !== undefined && introducedKey !== null
-      ? quests.find((quest) => {
-          return quest.key === introducedKey;
-        })?.rewardAmount
-      : undefined;
-  const props: IntroProps = { onClose: close, reward };
-  const needsChoice = (connector: PlatformConnectorCatalogConnectItem) => {
-    setSelectedSlug(connector.slug);
-  };
-
   // The dialog stays mounted and closed rather than appearing already open:
   // a popup that is born open never runs its enter transition, so its portal
   // has nothing to show.
@@ -480,19 +465,58 @@ export function GetStartedQuestIntroDialog({
           // place.
           smMaxWidth={680}
         >
-          {introducedKey === "connector" && (
-            <ConnectorIntro {...props} onNeedsChoice={needsChoice} />
+          {introducedKey && (
+            <QuestIntroContent
+              introducedKey={introducedKey}
+              close={close}
+              confirmInvite={confirmInvite}
+            />
           )}
-          {introducedKey === "slack" && <SlackIntro {...props} />}
-          {introducedKey === "invite" && (
-            <InviteIntro {...props} onConfirm={confirmInvite} />
-          )}
-          {introducedKey === "workflow" && <WorkflowIntro {...props} />}
         </DialogContent>
       </Dialog>
       <QuestConnectModal />
     </>
   );
+}
+
+function QuestIntroContent({
+  introducedKey,
+  close,
+  confirmInvite,
+}: {
+  introducedKey: IntroducedQuestKey;
+  close: () => void;
+  confirmInvite: () => void;
+}) {
+  const setSelectedSlug = useSet(setSelectedBuiltinConnectorSlug$);
+  // The quest list the panel already loaded is where the price lives, so the
+  // dialog reads it rather than being handed a second copy of the same number.
+  const quests = useLastResolved(getStartedQuests$);
+  const reward =
+    quests !== undefined
+      ? quests.find((quest) => {
+          return quest.key === introducedKey;
+        })?.rewardAmount
+      : undefined;
+  const props: IntroProps = { onClose: close, reward };
+  const needsChoice = (connector: PlatformConnectorCatalogConnectItem) => {
+    setSelectedSlug(connector.slug);
+  };
+
+  switch (introducedKey) {
+    case "connector": {
+      return <ConnectorIntro {...props} onNeedsChoice={needsChoice} />;
+    }
+    case "slack": {
+      return <SlackIntro {...props} />;
+    }
+    case "invite": {
+      return <InviteIntro {...props} onConfirm={confirmInvite} />;
+    }
+    case "workflow": {
+      return <WorkflowIntro {...props} />;
+    }
+  }
 }
 
 /**

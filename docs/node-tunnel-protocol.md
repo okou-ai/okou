@@ -18,7 +18,7 @@ a v2-only build.
 
 | Layer | Responsibility                                                                  |
 | ----- | ------------------------------------------------------------------------------- |
-| L1    | Link: loopback WebSocket or the `pipe-worker` relay WebSocket                   |
+| L1    | Loopback WebSocket, Pipe relay WebSocket or direct WebRTC DataChannel           |
 | L2    | Yamux byte streams and per-stream flow control                                  |
 | L3    | Handshake, tickets, re-authentication and draining                              |
 | L4    | One target per stream, with a JSON request and reply                            |
@@ -66,7 +66,7 @@ a v2-only build.
   A peer may request a close with `{"type":"close","reason":"..."}`.
   When either paired socket drops, the relay immediately notifies the other
   peer with `{"type":"closed","reason":"..."}` and closes the pipe.
-- Every link failure ends the session. A fresh wake may retry a missed
+- A link failure ends that link’s session. A fresh wake may retry a missed
   pairing or handshake on a fresh grant. Clients never replay data or retry
   an issued command. A disconnected caller may not know a command's outcome.
 
@@ -88,6 +88,29 @@ connected. It stops forwarding and closes both sockets. A missing acknowledgemen
 returns `REVOCATION_PENDING` with HTTP 409 for device deletion and HTTP 503 for
 sharing or service changes. Retrying the change retries unconfirmed IDs.
 An interrupted stream cannot recall data or guarantee a remote process stopped.
+
+### Optional direct WebRTC link
+
+Desktop and non-shareable standalone Node can also advertise `node.webrtc.v1`. For a host
+with this capability and a caller with `nodeWebRtc` enabled (default off),
+the API includes a different short-lived Ably JWT in each half of the
+authorized pipe grant. Loopback-only authorization cannot obtain a grant.
+Old clients ignore the extra field. Old hosts receive ordinary relay wakes.
+
+After the loopback attempt, Web and CLI dial Pipe and WebRTC concurrently.
+The client publishes one SDP offer to `okou-rtc-{pipeId}-offer` and reads
+the latest answer from `okou-rtc-{pipeId}-answer` using Ably REST history.
+The host has the inverse permissions. Both tokens expire within 30 seconds.
+SDP includes ICE candidates and DTLS fingerprints. Peers can learn each
+other's network addresses. ICE uses host candidates and Cloudflare STUN,
+with no TURN. A failed or timed-out negotiation leaves Pipe usable.
+
+The ordered, reliable `okou-node-v2` DataChannel carries Yamux chunks up to
+16 KiB. Each link authenticates independently with the same remote ticket.
+Use the first authenticated link immediately. Prefer direct for new streams
+while available, keep the relay ready, and renew both sessions. An existing
+stream stays on its original link even if the preferred route changes.
+Revocation closes both links. Disabling the switch affects future grants.
 
 ## L2 Yamux
 
@@ -203,8 +226,8 @@ base64url(header) "." base64url(payload) "." base64url(signature)
   current time, and `link` is absent or `loopback`. The node does not check
   `iat`.
 - A `link: "loopback"` ticket opens a session only on the loopback link. The
-  node rejects it with `ticket_invalid` in a relay `hello` and in a `reauth` on
-  a relay session.
+  node rejects it with `ticket_invalid` in both `hello` and `reauth` on
+  relay and WebRTC sessions.
 - On the generic ticket route, browser sessions may request only `svc:meta` and `svc:fs`. With Remote Device
   access approval the API issues a normal ticket. Without approval it issues a
   `link: "loopback"` ticket for the user's own online host that reports a

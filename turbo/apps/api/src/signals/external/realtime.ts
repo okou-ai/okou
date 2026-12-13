@@ -408,7 +408,35 @@ export function publishComputerUseAccessRevokedSafely(target: {
   );
 }
 
+// Each peer can write only its own SDP and read only its counterpart.
+// No access to wake channels, other grants, or subsequent connections.
+export async function createNodeWebRtcTokens(pipeId: string, exp: number) {
+  const { keyName, keySecret } = parseAblyApiKey(env("ABLY_API_KEY"));
+  const issuedAt = Math.floor(now() / 1000);
+  const key = new TextEncoder().encode(keySecret);
+  const sign = (publish: string, read: string) => {
+    return new SignJWT({
+      "x-ably-capability": JSON.stringify({
+        [publish]: ["publish"],
+        [read]: ["history"],
+      }),
+    })
+      .setProtectedHeader({ typ: "JWT", alg: "HS256", kid: keyName })
+      .setIssuedAt(issuedAt)
+      .setExpirationTime(Math.min(exp, issuedAt + 30))
+      .sign(key);
+  };
+  const offer = `okou-rtc-${pipeId}-offer`;
+  const answer = `okou-rtc-${pipeId}-answer`;
+  const [client, host] = await Promise.all([
+    sign(offer, answer),
+    sign(answer, offer),
+  ]);
+  return { client, host };
+}
+
 export interface ComputerUsePipeWakePayload {
+  readonly webRtcToken?: string;
   readonly pipeId: string;
   readonly sub: string;
   readonly port: number;

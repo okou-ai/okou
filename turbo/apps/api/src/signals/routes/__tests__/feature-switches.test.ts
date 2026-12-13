@@ -162,14 +162,12 @@ describe("/api/feature-switches", () => {
       [realAgent]: false,
       [dummy]: false,
       batchConnectorPermissions: true,
-      memberConnectorAccountAccess: true,
       remoteDevices: true,
     });
     expect(Object.keys(updated.effectiveSwitches).sort()).toStrictEqual(
       [
         ...Object.values(FeatureSwitchKey),
         "batchConnectorPermissions",
-        "memberConnectorAccountAccess",
         "remoteDevices",
       ].sort(),
     );

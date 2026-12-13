@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_built_in_tools">Built-in tools</string>
-    <string name="settings_tool_scope">Tools you use in %1$s consume credits.</string>
+    <string name="settings_tool_scope">These tools use credits. Changes apply to your future runs in “%1$s”. Prepared or running tasks may keep earlier settings.</string>
+    <string name="settings_tool_web_search_detail">Search the web with Okou’s built-in search.</string>
+    <string name="settings_tool_image_generation_detail">Create images with built-in models.</string>
+    <string name="settings_tool_paid_plan_required">Requires a paid plan</string>
+    <string name="settings_tool_image_plan_unavailable">Couldn’t check the workspace plan.</string>
+    <string name="settings_tool_pro" translatable="false">Pro</string>
     <string name="settings_common_tools">Common tools</string>
     <string name="settings_data_tools">Data tools</string>
     <string name="settings_tool_web_search">Web search</string>

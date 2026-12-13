@@ -7,6 +7,7 @@ import ai.okou.android.api.generated.UpdateImageModelPreference
 import ai.okou.android.api.generated.UpdateImageModelPreferenceSelectedImageModel
 import ai.okou.android.api.generated.UpdatePaidTool
 import ai.okou.android.api.generated.dataRouterProtocolVersion
+import ai.okou.android.api.generated.imageToolPaidModelsAllowed
 import ai.okou.android.api.httpClient
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +31,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 data class DataToolFamily(
     val id: String,
     val title: Map<String, String>,
+    val description: Map<String, String> = emptyMap(),
 )
 
 interface BuiltInToolsService {
@@ -42,6 +44,8 @@ interface BuiltInToolsService {
     suspend fun imageModel(): String?
 
     suspend fun selectImageModel(id: String): String?
+
+    suspend fun paidImageModelsAvailable(): Boolean
 }
 
 internal class CanonicalBuiltInToolsService(private val api: ApiClient, origin: HttpUrl) :
@@ -60,16 +64,24 @@ internal class CanonicalBuiltInToolsService(private val api: ApiClient, origin: 
     override suspend fun setEnabled(id: String, enabled: Boolean) =
         !api.write { updatePaidTool(it, id, UpdatePaidTool(!enabled)) }.disabled
 
-    override suspend fun imageModel() = api.read { userModels(it) }.preference.selectedImageModel
+    override suspend fun imageModel(): String? {
+        val preference = api.userModels().preference
+        return preference.selectedExpandedImageModel ?: preference.selectedImageModel
+    }
 
     override suspend fun selectImageModel(id: String): String? {
         val model =
             Json.decodeFromJsonElement<UpdateImageModelPreferenceSelectedImageModel>(
                 JsonPrimitive(id),
             )
-        return api.write { updateImageModelPreference(it, UpdateImageModelPreference(model)) }
-            .selectedImageModel
+        val preference = api.write {
+            updateImageModelPreference(it, UpdateImageModelPreference(model))
+        }
+        return preference.selectedExpandedImageModel ?: preference.selectedImageModel
     }
+
+    override suspend fun paidImageModelsAvailable() =
+        imageToolPaidModelsAllowed(api.recoveryBilling().planKey)
 
     override fun close() = router.close()
 }

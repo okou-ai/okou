@@ -1,6 +1,7 @@
 import { uuid } from "zod";
 import { decodeSandboxTokenPayload } from "../api/config";
 import { dialGuestRelay } from "@okouai/core/node-tunnel/guest-relay";
+import { RTCPeerConnection } from "werift";
 import {
   openLoopbackTunnel,
   openWokenRelayTunnel,
@@ -81,6 +82,20 @@ export async function openCliTunnel(options: {
     }
   }
   session ??= await openWokenRelayTunnel({
+    createPeer(stun, label) {
+      const peer = new RTCPeerConnection({
+        iceServers: [{ urls: stun }],
+        compatibility: "standard",
+      });
+      const channel = peer.createDataChannel(label);
+      return {
+        peer,
+        channel,
+        send: (data) => {
+          return channel.send(Buffer.from(data));
+        },
+      };
+    },
     ...base,
     ticket,
     ...(runId ? { dial: dialGuestRelay(runId) } : {}),

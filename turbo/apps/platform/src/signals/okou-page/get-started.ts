@@ -121,17 +121,24 @@ const campaignStatus$ = computed(
     return response.status === 200 ? response.body : null;
   },
 );
-// Closed dialogs are mounted alongside the trigger. Their subscriptions
-// must not fetch the panel until a surface actually needs it.
+// Dismissal keeps the newest panel count until navigation or a realtime refresh.
+export const hasCurrentGetStartedPanel$ = computed((get) => {
+  const menu = get(menuVersion$);
+  return (
+    (menu !== null &&
+      menu.page === get(pageVersion$) &&
+      menu.reload === get(reloadVersion$)) ||
+    get(getStartedMenuOpen$)
+  );
+});
+export const getStartedPanelProgress$ = computed(async (get) => {
+  return (await get(campaignStatus$))?.progress ?? null;
+});
+
 const getStartedStatus$ = computed(
   async (get): Promise<GetStartedStatus | null> => {
-    // Dismissal must not replace a newer panel count with an old home count.
-    // A page change or realtime refresh retires the panel snapshot.
-    const menu = get(menuVersion$);
     if (
-      (menu?.page === get(pageVersion$) &&
-        menu.reload === get(reloadVersion$)) ||
-      get(getStartedMenuOpen$) ||
+      get(hasCurrentGetStartedPanel$) ||
       get(questIntroKey$) ||
       get(agentPhoneConnectDialogOpen$) ||
       get(checkinConfirmation$)?.open

@@ -405,7 +405,6 @@ function createRunnerRegistry(defaultGroup: string) {
       readonly admittableProfiles?: readonly string[];
       readonly mode?: RunnerHeartbeatBody["mode"];
       readonly ingressServiceActive?: boolean;
-      readonly authHeader?: string;
       readonly mountHandler?: boolean;
       readonly reply?: (
         dispatch: CapturedDispatch,
@@ -429,10 +428,7 @@ function createRunnerRegistry(defaultGroup: string) {
 
     await accept(
       runnersHeartbeatApi.heartbeat({
-        headers:
-          options.authHeader === undefined
-            ? officialRunnerHeaders()
-            : { authorization: options.authHeader },
+        headers: officialRunnerHeaders(),
         body: heartbeatPayload({
           runnerId,
           runnerHostname: hostname,
@@ -872,7 +868,7 @@ describe("Direct Runner dispatch", () => {
   );
 
   it(
-    "runners-direct-dispatch-008 keeps PAT-advertised serving capacity outside the official fleet",
+    "runners-direct-dispatch-008 rejects PAT heartbeats and routes exclusively to official runners",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupDispatchWorkspace();
@@ -897,14 +893,24 @@ describe("Direct Runner dispatch", () => {
         [200],
       );
 
-      const patRunner = await setup.registry.registerRunner({
-        heartbeatGeneration: 9,
-        maxConcurrent: 100,
-        totalVcpu: 64,
-        totalMemoryMb: 131_072,
-        ingressServiceActive: true,
-        authHeader: `Bearer ${patToken.body.access_token}`,
-      });
+      const patRunnerId = randomUUID();
+      const rejectedHeartbeat = await accept(
+        runnersHeartbeatApi.heartbeat({
+          headers: { authorization: `Bearer ${patToken.body.access_token}` },
+          body: heartbeatPayload({
+            runnerId: patRunnerId,
+            runnerHostname: `runner-${patRunnerId}.okou.app`,
+            group: setup.group,
+            snapshotGeneration: 9,
+            maxConcurrent: 100,
+            totalVcpu: 64,
+            totalMemoryMb: 131_072,
+            ingressServiceActive: true,
+          }),
+        }),
+        [401],
+      );
+      expect(rejectedHeartbeat.body.error.code).toBe("UNAUTHORIZED");
 
       const sent = await setup.sendPrompt({
         prompt: "Route exclusively to official fleet",
@@ -915,7 +921,6 @@ describe("Direct Runner dispatch", () => {
       const execution = dispatch.envelope.executionContext;
       setup.tracker.track(setup.actor, execution.runId, execution.sandboxToken);
 
-      expect(patRunner.dispatches).toHaveLength(0);
       const run = await setup.readRunOutcome(sent.threadId, execution.runId);
       expect(run.status).toBe("running");
       expect(dispatch.runnerId).toBe(official.runnerId);

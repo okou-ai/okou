@@ -115,6 +115,81 @@ class ConversationReplyUsageTest {
             runUsageAnchors(steeredTimeline, steeredTranscript.terminatedRunIds),
         )
 
+        // Once a later turn starts, the ended textless steer keeps its run-usage anchor while
+        // intermediate bare same-run steers remain free of actions.
+        val laterRun = "later-run"
+        val supersededTranscript =
+            projectHistory(
+                HistoryCheckpoint(
+                    CHAT_PERSONAL,
+                    listOf(
+                        row(1, "input.prompt"),
+                        row(2, "output.message"),
+                        row(3, "input.prompt"),
+                        row(4, "run.completed"),
+                        row(5, "input.prompt", laterRun),
+                        row(6, "input.prompt", laterRun),
+                        row(7, "output.message", laterRun),
+                        row(8, "run.completed", laterRun),
+                    ),
+                    HistoryCursor("event-8", 8),
+                ),
+            )
+        val supersededTurns =
+            conversationTurns(
+                supersededTranscript.messages,
+                supersededTranscript.liveRunIds.toSet(),
+            )
+        val supersededTimeline =
+            conversationTimeline(
+                content = supersededTurns.messages,
+                activity = null,
+                activeMessage = null,
+                replying = false,
+                completion = supersededTurns.completion,
+                summarizeRun = null,
+                nextModelNotice = null,
+            )
+        assertEquals(
+            mapOf("event-7" to laterRun, "event-3" to steeredRun),
+            runUsageAnchors(supersededTimeline, supersededTranscript.terminatedRunIds),
+        )
+
+        val midHistoryEmptyRun = "mid-history-empty-run"
+        val midHistoryTranscript =
+            projectHistory(
+                HistoryCheckpoint(
+                    CHAT_PERSONAL,
+                    listOf(
+                        row(1, "input.prompt", midHistoryEmptyRun),
+                        row(2, "run.completed", midHistoryEmptyRun),
+                        row(3, "input.prompt", laterRun),
+                        row(4, "output.message", laterRun),
+                        row(5, "run.completed", laterRun),
+                    ),
+                    HistoryCursor("event-5", 5),
+                ),
+            )
+        val midHistoryTurns =
+            conversationTurns(
+                midHistoryTranscript.messages,
+                midHistoryTranscript.liveRunIds.toSet(),
+            )
+        val midHistoryTimeline =
+            conversationTimeline(
+                content = midHistoryTurns.messages,
+                activity = null,
+                activeMessage = null,
+                replying = false,
+                completion = midHistoryTurns.completion,
+                summarizeRun = null,
+                nextModelNotice = null,
+            )
+        assertEquals(
+            mapOf("event-4" to laterRun, "event-1" to midHistoryEmptyRun),
+            runUsageAnchors(midHistoryTimeline, midHistoryTranscript.terminatedRunIds),
+        )
+
         val promptlessTranscript =
             projectHistory(
                 HistoryCheckpoint(

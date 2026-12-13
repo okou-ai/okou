@@ -739,7 +739,11 @@ describe("Native Computer Use session authentication", () => {
           ...host,
           livenessMode: "presence",
           presenceOnly: true,
-          supportedCapabilities: ["node.tunnel.v2", "node.team.v1"],
+          supportedCapabilities: [
+            "node.tunnel.v2",
+            "node.team.v1",
+            "node.webrtc.v1",
+          ],
         },
       }),
       [200],
@@ -752,6 +756,7 @@ describe("Native Computer Use session authentication", () => {
     for (const actor of [owner, recipient]) {
       await updateFeatureSwitchesForUser(context, actor, {
         [FeatureSwitchKey.RemoteSharing]: true,
+        [FeatureSwitchKey.NodeWebRtc]: true,
         [FeatureSwitchKey.RemoteServicePermissions]: true,
       });
     }
@@ -830,6 +835,7 @@ describe("Native Computer Use session authentication", () => {
       [200],
     );
     expect(pipe.body.sub).toBe(owner.orgId + ":" + recipient.userId);
+    expect(pipe.body.webRtcToken).toBeUndefined();
     let available = false;
     const closed: string[] = [];
     server.use(
@@ -862,6 +868,7 @@ describe("Native Computer Use session authentication", () => {
       node.createPipe({ headers, body: { connectionId } }),
       [200],
     );
+    expect(ownerPipe.body.webRtcToken).toBeUndefined();
     await accept(
       devices.setSharing({ headers, params, body: { scope: "private" } }),
       [204],

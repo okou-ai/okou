@@ -1,4 +1,4 @@
-import { ThinkingUsage } from "./agent-context.tsx";
+import { ThinkingUsageRow } from "./agent-context.tsx";
 import {
   chatRunReferenceHash,
   type ChatRunReference,
@@ -31,7 +31,6 @@ import type { ThinkingMessage } from "@okouai/api-contracts/contracts/chat-threa
 import { Toolbar } from "@base-ui/react/toolbar";
 import { Field } from "@base-ui/react/field";
 import type {
-  FormEvent,
   MouseEvent as ReactMouseEvent,
   ReactNode,
   UIEvent as ReactUIEvent,
@@ -126,11 +125,6 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   Tooltip,
   TooltipContent,
   TooltipProvider,
@@ -295,10 +289,13 @@ import {
 import {
   buildGmailLabelAppliedEventConfig,
   buildGmailNewMessageEventConfig,
-  formatWorkflowIntervalSeconds,
   GMAIL_TEXT_FIELDS,
-  getWorkflowIntervalSecondOptions,
+  WorkflowIntervalField,
+  localDateTimeInputValue,
+  readIntervalSchedule,
+  readOnceSchedule,
   gmailMatcherDefaultValue,
+  workflowAutomationMatchSummary,
 } from "../workflows-page/workflow-shared.tsx";
 import {
   WorkflowAutomationCard,
@@ -1528,22 +1525,19 @@ function headerCronRuleLabel(
 }
 
 function headerWorkflowAutomationRule(
-  automation: HeaderWorkflowAutomationEntry,
+  entry: HeaderWorkflowAutomationEntry,
   formats: HeaderAutomationFormats,
 ): string {
-  const source = automation.automation;
-  if (source.kind !== "schedule") {
-    return automation.summary;
+  const { automation, timezone } = entry;
+  if (automation.kind !== "schedule") {
+    return entry.summary;
   }
-  const schedule = source.schedule;
+  const schedule = automation.schedule;
   if (schedule.type === "loop") {
     return formatHeaderIntervalSeconds(schedule.intervalSeconds);
   }
   if (schedule.type === "once") {
-    const { date, hour, minute } = atTimeInTimezone(
-      schedule.atTime,
-      automation.timezone,
-    );
+    const { date, hour, minute } = atTimeInTimezone(schedule.atTime, timezone);
     return i18n.t(
       ($) => {
         return $.chat.automations.onceAt;
@@ -1557,7 +1551,7 @@ function headerWorkflowAutomationRule(
   return headerCronRuleLabel(
     schedule.cronExpression,
     schedule.timezone,
-    automation.timezone,
+    timezone,
     formats,
   );
 }
@@ -1566,194 +1560,12 @@ type HeaderGmailNewMessageAutomation = Extract<
   ChatThreadWorkflowAutomation,
   { readonly eventType: "gmail-new-message" }
 >;
-type HeaderGmailTextField = keyof NonNullable<
-  HeaderGmailNewMessageAutomation["eventConfig"]["match"]
->;
-type HeaderGmailTextMatcher = NonNullable<
-  NonNullable<
-    HeaderGmailNewMessageAutomation["eventConfig"]["match"]
-  >[HeaderGmailTextField]
->;
-
-function quotedAutomationValue(value: string): string {
-  return `"${value}"`;
-}
-
-function headerGmailFieldLabel(field: HeaderGmailTextField): string {
-  switch (field) {
-    case "from": {
-      return i18n.t(($) => {
-        return $.chat.automations.gmail.from;
-      });
-    }
-    case "subject": {
-      return i18n.t(($) => {
-        return $.chat.automations.gmail.subject;
-      });
-    }
-    case "body": {
-      return i18n.t(($) => {
-        return $.chat.automations.gmail.body;
-      });
-    }
-    case "to": {
-      return i18n.t(($) => {
-        return $.chat.automations.gmail.to;
-      });
-    }
-    case "cc": {
-      return i18n.t(($) => {
-        return $.chat.automations.gmail.cc;
-      });
-    }
-  }
-}
-
-function headerGmailMatcherParts(
-  field: HeaderGmailTextField,
-  matcher: HeaderGmailTextMatcher,
-): string[] {
-  const fieldLabel = headerGmailFieldLabel(field);
-  const parts: string[] = [];
-  if (matcher.contains) {
-    parts.push(
-      i18n.t(
-        ($) => {
-          return $.chat.automations.matchSummary.contains;
-        },
-        {
-          field: fieldLabel,
-          value: quotedAutomationValue(matcher.contains),
-        },
-      ),
-    );
-  }
-  if (matcher.containsAny) {
-    parts.push(
-      i18n.t(
-        ($) => {
-          return $.chat.automations.matchSummary.containsAny;
-        },
-        {
-          field: fieldLabel,
-          values: matcher.containsAny.map(quotedAutomationValue).join(", "),
-        },
-      ),
-    );
-  }
-  if (matcher.doesNotContain) {
-    parts.push(
-      i18n.t(
-        ($) => {
-          return $.chat.automations.matchSummary.doesNotContain;
-        },
-        {
-          field: fieldLabel,
-          value: quotedAutomationValue(matcher.doesNotContain),
-        },
-      ),
-    );
-  }
-  if (matcher.doesNotContainAny) {
-    parts.push(
-      i18n.t(
-        ($) => {
-          return $.chat.automations.matchSummary.doesNotContainAny;
-        },
-        {
-          field: fieldLabel,
-          values: matcher.doesNotContainAny
-            .map(quotedAutomationValue)
-            .join(", "),
-        },
-      ),
-    );
-  }
-  return parts;
-}
-
-function headerGmailMatchSummary(
-  config: HeaderGmailNewMessageAutomation["eventConfig"],
-): string {
-  const parts: string[] = config.threadId
-    ? [
-        i18n.t(
-          ($) => {
-            return $.chat.automations.matchSummary.threadIdIs;
-          },
-          {
-            value: quotedAutomationValue(config.threadId),
-          },
-        ),
-      ]
-    : [];
-  if (config.match) {
-    for (const { field } of GMAIL_TEXT_FIELDS) {
-      const matcher = config.match[field];
-      if (matcher) {
-        parts.push(...headerGmailMatcherParts(field, matcher));
-      }
-    }
-  }
-  return parts.length > 0
-    ? parts.join("; ")
-    : i18n.t(($) => {
-        return $.chat.automations.matchSummary.allInboundMessages;
-      });
-}
 
 function headerAutomationFilterSummary(
   values: readonly string[] | undefined,
   fallback: string,
 ): string {
   return values?.join(", ") ?? fallback;
-}
-
-function headerNotionParentPageSummary(
-  title: string | null | undefined,
-): string {
-  return title
-    ? i18n.t(
-        ($) => {
-          return $.chat.automations.matchSummary.parentPage;
-        },
-        {
-          value: quotedAutomationValue(title),
-        },
-      )
-    : i18n.t(($) => {
-        return $.chat.automations.matchSummary.configuredParentPage;
-      });
-}
-
-function headerNotionDatabaseSummary(title: string | null | undefined): string {
-  return title
-    ? i18n.t(
-        ($) => {
-          return $.chat.automations.matchSummary.database;
-        },
-        {
-          value: quotedAutomationValue(title),
-        },
-      )
-    : i18n.t(($) => {
-        return $.chat.automations.matchSummary.configuredDatabase;
-      });
-}
-
-function headerNotionPageSummary(title: string | null | undefined): string {
-  return title
-    ? i18n.t(
-        ($) => {
-          return $.chat.automations.matchSummary.page;
-        },
-        {
-          value: quotedAutomationValue(title),
-        },
-      )
-    : i18n.t(($) => {
-        return $.chat.automations.matchSummary.configuredPage;
-      });
 }
 
 function headerWorkflowAutomationMatchSummary(
@@ -1763,21 +1575,8 @@ function headerWorkflowAutomationMatchSummary(
     return null;
   }
   switch (automation.eventType) {
-    case "gmail-label-applied": {
-      return i18n.t(
-        ($) => {
-          return $.chat.automations.matchSummary.label;
-        },
-        {
-          value: quotedAutomationValue(automation.eventConfig.labelName),
-        },
-      );
-    }
     case "github-pull-request": {
       return `${automation.eventConfig.repository} · ${automation.eventConfig.action}`;
-    }
-    case "gmail-new-message": {
-      return headerGmailMatchSummary(automation.eventConfig);
     }
     case "github-workflow-run-completed":
     case "github-workflow-job-completed": {
@@ -1812,51 +1611,17 @@ function headerWorkflowAutomationMatchSummary(
         }),
       );
     }
-    case "google-calendar-event-created":
-    case "google-calendar-event-updated":
-    case "google-calendar-event-cancelled": {
-      return i18n.t(
-        ($) => {
-          return $.chat.automations.matchSummary.calendar;
-        },
-        {
-          value: quotedAutomationValue(automation.eventConfig.calendarId),
-        },
-      );
-    }
-    case "google-meet-transcript-generated": {
-      return i18n.t(($) => {
-        return $.chat.automations.matchSummary.meetingsYouOrganize;
-      });
-    }
-    case "notion-child-page-created": {
-      return headerNotionParentPageSummary(
-        automation.eventConfig.parentPage.title,
-      );
-    }
-    case "notion-database-item-created": {
-      return headerNotionDatabaseSummary(
-        automation.eventConfig.dataSource.title,
-      );
-    }
-    case "notion-page-content-updated": {
-      if (automation.eventConfig.scope.type === "page") {
-        return headerNotionPageSummary(automation.eventConfig.scope.page.title);
-      }
-      return headerNotionDatabaseSummary(
-        automation.eventConfig.scope.dataSource.title,
-      );
-    }
     default: {
-      return null;
+      return workflowAutomationMatchSummary(automation, "chat");
     }
   }
 }
 
 function headerWorkflowAutomationRows(
-  automation: HeaderWorkflowAutomationEntry,
+  entry: HeaderWorkflowAutomationEntry,
   formats: HeaderAutomationFormats,
 ): readonly WorkflowAutomationCardRow[] {
+  const { automation } = entry;
   const rows: WorkflowAutomationCardRow[] = [
     {
       label: i18n.t(($) => {
@@ -1872,39 +1637,37 @@ function headerWorkflowAutomationRows(
     },
     {
       label:
-        automation.automation.kind === "schedule"
+        automation.kind === "schedule"
           ? i18n.t(($) => {
               return $.chat.automations.schedule;
             })
           : i18n.t(($) => {
               return $.chat.automations.automation;
             }),
-      value: headerWorkflowAutomationRule(automation, formats),
+      value: headerWorkflowAutomationRule(entry, formats),
     },
     {
       label: i18n.t(($) => {
         return $.chat.automations.lastRun;
       }),
       value: formatHeaderWorkflowAutomationRun(
-        automation.automation.lastRunAt,
+        automation.lastRunAt,
         formats.dateTime,
       ),
     },
   ];
-  if (automation.automation.kind === "schedule") {
+  if (automation.kind === "schedule") {
     rows.push({
       label: i18n.t(($) => {
         return $.chat.automations.nextRun;
       }),
       value: formatHeaderWorkflowAutomationNextRun(
-        automation.automation.nextRunAt,
+        automation.nextRunAt,
         formats.dateTime,
       ),
     });
   }
-  const matchSummary = headerWorkflowAutomationMatchSummary(
-    automation.automation,
-  );
+  const matchSummary = headerWorkflowAutomationMatchSummary(automation);
   if (matchSummary) {
     rows.splice(1, 0, {
       label: i18n.t(($) => {
@@ -1917,11 +1680,11 @@ function headerWorkflowAutomationRows(
 }
 
 function HeaderWorkflowAutomationCard({
-  automation,
+  entry,
   headerAutomations,
   threadSidebar,
 }: {
-  automation: HeaderWorkflowAutomationEntry;
+  entry: HeaderWorkflowAutomationEntry;
   headerAutomations: HeaderAutomationSignals;
   threadSidebar: ThreadSidebarSignals;
 }) {
@@ -1935,14 +1698,19 @@ function HeaderWorkflowAutomationCard({
   const timeFormat = useGet(timeFormat$);
   const weekdayFormat = useGet(weekdayLongFormat$);
   const running = runningLoadable.state === "loading";
+  const { automation } = entry;
   const title =
-    automation.workflowDisplayName?.trim() || automation.workflowName;
-  const rows = headerWorkflowAutomationRows(automation, {
+    automation.workflow.displayName?.trim() || automation.workflow.name;
+  const rows = headerWorkflowAutomationRows(entry, {
     dateTime: dateTimeFormat,
     time: timeFormat,
     weekday: weekdayFormat,
   });
   const editing = editor?.automation.id === automation.id;
+  const editable = editableHeaderAutomation(automation);
+  const edited = editing
+    ? editableHeaderAutomation(editor.automation)
+    : editable;
 
   return (
     <div className="min-w-0">
@@ -1954,7 +1722,7 @@ function HeaderWorkflowAutomationCard({
           pathname={ROUTES.workflowDetailAutomations}
           options={{
             pathParams: {
-              workflowId: automation.workflowId,
+              workflowId: automation.workflow.id,
             },
           }}
           className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-state-hover hover:text-foreground"
@@ -1970,17 +1738,12 @@ function HeaderWorkflowAutomationCard({
         dimmed={!automation.enabled}
         actions={
           <>
-            {!automation.automation.official &&
-            (automation.automation.kind === "schedule" ||
-              (automation.automation.kind === "event" &&
-                (automation.automation.eventType === "gmail-new-message" ||
-                  automation.automation.eventType ===
-                    "gmail-label-applied"))) ? (
+            {!automation.official && editable ? (
               <button
                 type="button"
                 className="rounded-md px-1 py-1 text-sm font-medium text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
                 onClick={() => {
-                  setEditingAutomation(automation.automation);
+                  setEditingAutomation(automation);
                 }}
               >
                 {t(($) => {
@@ -1988,7 +1751,7 @@ function HeaderWorkflowAutomationCard({
                 })}
               </button>
             ) : null}
-            {!automation.automation.official ? (
+            {!automation.official ? (
               <Button
                 type="button"
                 variant="neutral"
@@ -2020,41 +1783,48 @@ function HeaderWorkflowAutomationCard({
           </>
         }
       />
-      <HeaderWorkflowAutomationEditDialog
-        automation={
-          editor?.automation.id === automation.id
-            ? editor.automation
-            : automation.automation
-        }
-        headerAutomations={headerAutomations}
-        displayTimezone={automation.timezone}
-        open={editing}
-        onOpenChange={(open) => {
-          if (open) {
-            setEditingAutomation(automation.automation);
-          } else {
-            closeEditor(editor);
-          }
-        }}
-      />
+      {edited ? (
+        <HeaderAutomationEditDialog
+          automation={edited}
+          headerAutomations={headerAutomations}
+          displayTimezone={entry.timezone}
+          open={editing}
+          onOpenChange={(open) => {
+            if (open) {
+              setEditingAutomation(automation);
+            } else {
+              closeEditor(editor);
+            }
+          }}
+        />
+      ) : null}
     </div>
   );
 }
 
-function HeaderWorkflowAutomationEditDialog({
-  automation,
-  headerAutomations,
-  displayTimezone,
-  open,
-  onOpenChange,
-}: {
-  readonly automation: ChatThreadWorkflowAutomation;
+function editableHeaderAutomation(automation: ChatThreadWorkflowAutomation) {
+  return automation.kind === "schedule" ||
+    automation.eventType === "gmail-new-message" ||
+    automation.eventType === "gmail-label-applied"
+    ? automation
+    : null;
+}
+
+interface HeaderAutomationEditorProps {
+  readonly automation: NonNullable<ReturnType<typeof editableHeaderAutomation>>;
   readonly headerAutomations: HeaderAutomationSignals;
   readonly displayTimezone: string;
+}
+
+function HeaderAutomationEditDialog({
+  open,
+  onOpenChange,
+  ...props
+}: HeaderAutomationEditorProps & {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
-  const { t } = useTranslation();
+  const { automation } = props;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -2065,64 +1835,15 @@ function HeaderWorkflowAutomationEditDialog({
             : "lg"
         }
       >
-        <DialogHeader>
-          <DialogTitle>
-            {t(($) => {
-              return $.chat.automations.edit;
-            })}
-          </DialogTitle>
-          <DialogDescription>
-            {t(($) => {
-              return $.chat.automations.editDescription;
-            })}
-          </DialogDescription>
-        </DialogHeader>
-        {automation.kind === "schedule" ? (
-          <HeaderScheduleAutomationEditForm
-            automation={automation}
-            headerAutomations={headerAutomations}
-            displayTimezone={displayTimezone}
-            onCancel={() => {
-              onOpenChange(false);
-            }}
-          />
-        ) : null}
-        {automation.kind === "event" &&
-        automation.eventType === "gmail-new-message" ? (
-          <HeaderGmailNewMessageAutomationEditForm
-            automation={automation}
-            headerAutomations={headerAutomations}
-            onCancel={() => {
-              onOpenChange(false);
-            }}
-          />
-        ) : null}
-        {automation.kind === "event" &&
-        automation.eventType === "gmail-label-applied" ? (
-          <HeaderGmailLabelAutomationEditForm
-            automation={automation}
-            headerAutomations={headerAutomations}
-            onCancel={() => {
-              onOpenChange(false);
-            }}
-          />
-        ) : null}
+        <HeaderAutomationEditForm
+          {...props}
+          onCancel={() => {
+            onOpenChange(false);
+          }}
+        />
       </DialogContent>
     </Dialog>
   );
-}
-
-function localDateTimeInputValue(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return "";
-  }
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  const hour = String(date.getHours()).padStart(2, "0");
-  const minute = String(date.getMinutes()).padStart(2, "0");
-  return `${year}-${month}-${day}T${hour}:${minute}`;
 }
 
 function scheduleFromHeaderAutomationForm(
@@ -2131,24 +1852,10 @@ function scheduleFromHeaderAutomationForm(
 ): WorkflowSchedule | null {
   const schedule = automation.schedule;
   if (schedule.type === "loop") {
-    const intervalSeconds = Number(form.get("intervalSeconds"));
-    return Number.isInteger(intervalSeconds) && intervalSeconds > 0
-      ? { type: "loop", intervalSeconds }
-      : null;
+    return readIntervalSchedule(form);
   }
   if (schedule.type === "once") {
-    const rawAtTime = String(form.get("atTime") ?? "");
-    if (!rawAtTime) {
-      return null;
-    }
-    const atTime = new Date(rawAtTime);
-    return Number.isNaN(atTime.getTime())
-      ? null
-      : {
-          type: "once",
-          atTime: atTime.toISOString(),
-          timezone: schedule.timezone,
-        };
+    return readOnceSchedule(form, schedule.timezone);
   }
   const cronExpression = String(form.get("cronExpression") ?? "").trim();
   return cronExpression
@@ -2160,52 +1867,121 @@ function scheduleFromHeaderAutomationForm(
     : null;
 }
 
-function HeaderScheduleAutomationEditForm({
+function HeaderAutomationEditForm({
   automation,
   headerAutomations,
   displayTimezone,
   onCancel,
-}: {
-  readonly automation: Extract<
-    ChatThreadWorkflowAutomation,
-    { kind: "schedule" }
-  >;
-  readonly headerAutomations: HeaderAutomationSignals;
-  readonly displayTimezone: string;
-  readonly onCancel: () => void;
-}) {
+}: HeaderAutomationEditorProps & { readonly onCancel: () => void }) {
   const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
-  const [updateLoadable, updateAutomation] = useLoadableSet(
-    headerAutomations.save$,
-  );
-  const saving = updateLoadable.state === "loading";
-  const schedule = automation.schedule;
-
+  const [loadable, updateAutomation] = useLoadableSet(headerAutomations.save$);
+  const saving = loadable.state === "loading";
   return (
-    <form
-      className="flex flex-col gap-4"
-      onSubmit={(event: FormEvent<HTMLFormElement>) => {
-        event.preventDefault();
-        const scheduleValue = scheduleFromHeaderAutomationForm(
-          automation,
-          new FormData(event.currentTarget),
-        );
-        if (!scheduleValue) {
-          return;
-        }
-        detach(
-          updateAutomation(
-            { automationId: automation.id, schedule: scheduleValue },
-            pageSignal,
-          ),
-          Reason.DomCallback,
-          "update header workflow schedule automation",
-        );
-      }}
-    >
+    <>
+      <DialogHeader>
+        <DialogTitle>
+          {t(($) => {
+            return $.chat.automations.edit;
+          })}
+        </DialogTitle>
+        <DialogDescription>
+          {t(($) => {
+            return $.chat.automations.editDescription;
+          })}
+        </DialogDescription>
+      </DialogHeader>
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const form = new FormData(event.currentTarget);
+          const automationId = automation.id;
+          if (automation.kind === "schedule") {
+            const schedule = scheduleFromHeaderAutomationForm(automation, form);
+            if (schedule) {
+              detach(
+                updateAutomation({ automationId, schedule }, pageSignal),
+                Reason.DomCallback,
+                "update header workflow schedule automation",
+              );
+            }
+            return;
+          }
+          const label = automation.eventType === "gmail-label-applied";
+          const eventConfig = label
+            ? buildGmailLabelAppliedEventConfig(form)
+            : buildGmailNewMessageEventConfig(form, automation.eventConfig);
+          if (eventConfig) {
+            detach(
+              updateAutomation({ automationId, eventConfig }, pageSignal),
+              Reason.DomCallback,
+              label
+                ? "update header workflow Gmail label automation"
+                : "update header workflow Gmail automation",
+            );
+          }
+        }}
+      >
+        {automation.kind === "schedule" ? (
+          <HeaderScheduleFields
+            schedule={automation.schedule}
+            saving={saving}
+            displayTimezone={displayTimezone}
+          />
+        ) : automation.eventType === "gmail-new-message" ? (
+          <>
+            <HeaderGmailThreadIdFields
+              threadId={automation.eventConfig.threadId}
+              disabled={saving}
+            />
+            <HeaderGmailTextMatcherFields
+              eventConfig={automation.eventConfig}
+              disabled={saving}
+            />
+          </>
+        ) : (
+          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+            {t(($) => {
+              return $.chat.automations.gmail.labelName;
+            })}
+            <Input
+              name="labelName"
+              aria-label={t(($) => {
+                return $.chat.automations.gmail.labelName;
+              })}
+              required
+              defaultValue={automation.eventConfig.labelName}
+              disabled={saving}
+              placeholder={t(($) => {
+                return $.chat.automations.gmail.labelPlaceholder;
+              })}
+            />
+          </label>
+        )}
+        <HeaderAutomationEditFooter saving={saving} onCancel={onCancel} />
+      </form>
+    </>
+  );
+}
+
+function HeaderScheduleFields({
+  schedule,
+  saving,
+  displayTimezone,
+}: {
+  readonly schedule: WorkflowSchedule;
+  readonly saving: boolean;
+  readonly displayTimezone: string;
+}) {
+  const { t } = useTranslation();
+  return (
+    <>
       {schedule.type === "loop" ? (
-        <HeaderIntervalField
+        <WorkflowIntervalField
+          label={t(($) => {
+            return $.chat.automations.every;
+          })}
           disabled={saving}
           defaultIntervalSeconds={schedule.intervalSeconds}
         />
@@ -2261,8 +2037,7 @@ function HeaderScheduleAutomationEditForm({
           </span>
         </label>
       ) : null}
-      <HeaderAutomationEditFooter saving={saving} onCancel={onCancel} />
-    </form>
+    </>
   );
 }
 
@@ -2293,55 +2068,6 @@ function HeaderAutomationEditFooter({
         })}
       </Button>
     </DialogFooter>
-  );
-}
-
-function HeaderIntervalField({
-  disabled,
-  defaultIntervalSeconds,
-}: {
-  readonly disabled: boolean;
-  readonly defaultIntervalSeconds: number;
-}) {
-  const { t } = useTranslation();
-  const intervalItems = getWorkflowIntervalSecondOptions(
-    defaultIntervalSeconds,
-  ).map((seconds) => {
-    return {
-      value: String(seconds),
-      label: formatWorkflowIntervalSeconds(seconds),
-    };
-  });
-  return (
-    <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-      {t(($) => {
-        return $.chat.automations.every;
-      })}
-      <Select
-        items={intervalItems}
-        name="intervalSeconds"
-        defaultValue={String(defaultIntervalSeconds)}
-        disabled={disabled}
-      >
-        <SelectTrigger
-          className="h-9 w-full"
-          aria-label={t(($) => {
-            return $.chat.automations.every;
-          })}
-        >
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {intervalItems.map((item) => {
-            return (
-              <SelectItem key={item.value} value={item.value}>
-                {item.label}
-              </SelectItem>
-            );
-          })}
-        </SelectContent>
-      </Select>
-    </label>
   );
 }
 
@@ -2401,72 +2127,59 @@ function HeaderGmailTextMatcherFields({
   const { t } = useTranslation();
   return (
     <div className="grid gap-3 sm:grid-cols-2">
-      {GMAIL_TEXT_FIELDS.map(({ field }) => {
-        const label = headerGmailFieldLabel(field);
+      {GMAIL_TEXT_FIELDS.map(({ field, chatLabel: label }) => {
+        const doesNotContainLabel = t(
+          ($) => {
+            return $.chat.automations.gmail.doesNotContain;
+          },
+          { field: label },
+        );
+        const containsAnyLabel = t(
+          ($) => {
+            return $.chat.automations.gmail.containsAny;
+          },
+          { field: label },
+        );
+        const containsLabel = t(
+          ($) => {
+            return $.chat.automations.gmail.contains;
+          },
+          { field: label },
+        );
         return (
           <div key={field} className="grid grid-cols-3 gap-2">
             <Input
               name={`${field}Contains`}
-              aria-label={t(
-                ($) => {
-                  return $.chat.automations.gmail.contains;
-                },
-                { field: label },
-              )}
+              aria-label={containsLabel}
               defaultValue={gmailMatcherDefaultValue(
                 eventConfig,
                 field,
                 "contains",
               )}
               disabled={disabled}
-              placeholder={t(
-                ($) => {
-                  return $.chat.automations.gmail.contains;
-                },
-                { field: label },
-              )}
+              placeholder={containsLabel}
             />
             <Input
               name={`${field}ContainsAny`}
-              aria-label={t(
-                ($) => {
-                  return $.chat.automations.gmail.containsAny;
-                },
-                { field: label },
-              )}
+              aria-label={containsAnyLabel}
               defaultValue={gmailMatcherDefaultValue(
                 eventConfig,
                 field,
                 "containsAny",
               )}
               disabled={disabled}
-              placeholder={t(
-                ($) => {
-                  return $.chat.automations.gmail.containsAny;
-                },
-                { field: label },
-              )}
+              placeholder={containsAnyLabel}
             />
             <Input
               name={`${field}DoesNotContain`}
-              aria-label={t(
-                ($) => {
-                  return $.chat.automations.gmail.doesNotContain;
-                },
-                { field: label },
-              )}
+              aria-label={doesNotContainLabel}
               defaultValue={gmailMatcherDefaultValue(
                 eventConfig,
                 field,
                 "doesNotContain",
               )}
               disabled={disabled}
-              placeholder={t(
-                ($) => {
-                  return $.chat.automations.gmail.doesNotContain;
-                },
-                { field: label },
-              )}
+              placeholder={doesNotContainLabel}
             />
           </div>
         );
@@ -2475,120 +2188,6 @@ function HeaderGmailTextMatcherFields({
   );
 }
 
-function HeaderGmailNewMessageAutomationEditForm({
-  automation,
-  headerAutomations,
-  onCancel,
-}: {
-  readonly automation: Extract<
-    ChatThreadWorkflowAutomation,
-    { eventType: "gmail-new-message" }
-  >;
-  readonly headerAutomations: HeaderAutomationSignals;
-  readonly onCancel: () => void;
-}) {
-  const pageSignal = useGet(pageSignal$);
-  const [updateLoadable, updateAutomation] = useLoadableSet(
-    headerAutomations.save$,
-  );
-  const saving = updateLoadable.state === "loading";
-
-  return (
-    <form
-      className="flex flex-col gap-4"
-      onSubmit={(event: FormEvent<HTMLFormElement>) => {
-        event.preventDefault();
-        const form = new FormData(event.currentTarget);
-        detach(
-          updateAutomation(
-            {
-              automationId: automation.id,
-              eventConfig: buildGmailNewMessageEventConfig(
-                form,
-                automation.eventConfig,
-              ),
-            },
-            pageSignal,
-          ),
-          Reason.DomCallback,
-          "update header workflow Gmail automation",
-        );
-      }}
-    >
-      <HeaderGmailThreadIdFields
-        threadId={automation.eventConfig.threadId}
-        disabled={saving}
-      />
-      <HeaderGmailTextMatcherFields
-        eventConfig={automation.eventConfig}
-        disabled={saving}
-      />
-      <HeaderAutomationEditFooter saving={saving} onCancel={onCancel} />
-    </form>
-  );
-}
-
-function HeaderGmailLabelAutomationEditForm({
-  automation,
-  headerAutomations,
-  onCancel,
-}: {
-  readonly automation: Extract<
-    ChatThreadWorkflowAutomation,
-    { eventType: "gmail-label-applied" }
-  >;
-  readonly headerAutomations: HeaderAutomationSignals;
-  readonly onCancel: () => void;
-}) {
-  const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
-  const [updateLoadable, updateAutomation] = useLoadableSet(
-    headerAutomations.save$,
-  );
-  const saving = updateLoadable.state === "loading";
-
-  return (
-    <form
-      className="flex flex-col gap-4"
-      onSubmit={(event: FormEvent<HTMLFormElement>) => {
-        event.preventDefault();
-        const eventConfig = buildGmailLabelAppliedEventConfig(
-          new FormData(event.currentTarget),
-        );
-        if (!eventConfig) {
-          return;
-        }
-        detach(
-          updateAutomation(
-            { automationId: automation.id, eventConfig },
-            pageSignal,
-          ),
-          Reason.DomCallback,
-          "update header workflow Gmail label automation",
-        );
-      }}
-    >
-      <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-        {t(($) => {
-          return $.chat.automations.gmail.labelName;
-        })}
-        <Input
-          name="labelName"
-          aria-label={t(($) => {
-            return $.chat.automations.gmail.labelName;
-          })}
-          required
-          defaultValue={automation.eventConfig.labelName}
-          disabled={saving}
-          placeholder={t(($) => {
-            return $.chat.automations.gmail.labelPlaceholder;
-          })}
-        />
-      </label>
-      <HeaderAutomationEditFooter saving={saving} onCancel={onCancel} />
-    </form>
-  );
-}
 function HeaderAutomationSidebar({
   thread,
   onClose,
@@ -2669,11 +2268,11 @@ function HeaderAutomationSidebar({
           />
         ) : (
           <div className="grid gap-3">
-            {workflowAutomations.map((automation) => {
+            {workflowAutomations.map((entry) => {
               return (
                 <HeaderWorkflowAutomationCard
-                  key={automation.id}
-                  automation={automation}
+                  key={entry.automation.id}
+                  entry={entry}
                   headerAutomations={thread.headerAutomations}
                   threadSidebar={thread.sidebar}
                 />
@@ -4050,22 +3649,23 @@ function ThinkingLabel({
     );
   }
 
-  if (serverThinkingLabel) {
-    return (
-      <ShimmerText className={CHAT_THREAD_RESPONSE_SUPPORTING_TEXT_CLASS}>
+  return (
+    <ShimmerText
+      as="span"
+      className={cn(CHAT_THREAD_RESPONSE_SUPPORTING_TEXT_CLASS, "flex-initial")}
+    >
+      {serverThinkingLabel ? (
         <ThinkingMessages
           key={serverThinkingLabel.id}
-          messages={serverThinkingLabel.messages}
+          messages={serverThinkingLabel.messages.map(({ id, text }) => {
+            return { id, text: text.replace(/[.。…]+$/u, "") + "..." };
+          })}
           fallback={thinkingLabel}
           intervalMs={5000}
         />
-      </ShimmerText>
-    );
-  }
-
-  return (
-    <ShimmerText className={CHAT_THREAD_RESPONSE_SUPPORTING_TEXT_CLASS}>
-      {thinkingLabel}
+      ) : (
+        thinkingLabel
+      )}
     </ShimmerText>
   );
 }
@@ -4099,13 +3699,12 @@ function InlineThinkingRow({
   thinkingLabel: string;
   serverThinkingLabel?: ServerThinkingLabel;
 }) {
-  return (
-    <div
-      className={cn(
-        CHAT_THREAD_RESPONSE_LINE_CLASS,
-        "@container/thinking flex items-center gap-0 py-0",
-      )}
-    >
+  const className = cn(
+    CHAT_THREAD_RESPONSE_LINE_CLASS,
+    "group/thinking flex w-full items-center gap-0 py-0 text-start",
+  );
+  const content = (
+    <>
       <span className={CHAT_THREAD_RESPONSE_LEADING_ICON_CLASS}>
         <ThinkingLoader />
       </span>
@@ -4114,10 +3713,17 @@ function InlineThinkingRow({
         thinkingLabel={thinkingLabel}
         serverThinkingLabel={serverThinkingLabel}
       />
-      {!isQueued ? (
-        <ThinkingUsage diagnostics$={thread.liveDiagnostics$} />
-      ) : null}
-    </div>
+    </>
+  );
+  return isQueued ? (
+    <div className={className}>{content}</div>
+  ) : (
+    <ThinkingUsageRow
+      className={className}
+      diagnostics$={thread.liveDiagnostics$}
+    >
+      {content}
+    </ThinkingUsageRow>
   );
 }
 

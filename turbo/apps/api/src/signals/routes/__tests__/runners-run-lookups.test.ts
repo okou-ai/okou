@@ -3,7 +3,7 @@ import { HttpResponse } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { testContext } from "../../../__tests__/test-context";
 import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
-import { mockOptionalEnv } from "../../../lib/env";
+import { env, mockOptionalEnv } from "../../../lib/env";
 import { createDeferredPromise } from "../../utils";
 import { createBddApi } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -14,7 +14,7 @@ describe("Runner run lookup ownership", () => {
   const context = testContext();
 
   it(
-    "runners-run-lookups-001 scopes active runtime synchronization to its owner without exposing terminal state",
+    "runners-run-lookups-001 requires official runner auth for runtime synchronization and reports terminal runs",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = createChatEventsFixture(context);
@@ -71,6 +71,7 @@ describe("Runner run lookup ownership", () => {
       const foreignCli = await runOwner.run(() => {
         return fixture.api.createCliToken(foreignMember);
       });
+      const officialRunnerAuth = `Bearer vm0_official_${env("OFFICIAL_RUNNER_SECRET")}`;
 
       const prompt = "Verify runtime synchronization ownership";
       const missingConnectorSlug = "missing-builtin-connector";
@@ -100,13 +101,22 @@ describe("Runner run lookup ownership", () => {
 
       const runId = await dispatchArrived.promise;
 
-      const foreignBeforeDispatch = await runs.requestSyncConnectorRuntimeAs(
-        `Bearer ${foreignCli.token}`,
-        runId,
-        syncBody,
-        [403],
-      );
-      expect(foreignBeforeDispatch.status).toBe(403);
+      const [ownerBeforeDispatch, foreignBeforeDispatch] = await Promise.all([
+        runs.requestSyncConnectorRuntimeAs(
+          `Bearer ${ownerCli.token}`,
+          runId,
+          syncBody,
+          [401],
+        ),
+        runs.requestSyncConnectorRuntimeAs(
+          `Bearer ${foreignCli.token}`,
+          runId,
+          syncBody,
+          [401],
+        ),
+      ]);
+      expect(ownerBeforeDispatch.body.error.code).toBe("UNAUTHORIZED");
+      expect(foreignBeforeDispatch.body.error.code).toBe("UNAUTHORIZED");
 
       release();
 
@@ -118,31 +128,30 @@ describe("Runner run lookup ownership", () => {
       expect(execution.isFirstRun).toBeTruthy();
       expect(execution.cliAgentType).toBe("claude-code");
 
-      const foreignDuringExecution = await runs.requestSyncConnectorRuntimeAs(
-        `Bearer ${foreignCli.token}`,
-        runId,
-        syncBody,
-        [403],
-      );
-      expect(foreignDuringExecution.status).toBe(403);
-      if (foreignDuringExecution.status !== 403) {
-        throw new Error("Expected 403 for foreign member during execution");
-      }
-      expect(foreignDuringExecution.body.error.message).toBe(
-        "Run does not belong to user",
-      );
+      const [ownerDuringExecution, foreignDuringExecution] = await Promise.all([
+        runs.requestSyncConnectorRuntimeAs(
+          `Bearer ${ownerCli.token}`,
+          runId,
+          syncBody,
+          [401],
+        ),
+        runs.requestSyncConnectorRuntimeAs(
+          `Bearer ${foreignCli.token}`,
+          runId,
+          syncBody,
+          [401],
+        ),
+      ]);
+      expect(ownerDuringExecution.body.error.code).toBe("UNAUTHORIZED");
+      expect(foreignDuringExecution.body.error.code).toBe("UNAUTHORIZED");
 
-      const ownerDuringExecution = await runs.requestSyncConnectorRuntimeAs(
-        `Bearer ${ownerCli.token}`,
+      const officialDuringExecution = await runs.requestSyncConnectorRuntimeAs(
+        officialRunnerAuth,
         runId,
         syncBody,
         [200],
       );
-      expect(ownerDuringExecution.status).toBe(200);
-      if (ownerDuringExecution.status !== 200) {
-        throw new Error("Expected 200 for owner during execution");
-      }
-      expect(ownerDuringExecution.body.results).toStrictEqual([
+      expect(officialDuringExecution.body.results).toStrictEqual([
         {
           target: {
             kind: "builtin",
@@ -164,29 +173,30 @@ describe("Runner run lookup ownership", () => {
         status: "completed",
       });
 
-      const ownerAfterCompletion = await runs.requestSyncConnectorRuntimeAs(
-        `Bearer ${ownerCli.token}`,
-        runId,
-        syncBody,
-        [409],
-      );
-      expect(ownerAfterCompletion.status).toBe(409);
-      if (ownerAfterCompletion.status !== 409) {
-        throw new Error("Expected 409 for owner after completion");
-      }
-      expect(ownerAfterCompletion.body.error.code).toBe("RUN_TERMINAL");
+      const [ownerAfterCompletion, foreignAfterCompletion] = await Promise.all([
+        runs.requestSyncConnectorRuntimeAs(
+          `Bearer ${ownerCli.token}`,
+          runId,
+          syncBody,
+          [401],
+        ),
+        runs.requestSyncConnectorRuntimeAs(
+          `Bearer ${foreignCli.token}`,
+          runId,
+          syncBody,
+          [401],
+        ),
+      ]);
+      expect(ownerAfterCompletion.body.error.code).toBe("UNAUTHORIZED");
+      expect(foreignAfterCompletion.body.error.code).toBe("UNAUTHORIZED");
 
-      const foreignAfterCompletion = await runs.requestSyncConnectorRuntimeAs(
-        `Bearer ${foreignCli.token}`,
+      const officialAfterCompletion = await runs.requestSyncConnectorRuntimeAs(
+        officialRunnerAuth,
         runId,
         syncBody,
         [409],
       );
-      expect(foreignAfterCompletion.status).toBe(409);
-      if (foreignAfterCompletion.status !== 409) {
-        throw new Error("Expected 409 after completion");
-      }
-      expect(foreignAfterCompletion.body.error.code).toBe("RUN_TERMINAL");
+      expect(officialAfterCompletion.body.error.code).toBe("RUN_TERMINAL");
     },
   );
 });

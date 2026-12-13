@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import {
   chatEventsContract,
-  chatThreadConnectorSelectionContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
+import type { ConnectorAccountSelection } from "@okouai/api-contracts/contracts/connector-accounts";
 import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
 import { builtinConnectorManualGrantContract } from "@okouai/api-contracts/contracts/connectors";
 import { mcpConnectorsContract } from "@okouai/api-contracts/contracts/mcp-connectors";
@@ -34,7 +34,6 @@ import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
 import { chatEventsRoutes } from "../chat-events";
-import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { connectorPermissionsRoutes } from "../connector-permissions";
 import { builtinConnectorsRoutes } from "../connectors";
@@ -58,12 +57,6 @@ import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
-
-function connectorSelections() {
-  return setupApp({ context, routes: chatThreadConnectorSelectionRoutes })(
-    chatThreadConnectorSelectionContract,
-  );
-}
 const bdd = createBddApi(context);
 const runs = createRunsApi(context);
 const chatCallbacks = createChatCallbacksApi(context);
@@ -86,7 +79,6 @@ const app = setupApp({
   context,
   routes: [
     ...chatThreadCreateRoutes,
-    ...chatThreadConnectorSelectionRoutes,
     ...chatEventsRoutes,
     ...chatConnectorAccessRoutes,
     ...builtinConnectorsRoutes,
@@ -104,7 +96,6 @@ const app = setupApp({
   ],
 });
 const threadsApi = app(chatThreadsContract);
-const threadConnectorSelectionApi = app(chatThreadConnectorSelectionContract);
 const chatEventsApi = app(chatEventsContract);
 const accessApi = app(chatConnectorAccessContract);
 const builtinManualGrantApi = app(builtinConnectorManualGrantContract);
@@ -268,13 +259,72 @@ function prepareRunEnvironment() {
     return { runId: execution.runId, execution, tracked };
   }
 
+  async function completeRun(started: Awaited<ReturnType<typeof startRun>>) {
+    const cliAgentType =
+      started.execution.cliAgentType === "pi" ||
+      started.execution.cliAgentType === "codex" ||
+      started.execution.cliAgentType === "claude-code"
+        ? started.execution.cliAgentType
+        : "claude-code";
+    await accept(
+      agentCompleteApi.complete({
+        headers: bearerHeaders(started.execution.sandboxToken),
+        body: {
+          runId: started.runId,
+          exitCode: 0,
+          completion: {
+            cliAgentType,
+            cliAgentSessionId:
+              started.execution.piSessionId ?? `bdd-cli-${started.runId}`,
+            cliAgentSessionHistoryDisposition: "native_only",
+          },
+        },
+      }),
+      [200],
+    );
+    started.tracked.completed = true;
+    await flushWaitUntilForTest();
+  }
+
+  async function selectOnThread(
+    threadId: string,
+    selections: readonly ConnectorAccountSelection[],
+    model: string | null = null,
+  ) {
+    const started = await startRun(
+      threadId,
+      "Select thread connector accounts",
+      model,
+    );
+    const agentHeaders = bearerHeaders(
+      okouTokenFromExecution(started.execution),
+    );
+    for (const selection of selections) {
+      await accept(
+        runConnectorAccountsApi.select({
+          headers: agentHeaders,
+          body: selection,
+        }),
+        [200],
+      );
+    }
+    await completeRun(started);
+  }
+
   function trackRun(runId: string): TrackedRun {
     const tracked: TrackedRun = { runId, completed: false };
     trackedRuns.push(tracked);
     return tracked;
   }
 
-  return { actor, awaitBootstrap, startRun, trackRun };
+  return {
+    actor,
+    awaitBootstrap,
+    startRun,
+    completeRun,
+    selectOnThread,
+    trackRun,
+  };
 }
 
 describe("Chat connector execution runs", () => {
@@ -282,7 +332,8 @@ describe("Chat connector execution runs", () => {
     "chat-connector-execution-005 (2/2) persists the switched account as the Chat's current account for the next Run",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const { actor, awaitBootstrap, startRun } = prepareRunEnvironment();
+      const { actor, awaitBootstrap, startRun, completeRun, selectOnThread } =
+        prepareRunEnvironment();
       const ownerHeaders = signIn(actor);
 
       const [, thread, accountA] = await Promise.all([
@@ -301,14 +352,9 @@ describe("Chat connector execution runs", () => {
         "key-B",
       );
 
-      await accept(
-        connectorSelections().update({
-          headers: ownerHeaders,
-          params: { id: threadId },
-          body: { target: MANUAL_MCP_TARGET, connectionId: accountB },
-        }),
-        [200],
-      );
+      await selectOnThread(threadId, [
+        { target: MANUAL_MCP_TARGET, connectionId: accountB },
+      ]);
 
       const firstRun = await startRun(threadId, "Start on account B");
       expect(firstRun.execution.connectorRuntimeTargets).toContainEqual({
@@ -328,29 +374,7 @@ describe("Chat connector execution runs", () => {
         [200],
       );
 
-      const cliAgentType =
-        firstRun.execution.cliAgentType === "pi" ||
-        firstRun.execution.cliAgentType === "codex" ||
-        firstRun.execution.cliAgentType === "claude-code"
-          ? firstRun.execution.cliAgentType
-          : "claude-code";
-      await accept(
-        agentCompleteApi.complete({
-          headers: bearerHeaders(firstRun.execution.sandboxToken),
-          body: {
-            runId: firstRun.runId,
-            exitCode: 0,
-            completion: {
-              cliAgentType,
-              cliAgentSessionId:
-                firstRun.execution.piSessionId ?? `bdd-cli-${firstRun.runId}`,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
-          },
-        }),
-        [200],
-      );
-      firstRun.tracked.completed = true;
+      await completeRun(firstRun);
 
       const secondRun = await startRun(
         threadId,
@@ -368,7 +392,8 @@ describe("Chat connector execution runs", () => {
     "chat-connector-execution-005 (1/2) switches HTTP identity, applies unknown-deny policy, updates MCP list and reconnects the switched account",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const { actor, awaitBootstrap, startRun } = prepareRunEnvironment();
+      const { actor, awaitBootstrap, startRun, selectOnThread } =
+        prepareRunEnvironment();
       const ownerHeaders = signIn(actor);
 
       const [, thread, accountA] = await Promise.all([
@@ -387,14 +412,9 @@ describe("Chat connector execution runs", () => {
         "key-B",
       );
 
-      await accept(
-        connectorSelections().update({
-          headers: ownerHeaders,
-          params: { id: threadId },
-          body: { target: MANUAL_MCP_TARGET, connectionId: accountB },
-        }),
-        [200],
-      );
+      await selectOnThread(threadId, [
+        { target: MANUAL_MCP_TARGET, connectionId: accountB },
+      ]);
 
       const firstRun = await startRun(threadId, "Use manual MCP account B");
       expect(firstRun.execution.connectorRuntimeTargets).toContainEqual({
@@ -410,7 +430,7 @@ describe("Chat connector execution runs", () => {
         accept(
           runConnectorAccountsApi.list({
             headers: agentHeaders,
-            query: { includeApprovalScope: "true" },
+            query: {},
           }),
           [200],
         ),
@@ -418,7 +438,6 @@ describe("Chat connector execution runs", () => {
       ]);
 
       expect(initialInventory.body.chatThreadId).toBe(threadId);
-      expect(initialInventory.body.approvalScope).toBe("member");
       expect(initialInventory.body.accounts).toContainEqual({
         target: MANUAL_MCP_TARGET,
         connectionId: accountB,
@@ -464,7 +483,7 @@ describe("Chat connector execution runs", () => {
         connectionId: accountA,
       });
 
-      const [syncResponse, firewallAuth, updatedMcp, reauth, chatAccess] =
+      const [syncResponse, firewallAuth, updatedMcp, reauth, updatedInventory] =
         await Promise.all([
           accept(
             runnerSyncApi.sync({
@@ -502,10 +521,9 @@ describe("Chat connector execution runs", () => {
             [200],
           ),
           accept(
-            accessApi.getThread({
-              headers: signIn(actor),
-              params: { threadId },
-              query: MANUAL_MCP_TARGET,
+            runConnectorAccountsApi.list({
+              headers: agentHeaders,
+              query: {},
             }),
             [200],
           ),
@@ -541,7 +559,14 @@ describe("Chat connector execution runs", () => {
           `/reconnect/${accountA}`,
         );
       }
-      expect(chatAccess.body.currentConnectionId).toBe(accountA);
+      expect(updatedInventory.body.accounts).toContainEqual({
+        target: MANUAL_MCP_TARGET,
+        connectionId: accountA,
+        displayName: "A",
+        enabled: true,
+        isCurrent: true,
+        isDefault: true,
+      });
     },
   );
 
@@ -549,7 +574,8 @@ describe("Chat connector execution runs", () => {
     "chat-connector-execution-004 resolves the Chat's selected native credentials alongside a registered MCP account",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const { actor, awaitBootstrap, startRun } = prepareRunEnvironment();
+      const { actor, awaitBootstrap, startRun, selectOnThread } =
+        prepareRunEnvironment();
       const ownerHeaders = signIn(actor);
 
       const [, thread, , mcpAccount] = await Promise.all([
@@ -572,31 +598,17 @@ describe("Chat connector execution runs", () => {
         ),
       ]);
       const threadId = thread.body.id;
-      const [selectedNative] = await Promise.all([
-        connectManualBuiltinAccount(
-          actor,
-          "runtime",
-          "Selected Native",
-          "selected-native-key",
-        ),
-        accept(
-          connectorSelections().update({
-            headers: ownerHeaders,
-            params: { id: threadId },
-            body: { target: MANUAL_MCP_TARGET, connectionId: mcpAccount },
-          }),
-          [200],
-        ),
-      ]);
-
-      await accept(
-        connectorSelections().update({
-          headers: ownerHeaders,
-          params: { id: threadId },
-          body: { target: RUNTIME_TARGET, connectionId: selectedNative },
-        }),
-        [200],
+      const selectedNative = await connectManualBuiltinAccount(
+        actor,
+        "runtime",
+        "Selected Native",
+        "selected-native-key",
       );
+
+      await selectOnThread(threadId, [
+        { target: MANUAL_MCP_TARGET, connectionId: mcpAccount },
+        { target: RUNTIME_TARGET, connectionId: selectedNative },
+      ]);
 
       const { execution } = await startRun(
         threadId,
@@ -721,18 +733,18 @@ describe("Chat connector execution runs", () => {
           [400],
         ),
         accept(
-          runConnectorAccountsApi.approveMember({
+          accessApi.approveAccount({
             headers: agentHeaders,
-            params: { threadId },
-            body: { target: MANUAL_MCP_TARGET, connectionId: accountB },
+            params: { connectionId: accountB },
+            body: { target: MANUAL_MCP_TARGET },
           }),
           [403],
         ),
         accept(
-          runConnectorAccountsApi.approveMember({
+          accessApi.approveAccount({
             headers: signIn(foreign),
-            params: { threadId },
-            body: { target: MANUAL_MCP_TARGET, connectionId: foreignAccount },
+            params: { connectionId: accountB },
+            body: { target: MANUAL_MCP_TARGET },
           }),
           [404],
         ),
@@ -748,47 +760,97 @@ describe("Chat connector execution runs", () => {
       });
 
       const approved = await accept(
-        runConnectorAccountsApi.approveMember({
+        accessApi.approveAccount({
           headers: signIn(actor),
-          params: { threadId },
+          params: { connectionId: accountB },
+          body: { target: MANUAL_MCP_TARGET },
+        }),
+        [200],
+      );
+      expect(approved.body).toMatchObject({
+        connectionId: accountB,
+        allowed: true,
+        enabled: true,
+      });
+
+      const afterApprovalInventory = await accept(
+        runConnectorAccountsApi.list({
+          headers: agentHeaders,
+          query: {},
+        }),
+        [200],
+      );
+      expect(afterApprovalInventory.body.accounts).toContainEqual({
+        target: MANUAL_MCP_TARGET,
+        connectionId: accountB,
+        displayName: "B",
+        enabled: true,
+        isCurrent: false,
+        isDefault: false,
+      });
+
+      await accept(
+        runConnectorAccountsApi.select({
+          headers: agentHeaders,
           body: { target: MANUAL_MCP_TARGET, connectionId: accountB },
         }),
         [200],
       );
-      expect(approved.body).toStrictEqual({
-        target: MANUAL_MCP_TARGET,
-        connectionId: accountB,
-      });
 
-      const [threadAccess, otherThreadAccess] = await Promise.all([
+      const [afterSwitchInventory, otherRun] = await Promise.all([
         accept(
-          accessApi.getThread({
-            headers: signIn(actor),
-            params: { threadId },
-            query: MANUAL_MCP_TARGET,
+          runConnectorAccountsApi.list({
+            headers: agentHeaders,
+            query: {},
           }),
           [200],
         ),
-        accept(
-          accessApi.getThread({
-            headers: signIn(actor),
-            params: { threadId: otherThreadId },
-            query: MANUAL_MCP_TARGET,
-          }),
-          [200],
+        startRun(
+          otherThreadId,
+          "Verify sibling Chat keeps default manual-mcp account",
         ),
       ]);
+      const otherInventory = await accept(
+        runConnectorAccountsApi.list({
+          headers: bearerHeaders(okouTokenFromExecution(otherRun.execution)),
+          query: {},
+        }),
+        [200],
+      );
 
-      expect(threadAccess.body.currentConnectionId).toBe(accountB);
-      expect(threadAccess.body.accounts).toContainEqual({
+      expect(afterSwitchInventory.body.accounts).toContainEqual({
+        target: MANUAL_MCP_TARGET,
         connectionId: accountB,
         displayName: "B",
-        defaultEnabled: true,
-        overrideEnabled: null,
         enabled: true,
+        isCurrent: true,
         isDefault: false,
       });
-      expect(otherThreadAccess.body.currentConnectionId).toBe(accountA);
+      expect(otherRun.execution.connectorRuntimeTargets).toContainEqual({
+        kind: "builtin",
+        connectorSlug: "manual-mcp",
+        sourceId: accountA,
+      });
+      expect(otherInventory.body.accounts).toStrictEqual(
+        expect.arrayContaining([
+          {
+            target: MANUAL_MCP_TARGET,
+            connectionId: accountA,
+            displayName: "A",
+            enabled: true,
+            isCurrent: true,
+            isDefault: true,
+          },
+          {
+            target: MANUAL_MCP_TARGET,
+            connectionId: accountB,
+            displayName: "B",
+            enabled: true,
+            isCurrent: false,
+            isDefault: false,
+          },
+        ]),
+      );
     },
   );
 
@@ -861,30 +923,20 @@ describe("Chat connector execution runs", () => {
       ]);
       const threadId = thread.body.id;
 
-      await Promise.all([
-        accept(
-          threadConnectorSelectionApi.update({
-            headers: ownerHeaders,
-            params: { id: threadId },
-            body: {
-              target: { kind: "builtin", connectorSlug: "openai" },
-              connectionId: openAiSelectedId,
-            },
-          }),
-          [200],
-        ),
-        accept(
-          threadConnectorSelectionApi.update({
-            headers: ownerHeaders,
-            params: { id: threadId },
-            body: {
-              target: { kind: "builtin", connectorSlug: "runtime" },
-              connectionId: runtimeAccountId,
-            },
-          }),
-          [200],
-        ),
-      ]);
+      await envState.selectOnThread(
+        threadId,
+        [
+          {
+            target: { kind: "builtin", connectorSlug: "openai" },
+            connectionId: openAiSelectedId,
+          },
+          {
+            target: { kind: "builtin", connectorSlug: "runtime" },
+            connectionId: runtimeAccountId,
+          },
+        ],
+        "claude-fable-5-1",
+      );
 
       return {
         ...envState,
@@ -907,6 +959,7 @@ describe("Chat connector execution runs", () => {
         const {
           ownerHeaders,
           threadId,
+          openAiDefaultId,
           openAiSelectedId,
           runtimeAccountId,
           openAiDefaultSecret,
@@ -915,30 +968,37 @@ describe("Chat connector execution runs", () => {
           startRun,
         } = await prepareSelectedOpenAiAndRuntimeThread();
 
-        const initialSelections = await accept(
-          threadConnectorSelectionApi.get({
-            headers: ownerHeaders,
-            params: { id: threadId },
-          }),
-          [200],
-        );
-        expect(initialSelections.body.selections).toStrictEqual(
-          expect.arrayContaining([
-            {
-              target: { kind: "builtin", connectorSlug: "openai" },
-              connectionId: openAiSelectedId,
-            },
-            {
-              target: { kind: "builtin", connectorSlug: "runtime" },
-              connectionId: runtimeAccountId,
-            },
-          ]),
-        );
-
         const firstRun = await startRun(
           threadId,
           "First run with selected OpenAI and Runtime accounts",
           "claude-fable-5-1",
+        );
+        const firstRunAgentHeaders = bearerHeaders(
+          okouTokenFromExecution(firstRun.execution),
+        );
+        const initialInventory = await accept(
+          runConnectorAccountsApi.list({
+            headers: firstRunAgentHeaders,
+            query: {},
+          }),
+          [200],
+        );
+        expect(initialInventory.body.accounts).toStrictEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              target: { kind: "builtin", connectorSlug: "openai" },
+              connectionId: openAiSelectedId,
+              enabled: true,
+              isCurrent: true,
+              isDefault: false,
+            }),
+            expect.objectContaining({
+              target: { kind: "builtin", connectorSlug: "runtime" },
+              connectionId: runtimeAccountId,
+              enabled: true,
+              isCurrent: true,
+            }),
+          ]),
         );
 
         const firstEnv = firstRun.execution.environment ?? {};
@@ -997,11 +1057,11 @@ describe("Chat connector execution runs", () => {
           allowed: false,
         });
 
-        const [updatedSelections, activeRunAfterDisable] = await Promise.all([
+        const [updatedInventory, activeRunAfterDisable] = await Promise.all([
           accept(
-            threadConnectorSelectionApi.get({
-              headers: ownerHeaders,
-              params: { id: threadId },
+            runConnectorAccountsApi.list({
+              headers: firstRunAgentHeaders,
+              query: {},
             }),
             [200],
           ),
@@ -1022,12 +1082,27 @@ describe("Chat connector execution runs", () => {
             [200],
           ),
         ]);
-        expect(updatedSelections.body.selections).toStrictEqual(
+        expect(updatedInventory.body.accounts).toStrictEqual(
           expect.arrayContaining([
-            {
+            expect.objectContaining({
               target: { kind: "builtin", connectorSlug: "runtime" },
               connectionId: runtimeAccountId,
-            },
+              enabled: true,
+              isCurrent: true,
+            }),
+            expect.objectContaining({
+              target: { kind: "builtin", connectorSlug: "openai" },
+              connectionId: openAiDefaultId,
+              enabled: true,
+              isCurrent: true,
+              isDefault: true,
+            }),
+            expect.objectContaining({
+              target: { kind: "builtin", connectorSlug: "openai" },
+              connectionId: openAiSelectedId,
+              enabled: false,
+              isCurrent: false,
+            }),
           ]),
         );
         expect(activeRunAfterDisable.body.headers).toStrictEqual({
@@ -1114,29 +1189,42 @@ describe("Chat connector execution runs", () => {
           allowed: false,
         });
 
-        const [updatedSelections] = await Promise.all([
-          accept(
-            threadConnectorSelectionApi.get({
-              headers: ownerHeaders,
-              params: { id: threadId },
-            }),
-            [200],
-          ),
-          accept(
-            runsCancelApi.cancel({
-              headers: ownerHeaders,
-              params: { id: firstRun.runId },
-            }),
-            [200],
-          ),
-        ]);
-        expect(updatedSelections.body.selections).toStrictEqual(
+        const updatedInventory = await accept(
+          runConnectorAccountsApi.list({
+            headers: bearerHeaders(okouTokenFromExecution(firstRun.execution)),
+            query: {},
+          }),
+          [200],
+        );
+        expect(updatedInventory.body.accounts).toStrictEqual(
           expect.arrayContaining([
-            {
+            expect.objectContaining({
               target: { kind: "builtin", connectorSlug: "runtime" },
               connectionId: runtimeAccountId,
-            },
+              enabled: true,
+              isCurrent: true,
+            }),
+            expect.objectContaining({
+              target: { kind: "builtin", connectorSlug: "openai" },
+              connectionId: openAiDefaultId,
+              enabled: true,
+              isCurrent: true,
+              isDefault: true,
+            }),
+            expect.objectContaining({
+              target: { kind: "builtin", connectorSlug: "openai" },
+              connectionId: openAiSelectedId,
+              enabled: false,
+              isCurrent: false,
+            }),
           ]),
+        );
+        await accept(
+          runsCancelApi.cancel({
+            headers: ownerHeaders,
+            params: { id: firstRun.runId },
+          }),
+          [200],
         );
 
         await accept(

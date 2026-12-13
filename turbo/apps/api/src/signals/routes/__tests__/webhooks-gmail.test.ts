@@ -2,11 +2,11 @@ import { createSign, generateKeyPairSync, randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
-import { chatThreadConnectorSelectionContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
 import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
+import { runConnectorAccountsContract } from "@okouai/api-contracts/contracts/run-connector-accounts";
 import { runnerDispatchEnvelopeSchema } from "@okouai/api-contracts/contracts/runner-dispatch";
 import {
   runnersHeartbeatContract,
@@ -38,11 +38,11 @@ import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
-import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsRoutes } from "../connectors";
 import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
+import { runConnectorAccountRoutes } from "../run-connector-accounts";
 import { runnersRoutes } from "../runners";
 import { userModelPreferenceRoutes } from "../user-model-preference";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
@@ -57,8 +57,10 @@ import { mockGmailConnectorOAuth } from "./helpers/api-bdd-connectors";
 import { secretTemplate } from "./helpers/api-bdd-firewall";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
+import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
 import { mockClerkUsers } from "./helpers/clerk-users";
 import { createRouteMocks } from "./helpers/route-test";
+import { createRunConnectorSelectionHelper } from "./helpers/run-connector-selection";
 
 const context = testContext();
 
@@ -102,10 +104,11 @@ const chatConnectorAccessApi = setupApp({
   context,
   routes: chatConnectorAccessRoutes,
 })(chatConnectorAccessContract);
-const chatSelectionsApi = setupApp({
+const runConnectorAccountsApi = setupApp({
   context,
-  routes: chatThreadConnectorSelectionRoutes,
-})(chatThreadConnectorSelectionContract);
+  routes: runConnectorAccountRoutes,
+})(runConnectorAccountsContract);
+const runSelections = createRunConnectorSelectionHelper(context);
 const personalModelProvidersApi = setupApp({
   context,
   routes: meModelProvidersUpsertRoutes,
@@ -617,14 +620,10 @@ async function switchedLabelAutomation() {
   if (!created.body.chatThreadId) {
     throw new Error("Expected automation chat thread");
   }
-  await accept(
-    chatSelectionsApi.update({
-      headers: admin.authenticate(),
-      params: { id: created.body.chatThreadId },
-      body: { target: GMAIL_TARGET, connectionId: secondId },
-    }),
-    [200],
-  );
+  await runSelections.select(admin.actor, created.body.chatThreadId, {
+    target: GMAIL_TARGET,
+    connectionId: secondId,
+  });
   await flushWaitUntilForTest();
   return {
     admin,
@@ -731,10 +730,9 @@ async function deniedFirstAndDeletedSecondGmail() {
     }),
     [200],
   );
-  const overridden = await accept(
-    chatConnectorAccessApi.getThread({
+  const policiesAfterDeny = await accept(
+    chatConnectorAccessApi.accountPolicies({
       headers: admin.authenticate(),
-      params: { threadId: automation.body.chatThreadId },
       query: GMAIL_TARGET,
     }),
     [200],
@@ -754,7 +752,7 @@ async function deniedFirstAndDeletedSecondGmail() {
     secondId: secondConn.id,
     automationId: automation.body.id,
     threadId: automation.body.chatThreadId,
-    overridden: overridden.body,
+    policiesAfterDeny: policiesAfterDeny.body,
   };
 }
 
@@ -1020,24 +1018,35 @@ describe("POST /api/webhooks/gmail", () => {
     });
   });
 
-  it("webhooks-gmail-016 (1/3) switches current account on deny and leaves no available account after deleting the second", async () => {
-    const { admin, secondId, threadId, overridden } =
+  it("webhooks-gmail-016 (1/3) denies the first account while keeping the second enabled and leaves no allowed account after deleting the second", async () => {
+    const { admin, firstId, secondId, policiesAfterDeny } =
       await deniedFirstAndDeletedSecondGmail();
 
-    expect(overridden.currentConnectionId).toBe(secondId);
+    expect(policiesAfterDeny).toStrictEqual([
+      {
+        connectionId: firstId,
+        allowed: false,
+        enabled: false,
+        expiresAt: null,
+      },
+      { connectionId: secondId, allowed: true, enabled: true, expiresAt: null },
+    ]);
 
-    const access = await accept(
-      chatConnectorAccessApi.getThread({
+    const policiesAfterDelete = await accept(
+      chatConnectorAccessApi.accountPolicies({
         headers: admin.authenticate(),
-        params: { threadId },
         query: GMAIL_TARGET,
       }),
       [200],
     );
-    expect(access.body).toMatchObject({
-      currentConnectionId: null,
-      available: false,
-    });
+    expect(policiesAfterDelete.body).toStrictEqual([
+      {
+        connectionId: firstId,
+        allowed: false,
+        enabled: false,
+        expiresAt: null,
+      },
+    ]);
   });
 
   it("webhooks-gmail-016 (2/3) ignores Pub/Sub pushes for the denied Gmail account", async () => {
@@ -1590,13 +1599,11 @@ describe("POST /api/webhooks/gmail", () => {
         throw new Error("Expected automation chatThreadId");
       }
 
-      await accept(
-        chatSelectionsApi.update({
-          headers: admin.authenticate(),
-          params: { id: threadId },
-          body: { target: GMAIL_TARGET, connectionId: secondConn.id },
-        }),
-        [200],
+      await runSelections.select(
+        admin.actor,
+        threadId,
+        { target: GMAIL_TARGET, connectionId: secondConn.id },
+        { bootstrapOrg: false, model: CLAUDE_MODEL },
       );
       await flushWaitUntilForTest();
 
@@ -1622,34 +1629,43 @@ describe("POST /api/webhooks/gmail", () => {
         { success: true, watchStates: 1, dispatched: 0, duplicates: 1 },
       ]);
 
-      const [events, access, refreshedOne, refreshedTwo] = await Promise.all([
-        readProjectedChatEvents(context, {
-          threadId,
-          headers: admin.authenticate(),
-        }),
-        accept(
-          chatConnectorAccessApi.getThread({
+      expect(runner.acceptedOrder).toHaveLength(1);
+      const runId = runner.acceptedOrder[0] ?? "";
+      const execution = runner.acceptedByRunId.get(runId);
+      if (!execution) {
+        throw new Error("Expected dispatched Gmail automation run");
+      }
+
+      const [events, runInventory, refreshedOne, refreshedTwo] =
+        await Promise.all([
+          readProjectedChatEvents(context, {
+            threadId,
             headers: admin.authenticate(),
-            params: { threadId },
-            query: GMAIL_TARGET,
           }),
-          [200],
-        ),
-        accept(
-          automationsApi.get({
-            headers: admin.authenticate(),
-            params: { id: automationOne.body.id },
-          }),
-          [200],
-        ),
-        accept(
-          automationsApi.get({
-            headers: admin.authenticate(),
-            params: { id: automationTwo.body.id },
-          }),
-          [200],
-        ),
-      ]);
+          accept(
+            runConnectorAccountsApi.list({
+              headers: {
+                authorization: `Bearer ${okouTokenFromExecution(execution)}`,
+              },
+              query: {},
+            }),
+            [200],
+          ),
+          accept(
+            automationsApi.get({
+              headers: admin.authenticate(),
+              params: { id: automationOne.body.id },
+            }),
+            [200],
+          ),
+          accept(
+            automationsApi.get({
+              headers: admin.authenticate(),
+              params: { id: automationTwo.body.id },
+            }),
+            [200],
+          ),
+        ]);
 
       const automationEvents = events.filter((event) => {
         return event.eventType === "input.automation";
@@ -1660,16 +1676,17 @@ describe("POST /api/webhooks/gmail", () => {
       ).toContain(
         'A new email arrived from Customer Example <customer@example.com> with subject "Invoice needs a reply".',
       );
-      expect(access.body.currentConnectionId).toBe(secondConn.id);
+      expect(runInventory.body.accounts).toContainEqual(
+        expect.objectContaining({
+          target: GMAIL_TARGET,
+          connectionId: secondConn.id,
+          enabled: true,
+          isCurrent: true,
+          isDefault: false,
+        }),
+      );
       expect(refreshedOne.body.lastRunAt).not.toBeNull();
       expect(refreshedTwo.body.lastRunAt).toBeNull();
-
-      expect(runner.acceptedOrder).toHaveLength(1);
-      const runId = runner.acceptedOrder[0] ?? "";
-      const execution = runner.acceptedByRunId.get(runId);
-      if (!execution) {
-        throw new Error("Expected dispatched Gmail automation run");
-      }
       expect(execution.prompt).toContain("Not included below: the email body.");
       expect(execution.prompt).not.toContain("Please draft a helpful reply.");
       expect(execution.prompt).toContain(automationOne.body.id);

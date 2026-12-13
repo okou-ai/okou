@@ -1,25 +1,11 @@
 import { timingSafeEqual } from "node:crypto";
 
-import { command } from "ccstate";
 import { OFFICIAL_RUNNER_TOKEN_PREFIX } from "@okouai/api-contracts/contracts/runner-primitives";
 
 import { env } from "../../lib/env";
 import { logger } from "../../lib/log";
-import { waitUntil } from "../context/wait-until";
-import {
-  cliTokenRecord,
-  updateCliTokenLastUsedAt$,
-} from "../services/auth.service";
-import { isPatToken, verifyCliToken } from "./tokens";
 
 const L = logger("RunnerAuth");
-
-export type RunnerAuthContext =
-  | {
-      readonly type: "user";
-      readonly userId: string;
-    }
-  | { readonly type: "official-runner" };
 
 function validateOfficialRunnerSecret(providedSecret: string): boolean {
   const expectedSecret = env("OFFICIAL_RUNNER_SECRET");
@@ -33,44 +19,23 @@ function validateOfficialRunnerSecret(providedSecret: string): boolean {
   return timingSafeEqual(provided, expected);
 }
 
-export const runnerAuth$ = command(
-  async (
-    { get, set },
-    authHeader: string | undefined,
-    signal: AbortSignal,
-  ): Promise<RunnerAuthContext | null> => {
-    if (!authHeader?.startsWith("Bearer ")) {
-      return null;
-    }
+export function isOfficialRunnerAuthorization(
+  authHeader: string | undefined,
+): boolean {
+  if (!authHeader?.startsWith("Bearer ")) {
+    return false;
+  }
 
-    const token = authHeader.slice("Bearer ".length);
+  const token = authHeader.slice("Bearer ".length);
+  if (!token.startsWith(OFFICIAL_RUNNER_TOKEN_PREFIX)) {
+    return false;
+  }
 
-    if (isPatToken(token)) {
-      const cliAuth = verifyCliToken(token);
-      if (!cliAuth) {
-        return null;
-      }
+  const secret = token.slice(OFFICIAL_RUNNER_TOKEN_PREFIX.length);
+  if (!validateOfficialRunnerSecret(secret)) {
+    L.warn("Invalid official runner secret");
+    return false;
+  }
 
-      const resolved = await get(cliTokenRecord(cliAuth));
-      signal.throwIfAborted();
-      if (!resolved) {
-        return null;
-      }
-
-      waitUntil(set(updateCliTokenLastUsedAt$, cliAuth.tokenId, signal));
-      return { type: "user", userId: resolved.userId };
-    }
-
-    if (!token.startsWith(OFFICIAL_RUNNER_TOKEN_PREFIX)) {
-      return null;
-    }
-
-    const secret = token.slice(OFFICIAL_RUNNER_TOKEN_PREFIX.length);
-    if (!validateOfficialRunnerSecret(secret)) {
-      L.warn("Invalid official runner secret");
-      return null;
-    }
-
-    return { type: "official-runner" };
-  },
-);
+  return true;
+}
