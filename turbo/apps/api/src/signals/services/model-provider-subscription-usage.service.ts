@@ -135,21 +135,6 @@ export function buildUsageCacheSnapshot(
   };
 }
 
-function nextSubscriptionUsageCachedAt(args: {
-  readonly refreshStartedAtMs: number;
-  readonly priorCachedAt: Date | undefined;
-  readonly forceRefresh: boolean | undefined;
-}): Date {
-  if (
-    args.forceRefresh &&
-    args.priorCachedAt !== undefined &&
-    args.refreshStartedAtMs <= args.priorCachedAt.getTime()
-  ) {
-    return new Date(args.priorCachedAt.getTime() + 1);
-  }
-  return new Date(args.refreshStartedAtMs);
-}
-
 interface RefreshProviderArgs {
   readonly credentials: PersonalSubscriptionAccountCiphertexts;
   readonly featureSwitchContext: FeatureSwitchContext;
@@ -337,7 +322,7 @@ function subscriptionReadStatus(
   }
   const last = account.subscriptionUsageCache?.lastRead;
   if (last && last.id !== previous.subscriptionUsageCache?.lastRead?.id) {
-    return last.hasUsage ? "available" : "unavailable";
+    return last.outcome === "refreshed" ? "available" : "unavailable";
   }
   if (
     !last &&
@@ -451,11 +436,7 @@ const refreshSubscription$ = command(
         ? {
             snapshot,
             startedAtMs: pendingRead.startedAtMs,
-            cachedAt: nextSubscriptionUsageCachedAt({
-              refreshStartedAtMs: pendingRead.startedAtMs,
-              priorCachedAt: account.subscriptionUsageCachedAt ?? undefined,
-              forceRefresh: request.forceRefresh,
-            }),
+            forceRefresh: request.forceRefresh,
           }
         : undefined,
       retryAfterMs:

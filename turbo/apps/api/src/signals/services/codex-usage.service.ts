@@ -19,17 +19,18 @@ import type {
 } from "./model-provider-subscription-usage.types";
 import { extractCodexAccountEmailFromIdToken } from "./codex-auth-json-parser";
 
+import {
+  codexResetWindow,
+  codexWindowPeriod,
+  FIVE_HOUR_SECONDS,
+  WEEK_SECONDS,
+} from "./subscription-usage-windows";
+
 const CHATGPT_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage";
 const CHATGPT_RESET_CREDITS_CONSUME_URL =
   "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume";
 const CODEX_ORIGINATOR = "codex_cli_rs";
 const CODEX_USER_AGENT = "codex_cli_rs/0.0.0";
-const WEEK_SECONDS = 7 * 24 * 60 * 60;
-const DAY_SECONDS = 24 * 60 * 60;
-const HOUR_SECONDS = 60 * 60;
-const FIVE_HOUR_SECONDS = 5 * HOUR_SECONDS;
-const MINUTE_SECONDS = 60;
-
 const rateLimitWindowSchema = object({
   limit_window_seconds: number().nullable().optional(),
   reset_after_seconds: number().nullable().optional(),
@@ -185,36 +186,6 @@ function workspaceNameFromUsage(usage: CodexUsageResponse): string | null {
   );
 }
 
-export function codexWindowPeriod(
-  seconds: number | null | undefined,
-): string | null {
-  if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) {
-    return null;
-  }
-  if (seconds === WEEK_SECONDS) {
-    return "weekly";
-  }
-  if (seconds === DAY_SECONDS) {
-    return "daily";
-  }
-  if (seconds === HOUR_SECONDS) {
-    return "hourly";
-  }
-  if (seconds % WEEK_SECONDS === 0) {
-    return `${seconds / WEEK_SECONDS}-week window`;
-  }
-  if (seconds % DAY_SECONDS === 0) {
-    return `${seconds / DAY_SECONDS}-day window`;
-  }
-  if (seconds % HOUR_SECONDS === 0) {
-    return `${seconds / HOUR_SECONDS}-hour window`;
-  }
-  if (seconds % MINUTE_SECONDS === 0) {
-    return `${seconds / MINUTE_SECONDS}-minute window`;
-  }
-  return `${seconds}-second window`;
-}
-
 function dateFromResetWindow(
   window: RateLimitWindow,
   receivedAtMs: number,
@@ -252,29 +223,6 @@ function parseCodexWindow(
     reset: windowSeconds !== null || resetAt ? reading : null,
     usage: usedPercent !== null || resetAt ? reading : null,
   };
-}
-
-// Prefer the longest window, then the earliest reset. Connect uses provider
-// dates and the account cache uses the corresponding serialized windows.
-export function codexResetWindow<
-  T extends {
-    readonly windowSeconds: number | null;
-    readonly resetAt: Date | string | null;
-  },
->(primary: T | null, secondary: T | null): T | null {
-  if (!primary || !secondary) {
-    return primary ?? secondary;
-  }
-  const duration =
-    (primary.windowSeconds ?? 0) - (secondary.windowSeconds ?? 0);
-  if (duration !== 0) {
-    return duration > 0 ? primary : secondary;
-  }
-  return secondary.resetAt &&
-    (!primary.resetAt ||
-      new Date(secondary.resetAt) < new Date(primary.resetAt))
-    ? secondary
-    : primary;
 }
 
 function clampPercent(value: number): number {

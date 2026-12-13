@@ -296,6 +296,64 @@ describe("personal subscription controls", () => {
     expect(reads).toBe(2);
   });
 
+  it.each([
+    "delayed weekly report",
+    "replacement with a shared deadline",
+  ] as const)(
+    "derives the Claude reset summary from the surviving windows after a %s",
+    async (scenario) => {
+      const start = Date.UTC(2030, 0, 1);
+      mockNow(start);
+      const weekly = new Date(start + 86_400_000).toISOString();
+      const shared = scenario === "replacement with a shared deadline";
+      const short = shared ? null : new Date(start + 60_000).toISOString();
+      let reads = 0;
+      anthropic(() => {
+        reads += 1;
+        if (reads === 1) {
+          return HttpResponse.json({
+            five_hour: shared
+              ? {
+                  utilization: 100,
+                  limit_window_seconds: 3600,
+                  resets_at: weekly,
+                }
+              : null,
+            seven_day: { utilization: 100, resets_at: weekly },
+          });
+        }
+        return HttpResponse.json({
+          five_hour: {
+            utilization: 20,
+            limit_window_seconds: 18_000,
+            resets_at: short,
+          },
+          seven_day: shared
+            ? null
+            : { resets_at: new Date(start - 1000).toISOString() },
+        });
+      });
+      const member = user();
+      await connectClaude(member);
+      const [initial] = await listSubscriptions(member);
+      expect(initial?.subscriptionResetPeriod).toBe("weekly");
+      mockNow(start + 1000);
+      const [updated] = await listSubscriptions(member, true);
+      const [cached] = await listSubscriptions(member);
+      for (const entry of [updated, cached]) {
+        expect(entry).toMatchObject({
+          subscriptionResetPeriod: shared ? "weekly" : "5-hour window",
+          subscriptionNextResetAt: shared ? weekly : short,
+          subscriptionUsage: {
+            fiveHour: { remainingPercent: 80, resetAt: short },
+            weekly: { remainingPercent: 0, resetAt: weekly },
+          },
+        });
+      }
+      expect(reads).toBe(2);
+    },
+  );
+
   it("does not treat a Claude reset time alone as a quota reading or proof of recovery", async () => {
     const start = Date.UTC(2030, 0, 1);
     mockNow(start);

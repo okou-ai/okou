@@ -2,12 +2,15 @@ import { accept } from "@okouai/connectors/accept";
 import { boolean, number, object, string, type infer as zInfer } from "zod";
 
 import type { SubscriptionUsageMetadata } from "./model-provider-subscription-usage.types";
+import {
+  fixedWindowReset,
+  FIVE_HOUR_SECONDS,
+  WEEK_SECONDS,
+} from "./subscription-usage-windows";
 
 const CLAUDE_CODE_API_BASE_URL = "https://api.anthropic.com";
 const CLAUDE_CODE_OAUTH_BETA = "oauth-2025-04-20";
 const CLAUDE_CODE_USER_AGENT = "claude-code/2.1.161";
-const FIVE_HOUR_SECONDS = 5 * 60 * 60;
-const WEEK_SECONDS = 7 * 24 * 60 * 60;
 
 const usageWindowSchema = object({
   limit_window_seconds: number().nullable().optional(),
@@ -258,32 +261,6 @@ function subscriptionUsageFromClaudeUsage(
   };
 }
 
-function resetMetadataFromUsage(
-  usage: UsageResponse,
-): Pick<
-  ClaudeCodeSubscriptionMetadata,
-  "subscriptionResetPeriod" | "subscriptionNextResetAt"
-> {
-  const subscriptionUsage = subscriptionUsageFromClaudeUsage(usage);
-  const weeklyResetAt = subscriptionUsage?.weekly?.resetAt;
-  if (weeklyResetAt) {
-    return {
-      subscriptionResetPeriod: "weekly",
-      subscriptionNextResetAt: weeklyResetAt,
-    };
-  }
-
-  const fiveHourResetAt = subscriptionUsage?.fiveHour?.resetAt;
-  if (fiveHourResetAt) {
-    return {
-      subscriptionResetPeriod: "5-hour window",
-      subscriptionNextResetAt: fiveHourResetAt,
-    };
-  }
-
-  return {};
-}
-
 async function fetchClaudeCodeJson(
   args: {
     readonly accessToken: string;
@@ -369,7 +346,10 @@ async function fetchUsageMetadata(
   }
   const subscriptionUsage = subscriptionUsageFromClaudeUsage(parsed.data);
   return {
-    ...resetMetadataFromUsage(parsed.data),
+    ...fixedWindowReset(
+      subscriptionUsage?.fiveHour?.resetAt,
+      subscriptionUsage?.weekly?.resetAt,
+    ),
     ...(subscriptionUsage ? { subscriptionUsage } : {}),
   };
 }

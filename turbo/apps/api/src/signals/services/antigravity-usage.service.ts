@@ -25,6 +25,11 @@ import type {
   SubscriptionUsageMetadata,
   SubscriptionUsageWindowMetadata,
 } from "./model-provider-subscription-usage.types";
+import {
+  fixedWindowReset,
+  FIVE_HOUR_SECONDS,
+  WEEK_SECONDS,
+} from "./subscription-usage-windows";
 
 const L = logger("antigravity-usage.service");
 
@@ -33,8 +38,6 @@ const L = logger("antigravity-usage.service");
 const ANTIGRAVITY_API_BASE_URL = "https://daily-cloudcode-pa.googleapis.com";
 const ANTIGRAVITY_USER_AGENT =
   "antigravity/hub/2.24.0 (aidev_client; os_type=darwin; arch=arm64)";
-const FIVE_HOUR_SECONDS = 5 * 60 * 60;
-const WEEK_SECONDS = 7 * 24 * 60 * 60;
 const FORBIDDEN_BODY_MAX_BYTES = 16 * 1024;
 const FORBIDDEN_BODY_TIMEOUT_MS = 250;
 const QUOTA_FORBIDDEN_COOLDOWN_MS = 60_000;
@@ -398,29 +401,6 @@ function usageFromQuotaSummary(
   };
 }
 
-function resetMetadataFromUsage(
-  usage: SubscriptionUsageMetadata | null,
-): Pick<
-  AntigravitySubscriptionMetadata,
-  "subscriptionResetPeriod" | "subscriptionNextResetAt"
-> {
-  const weeklyResetAt = usage?.weekly?.resetAt;
-  if (weeklyResetAt) {
-    return {
-      subscriptionResetPeriod: "weekly",
-      subscriptionNextResetAt: weeklyResetAt,
-    };
-  }
-  const fiveHourResetAt = usage?.fiveHour?.resetAt;
-  if (fiveHourResetAt) {
-    return {
-      subscriptionResetPeriod: "5-hour window",
-      subscriptionNextResetAt: fiveHourResetAt,
-    };
-  }
-  return {};
-}
-
 /**
  * Read the member's Google AI plan and Gemini 5-hour/weekly quota windows.
  * The quota summary request needs the Cloud Code project returned by
@@ -469,7 +449,10 @@ export async function fetchAntigravitySubscriptionMetadata(
   }
   return {
     ...(planType ? { planType } : {}),
-    ...resetMetadataFromUsage(subscriptionUsage),
+    ...fixedWindowReset(
+      subscriptionUsage?.fiveHour?.resetAt,
+      subscriptionUsage?.weekly?.resetAt,
+    ),
     ...(subscriptionUsage ? { subscriptionUsage } : {}),
   };
 }
