@@ -376,7 +376,7 @@ class ConversationTurnsTest {
     }
 
     @Test
-    fun textlessCompletedTurnAttachesRunActionsToUserPromptAndAnchorsCompletion() {
+    fun textlessCompletedTurnAttachesRunActionsToEndedUserPrompt() {
         val timeline = content(row(1, "input.prompt"), row(2, "run.completed"))
         val prompt = timeline.messages.single()
         assertEquals("event-1", prompt.key)
@@ -386,7 +386,7 @@ class ConversationTurnsTest {
     }
 
     @Test
-    fun steeredTurnEndingWithEmptyCompletionAttachesRunActionsToEachTurn() {
+    fun steeredTurnEndingWithEmptyCompletionAttachesRunActionsToFinalSteer() {
         val timeline =
             content(
                 row(1, "input.prompt"),
@@ -412,10 +412,10 @@ class ConversationTurnsTest {
     }
 
     @Test
-    fun conversationTimelineTransfersActionsToProcessingActivityAndRestoresWhenActivityClears() {
+    fun conversationTimelineKeepsUserPromptFreeOfActionsDuringAndAfterProcessing() {
         val active = content(row(1, "input.prompt"))
         val prompt = active.messages.single()
-        assertEquals(ConversationTurnActions(runId = HISTORY_RUN), prompt.turnActions)
+        assertNull(prompt.turnActions)
 
         val running =
             conversationTimeline(
@@ -434,7 +434,7 @@ class ConversationTurnsTest {
         assertNull(promptRow.turnActions)
 
         // When stop settles and clears the active activity before run.cancelled arrives, the
-        // user prompt retains its turn actions with zero duplication.
+        // bare user prompt stays clean without an orphaned left-aligned action bar.
         val settled =
             conversationTimeline(
                 content = active.messages,
@@ -445,10 +445,45 @@ class ConversationTurnsTest {
                 summarizeRun = null,
                 nextModelNotice = null,
             )
+        assertNull((settled.single() as ConversationMessage).turnActions)
+    }
+
+    @Test
+    fun sameRunTextlessSteersOmitActionsWhileEndedEmptyRunsKeepThem() {
+        val liveSteers = content(row(1, "input.prompt"), row(2, "input.prompt"))
+        assertEquals(listOf("event-1", "event-2"), liveSteers.messages.map { it.key })
+        assertTrue(liveSteers.messages.all { it.turnActions == null })
+
+        val completedSteers =
+            content(row(1, "input.prompt"), row(2, "input.prompt"), row(3, "run.completed"))
+        assertEquals(listOf("event-1", "event-2"), completedSteers.messages.map { it.key })
+        assertNull(completedSteers.messages[0].turnActions)
         assertEquals(
             ConversationTurnActions(runId = HISTORY_RUN),
-            (settled.single() as ConversationMessage).turnActions,
+            completedSteers.messages[1].turnActions,
         )
+        assertEquals("event-2", completedSteers.completion?.anchorKey)
+        assertNull(completedSteers.completion?.turnActions)
+
+        val nextRun = "second-run"
+        val midHistory =
+            content(
+                row(1, "input.prompt", run = HISTORY_RUN),
+                row(2, "run.completed", run = HISTORY_RUN),
+                row(3, "input.prompt", run = nextRun),
+                row(4, "output.message", run = nextRun),
+                row(5, "run.completed", run = nextRun),
+            )
+        assertEquals(listOf("event-1", "event-3", "event-4"), midHistory.messages.map { it.key })
+        assertEquals(
+            ConversationTurnActions(runId = HISTORY_RUN),
+            midHistory.messages[0].turnActions,
+        )
+        assertNull(midHistory.messages[1].turnActions)
+        assertEquals(nextRun, midHistory.messages[2].turnActions?.runId)
+        assertEquals("event-4", midHistory.messages[2].turnActions?.reply?.message?.id)
+        assertEquals("event-4", midHistory.completion?.anchorKey)
+        assertNull(midHistory.completion?.turnActions)
     }
 
     private fun row(
