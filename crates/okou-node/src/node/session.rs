@@ -50,7 +50,7 @@ pub enum LinkKind {
 }
 
 impl LinkKind {
-    fn accepts(&self, claims: &TicketClaims) -> bool {
+    pub(super) fn accepts(&self, claims: &TicketClaims) -> bool {
         match self {
             Self::Sandbox(publication) => publication.accepts(claims),
             Self::Loopback => claims.managed_link.is_none(),

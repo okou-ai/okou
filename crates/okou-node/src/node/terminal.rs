@@ -14,7 +14,8 @@ use std::{
     io::{self, Read, Write},
     os::fd::AsRawFd,
     process::Stdio,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, Weak},
+    time::Duration,
 };
 use tokio::{
     io::{AsyncRead, AsyncWrite, unix::AsyncFd},
@@ -25,8 +26,11 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 const MAX_SESSIONS: usize = 16;
+const EXIT_DRAIN_TIMEOUT: Duration = Duration::from_millis(200);
+const KILL_GRACE: Duration = Duration::from_millis(200);
+
 #[derive(Default)]
-pub(super) struct Hub(Mutex<BTreeMap<Uuid, Session>>);
+pub(super) struct Hub(Arc<Mutex<BTreeMap<Uuid, Session>>>);
 
 struct Session {
     master: Arc<AsyncFd<File>>,
@@ -73,8 +77,30 @@ fn dimensions(cols: u16, rows: u16) -> Winsize {
     }
 }
 
+async fn terminate_session(child: &mut tokio::process::Child) {
+    if let Some(pgid) = child.id().and_then(|pid| libc::pid_t::try_from(pid).ok()) {
+        // SAFETY: `child` has not been reaped yet and ran `setsid()`, so `pgid` is its own process group.
+        unsafe {
+            libc::killpg(pgid, libc::SIGHUP);
+        }
+        if tokio::time::timeout(KILL_GRACE, child.wait()).await.is_ok() {
+            return;
+        }
+        // SAFETY: `child` is still un-reaped; force-kill its process group.
+        unsafe {
+            libc::killpg(pgid, libc::SIGKILL);
+        }
+    }
+    let _ = child.kill().await;
+    let _ = child.wait().await;
+}
+
 impl Session {
-    fn start(controller: Uuid) -> io::Result<Self> {
+    fn start(
+        id: Uuid,
+        controller: Uuid,
+        sessions: Weak<Mutex<BTreeMap<Uuid, Session>>>,
+    ) -> io::Result<Self> {
         let pair = openpty(Some(&dimensions(80, 24)), None)?;
         for fd in [&pair.master, &pair.slave] {
             fcntl(fd, FcntlArg::F_SETFD(FdFlag::FD_CLOEXEC))?;
@@ -116,13 +142,28 @@ impl Session {
             stop: stop.clone(),
         };
         tokio::spawn(async move {
-            tokio::select! {
-                _=stop.cancelled()=>{},
-                _=child.wait()=>{},
-                _=read_pty(master,state)=>{},
+            let exited = {
+                let reader = read_pty(master, state);
+                tokio::pin!(reader);
+                tokio::select! {
+                    _ = stop.cancelled() => false,
+                    _ = child.wait() => {
+                        let _ = tokio::time::timeout(EXIT_DRAIN_TIMEOUT, &mut reader).await;
+                        true
+                    }
+                    _ = &mut reader => false,
+                }
+            };
+            if let Some(sessions) = sessions.upgrade() {
+                sessions
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .remove(&id);
             }
             stop.cancel();
-            let _ = child.kill().await;
+            if !exited {
+                terminate_session(&mut child).await;
+            }
         });
         Ok(session)
     }
@@ -131,10 +172,10 @@ impl Session {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn resize(&self, viewer: Uuid, cols: u16, rows: u16) -> io::Result<()> {
+    fn resize(&self, viewer: Uuid, cols: u16, rows: u16) {
         let mut screen = self.screen();
         if screen.controller != viewer {
-            return Ok(());
+            return;
         }
         let cols = cols.clamp(2, 400);
         let rows = rows.clamp(2, 160);
@@ -147,11 +188,10 @@ impl Session {
             )
         } < 0
         {
-            return Err(io::Error::last_os_error());
+            return;
         }
         screen.parser.screen_mut().set_size(rows, cols);
         let _ = screen.events.send(Event::Size(cols, rows));
-        Ok(())
     }
 }
 
@@ -201,7 +241,7 @@ impl Hub {
                 return Err(io::ErrorKind::StorageFull.into());
             }
             let id = Uuid::new_v4();
-            sessions.insert(id, Session::start(viewer)?);
+            sessions.insert(id, Session::start(id, viewer, Arc::downgrade(&self.0))?);
             id
         };
         let session = sessions.get(&id).ok_or(io::ErrorKind::NotFound)?;
@@ -219,34 +259,33 @@ impl Hub {
             screen.controller == viewer,
         ))
     }
-    async fn input(&self, id: Uuid, viewer: Uuid, mut data: &[u8]) -> io::Result<()> {
-        let Some((master, stop)) = self
+    async fn input(&self, id: Uuid, viewer: Uuid, mut data: &[u8]) {
+        let Some((master, state, stop)) = self
             .sessions()
             .get(&id)
-            .map(|s| (s.master.clone(), s.stop.clone()))
+            .map(|s| (s.master.clone(), s.state.clone(), s.stop.clone()))
         else {
-            return Ok(());
+            return;
         };
         while !data.is_empty() {
-            let mut ready =
-                tokio::select! {_=stop.cancelled()=>return Ok(()),ready=master.writable()=>ready?};
-            let sessions = self.sessions();
-            let Some(session) = sessions.get(&id) else {
-                return Ok(());
+            let mut ready = tokio::select! {
+                _ = stop.cancelled() => return,
+                ready = master.writable() => match ready {
+                    Ok(ready) => ready,
+                    Err(_) => return,
+                },
             };
-            let screen = session.screen();
-            if screen.controller != viewer {
-                return Ok(());
+            let screen = state.lock().unwrap_or_else(|e| e.into_inner());
+            if screen.controller != viewer || stop.is_cancelled() {
+                return;
             }
             if let Ok(result) = ready.try_io(|fd| fd.get_ref().write(data)) {
-                let n = result?;
-                if n == 0 {
-                    return Err(io::ErrorKind::WriteZero.into());
+                match result {
+                    Ok(0) | Err(_) => return,
+                    Ok(n) => data = data.get(n..).unwrap_or_default(),
                 }
-                data = data.get(n..).ok_or(io::ErrorKind::InvalidData)?;
             }
         }
-        Ok(())
     }
 }
 
@@ -262,8 +301,9 @@ async fn next_event(view: &mut Option<View>) -> Option<Event> {
         return std::future::pending().await;
     };
     tokio::select! {
-        _=view.stop.cancelled()=>None,
-        event=view.events.recv()=>event.ok(),
+        biased;
+        event = view.events.recv() => event.ok(),
+        _ = view.stop.cancelled() => None,
     }
 }
 
@@ -323,11 +363,11 @@ async fn interact(io: tokio::io::DuplexStream, hub: &Hub) -> io::Result<()> {
                 }
             }
             Request::Input { id, data } if attached == Some(id) => {
-                hub.input(id, viewer, data.as_bytes()).await?
+                hub.input(id, viewer, data.as_bytes()).await;
             }
             Request::Resize { id, cols, rows } if attached == Some(id) => {
                 if let Some(session) = hub.sessions().get(&id) {
-                    session.resize(viewer, cols, rows)?;
+                    session.resize(viewer, cols, rows);
                 }
             }
             _ => {}
@@ -344,5 +384,123 @@ pub(super) async fn serve(
     tokio::select! {
         result=super::desktop::terminal_link(stream,secret,link)=>result,
         result=interact(io,hub)=>result,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::Value;
+
+    #[tokio::test]
+    async fn interact_flushes_final_output_cleans_hub_and_survives_concurrent_exit() {
+        let hub = Arc::new(Hub::default());
+        let (server_io, mut client_io) = tokio::io::duplex(65536);
+        let hub_task = hub.clone();
+        let server = tokio::spawn(async move { interact(server_io, &hub_task).await });
+
+        // 1. Final output before shell exit must be delivered before `detached`,
+        //    and the dead session must be eagerly removed from Hub.
+        write_json(&mut client_io, &json!({"type": "create"}))
+            .await
+            .unwrap();
+        let snapshot: Value = read_json(&mut client_io).await.unwrap();
+        assert_eq!(snapshot["type"], "snapshot");
+        let id = snapshot["id"].as_str().unwrap().to_string();
+        loop {
+            let msg: Value = read_json(&mut client_io).await.unwrap();
+            if msg["type"] == "control" {
+                assert_eq!(msg["control"], true);
+                break;
+            }
+        }
+
+        write_json(
+            &mut client_io,
+            &json!({
+                "type": "input",
+                "id": id,
+                "data": "printf 'FINAL_MARKER_OK\\n'; exit\n",
+            }),
+        )
+        .await
+        .unwrap();
+
+        let mut collected = Vec::new();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let msg: Value = read_json(&mut client_io).await.unwrap();
+                match msg["type"].as_str() {
+                    Some("output") => {
+                        let chunk = STANDARD.decode(msg["data"].as_str().unwrap()).unwrap();
+                        collected.extend_from_slice(&chunk);
+                    }
+                    Some("detached") => break,
+                    _ => {}
+                }
+            }
+        })
+        .await
+        .expect("terminal should detach after shell exit");
+        let text = String::from_utf8_lossy(&collected);
+        assert!(
+            text.contains("FINAL_MARKER_OK"),
+            "final output was dropped on shell exit: {text:?}"
+        );
+        // Dead session was eagerly removed from Hub without needing a viewer poll.
+        assert!(hub.0.lock().unwrap().is_empty());
+
+        // 2. Concurrent input/resize while a PTY exits must not kill the viewer connection.
+        write_json(&mut client_io, &json!({"type": "create"}))
+            .await
+            .unwrap();
+        let snapshot: Value = read_json(&mut client_io).await.unwrap();
+        assert_eq!(snapshot["type"], "snapshot");
+        let id2 = snapshot["id"].as_str().unwrap().to_string();
+        loop {
+            let msg: Value = read_json(&mut client_io).await.unwrap();
+            if msg["type"] == "control" {
+                break;
+            }
+        }
+        write_json(
+            &mut client_io,
+            &json!({"type": "input", "id": id2, "data": "exit\n"}),
+        )
+        .await
+        .unwrap();
+        for _ in 0..5 {
+            write_json(
+                &mut client_io,
+                &json!({"type": "input", "id": id2, "data": "x"}),
+            )
+            .await
+            .unwrap();
+            write_json(
+                &mut client_io,
+                &json!({"type": "resize", "id": id2, "cols": 100, "rows": 30}),
+            )
+            .await
+            .unwrap();
+        }
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let msg: Value = read_json(&mut client_io).await.unwrap();
+                if msg["type"] == "detached" {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("viewer should stay connected and receive detached");
+
+        write_json(&mut client_io, &json!({"type": "list"}))
+            .await
+            .unwrap();
+        let list: Value = read_json(&mut client_io).await.unwrap();
+        assert_eq!(list, json!({"type": "list", "ids": []}));
+
+        drop(client_io);
+        let _ = server.await;
     }
 }

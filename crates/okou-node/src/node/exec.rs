@@ -208,7 +208,7 @@ impl Drop for RunningExec {
     }
 }
 
-async fn terminate(child: &mut Child) {
+async fn terminate(child: &mut Child, pgid: &mut Option<libc::pid_t>) {
     signal_process_group(child, libc::SIGTERM);
     if tokio::time::timeout(KILL_GRACE, child.wait())
         .await
@@ -217,6 +217,7 @@ async fn terminate(child: &mut Child) {
         signal_process_group(child, libc::SIGKILL);
         let _ = child.wait().await;
     }
+    *pgid = None;
 }
 
 pub(crate) async fn serve<S>(
@@ -239,9 +240,13 @@ where
         )
         .await;
     }
-    let mut body = BodyReader::new(&request, &mut io, rest)?;
-    let raw = body.read_to_end(MAX_REQUEST_BYTES).await?;
-    drop(body);
+    let raw = match BodyReader::new(&request, &mut io, rest) {
+        Ok(mut body) => match body.read_to_end(MAX_REQUEST_BYTES).await {
+            Ok(raw) => raw,
+            Err(err) => return http::write_body_error(&mut io, err).await,
+        },
+        Err(err) => return http::write_body_error(&mut io, err).await,
+    };
     let Ok(exec_request) = serde_json::from_slice::<ExecRequest>(&raw) else {
         return http::write_error(&mut io, 400, "bad_request", "Invalid exec request").await;
     };
@@ -371,6 +376,7 @@ where
         &mut io,
         &mut child,
         exec_request.timeout_ms,
+        &mut running.pgid,
         &mut running.output,
     )
     .await;
@@ -388,7 +394,7 @@ where
             running.finish(status, Some(exit));
         }
         RunOutcome::Cancelled => {
-            terminate(&mut child).await;
+            terminate(&mut child, &mut running.pgid).await;
             running.finish("cancelled", None);
         }
     }
@@ -444,6 +450,7 @@ async fn run<S>(
     io: &mut S,
     child: &mut Child,
     timeout_ms: Option<u64>,
+    pgid: &mut Option<libc::pid_t>,
     output: &mut Output,
 ) -> RunOutcome
 where
@@ -469,6 +476,7 @@ where
     let _abort_writer = AbortOnDrop(writer);
     let mut stdin_open = true;
     let deadline = timeout_ms.map(|ms| tokio::time::Instant::now() + Duration::from_millis(ms));
+    let mut kill_deadline: Option<tokio::time::Instant> = None;
     let mut timed_out = false;
     let mut decoder = Decoder::default();
     let mut in_buf = vec![0u8; exec_codec::MAX_PAYLOAD_BYTES];
@@ -484,14 +492,23 @@ where
             break;
         }
         let sleep = async {
-            match deadline {
-                Some(at) if !timed_out => tokio::time::sleep_until(at).await,
+            if status.is_some() {
+                return std::future::pending().await;
+            }
+            match (deadline, kill_deadline) {
+                (Some(at), _) if !timed_out => tokio::time::sleep_until(at).await,
+                (_, Some(at)) => tokio::time::sleep_until(at).await,
                 _ => std::future::pending().await,
             }
         };
+        let drained_notified = drained.notified();
+        tokio::pin!(drained_notified);
+        drained_notified.as_mut().enable();
+        let stdin_full = pending.load(Ordering::Acquire) >= STDIN_BUFFER_BYTES;
+        let mut wrote = false;
         tokio::select! {
-            () = drained.notified(), if client_open && pending.load(Ordering::Acquire) >= STDIN_BUFFER_BYTES => {}
-            read = io.read(&mut in_buf), if client_open && pending.load(Ordering::Acquire) < STDIN_BUFFER_BYTES => {
+            () = &mut drained_notified, if client_open && stdin_full => {}
+            read = io.read(&mut in_buf), if client_open && !stdin_full => {
                 let read = match read {
                     Ok(0) | Err(_) => return RunOutcome::Cancelled,
                     Ok(n) => n,
@@ -531,8 +548,12 @@ where
                         output.stdout(chunk);
                         let frame = exec_codec::encode(exec_codec::STDOUT, chunk);
                         if io.write_all(&frame).await.is_err() {
+                            if status.is_some() {
+                                break;
+                            }
                             return RunOutcome::Cancelled;
                         }
+                        wrote = true;
                     }
                 }
             }
@@ -544,36 +565,43 @@ where
                         output.stderr(chunk);
                         let frame = exec_codec::encode(exec_codec::STDERR, chunk);
                         if io.write_all(&frame).await.is_err() {
+                            if status.is_some() {
+                                break;
+                            }
                             return RunOutcome::Cancelled;
                         }
+                        wrote = true;
                     }
                 }
             }
             waited = child.wait(), if status.is_none() => {
+                kill_deadline = None;
                 match waited {
-                    Ok(exit) => status = Some(exit),
+                    Ok(exit) => {
+                        *pgid = None;
+                        status = Some(exit);
+                    }
                     Err(_) => return RunOutcome::Cancelled,
                 }
                 // The client may not read further; stop waiting for its input.
                 client_open = false;
             }
             () = sleep => {
-                timed_out = true;
-                signal_process_group(child, libc::SIGTERM);
-                let grace_child_pid = child.id();
-                tokio::spawn(async move {
-                    tokio::time::sleep(KILL_GRACE).await;
-                    if let Some(pid) = grace_child_pid.and_then(|pid| libc::pid_t::try_from(pid).ok()) {
-                        // SAFETY: SIGKILL to the child's own process group after the grace period.
-                        unsafe {
-                            libc::killpg(pid, libc::SIGKILL);
-                        }
-                    }
-                });
+                if !timed_out {
+                    timed_out = true;
+                    signal_process_group(child, libc::SIGTERM);
+                    kill_deadline = Some(tokio::time::Instant::now() + KILL_GRACE);
+                } else {
+                    kill_deadline = None;
+                    signal_process_group(child, libc::SIGKILL);
+                }
             }
         }
-        if let Err(err) = io.flush().await {
+        if wrote && let Err(err) = io.flush().await {
             tracing::warn!(error = %err, "Exec stream flush failed");
+            if status.is_some() {
+                break;
+            }
             return RunOutcome::Cancelled;
         }
     }
@@ -585,4 +613,39 @@ where
         stdout_bytes: None,
         stderr_bytes: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn run_clears_pgid_once_child_is_reaped() {
+        let mut command = ExecRequest::argv_command(
+            &["/bin/sh".into(), "-c".into(), "printf ok".into()],
+            std::path::Path::new("/tmp"),
+            None,
+        )
+        .unwrap();
+        let mut child = command.spawn().unwrap();
+        let mut pgid = child.id().and_then(|pid| libc::pid_t::try_from(pid).ok());
+        assert!(pgid.is_some());
+
+        let (mut server_io, mut client_io) = tokio::io::duplex(4096);
+        let drain = tokio::spawn(async move {
+            let mut buf = Vec::new();
+            let _ = client_io.read_to_end(&mut buf).await;
+            buf
+        });
+        let mut output = Output::new(false);
+        let outcome = run(&mut server_io, &mut child, None, &mut pgid, &mut output).await;
+        drop(server_io);
+        let _ = drain.await;
+
+        assert!(matches!(
+            outcome,
+            RunOutcome::Exited(ExitPayload { code: Some(0), .. })
+        ));
+        assert!(pgid.is_none(), "pgid must be cleared after child is reaped");
+    }
 }

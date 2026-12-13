@@ -31,9 +31,12 @@ impl Request {
     }
 
     pub fn bearer(&self) -> Option<&str> {
-        self.header("authorization")?
-            .strip_prefix("Bearer ")
-            .map(str::trim)
+        let (scheme, token) = self.header("authorization")?.split_once(' ')?;
+        if !scheme.eq_ignore_ascii_case("bearer") {
+            return None;
+        }
+        let token = token.trim();
+        (!token.is_empty()).then_some(token)
     }
 
     pub fn has_upgrade(&self, protocol: &str) -> bool {
@@ -129,9 +132,17 @@ impl<'a, R: AsyncRead + Unpin> BodyReader<'a, R> {
             }
         } else {
             let len = match request.header("content-length") {
-                Some(value) => value.parse::<u64>().map_err(|_| {
-                    io::Error::new(io::ErrorKind::InvalidData, "bad content-length")
-                })?,
+                Some(value) => {
+                    if value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            "bad content-length",
+                        ));
+                    }
+                    value.parse::<u64>().map_err(|_| {
+                        io::Error::new(io::ErrorKind::InvalidData, "bad content-length")
+                    })?
+                }
                 None => 0,
             };
             BodyMode::Length(len)
@@ -187,6 +198,9 @@ impl<'a, R: AsyncRead + Unpin> BodyReader<'a, R> {
                 if remaining == 0 {
                     let line = self.read_line().await?;
                     let size_text = line.split(';').next().unwrap_or("").trim();
+                    if size_text.is_empty() || !size_text.bytes().all(|b| b.is_ascii_hexdigit()) {
+                        return Err(io::Error::new(io::ErrorKind::InvalidData, "bad chunk size"));
+                    }
                     remaining = u64::from_str_radix(size_text, 16).map_err(|_| {
                         io::Error::new(io::ErrorKind::InvalidData, "bad chunk size")
                     })?;
@@ -211,8 +225,11 @@ impl<'a, R: AsyncRead + Unpin> BodyReader<'a, R> {
                     .min(self.buffered.len());
                 let out: Vec<u8> = self.buffered.drain(..take).collect();
                 remaining -= out.len() as u64;
-                if remaining == 0 {
-                    let _ = self.read_line().await?;
+                if remaining == 0 && !self.read_line().await?.is_empty() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "bad chunk terminator",
+                    ));
                 }
                 self.mode = BodyMode::Chunked {
                     remaining_in_chunk: remaining,
@@ -224,12 +241,23 @@ impl<'a, R: AsyncRead + Unpin> BodyReader<'a, R> {
     }
 
     pub async fn read_to_end(&mut self, limit: usize) -> io::Result<Vec<u8>> {
+        if let BodyMode::Length(len) = self.mode
+            && len > limit as u64
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::FileTooLarge,
+                "body too large",
+            ));
+        }
         let mut out = Vec::new();
         while let Some(chunk) = self.next_chunk().await? {
-            out.extend_from_slice(&chunk);
-            if out.len() > limit {
-                return Err(io::Error::new(io::ErrorKind::InvalidData, "body too large"));
+            if out.len().saturating_add(chunk.len()) > limit {
+                return Err(io::Error::new(
+                    io::ErrorKind::FileTooLarge,
+                    "body too large",
+                ));
             }
+            out.extend_from_slice(&chunk);
         }
         Ok(out)
     }
@@ -315,4 +343,116 @@ pub async fn write_error<W: AsyncWrite + Unpin>(
     message: &str,
 ) -> io::Result<()> {
     write_json(io, status, &[], &error_body(code, message)).await
+}
+
+pub async fn write_body_error<W: AsyncWrite + Unpin>(io: &mut W, err: io::Error) -> io::Result<()> {
+    match err.kind() {
+        io::ErrorKind::FileTooLarge => {
+            write_error(io, 413, "bad_request", "Request body too large").await
+        }
+        io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof => {
+            write_error(io, 400, "bad_request", &err.to_string()).await
+        }
+        _ => Err(err),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request_with_headers(headers: &[(&str, &str)]) -> Request {
+        Request {
+            method: "POST".to_string(),
+            path: "/test".to_string(),
+            query: HashMap::new(),
+            headers: headers
+                .iter()
+                .map(|(k, v)| (k.to_ascii_lowercase(), (*v).to_string()))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn bearer_is_case_insensitive_and_rejects_empty_token() {
+        assert_eq!(
+            request_with_headers(&[("authorization", "Bearer tok123")]).bearer(),
+            Some("tok123")
+        );
+        assert_eq!(
+            request_with_headers(&[("authorization", "bearer   tok456  ")]).bearer(),
+            Some("tok456")
+        );
+        assert_eq!(
+            request_with_headers(&[("authorization", "Bearer   ")]).bearer(),
+            None
+        );
+        assert_eq!(
+            request_with_headers(&[("authorization", "Bearer")]).bearer(),
+            None
+        );
+        assert_eq!(
+            request_with_headers(&[("authorization", "Basic dXNlcjpwYXNz")]).bearer(),
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn chunked_reader_rejects_signed_size_and_non_empty_terminator() {
+        let req = request_with_headers(&[("transfer-encoding", "chunked")]);
+
+        let mut empty = tokio::io::empty();
+        let mut reader =
+            BodyReader::new(&req, &mut empty, b"+5\r\nhello\r\n0\r\n\r\n".to_vec()).unwrap();
+        assert_eq!(
+            reader.read_to_end(1024).await.unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+
+        let mut empty = tokio::io::empty();
+        let mut reader =
+            BodyReader::new(&req, &mut empty, b"5\r\nhelloJUNK\r\n0\r\n\r\n".to_vec()).unwrap();
+        assert_eq!(
+            reader.read_to_end(1024).await.unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+
+        let mut empty = tokio::io::empty();
+        let mut reader =
+            BodyReader::new(&req, &mut empty, b"5\r\nhello\r\n0\r\n\r\n".to_vec()).unwrap();
+        assert_eq!(reader.read_to_end(1024).await.unwrap(), b"hello");
+    }
+
+    #[tokio::test]
+    async fn read_to_end_enforces_limit_with_file_too_large() {
+        let signed_len = request_with_headers(&[("content-length", "+5")]);
+        let mut empty = tokio::io::empty();
+        assert_eq!(
+            BodyReader::new(&signed_len, &mut empty, Vec::new())
+                .err()
+                .map(|err| err.kind()),
+            Some(io::ErrorKind::InvalidData)
+        );
+
+        let req = request_with_headers(&[("content-length", "100")]);
+        let mut empty = tokio::io::empty();
+        let mut reader = BodyReader::new(&req, &mut empty, Vec::new()).unwrap();
+        assert_eq!(
+            reader.read_to_end(16).await.unwrap_err().kind(),
+            io::ErrorKind::FileTooLarge
+        );
+
+        let chunked = request_with_headers(&[("transfer-encoding", "chunked")]);
+        let mut empty = tokio::io::empty();
+        let mut reader = BodyReader::new(
+            &chunked,
+            &mut empty,
+            b"a\r\n0123456789\r\na\r\n0123456789\r\n0\r\n\r\n".to_vec(),
+        )
+        .unwrap();
+        assert_eq!(
+            reader.read_to_end(16).await.unwrap_err().kind(),
+            io::ErrorKind::FileTooLarge
+        );
+    }
 }

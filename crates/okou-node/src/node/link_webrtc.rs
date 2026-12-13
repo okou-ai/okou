@@ -23,6 +23,8 @@ use super::{
 
 const CHANNEL: &str = "okou-node-v2";
 const SETUP_TIMEOUT: Duration = Duration::from_secs(15);
+const SCTP_CHUNK_BYTES: usize = 16 * 1024;
+const DRAIN_TIMEOUT: Duration = Duration::from_secs(1);
 
 #[derive(Deserialize)]
 struct Message {
@@ -168,12 +170,70 @@ async fn remote_peer() -> webrtc::error::Result<RTCPeerConnection> {
     peer(config).await
 }
 
-async fn bridge<F: Future>(mut channel: PollDataChannel, run: impl FnOnce(io::DuplexStream) -> F) {
-    let (io, mut bridge) = io::duplex(64 * 1024);
-    // Keep SCTP messages within the interoperable 16 KiB size.
+async fn copy_chunks<R, W>(reader: &mut R, writer: &mut W) -> io::Result<()>
+where
+    R: io::AsyncRead + Unpin,
+    W: io::AsyncWrite + Unpin,
+{
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let mut buf = vec![0u8; SCTP_CHUNK_BYTES];
+    loop {
+        let n = reader.read(&mut buf).await?;
+        if n == 0 {
+            return Ok(());
+        }
+        writer.write_all(buf.get(..n).unwrap_or_default()).await?;
+        writer.flush().await?;
+    }
+}
+
+async fn bridge<C, F>(channel: C, run: impl FnOnce(io::DuplexStream) -> F)
+where
+    C: io::AsyncRead + io::AsyncWrite + Unpin,
+    F: Future,
+{
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let (io, bridge) = io::duplex(64 * 1024);
+    let (mut chan_read, mut chan_write) = io::split(channel);
+    let (mut bridge_read, mut bridge_write) = io::split(bridge);
+    // Keep SCTP messages within the interoperable 16 KiB size, and finish
+    // draining outbound frames (e.g. Control::Error or Goaway) after `run` exits.
+    let receive = async {
+        let mut buf = vec![0u8; SCTP_CHUNK_BYTES];
+        loop {
+            match chan_read.read(&mut buf).await {
+                Ok(0) | Err(_) => return true,
+                Ok(n) => {
+                    if bridge_write
+                        .write_all(buf.get(..n).unwrap_or_default())
+                        .await
+                        .is_err()
+                    {
+                        return false;
+                    }
+                }
+            }
+        }
+    };
+    let serve_and_drain = async {
+        let transmit = copy_chunks(&mut bridge_read, &mut chan_write);
+        tokio::pin!(transmit);
+        let serve = async {
+            let _ = run(io).await;
+        };
+        tokio::pin!(serve);
+        tokio::select! {
+            _ = &mut transmit => {}
+            () = &mut serve => {
+                let _ = time::timeout(DRAIN_TIMEOUT, &mut transmit).await;
+            }
+        }
+    };
     tokio::select! {
-        _=io::copy_bidirectional_with_sizes(&mut channel,&mut bridge,16384,16384)=>{},
-        _=run(io)=>{},
+        true = receive => {}
+        () = serve_and_drain => {}
     }
 }
 
@@ -263,5 +323,31 @@ mod tests {
         client.close().await?;
         host.close().await?;
         Ok(())
+    }
+
+    #[tokio::test]
+    async fn bridge_drains_outbound_bytes_written_before_run_exits() {
+        let (mut peer, channel) = io::duplex(64 * 1024);
+        let payload: Vec<u8> = (0..(SCTP_CHUNK_BYTES + 8192))
+            .map(|i| (i % 251) as u8)
+            .collect();
+        let expected = payload.clone();
+
+        let reader = tokio::spawn(async move {
+            let mut got = vec![0u8; expected.len()];
+            peer.read_exact(&mut got).await.unwrap();
+            assert_eq!(got, expected);
+        });
+
+        bridge(channel, |mut io| async move {
+            io.write_all(&payload).await.unwrap();
+            io.flush().await.unwrap();
+        })
+        .await;
+
+        time::timeout(Duration::from_secs(2), reader)
+            .await
+            .unwrap()
+            .unwrap();
     }
 }

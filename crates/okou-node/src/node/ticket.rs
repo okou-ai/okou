@@ -213,6 +213,7 @@ struct KeyState {
 pub struct TicketKeys {
     source: KeySource,
     state: Mutex<KeyState>,
+    refresh_lock: Mutex<()>,
 }
 
 impl TicketKeys {
@@ -230,6 +231,7 @@ impl TicketKeys {
                 keys: HashMap::new(),
                 last_fetch: None,
             }),
+            refresh_lock: Mutex::new(()),
         })
     }
 
@@ -240,6 +242,7 @@ impl TicketKeys {
                 keys,
                 last_fetch: None,
             }),
+            refresh_lock: Mutex::new(()),
         })
     }
 
@@ -256,28 +259,35 @@ impl TicketKeys {
         let (header, _) = decode_unverified(ticket)?;
         let known = self.state.lock().await.keys.contains_key(&header.kid);
         if !known {
-            self.refresh().await;
+            self.refresh(&header.kid).await;
         }
         let state = self.state.lock().await;
         verify_with_keys(&state.keys, ticket, node_id, now_unix())
     }
 
-    async fn refresh(&self) {
+    async fn refresh(&self, kid: &str) {
         let KeySource::Api { url, client } = &self.source else {
             return;
         };
+        let _refresh = self.refresh_lock.lock().await;
         {
-            let mut state = self.state.lock().await;
-            if state
-                .last_fetch
-                .is_some_and(|at| at.elapsed() < KEY_REFETCH_INTERVAL)
+            let state = self.state.lock().await;
+            if state.keys.contains_key(kid)
+                || state
+                    .last_fetch
+                    .is_some_and(|at| at.elapsed() < KEY_REFETCH_INTERVAL)
             {
                 return;
             }
-            state.last_fetch = Some(Instant::now());
         }
         let fetched = match client.get(url).send().await {
-            Ok(resp) if resp.status().is_success() => resp.json::<PublicKeySet>().await.ok(),
+            Ok(resp) if resp.status().is_success() => match resp.json::<PublicKeySet>().await {
+                Ok(set) => Some(set),
+                Err(err) => {
+                    tracing::warn!(error = %err, "Ticket key decode failed");
+                    None
+                }
+            },
             Ok(resp) => {
                 tracing::warn!(status = %resp.status(), "Ticket key fetch failed");
                 None
@@ -288,7 +298,9 @@ impl TicketKeys {
             }
         };
         if let Some(set) = fetched {
-            self.state.lock().await.keys = parse_key_set(&set);
+            let mut state = self.state.lock().await;
+            state.keys = parse_key_set(&set);
+            state.last_fetch = Some(Instant::now());
         }
     }
 }
@@ -359,5 +371,140 @@ mod tests {
                 );
             }
         }
+    }
+
+    fn sign_test_ticket(seed: &[u8; 32], kid: &str, node_id: &str) -> (String, String) {
+        use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
+        let pair = Ed25519KeyPair::from_seed_unchecked(seed).unwrap();
+        let header = serde_json::json!({ "alg": "EdDSA", "typ": TICKET_TYPE, "kid": kid });
+        let payload = serde_json::json!({
+            "iss": "okou-api",
+            "aud": node_id,
+            "sub": "org_1:user_1",
+            "scope": ["svc:meta"],
+            "exp": now_unix() + 300,
+            "jti": "test-jti",
+        });
+        let input = format!(
+            "{}.{}",
+            URL_SAFE_NO_PAD.encode(serde_json::to_vec(&header).unwrap()),
+            URL_SAFE_NO_PAD.encode(serde_json::to_vec(&payload).unwrap())
+        );
+        let sig = pair.sign(input.as_bytes());
+        let ticket = format!("{input}.{}", URL_SAFE_NO_PAD.encode(sig.as_ref()));
+        let pub_key = URL_SAFE_NO_PAD.encode(pair.public_key().as_ref());
+        (ticket, pub_key)
+    }
+
+    #[tokio::test]
+    async fn concurrent_cold_start_verify_shares_single_fetch_and_succeeds() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+        use tokio::sync::oneshot;
+
+        let (ticket, pub_key) = sign_test_ticket(&[7u8; 32], "k1", "node-1");
+        let body = serde_json::json!({
+            "keys": [{ "kid": "k1", "publicKey": pub_key }]
+        })
+        .to_string();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let hits = Arc::new(AtomicUsize::new(0));
+        let hits_srv = hits.clone();
+        let (first_hit_tx, first_hit_rx) = oneshot::channel();
+        let (release_tx, release_rx) = oneshot::channel();
+
+        let server = tokio::spawn(async move {
+            let mut first_hit_tx = Some(first_hit_tx);
+            let mut release_rx = Some(release_rx);
+            loop {
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let mut req_buf = [0u8; 1024];
+                let _ = stream.read(&mut req_buf).await;
+                let count = hits_srv.fetch_add(1, Ordering::SeqCst);
+                if count == 0 {
+                    if let Some(tx) = first_hit_tx.take() {
+                        let _ = tx.send(());
+                    }
+                    if let Some(rx) = release_rx.take() {
+                        let _ = rx.await;
+                    }
+                }
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = stream.write_all(resp.as_bytes()).await;
+                let _ = stream.shutdown().await;
+            }
+        });
+
+        let keys = TicketKeys::from_api(&format!("http://127.0.0.1:{port}"));
+        let k1 = keys.clone();
+        let t1 = ticket.clone();
+        let first = tokio::spawn(async move { k1.verify(&t1, "node-1").await });
+        first_hit_rx.await.unwrap();
+        let k2 = keys.clone();
+        let t2 = ticket.clone();
+        let second = tokio::spawn(async move { k2.verify(&t2, "node-1").await });
+        tokio::task::yield_now().await;
+        let _ = release_tx.send(());
+
+        let (r1, r2) = tokio::join!(first, second);
+        assert!(r1.unwrap().is_ok());
+        assert!(r2.unwrap().is_ok());
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn transient_key_fetch_failure_does_not_lock_out_next_verify() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let (ticket, pub_key) = sign_test_ticket(&[9u8; 32], "k2", "node-2");
+        let body = serde_json::json!({
+            "keys": [{ "kid": "k2", "publicKey": pub_key }]
+        })
+        .to_string();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let hits = Arc::new(AtomicUsize::new(0));
+        let hits_srv = hits.clone();
+
+        let server = tokio::spawn(async move {
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut req_buf = [0u8; 1024];
+                let _ = stream.read(&mut req_buf).await;
+                let n = hits_srv.fetch_add(1, Ordering::SeqCst);
+                let resp = if n == 0 {
+                    "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        .to_string()
+                } else {
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    )
+                };
+                let _ = stream.write_all(resp.as_bytes()).await;
+                let _ = stream.shutdown().await;
+            }
+        });
+
+        let keys = TicketKeys::from_api(&format!("http://127.0.0.1:{port}"));
+        assert_eq!(
+            keys.verify(&ticket, "node-2").await.unwrap_err(),
+            TicketError::Invalid
+        );
+        assert!(keys.verify(&ticket, "node-2").await.is_ok());
+        assert_eq!(hits.load(Ordering::SeqCst), 2);
+        server.await.unwrap();
     }
 }

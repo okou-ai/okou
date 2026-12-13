@@ -207,3 +207,29 @@ fn upgrade_stops_when_the_previous_service_cannot_be_inspected() {
     }
     assert_eq!(fs::read_dir(service.parent().unwrap()).unwrap().count(), 1);
 }
+
+#[test]
+fn install_script_help_works_when_piped_via_stdin() {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    let script_path = format!("{}/install.sh", env!("CARGO_MANIFEST_DIR"));
+    let script = fs::read(&script_path).unwrap();
+    let mut child = Command::new("sh")
+        .args(["-s", "--", "--help"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(&script).unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        output.status.success(),
+        "piped --help failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8(output.stdout).expect("help output must be valid UTF-8");
+    assert!(stdout.contains("Install okou-node"), "{stdout}");
+    assert!(stdout.contains("OKOU_NODE_VERSION"), "{stdout}");
+}

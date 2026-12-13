@@ -57,6 +57,8 @@ impl Pairings {
         timeout(Duration::from_secs(4), async {
             loop {
                 let changed = self.changed.notified();
+                tokio::pin!(changed);
+                changed.as_mut().enable();
                 let entry = self
                     .keys
                     .lock()
@@ -110,7 +112,8 @@ impl Cipher {
             )
             .map_err(invalid)?;
         record.extend_from_slice(tag.as_ref());
-        out.write_all(&record).await
+        out.write_all(&record).await?;
+        out.flush().await
     }
     async fn receive<'a>(
         &mut self,
@@ -142,6 +145,7 @@ async fn handshake(
         EphemeralPrivateKey::generate(&ECDH_P256, &SystemRandom::new()).map_err(invalid)?;
     let public = private.compute_public_key().map_err(invalid)?;
     stream.write_all(public.as_ref()).await?;
+    stream.flush().await?;
     let peer = UnparsedPublicKey::new(&ECDH_P256, client);
     let (mut rx, tx) = agreement::agree_ephemeral(private, peer, Unspecified, |shared| {
         let prk = hkdf::Salt::new(hkdf::HKDF_SHA256, &secret).extract(shared);
@@ -207,6 +211,7 @@ async fn bridge(
                 return Ok(());
             }
             writer.write_all(bytes).await?;
+            writer.flush().await?;
         }
     };
     let downstream = async {
@@ -257,5 +262,96 @@ mod tests {
                 .await
                 .is_err()
         );
+    }
+
+    #[tokio::test]
+    async fn pairing_take_wakes_immediately_when_registered_concurrently() {
+        use std::sync::Arc;
+        let pairings = Arc::new(Pairings::default());
+        let key_bytes = [0x42u8; 32];
+        let encoded = URL_SAFE_NO_PAD.encode(key_bytes);
+
+        for i in 0..50 {
+            let id = format!("ticket-{i}");
+            let p_take = pairings.clone();
+            let id_take = id.clone();
+            let taker = tokio::spawn(async move { p_take.take(&id_take).await });
+            tokio::task::yield_now().await;
+            pairings.register(Pairing {
+                ticket_id: id,
+                pairing_key: encoded.clone(),
+            });
+            let got = timeout(Duration::from_millis(500), taker)
+                .await
+                .expect("take must not miss notify_waiters")
+                .unwrap();
+            assert_eq!(got, Some(key_bytes));
+        }
+    }
+
+    #[tokio::test]
+    async fn handshake_and_bridge_flush_records_on_buffered_stream() {
+        use tokio::io::BufStream;
+
+        let secret = [0x11u8; 32];
+        let purpose = b"okou-terminal-v1";
+        let (server_io, mut client_io) = tokio::io::duplex(4096);
+        let (local_server, mut local_peer) = tokio::io::duplex(4096);
+
+        let server = tokio::spawn(async move {
+            let mut buffered = BufStream::new(server_io);
+            let (rx, tx) = handshake(&mut buffered, secret, purpose).await?;
+            bridge(buffered, rx, tx, local_server).await
+        });
+
+        let client = tokio::spawn(async move {
+            let private = EphemeralPrivateKey::generate(&ECDH_P256, &SystemRandom::new()).unwrap();
+            let client_pub = private.compute_public_key().unwrap();
+            client_io.write_all(client_pub.as_ref()).await.unwrap();
+            let mut server_pub = [0u8; 65];
+            client_io.read_exact(&mut server_pub).await.unwrap();
+            let peer = UnparsedPublicKey::new(&ECDH_P256, server_pub);
+            let (mut tx, mut rx) =
+                agreement::agree_ephemeral(private, peer, Unspecified, |shared| {
+                    let prk = hkdf::Salt::new(hkdf::HKDF_SHA256, &secret).extract(shared);
+                    let mut material = [0; 64];
+                    struct KeyPair;
+                    impl hkdf::KeyType for KeyPair {
+                        fn len(&self) -> usize {
+                            64
+                        }
+                    }
+                    prk.expand(&[purpose, client_pub.as_ref(), &server_pub], KeyPair)?
+                        .fill(&mut material)?;
+                    Ok((Cipher::new(&material[..32])?, Cipher::new(&material[32..])?))
+                })
+                .unwrap();
+            // Send proof of possession, receive ready frame, then exchange payload.
+            tx.send(&mut client_io, &[]).await.unwrap();
+            let mut buf = [0u8; MAX_RECORD + TAG];
+            assert_eq!(rx.receive(&mut client_io, &mut buf).await.unwrap(), b"");
+            tx.send(&mut client_io, b"ping").await.unwrap();
+            assert_eq!(rx.receive(&mut client_io, &mut buf).await.unwrap(), b"pong");
+            tx.send(&mut client_io, &[]).await.unwrap();
+        });
+
+        let mut received = [0u8; 4];
+        timeout(Duration::from_secs(2), local_peer.read_exact(&mut received))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(&received, b"ping");
+        local_peer.write_all(b"pong").await.unwrap();
+        local_peer.flush().await.unwrap();
+
+        timeout(Duration::from_secs(2), client)
+            .await
+            .unwrap()
+            .unwrap();
+        timeout(Duration::from_secs(2), server)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
     }
 }

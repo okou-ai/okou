@@ -128,7 +128,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     // stdin closed: Desktop quit or crashed.
     ctx.send_goaway("shutdown");
     tokio::time::sleep(SHUTDOWN_DRAIN).await;
-    ctx.shutdown_token().cancel();
+    ctx.shutdown();
     tokio::time::sleep(EXEC_TERMINATION_GRACE).await;
     server_task.abort();
     Ok(())
