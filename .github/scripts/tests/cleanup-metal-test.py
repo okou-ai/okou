@@ -142,7 +142,7 @@ if args[2]=='-c':
  if failure == 'reset-always' or (
   (failure == 'reset-once' or (prior_lost and host == 'metal-b')) and session_count == 1
  ):
-  with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as worker:
+  with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as worker:
    def readiness_timeout(_signum, _frame):
     (root / 'worker-ready-timeout').touch()
     sys.exit('worker readiness timed out')
@@ -153,7 +153,7 @@ if args[2]=='-c':
     signal.alarm(10)
     ready = worker.stdout.readline()
     signal.alarm(0)
-    if not ready.endswith('\n') or json.loads(ready) != {'ready': [int(n) for n in args[5:]]}:
+    if not ready.endswith(b'\n') or json.loads(ready) != {'ready': [int(n) for n in args[5:]]}:
      raise ValueError('invalid worker readiness')
     sys.stdout.write('{"ready":')
     sys.stdout.flush()
@@ -175,6 +175,9 @@ if args[2]=='-c':
     if worker.poll() is None:
      worker.kill()
      worker.wait(timeout=5)
+  # A session start alone does not prove we delivered the partial reply.
+  with (root / 'resets.log').open('a') as log:
+   log.write('reset\n')
   sys.exit(255)
  retiring_b = prior_lost and host == 'metal-b' and session_count == 2
  if retiring_b:
@@ -519,17 +522,6 @@ class CleanupTests(unittest.TestCase):
         )
 
     def controller(self, *args, **env):
-        reset_errors = ()
-        if env.get("READY_FAILURE"):
-            reset_errors = (
-                "worker-ready-timeout",
-                "invalid-worker-ready",
-                "worker-exit-timeout",
-                "unexpected-worker-exit",
-            )
-            # Readiness subtests share one fixture directory.
-            for name in (*reset_errors, "partial-ready"):
-                (self.root / name).unlink(missing_ok=True)
         with subprocess.Popen(
             [sys.executable, str(TOOLS / "cleanup-metal-runners.py"), *args],
             env={**self.env, **env},
@@ -552,13 +544,33 @@ class CleanupTests(unittest.TestCase):
                     except subprocess.TimeoutExpired:
                         process.kill()
                         process.wait(timeout=5)
-            # A fixture error must not count as expected retry exhaustion.
-            for error in reset_errors:
-                if (self.root / error).exists():
-                    self.fail(f"{error}: {self.controller_progress()}")
             return subprocess.CompletedProcess(
                 process.args, process.returncode, output, errors
             )
+
+    def readiness_controller(self, *, expected_resets, **env):
+        reset_errors = (
+            "worker-ready-timeout",
+            "invalid-worker-ready",
+            "worker-exit-timeout",
+            "unexpected-worker-exit",
+        )
+        # Readiness subtests share one fixture directory.
+        for name in (*reset_errors, "partial-ready", "resets.log"):
+            (self.root / name).unlink(missing_ok=True)
+        result = self.controller(**env)
+        # A fixture error must not count as expected retry exhaustion.
+        for error in reset_errors:
+            if (self.root / error).exists():
+                self.fail(f"{error}: {self.controller_progress()}")
+        resets = self.root / "resets.log"
+        completed = resets.read_bytes().count(b"\n") if resets.exists() else 0
+        if completed != expected_resets:
+            self.fail(
+                f"partial readiness resets: expected {expected_resets}, got {completed}, "
+                f"{self.controller_progress()}"
+            )
+        return result
 
     def guarded_controller(self, **env):
         bin_dir = self.root / "bin"
@@ -571,7 +583,8 @@ class CleanupTests(unittest.TestCase):
         (bin_dir / "cloudflare-ssh-log.py").write_text(BLOCKED_DIAGNOSTICS)
         transport_state = self.root / "transport"
         transport_state.mkdir()
-        return self.controller(
+        return self.readiness_controller(
+            expected_resets=1,
             METAL_HOSTS="metal-a.vm3.ai,metal-b.vm3.ai",
             RUNNER_TEMP=str(self.root),
             OKOU_CLOUDFLARE_SSH_REAL_SSH=str(fake_ssh),
@@ -1387,7 +1400,10 @@ class CleanupTests(unittest.TestCase):
             with self.subTest(failure=failure):
                 history = self.root / "metal-b/ssh.log"
                 history.unlink(missing_ok=True)
-                result = self.controller(READY_FAILURE=failure)
+                result = self.readiness_controller(
+                    READY_FAILURE=failure,
+                    expected_resets=sessions if failure == "reset-always" else 0,
+                )
                 self.assertEqual(result.returncode, 1, result.stderr)
                 self.assertTrue(all(file.is_file() for file in files))
                 self.assertEqual(
