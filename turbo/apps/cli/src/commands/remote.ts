@@ -1,3 +1,5 @@
+import { nodeTunnelServicesSchema } from "@okouai/api-contracts/contracts/node-tunnel";
+import { delegateNodePipe } from "../lib/api/domains/node-tunnel";
 import { nodeTunnelFetch } from "@okouai/core/node-tunnel/http";
 import { REMOTE_GUIDE } from "./remote-guide";
 import { randomUUID } from "node:crypto";
@@ -740,6 +742,38 @@ Output exceeding --max-transfer stays in a remote file; inspect it with \`okou r
           throw new Error(
             `\`okou remote download\` is supported for Desktop connections, not "${resolved.kind}".`,
           );
+        },
+      ),
+    );
+
+  remote
+    .command("delegate")
+    .description(
+      "Issue a short-lived JWT for okou-node pipe. Pipe stdout directly to the client over a trusted channel.",
+    )
+    .requiredOption("--connection-id <id>", "Target node connection ID")
+    .requiredOption(
+      "--services <scopes...>",
+      "Exact services: tcp, svc:meta, svc:fs, svc:exec, svc:resources",
+    )
+    .action(
+      withErrorHandler(
+        async (options: { connectionId: string; services: string[] }) => {
+          if (process.stdout.isTTY)
+            throw new Error(
+              "Pipe stdout to okou-node pipe. Do not display the ticket.",
+            );
+          assertCapability("computer-use:shell:write", "Node delegation");
+          const services = nodeTunnelServicesSchema.safeParse(options.services);
+          if (!services.success)
+            throw new Error(
+              "Specify unique services from tcp, svc:meta, svc:fs, svc:exec, svc:resources",
+            );
+          const ticket = await delegateNodePipe({
+            connectionId: uuid().parse(options.connectionId),
+            services: services.data,
+          });
+          process.stdout.write(ticket + "\n");
         },
       ),
     );

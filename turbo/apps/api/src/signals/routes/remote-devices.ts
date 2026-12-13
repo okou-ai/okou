@@ -319,23 +319,27 @@ const setServiceAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!changed) {
     return missing;
   }
-  if (
-    changed.managed &&
-    (body.data.action === "deny" || body.data.action === "ask") &&
-    !(await set(
+  const close = body.data.action === "deny" || body.data.action === "ask";
+  const closed =
+    !close ||
+    (await set(
       revokeRemotePipes$,
-      servicePipes(deviceId, owner.userId, body.data.service),
+      servicePipes(owner.orgId, deviceId, owner.userId, body.data.service),
       signal,
-    ))
-  ) {
-    return revocationPending(503);
-  }
+    ));
   await set(
     notifyDesktopHostsAccessChanged$,
-    { owner, deviceId, revoked: !changed.managed && changed.revoked },
+    {
+      owner,
+      deviceId,
+      revoked: !changed.managed && changed.revoked,
+    },
     signal,
   );
   signal.throwIfAborted();
+  if (!closed) {
+    return revocationPending(503);
+  }
   await publishRemoteDevicesChangedSafely(owner);
   signal.throwIfAborted();
   if (body.data.action === "approve") {
@@ -470,6 +474,21 @@ const setAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
       },
       signal,
     );
+  }
+  if (
+    remoteDevices === computerUseHosts &&
+    (!allowed || changed?.shortened) &&
+    !(await set(
+      revokeRemotePipes$,
+      and(
+        eq(remotePipes.orgId, owner.orgId),
+        eq(remotePipes.connectionId, deviceId),
+        eq(remotePipes.userId, owner.userId),
+      ),
+      signal,
+    ))
+  ) {
+    return revocationPending(403);
   }
   await publishRemoteDevicesChangedSafely(owner);
   signal.throwIfAborted();

@@ -29,6 +29,19 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Forward a local port to one authorized target. Reads the delegation JWT from stdin.
+    Pipe {
+        #[arg(long)]
+        connection_id: uuid::Uuid,
+        /// Local port on 127.0.0.1.
+        port: u16,
+        /// tcp://127.0.0.1:PORT or a service such as svc:fs.
+        #[arg(long)]
+        target: String,
+        /// Trusted issuer to use for ticket verification.
+        #[arg(long,default_value=okou_node::config::DEFAULT_API_URL)]
+        api_url: String,
+    },
     /// Run a Guest-owned ephemeral node without enrolling a permanent host.
     #[command(hide = true)]
     Sandbox { run_id: uuid::Uuid },
@@ -156,6 +169,12 @@ fn init_tracing() {
 
 async fn dispatch(command: Command) -> Result<(), String> {
     match command {
+        Command::Pipe {
+            connection_id,
+            port,
+            target,
+            api_url,
+        } => okou_node::node::pipe::run(connection_id, port, target, &api_url).await,
         Command::Sandbox { run_id } => okou_node::node::sandbox::run(run_id).await,
         Command::Login {
             api_url,

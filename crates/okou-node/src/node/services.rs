@@ -81,7 +81,9 @@ async fn route<S: AsyncRead + AsyncWrite + Unpin + Send>(
         }
     };
     let managed_link = match target {
-        Some((_, LinkKind::Relay { managed, .. })) => managed.as_deref(),
+        Some((_, LinkKind::Relay { managed, .. } | LinkKind::WebRtc { managed })) => {
+            managed.as_deref()
+        }
         _ => None,
     };
     if claims.managed_link.as_deref() != managed_link {

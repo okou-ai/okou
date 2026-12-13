@@ -35,7 +35,10 @@ const GOAWAY_DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
 pub enum LinkKind {
     Loopback,
     #[serde(rename = "WebRTC")]
-    WebRtc,
+    WebRtc {
+        #[serde(skip)]
+        managed: Option<String>,
+    },
     Relay {
         #[serde(skip)]
         managed: Option<String>,
@@ -51,8 +54,9 @@ impl LinkKind {
         match self {
             Self::Sandbox(publication) => publication.accepts(claims),
             Self::Loopback => claims.managed_link.is_none(),
-            Self::WebRtc => !claims.loopback_only && claims.managed_link.is_none(),
-            Self::Relay { managed, .. } => !claims.loopback_only && claims.managed_link == *managed,
+            Self::WebRtc { managed } | Self::Relay { managed, .. } => {
+                !claims.loopback_only && claims.managed_link == *managed
+            }
         }
     }
 }
@@ -267,7 +271,8 @@ async fn serve_session(
                     return "going_away".into();
                 }
                 tokio::select! {
-                    _ = revoked.changed(), if !claims.owner => return "access_revoked".into(),
+                    // Delegated sessions have a dedicated Worker revocation channel.
+                    _ = revoked.changed(), if !claims.owner && !claims.delegated() => return "access_revoked".into(),
                     _ = &mut drain, if draining => return "going_away".into(),
                     Some(result) = tasks.join_next(), if !tasks.is_empty() => {
                         match result {

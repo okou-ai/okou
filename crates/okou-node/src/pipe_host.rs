@@ -2,6 +2,8 @@ use crate::config::validate_wss_or_loopback;
 use serde::Deserialize;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::net::TcpStream;
+/// Signed empty service mask. The JWT binds both carriers to the entire pipe ID.
+pub(crate) const DELEGATED_PORT: u16 = 16;
 pub const DEFAULT_PIPE_RELAY_URL: &str = "wss://pipe.okou.site";
 pub(crate) const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(10);
 pub(crate) const RELAY_SILENCE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -12,6 +14,7 @@ pub struct PipeWakeRequest {
     pub pipe_id: String,
     pub host_url: String,
     pub(crate) managed: bool,
+    pub(crate) delegated: bool,
     pub(crate) web_rtc_token: Option<String>,
     pub(crate) desktop: Option<crate::node::desktop::Pairing>,
 }
@@ -110,7 +113,8 @@ pub fn parse_pipe_wake_payload(data: &serde_json::Value) -> Result<PipeWakeReque
     Ok(PipeWakeRequest {
         pipe_id: raw.pipe_id,
         host_url: url.to_string(),
-        managed,
+        managed: managed || raw.port == DELEGATED_PORT,
+        delegated: raw.port == DELEGATED_PORT,
         web_rtc_token: raw.web_rtc_token,
         desktop: raw.desktop,
     })

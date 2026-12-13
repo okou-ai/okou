@@ -35,6 +35,12 @@ pub struct TicketClaims {
 }
 
 impl TicketClaims {
+    pub(super) fn delegated(&self) -> bool {
+        self.managed_link
+            .as_deref()
+            .is_some_and(|link| link.starts_with("relay:delegate:"))
+    }
+
     pub fn allows(&self, scope: &str) -> bool {
         self.scope.iter().any(|s| s == scope)
     }

@@ -27,6 +27,16 @@ async function getNodeTunnelClient() {
   });
 }
 
+export async function delegateNodePipe(body: {
+  readonly connectionId: string;
+  readonly services: NodeTunnelService[];
+}): Promise<string> {
+  const client = await getNodeTunnelClient();
+  const result = await client.delegate({ body });
+  if (result.status === 200) return result.body.ticket;
+  handleError(result, "Failed to delegate node access");
+}
+
 export async function createNodeTunnelTicket(body: {
   readonly connectionId: string;
   readonly services: NodeTunnelService[];

@@ -116,8 +116,39 @@ it("exposes unified exec, upload, download, and pipe subcommands without shell",
     "exec",
     "upload",
     "download",
+    "delegate",
     "pipe",
   ]);
+});
+
+it("delegates only the selected services and streams the ticket to the client", async () => {
+  vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
+  vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
+  server.use(
+    http.post(
+      "http://localhost:3000/api/node-tunnel/delegate",
+      async ({ request }) => {
+        expect(await request.json()).toEqual({
+          connectionId: desktopConnectionId,
+          services: ["tcp", "svc:fs"],
+        });
+        return HttpResponse.json({ ticket: "test.jwt.value", ticketExp: 123 });
+      },
+    ),
+  );
+  const output = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+  await createRemoteCommand().parseAsync(
+    [
+      "delegate",
+      "--connection-id",
+      desktopConnectionId,
+      "--services",
+      "tcp",
+      "svc:fs",
+    ],
+    { from: "user" },
+  );
+  expect(output).toHaveBeenCalledWith("test.jwt.value\n");
 });
 
 it("shows publish in remote help only for Runs with Sandbox publication", () => {

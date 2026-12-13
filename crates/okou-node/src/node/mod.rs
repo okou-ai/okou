@@ -15,6 +15,7 @@ pub mod http;
 pub mod link_relay;
 pub(crate) mod link_webrtc;
 pub mod link_ws;
+pub mod pipe;
 mod registry;
 mod resources;
 pub mod sandbox;

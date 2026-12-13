@@ -7,7 +7,10 @@ import {
   type KeyObject,
 } from "node:crypto";
 
-import type { NodeTunnelService } from "@okouai/api-contracts/contracts/node-tunnel";
+import type {
+  NodeTunnelPipeGrant,
+  NodeTunnelService,
+} from "@okouai/api-contracts/contracts/node-tunnel";
 import { env, envSingleton } from "../../lib/env";
 import { now } from "../../lib/time";
 
@@ -16,7 +19,7 @@ const NODE_TICKET_KID = "v1";
 const NODE_TICKET_KEY_INFO = `okou-node-ticket-ed25519-${NODE_TICKET_KID}`;
 const NODE_TICKET_TYPE = "okou-node-ticket";
 const NODE_TICKET_ISSUER = "okou-api";
-const NODE_TICKET_TTL_SECONDS = 5 * 60;
+export const NODE_TICKET_TTL_SECONDS = 5 * 60;
 // DER prefix of a PKCS#8 Ed25519 private key wrapping a 32-byte seed.
 const ED25519_PKCS8_PREFIX = Buffer.from(
   "302e020100300506032b657004220420",
@@ -85,6 +88,7 @@ export function signNodeTicket(
     /** Restricts the ticket to the node's loopback link (`link: "loopback"`). */
     readonly loopbackOnly: boolean;
     readonly managedPort?: number;
+    readonly delegation?: NodeTunnelPipeGrant;
   },
   iat = Math.floor(now() / 1000),
 ): { readonly ticket: string; readonly ticketExp: number } {
@@ -118,11 +122,16 @@ export function signNodeTicket(
     exp,
     access_exp: params.accessDeadline,
     jti: params.ticketId ?? randomUUID(),
-    ...(params.loopbackOnly
-      ? { link: "loopback" }
-      : params.managedPort
-        ? { link: `relay:${accessor}:${params.managedPort}` }
-        : {}),
+    ...(params.delegation
+      ? {
+          link: `relay:delegate:${params.delegation.pipeId}`,
+          grant: params.delegation,
+        }
+      : params.loopbackOnly
+        ? { link: "loopback" }
+        : params.managedPort
+          ? { link: `relay:${accessor}:${params.managedPort}` }
+          : {}),
   })}`;
   const signature = sign(
     null,

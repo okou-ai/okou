@@ -279,27 +279,22 @@ pub async fn run_node(
                                     Ok(req) if options.shareable && !req.managed => {
                                         tracing::warn!("Rejected unscoped relay on shareable host");
                                     }
-                                    Ok(req) => {
-                                        if !
-                                            direct_pipes.lock().await.try_claim(&req.pipe_id)
-                                         {
+                                    Ok(mut req) => {
+                                        if !direct_pipes.lock().await.try_claim(&req.pipe_id) {
                                             continue;
-                                        };
-                                        if let Some(pairing) = req.desktop {
+                                        }
+                                        if let Some(pairing) = req.desktop.take() {
                                             node.desktops.register(pairing);
                                         }
-                                            let pipes_ref = direct_pipes.clone();
-                                            let node_ref = node.clone();
-                                            let pipe_id = req.pipe_id.clone();
-                                            // The node owns its tunnel sessions: `revoke_all` and its
-                                            // shutdown token end them with the matching close reason.
-                                            // The claim above only de-duplicates the wake.
-                                            let session_cancel = node.session_token();
-                                            tokio::spawn(async move {
-                                                let reason = link_relay::run_woken_tunnel(&req.host_url, &req.pipe_id, req.web_rtc_token, node_ref, session_cancel).await;
-                                                tracing::info!(%reason, "Relay tunnel session closed");
-                                                pipes_ref.lock().await.finish(&pipe_id);
-                                            });
+                                        let pipes_ref = direct_pipes.clone();
+                                        let node_ref = node.clone();
+                                        let pipe_id = req.pipe_id.clone();
+                                        let session_cancel = node.session_token();
+                                        tokio::spawn(async move {
+                                            let reason = link_relay::run_woken_tunnel(req, node_ref, session_cancel).await;
+                                            tracing::info!(%reason, "Relay tunnel session closed");
+                                            pipes_ref.lock().await.finish(&pipe_id);
+                                        });
                                     }
                                     Err(err) => {
                                         tracing::warn!(error = %err, "Ignoring invalid pipeWake payload");
@@ -358,6 +353,7 @@ pub fn supported_capabilities() -> Vec<String> {
     vec![
         NODE_TUNNEL_CAPABILITY.to_string(),
         "node.webrtc.v1".to_string(),
+        "node.delegate.v1".to_string(),
         "node.resources.v1".to_string(),
     ]
 }

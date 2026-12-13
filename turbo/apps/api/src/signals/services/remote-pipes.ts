@@ -6,7 +6,9 @@ import { pipeRevocation } from "./pipe-grant";
 import { writeDb$ } from "../external/db";
 import { settle } from "../utils";
 
-export function revocationPending<Status extends 409 | 503>(status: Status) {
+export function revocationPending<Status extends 403 | 409 | 503>(
+  status: Status,
+) {
   return {
     status,
     body: {
@@ -88,11 +90,13 @@ export function departedPipes(orgId: string, userId: string) {
 }
 
 export function servicePipes(
+  orgId: string,
   connectionId: string,
   userId: string,
   service: string,
 ) {
   return and(
+    eq(pipes.orgId, orgId),
     eq(pipes.connectionId, connectionId),
     eq(pipes.userId, userId),
     sql`${service} = ANY(${pipes.services})`,

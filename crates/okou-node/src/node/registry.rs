@@ -89,6 +89,15 @@ pub(super) fn target_policy(
     claims: &TicketClaims,
     client: &ClientInfo,
 ) -> Result<(), String> {
+    // Delegation authorizes one node, never a route through it to other hosts.
+    if let Target::Tcp { host, .. } = target
+        && claims.delegated()
+        && !host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
+    {
+        return Err("Delegated TCP targets must use a loopback IP".into());
+    }
     let scope = match target {
         Target::Tcp { .. } => SCOPE_TCP,
         Target::Service(name) => name,

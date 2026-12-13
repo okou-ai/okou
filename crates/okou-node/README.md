@@ -10,10 +10,39 @@ Provides Okou Desktop's device capabilities without requiring a GUI app or Node.
 
 By default `okou-node run` is shareable with local activity logging off. Use
 `--no-shareable` to disable sharing and `--activity-log` to opt into local
-records independently. A shareable node uses the relay even for its owner.
+records independently. Ordinary sessions on a shareable node use the relay even for its owner.
 It receives no chat titles, thread IDs or request reasons. Files, commands,
 credentials and process output on this machine may be visible to anyone with
 shell access. Choose a dedicated account and review local secrets before sharing.
+
+## Delegated pipe (beta)
+
+An authorized Sandbox can stream a JWT to a trusted client on A. Set `B` to
+the target connection UUID and `A` to the SSH destination. Use an authenticated
+channel and keep the ticket out of logs, arguments and shell history.
+
+```sh
+okou remote delegate --connection-id "$B" --services tcp |
+  ssh -T "$A" okou-node pipe 8080 --connection-id "$B" --target tcp://127.0.0.1:8000
+```
+
+On A, connect to `127.0.0.1:8080` to reach B's loopback port 8000.
+Web sessions can request the same ticket with
+`POST /api/node-tunnel/delegate` and a JSON body containing `connectionId` and
+`services`. Send the returned `ticket` on stdin immediately. The host waits
+up to 90 seconds for pairing. The JWT is a bearer credential for one pipe,
+one destination and the listed scopes. It expires within five minutes or at
+the earliest permission deadline. A cannot renew it.
+
+Use `tcp` for loopback IP targets on B, or pass a service name such as
+`svc:meta`, `svc:fs`, `svc:resources` or `svc:exec` as the target. Service HTTP requests must
+also carry the same JWT as a bearer token. Meta and file scopes require file
+access, TCP requires forwarding, resources requires device usage access, and exec requires command access. Each scope
+is checked independently. Revoking any included permission closes the pipe.
+
+For the owner's delegated connections, WebRTC can carry new streams once
+ready. The authenticated relay remains connected for revocation and fallback.
+Sharing recipients use the relay only. Both nodes need delegation support.
 
 ## Install
 

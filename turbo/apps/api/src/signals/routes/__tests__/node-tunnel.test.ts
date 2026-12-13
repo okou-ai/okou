@@ -1,3 +1,5 @@
+import { server } from "../../../mocks/server";
+import { http, HttpResponse } from "msw";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createPublicKey, randomUUID, verify } from "node:crypto";
@@ -44,6 +46,86 @@ function decodeSegment(segment: string | undefined): unknown {
 }
 
 describe("node tunnel routes", () => {
+  it("binds delegated tickets to one node and pipe and revokes only the affected service", async () => {
+    const owner = member();
+    const { hostId: connectionId } = await createComputerUseBddApi(
+      context,
+    ).startComputerUseHost(owner, {
+      supportedCapabilities: [
+        "node.tunnel.v2",
+        "node.delegate.v1",
+        "node.webrtc.v1",
+      ],
+      localPort: 43_127,
+    });
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    const params = { deviceId: connectionId };
+    const delegate = (...services: NodeTunnelService[]) => {
+      return nodeTunnelApi.delegate({
+        headers,
+        body: { connectionId, services },
+      });
+    };
+    await updateFeatureSwitchesForUser(context, owner, {
+      [FeatureSwitchKey.NodeOwnerAccess]: true,
+      [FeatureSwitchKey.RemoteServicePermissions]: true,
+      [FeatureSwitchKey.NodeWebRtc]: false,
+    });
+    await accept(delegate("tcp"), [404]);
+    await updateFeatureSwitchesForUser(context, owner, {
+      [FeatureSwitchKey.NodeWebRtc]: true,
+    });
+    await accept(delegate("tcp"), [403]);
+    for (const service of ["forward", "fs"] as const) {
+      await accept(
+        remoteDevicesApi.setServiceAccess({
+          headers,
+          params,
+          body: { service, action: "allow", expiresIn: "1h" },
+        }),
+        [204],
+      );
+    }
+    await accept(delegate("svc:exec", "tcp"), [403]);
+    await accept(delegate("tcp", "tcp"), [400]);
+    const {
+      body: { ticket, ticketExp },
+    } = await accept(delegate("tcp"), [200]);
+    const payload = decodeSegment(ticket.split(".")[1]);
+    const { grant } = object({ grant: object({ pipeId: string() }) }).parse(
+      payload,
+    );
+    expect(payload).toMatchObject({
+      aud: connectionId,
+      sub: `${owner.orgId}:${owner.userId}:${ticketExp}`,
+      scope: ["tcp"],
+      exp: ticketExp,
+      access_exp: ticketExp,
+      link: `relay:delegate:${grant.pipeId}`,
+      grant: { port: 16, webRtcToken: expect.any(String), exp: ticketExp },
+    });
+    expect(ticketExp).toBeLessThanOrEqual(Math.floor(now() / 1000) + 300);
+    await accept(delegate("svc:fs"), [200]);
+    const revoked: string[] = [];
+    server.use(
+      http.delete("*/v1/pipes/:pipeId", ({ params: keys }) => {
+        revoked.push(String(keys.pipeId));
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    await accept(
+      remoteDevicesApi.setServiceAccess({
+        headers,
+        params,
+        body: { service: "forward", action: "deny" },
+      }),
+      [204],
+    );
+    expect(revoked).toStrictEqual([grant.pipeId]);
+    await accept(delegate("tcp"), [403]);
+    await accept(delegate("svc:fs"), [200]);
+  });
+
   it("keeps owner sessions independent of denied agent services and limits them to owned devices", async () => {
     const owner = member();
     const desktops = createComputerUseBddApi(context);

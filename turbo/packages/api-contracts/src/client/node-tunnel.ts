@@ -50,6 +50,19 @@ export const nodeTunnelContract: ClientDescriptor<
       200: true,
     },
   },
+  delegate: {
+    method: "POST",
+    path: "/api/node-tunnel/delegate",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      409: true,
+      503: true,
+    },
+  },
   createTicket: {
     method: "POST",
     path: "/api/node-tunnel/tickets",

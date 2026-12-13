@@ -29,7 +29,7 @@ struct Message {
     data: String,
 }
 
-async fn read_offer(client: &Client, url: &str, token: &str) -> Option<String> {
+async fn read_sdp(client: &Client, url: &str, token: &str) -> Option<String> {
     let mut delay = Duration::from_millis(150);
     loop {
         let messages = client
@@ -108,7 +108,7 @@ async fn connect(pc: &RTCPeerConnection, pipe_id: &str, token: &str) -> Option<P
         .build()
         .ok()?;
     let base = format!("https://rest.ably.io/channels/okou-rtc-{pipe_id}");
-    let offer = read_offer(&client, &format!("{base}-offer/messages?limit=1"), token).await?;
+    let offer = read_sdp(&client, &format!("{base}-offer/messages?limit=1"), token).await?;
     let (tx, mut rx) = mpsc::channel(1);
     let sdp = answer(pc, offer, tx).await.ok()?;
     client
@@ -129,6 +129,39 @@ pub(super) async fn run(
     ctx: Arc<NodeContext>,
     cancel: CancellationToken,
 ) {
+    run_on(
+        pipe_id,
+        token,
+        ctx,
+        cancel,
+        LinkKind::WebRtc { managed: None },
+    )
+    .await;
+}
+
+pub(super) async fn run_on(
+    pipe_id: &str,
+    token: &str,
+    ctx: Arc<NodeContext>,
+    cancel: CancellationToken,
+    kind: LinkKind,
+) {
+    let Ok(pc) = remote_peer().await else { return };
+    let serve = async {
+        let Ok(Some(channel)) = time::timeout(SETUP_TIMEOUT, connect(&pc, pipe_id, token)).await
+        else {
+            return;
+        };
+        bridge(channel, |io| session::run(io, ctx, kind)).await;
+    };
+    tokio::select! {
+        () = cancel.cancelled() => {}
+        () = serve => {}
+    }
+    let _ = pc.close().await;
+}
+
+async fn remote_peer() -> webrtc::error::Result<RTCPeerConnection> {
     let config = RTCConfiguration {
         ice_servers: vec![RTCIceServer {
             urls: vec!["stun:stun.cloudflare.com:3478".to_string()],
@@ -136,23 +169,69 @@ pub(super) async fn run(
         }],
         ..Default::default()
     };
-    let Ok(pc) = peer(config).await else { return };
-    let serve = async {
-        let Ok(Some(mut channel)) =
-            time::timeout(SETUP_TIMEOUT, connect(&pc, pipe_id, token)).await
-        else {
-            return;
-        };
-        let (io, mut bridge) = io::duplex(64 * 1024);
-        // Keep SCTP messages at or below the interoperable 16 KiB size.
-        tokio::select! {
-            _ = io::copy_bidirectional_with_sizes(&mut channel, &mut bridge, 16384, 16384) => {}
-            _ = session::run(io, ctx, LinkKind::WebRtc) => {}
-        }
-    };
+    peer(config).await
+}
+
+async fn bridge<F: Future>(mut channel: PollDataChannel, run: impl FnOnce(io::DuplexStream) -> F) {
+    let (io, mut bridge) = io::duplex(64 * 1024);
+    // Keep SCTP messages within the interoperable 16 KiB size.
     tokio::select! {
-        () = cancel.cancelled() => {}
-        () = serve => {}
+        _=io::copy_bidirectional_with_sizes(&mut channel,&mut bridge,16384,16384)=>{},
+        _=run(io)=>{},
+    }
+}
+
+async fn offer(
+    pc: &RTCPeerConnection,
+    exchange: impl AsyncFnOnce(String) -> Option<String>,
+) -> Option<PollDataChannel> {
+    let dc = pc.create_data_channel(CHANNEL, None).await.ok()?;
+    let (tx, mut rx) = mpsc::channel(1);
+    let local = dc.clone();
+    dc.on_open(Box::new(move || {
+        Box::pin(async move {
+            let _ = tx.send(local.detach().await).await;
+        })
+    }));
+    let mut gathered = pc.gathering_complete_promise().await;
+    pc.set_local_description(pc.create_offer(None).await.ok()?)
+        .await
+        .ok()?;
+    let _ = gathered.recv().await;
+    let answer = exchange(pc.local_description().await?.sdp).await?;
+    pc.set_remote_description(RTCSessionDescription::answer(answer).ok()?)
+        .await
+        .ok()?;
+    let mut channel = PollDataChannel::new(rx.recv().await?.ok()?);
+    channel.set_read_buf_capacity(16384);
+    Some(channel)
+}
+
+pub(super) async fn dial<F: Future>(
+    pipe_id: &str,
+    token: &str,
+    run: impl FnOnce(io::DuplexStream) -> F,
+) {
+    let Ok(pc) = remote_peer().await else { return };
+    let setup = offer(&pc, async |sdp| {
+        let client = Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .ok()?;
+        let base = format!("https://rest.ably.io/channels/okou-rtc-{pipe_id}");
+        client
+            .post(format!("{base}-offer/messages"))
+            .bearer_auth(token)
+            .json(&serde_json::json!({"name":"offer","data":sdp}))
+            .send()
+            .await
+            .ok()?
+            .error_for_status()
+            .ok()?;
+        read_sdp(&client, &format!("{base}-answer/messages?limit=1"), token).await
+    });
+    if let Ok(Some(channel)) = time::timeout(SETUP_TIMEOUT, setup).await {
+        bridge(channel, run).await;
     }
     let _ = pc.close().await;
 }
@@ -169,29 +248,11 @@ mod tests {
         let client = peer(RTCConfiguration::default()).await?;
         let host = peer(RTCConfiguration::default()).await?;
         let exchange = async {
-            let dc = client.create_data_channel(CHANNEL, None).await?;
-            let (tx, mut rx) = mpsc::channel(1);
-            let local = dc.clone();
-            dc.on_open(Box::new(move || {
-                Box::pin(async move {
-                    let _ = tx.send(local.detach().await).await;
-                })
-            }));
-            let mut gathered = client.gathering_complete_promise().await;
-            client
-                .set_local_description(client.create_offer(None).await?)
-                .await?;
-            let _ = gathered.recv().await;
-            let offer = client.local_description().await.ok_or("missing offer")?;
             let (tx, mut opened) = mpsc::channel(1);
-            let sdp = answer(&host, offer.sdp, tx).await?;
-            client
-                .set_remote_description(RTCSessionDescription::answer(sdp)?)
-                .await?;
+            let mut outbound = offer(&client, async |sdp| answer(&host, sdp, tx).await.ok())
+                .await
+                .ok_or("client failed to open")?;
             let mut inbound = opened.recv().await.ok_or("host failed to open")?;
-            let mut outbound =
-                PollDataChannel::new(rx.recv().await.ok_or("client failed to open")??);
-            outbound.set_read_buf_capacity(16384);
             let data = vec![42; 16384];
             let mut buffer = vec![0; data.len()];
             outbound.write_all(&data).await?;

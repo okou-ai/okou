@@ -33,16 +33,23 @@ pub async fn run_relay_tunnel(
         ()=cancel.cancelled()=>return ctx.cancel_reason().to_string(),
         result=pair(&dial_url,None)=>match result { Ok(ws)=>ws, Err(error)=>return error },
     };
+    let kind = relay_kind(managed, &headers);
+    link_ws::run_ws_link(ws, ctx, cancel, kind).await
+}
+
+fn relay_kind(
+    managed: Option<String>,
+    headers: &tokio_tungstenite::tungstenite::http::HeaderMap,
+) -> LinkKind {
     let field = |key: &str, len: usize| {
         let code = headers.get(key)?.to_str().ok()?;
         (code.len() == len && code.bytes().all(|b| b.is_ascii_uppercase())).then(|| code.to_owned())
     };
-    let kind = LinkKind::Relay {
+    LinkKind::Relay {
         managed,
         colo: field("x-okou-colo", 3),
         country: field("x-okou-country", 2),
-    };
-    link_ws::run_ws_link(ws, ctx, cancel, kind).await
+    }
 }
 
 pub(super) async fn pair(
@@ -86,14 +93,55 @@ pub(super) async fn pair(
     Ok((ws, headers))
 }
 
-/// The two links have independent lifetimes. Revocation cancels both.
+/// Only ordinary (non-delegated) links have independent lifetimes.
 pub(crate) async fn run_woken_tunnel(
-    host_url: &str,
-    pipe_id: &str,
-    token: Option<String>,
+    request: crate::pipe_host::PipeWakeRequest,
     ctx: Arc<NodeContext>,
     cancel: CancellationToken,
 ) -> String {
+    // A delegated direct connection is a child of this specific revocable
+    // relay. Never start it before pairing, or let it survive a Worker close.
+    let host_url = &request.host_url;
+    let pipe_id = &request.pipe_id;
+    let token = request.web_rtc_token;
+    if request.delegated {
+        let Ok(mut url) = validate_wss_or_loopback(host_url) else {
+            return "Invalid relay URL".into();
+        };
+        url.query_pairs_mut().append_pair("mode", "tunnel");
+        let (ws, headers) = tokio::select! {
+            ()=cancel.cancelled()=>return ctx.cancel_reason().to_string(),
+            result=pair(url.as_ref(),None)=>match result {Ok(ws)=>ws, Err(reason)=>return reason},
+        };
+        let managed = Some(format!("relay:delegate:{pipe_id}"));
+        let child = cancel.child_token();
+        let direct = async {
+            if let Some(token) = token {
+                super::link_webrtc::run_on(
+                    pipe_id,
+                    &token,
+                    ctx.clone(),
+                    child.clone(),
+                    LinkKind::WebRtc {
+                        managed: managed.clone(),
+                    },
+                )
+                .await;
+            }
+        };
+        let relay = async {
+            let reason = link_ws::run_ws_link(
+                ws,
+                ctx.clone(),
+                cancel,
+                relay_kind(managed.clone(), &headers),
+            )
+            .await;
+            child.cancel();
+            reason
+        };
+        return tokio::join!(relay, direct).0;
+    }
     let relay = run_relay_tunnel(host_url, ctx.clone(), cancel.clone());
     if let Some(token) = token {
         let direct = super::link_webrtc::run(pipe_id, &token, ctx, cancel);
