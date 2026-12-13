@@ -184,8 +184,14 @@ internal constructor(
             history
                 ?.map { continuation.recorded(request.threadId, request.actionId, it) }
                 ?.distinctUntilChanged()
-        return (receipts?.let { combine(mutable, it) { snap, rec -> project(request, snap, rec) } }
-                ?: mutable.map { project(request, it, recorded = null) })
+        return (receipts?.let {
+                combine(mutable, it) { snap, rec ->
+                    project(request, snap, rec, maxOf(snap.evaluatedAt, clock.now()))
+                }
+            }
+                ?: mutable.map {
+                    project(request, it, recorded = null, maxOf(it.evaluatedAt, clock.now()))
+                })
             .distinctUntilChanged()
     }
 
@@ -326,10 +332,16 @@ internal constructor(
         viewModelScope.launch {
             do {
                 val epoch = ++directoryEpoch
+                var skipped = false
                 val directory =
                     try {
                         readWithBoundedRetry({ viewModelScope.isActive }) {
-                            if (needsDirectory()) remoteDevices.remoteDeviceDirectory() else null
+                            if (needsDirectory()) {
+                                remoteDevices.remoteDeviceDirectory()
+                            } else {
+                                skipped = true
+                                null
+                            }
                         }
                     } catch (failure: ApiFailure) {
                         reportSessionFailure(failure)
@@ -346,6 +358,7 @@ internal constructor(
                 val status =
                     when {
                         readAgain -> DirectoryStatus.Loading
+                        skipped && current -> DirectoryStatus.Initial
                         directory == null && current -> DirectoryStatus.Failed
                         else -> DirectoryStatus.Ready
                     }
@@ -404,7 +417,7 @@ internal constructor(
             snapshot.copy(
                 devices = devices,
                 directoryStatus = status,
-                evaluatedAt = now,
+                evaluatedAt = maxOf(snapshot.evaluatedAt, now),
                 entries = if (resolved.isEmpty()) snapshot.entries else snapshot.entries + resolved,
             )
         for ((key, entry) in resolved) {
@@ -531,7 +544,7 @@ internal constructor(
                 }
                 if (
                     hasVisibleRequest() &&
-                        (snapshot.directoryStatus == DirectoryStatus.Loading ||
+                        (snapshot.directoryStatus != DirectoryStatus.Ready ||
                             snapshot.devices !== beforeGrant.devices)
                 ) {
                     invalidateDirectory()
@@ -590,14 +603,22 @@ internal constructor(
                         mutable.update { it.copy(directoryStatus = DirectoryStatus.Failed) }
                     }
                 }
+                val recorded = input?.capture()
                 updateEntry(request) {
-                    it.copy(
-                        approval = if (notFound) ApprovalState.Failed else ApprovalState.Idle,
-                        followup =
-                            if (!notFound && request.callbackPrompt != null) {
-                                FollowupState.Unconfirmed
-                            } else it.followup,
-                    )
+                    if (recorded != null) {
+                        it.copy(
+                            approval = ApprovalState.Idle,
+                            followup = recorded.toFollowupState(),
+                        )
+                    } else {
+                        it.copy(
+                            approval = if (notFound) ApprovalState.Failed else ApprovalState.Idle,
+                            followup =
+                                if (!notFound && request.callbackPrompt != null) {
+                                    FollowupState.Unconfirmed
+                                } else it.followup,
+                        )
+                    }
                 }
                 reportSessionFailure(readFailure)
                 return

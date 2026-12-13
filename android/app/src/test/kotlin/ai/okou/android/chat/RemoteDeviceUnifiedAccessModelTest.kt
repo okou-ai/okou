@@ -541,4 +541,113 @@ internal class RemoteDeviceUnifiedAccessModelTest : RemoteDeviceActionFixture() 
             collector.cancel()
         }
     }
+
+    @Test
+    fun observeEvaluatesExpiredGrantAtCurrentClockBeforeActivation() = runTest {
+        withFixture { fixture ->
+            val macReq = request.copy(callbackPrompt = null)
+            fixture.unifiedAccess = true
+            fixture.servicePolicies =
+                unifiedPolicies(
+                    RemoteDeviceDirectoryDevicesItemServicesItemAction.ALLOW,
+                    (fixture.clock.now() + 10.seconds).toString(),
+                )
+            fixture.model.activate(macReq)
+            runCurrent()
+            assertEquals(Status.Allowed, fixture.status(macReq))
+
+            // Deactivating stops the expiry timer; advancing time past expiry must not emit a
+            // stale Allowed frame when observe() subscribes before activate().
+            fixture.model.deactivate(macReq)
+            advanceTimeBy(15.seconds)
+            runCurrent()
+
+            val emissions = mutableListOf<CardState>()
+            val collector = launch { fixture.model.observe(macReq).toList(emissions) }
+            runCurrent()
+            assertEquals(listOf(Status.Ready), emissions.map { it.status })
+            collector.cancel()
+        }
+    }
+
+    @Test
+    fun skippedDirectoryRefreshAfterDeactivationDoesNotReportDirectoryFailure() = runTest {
+        withFixture { fixture ->
+            val macReq = request.copy(callbackPrompt = null)
+            fixture.unifiedAccess = true
+            fixture.servicePolicies = unifiedPolicies()
+            fixture.model.activate(macReq)
+            runCurrent()
+            assertEquals(Status.Ready, fixture.status(macReq))
+
+            // Emit a directory change while offline, then leave before retry executes.
+            fixture.readDirectory = { throw ApiFailure.Network(IOException("offline")) }
+            fixture.directoryChanges.emit(Unit)
+            runCurrent()
+            fixture.model.deactivate(macReq)
+            advanceTimeBy(10.seconds)
+            runCurrent()
+
+            val idleState = fixture.model.currentState(macReq, fixture.clock.now())
+            assertEquals(DirectoryStatus.Initial, idleState.directoryStatus)
+            assertFalse(idleState.directoryFailed)
+            assertFalse(idleState.canAllow)
+
+            // Re-entering refreshes cleanly without flashing a failure state.
+            fixture.readDirectory = {
+                fixture.directory(
+                    "Build Mac",
+                    granted = false,
+                    services = unifiedPolicies(),
+                    unifiedAccess = true,
+                )
+            }
+            fixture.model.activate(macReq)
+            runCurrent()
+            val resumed = fixture.model.currentState(macReq, fixture.clock.now())
+            assertEquals(DirectoryStatus.Ready, resumed.directoryStatus)
+            assertTrue(resumed.canAllow)
+        }
+    }
+
+    @Test
+    fun serviceReconciliationReadFailureStillSettlesCapturedReceipt() = runTest {
+        for (notFound in listOf(false, true)) {
+            withFixture { fixture ->
+                val writeGate = CompletableDeferred<Unit>()
+                fixture.unifiedAccess = true
+                fixture.servicePolicies = unifiedPolicies()
+                fixture.beforeServiceGrant = {
+                    writeGate.await()
+                    fixture.readDirectory = { throw ApiFailure.Http(500, null, "error", null) }
+                    if (notFound) throw ApiFailure.Http(404, null, "Not found", null)
+                }
+                fixture.model.activate(request)
+                runCurrent()
+
+                fixture.model.allow(request)
+                runCurrent()
+                fixture.history.value =
+                    historyWithInput(request.threadId, request.actionId, FollowupDelivery.Revoked)
+                runCurrent()
+                fixture.model.deactivate(request)
+                fixture.history.value = ConversationUiState()
+                runCurrent()
+                writeGate.complete(Unit)
+                advanceTimeBy(60_000)
+                runCurrent()
+
+                assertEquals(Status.FollowupRevoked, fixture.status(request))
+                assertEquals(
+                    ApprovalState.Idle,
+                    fixture.model.state.value.entries[request.key]?.approval,
+                )
+                assertEquals(
+                    FollowupState.Revoked,
+                    fixture.model.state.value.entries[request.key]?.followup,
+                )
+                assertTrue(fixture.sends.isEmpty())
+            }
+        }
+    }
 }
