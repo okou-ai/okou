@@ -97,7 +97,7 @@ function ComposerDeviceRow({
               })}
         </span>
       </div>
-      {enabled && desktop && deviceAccessAllowed(device, time) && (
+      {enabled && desktop && deviceAccessAllowed(device, time, "desktop") && (
         <PopoverClose
           className="col-start-2 row-start-2 justify-self-start text-xs font-medium text-primary hover:underline"
           nativeButton={Boolean(threadId)}

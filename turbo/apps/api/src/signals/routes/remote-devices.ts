@@ -1,3 +1,6 @@
+import { servicePermissionsEnabled$ } from "../services/remote-service-feature";
+import { changeRemoteService$ } from "../services/remote-service-change";
+import { hasServiceGrants } from "../services/remote-service-access";
 import { phoneUseDevices } from "@okouai/db/runtime/phone-use";
 import {
   readRemoteDeviceDirectory$,
@@ -234,6 +237,70 @@ const notifyDesktopHostsAccessChanged$ = command(
   },
 );
 
+const setServiceAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const owner = get(organizationAuthContext$);
+  const { deviceId } = get(
+    pathParamsOf(remoteDevicesContract.setServiceAccess),
+  );
+  const body = await get(bodyResultOf(remoteDevicesContract.setServiceAccess));
+  signal.throwIfAborted();
+  if (!body.ok) {
+    return body.response;
+  }
+  const changed = await set(
+    changeRemoteService$,
+    owner,
+    deviceId,
+    body.data,
+    signal,
+  );
+  signal.throwIfAborted();
+  if (!changed) {
+    return missing;
+  }
+  await set(
+    notifyDesktopHostsAccessChanged$,
+    { owner, deviceId, revoked: changed.revoked },
+    signal,
+  );
+  signal.throwIfAborted();
+  await publishRemoteDevicesChangedSafely(owner);
+  signal.throwIfAborted();
+  if (body.data.action === "approve") {
+    await publishChatThreadDetailChangedSafely(
+      owner.userId,
+      body.data.threadId,
+    );
+  }
+  signal.throwIfAborted();
+  return { status: 204 as const, body: undefined };
+});
+
+const requiresService$ = command(
+  async (
+    { get },
+    table: Connection,
+    owner: RemoteDeviceOwner,
+    id: string,
+    signal: AbortSignal,
+  ) => {
+    if (table !== computerUseHosts) {
+      return false;
+    }
+    if (await get(servicePermissionsEnabled$)) {
+      return true;
+    }
+    signal.throwIfAborted();
+    const [scoped] = await get(db$)
+      .select({ id: computerUseHosts.id })
+      .from(computerUseHosts)
+      .where(and(ownedConnection(table, owner, id), hasServiceGrants()))
+      .limit(1);
+    signal.throwIfAborted();
+    return Boolean(scoped);
+  },
+);
+
 const setAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   const owner = get(organizationAuthContext$);
   const { deviceId } = get(pathParamsOf(remoteDevicesContract.setAccess));
@@ -243,6 +310,10 @@ const setAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
     return body.response;
   }
   const remoteDevices = await set(resolveTarget$, owner, deviceId, signal);
+  signal.throwIfAborted();
+  if (await set(requiresService$, remoteDevices, owner, deviceId, signal)) {
+    return badRequestMessage("Select a computer service to change its access");
+  }
   signal.throwIfAborted();
   const remoteDeviceFields = connectionFields(remoteDevices);
   const expiresAt =
@@ -386,6 +457,20 @@ const approve$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   signal.throwIfAborted();
+  if (
+    await set(
+      requiresService$,
+      remoteDevices,
+      owner,
+      body.data.deviceId,
+      signal,
+    )
+  ) {
+    return badRequestMessage(
+      "Request approval for a specific computer service",
+    );
+  }
+  signal.throwIfAborted();
   const remoteDeviceFields = connectionFields(remoteDevices);
   const ownedThread = exists(
     new QueryBuilder()
@@ -508,6 +593,10 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
   {
     route: remoteDevicesContract.legacyMove,
     handler: authRoute(ownerAuth, retired$),
+  },
+  {
+    route: remoteDevicesContract.setServiceAccess,
+    handler: authRoute(ownerAuth, setServiceAccess$),
   },
   {
     route: remoteDevicesContract.setAccess,

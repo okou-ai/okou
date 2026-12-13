@@ -1,3 +1,5 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createPublicKey, randomUUID, verify } from "node:crypto";
 import {
   nodeTunnelContract,
@@ -366,5 +368,95 @@ describe("node tunnel routes", () => {
     const offline = await requestBoth(host.hostId, 409);
     expect(offline.ticket.body.error.code).toBe("HOST_OFFLINE");
     expect(offline.pipe.body.error.code).toBe("HOST_OFFLINE");
+  });
+
+  it("keeps file and desktop grants independent across expiry, denial and legacy writes", async () => {
+    const owner = member();
+    const { hostId: connectionId } = await createComputerUseBddApi(
+      context,
+    ).startComputerUseHost(owner, { localPort: 43_127 });
+    await updateFeatureSwitchesForUser(context, owner, {
+      [FeatureSwitchKey.RemoteServicePermissions]: true,
+    });
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    const params = { deviceId: connectionId };
+    const policies = async () => {
+      const result = await accept(remoteDevicesApi.list({ headers }), [200]);
+      return result.body.devices.find((d) => {
+        return d.id === connectionId;
+      })?.services;
+    };
+    expect(
+      (await policies())?.map(({ action }) => {
+        return action;
+      }),
+    ).toStrictEqual(["ask", "ask", "ask", "ask"]);
+    await accept(
+      remoteDevicesApi.setAccess({ headers, params, body: { mode: "always" } }),
+      [400],
+    );
+    await accept(
+      remoteDevicesApi.setServiceAccess({
+        headers,
+        params,
+        body: { service: "desktop", action: "allow", expiresIn: "always" },
+      }),
+      [204],
+    );
+    const fileTicket = () => {
+      return nodeTunnelApi.createTicket({
+        headers,
+        body: { connectionId, services: ["svc:meta", "svc:fs"] },
+      });
+    };
+    await accept(fileTicket(), [403]);
+    await accept(
+      nodeTunnelApi.openDesktop({ headers, body: { connectionId } }),
+      [200],
+    );
+    await accept(
+      remoteDevicesApi.setServiceAccess({
+        headers,
+        params,
+        body: { service: "fs", action: "allow", expiresIn: "1h" },
+      }),
+      [204],
+    );
+    const file = await accept(fileTicket(), [200]);
+    const renewed = await accept(fileTicket(), [200]);
+    const desktop = await accept(
+      nodeTunnelApi.openDesktop({ headers, body: { connectionId } }),
+      [200],
+    );
+    const subject = (ticket: string) => {
+      return object({ sub: string() }).parse(
+        decodeSegment(ticket.split(".")[1]),
+      ).sub;
+    };
+    expect(subject(renewed.body.ticket)).toBe(subject(file.body.ticket));
+    expect(subject(desktop.body.authorization.ticket)).not.toBe(
+      subject(file.body.ticket),
+    );
+    await withMockNowForTest(now() + 3_601_000, async () => {
+      await expect(policies()).resolves.toStrictEqual(
+        expect.arrayContaining([
+          { service: "fs", action: "ask", expiresAt: null },
+          { service: "desktop", action: "allow", expiresAt: null },
+        ]),
+      );
+    });
+    await accept(
+      remoteDevicesApi.setServiceAccess({
+        headers,
+        params,
+        body: { service: "fs", action: "deny" },
+      }),
+      [204],
+    );
+    await accept(fileTicket(), [403]);
+    await accept(
+      nodeTunnelApi.openDesktop({ headers, body: { connectionId } }),
+      [200],
+    );
   });
 });

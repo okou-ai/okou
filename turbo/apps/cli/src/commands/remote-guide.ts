@@ -5,7 +5,9 @@ session. The commands below run agent-desktop on the Mac via okou remote exec.
 
 Connect
 1. Run okou remote list --json and identify the intended Desktop. Set CONN_ID
-   to its exact id. Confirm accessAllowed is true. If off, run
+   to its exact id. For per-service permissions check exec, respect deny and
+   add --service exec when requesting access. Otherwise check accessAllowed.
+   If approval is needed, run
    okou remote request-access "$CONN_ID" --reason "<purpose>", share the exact
    approval URL and wait for owner approval. Recheck access before operating.
 2. Start an isolated session for this task:

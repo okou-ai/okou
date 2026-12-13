@@ -1,5 +1,8 @@
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
-import { remoteDeviceApprovalSchema } from "@okouai/api-contracts/validators/remote-device-approval";
+import {
+  remoteDeviceApprovalSchema,
+  type RemoteService,
+} from "@okouai/api-contracts/validators/remote-device-approval";
 import { command, computed, state } from "ccstate";
 import { accept } from "../../lib/accept.ts";
 import { now } from "../../lib/time.ts";
@@ -35,6 +38,7 @@ import {
 } from "./trusted-platform-url.ts";
 
 export interface RemoteDeviceApprovalDescriptor {
+  readonly service?: RemoteService;
   readonly originalUrl: string;
   readonly deviceId: string;
   readonly actionId: string;
@@ -55,6 +59,7 @@ export function parseRemoteDeviceApprovalUrl(
     deviceId: url.searchParams.get("remoteConnectionApproval")?.toLowerCase(),
     actionId: url.searchParams.get("actionId")?.toLowerCase(),
     reason: url.searchParams.get("reason"),
+    service: url.searchParams.get("remoteService") ?? undefined,
   });
   const callback = context ? chatActionCallbackFromUrl(url, context) : null;
   if (
@@ -85,12 +90,20 @@ function createRemoteDeviceApprovalSignals(
     const device = (await get(remoteDeviceDirectory$)).find(({ id }) => {
       return id === action.deviceId;
     });
-    if (!device) {
+    const policy = device?.services?.find((item) => {
+      return item.service === action.service;
+    });
+    if (
+      !device ||
+      (device.services
+        ? !policy || policy.action === "deny"
+        : Boolean(action.service))
+    ) {
       return { device: undefined, allowed: false } as const;
     }
     return {
       device,
-      allowed: deviceAccessAllowed(device, now()),
+      allowed: deviceAccessAllowed(device, now(), action.service),
     } as const;
   });
   const cancel$ = command(({ get, set }) => {
@@ -108,15 +121,31 @@ function createRemoteDeviceApprovalSignals(
       return;
     }
     if (!current.allowed) {
-      await accept(
-        get(apiClient$)(remoteDevicesContract).approveConnection({
-          params: { threadId: action.threadId },
-          body: { deviceId: action.deviceId },
-          fetchOptions: { signal },
-        }),
-        [200],
-        signal,
-      );
+      if (action.service) {
+        await accept(
+          get(apiClient$)(remoteDevicesContract).setServiceAccess({
+            params: { deviceId: action.deviceId },
+            body: {
+              service: action.service,
+              action: "approve",
+              threadId: action.threadId,
+            },
+            fetchOptions: { signal },
+          }),
+          [204],
+          signal,
+        );
+      } else {
+        await accept(
+          get(apiClient$)(remoteDevicesContract).approveConnection({
+            params: { threadId: action.threadId },
+            body: { deviceId: action.deviceId },
+            fetchOptions: { signal },
+          }),
+          [200],
+          signal,
+        );
+      }
       if (action.callbackPrompt !== null) {
         set(needsContinuation$, true);
       }
@@ -217,6 +246,7 @@ export const closeRemoteDeviceApprovalLink$ = command(({ get, set }) => {
   const params = new URLSearchParams(get(searchParams$));
   for (const key of [
     "remoteConnectionApproval",
+    "remoteService",
     "reason",
     "actionId",
     "callbackPrompt",

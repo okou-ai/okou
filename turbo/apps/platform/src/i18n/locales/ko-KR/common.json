@@ -5272,6 +5272,7 @@
     "approval": "원격 기기 액세스",
     "approvalTitle": "{{device}}에 대한 액세스를 허용할까요?",
     "approved": "기기 액세스가 허용되었습니다",
+    "ask": "묻기",
     "authorizedCount": "{{value}}대 허용됨",
     "cancel": "취소",
     "connectionAddedAccessNudge": "{{connection}}이(가) 저장되었습니다. Okou가 이 기기를 사용하도록 하려면 위에서 액세스 권한을 변경하세요.",
@@ -5306,6 +5307,14 @@
     "retry": "다시 시도",
     "save": "저장",
     "saveFailed": "기기 변경 사항을 저장할 수 없습니다.",
+    "serviceCount": "{{allowed}}/{{total}} 허용됨",
+    "serviceHelp": "기본 허용 시간은 1시간입니다. 명령 실행을 허용하면 rsync 파일 전송 및 컴퓨터 네트워크 접근도 가능합니다.",
+    "serviceLabels": {
+      "desktop": "원격 데스크톱",
+      "exec": "명령 실행",
+      "forward": "포트 전달",
+      "fs": "파일 액세스"
+    },
     "slow": "지연 높음",
     "title": "원격 기기",
     "unavailable": "이 기기를 사용할 수 없습니다."

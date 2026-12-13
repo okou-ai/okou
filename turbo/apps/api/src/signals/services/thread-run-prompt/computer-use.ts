@@ -13,7 +13,7 @@ export function createComputerUsePrompt(
       event && !automation
         ? [
             "# Computer Use",
-            "Find the Desktop connection with `okou remote list --json` and confirm its `accessAllowed` is `true` before running `okou remote` operations on it; `okou remote exec` also accepts `--cwd`, `--wait` and `--out`.",
+            "Find the Desktop connection with `okou remote list --json` and check its services when present (otherwise confirm `accessAllowed` is `true`). Use exec for commands and rsync transfers, forward for pipe. Respect deny. For ask add `--service <service>` to `okou remote request-access`. `okou remote exec` also accepts `--cwd`, `--wait` and `--out`.",
             "For macOS desktop GUI automation, run `agent-desktop` (bundled in Okou Desktop and on PATH) via `okou remote exec` and follow the `computer-use` skill. When a screenshot is needed in the sandbox, capture it to `/tmp` on the Mac and pull it with `okou remote download`.",
           ].join("\n")
         : "";

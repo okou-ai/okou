@@ -94,6 +94,9 @@ export function signNodeTicket(
     Math.min(lifetime, params.maxTtlSeconds ?? lifetime),
   );
   const exp = Math.min(iat + ttlSeconds, params.accessDeadline ?? Infinity);
+  // A v2 session retains its initial access deadline across reauth. Keep
+  // short-lived service grants out of sessions opened with a longer lifetime.
+  const accessor = `${params.orgId}:${params.userId}`;
   const signingInput = `${base64UrlJson({
     alg: "EdDSA",
     typ: NODE_TICKET_TYPE,
@@ -101,7 +104,10 @@ export function signNodeTicket(
   })}.${base64UrlJson({
     iss: NODE_TICKET_ISSUER,
     aud: params.nodeId,
-    sub: `${params.orgId}:${params.userId}`,
+    sub:
+      params.accessDeadline === undefined
+        ? accessor
+        : `${accessor}:${params.accessDeadline}`,
     scope: params.scope,
     iat,
     exp,

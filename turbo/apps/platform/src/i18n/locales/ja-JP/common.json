@@ -5272,6 +5272,7 @@
     "approval": "リモートデバイスへのアクセス",
     "approvalTitle": "{{device}} へのアクセスを許可しますか？",
     "approved": "デバイスへのアクセスを許可しました",
+    "ask": "確認",
     "authorizedCount": "{{value}} 台を許可済み",
     "cancel": "キャンセル",
     "connectionAddedAccessNudge": "{{connection}} を保存しました。Okou でこのデバイスを使うには上でアクセス権限を変更してください。",
@@ -5306,6 +5307,14 @@
     "retry": "再試行",
     "save": "保存",
     "saveFailed": "デバイスの変更を保存できませんでした。",
+    "serviceCount": "{{allowed}}/{{total}} 許可済み",
+    "serviceHelp": "許可の初期設定は 1 時間です。コマンドの実行を許可すると、rsync によるファイル転送とコンピューターのネットワークへのアクセスも可能になります。",
+    "serviceLabels": {
+      "desktop": "リモートデスクトップ",
+      "exec": "コマンドの実行",
+      "forward": "ポート転送",
+      "fs": "ファイルへのアクセス"
+    },
     "slow": "遅延大",
     "title": "リモートデバイス",
     "unavailable": "このデバイスは利用できません。"

@@ -11,6 +11,7 @@ import {
   browseNodeDirectories$,
   type NodeTunnelOutcome,
 } from "../node-tunnel-transport.ts";
+import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
 import { updateRemoteDeviceAccess$ } from "../remote-devices.ts";
 import { resetSignal } from "../utils.ts";
 
@@ -63,7 +64,7 @@ export interface DesktopFolderBrowserSignals {
   >;
   readonly allowAccessAndBrowse$: Command<
     Promise<void>,
-    [string, string, string | null, AbortSignal]
+    [RemoteDeviceDirectoryItem, string, string | null, AbortSignal]
   >;
   readonly openPathInput$: Command<void, [string]>;
   readonly setPathDraft$: Command<void, [string]>;
@@ -212,15 +213,17 @@ export function createDesktopFolderBrowserSignals(): DesktopFolderBrowserSignals
   const allowAccessAndBrowse$ = command(
     async (
       { set },
-      deviceId: string,
+      device: RemoteDeviceDirectoryItem,
       connectionId: string,
       initialPath: string | null,
       parentSignal: AbortSignal,
     ): Promise<void> => {
       await set(
         updateRemoteDeviceAccess$,
-        deviceId,
-        { mode: "for", hours: 1 },
+        device.id,
+        device.services
+          ? { service: "fs", action: "allow", expiresIn: "1h" }
+          : { mode: "for", hours: 1 },
         parentSignal,
       );
       parentSignal.throwIfAborted();

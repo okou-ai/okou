@@ -1,3 +1,4 @@
+import { serviceLabel } from "./remote-service-permissions.tsx";
 import {
   Button,
   Dialog,
@@ -286,7 +287,11 @@ export function RemoteDeviceApprovalCard({
   return (
     <RemoteDeviceApprovalLayout
       presentation={presentation}
-      title={title}
+      title={
+        signals.action.service
+          ? serviceLabel(signals.action.service) + " · " + title
+          : title
+      }
       reason={signals.action.reason}
       refreshing={loading}
       showSkeleton={loading && !device}

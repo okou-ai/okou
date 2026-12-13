@@ -63,7 +63,9 @@ function resolveLocalFolderDevice(
   }
   return {
     deviceName: matched.displayName,
-    status: deviceAccessAllowed(matched, time) ? "allowed" : "needs-access",
+    status: deviceAccessAllowed(matched, time, "fs")
+      ? "allowed"
+      : "needs-access",
   };
 }
 

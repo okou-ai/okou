@@ -125,7 +125,9 @@ Handshake error codes: `unsupported_version`, `ticket_invalid`,
 
 Before `ticketExp`, the client may send
 `{"type":"reauth","ticket":"<new ticket>"}`. The new ticket must have the same
-`aud` and `sub`. The node answers `{"type":"reauthOk","ticketExp":n}` or an
+`aud` and `sub`. For a temporary grant the signed subject includes the absolute
+access deadline, since the session keeps its initial deadline on renewal.
+The node answers `{"type":"reauthOk","ticketExp":n}` or an
 `error` (the session stays usable until the old ticket expires). After
 `ticketExp` the node rejects new target streams with `unauthorized`; open streams
 continue.
@@ -153,16 +155,17 @@ base64url(header) "." base64url(payload) "." base64url(signature)
 - Header: `{"alg":"EdDSA","typ":"okou-node-ticket","kid":"<key id>"}`.
 - Payload:
 
-| Field   | Meaning                                                     |
-| ------- | ----------------------------------------------------------- |
-| `iss`   | Always `okou-api`                                           |
-| `aud`   | Host ID or context audience bound to one Sandbox pipe       |
-| `sub`   | `<orgId>:<userId>` of the accessor                          |
-| `scope` | Granted device services or the built-in context stream      |
-| `iat`   | Issued-at, Unix seconds                                     |
-| `exp`   | Expiry, Unix seconds; the API issues 5-minute tickets       |
-| `jti`   | Unique ticket ID                                            |
-| `link`  | Optional. `loopback` limits the ticket to the loopback link |
+| Field        | Meaning                                                                   |
+| ------------ | ------------------------------------------------------------------------- |
+| `iss`        | Always `okou-api`                                                         |
+| `aud`        | Host ID or context audience bound to one Sandbox pipe                     |
+| `sub`        | `<orgId>:<userId>`, suffixed with `:<access_exp>` for time-limited access |
+| `access_exp` | Optional absolute grant deadline in Unix seconds                          |
+| `scope`      | Granted device services or the built-in context stream                    |
+| `iat`        | Issued-at, Unix seconds                                                   |
+| `exp`        | Expiry, Unix seconds; the API issues 5-minute tickets                     |
+| `jti`        | Unique ticket ID                                                          |
+| `link`       | Optional. `loopback` limits the ticket to the loopback link               |
 
 - The signing key is derived by the API with HKDF-SHA256 from
   `SECRETS_ENCRYPTION_KEY` and the info string `okou-node-ticket-ed25519-<kid>`.

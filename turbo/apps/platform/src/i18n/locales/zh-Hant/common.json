@@ -5272,6 +5272,7 @@
     "approval": "遠端裝置存取",
     "approvalTitle": "允許存取 {{device}} 嗎？",
     "approved": "已授權存取裝置",
+    "ask": "詢問",
     "authorizedCount": "{{value}} 台已授權",
     "cancel": "取消",
     "connectionAddedAccessNudge": "已儲存 {{connection}}。需要讓 Okou 使用此裝置時，請在上方更改存取權限。",
@@ -5306,6 +5307,14 @@
     "retry": "重試",
     "save": "儲存",
     "saveFailed": "無法儲存裝置變更。",
+    "serviceCount": "已允許 {{allowed}}/{{total}}",
+    "serviceHelp": "允許後預設有效 1 小時。執行命令也能透過 rsync 傳輸檔案、存取這台電腦所在的網路。",
+    "serviceLabels": {
+      "desktop": "遠端桌面",
+      "exec": "執行命令",
+      "forward": "連接埠轉送",
+      "fs": "存取檔案"
+    },
     "slow": "延遲高",
     "title": "遠端裝置",
     "unavailable": "此裝置無法使用。"

@@ -1,3 +1,5 @@
+import { servicePermissionsEnabled$ } from "../services/remote-service-feature";
+import type { RemoteService } from "@okouai/api-contracts/validators/remote-device-approval";
 import { randomBytes, randomUUID } from "node:crypto";
 import { sandboxNodeRoutes } from "./sandbox-node";
 import { command } from "ccstate";
@@ -97,21 +99,14 @@ type NodeAccessDenied =
   | typeof hostUnsupported
   | ReturnType<typeof notFound>;
 
-/**
- * Applies the existing access rules: browser sessions follow the folder
- * browsing rule (Remote Device access approval) and agent tokens the pipe
- * grant rule. The host only has to advertise `node.tunnel.v2`. Without
- * approval, a browser may still reach its own host over the loopback link:
- * the same machine is trusted, and only the network path (relay) needs
- * approval. The ticket carries the same browser services as an approved one;
- * access to a host is never narrowed to some of its paths or operations.
- */
+// Browser file browsing and desktop viewing require separate permissions.
+// Only legacy, unscoped hosts can issue an unapproved loopback ticket.
 const resolveNodeAccess$ = command(
   async (
     { get, set },
     connectionId: string,
     signal: AbortSignal,
-    remoteDesktop?: boolean,
+    services: readonly RemoteService[] = [],
   ): Promise<NodeAccess> => {
     const auth = get(organizationAuthContext$);
     if (auth.tokenType !== "agent") {
@@ -122,7 +117,8 @@ const resolveNodeAccess$ = command(
           userId: auth.userId,
           targetHostId: connectionId,
           requiredCapability: NODE_TUNNEL_CAPABILITY,
-          remoteDesktop: remoteDesktop === true,
+          remoteDesktop: services.includes("desktop"),
+          services: services.length ? services : ["fs"],
         },
         signal,
       );
@@ -135,6 +131,13 @@ const resolveNodeAccess$ = command(
           };
         }
         case "device_access_required": {
+          if (
+            services.includes("desktop") ||
+            (await get(servicePermissionsEnabled$))
+          ) {
+            return { status: "denied", response: deviceAccessRequired };
+          }
+          signal.throwIfAborted();
           const local = await set(
             resolveLoopbackNodeAccess$,
             {
@@ -183,6 +186,7 @@ const resolveNodeAccess$ = command(
         orgId: auth.orgId,
         userId: auth.userId,
         runId: auth.runId,
+        services,
         targetHostId,
         requiredCapability: NODE_TUNNEL_CAPABILITY,
       },
@@ -220,6 +224,13 @@ const keysInner$ = command(({ set }, _signal: AbortSignal) => {
   return { status: 200 as const, body: { keys: nodeTicketPublicKeys() } };
 });
 
+const serviceForScope = Object.freeze({
+  "svc:exec": "exec",
+  "svc:fs": "fs",
+  "svc:meta": "fs",
+  tcp: "forward",
+} as const satisfies Record<NodeTunnelService, RemoteService>);
+
 const createTicketBody$ = bodyResultOf(nodeTunnelContract.createTicket);
 
 const createTicketInner$ = command(
@@ -245,6 +256,9 @@ const createTicketInner$ = command(
       resolveNodeAccess$,
       body.data.connectionId,
       signal,
+      body.data.services.map((scope) => {
+        return serviceForScope[scope];
+      }),
     );
     signal.throwIfAborted();
     if (access.status === "denied") {
@@ -316,12 +330,9 @@ const openDesktopInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
-  const access = await set(
-    resolveNodeAccess$,
-    body.data.connectionId,
-    signal,
-    true,
-  );
+  const access = await set(resolveNodeAccess$, body.data.connectionId, signal, [
+    "desktop",
+  ]);
   signal.throwIfAborted();
   if (access.status === "denied") {
     return access.response;

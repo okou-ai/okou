@@ -1,3 +1,6 @@
+import { servicePermissionsEnabled$ } from "./remote-service-feature";
+import { remoteServiceGrants } from "@okouai/db/schema/remote-service-grant";
+import { servicePolicies } from "./remote-service-access";
 import type {
   RemoteDevice,
   RemoteDeviceConnectionKind,
@@ -83,6 +86,29 @@ export const readRemoteDeviceDirectory$ = command(
   ): Promise<RemoteDeviceDirectoryItem[]> => {
     const db = get(db$);
     const devices: RemoteDeviceDirectoryItem[] = [];
+    const enabled =
+      kinds.includes("desktop") && (await get(servicePermissionsEnabled$));
+    signal.throwIfAborted();
+    const grants = kinds.includes("desktop")
+      ? await db
+          .select({ grant: remoteServiceGrants })
+          .from(remoteServiceGrants)
+          .innerJoin(
+            computerUseHosts,
+            eq(computerUseHosts.id, remoteServiceGrants.connectionId),
+          )
+          .where(and(ownedConnection(computerUseHosts, owner), runActive))
+      : [];
+    signal.throwIfAborted();
+    const byHost = new Map<
+      string,
+      (typeof remoteServiceGrants.$inferSelect)[]
+    >();
+    for (const { grant } of grants) {
+      const entries = byHost.get(grant.connectionId) ?? [];
+      entries.push(grant);
+      byHost.set(grant.connectionId, entries);
+    }
     for (const kind of kinds) {
       const table = kind === "desktop" ? computerUseHosts : phoneUseDevices;
       const rows = await db
@@ -101,20 +127,43 @@ export const readRemoteDeviceDirectory$ = command(
         .where(and(ownedConnection(table, owner), runActive));
       signal.throwIfAborted();
       for (const { lastSeenAt, ...row } of rows) {
+        const supported = row.capabilities?.includes(NODE_TUNNEL_CAPABILITY);
+        const supportsRemoteDesktop = Boolean(
+          row.sessionId &&
+          row.appVersion &&
+          supportsScreenSharing(row.sessionId, row.appVersion) &&
+          supported,
+        );
+        const saved = byHost.get(row.id);
+        const services =
+          kind === "desktop" && (enabled || saved)
+            ? supported
+              ? servicePolicies(
+                  supportsRemoteDesktop,
+                  saved ?? [],
+                  row,
+                  nowDate(),
+                )
+              : []
+            : undefined;
         devices.push({
           ...remoteDeviceView(row),
+          ...(services
+            ? {
+                services,
+                accessAllowed: services.some((policy) => {
+                  return policy.action === "allow";
+                }),
+                accessExpiresAt: null,
+              }
+            : {}),
           connections: [
             {
               id: row.id,
               displayName: row.displayName,
               kind,
               lastSeenAt: lastSeenAt.toISOString(),
-              supportsRemoteDesktop: Boolean(
-                row.sessionId &&
-                row.appVersion &&
-                supportsScreenSharing(row.sessionId, row.appVersion) &&
-                row.capabilities?.includes(NODE_TUNNEL_CAPABILITY),
-              ),
+              supportsRemoteDesktop,
               sshDependencyIds: [],
             },
           ],

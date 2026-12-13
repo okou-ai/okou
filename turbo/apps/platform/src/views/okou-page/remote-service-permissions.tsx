@@ -1,0 +1,222 @@
+import type {
+  RemoteDeviceDirectoryItem,
+  RemoteServicePolicy,
+  RemoteServiceChange,
+} from "@okouai/api-contracts/contracts/remote-devices";
+import {
+  Button,
+  Dialog,
+  DialogTrigger,
+  DialogHeader,
+  DialogContent,
+  DialogTitle,
+  DialogDescription,
+  DialogBody,
+} from "@okouai/ui";
+import { useGet } from "ccstate-react";
+import { useLoadableSet } from "ccstate-react/experimental";
+import { useTranslation } from "react-i18next";
+import { i18n } from "../../i18n/index.ts";
+
+import { now } from "../../lib/time.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
+import {
+  currentServiceAction,
+  remoteDeviceAccessPending$,
+  updateRemoteDeviceAccess$,
+} from "../../signals/remote-devices.ts";
+import { detach, Reason } from "../../signals/utils.ts";
+import { PermissionPolicyToggle } from "./components/settings/permission-policy-toggle.tsx";
+import {
+  PermissionAllowDurationDropdown,
+  permissionDurationLabel,
+} from "./components/settings/permissions-dialog.tsx";
+
+export function serviceLabel(service: RemoteServicePolicy["service"]) {
+  switch (service) {
+    case "exec": {
+      return i18n.t(($) => {
+        return $.remoteDevices.serviceLabels.exec;
+      });
+    }
+    case "fs": {
+      return i18n.t(($) => {
+        return $.remoteDevices.serviceLabels.fs;
+      });
+    }
+    case "desktop": {
+      return i18n.t(($) => {
+        return $.remoteDevices.serviceLabels.desktop;
+      });
+    }
+    case "forward": {
+      return i18n.t(($) => {
+        return $.remoteDevices.serviceLabels.forward;
+      });
+    }
+  }
+}
+export function serviceSummary(services: RemoteServicePolicy[], time: number) {
+  const allowed = services.filter((policy) => {
+    return currentServiceAction(policy, time) === "allow";
+  }).length;
+  return i18n.t(
+    ($) => {
+      return $.remoteDevices.serviceCount;
+    },
+    { allowed, total: services.length },
+  );
+}
+
+function ServiceRow({
+  policy,
+  pending,
+  change,
+}: {
+  readonly policy: RemoteServicePolicy;
+  readonly pending: boolean;
+  readonly change: (body: RemoteServiceChange) => void;
+}) {
+  const { t } = useTranslation();
+  const { service, expiresAt } = policy;
+  const label = serviceLabel(service);
+  const action = currentServiceAction(policy, now());
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className="flex flex-wrap items-center justify-between gap-2 py-3"
+    >
+      <span className="text-sm font-medium">{label}</span>
+      <div className="flex flex-wrap items-center gap-2">
+        {action === "allow" && (
+          <PermissionAllowDurationDropdown
+            permission={label}
+            label={permissionDurationLabel({ expiresAt, selected: undefined })}
+            selected={undefined}
+            allowAlwaysActive={!expiresAt}
+            saving={pending}
+            onSelect={(expiresIn) => {
+              change({ service, action: "allow", expiresIn });
+            }}
+          />
+        )}
+        <Button
+          size="xs"
+          variant={action === "ask" ? "outline" : "quiet"}
+          disabled={pending || action === "ask"}
+          aria-pressed={action === "ask"}
+          onClick={() => {
+            change({ service, action: "ask" });
+          }}
+        >
+          {t(($) => {
+            return $.remoteDevices.ask;
+          })}
+        </Button>
+        <PermissionPolicyToggle
+          policy={action}
+          disabled={pending}
+          onAllow={() => {
+            if (action !== "allow") {
+              change({ service, action: "allow", expiresIn: "1h" });
+            }
+          }}
+          onDeny={() => {
+            if (action !== "deny") {
+              change({ service, action: "deny" });
+            }
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+export function ServiceDialogContent({
+  device,
+  menu = false,
+}: {
+  readonly device: RemoteDeviceDirectoryItem;
+  readonly menu?: boolean;
+}) {
+  const { t } = useTranslation();
+  const signal = useGet(pageSignal$);
+  const pending = useGet(remoteDeviceAccessPending$).has(device.id);
+  const [result, save] = useLoadableSet(updateRemoteDeviceAccess$);
+  return (
+    <DialogContent
+      maxWidth="lg"
+      finalFocus={
+        menu
+          ? () => {
+              return document.getElementById(`device-options-${device.id}`);
+            }
+          : undefined
+      }
+    >
+      <DialogHeader>
+        <DialogTitle>{device.displayName}</DialogTitle>
+        <DialogDescription>
+          {t(($) => {
+            return $.remoteDevices.accessScope;
+          })}
+        </DialogDescription>
+      </DialogHeader>
+      <DialogBody>
+        <div className="divide-y divide-divider">
+          {device.services?.map((policy) => {
+            return (
+              <ServiceRow
+                key={policy.service}
+                policy={policy}
+                pending={pending}
+                change={(body) => {
+                  detach(save(device.id, body, signal), Reason.DomCallback);
+                }}
+              />
+            );
+          })}
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {t(($) => {
+            return $.remoteDevices.serviceHelp;
+          })}
+        </p>
+        {result.state === "hasError" && (
+          <p role="alert" className="text-sm text-destructive">
+            {t(($) => {
+              return $.remoteDevices.saveFailed;
+            })}
+          </p>
+        )}
+      </DialogBody>
+    </DialogContent>
+  );
+}
+
+export function ServicePolicyControl({
+  device,
+}: {
+  readonly device: RemoteDeviceDirectoryItem;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Dialog>
+      <DialogTrigger
+        render={
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!device.services?.length}
+          />
+        }
+      >
+        {t(($) => {
+          return $.connectors.card.managePermissions;
+        })}
+      </DialogTrigger>
+      <ServiceDialogContent device={device} />
+    </Dialog>
+  );
+}

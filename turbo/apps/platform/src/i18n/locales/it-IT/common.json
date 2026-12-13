@@ -5376,6 +5376,7 @@
     "approval": "Accesso a un dispositivo remoto",
     "approvalTitle": "Consentire l’accesso a {{device}}?",
     "approved": "Accesso al dispositivo concesso",
+    "ask": "Chiedi",
     "authorizedCount": "{{value}} con accesso",
     "cancel": "Annulla",
     "connectionAddedAccessNudge": "{{connection}} salvato. Modifica l’accesso qui sopra quando vuoi che Okou usi questo dispositivo.",
@@ -5410,6 +5411,14 @@
     "retry": "Riprova",
     "save": "Salva",
     "saveFailed": "Impossibile salvare la modifica al dispositivo.",
+    "serviceCount": "{{allowed}}/{{total}} consentiti",
+    "serviceHelp": "La durata predefinita è di 1 ora. I comandi consentono anche il trasferimento di file con rsync e l’accesso alla rete del computer.",
+    "serviceLabels": {
+      "desktop": "Desktop remoto",
+      "exec": "Esegui comandi",
+      "forward": "Inoltro porte",
+      "fs": "Accedi ai file"
+    },
     "slow": "Latenza alta",
     "title": "Dispositivi remoti",
     "unavailable": "Questo dispositivo non è disponibile."

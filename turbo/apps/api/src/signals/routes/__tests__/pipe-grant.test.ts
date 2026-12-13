@@ -589,6 +589,92 @@ describe("Node tunnel grants", () => {
       }),
       [200],
     );
+    await updateFeatureSwitchesForUser(context, memberIdentity, {
+      [FeatureSwitchKey.RemoteServicePermissions]: true,
+    });
+    mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
+    const request = {
+      headers: { authorization: "Bearer clerk-session" },
+      params: { deviceId: directDevice.id },
+    };
+    await accept(
+      remoteDevices.setServiceAccess({
+        ...request,
+        body: { service: "exec", action: "deny" },
+      }),
+      [204],
+    );
+    await accept(
+      tunnel.createTicket({ headers: agentHeaders, body: tunnelTicketBody }),
+      [403],
+    );
+    await accept(
+      tunnel.createTicket({
+        headers: agentHeaders,
+        body: { connectionId: directHost.hostId, services: ["tcp"] },
+      }),
+      [200],
+    );
+    await accept(
+      remoteDevices.setServiceAccess({
+        ...request,
+        body: { service: "exec", action: "allow", expiresIn: "1h" },
+      }),
+      [204],
+    );
+    await accept(
+      remoteDevices.setServiceAccess({
+        ...request,
+        body: { service: "forward", action: "ask" },
+      }),
+      [204],
+    );
+    await accept(
+      tunnel.createTicket({
+        headers: agentHeaders,
+        body: { connectionId: directHost.hostId, services: ["tcp"] },
+      }),
+      [403],
+    );
+    await accept(
+      tunnel.createTicket({
+        headers: agentHeaders,
+        body: { connectionId: directHost.hostId, services: ["svc:exec"] },
+      }),
+      [200],
+    );
+    const approval = {
+      ...request,
+      body: {
+        service: "forward",
+        action: "approve",
+        threadId: authorizedLaunch.threadId,
+      },
+    } as const;
+    await accept(
+      remoteDevices.setServiceAccess({
+        ...approval,
+        body: { ...approval.body, threadId: randomUUID() },
+      }),
+      [404],
+    );
+    await accept(remoteDevices.setServiceAccess(approval), [204]);
+    await accept(
+      tunnel.createTicket({ headers: agentHeaders, body: tunnelTicketBody }),
+      [200],
+    );
+    await accept(
+      remoteDevices.setServiceAccess({
+        ...request,
+        body: { service: "forward", action: "deny" },
+      }),
+      [204],
+    );
+    await accept(remoteDevices.setServiceAccess(approval), [404]);
+    await accept(
+      tunnel.createTicket({ headers: agentHeaders, body: tunnelTicketBody }),
+      [403],
+    );
     await hosts.stop(directHost, (fn) => {
       return fn();
     });

@@ -5300,6 +5300,7 @@
     "approval": "Remote device access",
     "approvalTitle": "Allow access to {{device}}?",
     "approved": "Device access granted",
+    "ask": "Ask",
     "authorizedCount": "{{value}} authorized",
     "cancel": "Cancel",
     "connectionAddedAccessNudge": "{{connection}} saved. Change access above when you want Okou to use this device.",
@@ -5334,6 +5335,14 @@
     "retry": "Retry",
     "save": "Save",
     "saveFailed": "Could not save the device change.",
+    "serviceCount": "{{allowed}}/{{total}} allowed",
+    "serviceHelp": "Access lasts 1 hour by default. Running commands also permits rsync file transfers and access to the computer’s network.",
+    "serviceLabels": {
+      "desktop": "Remote desktop",
+      "exec": "Run commands",
+      "forward": "Port forwarding",
+      "fs": "Access files"
+    },
     "slow": "High latency",
     "title": "Remote devices",
     "unavailable": "This device is unavailable."
