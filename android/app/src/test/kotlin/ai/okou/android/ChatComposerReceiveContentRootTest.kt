@@ -15,12 +15,16 @@ import ai.okou.android.chat.ChatAttachmentService
 import ai.okou.android.chat.ChatComposerField
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatComposerService
+import ai.okou.android.chat.ComposerInlineMention
 import ai.okou.android.chat.ComposerJournalStore
+import ai.okou.android.chat.ComposerMentionTarget
 import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.chat.ComposerTextController
 import ai.okou.android.chat.DraftChatAttachment
 import ai.okou.android.chat.InputObservation
 import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.plainDraftDocument
+import ai.okou.android.state.JournalEditor
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -39,6 +43,7 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputContentInfo
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -629,8 +634,7 @@ internal class ChatComposerReceiveContentLockTest {
             )
         val target = ComposerTarget()
         val uri = Uri.parse("content://com.external.ui.locked/locked.pdf")
-        ShadowContentResolver.registerProviderInternal(
-            "com.external.ui.locked",
+        val provider =
             object : ContentProvider() {
                 override fun onCreate() = true
 
@@ -660,8 +664,12 @@ internal class ChatComposerReceiveContentLockTest {
                     selection: String?,
                     selectionArgs: Array<out String>?,
                 ) = 0
-            },
+            }
+        provider.attachInfo(
+            compose.activity,
+            ProviderInfo().apply { authority = "com.external.ui.locked" },
         )
+        ShadowContentResolver.registerProviderInternal("com.external.ui.locked", provider)
         shadowOf(compose.activity.contentResolver)
             .registerInputStream(uri, "pdfbytes".byteInputStream())
 
@@ -776,6 +784,64 @@ internal class ChatComposerReceiveContentLockTest {
             assertFalse(accepted)
             compose.runOnIdle {
                 assertTrue(model.uiState.value.attachments(target).isEmpty())
+            }
+        } finally {
+            runBlocking { store.close() }
+        }
+    }
+
+    @Test
+    fun externalDraftReplacementBeforeSynchronizeDoesNotClobberRemoteMentions() {
+        val store = ComposerJournalStore(compose.activity, temporary.newFolder("journal-sync"))
+        val service = stubService(withAttachments = true)
+        val model =
+            ChatComposerModel(
+                service,
+                store,
+                WorkspaceIdentity("https://api.example/", "u", "s", "o"),
+                { true },
+                {},
+                {},
+            )
+        val target = ComposerTarget()
+        val localMention =
+            ComposerInlineMention(0, 6, ComposerMentionTarget.Chat("chat-local", "Local"))
+        val remoteMention =
+            ComposerInlineMention(0, 9, ComposerMentionTarget.Project("proj-1", "Research"))
+
+        try {
+            compose.runOnIdle { model.open(target) }
+            compose.waitUntil(5_000) { model.uiState.value.journal != null }
+            compose.runOnIdle {
+                model.edit(target, "@Local hi", listOf(localMention))
+                val editor = JournalEditor(TextFieldState())
+                editor.hydrate("@Local hi", null, TextRange(9))
+                val controller = ComposerTextController(editor, model, target)
+                val transform = controller.inputTransformationFor(branchShortWindow = false)
+
+                editor.state.edit {
+                    append("!")
+                    with(transform) { transformInput() }
+                }
+                assertEquals(listOf(localMention), controller.liveMentions(listOf(localMention)))
+
+                // Simulate external draft replacement arriving before synchronize() runs.
+                model.edit(target, "@Research remote", listOf(remoteMention))
+                editor.adoptExternal("@Research remote", TextRange(16))
+
+                assertEquals(listOf(remoteMention), controller.liveMentions(listOf(remoteMention)))
+                controller.synchronize()
+                assertEquals("@Research remote", model.uiState.value.entry(target).text)
+                assertEquals(listOf(remoteMention), model.uiState.value.mentions(target))
+
+                // A subsequent user edit must base mentions on the externally adopted draft.
+                editor.state.edit {
+                    append("!")
+                    with(transform) { transformInput() }
+                }
+                controller.synchronize()
+                assertEquals("@Research remote!", model.uiState.value.entry(target).text)
+                assertEquals(listOf(remoteMention), model.uiState.value.mentions(target))
             }
         } finally {
             runBlocking { store.close() }

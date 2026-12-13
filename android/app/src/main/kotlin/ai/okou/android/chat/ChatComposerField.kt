@@ -141,7 +141,7 @@ private data class CompactSuggestionVisit<T>(
     val keyboardVisible: Boolean,
 )
 
-private class ComposerTextController(
+internal class ComposerTextController(
     val editor: JournalEditor,
     val model: ChatComposerModel,
     val target: ComposerTarget,
@@ -154,12 +154,18 @@ private class ComposerTextController(
     private var pendingMentions by mutableStateOf<List<ComposerInlineMention>?>(null)
     private var editRevision by mutableIntStateOf(0)
     private var dirty: Boolean = false
+    private var dirtyText: String? = null
+    private var dirtyExternalRevision: Int = editor.externalRevision
 
     val revision: Int
         get() = editRevision
 
+    private fun hasPendingUserEdit(): Boolean =
+        dirty && dirtyExternalRevision == editor.externalRevision
+
     fun liveMentions(committed: List<ComposerInlineMention>): List<ComposerInlineMention> =
-        pendingMentions ?: committed
+        if (hasPendingUserEdit() && editor.text == dirtyText) pendingMentions ?: committed
+        else committed
 
     fun inputTransformationFor(branchShortWindow: Boolean): InputTransformation =
         InputTransformation {
@@ -169,30 +175,46 @@ private class ComposerTextController(
             }
             if (this.changes.changeCount == 0) return@InputTransformation
             val baseMentions =
-                if (dirty) pendingMentions ?: committedMentions
+                if (hasPendingUserEdit()) pendingMentions ?: committedMentions
                 else model.uiState.value.mentions(target)
             pendingMentions = applyMentionInputTransform(this, editor.composition, baseMentions)
             dirty = true
+            dirtyText = toString()
+            dirtyExternalRevision = editor.externalRevision
             editRevision++
         }
 
     fun syncModelMentions(mentions: List<ComposerInlineMention>) {
-        if (!dirty) committedMentions = mentions
+        if (!hasPendingUserEdit()) {
+            dirty = false
+            dirtyText = null
+            pendingMentions = null
+            committedMentions = mentions
+        }
     }
 
     fun recordProgrammaticEdit(text: String, mentions: List<ComposerInlineMention>) {
         dirty = false
+        dirtyText = null
         pendingMentions = null
+        dirtyExternalRevision = editor.externalRevision
         committedMentions = mentions
         editor.recordCommittedText(text)
     }
 
     fun synchronize() {
         if (!dirty) return
+        val expectedText = dirtyText
+        val expectedExternalRevision = dirtyExternalRevision
         val mentions = pendingMentions ?: committedMentions
         dirty = false
+        dirtyText = null
         pendingMentions = null
         val text = editor.text
+        if (editor.externalRevision != expectedExternalRevision || text != expectedText) {
+            committedMentions = model.uiState.value.mentions(target)
+            return
+        }
         committedMentions = mentions
         editor.recordCommittedText(text)
         model.edit(target, text, mentions)
@@ -531,7 +553,7 @@ internal fun ChatComposerField(
                             currentMentions,
                             previousSelection,
                         )
-                    if (snapped != currentSelection) {
+                    if (editingEnabled && snapped != currentSelection) {
                         controller.editor.select(snapped)
                         previousSelection = snapped
                     } else {

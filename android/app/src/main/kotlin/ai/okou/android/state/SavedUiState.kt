@@ -1953,6 +1953,9 @@ internal class JournalEditor(
 ) {
     internal var attached = false
     internal var hydrated = false
+    internal var externalRevision = 0
+        private set
+
     private var lastSyncedText: String? = null
 
     val text: String
@@ -2004,6 +2007,7 @@ internal class JournalEditor(
                 clampSelection(replacementSelection, text.length)
             }
         if (current != text || state.selection != restored) {
+            if (current != text) externalRevision++
             state.edit {
                 replace(0, length, text)
                 selection = restored
@@ -2014,6 +2018,7 @@ internal class JournalEditor(
     internal fun adoptExternal(text: String, replacementSelection: TextRange) {
         if (text == lastSyncedText) return
         lastSyncedText = text
+        externalRevision++
         if (state.text.toString() == text) return
         val clamped = clampSelection(replacementSelection, text.length)
         state.edit {

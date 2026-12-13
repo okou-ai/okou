@@ -310,6 +310,49 @@ internal class ChatComposerReceiveContentTest {
         assertEquals(setOf(1), partition.consumedItemIndices)
     }
 
+    @Test
+    fun multiUriOrMixedNonTextClipsDoNotForwardSharedClipMimeHint() {
+        val authority = "com.external.receive.multihint"
+        val first = Uri.parse("content://$authority/photo.png")
+        val second = Uri.parse("content://$authority/report.pdf")
+        registerTypedProvider(authority, mapOf("photo.png" to "image/png"))
+
+        val multiUriClip =
+            ClipData(ClipDescription("files", arrayOf("image/png")), ClipData.Item(first)).apply {
+                addItem(ClipData.Item(second))
+            }
+        val multiPartition = partitionReceivedClipData(app, multiUriClip)
+        assertEquals(listOf(first, second), multiPartition.attachments.map { it.uri })
+        assertTrue(multiPartition.attachments.all { it.clipMimeHint == null })
+
+        val mixedRejectedUriClip =
+            ClipData(
+                    ClipDescription("mixed", arrayOf("image/png")),
+                    ClipData.Item(Uri.parse("file:///tmp/photo.png")),
+                )
+                .apply { addItem(ClipData.Item(second)) }
+        val rejectedPartition = partitionReceivedClipData(app, mixedRejectedUriClip)
+        assertEquals(listOf(second), rejectedPartition.attachments.map { it.uri })
+        assertNull(rejectedPartition.attachments.single().clipMimeHint)
+    }
+
+    @Test
+    fun singleItemWithHtmlTextAlongsideUriAttachesFileAndLeavesItemUnconsumed() {
+        val authority = "com.external.receive.htmlitem"
+        val image = Uri.parse("content://$authority/photo.png")
+        registerTypedProvider(authority, mapOf("photo.png" to "image/png"))
+
+        val clip =
+            ClipData(
+                ClipDescription("html-image", arrayOf("text/html", "image/png")),
+                ClipData.Item("", "<b>Photo caption</b>", null, image),
+            )
+        val partition = partitionReceivedClipData(app, clip)
+        assertEquals(listOf(image), partition.attachments.map { it.uri })
+        assertEquals("image/png", partition.attachments.single().clipMimeHint)
+        assertTrue(partition.consumedItemIndices.isEmpty())
+    }
+
     private fun registerTypedProvider(authority: String, types: Map<String, String>) {
         registerProvider(
             authority,

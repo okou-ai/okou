@@ -59,6 +59,7 @@ internal fun partitionReceivedClipData(
     val acceptedUris = mutableListOf<Uri>()
     val consumedItemIndices = mutableSetOf<Int>()
     var hasUnconsumedText = false
+    var hasOtherNonTextItem = false
 
     for (index in 0 until itemCount) {
         val item = clipData.getItemAt(index)
@@ -66,7 +67,8 @@ internal fun partitionReceivedClipData(
         if (
             uri == null || item.intent != null || !isAllowedSharedUri(context, uri, ownAuthorities)
         ) {
-            if (item.text != null) hasUnconsumedText = true
+            if (item.hasDistinctText(uri)) hasUnconsumedText = true
+            if (uri != null || item.intent != null) hasOtherNonTextItem = true
             continue
         }
 
@@ -74,10 +76,12 @@ internal fun partitionReceivedClipData(
             try {
                 resolver.getType(uri)
             } catch (_: SecurityException) {
-                if (item.text != null) hasUnconsumedText = true
+                if (item.hasDistinctText(uri)) hasUnconsumedText = true
+                hasOtherNonTextItem = true
                 continue
             } catch (_: IllegalArgumentException) {
-                if (item.text != null) hasUnconsumedText = true
+                if (item.hasDistinctText(uri)) hasUnconsumedText = true
+                hasOtherNonTextItem = true
                 continue
             }
 
@@ -91,14 +95,14 @@ internal fun partitionReceivedClipData(
                     emptyArray()
                 }
             if (streamTypes.none { it.toConcreteMimeType() != null }) {
-                if (item.text != null) hasUnconsumedText = true
+                if (item.hasDistinctText(uri)) hasUnconsumedText = true
+                hasOtherNonTextItem = true
                 continue
             }
         }
 
         acceptedUris += uri
-        val itemText = item.text
-        if (!itemText.isNullOrEmpty() && itemText.toString() != uri.toString()) {
+        if (item.hasDistinctText(uri)) {
             hasUnconsumedText = true
         } else {
             consumedItemIndices += index
@@ -107,7 +111,10 @@ internal fun partitionReceivedClipData(
 
     if (acceptedUris.isEmpty()) return ClipDataPartition(emptyList(), emptySet())
 
-    val clipMimeHint = resolveClipDescriptionMimeHint(clipData.description, hasUnconsumedText)
+    val clipMimeHint =
+        if (acceptedUris.size == 1 && !hasOtherNonTextItem) {
+            resolveClipDescriptionMimeHint(clipData.description, hasUnconsumedText)
+        } else null
     val attachments = acceptedUris.map { uri ->
         IncomingAttachmentSource(
             uri = uri,
@@ -116,6 +123,15 @@ internal fun partitionReceivedClipData(
         )
     }
     return ClipDataPartition(attachments, consumedItemIndices)
+}
+
+private fun ClipData.Item.hasDistinctText(uri: Uri? = null): Boolean {
+    val plain = text
+    if (!plain.isNullOrEmpty() && (uri == null || plain.toString() != uri.toString())) {
+        return true
+    }
+    val html = htmlText
+    return !html.isNullOrEmpty() && (uri == null || html != uri.toString())
 }
 
 private fun resolveClipDescriptionMimeHint(
