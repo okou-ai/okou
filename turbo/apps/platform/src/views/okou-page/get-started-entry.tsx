@@ -35,6 +35,7 @@ import {
   withDailyCheckin,
   summarizeGetStarted,
   getStartedMenuOpen$,
+  getStartedProgress$,
   getStartedQuests$,
   getStartedSummary$,
   rewardsNoteOpen$,
@@ -686,12 +687,45 @@ function GetStartedEntrySkeleton() {
   );
 }
 
-function GetStartedMenu() {
-  const { t } = useTranslation();
+function useQuestPanel() {
   const native = useLoadable(dailyCheckin$);
   const receipt = native.state === "hasData" ? native.data : null;
   const questsLoadable = useLastLoadable(getStartedQuests$);
   const summaryLoadable = useLastLoadable(getStartedSummary$);
+  const otherQuests =
+    questsLoadable.state === "hasData" ? questsLoadable.data : [];
+  const quests = receipt ? withDailyCheckin(otherQuests, receipt) : otherQuests;
+  const campaignStreak =
+    summaryLoadable.state === "hasData"
+      ? summaryLoadable.data.checkinStreak
+      : 0;
+  const summary = summarizeGetStarted(
+    quests,
+    receipt?.streak ?? campaignStreak,
+  );
+  const failed =
+    questsLoadable.state === "hasError" || summaryLoadable.state === "hasError";
+  const loading =
+    questsLoadable.state === "loading" || summaryLoadable.state === "loading";
+  return {
+    quests,
+    summary,
+    hasCampaign: otherQuests.length > 0,
+    failed: !receipt && failed,
+    loading: !receipt && !failed && loading,
+    retry:
+      failed ||
+      native.state === "hasError" ||
+      (!loading && native.state === "hasData"),
+  };
+}
+
+function GetStartedMenu() {
+  const { t } = useTranslation();
+  const entry = useLastLoadable(getStartedProgress$);
+  const progress = entry.state === "hasData" ? entry.data : null;
+  const panel = useQuestPanel();
+  const { quests, summary, hasCampaign } = panel;
   const menuOpen = useGet(getStartedMenuOpen$);
   const setMenuOpen = useSet(setGetStartedMenuOpen$);
   const setMenuTrigger = useSet(setGetStartedMenuTrigger$);
@@ -710,31 +744,14 @@ function GetStartedMenu() {
     setConnectOpen(true);
   });
 
-  if (
-    !receipt &&
-    (questsLoadable.state === "hasError" ||
-      summaryLoadable.state === "hasError")
-  ) {
+  if (entry.state === "hasError" || (!progress && panel.failed)) {
     return null;
   }
-  if (
-    !receipt &&
-    (questsLoadable.state !== "hasData" || summaryLoadable.state !== "hasData")
-  ) {
+  if (entry.state === "loading" || (!progress && panel.loading)) {
     return <GetStartedEntrySkeleton />;
   }
-  const otherQuests =
-    questsLoadable.state === "hasData" ? questsLoadable.data : [];
-  const quests = receipt ? withDailyCheckin(otherQuests, receipt) : otherQuests;
-  const campaignStreak =
-    summaryLoadable.state === "hasData"
-      ? summaryLoadable.data.checkinStreak
-      : 0;
-  const summary = summarizeGetStarted(
-    quests,
-    receipt?.streak ?? campaignStreak,
-  );
-  if (summary.total === 0) {
+  const counter = hasCampaign ? summary : (progress ?? summary);
+  if (counter.total === 0) {
     return null;
   }
   const imessageQuest = quests.find((quest) => {
@@ -756,7 +773,7 @@ function GetStartedMenu() {
             />
           }
         >
-          <QuestRing completed={summary.completed} total={summary.total} />
+          <QuestRing completed={counter.completed} total={counter.total} />
           <span className="text-[13px] font-medium">
             {t(($) => {
               return $.chat.homePage.getStarted.title;
@@ -768,16 +785,38 @@ function GetStartedMenu() {
               ($) => {
                 return $.chat.homePage.getStarted.stepCount;
               },
-              { completed: summary.completed, total: summary.total },
+              { completed: counter.completed, total: counter.total },
             )}
           </span>
         </DropdownMenuTrigger>
-        <GetStartedPanel
-          hasCampaign={otherQuests.length > 0}
-          quests={quests}
-          summary={summary}
-          handoffs={handoffs}
-        />
+        {quests.length === 0 ? (
+          <DropdownMenuContent
+            align="end"
+            className="w-[420px] rounded-[16px] p-2"
+          >
+            {panel.retry ? (
+              <DropdownMenuItem
+                onClick={() => {
+                  setMenuOpen(true);
+                }}
+                closeOnClick={false}
+              >
+                {t(($) => {
+                  return $.chat.workspace.retry;
+                })}
+              </DropdownMenuItem>
+            ) : (
+              <Skeleton className="h-12 w-full" aria-busy="true" />
+            )}
+          </DropdownMenuContent>
+        ) : (
+          <GetStartedPanel
+            hasCampaign={hasCampaign}
+            quests={quests}
+            summary={summary}
+            handoffs={handoffs}
+          />
+        )}
       </DropdownMenu>
       <GetStartedQuestIntroDialog onInvite={handoffs.invite} />
       {/* The link is only read when the quest dialog opens. */}

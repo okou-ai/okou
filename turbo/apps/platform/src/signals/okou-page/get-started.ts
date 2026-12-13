@@ -17,7 +17,10 @@ import { accept } from "../../lib/accept.ts";
 import { onRef, resetSignal, settle } from "../utils.ts";
 import { reloadAccountMenuCreditBalances$ } from "./billing.ts";
 import { setAblyInvalidationLoop$ } from "../realtime.ts";
-import { agentPhoneLinkStatus$ } from "./agentphone.ts";
+import {
+  agentPhoneConnectDialogOpen$,
+  agentPhoneLinkStatus$,
+} from "./agentphone.ts";
 import { reloadSlackOrg$, slackOrgData$ } from "./slack.ts";
 import { orgPlanCapabilities$ } from "./org-plan-capabilities.ts";
 
@@ -42,11 +45,30 @@ const PENDING_QUEST_KEYS: ReadonlySet<GetStartedQuestKey> = new Set([
 ]);
 
 const reloadVersion$ = state(0);
+const menuVersion$ = state<{ page: number; reload: number } | null>(null);
+// New App -> old API. Remove the 404 path and client-side reconciliation
+// together when pre-progress APIs no longer serve or qualify for rollback.
+export const getStartedProgress$ = computed(async (get) => {
+  get(reloadVersion$);
+  await get(authenticatedIdentity$);
+  const response = await accept(
+    get(apiClient$)(getStartedContract).progress(),
+    [200, 403, 404],
+    undefined,
+    { showErrorToast: false },
+  );
+  if (response.status === 403) {
+    return { completed: 0, total: 0 };
+  }
+  return response.status === 200 ? response.body : null;
+});
+
 const completedCheckin$ = state<{
   userId: string;
   receipt: DailyCheckinStatus;
 } | null>(null);
 const observedCheckin$ = computed(async (get) => {
+  get(menuVersion$);
   get(reloadVersion$);
   await get(authenticatedIdentity$);
   const response = await accept(
@@ -58,7 +80,16 @@ const observedCheckin$ = computed(async (get) => {
   return response.status === 200 ? response.body : null;
 });
 export const dailyCheckin$ = computed(async (get) => {
-  const observed = await get(observedCheckin$);
+  const progress = await get(getStartedProgress$);
+  if (progress && !get(getStartedMenuOpen$)) {
+    return null;
+  }
+  // The full response already contains today's status and streak. Keep the
+  // independent check-in available when the reward catalog cannot be read.
+  const observed =
+    progress && (await get(getStartedStatus$))
+      ? null
+      : await get(observedCheckin$);
   const latest = get(completedCheckin$);
   if (latest && latest.userId === (await get(authenticatedIdentity$)).userId) {
     if (observed) {
@@ -76,17 +107,38 @@ export const dailyCheckin$ = computed(async (get) => {
   return observed;
 });
 
-const getStartedStatus$ = computed(
+const campaignStatus$ = computed(
   async (get): Promise<GetStartedStatus | null> => {
+    get(menuVersion$);
     get(reloadVersion$);
     await get(authenticatedIdentity$);
     const response = await accept(
       get(apiClient$)(getStartedContract).status(),
-      [200, 403, 404],
+      [200, 403, 404, 503],
       undefined,
       { showErrorToast: false },
     );
     return response.status === 200 ? response.body : null;
+  },
+);
+// Closed dialogs are mounted alongside the trigger. Their subscriptions
+// must not fetch the panel until a surface actually needs it.
+const getStartedStatus$ = computed(
+  async (get): Promise<GetStartedStatus | null> => {
+    // Dismissal must not replace a newer panel count with an old home count.
+    // A page change or realtime refresh retires the panel snapshot.
+    const menu = get(menuVersion$);
+    if (
+      (menu?.page === get(pageVersion$) &&
+        menu.reload === get(reloadVersion$)) ||
+      get(getStartedMenuOpen$) ||
+      get(questIntroKey$) ||
+      get(agentPhoneConnectDialogOpen$) ||
+      get(checkinConfirmation$)?.open
+    ) {
+      return get(campaignStatus$);
+    }
+    return (await get(getStartedProgress$)) ? null : get(campaignStatus$);
   },
 );
 const reloadGetStarted$ = command(({ set }) => {
@@ -118,7 +170,7 @@ export const setGetStartedMenuOpen$ = command(({ get, set }, open: boolean) => {
   set(menuOpenPageVersion$, open ? get(pageVersion$) : null);
   if (open) {
     set(reloadSlackOrg$);
-    set(reloadGetStarted$);
+    set(menuVersion$, { page: get(pageVersion$), reload: get(reloadVersion$) });
   }
 });
 
@@ -201,6 +253,10 @@ export const getStartedQuests$ = computed(
       }
       return { ...quest, status };
     });
+    // New APIs already account for plan eligibility and pre-existing links.
+    if (data.progress) {
+      return mappedQuests;
+    }
     const hasInviteQuest = mappedQuests.some((quest) => {
       return quest.key === "invite";
     });
@@ -399,6 +455,7 @@ const claimGetStartedCheckin$ = command(
     );
     signal.throwIfAborted();
     if (result.status === 202 && result.body.checkin) {
+      set(reloadGetStarted$);
       set(completedCheckin$, {
         userId: identity.userId,
         receipt: result.body.checkin,
@@ -444,21 +501,21 @@ export const checkInGetStarted$ = command(
 /** An authenticated app daemon; reward availability never delays route readiness. */
 export const setupGetStartedRewards$ = command(
   ({ set }, signal: AbortSignal): void => {
-    set(
-      setAblyInvalidationLoop$,
-      {
-        topic: GET_STARTED_REWARDS_CHANGED_EVENT,
-        invalidations: [reloadGetStarted$],
-      },
-      signal,
-    );
-    set(
-      setAblyInvalidationLoop$,
-      {
-        topic: "billing:changed",
-        invalidations: [reloadGetStarted$],
-      },
-      signal,
-    );
+    for (const topic of [
+      GET_STARTED_REWARDS_CHANGED_EVENT,
+      "billing:changed",
+      "slack:changed",
+      "agentphone:changed",
+    ] as const) {
+      set(
+        setAblyInvalidationLoop$,
+        {
+          topic,
+          scope: topic === "slack:changed" ? "org" : "user",
+          invalidations: [reloadGetStarted$],
+        },
+        signal,
+      );
+    }
   },
 );

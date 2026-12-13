@@ -2,6 +2,8 @@ import {
   getStartedClaimSchema,
   getStartedQuestKeySchema,
   type GetStartedStatus,
+  type GetStartedQuestKey,
+  type GetStartedProgress,
 } from "@okouai/api-contracts/contracts/get-started";
 import { GET_STARTED_REWARDS } from "../../lib/get-started-constants";
 import {
@@ -10,9 +12,14 @@ import {
 } from "@okouai/db/schema/get-started-task";
 import { getStartedClaims } from "@okouai/db/schema/get-started-claim";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
+import { slackOrgInstallations } from "@okouai/db/schema/slack-org-installation";
+import { agentphoneUserLinks } from "@okouai/db/schema/agentphone-user-link";
+import { dailyCheckIns } from "@okouai/db/schema/daily-check-in";
+import { optionalEnv } from "../../lib/env";
 import { command } from "ccstate";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import {
+  type SQL,
   and,
   or,
   eq,
@@ -21,6 +28,7 @@ import {
   isNull,
   inArray,
   notExists,
+  exists,
   desc,
   notLike,
   sum,
@@ -30,6 +38,7 @@ import {
 import { array, number, object, string } from "zod";
 import {
   pgTextDecoder,
+  pgBooleanDecoder,
   nullableDriverValueDecoder,
   zodDriverValueDecoder,
 } from "../../lib/db-structured-result";
@@ -59,7 +68,76 @@ interface TaskIdentity {
   showInvites: boolean;
 }
 
-function taskSources({ userId, orgId, admin }: TaskIdentity) {
+const eventType = sql`${tasks.input}->>'type'`;
+
+function factScope({ userId, orgId, admin }: TaskIdentity) {
+  return or(
+    and(eq(tasks.userId, userId), ne(eventType, "slack.oauth-authorized")),
+    admin
+      ? and(eq(tasks.orgId, orgId), eq(eventType, "slack.oauth-authorized"))
+      : undefined,
+  );
+}
+
+function linkChecks({ userId, orgId, admin }: TaskIdentity) {
+  const db = new QueryBuilder();
+  return {
+    slackInstalled: admin
+      ? exists(
+          db
+            .select({ orgId: slackOrgInstallations.orgId })
+            .from(slackOrgInstallations)
+            .where(eq(slackOrgInstallations.orgId, orgId)),
+        ).mapWith(pgBooleanDecoder)
+      : sql`false`.mapWith(pgBooleanDecoder),
+    phoneLinked: exists(
+      db
+        .select({ userId: agentphoneUserLinks.userId })
+        .from(agentphoneUserLinks)
+        .where(
+          and(
+            eq(agentphoneUserLinks.userId, userId),
+            eq(agentphoneUserLinks.orgId, orgId),
+          ),
+        ),
+    ).mapWith(pgBooleanDecoder),
+  };
+}
+
+function visibleKeys({ admin, showInvites }: TaskIdentity, phoneDone: boolean) {
+  return getStartedQuestKeySchema.options.filter((key) => {
+    return (
+      (key !== "invite" || (admin && showInvites)) &&
+      (key !== "slack" || admin) &&
+      (key !== "imessage" ||
+        phoneDone ||
+        optionalEnv("AGENTPHONE_PHONE_NUMBER") !== undefined)
+    );
+  });
+}
+
+function claimScope({ userId, orgId, admin }: TaskIdentity) {
+  return or(
+    eq(getStartedClaims.beneficiaryUserId, userId),
+    admin
+      ? and(
+          eq(getStartedClaims.questKey, "slack"),
+          eq(getStartedClaims.orgId, orgId),
+        )
+      : undefined,
+  );
+}
+
+function paymentScope({ userId, orgId, admin }: TaskIdentity) {
+  return or(
+    eq(payments.beneficiaryUserId, userId),
+    admin
+      ? and(isNull(payments.beneficiaryUserId), eq(payments.orgId, orgId))
+      : undefined,
+  );
+}
+
+function taskSources(identity: TaskIdentity) {
   const db = new QueryBuilder();
   const owned = db.$with("owned_claims").as(
     db
@@ -78,20 +156,7 @@ function taskSources({ userId, orgId, admin }: TaskIdentity) {
         completedAt: getStartedClaims.completedAt,
       })
       .from(getStartedClaims)
-      .where(
-        and(
-          ne(getStartedClaims.questKey, "share"),
-          or(
-            eq(getStartedClaims.beneficiaryUserId, userId),
-            admin
-              ? and(
-                  eq(getStartedClaims.questKey, "slack"),
-                  eq(getStartedClaims.orgId, orgId),
-                )
-              : undefined,
-          ),
-        ),
-      ),
+      .where(and(ne(getStartedClaims.questKey, "share"), claimScope(identity))),
   );
   const paid = db.$with("paid").as(
     db
@@ -129,39 +194,17 @@ function taskSources({ userId, orgId, admin }: TaskIdentity) {
             sourceEventId: payments.sourceEventId,
           })
           .from(payments)
-          .where(
-            or(
-              eq(payments.beneficiaryUserId, userId),
-              admin
-                ? and(
-                    isNull(payments.beneficiaryUserId),
-                    eq(payments.orgId, orgId),
-                  )
-                : undefined,
-            ),
-          ),
+          .where(paymentScope(identity)),
       ),
   );
-  const eventType = sql`${tasks.input}->>'type'`;
-  const facts = db.$with("facts").as(
-    db
-      .select({ id: tasks.id, input: tasks.input })
-      .from(tasks)
-      .where(
-        or(
-          and(
-            eq(tasks.userId, userId),
-            ne(eventType, "slack.oauth-authorized"),
-          ),
-          admin
-            ? and(
-                eq(tasks.orgId, orgId),
-                eq(eventType, "slack.oauth-authorized"),
-              )
-            : undefined,
-        ),
-      ),
-  );
+  const facts = db
+    .$with("facts")
+    .as(
+      db
+        .select({ id: tasks.id, input: tasks.input })
+        .from(tasks)
+        .where(factScope(identity)),
+    );
 
   return { owned, paid, facts };
 }
@@ -349,6 +392,138 @@ function recentGrants(
     .as("history");
 }
 
+function anyMatch(first: SQL, second: SQL) {
+  return sql`${or(first, second)}`.mapWith(pgBooleanDecoder);
+}
+
+// Probe the indexed source tables directly so a matching event can stop each
+// search. Pending runs, invitation observations and reward amounts are panel data.
+export const readGetStartedProgress$ = command(
+  async (
+    { get },
+    identity: TaskIdentity,
+    signal: AbortSignal,
+  ): Promise<GetStartedProgress> => {
+    const db = get(db$);
+    const { userId, admin, showInvites } = identity;
+
+    const day = getStartedUtcDay(nowDate());
+    const links = linkChecks(identity);
+    const completed = (key: GetStartedQuestKey, kind: string) => {
+      const recorded = db
+        .select({ id: tasks.id })
+        .from(tasks)
+        .where(
+          and(
+            key === "slack"
+              ? eq(tasks.orgId, identity.orgId)
+              : eq(tasks.userId, userId),
+            eq(eventType, kind),
+            key === "invite"
+              ? ne(
+                  sql`${tasks.input}->>'userId'`,
+                  sql`${tasks.input}->>'inviteeUserId'`,
+                )
+              : undefined,
+          ),
+        );
+      const legacy = db
+        .select({ id: getStartedClaims.id })
+        .from(getStartedClaims)
+        .where(
+          and(
+            claimScope(identity),
+            eq(getStartedClaims.questKey, key),
+            eq(getStartedClaims.status, "granted"),
+            notLike(getStartedClaims.rewardKey, "[%"),
+          ),
+        );
+      // Only payments without a visible source fact can supply an extra completion.
+      const invoice = db
+        .select({ id: payments.id })
+        .from(payments)
+        .where(
+          and(
+            paymentScope(identity),
+            eq(payments.questKey, key),
+            notLike(payments.rewardKey, "[%"),
+            notExists(
+              db
+                .select({ id: tasks.id })
+                .from(tasks)
+                .where(
+                  and(
+                    eq(tasks.id, payments.sourceEventId),
+                    factScope(identity),
+                  ),
+                ),
+            ),
+          ),
+        );
+      return exists(recorded.unionAll(legacy).unionAll(invoice)).mapWith(
+        pgBooleanDecoder,
+      );
+    };
+    const [done] = await db
+      .select({
+        connector: completed("connector", "connector.oauth-authorized"),
+        workflow: completed("workflow", "workflow.run-completed"),
+        slack: admin
+          ? anyMatch(
+              links.slackInstalled,
+              completed("slack", "slack.oauth-authorized"),
+            )
+          : sql`false`.mapWith(pgBooleanDecoder),
+        invite:
+          admin && showInvites
+            ? completed("invite", "invitation.accepted")
+            : sql`false`.mapWith(pgBooleanDecoder),
+        imessage: anyMatch(
+          links.phoneLinked,
+          completed("imessage", "imessage.identity-linked"),
+        ),
+        checkin: anyMatch(
+          exists(
+            db
+              .select({ day: dailyCheckIns.utcDay })
+              .from(dailyCheckIns)
+              .where(
+                and(
+                  eq(dailyCheckIns.userId, userId),
+                  eq(dailyCheckIns.utcDay, day),
+                ),
+              ),
+          ),
+          exists(
+            db
+              .select({ id: getStartedClaims.id })
+              .from(getStartedClaims)
+              .where(
+                and(
+                  eq(getStartedClaims.actorUserId, userId),
+                  eq(getStartedClaims.questKey, "checkin"),
+                  eq(getStartedClaims.status, "granted"),
+                  eq(getStartedClaims.sourceKey, day),
+                ),
+              ),
+          ),
+        ),
+      })
+      .from(sql`(values (1)) as entry`);
+    signal.throwIfAborted();
+    if (!done) {
+      throw new Error("Missing task progress");
+    }
+    const keys = visibleKeys(identity, done.imessage);
+    return {
+      completed: keys.filter((key) => {
+        return done[key];
+      }).length,
+      total: keys.length,
+    };
+  },
+);
+
 export const readGetStartedStatus$ = command(
   async (
     { get },
@@ -356,7 +531,7 @@ export const readGetStartedStatus$ = command(
     catalog: RewardCatalog,
     signal: AbortSignal,
   ): Promise<GetStartedStatus> => {
-    const { userId, admin, showInvites } = identity;
+    const { userId } = identity;
     const at = nowDate();
     const db = get(db$);
     const sources = taskSources(identity);
@@ -399,6 +574,7 @@ export const readGetStartedStatus$ = command(
     const progressQuery = db
       .with(owned, paid, facts, completions, pending, keys)
       .select({
+        ...linkChecks(identity),
         checkinDays: sql`array${history}`.mapWith(
           zodDriverValueDecoder(array(string())),
         ),
@@ -413,6 +589,41 @@ export const readGetStartedStatus$ = command(
       throw new Error("Task progress query returned no summary");
     }
     const checkin = checkinStatus(day, row.checkinDays);
+    const phoneDone =
+      row.phoneLinked ||
+      row.groups.some((g) => {
+        return g.key === "imessage" && g.completed > 0;
+      });
+    const quests = visibleKeys(identity, phoneDone).map((key) => {
+      const rule = GET_STARTED_REWARDS[key];
+      const group = row.groups.find((g) => {
+        return g.key === key;
+      });
+      const linked =
+        (key === "slack" && row.slackInstalled) ||
+        (key === "imessage" && row.phoneLinked);
+      const completedCount =
+        key === "checkin"
+          ? Number(checkin.checkedInToday)
+          : Math.min(
+              Math.max(group?.completed ?? 0, Number(linked)),
+              rule.limit ?? Infinity,
+            );
+      return {
+        key,
+        rewardAmount: catalog.rewards[key],
+        rewardTarget: rule.target,
+        limit: rule.limit,
+        claimedCount: group?.paid ?? 0,
+        completedCount,
+        earnedCredits: group?.credits ?? 0,
+        pendingCount: group?.pending ?? 0,
+        canEarnMore:
+          key === "checkin"
+            ? !checkin.checkedInToday
+            : rule.limit === null || completedCount < rule.limit,
+      };
+    });
     return {
       serverNow: at.toISOString(),
       nextResetAt: new Date(
@@ -421,37 +632,13 @@ export const readGetStartedStatus$ = command(
       claimedToday: checkin.checkedInToday,
       checkinStreak: checkin.streak,
       recentGrants: row.recent,
-      quests: getStartedQuestKeySchema.options
-        .filter((key) => {
-          return (
-            (key !== "invite" || (admin && showInvites)) &&
-            (key !== "slack" || admin)
-          );
-        })
-        .map((key) => {
-          const rule = GET_STARTED_REWARDS[key];
-          const group = row.groups.find((g) => {
-            return g.key === key;
-          });
-          const completedCount =
-            key === "checkin"
-              ? Number(checkin.checkedInToday)
-              : Math.min(group?.completed ?? 0, rule.limit ?? Infinity);
-          return {
-            key,
-            rewardAmount: catalog.rewards[key],
-            rewardTarget: rule.target,
-            limit: rule.limit,
-            claimedCount: group?.paid ?? 0,
-            completedCount,
-            earnedCredits: group?.credits ?? 0,
-            pendingCount: group?.pending ?? 0,
-            canEarnMore:
-              key === "checkin"
-                ? !checkin.checkedInToday
-                : rule.limit === null || completedCount < rule.limit,
-          };
-        }),
+      quests,
+      progress: {
+        completed: quests.filter((q) => {
+          return q.completedCount > 0;
+        }).length,
+        total: quests.length,
+      },
     };
   },
 );
