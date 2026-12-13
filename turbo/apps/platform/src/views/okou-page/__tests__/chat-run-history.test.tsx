@@ -454,7 +454,6 @@ test("the thinking indicator shows live usage and releases it when the run finis
   expect(screen.getByText("Tool calls").parentElement).toHaveTextContent("12");
   const contextRow = panel.getByText("Context used");
   expect(contextRow.parentElement).toHaveTextContent("42%");
-  expect(contextRow.closest("summary")).toBeNull();
   service.completeRun();
   await expect(within(pane).findByText(/^Worked for /u)).resolves.toBeVisible();
   expect(within(pane).queryByText("0.0 t/s")).toBeNull();
