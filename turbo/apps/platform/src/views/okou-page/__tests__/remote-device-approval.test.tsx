@@ -1052,13 +1052,13 @@ function mockResourceDevice() {
     host: "office",
     os: "macOS",
     cores: 12,
-    link: { transport: "Loopback" },
+    link: { transport: "Relay", country: "US", colo: "SEA" },
     cpuIdle: 50,
     load: 1,
     memoryAvailable: 2 ** 30,
     memoryTotal: 2 ** 33,
-    diskAvailable: null,
-    diskTotal: null,
+    diskAvailable: 2 ** 31,
+    diskTotal: 2 ** 33,
     gpu: null,
     rx: 10,
     tx: 200,
@@ -1105,7 +1105,7 @@ function mockResourceHost() {
     supportedCapabilities: [],
     permissions: { accessibility: true, screenRecording: true },
   });
-  let current = host;
+  let current: ComputerUseHost = { ...host, ablyLatencyMs: 37 };
   context.mocks.api(computerUseHostsContract.list, ({ respond }) => {
     return respond(200, { hosts: [current] });
   });
@@ -1129,24 +1129,40 @@ test("online resource usage opens live device details independently of managemen
     "button",
     /Build Mac.*Resources.*50%.*88%/,
   );
+  expect(within(preview).getByText("37 ms")).toBeInTheDocument();
+  expect(screen.queryByText("↑ 200 B/s · ↓ 10 B/s")).not.toBeInTheDocument();
   await user.hover(preview);
   const details = within(
     await screen.findByRole("dialog", { name: "Build Mac · Resources" }),
   );
-  await details.findByText("83%");
-  expect(details.getByText("1 GiB")).toBeInTheDocument();
+  await details.findByText("17%");
+  expect(details.getByTitle("macOS · office")).toBeInTheDocument();
+  expect(details.getByText("12 × CPU · Load 1.0")).toBeInTheDocument();
+  expect(details.getByText("7 GiB / 8 GiB")).toBeInTheDocument();
+  expect(details.getByText("6 GiB / 8 GiB")).toBeInTheDocument();
+  expect(details.getByRole("meter", { name: "Memory used" })).toHaveAttribute(
+    "aria-valuenow",
+    "88",
+  );
+  expect(details.getByRole("meter", { name: "Disk used" })).toHaveAttribute(
+    "aria-valuenow",
+    "75",
+  );
+  expect(details.getByText("US")).toBeInTheDocument();
+  expect(details.getByText("SEA")).toBeInTheDocument();
+  expect(details.getByText("↑ 200 B/s · ↓ 10 B/s")).toBeInTheDocument();
   expect(preview).toHaveTextContent("17%");
   expect(screen.queryByText("Rename")).not.toBeInTheDocument();
   await user.unhover(preview);
   await waitFor(() => {
-    expect(screen.queryByText("83%")).not.toBeInTheDocument();
+    expect(screen.queryByTitle("macOS · office")).not.toBeInTheDocument();
   });
   await user.click(preview);
-  await screen.findByText("83%");
+  await screen.findByTitle("macOS · office");
   await user.keyboard("{Escape}");
   await user.click(screen.getByLabelText("More options for Build Mac"));
   await screen.findByText("Rename");
-  expect(screen.queryByText("83%")).not.toBeInTheDocument();
+  expect(screen.queryByTitle("macOS · office")).not.toBeInTheDocument();
   await user.keyboard("{Escape}");
   disconnect();
   await screen.findByText("Offline");

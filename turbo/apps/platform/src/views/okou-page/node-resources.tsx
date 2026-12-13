@@ -1,3 +1,4 @@
+import { Meter } from "@base-ui/react/meter";
 import {
   Popover,
   PopoverContent,
@@ -6,7 +7,14 @@ import {
   cn,
 } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
-import { Cpu, MemoryStick } from "lucide-react";
+import {
+  Cpu,
+  HardDrive,
+  type LucideIcon,
+  MemoryStick,
+  Network,
+} from "lucide-react";
+import type { ReactNode } from "react";
 import { mobileChatViewport$ } from "../../signals/okou-page/pwa-navigation.ts";
 import { useTranslation } from "react-i18next";
 import {
@@ -23,7 +31,124 @@ function size(bytes: number) {
   return `${Number((bytes / 1024 ** unit).toFixed(1))} ${["B", "KiB", "MiB", "GiB"][unit]}`;
 }
 
-function Meter({
+function usedPercent(available: number, total: number) {
+  return Math.round(100 * (Math.max(0, total - available) / total));
+}
+
+function capacity(available: number, total: number) {
+  return {
+    value: usedPercent(available, total),
+    detail: `${size(Math.max(0, total - available))} / ${size(total)}`,
+  };
+}
+
+function UsageMeter({
+  icon: Icon,
+  label,
+  value,
+  detail,
+}: {
+  readonly icon: LucideIcon;
+  readonly label: string;
+  readonly value: number;
+  readonly detail: string;
+}) {
+  return (
+    <div className="grid gap-0.5">
+      <Meter.Root
+        value={value}
+        className="grid grid-cols-[1fr_auto] items-center gap-x-2.5 gap-y-1 text-[13px] font-medium"
+      >
+        <Meter.Label className="col-span-2 flex items-center gap-1.5">
+          <Icon size={16} aria-hidden className="text-muted-foreground" />
+          {label}
+        </Meter.Label>
+        <Meter.Track className="h-1.25 overflow-hidden rounded-full bg-muted-foreground/20">
+          <Meter.Indicator className="rounded-full bg-emerald-500" />
+        </Meter.Track>
+        <Meter.Value className="min-w-8 text-right" />
+      </Meter.Root>
+      <span className="text-muted-foreground">{detail}</span>
+    </div>
+  );
+}
+
+function ResourceDetails({ data }: { readonly data: ResourceSample }) {
+  const { t } = useTranslation();
+  const system = [data.os, data.host].filter(Boolean).join(" · ");
+  const { transport, country, colo } = data.link;
+  const route =
+    transport === "Relay" ? [country, colo].filter(Boolean) : [transport];
+  return (
+    <>
+      <p className="-mt-2 truncate text-muted-foreground" title={system}>
+        {system}
+      </p>
+      <div className="grid gap-3.5 border-y border-border py-3.5">
+        <UsageMeter
+          icon={Cpu}
+          label={t(($) => {
+            return $.remoteDevices.usage.cpuLabel;
+          })}
+          value={100 - data.cpuIdle}
+          detail={`${data.cores} × CPU · ${t(($) => {
+            return $.remoteDevices.usage.load;
+          })} ${data.load.toFixed(1)}`}
+        />
+        {data.memoryTotal > 0 && (
+          <UsageMeter
+            icon={MemoryStick}
+            label={t(($) => {
+              return $.remoteDevices.usage.memoryUsed;
+            })}
+            {...capacity(data.memoryAvailable, data.memoryTotal)}
+          />
+        )}
+        {data.diskAvailable !== null &&
+          data.diskTotal !== null &&
+          data.diskTotal > 0 && (
+            <UsageMeter
+              icon={HardDrive}
+              label={t(($) => {
+                return $.remoteDevices.usage.diskUsed;
+              })}
+              {...capacity(data.diskAvailable, data.diskTotal)}
+            />
+          )}
+      </div>
+      <div className="grid gap-2">
+        <h4 className="flex items-center gap-1.5 text-[13px] font-medium">
+          <Network size={16} aria-hidden className="text-muted-foreground" />
+          {t(($) => {
+            return $.remoteDevices.usage.network;
+          })}
+        </h4>
+        <div className="flex items-center gap-2">
+          {["Node", ...route, "Okou"].map((hop) => {
+            return (
+              <span
+                key={hop}
+                className="flex flex-1 items-center gap-2 after:flex-1 after:border-t-2 after:border-dotted after:border-muted-foreground/50 last:flex-none last:after:hidden"
+              >
+                {hop}
+              </span>
+            );
+          })}
+        </div>
+        <span className="text-muted-foreground">
+          {t(
+            ($) => {
+              return $.remoteDevices.usage.traffic;
+            },
+            { up: size(data.tx), down: size(data.rx) },
+          )}
+        </span>
+      </div>
+    </>
+  );
+}
+
+function CardMeter({
   label,
   value,
   detail,
@@ -62,7 +187,9 @@ export function ResourcePreview({
   id,
   name,
   online,
+  children,
 }: {
+  readonly children: ReactNode;
   readonly id: string;
   readonly name: string;
   readonly online: boolean;
@@ -112,9 +239,10 @@ export function ResourcePreview({
                 })}
               </span>
               {data && data.memoryTotal > 0
-                ? `${Math.round(100 * (1 - data.memoryAvailable / data.memoryTotal))}%`
+                ? `${usedPercent(data.memoryAvailable, data.memoryTotal)}%`
                 : "—"}
             </span>
+            {children}
           </>
         ) : (
           label
@@ -125,7 +253,7 @@ export function ResourcePreview({
         align="start"
         side={mobile ? "bottom" : "right"}
         sideOffset={8}
-        className="max-h-[var(--available-height)] w-80 max-w-[var(--available-width)] overflow-y-auto p-3"
+        className="max-h-[var(--available-height)] w-72 max-w-[var(--available-width)] overflow-y-auto p-4"
       >
         <NodeResources id={id} name={name} />
       </PopoverContent>
@@ -147,9 +275,10 @@ export function NodeResources({
   return (
     <section
       ref={mount}
+      data-preview={name !== undefined}
       data-connection-id={id}
       className={cn(
-        "@container grid gap-3 text-xs tabular-nums",
+        "@container grid grid-cols-1 gap-3 text-xs tabular-nums",
         name === undefined && "rounded-xl border border-border bg-card p-4",
       )}
     >
@@ -167,13 +296,15 @@ export function NodeResources({
             return $.remoteDevices.usage.unavailable;
           })}
         </p>
+      ) : name !== undefined ? (
+        <ResourceDetails data={data} />
       ) : (
         <>
           <p className="break-words text-muted-foreground">
             {[data.os, data.host].filter(Boolean).join(" · ")}
           </p>
           <div className="grid grid-cols-2 gap-3 @md:grid-cols-4">
-            <Meter
+            <CardMeter
               label={t(($) => {
                 return $.remoteDevices.usage.cpu;
               })}
@@ -183,7 +314,7 @@ export function NodeResources({
                 return $.remoteDevices.usage.load;
               })} ${data.load.toFixed(1)}`}
             />
-            <Meter
+            <CardMeter
               label={t(($) => {
                 return $.remoteDevices.usage.memory;
               })}
@@ -198,7 +329,7 @@ export function NodeResources({
             {data.diskAvailable !== null &&
               data.diskTotal !== null &&
               data.diskTotal > 0 && (
-                <Meter
+                <CardMeter
                   label={t(($) => {
                     return $.remoteDevices.usage.disk;
                   })}
@@ -208,7 +339,7 @@ export function NodeResources({
                 />
               )}
             {data.gpu && (
-              <Meter
+              <CardMeter
                 label={t(($) => {
                   return $.remoteDevices.usage.gpu;
                 })}

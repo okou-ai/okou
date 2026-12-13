@@ -1063,36 +1063,34 @@ function NetworkQuality({ ms }: { readonly ms: number }) {
   return (
     <span
       title={hint}
-      className="inline-flex max-w-full flex-wrap items-center gap-x-1.5"
+      className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums"
     >
-      <span className="inline-flex items-center gap-1.5">
-        <span
-          aria-hidden
-          className={cn(
-            "inline-flex items-end gap-px",
-            good
-              ? "text-emerald-600 dark:text-emerald-400"
-              : slow
-                ? "text-destructive"
-                : "text-amber-600 dark:text-amber-400",
-          )}
-        >
-          {["h-1", "h-2", "h-3", "h-4"].map((height, index) => {
-            return (
-              <span
-                key={height}
-                className={cn(
-                  "w-0.75 rounded-xs",
-                  height,
-                  index < bars ? "bg-current" : "bg-muted-foreground/25",
-                )}
-              />
-            );
-          })}
-        </span>
-        <span>{label}</span>
+      <span
+        aria-hidden
+        className={cn(
+          "inline-flex items-end gap-px",
+          good
+            ? "text-emerald-600 dark:text-emerald-400"
+            : slow
+              ? "text-destructive"
+              : "text-amber-600 dark:text-amber-400",
+        )}
+      >
+        {["h-1", "h-1.75", "h-2.5", "h-3.25"].map((height, index) => {
+          return (
+            <span
+              key={height}
+              className={cn(
+                "w-0.5 rounded-xs",
+                height,
+                index < bars ? "bg-current" : "bg-muted-foreground/25",
+              )}
+            />
+          );
+        })}
       </span>
-      <span className="whitespace-nowrap tabular-nums text-muted-foreground">
+      <span className="sr-only">{label}</span>
+      <span>
         {t(
           ($) => {
             return $.remoteDevices.latencyMs;
@@ -1145,15 +1143,19 @@ function DeviceStatus({
       : undefined;
   const online = host?.status === "online";
   const lastSeen = host?.lastSeenAt ?? paired?.lastSeenAt;
+  const latency =
+    online && host.ablyLatencyMs !== undefined ? (
+      <NetworkQuality ms={host.ablyLatencyMs} />
+    ) : null;
   return (
-    <span className="grid min-w-0 flex-1 grid-cols-1 items-center gap-x-3 gap-y-1 @2xl:grid-cols-[minmax(0,1fr)_11rem]">
+    <span className="grid min-w-0 flex-1 grid-cols-1 gap-1">
       <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium">
         <SharingLabel device={device} />
         <span className="truncate" title={device.displayName}>
           {device.displayName}
         </span>
       </span>
-      <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground @2xl:col-start-1">
+      <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
         {host && (
           <span className="inline-flex items-center gap-1.5">
             <span
@@ -1163,21 +1165,29 @@ function DeviceStatus({
               )}
               aria-hidden
             />
-            {online
-              ? t(($) => {
+            {online ? (
+              <span className="sr-only">
+                {t(($) => {
                   return $.remoteDevices.online;
-                })
-              : t(($) => {
-                  return $.remoteDevices.offline;
                 })}
+              </span>
+            ) : (
+              t(($) => {
+                return $.remoteDevices.offline;
+              })
+            )}
           </span>
         )}
-        {device.supportsResources && host?.status !== "offline" && (
+        {device.supportsResources && host?.status !== "offline" ? (
           <ResourcePreview
             id={device.id}
             name={device.displayName}
             online={online}
-          />
+          >
+            {latency}
+          </ResourcePreview>
+        ) : (
+          latency
         )}
         {!online && lastSeen && (
           <span>
@@ -1190,11 +1200,6 @@ function DeviceStatus({
           </span>
         )}
       </span>
-      {online && host.ablyLatencyMs !== undefined && (
-        <span className="text-xs @2xl:col-start-2 @2xl:row-span-2 @2xl:row-start-1 @2xl:text-sm">
-          <NetworkQuality ms={host.ablyLatencyMs} />
-        </span>
-      )}
     </span>
   );
 }

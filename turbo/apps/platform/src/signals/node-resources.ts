@@ -98,7 +98,7 @@ const readResources$ = command(
   async (
     { get, set },
     id: string,
-    mode: "summary" | "live",
+    mode: "summary" | "preview" | "card",
     signal: AbortSignal,
   ) => {
     const issued = await accept(
@@ -148,7 +148,8 @@ const readResources$ = command(
         if (mode === "summary") {
           return value;
         }
-        const [ping] = await Promise.allSettled([session.ping()]);
+        const [ping] =
+          mode === "card" ? await Promise.allSettled([session.ping()]) : [];
         signal.throwIfAborted();
         if (get(summaries$).has(id)) {
           set(updateSummary$, id, value);
@@ -158,7 +159,7 @@ const readResources$ = command(
           sample: {
             ...value,
             latency:
-              ping.status === "fulfilled" ? Math.round(ping.value) : null,
+              ping?.status === "fulfilled" ? Math.round(ping.value) : null,
           },
         });
       }
@@ -240,6 +241,7 @@ export const mountResources$ = onRef(
     if (!id) {
       return;
     }
+    const mode = element.dataset.preview === "true" ? "preview" : "card";
     const follow = () => {
       const signal = set(resetViewer$, parent);
       set(current$, { id, sample: undefined });
@@ -249,7 +251,7 @@ export const mountResources$ = onRef(
       setLoop(
         async () => {
           const [read] = await Promise.allSettled([
-            set(readResources$, id, "live", signal),
+            set(readResources$, id, mode, signal),
           ]);
           signal.throwIfAborted();
           if (get(summaries$).has(id)) {
