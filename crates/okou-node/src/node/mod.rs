@@ -15,6 +15,7 @@ pub mod http;
 pub mod link_relay;
 pub(crate) mod link_webrtc;
 pub mod link_ws;
+pub(crate) mod mux;
 pub mod pipe;
 mod registry;
 mod resources;
@@ -26,6 +27,7 @@ pub mod session;
 pub mod shell;
 mod terminal;
 pub mod ticket;
+pub(crate) mod wake;
 
 /// Advertised in host registration so the API only issues tunnel wakes and
 /// tickets to nodes that speak protocol v2.
