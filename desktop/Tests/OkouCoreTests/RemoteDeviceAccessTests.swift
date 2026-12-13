@@ -102,10 +102,10 @@ final class RemoteDeviceAccessTests: XCTestCase {
   func testDirectoryLookupMatchesDesktopHostConnection() {
     let directory = RemoteDeviceDirectory(devices: [
       .init(
-        id: "dev-ssh", displayName: "box", accessAllowed: true, accessExpiresAt: nil,
+        id: "dev-ios", displayName: "box", accessAllowed: true, accessExpiresAt: nil,
         connections: [
           .init(
-            id: "host-1", kind: .ssh, displayName: "ssh", lastSeenAt: nil, sshDependencyIds: [])
+            id: "host-1", kind: .ios, displayName: "box", lastSeenAt: nil, sshDependencyIds: [])
         ]),
       .init(
         id: "dev-mac", displayName: "lisa", accessAllowed: true,
