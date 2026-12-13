@@ -226,7 +226,7 @@ function mockNode(context: TestContext, options: NodeOptions, link: NodeLink) {
           const { target, protocol } = openSchema.parse(header);
           if (target === "svc:agent" && options.diagnostics) {
             if (
-              options.diagnostics.recentOutputTokens !== undefined &&
+              options.diagnostics.liveRates !== undefined &&
               protocol !== "agent-rate-v1"
             ) {
               throw new Error("Viewer did not request live speed");

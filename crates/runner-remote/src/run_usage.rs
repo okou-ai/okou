@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::guest_rpc;
 use runner_network::proxy::{
-    CoverageReason, GenerationTiming, MitmRunUsage, MitmUsageHandle, RunUsageObservation,
-    TokenTotals,
+    CoverageReason, GenerationTiming, LiveRates, MitmRunUsage, MitmUsageHandle,
+    RunUsageObservation, TokenTotals,
 };
 
 const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
@@ -89,8 +89,8 @@ struct DiagnosticsUsage {
 
 #[derive(Serialize)]
 struct DiagnosticsSnapshot {
-    #[serde(rename = "recentOutputTokens", skip_serializing_if = "Option::is_none")]
-    recent_output_tokens: Option<u64>,
+    #[serde(rename = "liveRates", skip_serializing_if = "Option::is_none")]
+    live_rates: Option<Box<LiveRates>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     context: Option<Context>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -129,11 +129,11 @@ impl Run {
             }
             context.clone()
         };
-        let mut recent_output_tokens = None;
+        let mut live_rates = None;
         let usage = match self.mitm.snapshot().await {
             Ok(RunUsageObservation::Available(sample)) => {
                 if params.live {
-                    recent_output_tokens = sample.recent_output_tokens;
+                    live_rates = sample.live_rates;
                 }
                 (sample.observed_responses > 0).then_some(DiagnosticsUsage {
                     input: sample.totals.input,
@@ -148,7 +148,7 @@ impl Run {
             _ => None,
         };
         serde_json::to_value(DiagnosticsSnapshot {
-            recent_output_tokens,
+            live_rates,
             context: current,
             usage,
         })

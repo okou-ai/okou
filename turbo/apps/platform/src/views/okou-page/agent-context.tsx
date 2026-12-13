@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import type { Computed } from "ccstate";
 import {
   compactNumberFormat$,
+  millisecondFormat$,
   numberFormat$,
   oneDecimalFormat$,
   percentFormat$,
@@ -198,20 +199,107 @@ function Rate({ value }: { value: number }) {
   );
 }
 
-function UsageRows({ usage, total }: { usage: Usage; total: number }) {
+function SpeedChart({ points }: { points: readonly number[] }) {
   const { t } = useTranslation();
-  const format = useGet(numberFormat$);
+  const format = useGet(oneDecimalFormat$);
+  const peak = Math.max(...points);
+  const y = (value: number) => {
+    return 55 - (value / (peak || 1)) * 50;
+  };
+  const line = points
+    .map((value, index) => {
+      return `${index * 8},${y(value)}`;
+    })
+    .join(" ");
+  const label = t(($) => {
+    return $.agentContext.speedHistory;
+  });
   return (
-    <div className="space-y-1.5">
-      <div className="flex justify-between gap-2">
-        <span className="text-muted-foreground">
+    <div className="space-y-1">
+      <div className="flex items-baseline justify-between gap-2 text-xs">
+        <span className="text-muted-foreground">{label}</span>
+        <Rate value={points.at(-1) ?? 0} />
+      </div>
+      <svg
+        role="img"
+        aria-label={label}
+        viewBox="-4 0 240 60"
+        className="w-full text-primary"
+      >
+        <path
+          d="M0 5H232 M0 30H232 M0 55H232"
+          className="stroke-border"
+          strokeDasharray="3 3"
+        />
+        <polygon
+          points={`0,55 ${line} 232,55`}
+          fill="currentColor"
+          fillOpacity="0.09"
+        />
+        <polyline
+          points={line}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.75"
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
+        <circle cx="232" cy={y(points.at(-1) ?? 0)} r="3" fill="currentColor" />
+      </svg>
+      <div className="flex justify-between text-xs text-muted-foreground">
+        <span>
           {t(($) => {
-            return $.agentContext.total;
+            return $.agentContext.secondsAgo;
           })}
         </span>
-        {format.format(total)}
+        <span>
+          {t(
+            ($) => {
+              return $.agentContext.peak;
+            },
+            { rate: format.format(peak) },
+          )}
+        </span>
+        <span>
+          {t(($) => {
+            return $.agentContext.now;
+          })}
+        </span>
       </div>
-      {usage.timing?.generationMs ? (
+    </div>
+  );
+}
+
+function UsageRows({
+  usage,
+  total,
+  rates,
+}: {
+  usage: Usage | undefined;
+  total: number | undefined;
+  rates: LiveRunDiagnostics["liveRates"];
+}) {
+  const { t } = useTranslation();
+  const format = useGet(numberFormat$);
+  const ms = useGet(millisecondFormat$);
+  return (
+    <div className="w-60 space-y-1.5">
+      {rates ? (
+        <div className="mb-2.5 border-b pb-2.5">
+          <SpeedChart points={rates.tps} />
+        </div>
+      ) : null}
+      {total !== undefined ? (
+        <div className="flex justify-between gap-2">
+          <span className="text-muted-foreground">
+            {t(($) => {
+              return $.agentContext.total;
+            })}
+          </span>
+          {format.format(total)}
+        </div>
+      ) : null}
+      {usage?.timing?.generationMs ? (
         <div className="flex justify-between gap-2">
           <span className="text-muted-foreground">
             {t(($) => {
@@ -223,7 +311,17 @@ function UsageRows({ usage, total }: { usage: Usage; total: number }) {
           />
         </div>
       ) : null}
-      {usage.timing ? (
+      {rates?.averageTtftMs !== undefined ? (
+        <div className="flex justify-between gap-2">
+          <span className="text-muted-foreground">
+            {t(($) => {
+              return $.agentContext.averageTtft;
+            })}
+          </span>
+          {ms.format(rates.averageTtftMs)}
+        </div>
+      ) : null}
+      {usage?.timing ? (
         <div className="flex justify-between gap-2">
           <span className="text-muted-foreground">
             {t(($) => {
@@ -239,33 +337,47 @@ function UsageRows({ usage, total }: { usage: Usage; total: number }) {
 
 function TokenMetric({
   usage,
-  rate,
+  rates,
 }: {
-  usage: Usage;
-  rate: number | undefined;
+  usage: Usage | undefined;
+  rates: LiveRunDiagnostics["liveRates"];
 }) {
   const { t } = useTranslation();
   const compact = useGet(compactNumberFormat$);
-
-  const total =
-    usage.input + usage.cacheRead + usage.cacheCreation + usage.output;
-  const amount = compact.format(total) + (usage.partial ? "+" : "");
+  const total = usage
+    ? usage.input + usage.cacheRead + usage.cacheCreation + usage.output
+    : undefined;
+  const amount =
+    total === undefined
+      ? undefined
+      : compact.format(total) + (usage?.partial ? "+" : "");
+  const rate = rates?.tps.at(-1);
   return (
-    <Metric details={<UsageRows usage={usage} total={total} />}>
-      <span aria-hidden className="@sm/thinking:hidden">
-        {amount}
-      </span>
-      <span className="sr-only @sm/thinking:not-sr-only">
-        {t(
-          ($) => {
-            return $.agentContext.inputTokens;
-          },
-          { input: amount },
-        )}
-      </span>
+    <Metric details={<UsageRows usage={usage} total={total} rates={rates} />}>
+      {amount !== undefined ? (
+        <>
+          <span aria-hidden className="@sm/thinking:hidden">
+            {amount}
+          </span>
+          <span className="sr-only @sm/thinking:not-sr-only">
+            {t(
+              ($) => {
+                return $.agentContext.inputTokens;
+              },
+              { input: amount },
+            )}
+          </span>
+        </>
+      ) : null}
       {rate !== undefined ? (
-        <span className="hidden items-center gap-1.5 @2xs/thinking:inline-flex">
-          <span aria-hidden>·</span>
+        <span
+          className={
+            amount === undefined
+              ? "inline-flex"
+              : "hidden items-center gap-1.5 @2xs/thinking:inline-flex"
+          }
+        >
+          {amount !== undefined ? <span aria-hidden>·</span> : null}
           <Rate value={rate} />
         </span>
       ) : null}
@@ -280,25 +392,15 @@ export function ThinkingUsage({
   const data = useGet(diagnostics$);
   const usage = data?.usage;
   const context = data?.context;
-  const rate =
-    data?.recentOutputTokens === undefined
-      ? undefined
-      : data.recentOutputTokens / 3;
-  if (!usage && !context && rate === undefined) {
+  const rates = data?.liveRates;
+  if (!usage && !context && !rates) {
     return null;
   }
   return (
     <span className="ml-2 inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs tabular-nums text-muted-foreground/70 empty:hidden">
-      {usage ? (
-        <TokenMetric usage={usage} rate={rate} />
-      ) : rate !== undefined ? (
-        <Rate value={rate} />
-      ) : null}
+      {usage || rates ? <TokenMetric usage={usage} rates={rates} /> : null}
       {context ? (
-        <ContextMetric
-          snapshot={context}
-          separator={!!usage || rate !== undefined}
-        />
+        <ContextMetric snapshot={context} separator={!!usage || !!rates} />
       ) : null}
     </span>
   );

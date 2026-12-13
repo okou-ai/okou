@@ -201,7 +201,7 @@ function publisher(
 ): NodeService {
   let context: ContextSnapshot | undefined;
   let usage: LiveRunDiagnostics["usage"];
-  let recentOutputTokens: number | undefined;
+  let liveRates: LiveRunDiagnostics["liveRates"];
   let viewers = 0;
   const service: NodeService = (signal) => {
     return Promise.resolve({
@@ -212,15 +212,13 @@ function publisher(
             const writer = stream.writable.getWriter();
             let last = "";
             while (!signal.aborted) {
-              const recent =
-                protocol === LIVE_RATE_PROTOCOL
-                  ? recentOutputTokens
-                  : undefined;
-              if (context || usage || recent !== undefined || last) {
+              const rates =
+                protocol === LIVE_RATE_PROTOCOL ? liveRates : undefined;
+              if (context || usage || rates !== undefined || last) {
                 const next = JSON.stringify({
                   context,
                   usage,
-                  recentOutputTokens: recent,
+                  liveRates: rates,
                 });
                 if (next !== last) {
                   await writer.write(Buffer.from(next + "\n"));
@@ -231,7 +229,7 @@ function publisher(
             }
           } finally {
             viewers--;
-            if (!viewers) recentOutputTokens = undefined;
+            if (!viewers) liveRates = undefined;
           }
         };
         void write().catch(() => {
@@ -266,13 +264,13 @@ function publisher(
               true,
               AbortSignal.any([signal, AbortSignal.timeout(1500)]),
             );
-            recentOutputTokens = undefined;
+            liveRates = undefined;
             if (result === "invalid_request") {
               // An older Runner rejects unknown parameters. Use its original
               // diagnostics contract on subsequent samples.
               live = false;
             } else if (result) {
-              if (viewers) recentOutputTokens = result.recentOutputTokens;
+              if (viewers) liveRates = result.liveRates;
               sent = key;
               usage = result.usage;
             }

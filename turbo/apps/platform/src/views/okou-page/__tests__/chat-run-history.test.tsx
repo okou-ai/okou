@@ -361,21 +361,45 @@ function mockLiveDiagnostics(diagnostics: LiveRunDiagnostics) {
 
 test("the first stream shows an estimated speed before usage settles", async () => {
   const run = crypto.randomUUID();
-  mockLiveDiagnostics({ recentOutputTokens: 165 });
+  mockLiveDiagnostics({
+    liveRates: {
+      tps: [
+        ...Array.from({ length: 29 }, () => {
+          return 0;
+        }),
+        55,
+      ],
+      averageTtftMs: 200,
+    },
+  });
   await show(
     [input(run, 1, "Review order"), output(run, 2, "Reading order")],
     [run],
   );
   const pane = transcript(await screen.findByText("Reading order"));
+  const speed = await within(pane).findByText("55.0 t/s");
+  const user = userEvent.setup({ delay: null });
+  await user.hover(speed);
   await expect(
-    within(pane).findByText("55.0 t/s"),
-  ).resolves.toBeInTheDocument();
+    screen.findByRole("img", { name: "Output speed" }),
+  ).resolves.toBeVisible();
+  expect(screen.getByText("Average TTFT").parentElement).toHaveTextContent(
+    "200 ms",
+  );
 });
 
 test("the thinking indicator shows live usage and releases it when the run finishes", async () => {
   const run = crypto.randomUUID();
   mockLiveDiagnostics({
-    recentOutputTokens: 0,
+    liveRates: {
+      tps: [
+        72,
+        ...Array.from({ length: 29 }, () => {
+          return 0;
+        }),
+      ],
+      averageTtftMs: 500,
+    },
     context: {
       runtime: "pi",
       input: 420,
@@ -419,6 +443,10 @@ test("the thinking indicator shows live usage and releases it when the run finis
   await user.hover(speed);
   const total = await screen.findByText("Total");
   expect(total.parentElement).toHaveTextContent("360");
+  expect(screen.getByText("Peak 72.0 t/s")).toBeVisible();
+  expect(screen.getByText("Average TTFT").parentElement).toHaveTextContent(
+    "500 ms",
+  );
   expect(screen.getByText("Average speed").parentElement).toHaveTextContent(
     "40.0 t/s",
   );
