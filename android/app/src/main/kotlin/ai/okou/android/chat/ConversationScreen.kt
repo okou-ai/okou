@@ -648,16 +648,12 @@ internal fun ConversationRoute(
                         // edge.
                         tail is ConversationActivityRow && tail.modelNotice != null ->
                             ConversationTaskEndSpace
-                        tail is ConversationActivityRow && tailHasTurnActions ->
-                            ConversationTaskEndSpace - ReplyActionEndInset
-                        tail is ConversationActivityRow ||
-                            tail is ConversationMessage &&
-                                tail.message.status == "run.cancelled" &&
-                                !tailHasTurnActions -> ConversationActivityEndInset
-                        tail is ConversationMessage &&
-                            tail.message.isTurnFeedback() &&
-                            !tailHasTurnActions -> ConversationTaskEndSpace
                         tailHasTurnActions -> ConversationTaskEndSpace - ReplyActionEndInset
+                        tail is ConversationActivityRow ||
+                            tail is ConversationMessage && tail.message.status == "run.cancelled" ->
+                            ConversationActivityEndInset
+                        tail is ConversationMessage && tail.message.isTurnFeedback() ->
+                            ConversationTaskEndSpace
                         else -> DefaultTimelineEndClearance
                     }
                 val waitingForTimeline = waitingForHistory || !showTimeline
@@ -1696,29 +1692,28 @@ internal fun conversationTimeline(
         }
         if (activity != null) {
             // Reverse layout places the status below its owning message.
-            val anchorIndex = messages.indexOfFirst {
-                it.key == activeMessage?.key ||
-                    (summarizeRun != null &&
-                        it.message.runId == summarizeRun &&
-                        it.message.isTurnFeedback())
+            val anchorIndex = indexOfFirst { row ->
+                row is ConversationMessage &&
+                    (row.key == activeMessage?.key ||
+                        (summarizeRun != null &&
+                            row.message.runId == summarizeRun &&
+                            row.message.isTurnFeedback()))
             }
+            val anchor = getOrNull(anchorIndex) as? ConversationMessage
             val activityRow =
                 ConversationActivityRow(
                     activity,
-                    showHeader =
-                        !replying && messages.getOrNull(anchorIndex)?.feedbackHeaderPhase == null,
+                    showHeader = !replying && anchor?.feedbackHeaderPhase == null,
                     summarizeRun,
                     nextModelNotice,
                 )
-            if (activityRow.turnActions != null && anchorIndex >= 0) {
-                val anchor = this[anchorIndex] as? ConversationMessage
-                if (
+            if (
+                activityRow.turnActions != null &&
                     anchor != null &&
-                        anchor.message.role == HistoryRole.User &&
-                        anchor.turnActions == activityRow.turnActions
-                ) {
-                    this[anchorIndex] = anchor.copy(turnActions = null)
-                }
+                    anchor.message.role == HistoryRole.User &&
+                    anchor.turnActions == activityRow.turnActions
+            ) {
+                this[anchorIndex] = anchor.copy(turnActions = null)
             }
             add(anchorIndex.coerceAtLeast(0), activityRow)
         }
@@ -1732,6 +1727,7 @@ internal fun runUsageAnchors(
 ): Map<Any, String> = buildMap {
     val anchored = hashSetOf<String>()
     for (row in timeline) {
+        if (row is ConversationActivityRow) continue
         val run = row.turnActions?.runId ?: continue
         if (run in terminatedRuns && anchored.add(run)) put(row.key, run)
     }

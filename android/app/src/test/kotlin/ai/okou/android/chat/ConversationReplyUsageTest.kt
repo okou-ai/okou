@@ -159,9 +159,20 @@ class ConversationReplyUsageTest {
                 completedAtMillis = 123L,
                 turnActions = ConversationTurnActions(runId = "done-run"),
             )
+        val laggingActivityRow =
+            ConversationActivityRow(
+                label = R.string.conversation_processing,
+                showHeader = true,
+                runId = "done-run",
+                modelNotice = null,
+            )
         assertEquals(
             mapOf(ConversationCompletionKey to "done-run"),
             runUsageAnchors(listOf(activeRow, completionRow), setOf("done-run")),
+        )
+        assertEquals(
+            mapOf(ConversationCompletionKey to "done-run"),
+            runUsageAnchors(listOf(laggingActivityRow, completionRow), setOf("done-run")),
         )
 
         val activeActions =

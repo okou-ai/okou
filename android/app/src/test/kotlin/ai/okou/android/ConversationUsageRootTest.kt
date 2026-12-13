@@ -381,5 +381,30 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         val finishMark =
             compose.onNodeWithTag("conversation_finish_mark").getUnclippedBoundsInRoot()
         assertEquals(16f, (finishMark.top - actions.bottom).value, 1f)
+        compose.onNodeWithContentDescription("Credit usage").performClick()
+        awaitText("Total credits")
+    }
+
+    @Test
+    fun promptlessCompletedTurnHidesActionBarWhenUsageResolvesEmpty() {
+        ConversationUsageApiFixture(app.fixture, emptyRuns = true)
+        app.fixture.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(
+                historyEventWire(HISTORY_LAST_EVENT, 1, type = "run.completed", payload = "null"),
+            ),
+        )
+        app.responseGate.countDown()
+        awaitText("Personal chat")
+        compose.onNodeWithText("Personal chat").performClick()
+        compose.waitUntil("Promptless finish mark appears", 8_000) {
+            compose
+                .onAllNodes(hasTestTag("conversation_finish_mark"))
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        compose.waitUntilDoesNotExist(hasTestTag("conversation_reply_actions"), 8_000)
+        compose.onNodeWithTag("conversation_finish_mark").assertIsDisplayed()
+        compose.onNodeWithTag("conversation_reply_actions").assertDoesNotExist()
     }
 }

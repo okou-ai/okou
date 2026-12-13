@@ -118,7 +118,7 @@ internal data class ResolvedTurnActions(
         get() = copyReply?.takeIf { it.hasCopyableReplyText() }
 
     val credits: Long?
-        get() = usageResult?.usage?.totalCredits
+        get() = if (usageRunId != null) usageResult?.usage?.totalCredits else null
 
     val waitingForUsage: Boolean
         get() = usageRunId != null && usageResult == null

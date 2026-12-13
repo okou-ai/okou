@@ -466,6 +466,42 @@ class ConversationRunDebugRootTest {
     }
 
     @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun debugSwitchEnabledShowsRunDebugLinkOnPromptlessCompletedTurn() {
+        app.settings.enabledFeatureSwitches = listOf("_debug")
+        val promptlessRunId = "77777777-7777-4777-8777-777777777777"
+        app.transport.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(
+                historyEventWire(
+                    HISTORY_LAST_EVENT,
+                    1,
+                    type = "run.completed",
+                    payload = "null",
+                    run = promptlessRunId,
+                ),
+            ),
+        )
+
+        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
+        compose.onNodeWithText("Personal chat").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation_finish_mark"), 10_000)
+        waitForDebugState(expected = true)
+
+        val actions = compose.onNodeWithTag("conversation_reply_actions").getUnclippedBoundsInRoot()
+        val finishMark =
+            compose.onNodeWithTag("conversation_finish_mark").getUnclippedBoundsInRoot()
+        val debugButton =
+            compose.onNode(hasContentDescription("View run logs") and hasClickAction())
+        debugButton.assertIsDisplayed()
+        assertEquals(16f, (finishMark.top - actions.bottom).value, 1f)
+
+        debugButton.performClick()
+        val intent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
+        assertEquals("https://debug.okou.ai/runs/$promptlessRunId", intent.dataString)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
     private fun openPersonalChat(expectedText: String) {
         compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
         compose.onNodeWithText("Personal chat").performClick()

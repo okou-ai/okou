@@ -76,6 +76,10 @@ class ConversationRunDebugActionTest {
                 )
                 .isVisible,
         )
+        val orphanedUsage =
+            ResolvedTurnActions(usageRunId = null, usageResult = sampleUsageResult())
+        assertNull(orphanedUsage.credits)
+        assertFalse(orphanedUsage.isVisible)
         assertTrue(ResolvedTurnActions(debugRunId = SAMPLE_RUN_ID).isVisible)
         assertTrue(ResolvedTurnActions(copyReply = sampleReply()).isVisible)
         assertTrue(ResolvedTurnActions(shareReplyId = "reply-1").isVisible)

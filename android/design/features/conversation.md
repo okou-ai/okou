@@ -739,7 +739,6 @@ above the completion finish mark on a promptless textless completed turn. Keep
 the finish mark and follow-up below the actions. Present View run logs (only
 when the active workspace enables `_debug` and the turn has a non-blank run
 ID), Copy reply, Share reply, Fork from here, and Credit usage in that order.
-Hide the action row during Share conversation selection.
 
 Use Material 3 Extra Small `IconButton` controls for `monitoring`,
 `content_copy`, `share`, and `fork_right` (`32 × 32dp` circular visual containers, `20dp`
