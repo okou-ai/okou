@@ -286,7 +286,9 @@ internal fun conversationTurns(
                 }
             val last = getOrNull(firstRowOfTurn)
             val actionHost = last?.takeIf {
-                it.message.hasReplyBody() || it.message.isTurnFeedback()
+                it.message.hasReplyBody() ||
+                    it.message.isTurnFeedback() ||
+                    (it.message.role == HistoryRole.User && terminal?.status == "run.completed")
             }
             if (actionHost != null && turnActions != null) {
                 this[firstRowOfTurn] = actionHost.copy(turnActions = turnActions)

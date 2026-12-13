@@ -376,17 +376,17 @@ class ConversationTurnsTest {
     }
 
     @Test
-    fun textlessCompletedTurnAttachesRunActionsToCompletionAndNotUserPrompt() {
+    fun textlessCompletedTurnAttachesRunActionsToEndedUserPrompt() {
         val timeline = content(row(1, "input.prompt"), row(2, "run.completed"))
         val prompt = timeline.messages.single()
         assertEquals("event-1", prompt.key)
-        assertNull(prompt.turnActions)
+        assertEquals(ConversationTurnActions(runId = HISTORY_RUN), prompt.turnActions)
         assertEquals("event-1", timeline.completion?.anchorKey)
-        assertEquals(ConversationTurnActions(runId = HISTORY_RUN), timeline.completion?.turnActions)
+        assertNull(timeline.completion?.turnActions)
     }
 
     @Test
-    fun steeredTurnEndingWithEmptyCompletionAttachesRunActionsToCompletion() {
+    fun steeredTurnEndingWithEmptyCompletionAttachesRunActionsToFinalSteer() {
         val timeline =
             content(
                 row(1, "input.prompt"),
@@ -398,9 +398,9 @@ class ConversationTurnsTest {
         assertNull(timeline.messages[0].turnActions)
         assertEquals(HISTORY_RUN, timeline.messages[1].turnActions?.runId)
         assertEquals("event-2", timeline.messages[1].turnActions?.reply?.message?.id)
-        assertNull(timeline.messages[2].turnActions)
+        assertEquals(ConversationTurnActions(runId = HISTORY_RUN), timeline.messages[2].turnActions)
         assertEquals("event-3", timeline.completion?.anchorKey)
-        assertEquals(ConversationTurnActions(runId = HISTORY_RUN), timeline.completion?.turnActions)
+        assertNull(timeline.completion?.turnActions)
     }
 
     @Test
@@ -449,10 +449,21 @@ class ConversationTurnsTest {
     }
 
     @Test
-    fun bareUserPromptsOmitActionsAcrossSameRunSteersAndMidHistoryEmptyRuns() {
-        val steered = content(row(1, "input.prompt"), row(2, "input.prompt"))
-        assertEquals(listOf("event-1", "event-2"), steered.messages.map { it.key })
-        assertTrue(steered.messages.all { it.turnActions == null })
+    fun sameRunTextlessSteersOmitActionsWhileEndedEmptyRunsKeepThem() {
+        val liveSteers = content(row(1, "input.prompt"), row(2, "input.prompt"))
+        assertEquals(listOf("event-1", "event-2"), liveSteers.messages.map { it.key })
+        assertTrue(liveSteers.messages.all { it.turnActions == null })
+
+        val completedSteers =
+            content(row(1, "input.prompt"), row(2, "input.prompt"), row(3, "run.completed"))
+        assertEquals(listOf("event-1", "event-2"), completedSteers.messages.map { it.key })
+        assertNull(completedSteers.messages[0].turnActions)
+        assertEquals(
+            ConversationTurnActions(runId = HISTORY_RUN),
+            completedSteers.messages[1].turnActions,
+        )
+        assertEquals("event-2", completedSteers.completion?.anchorKey)
+        assertNull(completedSteers.completion?.turnActions)
 
         val nextRun = "second-run"
         val midHistory =
@@ -464,7 +475,10 @@ class ConversationTurnsTest {
                 row(5, "run.completed", run = nextRun),
             )
         assertEquals(listOf("event-1", "event-3", "event-4"), midHistory.messages.map { it.key })
-        assertNull(midHistory.messages[0].turnActions)
+        assertEquals(
+            ConversationTurnActions(runId = HISTORY_RUN),
+            midHistory.messages[0].turnActions,
+        )
         assertNull(midHistory.messages[1].turnActions)
         assertEquals(nextRun, midHistory.messages[2].turnActions?.runId)
         assertEquals("event-4", midHistory.messages[2].turnActions?.reply?.message?.id)

@@ -276,10 +276,12 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         awaitText("148")
 
         val prompt = compose.onNodeWithTag("message_$promptId").getUnclippedBoundsInRoot()
+        val header = compose.onNodeWithTag("conversation_reply_header").getUnclippedBoundsInRoot()
         val actions = compose.onNodeWithTag("conversation_reply_actions").getUnclippedBoundsInRoot()
         val finishMark =
             compose.onNodeWithTag("conversation_finish_mark").getUnclippedBoundsInRoot()
-        assertEquals(20f, (actions.top - prompt.bottom).value, 1f)
+        assertEquals(20f, (header.top - prompt.bottom).value, 1f)
+        assertEquals(4f, (actions.top - header.bottom).value, 1f)
         assertEquals(16f, (finishMark.top - actions.bottom).value, 1f)
         compose.onNodeWithContentDescription("Copy reply").assertDoesNotExist()
         compose.onNodeWithContentDescription("Credit usage").performClick()
@@ -309,6 +311,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         compose.waitUntilDoesNotExist(hasTestTag("conversation_reply_actions"), 8_000)
         compose.onNodeWithTag("conversation_finish_mark").assertIsDisplayed()
         compose.onNodeWithTag("conversation_reply_actions").assertDoesNotExist()
+        compose.onNodeWithTag("conversation_reply_header").assertDoesNotExist()
     }
 
     @Test
@@ -345,17 +348,23 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithText("Personal chat").performClick()
         awaitText("148")
 
+        compose.onAllNodes(hasTestTag("conversation_reply_header")).assertCountEquals(2)
         compose.onAllNodes(hasTestTag("conversation_reply_actions")).assertCountEquals(2)
         val finalPrompt = compose.onNodeWithTag("message_$finalPromptId").getUnclippedBoundsInRoot()
+        val finalHeader =
+            compose
+                .onAllNodes(hasTestTag("conversation_reply_header"))[0]
+                .getUnclippedBoundsInRoot()
         val usageBounds =
             compose.onNodeWithContentDescription("Credit usage").getUnclippedBoundsInRoot()
         val copyBounds =
             compose
                 .onNode(hasContentDescription("Copy reply") and hasClickAction())
                 .getUnclippedBoundsInRoot()
+        assertEquals(20f, (finalHeader.top - finalPrompt.bottom).value, 1f)
         assertTrue(
-            "Expected Credit usage ($usageBounds) below final steer prompt ($finalPrompt)",
-            usageBounds.top >= finalPrompt.bottom,
+            "Expected Credit usage ($usageBounds) below final steer header ($finalHeader)",
+            usageBounds.top >= finalHeader.bottom,
         )
         assertTrue(
             "Expected earlier reply Copy ($copyBounds) above final steer prompt ($finalPrompt)",
@@ -377,9 +386,11 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithText("Personal chat").performClick()
         awaitText("148")
 
+        val header = compose.onNodeWithTag("conversation_reply_header").getUnclippedBoundsInRoot()
         val actions = compose.onNodeWithTag("conversation_reply_actions").getUnclippedBoundsInRoot()
         val finishMark =
             compose.onNodeWithTag("conversation_finish_mark").getUnclippedBoundsInRoot()
+        assertEquals(4f, (actions.top - header.bottom).value, 1f)
         assertEquals(16f, (finishMark.top - actions.bottom).value, 1f)
         compose.onNodeWithContentDescription("Credit usage").performClick()
         awaitText("Total credits")
@@ -406,5 +417,6 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         compose.waitUntilDoesNotExist(hasTestTag("conversation_reply_actions"), 8_000)
         compose.onNodeWithTag("conversation_finish_mark").assertIsDisplayed()
         compose.onNodeWithTag("conversation_reply_actions").assertDoesNotExist()
+        compose.onNodeWithTag("conversation_reply_header").assertDoesNotExist()
     }
 }

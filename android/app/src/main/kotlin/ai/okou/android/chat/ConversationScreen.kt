@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -1198,6 +1199,11 @@ internal fun ConversationRoute(
                                                         )
                                                         .conversationEntrance(entrance),
                                                 ) {
+                                                    if (hasActions) {
+                                                        ConversationReplyHeader(
+                                                            phase = ReplyPhase.Completed,
+                                                        )
+                                                    }
                                                     ConversationTurnActionsBar(
                                                         actions = rowActions,
                                                         artifacts = visibleArtifacts,
@@ -1471,6 +1477,14 @@ internal fun ConversationRoute(
                                                         )
                                                     }
                                                     if (rowActions != null) {
+                                                        val isUserTurnActions =
+                                                            entry.message.role == HistoryRole.User
+                                                        if (isUserTurnActions && hasTurnActions) {
+                                                            Spacer(Modifier.height(20.dp))
+                                                            ConversationReplyHeader(
+                                                                phase = ReplyPhase.Completed,
+                                                            )
+                                                        }
                                                         ConversationTurnActionsBar(
                                                             actions = rowActions,
                                                             artifacts = visibleArtifacts,
@@ -1482,6 +1496,9 @@ internal fun ConversationRoute(
                                                             onUsage = { usageSelection = it },
                                                             usageSelection = usageSelection,
                                                             active = interactive,
+                                                            topGap =
+                                                                if (isUserTurnActions) 0.dp
+                                                                else ReplyActionTopGap,
                                                         )
                                                     }
                                                 }
