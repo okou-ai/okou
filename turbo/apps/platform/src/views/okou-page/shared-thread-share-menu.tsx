@@ -39,12 +39,8 @@ export function MessageShareMenu({
   readonly onShare: (audience: SharedThreadAudience) => void;
 }) {
   const { t } = useTranslation();
-  const label = t(($) => {
-    return $.chat.actions.shareMessage;
-  });
-  const copiedLabel = t(($) => {
-    return $.artifacts.sharing.copied;
-  });
+  const label = t("chat.actions.shareMessage");
+  const copiedLabel = t("artifacts.sharing.copied");
   return (
     <DropdownMenu>
       <TooltipProvider delay={300}>
@@ -84,15 +80,9 @@ export function MessageShareMenu({
         >
           <Users className="text-muted-foreground" />
           <span className="flex min-w-0 flex-col">
-            <span>
-              {t(($) => {
-                return $.artifacts.sharing.organization;
-              })}
-            </span>
+            <span>{t("artifacts.sharing.organization")}</span>
             <span className="text-xs text-muted-foreground">
-              {t(($) => {
-                return $.chat.sharing.organizationDescription;
-              })}
+              {t("chat.sharing.organizationDescription")}
             </span>
           </span>
         </DropdownMenuItem>
@@ -103,15 +93,9 @@ export function MessageShareMenu({
         >
           <Globe className="text-muted-foreground" />
           <span className="flex min-w-0 flex-col">
-            <span>
-              {t(($) => {
-                return $.chat.sharing.everyone;
-              })}
-            </span>
+            <span>{t("chat.sharing.everyone")}</span>
             <span className="text-xs text-muted-foreground">
-              {t(($) => {
-                return $.artifacts.sharing.publicOption;
-              })}
+              {t("artifacts.sharing.publicOption")}
             </span>
           </span>
         </DropdownMenuItem>
@@ -200,9 +184,7 @@ export function SharedThreadAudiencePicker({
             variant="neutral"
             className="justify-start"
             disabled={disabled}
-            aria-label={t(($) => {
-              return $.artifacts.sharing.accessLabel;
-            })}
+            aria-label={t("artifacts.sharing.accessLabel")}
           />
         }
       >
@@ -212,9 +194,7 @@ export function SharedThreadAudiencePicker({
         />
       </PopoverTrigger>
       <ShareMenuContent
-        label={t(($) => {
-          return $.artifacts.sharing.accessLabel;
-        })}
+        label={t("artifacts.sharing.accessLabel")}
         selected={audience}
         organizationName={organization?.name ?? null}
         unavailable={disabled}
@@ -240,9 +220,7 @@ function ShareMenuTrigger({
     | undefined;
 }) {
   const { t } = useTranslation();
-  const label = t(($) => {
-    return $.sharedThread.share;
-  });
+  const label = t("sharedThread.share");
   return (
     <PopoverTrigger
       render={
@@ -287,9 +265,7 @@ export function SharedThreadShareMenu({
     <Popover>
       <ShareMenuTrigger showLabel={showLabel} details={details} />
       <ShareMenuContent
-        label={t(($) => {
-          return $.sharedThread.share;
-        })}
+        label={t("sharedThread.share")}
         selected={details?.audience}
         organizationName={details?.organization.name ?? null}
         loading={!details && status.state === "loading"}
@@ -299,9 +275,7 @@ export function SharedThreadShareMenu({
         errorMessage={
           saveError ??
           (changeState.state === "hasError"
-            ? t(($) => {
-                return $.artifacts.sharing.updateFailed;
-              })
+            ? t("artifacts.sharing.updateFailed")
             : null)
         }
         onChange={(audience) => {

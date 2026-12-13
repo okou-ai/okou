@@ -75,62 +75,36 @@ export function artifactKindIcon(
 export function useArtifactKindLabel(kind: ArtifactDisplayKind): string {
   const { t } = useTranslation();
   if (kind === "csv" || kind === "spreadsheet") {
-    return t(($) => {
-      return $.artifacts.kinds.spreadsheet;
-    });
+    return t("artifacts.kinds.spreadsheet");
   }
   if (kind === "markdown") {
-    return t(($) => {
-      return $.artifacts.kinds.markdown;
-    });
+    return t("artifacts.kinds.markdown");
   }
   if (kind === "pdf" || kind === "document") {
-    return t(($) => {
-      return $.artifacts.kinds.document;
-    });
+    return t("artifacts.kinds.document");
   }
   if (kind === "text") {
-    return t(($) => {
-      return $.artifacts.kinds.text;
-    });
+    return t("artifacts.kinds.text");
   }
   if (kind === "json") {
-    return t(($) => {
-      return $.artifacts.kinds.data;
-    });
+    return t("artifacts.kinds.data");
   }
   if (kind === "audio") {
-    return t(($) => {
-      return $.artifacts.kinds.audio;
-    });
+    return t("artifacts.kinds.audio");
   }
   return kind === "presentation"
-    ? t(($) => {
-        return $.artifacts.kinds.presentation;
-      })
+    ? t("artifacts.kinds.presentation")
     : kind === "hosted-site" || kind === "html"
-      ? t(($) => {
-          return $.artifacts.kinds.hostedSite;
-        })
+      ? t("artifacts.kinds.hostedSite")
       : kind === "image"
-        ? t(($) => {
-            return $.artifacts.kinds.image;
-          })
+        ? t("artifacts.kinds.image")
         : kind === "video"
-          ? t(($) => {
-              return $.artifacts.kinds.video;
-            })
+          ? t("artifacts.kinds.video")
           : kind === "avatar"
-            ? t(($) => {
-                return $.artifacts.kinds.avatar;
-              })
+            ? t("artifacts.kinds.avatar")
             : kind === "shared-thread"
-              ? t(($) => {
-                  return $.artifacts.kinds.sharedConversation;
-                })
-              : t(($) => {
-                  return $.artifacts.kinds.file;
-                });
+              ? t("artifacts.kinds.sharedConversation")
+              : t("artifacts.kinds.file");
 }
 
 function useArtifactKindIconLabel(kind: ArtifactCatalogKind): string {

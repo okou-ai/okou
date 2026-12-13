@@ -81,9 +81,7 @@ export function ConnectorPermissionRow({
                 />
                 <TooltipContent side="top">
                   <p className="text-xs">
-                    {t(($) => {
-                      return $.connectors.card.managePermissions;
-                    })}
+                    {t("connectors.card.managePermissions")}
                   </p>
                 </TooltipContent>
               </Tooltip>
@@ -100,12 +98,8 @@ export function ConnectorPermissionRow({
               },
               {
                 action: enabled
-                  ? t(($) => {
-                      return $.connectors.actions.revoke;
-                    })
-                  : t(($) => {
-                      return $.connectors.actions.grant;
-                    }),
+                  ? t("connectors.actions.revoke")
+                  : t("connectors.actions.grant"),
                 connector: label,
               },
             )}

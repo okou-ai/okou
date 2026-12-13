@@ -41,13 +41,7 @@ import {
 
 export function CustomTemplatesLoadError() {
   const { t } = useTranslation();
-  return (
-    <LoadErrorRow
-      message={t(($) => {
-        return $.templates.loadFailed;
-      })}
-    />
-  );
+  return <LoadErrorRow message={t("templates.loadFailed")} />;
 }
 
 /**
@@ -274,9 +268,7 @@ export function CustomTemplatePreviewDialog({
       <DialogContent
         finalFocus={returnFocus}
         aria-describedby={undefined}
-        closeLabel={t(($) => {
-          return $.artifacts.actions.close;
-        })}
+        closeLabel={t("artifacts.actions.close")}
         maxWidth="6xl"
         height={760}
         contentClassName="flex flex-col gap-0 overflow-hidden p-0"
@@ -296,9 +288,7 @@ export function CustomTemplatePreviewDialog({
                 className="inline-flex shrink-0 items-center p-0 leading-none text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 onClick={onClose}
               >
-                {t(($) => {
-                  return $.templates.detail.back;
-                })}
+                {t("templates.detail.back")}
               </button>
               <span className="shrink-0 text-muted-foreground">/</span>
 
@@ -355,9 +345,7 @@ export function CustomTemplatePreviewDialog({
                 onSelect(detail);
               }}
             >
-              {t(($) => {
-                return $.artifacts.templates.useThisTemplate;
-              })}
+              {t("artifacts.templates.useThisTemplate")}
             </Button>
           </div>
         )}

@@ -55,12 +55,8 @@ export function ProviderCardMenu({
             onClick={onDisconnect}
           >
             {disconnecting
-              ? t(($) => {
-                  return $.works.actions.disconnecting;
-                })
-              : t(($) => {
-                  return $.works.actions.disconnect;
-                })}
+              ? t("works.actions.disconnecting")
+              : t("works.actions.disconnect")}
           </button>
         )}
         {onUninstall && (
@@ -70,9 +66,7 @@ export function ProviderCardMenu({
             className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-left text-destructive hover:bg-state-hover hover:text-accent-foreground transition-colors"
             onClick={onUninstall}
           >
-            {t(($) => {
-              return $.works.actions.uninstall;
-            })}
+            {t("works.actions.uninstall")}
           </button>
         )}
       </PopoverContent>

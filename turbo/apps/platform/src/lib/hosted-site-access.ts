@@ -11,24 +11,16 @@ import { i18n } from "../i18n/index.ts";
 export function hostedSiteAccessTitle(reason: HostedSiteAccessReason): string {
   switch (reason) {
     case "authenticate": {
-      return i18n.t(($) => {
-        return $.artifacts.access.websiteAuthenticationTitle;
-      });
+      return i18n.t("artifacts.access.websiteAuthenticationTitle");
     }
     case "expired": {
-      return i18n.t(($) => {
-        return $.artifacts.access.sessionExpiredTitle;
-      });
+      return i18n.t("artifacts.access.sessionExpiredTitle");
     }
     case "unavailable": {
-      return i18n.t(($) => {
-        return $.artifacts.access.websiteUnavailableTitle;
-      });
+      return i18n.t("artifacts.access.websiteUnavailableTitle");
     }
     case "denied": {
-      return i18n.t(($) => {
-        return $.artifacts.access.websiteTitle;
-      });
+      return i18n.t("artifacts.access.websiteTitle");
     }
   }
 }

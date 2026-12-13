@@ -80,9 +80,7 @@ interface BankingCardController {
 function errorMessage(error: unknown): string {
   return error instanceof Error
     ? error.message
-    : i18n.t(($) => {
-        return $.chat.banking.actionFailed;
-      });
+    : i18n.t("chat.banking.actionFailed");
 }
 
 function isBankingGrantDuration(value: string): value is BankingGrantDuration {
@@ -241,9 +239,7 @@ function BankingActionCardError() {
     >
       <AlertCircle className="h-5 w-5 shrink-0 text-destructive" />
       <div className="min-w-0 flex-1 line-clamp-3 text-sm leading-5 text-muted-foreground">
-        {t(($) => {
-          return $.chat.banking.loadFailed;
-        })}
+        {t("chat.banking.loadFailed")}
       </div>
     </div>
   );
@@ -262,9 +258,7 @@ function LoadedBankingActionCard({
     controller.error ??
     controller.receipt ??
     (controller.pending
-      ? t(($) => {
-          return $.chat.banking.waiting;
-        })
+      ? t("chat.banking.waiting")
       : controller.hasMatchingGrant
         ? t(
             ($) => {
@@ -281,11 +275,7 @@ function LoadedBankingActionCard({
       className="flex h-full w-full flex-col justify-between gap-3 p-3 text-left @[640px]:flex-row @[640px]:items-center"
     >
       <BankingCardHeader reason={summary} compact />
-      <ChatCardDetails
-        title={t(($) => {
-          return $.chat.banking.title;
-        })}
-      >
+      <ChatCardDetails title={t("chat.banking.title")}>
         <BankingCardHeader reason={signals.reason} compact={false} />
         <BankingCardErrorMessage message={controller.error} />
         <BankingCardContent controller={controller} compact={false} />
@@ -309,9 +299,7 @@ function BankingCardHeader({
       </div>
       <div className="min-w-0 flex-1">
         <div className="truncate text-[0.9375rem] font-medium leading-5 text-foreground">
-          {t(($) => {
-            return $.chat.banking.title;
-          })}
+          {t("chat.banking.title")}
         </div>
         <div
           className={cn(
@@ -324,9 +312,7 @@ function BankingCardHeader({
         <div className="mt-1 flex min-w-0 items-center gap-1.5 text-xs leading-4 text-muted-foreground">
           <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
           <span className={cn("min-w-0 flex-1", compact && "truncate")}>
-            {t(($) => {
-              return $.chat.banking.readOnly;
-            })}
+            {t("chat.banking.readOnly")}
           </span>
         </div>
       </div>
@@ -395,9 +381,7 @@ function BankingPendingNotice({ compact }: { readonly compact: boolean }) {
     >
       <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
       <span className="min-w-0 flex-1 truncate">
-        {t(($) => {
-          return $.chat.banking.waiting;
-        })}
+        {t("chat.banking.waiting")}
       </span>
     </div>
   );
@@ -432,9 +416,7 @@ function ConnectBankButton({
         }}
       >
         {connecting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-        {t(($) => {
-          return $.chat.banking.connect;
-        })}
+        {t("chat.banking.connect")}
       </Button>
     </div>
   );
@@ -452,10 +434,7 @@ function BankingRepairNotices({
   const { t } = useTranslation();
   return connection.repairInstitutions.map((institution) => {
     const name =
-      institution.institutionName ??
-      t(($) => {
-        return $.chat.banking.institutionFallback;
-      });
+      institution.institutionName ?? t("chat.banking.institutionFallback");
     return (
       <div
         key={institution.institutionLoginId}
@@ -478,9 +457,7 @@ function BankingRepairNotices({
           }}
         >
           <RefreshCw className="mr-2 h-3.5 w-3.5" />
-          {t(($) => {
-            return $.chat.banking.repair;
-          })}
+          {t("chat.banking.repair")}
         </Button>
       </div>
     );
@@ -522,9 +499,7 @@ function ActiveBankingGrant({
         </div>
       ) : null}
       <div className="mt-1 text-xs text-muted-foreground">
-        {t(($) => {
-          return $.chat.banking.automationOff;
-        })}
+        {t("chat.banking.automationOff")}
       </div>
       {controller.ui.confirmingRevoke ? (
         <BankingRevokeConfirmation controller={controller} />
@@ -545,9 +520,7 @@ function BankingRevokeConfirmation({
   return (
     <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
       <span className="mr-auto text-xs text-muted-foreground">
-        {t(($) => {
-          return $.chat.banking.revokeConfirm;
-        })}
+        {t("chat.banking.revokeConfirm")}
       </span>
       <Button
         size="sm"
@@ -557,9 +530,7 @@ function BankingRevokeConfirmation({
           controller.updateUi({ confirmingRevoke: false });
         }}
       >
-        {t(($) => {
-          return $.chat.banking.cancel;
-        })}
+        {t("chat.banking.cancel")}
       </Button>
       <Button
         size="sm"
@@ -567,9 +538,7 @@ function BankingRevokeConfirmation({
         disabled={busy}
         onClick={controller.revoke}
       >
-        {t(($) => {
-          return $.chat.banking.revoke;
-        })}
+        {t("chat.banking.revoke")}
       </Button>
     </div>
   );
@@ -592,9 +561,7 @@ function ActiveBankingGrantActions({
           controller.updateUi({ confirmingRevoke: true });
         }}
       >
-        {t(($) => {
-          return $.chat.banking.revoke;
-        })}
+        {t("chat.banking.revoke")}
       </Button>
       <Button
         size="sm"
@@ -604,9 +571,7 @@ function ActiveBankingGrantActions({
           controller.updateUi({ editing: true });
         }}
       >
-        {t(($) => {
-          return $.chat.banking.change;
-        })}
+        {t("chat.banking.change")}
       </Button>
       {controller.receipt ? (
         <span role="status" className="text-sm text-muted-foreground">
@@ -617,9 +582,7 @@ function ActiveBankingGrantActions({
           {controller.busy ? (
             <Loader2 className="mr-2 h-4 w-4 animate-spin" />
           ) : null}
-          {t(($) => {
-            return $.chat.banking.continue;
-          })}
+          {t("chat.banking.continue")}
         </Button>
       )}
     </div>
@@ -635,9 +598,7 @@ function BankingGrantEditor({
   return (
     <div className="mt-4">
       <div className="text-sm font-medium text-foreground">
-        {t(($) => {
-          return $.chat.banking.selectAccounts;
-        })}
+        {t("chat.banking.selectAccounts")}
       </div>
       <div className="mt-2 space-y-2">
         {controller.healthyAccounts.map((account) => {
@@ -659,9 +620,7 @@ function BankingGrantEditor({
       </div>
       <BankingGrantControls controller={controller} />
       <div className="mt-2 text-right text-xs text-muted-foreground">
-        {t(($) => {
-          return $.chat.banking.automationOff;
-        })}
+        {t("chat.banking.automationOff")}
       </div>
     </div>
   );
@@ -682,9 +641,7 @@ function BankingAccountOption({
   const name =
     account.name ??
     account.institutionName ??
-    t(($) => {
-      return $.chat.banking.accountFallback;
-    });
+    t("chat.banking.accountFallback");
   const detail = [account.institutionName, account.type, account.last4]
     .filter(Boolean)
     .join(" · ");
@@ -709,9 +666,7 @@ function NoHealthyBankingAccounts() {
   const { t } = useTranslation();
   return (
     <div className="rounded-md bg-muted/50 px-3 py-2 text-sm text-muted-foreground">
-      {t(($) => {
-        return $.chat.banking.noAccounts;
-      })}
+      {t("chat.banking.noAccounts")}
     </div>
   );
 }
@@ -734,9 +689,7 @@ function BankingGrantControls({
             controller.updateUi({ editing: false, selectedAccountIds: null });
           }}
         >
-          {t(($) => {
-            return $.chat.banking.cancel;
-          })}
+          {t("chat.banking.cancel")}
         </Button>
       ) : null}
       <BankingDurationSelect controller={controller} disabled={busy} />
@@ -748,9 +701,7 @@ function BankingGrantControls({
         {controller.busy ? (
           <Loader2 className="mr-2 h-4 w-4 animate-spin" />
         ) : null}
-        {t(($) => {
-          return $.chat.banking.grant;
-        })}
+        {t("chat.banking.grant")}
       </Button>
     </div>
   );
@@ -767,27 +718,19 @@ function BankingDurationSelect({
   const items = [
     {
       value: "1h",
-      label: t(($) => {
-        return $.chat.banking.oneHour;
-      }),
+      label: t("chat.banking.oneHour"),
     },
     {
       value: "24h",
-      label: t(($) => {
-        return $.chat.banking.oneDay;
-      }),
+      label: t("chat.banking.oneDay"),
     },
     {
       value: "7d",
-      label: t(($) => {
-        return $.chat.banking.sevenDays;
-      }),
+      label: t("chat.banking.sevenDays"),
     },
     {
       value: "30d",
-      label: t(($) => {
-        return $.chat.banking.thirtyDays;
-      }),
+      label: t("chat.banking.thirtyDays"),
     },
   ];
   return (
@@ -804,9 +747,7 @@ function BankingDurationSelect({
       }}
     >
       <SelectTrigger
-        aria-label={t(($) => {
-          return $.chat.banking.duration;
-        })}
+        aria-label={t("chat.banking.duration")}
         className="h-9 w-[112px]"
       >
         <SelectValue />

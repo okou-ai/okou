@@ -57,23 +57,15 @@ function HostAuthorizationDetails({
       </p>
       {"requiredSshHosts" in data && data.requiredSshHosts.length > 0 && (
         <div className="space-y-1 text-xs text-muted-foreground">
-          <p>
-            {t(($) => {
-              return $.hostAuthorization.dependencies;
-            })}
-          </p>
+          <p>{t("hostAuthorization.dependencies")}</p>
           <ul>
             {data.requiredSshHosts.map((host) => {
               return (
                 <li key={host.connectionId}>
                   {host.displayName} ·{" "}
                   {host.enabled
-                    ? t(($) => {
-                        return $.chat.remoteAccess.allowed;
-                      })
-                    : t(($) => {
-                        return $.chat.remoteAccess.notAllowed;
-                      })}
+                    ? t("chat.remoteAccess.allowed")
+                    : t("chat.remoteAccess.notAllowed")}
                 </li>
               );
             })}
@@ -110,9 +102,7 @@ function HostAuthorizationDetailsPopover({
           <IconButton
             type="button"
             className="size-6 shrink-0 text-muted-foreground"
-            aria-label={t(($) => {
-              return $.hostAuthorization.details;
-            })}
+            aria-label={t("hostAuthorization.details")}
           />
         }
       >
@@ -120,16 +110,10 @@ function HostAuthorizationDetailsPopover({
       </PopoverTrigger>
       <PopoverContent
         align="start"
-        aria-label={t(($) => {
-          return $.hostAuthorization.details;
-        })}
+        aria-label={t("hostAuthorization.details")}
         className="max-h-[min(28rem,var(--available-height))] w-80 max-w-[calc(100vw-2rem)] space-y-3 overflow-y-auto"
       >
-        <p className="text-sm font-medium">
-          {t(($) => {
-            return $.hostAuthorization.scope;
-          })}
-        </p>
+        <p className="text-sm font-medium">{t("hostAuthorization.scope")}</p>
         <HostAuthorizationDetails data={data} protocol={protocol} />
       </PopoverContent>
     </Popover>
@@ -148,14 +132,10 @@ function HostAuthorizationSummary({
   protocol: HostProtocol;
 }) {
   const { t } = useTranslation();
-  const scope = t(($) => {
-    return $.hostAuthorization.scope;
-  });
+  const scope = t("hostAuthorization.scope");
   const blocker = data?.approvalBlockedReason;
   const summary = failed
-    ? t(($) => {
-        return $.hostAuthorization.failed;
-      })
+    ? t("hostAuthorization.failed")
     : blocker && !standalone
       ? t(($) => {
           return $.hostAuthorization.blocked[blocker];
@@ -164,9 +144,7 @@ function HostAuthorizationSummary({
         ? standalone
           ? scope
           : `${hostTarget(data)} · ${scope}`
-        : t(($) => {
-            return $.hostAuthorization.unavailable;
-          });
+        : t("hostAuthorization.unavailable");
   return (
     <div
       className={cn(
@@ -240,12 +218,8 @@ function HostAuthorizationActions({
           }}
         >
           {data.status === "approved"
-            ? t(($) => {
-                return $.hostAuthorization.continue;
-              })
-            : t(($) => {
-                return $.hostAuthorization.allow;
-              })}
+            ? t("hostAuthorization.continue")
+            : t("hostAuthorization.allow")}
         </Button>
       )}
       {data.status === "approved" && (
@@ -258,9 +232,7 @@ function HostAuthorizationActions({
             onAction("revoke");
           }}
         >
-          {t(($) => {
-            return $.hostAuthorization.revoke;
-          })}
+          {t("hostAuthorization.revoke")}
         </Button>
       )}
     </>
@@ -296,9 +268,7 @@ export function HostAuthorizationCard({
     >
       {loading ? (
         <Skeleton
-          aria-label={t(($) => {
-            return $.hostAuthorization.loading;
-          })}
+          aria-label={t("hostAuthorization.loading")}
           className="h-full w-full rounded-[var(--okou-chat-card-radius)]"
         />
       ) : (
@@ -318,9 +288,7 @@ export function HostAuthorizationCard({
           {standalone && data && (
             <div
               role="region"
-              aria-label={t(($) => {
-                return $.hostAuthorization.reasonTitle;
-              })}
+              aria-label={t("hostAuthorization.reasonTitle")}
               tabIndex={0}
               className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain"
             >
@@ -341,9 +309,7 @@ export function HostAuthorizationCard({
                   refresh();
                 }}
               >
-                {t(($) => {
-                  return $.hostAuthorization.retry;
-                })}
+                {t("hostAuthorization.retry")}
               </Button>
             )}
             {data && (

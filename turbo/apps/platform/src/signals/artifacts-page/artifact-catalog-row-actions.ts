@@ -27,11 +27,7 @@ export const addCatalogArtifactToChat$ = command(
     );
     signal.throwIfAborted();
     if (result.status !== 200 || !result.body.chatReference) {
-      toast.error(
-        i18n.t(($) => {
-          return $.artifacts.sidebar.unavailable;
-        }),
-      );
+      toast.error(i18n.t("artifacts.sidebar.unavailable"));
       return;
     }
 

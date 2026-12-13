@@ -90,12 +90,8 @@ function ClaudeCodeDeviceAuthDialogView({
   } = bundle;
   const title =
     dialog.mode === "reconnect"
-      ? t(($) => {
-          return $.settings.models.deviceAuth.claude.reconnectTitle;
-        })
-      : t(($) => {
-          return $.settings.models.deviceAuth.claude.connectTitle;
-        });
+      ? t("settings.models.deviceAuth.claude.reconnectTitle")
+      : t("settings.models.deviceAuth.claude.connectTitle");
 
   return (
     <DeviceAuthDialogShell
@@ -143,9 +139,7 @@ function ClaudeCodeDeviceAuthBody({
     return (
       <DeviceAuthLoadingContent
         testId="claude-code-device-auth-loading"
-        label={t(($) => {
-          return $.settings.models.deviceAuth.claude.preparing;
-        })}
+        label={t("settings.models.deviceAuth.claude.preparing")}
       />
     );
   }
@@ -157,12 +151,8 @@ function ClaudeCodeDeviceAuthBody({
         onStart={onStart}
         label={
           mode === "reconnect"
-            ? t(($) => {
-                return $.settings.models.deviceAuth.claude.reconnectAction;
-              })
-            : t(($) => {
-                return $.settings.models.deviceAuth.claude.signIn;
-              })
+            ? t("settings.models.deviceAuth.claude.reconnectAction")
+            : t("settings.models.deviceAuth.claude.signIn")
         }
       />
     );
@@ -199,11 +189,7 @@ function ClaudeCodeDeviceAuthPendingForm({
       }}
     >
       <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3 text-xs leading-5 text-muted-foreground">
-        <p>
-          {t(($) => {
-            return $.settings.models.deviceAuth.claude.usageNotice;
-          })}
-        </p>
+        <p>{t("settings.models.deviceAuth.claude.usageNotice")}</p>
         <p>
           {t(
             ($) => {
@@ -220,25 +206,19 @@ function ClaudeCodeDeviceAuthPendingForm({
         className={buttonVariants({ variant: "outline", className: "w-full" })}
         data-testid="claude-code-device-auth-open"
       >
-        {t(($) => {
-          return $.settings.models.deviceAuth.claude.openApproval;
-        })}
+        {t("settings.models.deviceAuth.claude.openApproval")}
       </a>
       <div className="flex flex-col gap-2">
         <label
           className="text-sm font-medium text-foreground"
           htmlFor="claude-code-device-auth-code"
         >
-          {t(($) => {
-            return $.settings.models.deviceAuth.claude.authorizationCode;
-          })}
+          {t("settings.models.deviceAuth.claude.authorizationCode")}
         </label>
         <Input
           id="claude-code-device-auth-code"
           value={flow.authorizationCode}
-          placeholder={t(($) => {
-            return $.settings.models.deviceAuth.claude.codePlaceholder;
-          })}
+          placeholder={t("settings.models.deviceAuth.claude.codePlaceholder")}
           readOnly={submitting}
           onChange={(event) => {
             setAuthorizationCode(event.target.value);
@@ -259,12 +239,8 @@ function ClaudeCodeDeviceAuthPendingForm({
       >
         {submitting && <Loader2 size={14} className="animate-spin" />}
         {submitting
-          ? t(($) => {
-              return $.settings.shared.connecting;
-            })
-          : t(($) => {
-              return $.settings.models.deviceAuth.claude.submit;
-            })}
+          ? t("settings.shared.connecting")
+          : t("settings.models.deviceAuth.claude.submit")}
       </Button>
     </form>
   );

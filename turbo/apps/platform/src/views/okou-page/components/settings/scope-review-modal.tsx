@@ -35,17 +35,13 @@ function ScopeReviewContent({
   return (
     <div className="flex flex-col gap-4">
       <p className="text-sm text-muted-foreground">
-        {t(($) => {
-          return $.connectors.permissions.scopeReview.description;
-        })}
+        {t("connectors.permissions.scopeReview.description")}
       </p>
 
       {addedScopes.length > 0 && (
         <div className="flex flex-col gap-1.5">
           <span className="text-xs font-medium text-muted-foreground">
-            {t(($) => {
-              return $.connectors.permissions.scopeReview.added;
-            })}
+            {t("connectors.permissions.scopeReview.added")}
           </span>
           <ul className="flex flex-col gap-1">
             {addedScopes.map((scope) => {
@@ -68,9 +64,7 @@ function ScopeReviewContent({
       {removedScopes.length > 0 && (
         <div className="flex flex-col gap-1.5">
           <span className="text-xs font-medium text-muted-foreground">
-            {t(($) => {
-              return $.connectors.permissions.scopeReview.removed;
-            })}
+            {t("connectors.permissions.scopeReview.removed")}
           </span>
           <ul className="flex flex-col gap-1">
             {removedScopes.map((scope) => {
@@ -137,9 +131,7 @@ export function ScopeReviewModal({
 
         {loading ? (
           <LoadingSkeleton
-            label={t(($) => {
-              return $.connectors.permissions.scopeReview.loading;
-            })}
+            label={t("connectors.permissions.scopeReview.loading")}
             variant="rows"
           />
         ) : scopeDiff ? (
@@ -154,21 +146,15 @@ export function ScopeReviewModal({
               }}
               className="flex-1"
             >
-              {t(($) => {
-                return $.connectors.actions.reconnect;
-              })}
+              {t("connectors.actions.reconnect")}
             </Button>
             <Button type="button" variant="outline" onClick={onClose}>
-              {t(($) => {
-                return $.connectors.actions.close;
-              })}
+              {t("connectors.actions.close")}
             </Button>
           </ScopeReviewContent>
         ) : (
           <p className="text-sm text-muted-foreground">
-            {t(($) => {
-              return $.connectors.permissions.scopeReview.failed;
-            })}
+            {t("connectors.permissions.scopeReview.failed")}
           </p>
         )}
       </DialogContent>

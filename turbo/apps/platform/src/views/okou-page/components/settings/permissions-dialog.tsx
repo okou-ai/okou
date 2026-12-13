@@ -160,9 +160,7 @@ function PermissionsDrawerHeader({
     },
     { connector: connectorLabel },
   );
-  const description = t(($) => {
-    return $.connectorChatAccess.permissionsDescription;
-  });
+  const description = t("connectorChatAccess.permissionsDescription");
 
   if (surface === "dialog") {
     return (
@@ -332,14 +330,10 @@ function UnknownEndpointsToggle({
       <div className="flex flex-col items-stretch gap-2.5 px-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 flex-1">
           <span className="text-xs font-medium text-foreground">
-            {t(($) => {
-              return $.connectors.permissions.otherEndpoints;
-            })}
+            {t("connectors.permissions.otherEndpoints")}
           </span>
           <p className="mt-0.5 text-xs text-muted-foreground leading-relaxed">
-            {t(($) => {
-              return $.connectors.permissions.otherEndpointsDescription;
-            })}
+            {t("connectors.permissions.otherEndpointsDescription")}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">{policyControl}</div>
@@ -358,9 +352,7 @@ function permissionDurationLabel({
   return (
     allowDurationStatusLabel(selected) ??
     compactGrantExpirationText(expiresAt) ??
-    i18n.t(($) => {
-      return $.connectors.permissions.always;
-    })
+    i18n.t("connectors.permissions.always")
   );
 }
 
@@ -373,23 +365,12 @@ const ALLOW_DURATION_MENU_OPTIONS: readonly UserPermissionGrantExpiresIn[] = [
 
 function compactGrantExpirationText(expiresAt: string | null): string | null {
   const text = permissionGrantExpiryText(expiresAt);
-  if (
-    text ===
-    i18n.t(($) => {
-      return $.authorization.permission.expiration.lessThanHour;
-    })
-  ) {
-    return i18n.t(($) => {
-      return $.authorization.permission.expiration.lessThanHourShort;
-    });
+  if (text === i18n.t("authorization.permission.expiration.lessThanHour")) {
+    return i18n.t("authorization.permission.expiration.lessThanHourShort");
   }
   return (
-    text?.replace(
-      i18n.t(($) => {
-        return $.authorization.permission.expiration.prefix;
-      }),
-      "",
-    ) ?? null
+    text?.replace(i18n.t("authorization.permission.expiration.prefix"), "") ??
+    null
   );
 }
 
@@ -402,34 +383,22 @@ function allowDurationStatusLabel(
   if (!option) {
     return null;
   }
-  return option === "always"
-    ? i18n.t(($) => {
-        return $.connectors.permissions.always;
-      })
-    : option;
+  return option === "always" ? i18n.t("connectors.permissions.always") : option;
 }
 
 function allowDurationMenuLabel(option: UserPermissionGrantExpiresIn): string {
   switch (option) {
     case "1h": {
-      return i18n.t(($) => {
-        return $.connectors.permissions.allowDuration.oneHour;
-      });
+      return i18n.t("connectors.permissions.allowDuration.oneHour");
     }
     case "24h": {
-      return i18n.t(($) => {
-        return $.connectors.permissions.allowDuration.twentyFourHours;
-      });
+      return i18n.t("connectors.permissions.allowDuration.twentyFourHours");
     }
     case "7d": {
-      return i18n.t(($) => {
-        return $.connectors.permissions.allowDuration.sevenDays;
-      });
+      return i18n.t("connectors.permissions.allowDuration.sevenDays");
     }
     case "always": {
-      return i18n.t(($) => {
-        return $.connectors.permissions.allowDuration.always;
-      });
+      return i18n.t("connectors.permissions.allowDuration.always");
     }
   }
 }
@@ -1015,9 +984,7 @@ function PermissionsDrawerFooter({
     return (
       <PermissionsFooterShell surface={surface}>
         <Button variant="outline" onClick={onClose}>
-          {t(($) => {
-            return $.connectors.actions.close;
-          })}
+          {t("connectors.actions.close")}
         </Button>
       </PermissionsFooterShell>
     );
@@ -1034,25 +1001,17 @@ function PermissionsDrawerFooter({
           onClick={onReset}
           disabled={saving || !resetAvailable}
         >
-          {t(($) => {
-            return $.connectors.permissions.restore;
-          })}
+          {t("connectors.permissions.restore")}
         </Button>
       </div>
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <Button variant="outline" onClick={onClose}>
-          {t(($) => {
-            return $.connectors.actions.cancel;
-          })}
+          {t("connectors.actions.cancel")}
         </Button>
         <Button onClick={onApply} disabled={!canApply}>
           {saving
-            ? t(($) => {
-                return $.connectors.actions.saving;
-              })
-            : t(($) => {
-                return $.connectors.actions.apply;
-              })}
+            ? t("connectors.actions.saving")
+            : t("connectors.actions.apply")}
         </Button>
       </div>
     </PermissionsFooterShell>
@@ -1262,12 +1221,8 @@ function LoadedPermissionsDrawerContent({
               onChange={(event) => {
                 handleSearchChange(event.currentTarget.value);
               }}
-              aria-label={t(($) => {
-                return $.connectors.permissions.find;
-              })}
-              placeholder={t(($) => {
-                return $.connectors.permissions.findPlaceholder;
-              })}
+              aria-label={t("connectors.permissions.find")}
+              placeholder={t("connectors.permissions.findPlaceholder")}
               className="pl-9 pr-9"
             />
             {search && (
@@ -1277,9 +1232,7 @@ function LoadedPermissionsDrawerContent({
                   handleSearchChange("");
                 }}
                 className="absolute right-1.5 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:bg-state-hover hover:text-foreground"
-                aria-label={t(($) => {
-                  return $.connectors.permissions.clearSearch;
-                })}
+                aria-label={t("connectors.permissions.clearSearch")}
               >
                 <X size={13} />
               </IconTooltipButton>
@@ -1289,12 +1242,8 @@ function LoadedPermissionsDrawerContent({
             <div className="flex items-center justify-between gap-2 overflow-y-auto [scrollbar-gutter:stable]">
               <span className="text-xs font-medium text-foreground">
                 {readOnly
-                  ? t(($) => {
-                      return $.connectors.permissions.permissions;
-                    })
-                  : t(($) => {
-                      return $.connectors.permissions.selectAll;
-                    })}{" "}
+                  ? t("connectors.permissions.permissions")
+                  : t("connectors.permissions.selectAll")}{" "}
                 ({permissions.length})
               </span>
               {!readOnly && (
@@ -1442,9 +1391,7 @@ function PermissionsContent({
     metadataLoadable.state === "loading" || grantsLoadable.state === "loading";
   const message =
     metadataLoadable.state === "hasError" || grantsLoadable.state === "hasError"
-      ? t(($) => {
-          return $.connectors.permissions.loadError;
-        })
+      ? t("connectors.permissions.loadError")
       : t(
           ($) => {
             return $.connectors.permissions.metadataMissing;
@@ -1475,9 +1422,7 @@ function PermissionsContent({
           <div className="flex flex-1 items-center justify-center">
             {loading ? (
               <LoadingSkeleton
-                label={t(($) => {
-                  return $.connectors.permissions.loading;
-                })}
+                label={t("connectors.permissions.loading")}
                 variant="rows"
               />
             ) : (
@@ -1488,12 +1433,8 @@ function PermissionsContent({
           <PermissionsFooterShell surface={surface}>
             <Button variant="outline" onClick={onClose}>
               {readOnly
-                ? t(($) => {
-                    return $.connectors.actions.close;
-                  })
-                : t(($) => {
-                    return $.connectors.actions.cancel;
-                  })}
+                ? t("connectors.actions.close")
+                : t("connectors.actions.cancel")}
             </Button>
           </PermissionsFooterShell>
         </>

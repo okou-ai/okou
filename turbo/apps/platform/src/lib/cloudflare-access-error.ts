@@ -7,44 +7,28 @@ export function localizedCloudflareAccessError(
 ): string | undefined {
   switch (code) {
     case CLOUDFLARE_ACCESS_ERROR_CODES.UNAVAILABLE: {
-      return i18n.t(($) => {
-        return $.cloudflareAccess.unavailable;
-      });
+      return i18n.t("cloudflareAccess.unavailable");
     }
     case CLOUDFLARE_ACCESS_ERROR_CODES.RESOURCE_ID_CONFLICT: {
-      return i18n.t(($) => {
-        return $.cloudflareAccess.resourceIdConflict;
-      });
+      return i18n.t("cloudflareAccess.resourceIdConflict");
     }
     case CLOUDFLARE_ACCESS_ERROR_CODES.NOT_FOUND: {
-      return i18n.t(($) => {
-        return $.cloudflareAccess.missing;
-      });
+      return i18n.t("cloudflareAccess.missing");
     }
     case CLOUDFLARE_ACCESS_ERROR_CODES.FORBIDDEN: {
-      return i18n.t(($) => {
-        return $.cloudflareAccess.forbidden;
-      });
+      return i18n.t("cloudflareAccess.forbidden");
     }
     case CLOUDFLARE_ACCESS_ERROR_CODES.IN_USE: {
-      return i18n.t(($) => {
-        return $.cloudflareAccess.inUse;
-      });
+      return i18n.t("cloudflareAccess.inUse");
     }
     case CLOUDFLARE_ACCESS_ERROR_CODES.REVISION_CONFLICT: {
-      return i18n.t(($) => {
-        return $.cloudflareAccess.changed;
-      });
+      return i18n.t("cloudflareAccess.changed");
     }
     case CLOUDFLARE_ACCESS_ERROR_CODES.IMPACT_CONFLICT: {
-      return i18n.t(($) => {
-        return $.cloudflareAccess.impactChanged;
-      });
+      return i18n.t("cloudflareAccess.impactChanged");
     }
     case CLOUDFLARE_ACCESS_ERROR_CODES.REVISION_EXHAUSTED: {
-      return i18n.t(($) => {
-        return $.cloudflareAccess.revisionExhausted;
-      });
+      return i18n.t("cloudflareAccess.revisionExhausted");
     }
     default: {
       return undefined;

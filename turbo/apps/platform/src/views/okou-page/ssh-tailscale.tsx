@@ -36,12 +36,8 @@ function TailscaleConfigGroup({
     <SelectGroup>
       <SelectLabel>
         {scope === "personal"
-          ? t(($) => {
-              return $.cloudflareAccess.personal;
-            })
-          : t(($) => {
-              return $.cloudflareAccess.organization;
-            })}
+          ? t("cloudflareAccess.personal")
+          : t("cloudflareAccess.organization")}
       </SelectLabel>
       {scoped.map((config) => {
         return (
@@ -76,9 +72,7 @@ export function TailscaleSelection({
         <SshLoadError />
       ) : configs.state === "loading" ? (
         <LoadingSkeleton
-          label={t(($) => {
-            return $.tailscale.loading;
-          })}
+          label={t("tailscale.loading")}
           variant="fields"
           count={1}
         />
@@ -86,9 +80,7 @@ export function TailscaleSelection({
         available && (
           <div className="grid gap-2">
             <label htmlFor="ssh-tailscale-config">
-              {t(($) => {
-                return $.remoteControlSetup.network;
-              })}
+              {t("remoteControlSetup.network")}
             </label>
             <Select
               items={items}
@@ -103,11 +95,7 @@ export function TailscaleSelection({
               }}
             >
               <SelectTrigger id="ssh-tailscale-config">
-                <SelectValue
-                  placeholder={t(($) => {
-                    return $.tailscale.select;
-                  })}
-                />
+                <SelectValue placeholder={t("tailscale.select")} />
               </SelectTrigger>
               <SelectContent>
                 {(["personal", "organization"] as const).map((scope) => {
@@ -126,9 +114,7 @@ export function TailscaleSelection({
                 return config.id === editor.tailscaleConfigId;
               }) && (
                 <p role="alert" className="text-sm text-destructive">
-                  {t(($) => {
-                    return $.tailscale.missing;
-                  })}
+                  {t("tailscale.missing")}
                 </p>
               )}
           </div>

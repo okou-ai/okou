@@ -600,11 +600,7 @@ export const larkOfficialData$ = computed(async (get) => {
 
 export class LarkOfficialPopupBlockedError extends Error {
   constructor() {
-    super(
-      i18n.t(($) => {
-        return $.connectors.providerSettings.lark.official.popupBlocked;
-      }),
-    );
+    super(i18n.t("connectors.providerSettings.lark.official.popupBlocked"));
     this.name = "LarkOfficialPopupBlockedError";
   }
 }

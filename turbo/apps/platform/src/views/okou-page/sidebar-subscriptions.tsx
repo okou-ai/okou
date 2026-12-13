@@ -188,12 +188,8 @@ function AccountMenuSubscriptionProviderSection({
     : null;
   const windowLabel = (kind: "fiveHour" | "week") => {
     return kind === "fiveHour"
-      ? t(($) => {
-          return $.settings.accountMenu.subscriptions.fiveHourLimit;
-        })
-      : t(($) => {
-          return $.settings.accountMenu.subscriptions.weeklyLimit;
-        });
+      ? t("settings.accountMenu.subscriptions.fiveHourLimit")
+      : t("settings.accountMenu.subscriptions.weeklyLimit");
   };
   const usageLabel = t(
     ($) => {
@@ -226,9 +222,7 @@ function AccountMenuSubscriptionProviderSection({
             {/* ChatGPT shows only its weekly window, which some plans omit. */}
             {windows.length === 0 && (
               <span className="text-muted-foreground">
-                {t(($) => {
-                  return $.settings.accountMenu.subscriptions.usageUnavailable;
-                })}
+                {t("settings.accountMenu.subscriptions.usageUnavailable")}
               </span>
             )}
             {windows.map(({ kind, window }) => {
@@ -245,9 +239,7 @@ function AccountMenuSubscriptionProviderSection({
           {creditBalance !== null && (
             <div className="flex items-center justify-between gap-2">
               <span className="text-muted-foreground">
-                {t(($) => {
-                  return $.settings.accountMenu.subscriptions.credits;
-                })}
+                {t("settings.accountMenu.subscriptions.credits")}
               </span>
               <span className="shrink-0 tabular-nums">
                 {creditBalance.value}
@@ -357,9 +349,7 @@ function SubscriptionResetTimesContent({
   return (
     <div className="space-y-2">
       {windows.length === 0
-        ? t(($) => {
-            return $.settings.accountMenu.subscriptions.resetTimeUnavailable;
-          })
+        ? t("settings.accountMenu.subscriptions.resetTimeUnavailable")
         : windows.map(({ kind, window }) => {
             const reset = formatSubscriptionUsageReset(
               window.resetAt,
@@ -372,10 +362,9 @@ function SubscriptionResetTimesContent({
                   <span>{windowLabel(kind)}</span>
                   <span>
                     {reset === null
-                      ? t(($) => {
-                          return $.settings.accountMenu.subscriptions
-                            .resetTimeUnavailable;
-                        })
+                      ? t(
+                          "settings.accountMenu.subscriptions.resetTimeUnavailable",
+                        )
                       : "fallbackText" in reset
                         ? reset.fallbackText
                         : reset.tooltipTitle}
@@ -406,9 +395,7 @@ function AccountMenuCodexResetControl({
   const resetAction = (
     <>
       <RotateCcw strokeWidth={1.5} />
-      {t(($) => {
-        return $.settings.models.actions.resetUsage;
-      })}
+      {t("settings.models.actions.resetUsage")}
     </>
   );
   return (
@@ -467,9 +454,7 @@ function AccountMenuSubscriptionUsageBar({
         <span className="text-muted-foreground">{windowLabel}</span>
         <span className={cn("shrink-0 tabular-nums", tone.textClassName)}>
           {remainingPercent === 0
-            ? t(($) => {
-                return $.settings.accountMenu.subscriptions.limitReached;
-              })
+            ? t("settings.accountMenu.subscriptions.limitReached")
             : displayPercent === null
               ? "—"
               : t(
@@ -501,10 +486,7 @@ function AccountMenuSubscriptionUsageBar({
       {remainingPercent === 0 && (
         <span className="text-xs text-muted-foreground">
           {reset === null
-            ? t(($) => {
-                return $.settings.accountMenu.subscriptions
-                  .resetTimeUnavailable;
-              })
+            ? t("settings.accountMenu.subscriptions.resetTimeUnavailable")
             : "fallbackText" in reset
               ? reset.fallbackText
               : reset.tooltipTitle}

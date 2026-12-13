@@ -39,13 +39,9 @@ function AuthorizationDescription({
           : $.authorization.computerUse.actionFailed;
       })
     : unavailable
-      ? t(($) => {
-          return $.authorization.computerUse.unavailableDescription;
-        })
+      ? t("authorization.computerUse.unavailableDescription")
       : completed
-        ? t(($) => {
-            return $.authorization.computerUse.authorizedDescription;
-          })
+        ? t("authorization.computerUse.authorizedDescription")
         : empty
           ? t(
               ($) => {
@@ -53,9 +49,7 @@ function AuthorizationDescription({
               },
               { desktopApplicationName },
             )
-          : t(($) => {
-              return $.authorization.computerUse.cardDescription;
-            });
+          : t("authorization.computerUse.cardDescription");
   return (
     <p
       className="mt-0.5 text-sm leading-5 text-muted-foreground"
@@ -102,14 +96,10 @@ function AuthorizationControls({
           <SelectTrigger
             variant="neutral"
             className="min-w-0 flex-1 @[640px]:w-56"
-            aria-label={t(($) => {
-              return $.authorization.computerUse.selectComputer;
-            })}
+            aria-label={t("authorization.computerUse.selectComputer")}
           >
             <SelectValue
-              placeholder={t(($) => {
-                return $.authorization.computerUse.selectComputer;
-              })}
+              placeholder={t("authorization.computerUse.selectComputer")}
             />
           </SelectTrigger>
           <SelectContent>
@@ -141,12 +131,8 @@ function AuthorizationControls({
           <Check />
         ) : null}
         {completed && !failed
-          ? t(($) => {
-              return $.authorization.computerUse.authorized;
-            })
-          : t(($) => {
-              return $.authorization.computerUse.authorize;
-            })}
+          ? t("authorization.computerUse.authorized")
+          : t("authorization.computerUse.authorize")}
       </Button>
     </div>
   );
@@ -183,9 +169,7 @@ export function ComputerUseAuthorizationCard({
         </div>
         <div className="min-w-0 flex-1">
           <div className="text-[0.9375rem] font-medium text-foreground">
-            {t(($) => {
-              return $.chat.computerUse.authorization;
-            })}
+            {t("chat.computerUse.authorization")}
           </div>
           <AuthorizationDescription
             failed={failed}
@@ -201,9 +185,7 @@ export function ComputerUseAuthorizationCard({
           disabled
           className="w-full shrink-0 @[640px]:w-auto"
         >
-          {t(($) => {
-            return $.authorization.computerUse.noHostsTitle;
-          })}
+          {t("authorization.computerUse.noHostsTitle")}
         </Button>
       ) : (
         !unavailable && (

@@ -32,11 +32,7 @@ interface PickerOptions {
 }
 
 function reportSelectionFailure() {
-  toast.error(
-    i18n.t(($) => {
-      return $.chat.attachments.googleDrivePicker.authorizationError;
-    }),
-  );
+  toast.error(i18n.t("chat.attachments.googleDrivePicker.authorizationError"));
 }
 
 async function loadDriveFile(

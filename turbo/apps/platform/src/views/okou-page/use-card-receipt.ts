@@ -20,19 +20,13 @@ export function useCardReceiptLabel(status: CardReceipt | null) {
   const { t } = useTranslation();
   switch (status) {
     case "rejected": {
-      return t(($) => {
-        return $.chat.actions.followupRejected;
-      });
+      return t("chat.actions.followupRejected");
     }
     case "revoked": {
-      return t(($) => {
-        return $.chat.actions.followupRevoked;
-      });
+      return t("chat.actions.followupRevoked");
     }
     case "sent": {
-      return t(($) => {
-        return $.chat.actions.followupSent;
-      });
+      return t("chat.actions.followupSent");
     }
     case null: {
       return null;

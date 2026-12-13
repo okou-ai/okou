@@ -45,9 +45,7 @@ export function AccountSection() {
           className={cn(buttonVariants(), "shrink-0")}
         >
           <ExternalLink size={14} />
-          {t(($) => {
-            return $.settings.preferences.account.manage;
-          })}
+          {t("settings.preferences.account.manage")}
         </a>
       )}
     </div>

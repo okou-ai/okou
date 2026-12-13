@@ -42,9 +42,7 @@ export function PwaBackToChats() {
   return (
     <PwaBackLink
       pathname={ROUTES.home}
-      label={t(($) => {
-        return $.appShell.pwaNavigation.backToChats;
-      })}
+      label={t("appShell.pwaNavigation.backToChats")}
     />
   );
 }
@@ -68,12 +66,7 @@ export function PwaBackToParent() {
     return null;
   }
   return (
-    <PwaBackLink
-      pathname={pathname}
-      label={t(($) => {
-        return $.appShell.pwaNavigation.back;
-      })}
-    />
+    <PwaBackLink pathname={pathname} label={t("appShell.pwaNavigation.back")} />
   );
 }
 
@@ -97,9 +90,7 @@ export function PwaBottomNavigation() {
   const tabs = [
     {
       pathname: ROUTES.home,
-      label: t(($) => {
-        return $.appShell.pwaNavigation.chats;
-      }),
+      label: t("appShell.pwaNavigation.chats"),
       Icon: MessageCircle,
       filledPath: "M22 12a10 10 0 0 1-14.3 9L2 22l1-5.7A10 10 0 1 1 22 12Z",
       active: isChatRoute(route),
@@ -107,9 +98,7 @@ export function PwaBottomNavigation() {
     },
     {
       pathname: ROUTES.connectors,
-      label: t(($) => {
-        return $.appShell.sidebar.navigation.connectors;
-      }),
+      label: t("appShell.sidebar.navigation.connectors"),
       Icon: Plug,
       filledPath:
         "M7 2h2v6h6V2h2v6h2v5a7 7 0 0 1-6 6.93V23h-2v-3.07A7 7 0 0 1 5 13V8h2V2Z",
@@ -118,9 +107,7 @@ export function PwaBottomNavigation() {
     },
     {
       pathname: ROUTES.artifacts,
-      label: t(($) => {
-        return $.appShell.sidebar.navigation.artifacts;
-      }),
+      label: t("appShell.sidebar.navigation.artifacts"),
       Icon: Package,
       filledPath:
         "m12 2 10 5.5v9L12 22 2 16.5v-9L12 2Zm0 10.2L3.5 7.5l-.7 1.3 8.45 4.65v6.8h1.5v-6.8l8.45-4.65-.7-1.3-8.5 4.7Zm4.14-3.98-8-4.4-.72 1.31 8 4.4.72-1.31Z",
@@ -129,9 +116,7 @@ export function PwaBottomNavigation() {
     },
     {
       pathname: ROUTES.me,
-      label: t(($) => {
-        return $.appShell.pwaNavigation.me;
-      }),
+      label: t("appShell.pwaNavigation.me"),
       Icon: User,
       filledPath:
         "M17 7A5 5 0 1 1 7 7a5 5 0 0 1 10 0ZM10 14h4a7 7 0 0 1 7 7v1H3v-1a7 7 0 0 1 7-7Z",
@@ -142,9 +127,7 @@ export function PwaBottomNavigation() {
   ];
   return (
     <nav
-      aria-label={t(($) => {
-        return $.appShell.pwaNavigation.navigation;
-      })}
+      aria-label={t("appShell.pwaNavigation.navigation")}
       className="grid shrink-0 grid-cols-4 gap-1 border-t border-border/50 bg-background px-2 pt-1 pb-safe [view-transition-name:pwa-tab-bar] [[data-keyboard-open=true]_&]:hidden"
     >
       {tabs.map(({ pathname, label, Icon, filledPath, active, unread }) => {

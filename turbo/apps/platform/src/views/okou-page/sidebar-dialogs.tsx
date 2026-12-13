@@ -310,17 +310,13 @@ function SpotlightSearchInput() {
     <div className="shrink-0 p-5">
       <div className="relative">
         <CommandInput
-          placeholder={t(($) => {
-            return $.sidebar.searchWorkspace;
-          })}
+          placeholder={t("sidebar.searchWorkspace")}
           wrapperClassName="h-10"
           className="pr-12"
         />
         {/* Same keycap as the chat feedback toolbar's shortcut hints. */}
         <kbd className='pointer-events-none absolute right-3 top-1/2 inline-flex h-5 min-w-5 -translate-y-1/2 items-center justify-center rounded-md bg-background px-1 text-[10px] font-medium leading-none text-muted-foreground shadow-[inset_0_-1px_0_hsl(var(--border)),0_0_0_1px_hsl(var(--border))] font-["-apple-system",BlinkMacSystemFont,"Segoe_UI",system-ui,sans-serif]'>
-          {t(($) => {
-            return $.sidebar.escapeShortcut;
-          })}
+          {t("sidebar.escapeShortcut")}
         </kbd>
       </div>
     </div>
@@ -384,11 +380,7 @@ function SpotlightSearchResults({
   return (
     <CommandList className="min-h-[min(300px,65dvh)] max-h-[min(560px,65dvh)] overscroll-contain px-3 pb-4">
       {threads.length > 0 && (
-        <CommandGroup
-          heading={t(($) => {
-            return $.sidebar.sections.threads;
-          })}
-        >
+        <CommandGroup heading={t("sidebar.sections.threads")}>
           {threads.map((thread, index) => {
             return (
               <SpotlightThreadCommandItem
@@ -404,11 +396,7 @@ function SpotlightSearchResults({
         </CommandGroup>
       )}
       {messages.length > 0 && (
-        <CommandGroup
-          heading={t(($) => {
-            return $.sidebar.sections.messages;
-          })}
-        >
+        <CommandGroup heading={t("sidebar.sections.messages")}>
           {messages.map((message, index) => {
             return (
               <SpotlightMessageCommandItem
@@ -430,9 +418,7 @@ function SpotlightSearchResults({
           role="status"
         >
           <Loader2 size={14} className="animate-spin" aria-hidden="true" />
-          {t(($) => {
-            return $.sidebar.searching;
-          })}
+          {t("sidebar.searching")}
         </div>
       ) : null}
       {showNoResults ? (
@@ -448,9 +434,7 @@ function SpotlightSearchResults({
             className="h-24 w-36 object-contain"
           />
           <p className="mt-3 text-sm font-medium text-foreground">
-            {t(($) => {
-              return $.sidebar.noResults;
-            })}
+            {t("sidebar.noResults")}
           </p>
         </div>
       ) : null}
@@ -502,9 +486,7 @@ export function ThreeColumnSearchDialog({
     <CommandDialog
       open={open}
       onOpenChange={onOpenChange}
-      closeLabel={t(($) => {
-        return $.actions.close;
-      })}
+      closeLabel={t("actions.close")}
       smMaxWidth={820}
       position="top"
       scrollable={false}
@@ -543,16 +525,8 @@ export function ThreeColumnSearchDialog({
         }}
       >
         <DialogHeader className="sr-only">
-          <DialogTitle>
-            {t(($) => {
-              return $.sidebar.searchWorkspace;
-            })}
-          </DialogTitle>
-          <DialogDescription>
-            {t(($) => {
-              return $.sidebar.searchWorkspace;
-            })}
-          </DialogDescription>
+          <DialogTitle>{t("sidebar.searchWorkspace")}</DialogTitle>
+          <DialogDescription>{t("sidebar.searchWorkspace")}</DialogDescription>
         </DialogHeader>
         <SpotlightSearchInput />
         {trimmedQuery && (

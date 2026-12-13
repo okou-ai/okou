@@ -23,9 +23,7 @@ export function onboardingOutputSuffix(
 ): string {
   let suffix = output?.suffix ?? "";
   if (output?.format === "report") {
-    const documentSuffix = `\n\n${i18n.t(($) => {
-      return $.onboarding.sourcesFirst.outputFormats.options.report.instruction;
-    })}`;
+    const documentSuffix = `\n\n${i18n.t("onboarding.sourcesFirst.outputFormats.options.report.instruction")}`;
     // Older drafts can contain custom report instructions. Preserve those
     // while applying Document's artifact delivery contract at submission.
     if (suffix !== documentSuffix) {

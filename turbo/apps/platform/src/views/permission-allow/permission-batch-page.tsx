@@ -15,9 +15,7 @@ export function PermissionBatchPage() {
           <PermissionBatchContent signals={signals} />
         ) : (
           <p role="alert" className="text-center text-sm text-destructive">
-            {t(($) => {
-              return $.authorization.permissionBatch.invalid;
-            })}
+            {t("authorization.permissionBatch.invalid")}
           </p>
         )}
       </main>

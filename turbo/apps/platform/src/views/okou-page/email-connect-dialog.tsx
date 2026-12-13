@@ -53,9 +53,7 @@ function EmailAddressRow({
         </span>
         {operation.state === "hasError" ? (
           <p role="alert" className="mt-2 text-xs text-destructive">
-            {t(($) => {
-              return $.works.email.loadError;
-            })}
+            {t("works.email.loadError")}
           </p>
         ) : null}
       </td>
@@ -108,24 +106,16 @@ function EmailConnectionsTable({
             scope="col"
             className="pb-3 pr-3 text-xs font-normal text-muted-foreground"
           >
-            {t(($) => {
-              return $.works.email.emailAddress;
-            })}
+            {t("works.email.emailAddress")}
           </th>
           <th
             scope="col"
             className="hidden w-24 pb-3 pr-3 text-xs font-normal text-muted-foreground sm:table-cell"
           >
-            {t(($) => {
-              return $.works.email.source;
-            })}
+            {t("works.email.source")}
           </th>
           <th scope="col" className="w-9 pb-3">
-            <span className="sr-only">
-              {t(($) => {
-                return $.works.email.actions;
-              })}
-            </span>
+            <span className="sr-only">{t("works.email.actions")}</span>
           </th>
         </tr>
       </thead>
@@ -169,15 +159,11 @@ export function EmailConnectDialog() {
       >
         <DialogHeader>
           <DialogTitle className="pr-7">
-            {t(($) => {
-              return $.works.email.manageTitle;
-            })}
+            {t("works.email.manageTitle")}
           </DialogTitle>
           <DialogDescription className="flex flex-wrap items-center gap-x-1.5">
             <span>
-              {t(($) => {
-                return $.works.email.description;
-              })}
+              {t("works.email.description")}
               {address ? " ·" : null}
             </span>
             {address ? (
@@ -201,9 +187,7 @@ export function EmailConnectDialog() {
             />
             <EmailAddAddressCode address={status.data.address} />
             <p className="border-t border-border pt-3 text-xs text-muted-foreground">
-              {t(($) => {
-                return $.works.email.healthNotice;
-              })}
+              {t("works.email.healthNotice")}
             </p>
           </>
         ) : status.state === "hasError" ||
@@ -240,9 +224,7 @@ function EmailAddAddressCode({ address }: { readonly address: string }) {
       {code ? (
         <>
           <p className="text-xs text-muted-foreground">
-            {t(($) => {
-              return $.works.email.manageDescription;
-            })}
+            {t("works.email.manageDescription")}
           </p>
           <EmailConnectionCodePanel
             address={address}
@@ -266,17 +248,13 @@ function EmailAddAddressCode({ address }: { readonly address: string }) {
             {operation.state === "loading" ? (
               <Loader2 className="animate-spin" aria-hidden="true" />
             ) : null}
-            {t(($) => {
-              return $.works.email.addEmail;
-            })}
+            {t("works.email.addEmail")}
           </Button>
         </div>
       )}
       {operation.state === "hasError" ? (
         <p role="alert" className="text-sm text-destructive">
-          {t(($) => {
-            return $.works.email.codeError;
-          })}
+          {t("works.email.codeError")}
         </p>
       ) : null}
     </div>
@@ -298,9 +276,7 @@ function EmailConnectionCodePanel({
   return (
     <div
       className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-gray-50 p-4"
-      aria-description={t(($) => {
-        return $.works.email.codeInstructions;
-      })}
+      aria-description={t("works.email.codeInstructions")}
     >
       <div className="min-w-0 flex-1 basis-52">
         <div className="flex flex-wrap items-center gap-2">
@@ -322,9 +298,7 @@ function EmailConnectionCodePanel({
             variant="quiet"
             size="icon-sm"
             showTooltip
-            aria-label={t(($) => {
-              return $.works.email.newCode;
-            })}
+            aria-label={t("works.email.newCode")}
             disabled={pending}
             onClick={onRegenerate}
           >
@@ -348,9 +322,7 @@ function EmailConnectionCodePanel({
             )}
           </a>
           <time dateTime={code.expiresAt}>
-            {t(($) => {
-              return $.connectors.providerSettings.agentphone.codeExpiry;
-            })}
+            {t("connectors.providerSettings.agentphone.codeExpiry")}
           </time>
         </div>
       </div>
@@ -359,9 +331,7 @@ function EmailConnectionCodePanel({
         className={buttonVariants()}
       >
         <Send aria-hidden="true" />
-        {t(($) => {
-          return $.works.email.open;
-        })}
+        {t("works.email.open")}
       </a>
     </div>
   );

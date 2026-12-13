@@ -13,9 +13,7 @@ export function usagePackOptionLabel(
   formats: UsagePackFormats,
 ): string {
   if (item.usagePackUsd === 0) {
-    return i18n.t(($) => {
-      return $.billing.plans.usagePacks.noPackage;
-    });
+    return i18n.t("billing.plans.usagePacks.noPackage");
   }
   const discount = Math.round((item.bonusCredits / item.totalCredits) * 100);
   return i18n.t(

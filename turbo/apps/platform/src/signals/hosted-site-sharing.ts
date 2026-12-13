@@ -141,11 +141,7 @@ function createSiteVisibilitySignals(
       const updated = await set(persist$, choice, signal);
       signal.throwIfAborted();
       if (updated) {
-        toast.success(
-          i18n.t(($) => {
-            return $.artifacts.sharing.permissionsUpdated;
-          }),
-        );
+        toast.success(i18n.t("artifacts.sharing.permissionsUpdated"));
       }
     },
   );
@@ -265,11 +261,7 @@ function createSiteUrlEditorSignals(
     set(saved$, result.body);
     set(recordHostedSiteUrlChange$, details.url, result.body.url);
     set(cancel$);
-    toast.success(
-      i18n.t(($) => {
-        return $.artifacts.siteUrl.updated;
-      }),
-    );
+    toast.success(i18n.t("artifacts.siteUrl.updated"));
   });
   return {
     draft$,
@@ -390,11 +382,7 @@ function createHostedSiteSaveCommand(args: {
         effectiveUrl: result.effectiveUrl,
       });
       set(cancel$);
-      toast.success(
-        i18n.t(($) => {
-          return $.artifacts.siteUrl.updated;
-        }),
-      );
+      toast.success(i18n.t("artifacts.siteUrl.updated"));
     }),
     0,
   );

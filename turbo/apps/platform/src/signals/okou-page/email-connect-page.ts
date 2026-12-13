@@ -31,12 +31,7 @@ export const setupEmailConnectPage$ = command(
     }
     set(resetEmailConnection$);
     set(updatePage$, createElement(EmailConnectPage));
-    set(
-      updateDocumentTitle$,
-      i18n.t(($) => {
-        return $.works.email.title;
-      }),
-    );
+    set(updateDocumentTitle$, i18n.t("works.email.title"));
     set(watchEmailConnection$, signal);
     const connection = set(connectEmailFromLink$, signal);
     // The route owns continuation; the request loadable presents its result.

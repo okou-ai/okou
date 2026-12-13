@@ -4,12 +4,7 @@ import type { ThreadMeta } from "./chat-thread-event-sourcing.ts";
 import { i18n } from "../../i18n/index.ts";
 
 const resetDocumentTitle$ = command(({ set }) => {
-  set(
-    updateDocumentTitle$,
-    i18n.t(($) => {
-      return $.chat.documentTitle;
-    }),
-  );
+  set(updateDocumentTitle$, i18n.t("chat.documentTitle"));
 });
 
 export const syncMissingPrimaryThread$ = command(({ set }): void => {
@@ -21,12 +16,6 @@ export const syncPrimaryThread$ = command(
   ({ set }, meta: ThreadMeta, signal: AbortSignal): void => {
     signal.throwIfAborted();
 
-    set(
-      updateDocumentTitle$,
-      meta.title ??
-        i18n.t(($) => {
-          return $.chat.newChat;
-        }),
-    );
+    set(updateDocumentTitle$, meta.title ?? i18n.t("chat.newChat"));
   },
 );

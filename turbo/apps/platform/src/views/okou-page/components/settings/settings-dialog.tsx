@@ -165,116 +165,60 @@ function SettingsDialog({
 
   const sectionMeta = {
     "my-okou": {
-      title: t(($) => {
-        return $.myOkou.title;
-      }),
-      description: t(($) => {
-        return $.myOkou.proactiveSettings.description;
-      }),
+      title: t("myOkou.title"),
+      description: t("myOkou.proactiveSettings.description"),
     },
     preference: {
-      title: t(($) => {
-        return $.settings.dialog.sections.preference.title;
-      }),
-      description: t(($) => {
-        return $.settings.dialog.sections.preference.description;
-      }),
+      title: t("settings.dialog.sections.preference.title"),
+      description: t("settings.dialog.sections.preference.description"),
     },
     chat: {
-      title: t(($) => {
-        return $.settings.preferences.chat.sectionTitle;
-      }),
-      description: t(($) => {
-        return $.settings.preferences.chat.description;
-      }),
+      title: t("settings.preferences.chat.sectionTitle"),
+      description: t("settings.preferences.chat.description"),
     },
     tools: {
-      title: t(($) => {
-        return $.settings.dialog.sections.tools.title;
-      }),
-      description: t(($) => {
-        return $.settings.paidTools.description;
-      }),
+      title: t("settings.dialog.sections.tools.title"),
+      description: t("settings.paidTools.description"),
     },
     model: {
-      title: t(($) => {
-        return $.settings.dialog.sections.model.title;
-      }),
-      description: t(($) => {
-        return $.settings.dialog.sections.model.autoDescription;
-      }),
+      title: t("settings.dialog.sections.model.title"),
+      description: t("settings.dialog.sections.model.autoDescription"),
     },
     debug: {
-      title: t(($) => {
-        return $.settings.dialog.sections.debug.title;
-      }),
-      description: t(($) => {
-        return $.settings.dialog.sections.debug.description;
-      }),
+      title: t("settings.dialog.sections.debug.title"),
+      description: t("settings.dialog.sections.debug.description"),
     },
     general: {
-      title: t(($) => {
-        return $.settings.dialog.sections.general.title;
-      }),
-      description: t(($) => {
-        return $.settings.dialog.sections.general.description;
-      }),
+      title: t("settings.dialog.sections.general.title"),
+      description: t("settings.dialog.sections.general.description"),
     },
     people: {
-      title: t(($) => {
-        return $.settings.dialog.sections.people.title;
-      }),
-      description: t(($) => {
-        return $.settings.dialog.sections.people.description;
-      }),
+      title: t("settings.dialog.sections.people.title"),
+      description: t("settings.dialog.sections.people.description"),
     },
     billing: {
-      title: t(($) => {
-        return $.settings.dialog.sections.billing.title;
-      }),
-      description: t(($) => {
-        return $.settings.dialog.sections.billing.description;
-      }),
+      title: t("settings.dialog.sections.billing.title"),
+      description: t("settings.dialog.sections.billing.description"),
     },
     usage: {
-      title: t(($) => {
-        return $.settings.dialog.sections.usage.balanceTitle;
-      }),
-      description: t(($) => {
-        return $.settings.dialog.sections.usage.balanceDescription;
-      }),
+      title: t("settings.dialog.sections.usage.balanceTitle"),
+      description: t("settings.dialog.sections.usage.balanceDescription"),
     },
     "usage-records": {
       title: showUsageDashboard
-        ? t(($) => {
-            return $.settings.dialog.sections.usage.usageDashboardTitle;
-          })
-        : t(($) => {
-            return $.settings.dialog.sections.usage.usageTitle;
-          }),
+        ? t("settings.dialog.sections.usage.usageDashboardTitle")
+        : t("settings.dialog.sections.usage.usageTitle"),
       description: showUsageDashboard
-        ? t(($) => {
-            return $.settings.dialog.sections.usage.usageDashboardDescription;
-          })
-        : t(($) => {
-            return $.settings.dialog.sections.usage.usageDescription;
-          }),
+        ? t("settings.dialog.sections.usage.usageDashboardDescription")
+        : t("settings.dialog.sections.usage.usageDescription"),
     },
     wallet: {
-      title: t(($) => {
-        return $.settings.wallet.title;
-      }),
-      description: t(($) => {
-        return $.settings.wallet.scope;
-      }),
+      title: t("settings.wallet.title"),
+      description: t("settings.wallet.scope"),
     },
     invoices: {
-      title: t(($) => {
-        return $.settings.dialog.sections.invoices.title;
-      }),
-      description: t(($) => {
-        return $.settings.dialog.sections.invoices.description;
-      }),
+      title: t("settings.dialog.sections.invoices.title"),
+      description: t("settings.dialog.sections.invoices.description"),
     },
   } satisfies Record<SettingsSection, { title: string; description: string }>;
   const personalItems: readonly SidebarItem[] = [
@@ -306,17 +250,13 @@ function SettingsDialog({
     },
   ];
   const personalGroup: SidebarGroup = {
-    label: t(($) => {
-      return $.settings.dialog.groups.personal;
-    }),
+    label: t("settings.dialog.groups.personal"),
     items: personalItems.filter((item) => {
       return item.id !== "debug" || showDebug;
     }),
   };
   const workspaceGroup: SidebarGroup = {
-    label: t(($) => {
-      return $.settings.dialog.groups.workspace;
-    }),
+    label: t("settings.dialog.groups.workspace"),
     items: [
       {
         id: "general",
@@ -327,15 +267,11 @@ function SettingsDialog({
     ],
   };
   const modelsGroup: SidebarGroup = {
-    label: t(($) => {
-      return $.settings.dialog.groups.models;
-    }),
+    label: t("settings.dialog.groups.models"),
     items: [{ id: "model", label: sectionMeta.model.title, icon: Cpu }],
   };
   const billingGroup: SidebarGroup = {
-    label: t(($) => {
-      return $.settings.dialog.groups.billing;
-    }),
+    label: t("settings.dialog.groups.billing"),
     items: [
       {
         id: "usage" as const,
@@ -398,22 +334,16 @@ function SettingsDialog({
       onOpenChangeComplete={onOpenChangeComplete}
     >
       <DialogContent
-        closeLabel={t(($) => {
-          return $.settings.shared.close;
-        })}
+        closeLabel={t("settings.shared.close")}
         maxWidth={1200}
         height="fill"
         contentClassName="flex flex-col p-0 gap-0 overflow-hidden bg-card"
       >
         <DialogTitle className="sr-only">
-          {t(($) => {
-            return $.settings.dialog.title;
-          })}
+          {t("settings.dialog.title")}
         </DialogTitle>
         <DialogDescription className="sr-only">
-          {t(($) => {
-            return $.settings.dialog.description;
-          })}
+          {t("settings.dialog.description")}
         </DialogDescription>
 
         <div className="flex flex-col sm:flex-row h-full min-h-0">
@@ -437,9 +367,7 @@ function SettingsDialog({
             >
               <SelectTrigger
                 className="h-9 w-full"
-                aria-label={t(($) => {
-                  return $.settings.dialog.sectionNavigation;
-                })}
+                aria-label={t("settings.dialog.sectionNavigation")}
               >
                 <SelectValue />
               </SelectTrigger>

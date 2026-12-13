@@ -49,49 +49,31 @@ function toastSlackStatusChange(
 ): void {
   if (previous.scopeMismatch === true && next.scopeMismatch === false) {
     toast.success(
-      i18n.t(($) => {
-        return $.connectors.providerSettings.toasts.slackPermissionsUpdated;
-      }),
+      i18n.t("connectors.providerSettings.toasts.slackPermissionsUpdated"),
     );
     return;
   }
   if (next.isConnected && !previous.isConnected) {
-    toast.success(
-      i18n.t(($) => {
-        return $.connectors.providerSettings.toasts.slackConnected;
-      }),
-    );
+    toast.success(i18n.t("connectors.providerSettings.toasts.slackConnected"));
     return;
   }
   if (next.isInstalled && !previous.isInstalled) {
-    toast.success(
-      i18n.t(($) => {
-        return $.connectors.providerSettings.toasts.slackInstalled;
-      }),
-    );
+    toast.success(i18n.t("connectors.providerSettings.toasts.slackInstalled"));
     return;
   }
   if (!next.isInstalled && previous.isInstalled) {
     toast.success(
-      i18n.t(($) => {
-        return $.connectors.providerSettings.toasts.slackUninstalled;
-      }),
+      i18n.t("connectors.providerSettings.toasts.slackUninstalled"),
     );
     return;
   }
   if (!next.isConnected && previous.isConnected) {
     toast.success(
-      i18n.t(($) => {
-        return $.connectors.providerSettings.toasts.slackDisconnected;
-      }),
+      i18n.t("connectors.providerSettings.toasts.slackDisconnected"),
     );
     return;
   }
-  toast.success(
-    i18n.t(($) => {
-      return $.connectors.providerSettings.toasts.slackUpdated;
-    }),
-  );
+  toast.success(i18n.t("connectors.providerSettings.toasts.slackUpdated"));
 }
 
 // ---------------------------------------------------------------------------

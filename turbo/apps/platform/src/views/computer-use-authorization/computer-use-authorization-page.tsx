@@ -31,19 +31,13 @@ import { i18n } from "../../i18n/index.ts";
 function sourceLabel(source: ComputerUseAuthorizationSource): string {
   switch (source) {
     case "chat": {
-      return i18n.t(($) => {
-        return $.authorization.computerUse.sources.chat;
-      });
+      return i18n.t("authorization.computerUse.sources.chat");
     }
     case "slack": {
-      return i18n.t(($) => {
-        return $.authorization.computerUse.sources.slack;
-      });
+      return i18n.t("authorization.computerUse.sources.slack");
     }
     case "teams": {
-      return i18n.t(($) => {
-        return $.authorization.computerUse.sources.teams;
-      });
+      return i18n.t("authorization.computerUse.sources.teams");
     }
   }
 }
@@ -94,14 +88,10 @@ function HostOption({
         {applied ? (
           <>
             <Check size={16} />
-            {t(($) => {
-              return $.authorization.computerUse.authorized;
-            })}
+            {t("authorization.computerUse.authorized")}
           </>
         ) : (
-          t(($) => {
-            return $.authorization.computerUse.authorize;
-          })
+          t("authorization.computerUse.authorize")
         )}
       </Button>
     </div>
@@ -128,9 +118,7 @@ function EmptyHosts() {
       </div>
       <div className="flex max-w-sm flex-col gap-1">
         <h2 className="text-sm font-medium text-foreground">
-          {t(($) => {
-            return $.authorization.computerUse.noHostsTitle;
-          })}
+          {t("authorization.computerUse.noHostsTitle")}
         </h2>
         <p className="text-sm leading-5 text-muted-foreground">
           {t(
@@ -141,23 +129,17 @@ function EmptyHosts() {
           )}
         </p>
         <p className="text-sm leading-5 text-muted-foreground">
-          {t(($) => {
-            return $.authorization.computerUse.macRequirement;
-          })}
+          {t("authorization.computerUse.macRequirement")}
         </p>
       </div>
       {downloadSupportStatus === "unsupported-intel-mac" ? (
         <Button type="button" variant="outline" disabled className="h-9">
           <AlertTriangle size={16} />
-          {t(($) => {
-            return $.authorization.computerUse.unsupportedIntelMac;
-          })}
+          {t("authorization.computerUse.unsupportedIntelMac")}
         </Button>
       ) : downloadSupportStatus === "checking" ? (
         <Button type="button" variant="outline" disabled className="h-9">
-          {t(($) => {
-            return $.authorization.computerUse.checkingCompatibility;
-          })}
+          {t("authorization.computerUse.checkingCompatibility")}
         </Button>
       ) : (
         <a
@@ -167,9 +149,7 @@ function EmptyHosts() {
           className="inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-border bg-background px-3 text-sm font-medium text-foreground transition-colors hover:bg-state-hover"
         >
           <Download size={16} />
-          {t(($) => {
-            return $.authorization.computerUse.downloadMac;
-          })}
+          {t("authorization.computerUse.downloadMac")}
         </a>
       )}
     </div>
@@ -212,12 +192,8 @@ export function ComputerUseAuthorizationPage() {
   if (requestLoadable.state === "hasError" || !request) {
     return (
       <AuthorizationErrorState
-        title={t(($) => {
-          return $.authorization.computerUse.unavailableTitle;
-        })}
-        description={t(($) => {
-          return $.authorization.computerUse.unavailableDescription;
-        })}
+        title={t("authorization.computerUse.unavailableTitle")}
+        description={t("authorization.computerUse.unavailableDescription")}
       />
     );
   }
@@ -236,9 +212,7 @@ export function ComputerUseAuthorizationPage() {
           </div>
           <div className="flex flex-col gap-2">
             <h1 className="text-lg font-medium text-foreground">
-              {t(($) => {
-                return $.authorization.computerUse.title;
-              })}
+              {t("authorization.computerUse.title")}
             </h1>
             <p className="mx-auto max-w-md text-sm leading-5 text-muted-foreground">
               {t(

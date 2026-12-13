@@ -26,31 +26,23 @@ export function NotFoundPage() {
       </p>
 
       <h1 className="mt-8 text-2xl font-semibold tracking-[-0.02em] text-foreground sm:mt-11 sm:text-3xl">
-        {t(($) => {
-          return $.shared.notFound.title;
-        })}
+        {t("shared.notFound.title")}
       </h1>
       <p className="mt-2.5 max-w-[46ch] text-base leading-6 text-muted-foreground">
-        {t(($) => {
-          return $.shared.notFound.description;
-        })}
+        {t("shared.notFound.description")}
       </p>
 
       {/* Two destinations, not one apology. This surface replaces the whole
           app shell, so the buttons are the only navigation the page has. */}
       <div className="mt-6 flex flex-wrap justify-center gap-3 sm:mt-7">
         <Link pathname={ROUTES.home} className={buttonVariants({ size: "lg" })}>
-          {t(($) => {
-            return $.shared.notFound.action;
-          })}
+          {t("shared.notFound.action")}
         </Link>
         <Link
           pathname={ROUTES.workflows}
           className={buttonVariants({ size: "lg", variant: "neutral" })}
         >
-          {t(($) => {
-            return $.shared.notFound.browse;
-          })}
+          {t("shared.notFound.browse")}
         </Link>
       </div>
     </main>

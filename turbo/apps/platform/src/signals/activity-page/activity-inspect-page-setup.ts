@@ -9,12 +9,7 @@ import { i18n } from "../../i18n/index.ts";
 export const setupActivityInspectPage$ = command(
   async ({ set }, signal: AbortSignal) => {
     set(updatePage$, createElement(ActivityInspectPage), "sidebar");
-    set(
-      updateDocumentTitle$,
-      i18n.t(($) => {
-        return $.activity.inspect.documentTitle;
-      }),
-    );
+    set(updateDocumentTitle$, i18n.t("activity.inspect.documentTitle"));
     await set(hideAppSkeleton$, signal);
   },
 );

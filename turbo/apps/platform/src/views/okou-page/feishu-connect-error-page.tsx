@@ -12,9 +12,7 @@ export function FeishuConnectErrorPage(): React.JSX.Element {
 
   return (
     <BrandedErrorPage
-      title={t(($) => {
-        return $.connectors.providerConnect.common.connectionFailed;
-      })}
+      title={t("connectors.providerConnect.common.connectionFailed")}
       description={t(
         ($) => {
           return $.connectors.providerConnect.common.invalidBotConnectLink;

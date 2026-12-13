@@ -71,9 +71,7 @@ export function TemplateDetailStageControls({
     <>
       <button
         type="button"
-        aria-label={t(($) => {
-          return $.artifacts.templates.previousSlide;
-        })}
+        aria-label={t("artifacts.templates.previousSlide")}
         disabled={activeSlideIndex === 0}
         tabIndex={-1}
         onClick={() => {
@@ -85,9 +83,7 @@ export function TemplateDetailStageControls({
       </button>
       <button
         type="button"
-        aria-label={t(($) => {
-          return $.artifacts.templates.nextSlide;
-        })}
+        aria-label={t("artifacts.templates.nextSlide")}
         disabled={activeSlideIndex >= slideCount - 1}
         tabIndex={-1}
         onClick={() => {

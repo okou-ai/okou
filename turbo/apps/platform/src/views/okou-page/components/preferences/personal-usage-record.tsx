@@ -93,29 +93,19 @@ function formatDate(
 function rangeLabel(range: UsageRecordRange): string {
   switch (range) {
     case "today": {
-      return i18n.t(($) => {
-        return $.usage.range.today;
-      });
+      return i18n.t("usage.range.today");
     }
     case "yesterday": {
-      return i18n.t(($) => {
-        return $.usage.range.yesterday;
-      });
+      return i18n.t("usage.range.yesterday");
     }
     case "24h": {
-      return i18n.t(($) => {
-        return $.usage.range.last24Hours;
-      });
+      return i18n.t("usage.range.last24Hours");
     }
     case "7d": {
-      return i18n.t(($) => {
-        return $.usage.range.last7Days;
-      });
+      return i18n.t("usage.range.last7Days");
     }
     case "billingPeriod": {
-      return i18n.t(($) => {
-        return $.usage.range.billingPeriod;
-      });
+      return i18n.t("usage.range.billingPeriod");
     }
   }
 }
@@ -171,21 +161,13 @@ function UsageRow({ row, max }: { row: UsageRecordRow; max: number }) {
   const monthDayYearFormat = useGet(monthDayYearFormat$);
   const compactNumberFormat = useGet(compactNumberFormat$);
   const label = row.threadId
-    ? t(($) => {
-        return $.usage.records.thread;
-      })
-    : t(($) => {
-        return $.usage.records.unavailableThread;
-      });
+    ? t("usage.records.thread")
+    : t("usage.records.unavailableThread");
   const title = row.threadId
     ? row.title && row.title.length > 0
       ? row.title
-      : t(($) => {
-          return $.usage.records.untitled;
-        })
-    : t(($) => {
-        return $.usage.records.unavailableThread;
-      });
+      : t("usage.records.untitled")
+    : t("usage.records.unavailableThread");
 
   const closeOnNavigate = (e: MouseEvent<HTMLAnchorElement>) => {
     if (!shouldHandleLinkClick(e)) {
@@ -289,13 +271,9 @@ function UsageRecordSkeleton() {
 
 function emptyTitle(range: UsageRecordRange): string {
   if (range === "billingPeriod") {
-    return i18n.t(($) => {
-      return $.usage.records.empty.billingPeriodTitle;
-    });
+    return i18n.t("usage.records.empty.billingPeriodTitle");
   }
-  return i18n.t(($) => {
-    return $.usage.records.empty.rangeTitle;
-  });
+  return i18n.t("usage.records.empty.rangeTitle");
 }
 
 // The list, the skeleton, and this share the same card so switching ranges does
@@ -427,9 +405,7 @@ function UsageRecordList({ data }: { data: UsageRecordResponse }) {
               );
             }}
           >
-            {t(($) => {
-              return $.usage.records.loadMore;
-            })}
+            {t("usage.records.loadMore")}
           </Button>
         </div>
       )}
@@ -450,18 +426,14 @@ function UsageRecordContent({
       {loadable.state === "loading" && <UsageRecordSkeleton />}
       {loadable.state === "hasError" && (
         <p className="text-sm text-muted-foreground" role="alert">
-          {t(($) => {
-            return $.usage.records.loadError;
-          })}
+          {t("usage.records.loadError")}
         </p>
       )}
       {loadable.state === "hasData" &&
         (loadable.data.rows.length === 0 ? (
           <UsageRecordEmpty
             title={emptyTitle(range)}
-            description={t(($) => {
-              return $.usage.records.empty.description;
-            })}
+            description={t("usage.records.empty.description")}
           />
         ) : (
           <UsageRecordList data={loadable.data} />
@@ -492,27 +464,19 @@ function TeamMemberUsageContent({
       {loadable.state === "loading" && <UsageRecordSkeleton />}
       {loadable.state === "hasError" && (
         <p className="text-sm text-muted-foreground" role="alert">
-          {t(($) => {
-            return $.usage.records.teamLoadError;
-          })}
+          {t("usage.records.teamLoadError")}
         </p>
       )}
       {loadable.state === "hasData" &&
         (!loadable.data.period ? (
           <UsageRecordEmpty
-            title={t(($) => {
-              return $.usage.records.empty.noBillingPeriodTitle;
-            })}
-            description={t(($) => {
-              return $.usage.records.empty.noBillingPeriodDescription;
-            })}
+            title={t("usage.records.empty.noBillingPeriodTitle")}
+            description={t("usage.records.empty.noBillingPeriodDescription")}
           />
         ) : loadable.data.members.length === 0 ? (
           <UsageRecordEmpty
             title={emptyTitle(range)}
-            description={t(($) => {
-              return $.usage.records.empty.teamDescription;
-            })}
+            description={t("usage.records.empty.teamDescription")}
           />
         ) : (
           <MemberUsageTable

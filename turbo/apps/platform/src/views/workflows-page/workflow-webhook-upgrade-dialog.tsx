@@ -50,40 +50,28 @@ export function WorkflowWebhookUpgradeDialog() {
             <Lock size={19} />
           </div>
           <DialogTitle>
-            {t(($) => {
-              return $.workflows.automations.webhook.upgrade.title;
-            })}
+            {t("workflows.automations.webhook.upgrade.title")}
           </DialogTitle>
           <DialogDescription>
-            {t(($) => {
-              return $.workflows.automations.webhook.upgrade.description;
-            })}
+            {t("workflows.automations.webhook.upgrade.description")}
           </DialogDescription>
         </DialogHeader>
         <div className="rounded-xl border border-border/60 bg-muted/30 px-4 py-3">
           <div className="flex items-center gap-2">
             <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
-              {t(($) => {
-                return $.workflows.automations.webhook.paidBadge;
-              })}
+              {t("workflows.automations.webhook.paidBadge")}
             </span>
             <span className="text-sm font-medium text-foreground">
-              {t(($) => {
-                return $.workflows.automations.webhook.upgrade.benefitTitle;
-              })}
+              {t("workflows.automations.webhook.upgrade.benefitTitle")}
             </span>
           </div>
           <p className="mt-1.5 text-sm leading-5 text-muted-foreground">
-            {t(($) => {
-              return $.workflows.automations.webhook.upgrade.benefitDescription;
-            })}
+            {t("workflows.automations.webhook.upgrade.benefitDescription")}
           </p>
         </div>
         {!isAdmin ? (
           <p className="text-sm text-muted-foreground">
-            {t(($) => {
-              return $.workflows.automations.webhook.upgrade.adminHint;
-            })}
+            {t("workflows.automations.webhook.upgrade.adminHint")}
           </p>
         ) : null}
         <DialogFooter>
@@ -95,18 +83,12 @@ export function WorkflowWebhookUpgradeDialog() {
             }}
           >
             {isAdmin
-              ? t(($) => {
-                  return $.workflows.common.cancel;
-                })
-              : t(($) => {
-                  return $.workflows.common.close;
-                })}
+              ? t("workflows.common.cancel")
+              : t("workflows.common.close")}
           </Button>
           {isAdmin ? (
             <Button type="button" onClick={upgrade}>
-              {t(($) => {
-                return $.workflows.automations.webhook.upgrade.upgradeAction;
-              })}
+              {t("workflows.automations.webhook.upgrade.upgradeAction")}
             </Button>
           ) : null}
         </DialogFooter>

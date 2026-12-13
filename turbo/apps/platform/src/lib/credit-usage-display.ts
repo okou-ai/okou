@@ -21,24 +21,16 @@ interface CreditUsageDisplayRow {
 
 const USAGE_DISPLAY_NAMES = {
   avatar(): string {
-    return i18n.t(($) => {
-      return $.usage.displayNames.avatar;
-    });
+    return i18n.t("usage.displayNames.avatar");
   },
   dataSearch(): string {
-    return i18n.t(($) => {
-      return $.usage.displayNames.dataSearch;
-    });
+    return i18n.t("usage.displayNames.dataSearch");
   },
   imageRecognition(): string {
-    return i18n.t(($) => {
-      return $.usage.displayNames.imageRecognition;
-    });
+    return i18n.t("usage.displayNames.imageRecognition");
   },
   translation(): string {
-    return i18n.t(($) => {
-      return $.usage.displayNames.translation;
-    });
+    return i18n.t("usage.displayNames.translation");
   },
 } as const;
 
@@ -84,9 +76,7 @@ function titleCaseUsageToken(token: string): string {
 function formatUsageDisplayName(value: string): string {
   const normalized = value.trim();
   if (!normalized) {
-    return i18n.t(($) => {
-      return $.usage.displayNames.usage;
-    });
+    return i18n.t("usage.displayNames.usage");
   }
 
   return normalized
@@ -128,9 +118,7 @@ function runModelDisplayName(
   const autoIdentity: boolean =
     isAutoSelectedModel(model) || isAutoRunPreset(model);
   if (autoIdentity) {
-    return i18n.t(($) => {
-      return $.settings.models.picker.auto;
-    });
+    return i18n.t("settings.models.picker.auto");
   }
   return displayName ?? model;
 }

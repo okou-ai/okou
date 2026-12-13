@@ -34,9 +34,7 @@ export function DefaultErrorFallback() {
           setTheme(theme === "dark" ? "light" : "dark");
         }}
         className="fixed top-safe-offset-6 right-safe-offset-6 z-50 border-border bg-card text-foreground hover:bg-card-hover"
-        aria-label={t(($) => {
-          return $.auth.toggleTheme;
-        })}
+        aria-label={t("auth.toggleTheme")}
         aria-pressed={theme === "dark"}
       >
         {theme === "dark" ? (
@@ -77,26 +75,18 @@ export function DefaultErrorFallback() {
             role="alert"
           >
             <h1 className="text-lg font-medium">
-              {t(($) => {
-                return $.shared.errorBoundary.title;
-              })}
+              {t("shared.errorBoundary.title")}
             </h1>
             <p className="text-sm text-muted-foreground">
-              {t(($) => {
-                return $.shared.errorBoundary.description;
-              })}{" "}
+              {t("shared.errorBoundary.description")}{" "}
               <a
                 href={`mailto:${contactEmail}`}
                 className="text-brand-text underline underline-offset-4"
               >
-                {t(($) => {
-                  return $.shared.errorBoundary.contactSupport;
-                })}
+                {t("shared.errorBoundary.contactSupport")}
               </a>
               <br />
-              {t(($) => {
-                return $.shared.errorBoundary.help;
-              })}
+              {t("shared.errorBoundary.help")}
             </p>
           </Card>
         </div>

@@ -182,12 +182,8 @@ function ManualGrantForm({
       >
         {submitting && <Loader2 size={14} className="animate-spin" />}
         {submitting
-          ? t(($) => {
-              return $.connectors.actions.saving;
-            })
-          : t(($) => {
-              return $.connectors.actions.save;
-            })}
+          ? t("connectors.actions.saving")
+          : t("connectors.actions.save")}
       </Button>
     </form>
   );
@@ -250,9 +246,7 @@ function ConnectActions({
       <>
         <div className="inline-flex h-9 w-[100px] items-center justify-center gap-1.5 text-sm font-medium text-emerald-600">
           <Check size={16} />
-          {t(($) => {
-            return $.connectors.card.connected;
-          })}
+          {t("connectors.card.connected")}
         </div>
         <Button
           type="button"
@@ -264,12 +258,8 @@ function ConnectActions({
         >
           {isConnecting && <Loader2 size={12} className="animate-spin" />}
           {isConnecting
-            ? t(($) => {
-                return $.connectors.directed.reconnecting;
-              })
-            : t(($) => {
-                return $.connectors.actions.reconnect;
-              })}
+            ? t("connectors.directed.reconnecting")
+            : t("connectors.actions.reconnect")}
         </Button>
       </>
     );
@@ -283,12 +273,8 @@ function ConnectActions({
     >
       {isConnecting && <Loader2 size={14} className="animate-spin" />}
       {isConnecting
-        ? t(($) => {
-            return $.connectors.actions.connecting;
-          })
-        : t(($) => {
-            return $.connectors.actions.connect;
-          })}
+        ? t("connectors.actions.connecting")
+        : t("connectors.actions.connect")}
     </Button>
   );
 }
@@ -625,9 +611,7 @@ function DirectedConnectContinuation({
   }
   return (
     <Button type="button" disabled={busy} onClick={onContinue}>
-      {t(($) => {
-        return $.chat.actions.continue;
-      })}
+      {t("chat.actions.continue")}
     </Button>
   );
 }
@@ -740,11 +724,7 @@ function DirectedConnectAccountsError({
       description={item?.description ?? ""}
       isLoading={false}
     >
-      <LoadErrorRow
-        message={t(($) => {
-          return $.connectors.accounts.accountsUnavailable;
-        })}
-      />
+      <LoadErrorRow message={t("connectors.accounts.accountsUnavailable")} />
     </DirectedCardShell>
   );
 }
@@ -908,12 +888,7 @@ function CustomDirectedReconnectCard({
           />
         )
       }
-      title={
-        status?.connector.displayName ??
-        t(($) => {
-          return $.connectors.actions.reconnect;
-        })
-      }
+      title={status?.connector.displayName ?? t("connectors.actions.reconnect")}
       description={status ? accountLabel(status.account) : ""}
       isLoading={loadable.state === "loading"}
     >
@@ -924,16 +899,12 @@ function CustomDirectedReconnectCard({
             return detach(activate(signal), Reason.DomCallback);
           }}
         >
-          {t(($) => {
-            return $.connectors.actions.reconnect;
-          })}
+          {t("connectors.actions.reconnect")}
         </Button>
       ) : (
         loadable.state !== "loading" && (
           <LoadErrorRow
-            message={t(($) => {
-              return $.connectors.accounts.accountsUnavailable;
-            })}
+            message={t("connectors.accounts.accountsUnavailable")}
           />
         )
       )}

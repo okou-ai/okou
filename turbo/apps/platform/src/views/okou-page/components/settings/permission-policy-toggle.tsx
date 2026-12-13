@@ -11,11 +11,7 @@ export function PermissionPolicyMixedBadge() {
   return (
     <span className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md bg-muted/60 px-2 text-[11px] font-medium text-muted-foreground">
       <Contrast size={12} className="shrink-0" />
-      <span>
-        {t(($) => {
-          return $.connectors.permissions.actions.mixed;
-        })}
-      </span>
+      <span>{t("connectors.permissions.actions.mixed")}</span>
     </span>
   );
 }
@@ -68,9 +64,7 @@ export function PermissionPolicyToggle({
         })}
       >
         <Check size={12} />
-        {t(($) => {
-          return $.connectors.permissions.actions.allow;
-        })}
+        {t("connectors.permissions.actions.allow")}
       </Button>
       <Button
         type="button"
@@ -86,9 +80,7 @@ export function PermissionPolicyToggle({
         })} border-l-(length:--border-width-surface) border-l-surface-border`}
       >
         <Ban size={12} />
-        {t(($) => {
-          return $.connectors.permissions.actions.deny;
-        })}
+        {t("connectors.permissions.actions.deny")}
       </Button>
     </span>
   );

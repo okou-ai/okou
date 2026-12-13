@@ -96,14 +96,10 @@ function CustomTile({
         className={`${tileBaseClass} ${tileBorderClass(false)}`}
       >
         <span className="text-sm font-semibold text-foreground">
-          {t(($) => {
-            return $.billing.credits.custom;
-          })}
+          {t("billing.credits.custom")}
         </span>
         <span className="mt-1 text-[13px] text-muted-foreground">
-          {t(($) => {
-            return $.billing.credits.anyAmount;
-          })}
+          {t("billing.credits.anyAmount")}
         </span>
       </button>
     );
@@ -126,16 +122,12 @@ function CustomTile({
           }}
           placeholder="100"
           className="h-5 w-full border-0 bg-transparent p-0 text-sm font-semibold shadow-none focus-visible:ring-0"
-          aria-label={t(($) => {
-            return $.billing.credits.customAmountAria;
-          })}
+          aria-label={t("billing.credits.customAmountAria")}
         />
       </div>
       <span className="mt-1 text-[13px] text-muted-foreground">
         {value === ""
-          ? t(($) => {
-              return $.billing.credits.anyAmount;
-            })
+          ? t("billing.credits.anyAmount")
           : t(
               ($) => {
                 return $.usage.units.credit;
@@ -221,13 +213,9 @@ export function BuyCreditsSection() {
   const buyDollars = resolveBuyDollars(selection, customDollars);
   const buyInvalid = buyDollars === null;
   const buyLabel = preparing
-    ? t(($) => {
-        return $.billing.common.preparing;
-      })
+    ? t("billing.common.preparing")
     : buyDollars === null
-      ? t(($) => {
-          return $.billing.credits.quickBuy;
-        })
+      ? t("billing.credits.quickBuy")
       : t(
           ($) => {
             return $.billing.credits.quickBuyAmount;
@@ -263,17 +251,13 @@ export function BuyCreditsSection() {
   return (
     <section className="flex flex-col gap-3">
       <h3 className="text-sm font-medium text-foreground">
-        {t(($) => {
-          return $.billing.credits.title;
-        })}
+        {t("billing.credits.title")}
       </h3>
       <div className="overflow-hidden rounded-xl border border-surface-border bg-card">
         <div className="flex flex-col gap-3 px-5 py-4">
           <div className="min-w-0">
             <p className="text-sm font-medium text-foreground">
-              {t(($) => {
-                return $.billing.credits.amount;
-              })}
+              {t("billing.credits.amount")}
             </p>
             <p className="mt-0.5 text-[13px] text-muted-foreground">
               {t(

@@ -10,12 +10,7 @@ export const setupPermissionBatchPage$ = command(
   async ({ set }, signal: AbortSignal) => {
     signal.throwIfAborted();
     set(updatePage$, createElement(PermissionBatchPage), "standalone");
-    set(
-      updateDocumentTitle$,
-      i18n.t(($) => {
-        return $.connectors.permissions.permissions;
-      }),
-    );
+    set(updateDocumentTitle$, i18n.t("connectors.permissions.permissions"));
     await set(hideAppSkeleton$, signal);
   },
 );

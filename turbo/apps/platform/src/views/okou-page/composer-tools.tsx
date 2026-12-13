@@ -71,16 +71,12 @@ function ToolRow({
         <p className="text-xs text-muted-foreground">{description}</p>
         {pending && (
           <p role="status" className="text-xs text-muted-foreground">
-            {t(($) => {
-              return $.settings.paidTools.saving;
-            })}
+            {t("settings.paidTools.saving")}
           </p>
         )}
         {save.state === "hasError" && (
           <p role="alert" className="text-xs text-destructive">
-            {t(($) => {
-              return $.settings.paidTools.saveError;
-            })}
+            {t("settings.paidTools.saveError")}
           </p>
         )}
       </div>
@@ -127,9 +123,7 @@ function ToolsPanel({ children }: { readonly children: ReactNode }) {
         align: "shift",
         fallbackAxisSide: "none",
       }}
-      aria-label={t(($) => {
-        return $.settings.paidTools.title;
-      })}
+      aria-label={t("settings.paidTools.title")}
       className="max-h-[min(22.5rem,var(--available-height))] w-88 max-w-[var(--available-width)] overflow-y-auto overscroll-contain px-4 py-1"
     >
       {children}
@@ -150,12 +144,8 @@ function ToolRows({ tools }: { readonly tools: ComposerToolsSettings }) {
         <div className="divide-y divide-border">
           <ToolRow
             tool={tools.webSearch}
-            title={t(($) => {
-              return $.settings.paidTools.tools["web-search"].name;
-            })}
-            description={t(($) => {
-              return $.settings.paidTools.tools["web-search"].description;
-            })}
+            title={t("settings.paidTools.tools.web-search.name")}
+            description={t("settings.paidTools.tools.web-search.description")}
           />
           {families.state === "hasData" ? (
             families.data.map((tool) => {
@@ -208,9 +198,7 @@ function ToolsPopover() {
       >
         <SlidersHorizontal size={16} aria-hidden />
         <span className="min-w-0 truncate">
-          {t(($) => {
-            return $.settings.dialog.sections.tools.title;
-          })}
+          {t("settings.dialog.sections.tools.title")}
         </span>
         <ChevronDown size={12} aria-hidden />
       </PopoverTrigger>

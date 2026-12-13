@@ -63,25 +63,16 @@ export function ChatOrigin({ thread }: { readonly thread: ChatPanelSignals }) {
   return (
     <section
       className={RESOURCE_SECTION_CLASS}
-      aria-label={t(($) => {
-        return $.chat.relations.origin;
-      })}
+      aria-label={t("chat.relations.origin")}
     >
-      <ChatResourceSectionHeading
-        title={t(($) => {
-          return $.chat.relations.origin;
-        })}
-      />
+      <ChatResourceSectionHeading title={t("chat.relations.origin")} />
       {part.kind === "mcp" ? (
         <p className={cn(RESOURCE_ROW_CLASS, "hover:bg-transparent")}>
           <span className={RESOURCE_GLYPH_CLASS}>
             <Plug size={16} />
           </span>
           <span className="min-w-0 truncate">
-            {part.clientName ??
-              t(($) => {
-                return $.chat.origins.mcp;
-              })}
+            {part.clientName ?? t("chat.origins.mcp")}
           </span>
         </p>
       ) : (
@@ -101,9 +92,7 @@ function OriginTag() {
   const { t } = useTranslation();
   return (
     <span className="shrink-0 rounded-[5px] border border-border px-1.5 text-[11px] leading-4 text-muted-foreground">
-      {t(($) => {
-        return $.chat.relations.origin;
-      })}
+      {t("chat.relations.origin")}
     </span>
   );
 }
@@ -135,10 +124,7 @@ function ChatTitle({
   const { t } = useTranslation();
   const thread = useGet(chatThreadMetaMap$).get(threadId);
   const title =
-    (thread ? thread.title : fallback) ??
-    t(($) => {
-      return $.chat.relations.untitled;
-    });
+    (thread ? thread.title : fallback) ?? t("chat.relations.untitled");
   return <HoverScrollTitle title={title} />;
 }
 
@@ -205,10 +191,7 @@ function MessageCard({
           linked ? "text-foreground" : "text-muted-foreground",
         )}
       >
-        {text ||
-          t(($) => {
-            return $.chat.relations.messageUnavailable;
-          })}
+        {text || t("chat.relations.messageUnavailable")}
       </span>
     </>
   );
@@ -258,11 +241,7 @@ function MessageCards({
         role="alert"
         className="mb-1 ml-7 flex items-center justify-between gap-2 px-2 text-xs text-muted-foreground"
       >
-        <p>
-          {t(($) => {
-            return $.chat.relations.loadFailed;
-          })}
-        </p>
+        <p>{t("chat.relations.loadFailed")}</p>
       </div>
     );
   }
@@ -387,9 +366,7 @@ function ResourceChatRow({
   );
   const title = unavailable ? (
     <span className="min-w-0 flex-1 truncate text-muted-foreground">
-      {t(($) => {
-        return $.chat.relations.unavailable;
-      })}
+      {t("chat.relations.unavailable")}
     </span>
   ) : (
     <ChatTitle threadId={chat.threadId} fallback={chat.title} />
@@ -402,13 +379,8 @@ function ResourceChatRow({
         title={title}
         titleText={
           unavailable
-            ? t(($) => {
-                return $.chat.relations.unavailable;
-              })
-            : ((meta ? meta.title : chat.title) ??
-              t(($) => {
-                return $.chat.relations.untitled;
-              }))
+            ? t("chat.relations.unavailable")
+            : ((meta ? meta.title : chat.title) ?? t("chat.relations.untitled"))
         }
         origin={origin}
       />
@@ -502,25 +474,15 @@ export function ChatRelationships({
   return (
     <section
       className={RESOURCE_SECTION_CLASS}
-      aria-label={t(($) => {
-        return $.chat.relations.chats;
-      })}
+      aria-label={t("chat.relations.chats")}
     >
-      <ChatResourceSectionHeading
-        title={t(($) => {
-          return $.chat.relations.chats;
-        })}
-      />
+      <ChatResourceSectionHeading title={t("chat.relations.chats")} />
       {(!data || data.failed) && (
         <div
           role="alert"
           className="flex items-center justify-between gap-2 px-2 py-1 text-xs text-muted-foreground"
         >
-          <p>
-            {t(($) => {
-              return $.chat.relations.loadFailed;
-            })}
-          </p>
+          <p>{t("chat.relations.loadFailed")}</p>
         </div>
       )}
       <ul id={chatsId} className="m-0 list-none p-0">

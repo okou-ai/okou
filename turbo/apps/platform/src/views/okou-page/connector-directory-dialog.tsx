@@ -210,9 +210,7 @@ function DirectoryNoResults({
         },
         { query },
       )}
-      body={t(($) => {
-        return $.chat.connectors.directory.noResultsBody;
-      })}
+      body={t("chat.connectors.directory.noResultsBody")}
       action={action}
     />
   );
@@ -274,9 +272,7 @@ function CustomConnectorDirectoryCard({
               DIRECTORY_HAIRLINE,
             )}
           >
-            {t(($) => {
-              return $.chat.connectors.directory.customBadge;
-            })}
+            {t("chat.connectors.directory.customBadge")}
           </span>
         </span>
         <span
@@ -289,12 +285,8 @@ function CustomConnectorDirectoryCard({
       <span className="flex min-w-0 items-center gap-1 px-4 pb-3.5 text-xs text-muted-foreground">
         <span className="shrink-0">
           {connector.kind === "mcp"
-            ? t(($) => {
-                return $.connectors.custom.mcpType;
-              })
-            : t(($) => {
-                return $.connectors.custom.create.httpType;
-              })}
+            ? t("connectors.custom.mcpType")
+            : t("connectors.custom.create.httpType")}
         </span>
         <span aria-hidden="true">·</span>
         <span className="min-w-0 truncate font-mono text-muted-foreground/60">
@@ -355,9 +347,7 @@ function DirectoryCategoryChips({
       active ? "bg-state-selected text-foreground" : "text-muted-foreground",
     );
   };
-  const allCategories = t(($) => {
-    return $.chat.connectors.directory.allCategories;
-  });
+  const allCategories = t("chat.connectors.directory.allCategories");
   // This receipt describes what is actually rendered: late catalog/fallback
   // switches, count digit changes and SSH/VNC's Remote Access category all
   // change it. Selection and the rest of the directory do not.
@@ -455,11 +445,7 @@ function DirectoryRemoteCards({
     return null;
   }
   return (
-    <DirectorySection
-      title={t(($) => {
-        return $.connectors.catalog.remoteAccess;
-      })}
-    >
+    <DirectorySection title={t("connectors.catalog.remoteAccess")}>
       {showSsh && <SshConnectorCard />}
       {showVnc && <VncConnectorCard />}
     </DirectorySection>
@@ -504,9 +490,7 @@ function DirectoryDiscoverPanel({
           query={search}
           action={
             <Button type="button" variant="outline" onClick={onCreateCustom}>
-              {t(($) => {
-                return $.chat.connectors.directory.createCustom;
-              })}
+              {t("chat.connectors.directory.createCustom")}
             </Button>
           }
         />
@@ -532,9 +516,7 @@ function DirectoryDiscoverPanel({
                 return connector.slug;
               })
               .join(",")}
-            title={t(($) => {
-              return $.chat.connectors.directory.connected;
-            })}
+            title={t("chat.connectors.directory.connected")}
           >
             {model.matchedConnected.map((item) => {
               return renderCard(item, true);
@@ -609,12 +591,8 @@ function DirectoryCustomPanel({
     return (
       <DirectoryEmptyState
         icon={<Plus size={24} aria-hidden="true" />}
-        title={t(($) => {
-          return $.chat.connectors.directory.emptyCustomTitle;
-        })}
-        body={t(($) => {
-          return $.chat.connectors.directory.emptyCustomBody;
-        })}
+        title={t("chat.connectors.directory.emptyCustomTitle")}
+        body={t("chat.connectors.directory.emptyCustomBody")}
       />
     );
   }
@@ -634,11 +612,7 @@ function DirectoryCustomPanel({
   return (
     <>
       {connectors.length > 0 && (
-        <DirectorySection
-          title={t(($) => {
-            return $.chat.connectors.directory.tabCustom;
-          })}
-        >
+        <DirectorySection title={t("chat.connectors.directory.tabCustom")}>
           {connectors.map(renderCard)}
         </DirectorySection>
       )}
@@ -658,9 +632,7 @@ function DirectorySourceStatus({
     <LoadErrorRow message={message} />
   ) : (
     <LoadingSkeleton
-      label={t(($) => {
-        return $.connectors.catalog.directory.loading;
-      })}
+      label={t("connectors.catalog.directory.loading")}
       variant="cards"
       className="py-4"
     />
@@ -683,9 +655,7 @@ function DirectoryToolbar({
     <>
       <DialogHeader className="shrink-0 px-6 pt-6">
         <DialogTitle className="text-lg">
-          {t(($) => {
-            return $.chat.connectors.title;
-          })}
+          {t("chat.connectors.title")}
         </DialogTitle>
       </DialogHeader>
       <div className="shrink-0 px-6 pt-4">
@@ -694,19 +664,13 @@ function DirectoryToolbar({
           onValueChange={(value: string) => {
             onTabChange(value as ConnectorDirectoryTab);
           }}
-          aria-label={t(($) => {
-            return $.chat.connectors.title;
-          })}
+          aria-label={t("chat.connectors.title")}
         >
           <SegmentControlItem value="discover">
-            {t(($) => {
-              return $.chat.connectors.directory.tabDiscover;
-            })}
+            {t("chat.connectors.directory.tabDiscover")}
           </SegmentControlItem>
           <SegmentControlItem value="custom">
-            {t(($) => {
-              return $.chat.connectors.directory.tabCustom;
-            })}
+            {t("chat.connectors.directory.tabCustom")}
           </SegmentControlItem>
         </SegmentControl>
       </div>
@@ -719,9 +683,7 @@ function DirectoryToolbar({
         <Input
           type="text"
           className="pl-9"
-          placeholder={t(($) => {
-            return $.chat.connectors.find;
-          })}
+          placeholder={t("chat.connectors.find")}
           value={search}
           onChange={(event) => {
             onSearchChange(event.target.value);
@@ -830,13 +792,7 @@ function useDirectorySshDiscovery(search: string, category: string | null) {
   const sshStatus = !matchesSsh ? null : sshSummary.state === "hasError" ? (
     <SshLoadError />
   ) : sshSummary.state === "loading" ? (
-    <LoadingSkeleton
-      label={t(($) => {
-        return $.ssh.loading;
-      })}
-      variant="cards"
-      count={1}
-    />
+    <LoadingSkeleton label={t("ssh.loading")} variant="cards" count={1} />
   ) : null;
   return {
     showSsh: sshAvailable && matchesSsh,
@@ -852,9 +808,7 @@ function useDirectoryVncDiscovery(search: string, category: string | null) {
     category === null || category === REMOTE_ACCESS_CATEGORY;
   const matchesVnc =
     matchesCategory &&
-    `vnc ${t(($) => {
-      return $.vnc.description;
-    })}`
+    `vnc ${t("vnc.description")}`
       .toLowerCase()
       .includes(search.trim().toLowerCase());
   const vncAvailable =
@@ -862,13 +816,7 @@ function useDirectoryVncDiscovery(search: string, category: string | null) {
   const vncStatus = !matchesVnc ? null : vncSummary.state === "hasError" ? (
     <VncLoadError />
   ) : vncSummary.state === "loading" ? (
-    <LoadingSkeleton
-      label={t(($) => {
-        return $.vnc.loading;
-      })}
-      variant="cards"
-      count={1}
-    />
+    <LoadingSkeleton label={t("vnc.loading")} variant="cards" count={1} />
   ) : null;
   return {
     showVnc: vncAvailable && matchesVnc,
@@ -915,9 +863,7 @@ function DirectoryBrowseView({
     search,
     category,
   );
-  const remoteAccessLabel = t(($) => {
-    return $.connectors.catalog.remoteAccess;
-  });
+  const remoteAccessLabel = t("connectors.catalog.remoteAccess");
   // The chip row comes from the browse response, not from what is currently
   // shown: a chip row that empties itself when you pick a chip cannot be used
   // to pick another one.
@@ -1132,18 +1078,14 @@ export function ConnectorDirectoryDialog({
     accountsLoadable.state === "hasData" ? null : (
       <DirectorySourceStatus
         state={accountsLoadable.state}
-        message={t(($) => {
-          return $.connectors.accounts.accountsUnavailable;
-        })}
+        message={t("connectors.accounts.accountsUnavailable")}
       />
     );
   const customStatus =
     customConnectorState === "hasData" ? null : (
       <DirectorySourceStatus
         state={customConnectorState}
-        message={t(($) => {
-          return $.connectors.catalog.directory.customLoadFailed;
-        })}
+        message={t("connectors.catalog.directory.customLoadFailed")}
       />
     );
 
@@ -1157,13 +1099,9 @@ export function ConnectorDirectoryDialog({
     chipCatalog,
     search,
     category,
-    otherCategoryLabel: t(($) => {
-      return $.chat.connectors.directory.otherCategory;
-    }),
+    otherCategoryLabel: t("chat.connectors.directory.otherCategory"),
     categoryCounts,
-    headShelfLabel: t(($) => {
-      return $.connectors.catalog.shelf.popular;
-    }),
+    headShelfLabel: t("connectors.catalog.shelf.popular"),
   });
   const detailConnector = state.directoryDetailSlug
     ? model.bySlug.get(state.directoryDetailSlug)

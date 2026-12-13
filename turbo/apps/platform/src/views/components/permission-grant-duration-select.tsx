@@ -30,20 +30,12 @@ export function PermissionGrantDurationSelect({
   const items = USER_PERMISSION_GRANT_EXPIRES_IN_OPTIONS.map((value) => {
     const label =
       value === "1h"
-        ? t(($) => {
-            return $.authorization.permission.durationOptions.oneHour;
-          })
+        ? t("authorization.permission.durationOptions.oneHour")
         : value === "24h"
-          ? t(($) => {
-              return $.authorization.permission.durationOptions.twentyFourHours;
-            })
+          ? t("authorization.permission.durationOptions.twentyFourHours")
           : value === "7d"
-            ? t(($) => {
-                return $.authorization.permission.durationOptions.sevenDays;
-              })
-            : t(($) => {
-                return $.authorization.permission.durationOptions.always;
-              });
+            ? t("authorization.permission.durationOptions.sevenDays")
+            : t("authorization.permission.durationOptions.always");
     return { value, label };
   });
   return (

@@ -31,9 +31,7 @@ function IosDownload() {
     <Popover>
       <PopoverTrigger render={<Button variant="neutral" size="xs" />}>
         <QrCode size={16} aria-hidden="true" />
-        {t(($) => {
-          return $.works.apps.ios.download;
-        })}
+        {t("works.apps.ios.download")}
       </PopoverTrigger>
       <PopoverContent
         align="start"
@@ -58,9 +56,7 @@ function IosDownload() {
             render={
               <IconButton
                 className="size-7 shrink-0"
-                aria-label={t(($) => {
-                  return $.actions.close;
-                })}
+                aria-label={t("actions.close")}
               />
             }
           >
@@ -68,9 +64,7 @@ function IosDownload() {
           </PopoverClose>
         </div>
         <p className="mt-2 text-xs leading-5 text-muted-foreground">
-          {t(($) => {
-            return $.works.apps.ios.scan;
-          })}
+          {t("works.apps.ios.scan")}
         </p>
         <div className="mt-3 flex justify-center rounded-lg bg-white p-2">
           <QRCodeSVG
@@ -81,15 +75,11 @@ function IosDownload() {
             bgColor="#ffffff"
             fgColor="#242321"
             role="img"
-            aria-label={t(($) => {
-              return $.works.apps.ios.qrLabel;
-            })}
+            aria-label={t("works.apps.ios.qrLabel")}
           />
         </div>
         <p className="mt-2 text-center text-xs leading-5 text-muted-foreground">
-          {t(($) => {
-            return $.works.apps.ios.instructions;
-          })}
+          {t("works.apps.ios.instructions")}
         </p>
       </PopoverContent>
     </Popover>
@@ -108,9 +98,7 @@ function DesktopDownload() {
         className="h-auto min-h-7 max-w-full whitespace-normal text-left"
         disabled
       >
-        {t(($) => {
-          return $.chat.computerUse.checkingCompatibility;
-        })}
+        {t("chat.computerUse.checkingCompatibility")}
       </Button>
     );
   }
@@ -122,9 +110,7 @@ function DesktopDownload() {
         className="h-auto min-h-7 max-w-full whitespace-normal text-left"
         disabled
       >
-        {t(($) => {
-          return $.chat.computerUse.unsupportedIntelMac;
-        })}
+        {t("chat.computerUse.unsupportedIntelMac")}
       </Button>
     );
   }
@@ -139,9 +125,7 @@ function DesktopDownload() {
       )}
     >
       <Download size={16} aria-hidden="true" />
-      {t(($) => {
-        return $.chat.computerUse.downloadMacos;
-      })}
+      {t("chat.computerUse.downloadMacos")}
     </a>
   );
 }
@@ -182,15 +166,11 @@ export function ChannelAppDownloads() {
               )}
             </h2>
             <Badge className="text-xs text-muted-foreground">
-              {t(($) => {
-                return $.works.apps.ios.beta;
-              })}
+              {t("works.apps.ios.beta")}
             </Badge>
           </div>
           <p className="text-xs leading-5 text-muted-foreground">
-            {t(($) => {
-              return $.works.apps.ios.description;
-            })}
+            {t("works.apps.ios.description")}
           </p>
           <div className="flex min-w-0 flex-wrap items-center gap-2 pt-1">
             <IosDownload />
@@ -216,15 +196,11 @@ export function ChannelAppDownloads() {
               )}
             </h2>
             <span className="text-xs text-muted-foreground">
-              {t(($) => {
-                return $.works.apps.desktop.requirement;
-              })}
+              {t("works.apps.desktop.requirement")}
             </span>
           </div>
           <p className="text-xs leading-5 text-muted-foreground">
-            {t(($) => {
-              return $.works.apps.desktop.description;
-            })}
+            {t("works.apps.desktop.description")}
           </p>
           <div className="flex min-w-0 flex-wrap items-center gap-2 pt-1">
             <DesktopDownload />

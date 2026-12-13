@@ -29,17 +29,10 @@ function EmailSubscriptionStatus({
     >
       <div className="flex items-center gap-1.5">
         <AlertCircle className="size-3.5 shrink-0" />
-        <span>
-          {t(($) => {
-            return $.settings.preferences.emailSubscription.unavailable;
-          })}
-        </span>
+        <span>{t("settings.preferences.emailSubscription.unavailable")}</span>
       </div>
       <span>
-        {t(($) => {
-          return $.settings.preferences.emailSubscription
-            .unavailableDescription;
-        })}
+        {t("settings.preferences.emailSubscription.unavailableDescription")}
       </span>
     </div>
   );
@@ -65,27 +58,21 @@ export function EmailSubscriptionSettings() {
         },
         { email: preference.email },
       )
-    : t(($) => {
-        return $.settings.preferences.emailSubscription.description;
-      });
+    : t("settings.preferences.emailSubscription.description");
 
   return (
     <PreferenceCardRow
       icon={Mail}
       grouped
       iconContainerClassName="h-10 w-10 rounded-xl bg-gray-50"
-      title={t(($) => {
-        return $.settings.preferences.emailSubscription.title;
-      })}
+      title={t("settings.preferences.emailSubscription.title")}
       description={description}
       status={<EmailSubscriptionStatus preference={preference} />}
     >
       <div className="flex shrink-0 items-center gap-2">
         {preference ? (
           <Switch
-            aria-label={t(($) => {
-              return $.settings.preferences.emailSubscription.title;
-            })}
+            aria-label={t("settings.preferences.emailSubscription.title")}
             checked={preference.subscribed}
             disabled={loading || saving || loadFailed}
             onCheckedChange={handleToggle}

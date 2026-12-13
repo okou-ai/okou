@@ -93,9 +93,7 @@ function ThreadSidebarHeader({
           showTooltip
           type="button"
           onClick={onBack}
-          aria-label={t(($) => {
-            return $.artifacts.actions.backToArtifacts;
-          })}
+          aria-label={t("artifacts.actions.backToArtifacts")}
           variant="quiet"
           size="icon-sm"
         >
@@ -112,12 +110,8 @@ function ThreadSidebarHeader({
           onClick={onToggleFullscreen}
           aria-label={
             fullscreen
-              ? t(($) => {
-                  return $.artifacts.actions.exitFullscreen;
-                })
-              : t(($) => {
-                  return $.artifacts.actions.enterFullscreen;
-                })
+              ? t("artifacts.actions.exitFullscreen")
+              : t("artifacts.actions.enterFullscreen")
           }
           data-testid="thread-sidebar-fullscreen-toggle"
           variant="quiet"
@@ -156,9 +150,7 @@ function ThreadArtifactsPanel({
   readonly thread: ChatPanelSignals;
 }) {
   const { t } = useTranslation();
-  const title = t(($) => {
-    return $.artifacts.sidebar.panelTitle;
-  });
+  const title = t("artifacts.sidebar.panelTitle");
   const sidebar = thread.sidebar;
   const catalogLoadable = useLastLoadable(sidebar.artifactCatalog.catalog$);
   const fullscreen = useGet(sidebar.fullscreen$);
@@ -237,9 +229,7 @@ function ThreadArtifactsPanel({
       />
       <div className="shrink-0 border-b border-border/60 px-4 pb-4">
         <h3 className="flex items-center gap-2 text-sm font-medium">
-          {t(($) => {
-            return $.artifacts.sidebar.panelTitle;
-          })}
+          {t("artifacts.sidebar.panelTitle")}
           {artifacts !== null && (
             <span className="text-xs font-normal tabular-nums text-muted-foreground">
               {numberFormat.format(artifacts.length)}
@@ -270,23 +260,17 @@ function ThreadArtifactUnavailable({
   const backToArtifacts = useOpenThreadArtifacts(thread, "refresh");
   return (
     <aside
-      aria-label={t(($) => {
-        return $.artifacts.sidebar.singularTitle;
-      })}
+      aria-label={t("artifacts.sidebar.singularTitle")}
       data-testid="thread-sidebar-artifact-unavailable"
       className="flex h-full w-full min-h-0 flex-col border-l border-border/60 bg-background xl:border-l-0"
     >
       <ThreadSidebarHeader
-        title={t(($) => {
-          return $.artifacts.sidebar.singularTitle;
-        })}
+        title={t("artifacts.sidebar.singularTitle")}
         onBack={showBack ? backToArtifacts : undefined}
         onClose={close}
       />
       <div className="flex min-h-0 flex-1 items-center justify-center px-6 text-center text-sm text-muted-foreground">
-        {t(($) => {
-          return $.artifacts.sidebar.unavailable;
-        })}
+        {t("artifacts.sidebar.unavailable")}
       </div>
     </aside>
   );
@@ -315,9 +299,7 @@ function ThreadSharedArtifactDetail({
           className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary-hover"
         >
           <ExternalLink size={16} />
-          {t(($) => {
-            return $.artifacts.sidebar.openSharedConversation;
-          })}
+          {t("artifacts.sidebar.openSharedConversation")}
         </a>
       </div>
     </aside>
@@ -361,15 +343,11 @@ function ThreadArtifactDetail({
   if (detailLoadable.state === "loading") {
     return (
       <aside
-        aria-label={t(($) => {
-          return $.artifacts.sidebar.singularTitle;
-        })}
+        aria-label={t("artifacts.sidebar.singularTitle")}
         className="flex h-full w-full min-h-0 flex-col border-l border-border/60 bg-background xl:border-l-0"
       >
         <ThreadSidebarHeader
-          title={t(($) => {
-            return $.artifacts.sidebar.singularTitle;
-          })}
+          title={t("artifacts.sidebar.singularTitle")}
           onBack={backToArtifacts}
           onClose={close}
         />
@@ -491,17 +469,13 @@ function ThreadMailDraftPanel({
           className={buttonVariants({ variant: "quiet", size: "sm" })}
         >
           <ArrowLeft size={16} />
-          {t(($) => {
-            return $.chat.mail.manager.back;
-          })}
+          {t("chat.mail.manager.back")}
         </ThreadMailLink>
         <Button
           showTooltip
           type="button"
           onClick={close}
-          aria-label={t(($) => {
-            return $.chat.mail.closeDetails;
-          })}
+          aria-label={t("chat.mail.closeDetails")}
           variant="quiet"
           size="icon-sm"
         >
@@ -573,9 +547,7 @@ function ThreadConnections({ thread }: { readonly thread: ChatPanelSignals }) {
   const { t } = useTranslation();
   const close = useSet(thread.sidebar.close$);
   const session = useGet(authenticatedSessionKey$);
-  const title = t(($) => {
-    return $.remoteDevices.connections;
-  });
+  const title = t("remoteDevices.connections");
   return (
     <aside
       aria-label={title}

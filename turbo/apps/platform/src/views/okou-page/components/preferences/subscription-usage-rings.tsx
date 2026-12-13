@@ -174,12 +174,8 @@ function SubscriptionUsageRing({
   const { t } = useTranslation();
   const label =
     kind === "week"
-      ? t(($) => {
-          return $.settings.models.personal.status.week;
-        })
-      : t(($) => {
-          return $.settings.models.personal.status.fiveHour;
-        });
+      ? t("settings.models.personal.status.week")
+      : t("settings.models.personal.status.fiveHour");
   const shortLabel = kind === "week" ? label.charAt(0) : label;
   const remaining =
     window.remainingPercent ??
@@ -364,9 +360,7 @@ function SubscriptionUsageResetTooltip({
   if (reset === null) {
     return (
       <div className="mt-1 text-[10px] text-muted-foreground">
-        {t(($) => {
-          return $.settings.accountMenu.subscriptions.resetTimeUnavailable;
-        })}
+        {t("settings.accountMenu.subscriptions.resetTimeUnavailable")}
       </div>
     );
   }

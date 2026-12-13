@@ -128,9 +128,7 @@ function SlashPanelWorkflowList({
   if (loading) {
     return (
       <LoadingSkeleton
-        label={t(($) => {
-          return $.chat.composer.workflows.loading;
-        })}
+        label={t("chat.composer.workflows.loading")}
         variant="rows"
         className="px-2 py-1.5"
       />
@@ -294,9 +292,7 @@ function SlashPanelWorkflowActions({
         onClick={onNewWorkflow}
       >
         <SlashQuietRowContent icon={<Plus size={16} aria-hidden />}>
-          {t(($) => {
-            return $.chat.composer.workflows.newWorkflow;
-          })}
+          {t("chat.composer.workflows.newWorkflow")}
         </SlashQuietRowContent>
       </button>
       <Link
@@ -313,9 +309,7 @@ function SlashPanelWorkflowActions({
         onClick={onManageWorkflows}
       >
         <SlashQuietRowContent icon={<Settings2 size={16} aria-hidden />}>
-          {t(($) => {
-            return $.chat.composer.workflows.manage;
-          })}
+          {t("chat.composer.workflows.manage")}
         </SlashQuietRowContent>
       </Link>
     </>
@@ -351,11 +345,7 @@ function SlashPanelWorkflowSection({
     : workflows;
   return (
     <div>
-      <SectionLabel>
-        {t(($) => {
-          return $.chat.composer.workflows.title;
-        })}
-      </SectionLabel>
+      <SectionLabel>{t("chat.composer.workflows.title")}</SectionLabel>
       <SlashPanelWorkflowList {...listProps} workflows={visibleWorkflows} />
       {/*
         The control sits directly beneath the rows it continues, in the
@@ -482,11 +472,7 @@ function SlashPanelActionList({
   }
   return (
     <div>
-      <SectionLabel>
-        {t(($) => {
-          return $.chat.composer.slashActions.actions;
-        })}
-      </SectionLabel>
+      <SectionLabel>{t("chat.composer.slashActions.actions")}</SectionLabel>
       <div className="px-1">
         {(reversed ? [...actions].reverse() : actions).map(
           (action, visualIndex) => {

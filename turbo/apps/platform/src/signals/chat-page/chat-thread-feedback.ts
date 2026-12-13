@@ -487,11 +487,7 @@ function createSelectionState(threadId: string) {
       if (get(internalSelection$) === selection) {
         set(close$);
       }
-      toast.success(
-        i18n.t(($) => {
-          return $.chat.toasts.copied;
-        }),
-      );
+      toast.success(i18n.t("chat.toasts.copied"));
     }
   });
   return {
@@ -556,20 +552,12 @@ function forwardContextFrom(
 ): ChatForwardContext {
   return {
     ...selection,
-    titleSnapshot:
-      source.title ??
-      i18n.t(($) => {
-        return $.chat.newChat;
-      }),
+    titleSnapshot: source.title ?? i18n.t("chat.newChat"),
   };
 }
 
 function showForkSent(): void {
-  toast.success(
-    i18n.t(($) => {
-      return $.chat.fork.sent;
-    }),
-  );
+  toast.success(i18n.t("chat.fork.sent"));
 }
 
 function createForwardState(

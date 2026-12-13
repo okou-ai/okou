@@ -57,18 +57,10 @@ function ConnectorNetworkSummary({
     return null;
   }
   const messages = {
-    removed: t(($) => {
-      return $.cloudflareAccess.connectorRemoval;
-    }),
-    loading: t(($) => {
-      return $.cloudflareAccess.loading;
-    }),
-    error: t(($) => {
-      return $.cloudflareAccess.loadFailed;
-    }),
-    unavailable: t(($) => {
-      return $.cloudflareAccess.bindingUnavailable;
-    }),
+    removed: t("cloudflareAccess.connectorRemoval"),
+    loading: t("cloudflareAccess.loading"),
+    error: t("cloudflareAccess.loadFailed"),
+    unavailable: t("cloudflareAccess.bindingUnavailable"),
   };
   const label =
     selection.state === "available"
@@ -85,9 +77,7 @@ function ConnectorNetworkSummary({
         {(selection.state === "available" ||
           selection.state === "unavailable") && (
           <>
-            {t(($) => {
-              return $.cloudflareAccess.configuration;
-            })}
+            {t("cloudflareAccess.configuration")}
             {" · "}
           </>
         )}
@@ -109,9 +99,7 @@ function ConnectorNetworkLabel() {
         htmlFor="custom-connector-cloudflare"
         className="text-sm font-medium text-foreground"
       >
-        {t(($) => {
-          return $.cloudflareAccess.configuration;
-        })}
+        {t("cloudflareAccess.configuration")}
       </label>
       <Link
         pathname="/connectors"
@@ -122,9 +110,7 @@ function ConnectorNetworkLabel() {
         rel="noopener noreferrer"
         className="inline-flex items-center gap-1 text-xs text-muted-foreground underline hover:text-foreground"
       >
-        {t(($) => {
-          return $.cloudflareAccess.manage;
-        })}
+        {t("cloudflareAccess.manage")}
         <ExternalLink size={12} aria-hidden />
       </Link>
     </div>
@@ -154,9 +140,7 @@ function ConnectorNetworkDescription({
       </p>
       {loadFailed && (
         <p role="alert" className="text-sm text-muted-foreground">
-          {t(($) => {
-            return $.cloudflareAccess.loadFailed;
-          })}
+          {t("cloudflareAccess.loadFailed")}
         </p>
       )}
     </>
@@ -272,9 +256,7 @@ export function CustomConnectorNetworkField({
   const items = [
     {
       value: "none",
-      label: t(($) => {
-        return $.cloudflareAccess.noConnectorAccess;
-      }),
+      label: t("cloudflareAccess.noConnectorAccess"),
     },
     ...(configs ?? []).map((config) => {
       return { value: config.id, label: config.name };
@@ -296,11 +278,7 @@ export function CustomConnectorNetworkField({
           size={16}
           className="shrink-0 transition-transform group-open:rotate-90"
         />
-        <span>
-          {t(($) => {
-            return $.cloudflareAccess.connectorAdvanced;
-          })}
-        </span>
+        <span>{t("cloudflareAccess.connectorAdvanced")}</span>
         <ConnectorNetworkSummary selection={selection} />
       </summary>
       <div className="mt-2 grid gap-2">

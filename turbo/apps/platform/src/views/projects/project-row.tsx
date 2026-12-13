@@ -95,13 +95,7 @@ function ProjectFoldMenuItem({
   const shortcut = expanded
     ? GLOBAL_KEYBOARD_SHORTCUTS.collapseProject
     : GLOBAL_KEYBOARD_SHORTCUTS.expandProject;
-  const label = expanded
-    ? t(($) => {
-        return $.projects.collapse;
-      })
-    : t(($) => {
-        return $.projects.expand;
-      });
+  const label = expanded ? t("projects.collapse") : t("projects.expand");
   const Icon = expanded ? Folder : FolderOpen;
   return (
     <DropdownMenuItem
@@ -137,12 +131,8 @@ function ProjectMoveMenuItems({ project }: { project: Project }) {
         : GLOBAL_KEYBOARD_SHORTCUTS.moveChatPinDown;
     const label =
       direction < 0
-        ? t(($) => {
-            return $.chat.sidebar.movePinUp;
-          })
-        : t(($) => {
-            return $.chat.sidebar.movePinDown;
-          });
+        ? t("chat.sidebar.movePinUp")
+        : t("chat.sidebar.movePinDown");
     const Icon = direction < 0 ? ArrowUp : ArrowDown;
     return (
       <DropdownMenuItem
@@ -243,9 +233,7 @@ function ProjectMenu({
           }}
         >
           <Pencil size={16} />
-          {t(($) => {
-            return $.projects.rename;
-          })}
+          {t("projects.rename")}
           <ChatThreadMenuShortcut shortcut={rename.binding} />
         </DropdownMenuItem>
         {archiveEnabled && (
@@ -264,12 +252,8 @@ function ProjectMenu({
               <Archive size={16} />
             )}
             {project.archived
-              ? t(($) => {
-                  return $.projects.restoreProject;
-                })
-              : t(($) => {
-                  return $.projects.archiveProject;
-                })}
+              ? t("projects.restoreProject")
+              : t("projects.archiveProject")}
             <ChatThreadMenuShortcut shortcut={toggleArchive.binding} />
           </DropdownMenuItem>
         )}
@@ -281,9 +265,7 @@ function ProjectMenu({
           }}
         >
           <Trash size={16} />
-          {t(($) => {
-            return $.projects.delete;
-          })}
+          {t("projects.delete")}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -513,9 +495,7 @@ export function ProjectStatusRow({
           layout === "list" ? "h-14 px-3" : "h-8 px-2",
         )}
       >
-        {t(($) => {
-          return $.projects.empty;
-        })}
+        {t("projects.empty")}
       </p>
     );
   }
@@ -544,9 +524,7 @@ export function ProjectCreateButton({ touch = false }: { touch?: boolean }) {
 
   const open = useSet(openProjectEditor$);
 
-  const label = t(($) => {
-    return $.projects.create;
-  });
+  const label = t("projects.create");
   return (
     <TooltipProvider delay={200}>
       <Tooltip>

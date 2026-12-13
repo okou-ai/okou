@@ -37,24 +37,12 @@ export function ConnectorAccountNameDialog() {
   );
   const signal = useGet(pageSignal$);
   const presetLabels: Record<ConnectorAccountNamePreset, string> = {
-    primary: t(($) => {
-      return $.connectors.accounts.namePresets.primary;
-    }),
-    secondary: t(($) => {
-      return $.connectors.accounts.namePresets.secondary;
-    }),
-    personal: t(($) => {
-      return $.connectors.accounts.namePresets.personal;
-    }),
-    work: t(($) => {
-      return $.connectors.accounts.namePresets.work;
-    }),
-    customer: t(($) => {
-      return $.connectors.accounts.namePresets.customer;
-    }),
-    company: t(($) => {
-      return $.connectors.accounts.namePresets.company;
-    }),
+    primary: t("connectors.accounts.namePresets.primary"),
+    secondary: t("connectors.accounts.namePresets.secondary"),
+    personal: t("connectors.accounts.namePresets.personal"),
+    work: t("connectors.accounts.namePresets.work"),
+    customer: t("connectors.accounts.namePresets.customer"),
+    company: t("connectors.accounts.namePresets.company"),
   };
 
   if (!prompt) {
@@ -85,17 +73,13 @@ export function ConnectorAccountNameDialog() {
               )}
             </DialogTitle>
             <DialogDescription>
-              {t(($) => {
-                return $.connectors.accounts.namePromptDescription;
-              })}
+              {t("connectors.accounts.namePromptDescription")}
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-2.5">
             <Input
               autoFocus
-              aria-label={t(($) => {
-                return $.connectors.accounts.accountName;
-              })}
+              aria-label={t("connectors.accounts.accountName")}
               value={value}
               onChange={(event) => {
                 return setValue(event.target.value);
@@ -123,14 +107,10 @@ export function ConnectorAccountNameDialog() {
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={close}>
-              {t(($) => {
-                return $.connectors.accounts.skipName;
-              })}
+              {t("connectors.accounts.skipName")}
             </Button>
             <Button type="submit" disabled={renameLoadable.state === "loading"}>
-              {t(($) => {
-                return $.connectors.actions.save;
-              })}
+              {t("connectors.actions.save")}
             </Button>
           </DialogFooter>
         </form>

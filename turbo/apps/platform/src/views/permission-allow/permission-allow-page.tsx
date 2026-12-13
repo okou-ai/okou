@@ -139,34 +139,18 @@ function ResultCard({
   const allowed = action === "allow";
   const title = alreadyApplied
     ? allowed
-      ? t(($) => {
-          return $.authorization.permission.result.alreadyAllowedTitle;
-        })
-      : t(($) => {
-          return $.authorization.permission.result.alreadyDeniedTitle;
-        })
+      ? t("authorization.permission.result.alreadyAllowedTitle")
+      : t("authorization.permission.result.alreadyDeniedTitle")
     : allowed
-      ? t(($) => {
-          return $.authorization.permission.result.updatedTitle;
-        })
-      : t(($) => {
-          return $.authorization.permission.result.deniedTitle;
-        });
+      ? t("authorization.permission.result.updatedTitle")
+      : t("authorization.permission.result.deniedTitle");
   const description = alreadyApplied
     ? allowed
-      ? t(($) => {
-          return $.authorization.permission.result.alreadyAllowedDescription;
-        })
-      : t(($) => {
-          return $.authorization.permission.result.alreadyDeniedDescription;
-        })
+      ? t("authorization.permission.result.alreadyAllowedDescription")
+      : t("authorization.permission.result.alreadyDeniedDescription")
     : allowed
-      ? t(($) => {
-          return $.authorization.permission.result.updatedDescription;
-        })
-      : t(($) => {
-          return $.authorization.permission.result.deniedDescription;
-        });
+      ? t("authorization.permission.result.updatedDescription")
+      : t("authorization.permission.result.deniedDescription");
   const expiryText = showExpiry
     ? permissionGrantExpiryText(expiresAt ?? null)
     : null;
@@ -225,9 +209,7 @@ function resolveUserName(
   if (user?.username) {
     return user.username;
   }
-  return i18n.t(($) => {
-    return $.authorization.permission.userFallback;
-  });
+  return i18n.t("authorization.permission.userFallback");
 }
 
 function anyLoadableIsLoading(
@@ -251,23 +233,15 @@ function permissionAllowLoadErrorMessage({
 }): string | null {
   if (targetState === "hasError") {
     if (owner.kind === "member") {
-      return i18n.t(($) => {
-        return $.authorization.permissionBatch.invalid;
-      });
+      return i18n.t("authorization.permissionBatch.invalid");
     }
-    return i18n.t(($) => {
-      return $.authorization.permission.errors.loadMember;
-    });
+    return i18n.t("authorization.permission.errors.loadMember");
   }
   if (grantsState === "hasError") {
-    return i18n.t(($) => {
-      return $.authorization.permission.errors.loadGrants;
-    });
+    return i18n.t("authorization.permission.errors.loadGrants");
   }
   if (metadataState === "hasError") {
-    return i18n.t(($) => {
-      return $.authorization.permission.errors.loadMetadata;
-    });
+    return i18n.t("authorization.permission.errors.loadMetadata");
   }
   return null;
 }
@@ -336,17 +310,13 @@ function GrantDurationField({
   return (
     <div className="flex w-full items-center justify-between gap-3 rounded-lg border border-border/70 px-3 py-2">
       <span className="text-sm font-medium text-foreground">
-        {t(($) => {
-          return $.authorization.permission.duration;
-        })}
+        {t("authorization.permission.duration")}
       </span>
       <PermissionGrantDurationSelect
         value={value}
         onValueChange={onChange}
         disabled={disabled}
-        ariaLabel={t(($) => {
-          return $.authorization.permission.durationLabel;
-        })}
+        ariaLabel={t("authorization.permission.durationLabel")}
       />
     </div>
   );
@@ -395,16 +365,12 @@ function ConfirmGrantCard({
             displayName={target.displayName}
           />
           <p className="text-sm text-muted-foreground">
-            {t(($) => {
-              return $.authorization.permissionBatch.myOkouSharedScopeNote;
-            })}
+            {t("authorization.permissionBatch.myOkouSharedScopeNote")}
           </p>
 
           <div className="w-full flex flex-col gap-3">
             <p className="text-sm font-medium text-foreground">
-              {t(($) => {
-                return $.authorization.permission.wouldLike;
-              })}
+              {t("authorization.permission.wouldLike")}
             </p>
             <ConnectorPermissionCard
               icon={icon}
@@ -428,11 +394,7 @@ function ConfirmGrantCard({
           {saveError && (
             <div className="flex items-center justify-center gap-2 text-sm font-medium text-destructive">
               <AlertTriangle size={16} />
-              <span>
-                {t(($) => {
-                  return $.authorization.permission.errors.updateFailed;
-                })}
-              </span>
+              <span>{t("authorization.permission.errors.updateFailed")}</span>
             </div>
           )}
           <Button
@@ -444,12 +406,8 @@ function ConfirmGrantCard({
             className="h-9 w-full rounded-[10px]"
           >
             {saving
-              ? t(($) => {
-                  return $.authorization.permission.saving;
-                })
-              : t(($) => {
-                  return $.authorization.permission.confirm;
-                })}
+              ? t("authorization.permission.saving")
+              : t("authorization.permission.confirm")}
           </Button>
         </div>
       </div>
@@ -544,11 +502,7 @@ function PermissionAllowDoctorPage({
     targetLoadable.state === "hasData" ? targetLoadable.data : null;
   if (!target) {
     return (
-      <ErrorMessage
-        message={i18n.t(($) => {
-          return $.authorization.permissionBatch.invalid;
-        })}
-      />
+      <ErrorMessage message={i18n.t("authorization.permissionBatch.invalid")} />
     );
   }
 
@@ -636,20 +590,14 @@ export function PermissionAllowPage() {
 
   if (!owner || !actionCallback) {
     return (
-      <ErrorMessage
-        message={t(($) => {
-          return $.authorization.permissionBatch.invalid;
-        })}
-      />
+      <ErrorMessage message={t("authorization.permissionBatch.invalid")} />
     );
   }
 
   if (!connectorSlug || !permission) {
     return (
       <ErrorMessage
-        message={t(($) => {
-          return $.authorization.permission.errors.missingPermission;
-        })}
+        message={t("authorization.permission.errors.missingPermission")}
       />
     );
   }

@@ -32,11 +32,7 @@ export function createShareLinkCopy() {
       const copied = await writeToClipboard(publicAttachmentUrl(url));
       signal.throwIfAborted();
       if (!copied) {
-        toast.error(
-          i18n.t(($) => {
-            return $.artifacts.toasts.copyLinkFailed;
-          }),
-        );
+        toast.error(i18n.t("artifacts.toasts.copyLinkFailed"));
         return;
       }
       set(internalCopiedUrl$, url);

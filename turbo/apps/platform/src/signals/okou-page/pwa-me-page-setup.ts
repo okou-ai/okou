@@ -17,12 +17,7 @@ export const setupPwaMePage$ = command(
       return;
     }
     set(updatePage$, createElement(PwaMePage), "sidebar");
-    set(
-      updateDocumentTitle$,
-      i18n.t(($) => {
-        return $.appShell.pwaNavigation.me;
-      }),
-    );
+    set(updateDocumentTitle$, i18n.t("appShell.pwaNavigation.me"));
     await set(hideAppSkeleton$, signal);
     await set(initializePwaMePage$, signal);
   },

@@ -34,29 +34,19 @@ export const USAGE_KIND_META = {
 export function usageKindLabel(kind: UsageRecordKind): string {
   switch (kind) {
     case "model": {
-      return i18n.t(($) => {
-        return $.usage.kinds.model;
-      });
+      return i18n.t("usage.kinds.model");
     }
     case "image": {
-      return i18n.t(($) => {
-        return $.usage.kinds.image;
-      });
+      return i18n.t("usage.kinds.image");
     }
     case "video": {
-      return i18n.t(($) => {
-        return $.usage.kinds.video;
-      });
+      return i18n.t("usage.kinds.video");
     }
     case "connector": {
-      return i18n.t(($) => {
-        return $.usage.kinds.connector;
-      });
+      return i18n.t("usage.kinds.connector");
     }
     case "other": {
-      return i18n.t(($) => {
-        return $.usage.kinds.other;
-      });
+      return i18n.t("usage.kinds.other");
     }
   }
 }

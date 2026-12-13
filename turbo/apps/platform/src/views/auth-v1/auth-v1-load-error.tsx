@@ -21,21 +21,15 @@ export function AuthV1LoadError() {
           role="alert"
         >
           <h1 className="text-lg font-medium">
-            {t(($) => {
-              return $.shared.errorBoundary.title;
-            })}
+            {t("shared.errorBoundary.title")}
           </h1>
           <p className="text-sm text-muted-foreground">
-            {t(($) => {
-              return $.shared.errorBoundary.description;
-            })}{" "}
+            {t("shared.errorBoundary.description")}{" "}
             <a
               className="text-brand-text underline underline-offset-4"
               href={`mailto:${supportEmail}`}
             >
-              {t(($) => {
-                return $.shared.errorBoundary.contactSupport;
-              })}
+              {t("shared.errorBoundary.contactSupport")}
             </a>
           </p>
           <span ref={contentReady} hidden />

@@ -149,24 +149,14 @@ function DirectoryConnectorStatusLine({
   return (
     <span className="truncate text-muted-foreground">
       {unavailable
-        ? t(($) => {
-            return $.chat.connectors.directory.askAdmin;
-          })
+        ? t("chat.connectors.directory.askAdmin")
         : status === "unavailable"
-          ? t(($) => {
-              return $.connectors.accounts.setupUnavailable;
-            })
+          ? t("connectors.accounts.setupUnavailable")
           : status === "scope-mismatch"
-            ? t(($) => {
-                return $.connectors.card.updatePermissions;
-              })
+            ? t("connectors.card.updatePermissions")
             : status === "reconnect-required"
-              ? t(($) => {
-                  return $.connectors.card.connectionExpired;
-                })
-              : t(($) => {
-                  return $.connectors.card.connected;
-                })}
+              ? t("connectors.card.connectionExpired")
+              : t("connectors.card.connected")}
     </span>
   );
 }
@@ -282,13 +272,7 @@ function AccountConnectionIndicator({ busy }: { readonly busy: boolean }) {
         !busy && "border border-border/60",
       )}
       role={busy ? "status" : undefined}
-      aria-label={
-        busy
-          ? t(($) => {
-              return $.connectors.actions.connecting;
-            })
-          : undefined
-      }
+      aria-label={busy ? t("connectors.actions.connecting") : undefined}
       aria-hidden={busy ? undefined : true}
     >
       {busy ? (
@@ -313,22 +297,14 @@ export function ConnectorMembershipText({
       {status === "loading" ? (
         <LoadingSkeleton
           variant="text"
-          label={t(($) => {
-            return $.connectors.catalog.directory.loading;
-          })}
+          label={t("connectors.catalog.directory.loading")}
         />
       ) : status === "unavailable" ? (
-        t(($) => {
-          return $.connectors.accounts.accountsUnavailable;
-        })
+        t("connectors.accounts.accountsUnavailable")
       ) : connected ? (
-        t(($) => {
-          return $.connectors.card.connected;
-        })
+        t("connectors.card.connected")
       ) : (
-        t(($) => {
-          return $.connectors.accounts.noAccounts;
-        })
+        t("connectors.accounts.noAccounts")
       )}
     </span>
   );
@@ -426,20 +402,12 @@ function ActionConnectorCard({
 }: ActionConnectorCardProps) {
   const { t } = useTranslation();
   const actionLabel = complete
-    ? t(($) => {
-        return $.connectors.card.connected;
-      })
+    ? t("connectors.card.connected")
     : reconnectRequired
-      ? t(($) => {
-          return $.connectors.actions.reconnect;
-        })
+      ? t("connectors.actions.reconnect")
       : connected
-        ? t(($) => {
-            return $.chat.actions.continue;
-          })
-        : t(($) => {
-            return $.connectors.actions.connect;
-          });
+        ? t("chat.actions.continue")
+        : t("connectors.actions.connect");
 
   return (
     <div

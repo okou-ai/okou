@@ -312,33 +312,17 @@ function ComposerStripRow({
   const { t } = useTranslation();
   const isAutomationEvent = kind === "automation-event";
   const itemAriaLabel = isAutomationEvent
-    ? t(($) => {
-        return $.chat.queue.pendingAutomationEvent;
-      })
-    : t(($) => {
-        return $.chat.queue.queuedMessage;
-      });
+    ? t("chat.queue.pendingAutomationEvent")
+    : t("chat.queue.queuedMessage");
   const aboutAriaLabel = isAutomationEvent
-    ? t(($) => {
-        return $.chat.queue.aboutAutomationEvent;
-      })
-    : t(($) => {
-        return $.chat.queue.aboutQueuedMessage;
-      });
+    ? t("chat.queue.aboutAutomationEvent")
+    : t("chat.queue.aboutQueuedMessage");
   const itemTitle = isAutomationEvent
-    ? t(($) => {
-        return $.chat.queue.automationEvent;
-      })
-    : t(($) => {
-        return $.chat.queue.queuedMessage;
-      });
+    ? t("chat.queue.automationEvent")
+    : t("chat.queue.queuedMessage");
   const itemDescription = isAutomationEvent
-    ? t(($) => {
-        return $.chat.queue.automationEventDescription;
-      })
-    : t(($) => {
-        return $.chat.queue.queuedMessageDescription;
-      });
+    ? t("chat.queue.automationEventDescription")
+    : t("chat.queue.queuedMessageDescription");
   return (
     <div
       role="listitem"
@@ -461,29 +445,20 @@ function PendingItemsStrip({ signals }: { signals: ComposerSignals }) {
                   Reason.DomCallback,
                 );
               }}
-              removeAriaLabel={t(($) => {
-                return $.chat.queue.removeQueuedMessage;
-              })}
+              removeAriaLabel={t("chat.queue.removeQueuedMessage")}
             />
           ) : (
             <ComposerStripRow
               key={item.id}
               kind="automation-event"
-              text={
-                item.text ||
-                t(($) => {
-                  return $.chat.queue.automationEvent;
-                })
-              }
+              text={item.text || t("chat.queue.automationEvent")}
               onRemove={() => {
                 detach(
                   removeAutomationEvent(item.id, pageSignal),
                   Reason.DomCallback,
                 );
               }}
-              removeAriaLabel={t(($) => {
-                return $.chat.queue.skipAutomationEvent;
-              })}
+              removeAriaLabel={t("chat.queue.skipAutomationEvent")}
             />
           );
         })}
@@ -862,99 +837,61 @@ type PresentationTemplateTheme =
 
 const PRESENTATION_TEMPLATE_THEME_NAMES = {
   "bauhaus-primary": () => {
-    return i18n.t(($) => {
-      return $.artifacts.templates.themeNames.bauhausPrimary;
-    });
+    return i18n.t("artifacts.templates.themeNames.bauhausPrimary");
   },
   "berry-pop": () => {
-    return i18n.t(($) => {
-      return $.artifacts.templates.themeNames.berryPop;
-    });
+    return i18n.t("artifacts.templates.themeNames.berryPop");
   },
   carnival: () => {
-    return i18n.t(($) => {
-      return $.artifacts.templates.themeNames.carnival;
-    });
+    return i18n.t("artifacts.templates.themeNames.carnival");
   },
   "citrus-fresh": () => {
-    return i18n.t(($) => {
-      return $.artifacts.templates.themeNames.citrusFresh;
-    });
+    return i18n.t("artifacts.templates.themeNames.citrusFresh");
   },
   "coral-studio": () => {
-    return i18n.t(($) => {
-      return $.artifacts.templates.themeNames.coralStudio;
-    });
+    return i18n.t("artifacts.templates.themeNames.coralStudio");
   },
   "forest-editorial": () => {
-    return i18n.t(($) => {
-      return $.artifacts.templates.themeNames.forestEditorial;
-    });
+    return i18n.t("artifacts.templates.themeNames.forestEditorial");
   },
   "gold-luxe": () => {
-    return i18n.t(($) => {
-      return $.artifacts.templates.themeNames.goldLuxe;
-    });
+    return i18n.t("artifacts.templates.themeNames.goldLuxe");
   },
   "mauve-dusk": () => {
-    return i18n.t(($) => {
-      return $.artifacts.templates.themeNames.mauveDusk;
-    });
+    return i18n.t("artifacts.templates.themeNames.mauveDusk");
   },
   "midnight-mono": () => {
-    return i18n.t(($) => {
-      return $.artifacts.templates.themeNames.midnightMono;
-    });
+    return i18n.t("artifacts.templates.themeNames.midnightMono");
   },
   "mint-tech": () => {
-    return i18n.t(($) => {
-      return $.artifacts.templates.themeNames.mintTech;
-    });
+    return i18n.t("artifacts.templates.themeNames.mintTech");
   },
   "mono-ink": () => {
-    return i18n.t(($) => {
-      return $.artifacts.templates.themeNames.monoInk;
-    });
+    return i18n.t("artifacts.templates.themeNames.monoInk");
   },
   "nordic-frost": () => {
-    return i18n.t(($) => {
-      return $.artifacts.templates.themeNames.nordicFrost;
-    });
+    return i18n.t("artifacts.templates.themeNames.nordicFrost");
   },
   "ocean-deep": () => {
-    return i18n.t(($) => {
-      return $.artifacts.templates.themeNames.oceanDeep;
-    });
+    return i18n.t("artifacts.templates.themeNames.oceanDeep");
   },
   "pop-art": () => {
-    return i18n.t(($) => {
-      return $.artifacts.templates.themeNames.popArt;
-    });
+    return i18n.t("artifacts.templates.themeNames.popArt");
   },
   prism: () => {
-    return i18n.t(($) => {
-      return $.artifacts.templates.themeNames.prism;
-    });
+    return i18n.t("artifacts.templates.themeNames.prism");
   },
   "slate-corporate": () => {
-    return i18n.t(($) => {
-      return $.artifacts.templates.themeNames.slateCorporate;
-    });
+    return i18n.t("artifacts.templates.themeNames.slateCorporate");
   },
   "sunset-maroon": () => {
-    return i18n.t(($) => {
-      return $.artifacts.templates.themeNames.sunsetMaroon;
-    });
+    return i18n.t("artifacts.templates.themeNames.sunsetMaroon");
   },
   "terracotta-clay": () => {
-    return i18n.t(($) => {
-      return $.artifacts.templates.themeNames.terracottaClay;
-    });
+    return i18n.t("artifacts.templates.themeNames.terracottaClay");
   },
   "warm-sand": () => {
-    return i18n.t(($) => {
-      return $.artifacts.templates.themeNames.warmSand;
-    });
+    return i18n.t("artifacts.templates.themeNames.warmSand");
   },
 } satisfies Record<PresentationTemplateTheme["id"], () => string>;
 
@@ -1276,9 +1213,7 @@ function TemplatePreviewPage({
       >
         <DialogTitle className="flex min-w-0 max-w-full items-center justify-start gap-1.5 text-left text-base leading-none">
           <span className="shrink-0 text-muted-foreground">
-            {t(($) => {
-              return $.artifacts.templates.template;
-            })}
+            {t("artifacts.templates.template")}
           </span>
           <span className="shrink-0 text-muted-foreground">/</span>
           <span className="block min-w-0 truncate leading-none">
@@ -1363,9 +1298,7 @@ function TemplatePreviewPage({
             onSelect(item, presentationTemplateColorSystemId(selectedTheme.id));
           }}
         >
-          {t(($) => {
-            return $.artifacts.templates.useThisTemplate;
-          })}
+          {t("artifacts.templates.useThisTemplate")}
         </Button>
       </div>
     </>
@@ -1563,23 +1496,17 @@ function TemplateDetailThemeList({
   const groups = [
     {
       group: "multi-accent",
-      label: t(($) => {
-        return $.artifacts.templates.multiAccent;
-      }),
+      label: t("artifacts.templates.multiAccent"),
     },
     {
       group: "single-accent",
-      label: t(($) => {
-        return $.artifacts.templates.singleAccent;
-      }),
+      label: t("artifacts.templates.singleAccent"),
     },
   ] as const;
   return (
     <>
       <p className="px-2 text-sm font-medium text-foreground">
-        {t(($) => {
-          return $.artifacts.templates.theme;
-        })}
+        {t("artifacts.templates.theme")}
       </p>
       <ScrollArea.Root className="group relative mt-2 min-h-0 flex-1">
         <ScrollArea.Viewport
@@ -1635,26 +1562,14 @@ export function TemplateImportCard({
   const rootSignal = useGet(rootSignal$);
   const importTemplate = useSet(importPresentationTemplateDeck$);
   const labels = {
-    presentation: t(($) => {
-      return $.artifacts.templates.importDeck;
-    }),
-    document: t(($) => {
-      return $.artifacts.templates.importDocument;
-    }),
-    illustration: t(($) => {
-      return $.artifacts.templates.importImage;
-    }),
+    presentation: t("artifacts.templates.importDeck"),
+    document: t("artifacts.templates.importDocument"),
+    illustration: t("artifacts.templates.importImage"),
   };
   const hints = {
-    presentation: t(($) => {
-      return $.artifacts.templates.importDeckHint;
-    }),
-    document: t(($) => {
-      return $.artifacts.templates.importDocumentHint;
-    }),
-    illustration: t(($) => {
-      return $.artifacts.templates.importImageHint;
-    }),
+    presentation: t("artifacts.templates.importDeckHint"),
+    document: t("artifacts.templates.importDocumentHint"),
+    illustration: t("artifacts.templates.importImageHint"),
   };
   const accepts = {
     presentation: PRESENTATION_TEMPLATE_IMPORT_ACCEPT,
@@ -1745,9 +1660,7 @@ export function ComposerPresentationRecommendations({
   const presentationSelection =
     usePresentationTemplatePreviewSelection(signals);
   const setMode = useSet(signals.create.setMode$);
-  const label = t(($) => {
-    return $.chat.taskChips.presentationTemplates;
-  });
+  const label = t("chat.taskChips.presentationTemplates");
   // The import tile leads the rail so members can start with their own deck.
   return (
     <div
@@ -1869,9 +1782,7 @@ function BuiltInTemplatePreviewDialog({
     >
       <DialogContent
         finalFocus={finalFocus}
-        closeLabel={t(($) => {
-          return $.artifacts.actions.close;
-        })}
+        closeLabel={t("artifacts.actions.close")}
         maxWidth="6xl"
         height={760}
         contentClassName="flex flex-col gap-0 overflow-hidden p-0"
@@ -2067,9 +1978,7 @@ function ConnectorsPopoverButton({
                     size="icon-sm"
                     iconSize="md"
                     className="shrink-0"
-                    aria-label={t(($) => {
-                      return $.chat.connectors.title;
-                    })}
+                    aria-label={t("chat.connectors.title")}
                   >
                     <Plug size={18} />
                   </Button>
@@ -2078,18 +1987,14 @@ function ConnectorsPopoverButton({
             }
           />
           <TooltipContent side="top" className="text-xs">
-            {t(($) => {
-              return $.chat.connectors.title;
-            })}
+            {t("chat.connectors.title")}
           </TooltipContent>
         </Tooltip>
       </TooltipProvider>
       <PopoverContent
         side="top"
         align="start"
-        aria-label={t(($) => {
-          return $.chat.connectors.title;
-        })}
+        aria-label={t("chat.connectors.title")}
         collisionAvoidance={{ fallbackAxisSide: "none" }}
         positionerClassName={
           deviceMode
@@ -2158,24 +2063,16 @@ function ChatConnectorsPopoverBody({
 
 function micButtonAriaLabel(starting: boolean): string {
   if (starting) {
-    return i18n.t(($) => {
-      return $.chat.voice.starting;
-    });
+    return i18n.t("chat.voice.starting");
   }
-  return i18n.t(($) => {
-    return $.chat.voice.input;
-  });
+  return i18n.t("chat.voice.input");
 }
 
 function micButtonTooltip(starting: boolean): string {
   if (starting) {
-    return i18n.t(($) => {
-      return $.chat.voice.openingMicrophone;
-    });
+    return i18n.t("chat.voice.openingMicrophone");
   }
-  return i18n.t(($) => {
-    return $.chat.voice.input;
-  });
+  return i18n.t("chat.voice.input");
 }
 
 function MicButton({ signals }: { signals: ComposerSignals }) {
@@ -2288,9 +2185,7 @@ function VoiceDraftActionButtons({
   onText: () => void;
 }) {
   const { t } = useTranslation();
-  const voiceLabel = t(($) => {
-    return $.chat.voice.voiceOption;
-  });
+  const voiceLabel = t("chat.voice.voiceOption");
   return (
     <TooltipProvider delay={300}>
       <div className="flex shrink-0 items-center gap-1.5">
@@ -2317,9 +2212,7 @@ function VoiceDraftActionButtons({
             }
           />
           <TooltipContent role="tooltip" side="top">
-            {t(($) => {
-              return $.chat.voice.insertVoiceRecording;
-            })}
+            {t("chat.voice.insertVoiceRecording")}
           </TooltipContent>
         </Tooltip>
         <Tooltip>
@@ -2335,9 +2228,7 @@ function VoiceDraftActionButtons({
                 disabled={textDisabled}
                 onClick={onText}
               >
-                {t(($) => {
-                  return $.chat.voice.textOption;
-                })}
+                {t("chat.voice.textOption")}
               </Button>
             }
           />
@@ -2346,11 +2237,7 @@ function VoiceDraftActionButtons({
             side="top"
             className="flex flex-col items-center gap-1 py-1.5"
           >
-            <span>
-              {t(($) => {
-                return $.chat.voice.transcribeToText;
-              })}
-            </span>
+            <span>{t("chat.voice.transcribeToText")}</span>
             <kbd className="whitespace-nowrap font-sans text-xs opacity-70">
               {getShortcutLabel(COMPOSER_VOICE_INPUT_SHORTCUT)}
             </kbd>
@@ -2397,21 +2284,15 @@ function VoiceDraftRecordedTray({
       >
         {voiceMessage ??
           (recordingAvailable
-            ? t(($) => {
-                return $.chat.voice.recordingSaved;
-              })
-            : t(($) => {
-                return $.chat.voice.restoreFailed;
-              }))}
+            ? t("chat.voice.recordingSaved")
+            : t("chat.voice.restoreFailed"))}
       </span>
       {recordingAvailable && (
         <Button
           type="button"
           variant="quiet"
           size="icon-sm"
-          aria-label={t(($) => {
-            return $.chat.voice.removeDraft;
-          })}
+          aria-label={t("chat.voice.removeDraft")}
           onClick={onDiscard}
         >
           <Trash2 size={16} />
@@ -2434,9 +2315,7 @@ function VoiceDraftRecordedTray({
           disabled={textDisabled}
           onClick={onFinishDefault}
         >
-          {t(($) => {
-            return $.chat.voice.useRecording;
-          })}
+          {t("chat.voice.useRecording")}
         </Button>
       )}
     </div>
@@ -2449,24 +2328,16 @@ type VoiceDraftLivePhase =
 function voiceDraftLiveStatus(phase: VoiceDraftLivePhase): string {
   switch (phase) {
     case "starting": {
-      return i18n.t(($) => {
-        return $.chat.voice.openingMicrophone;
-      });
+      return i18n.t("chat.voice.openingMicrophone");
     }
     case "transcribing": {
-      return i18n.t(($) => {
-        return $.chat.voice.transcribing;
-      });
+      return i18n.t("chat.voice.transcribing");
     }
     case "uploading": {
-      return i18n.t(($) => {
-        return $.chat.voice.uploadingRecording;
-      });
+      return i18n.t("chat.voice.uploadingRecording");
     }
     case "discarding": {
-      return i18n.t(($) => {
-        return $.chat.voice.discarding;
-      });
+      return i18n.t("chat.voice.discarding");
     }
     case "recording": {
       return "";
@@ -2509,9 +2380,7 @@ function VoiceDraftLiveTray({
     "min-w-10 shrink-0 whitespace-nowrap text-sm tabular-nums transition-colors duration-300",
     recording ? "text-foreground" : "text-muted-foreground",
   );
-  const discardLabel = t(($) => {
-    return $.chat.voice.discardRecording;
-  });
+  const discardLabel = t("chat.voice.discardRecording");
   return (
     <div
       className={cn(
@@ -2603,17 +2472,13 @@ function VoiceDraftLiveTray({
               variant="outline"
               size="sm"
               className="min-w-14 shrink-0 bg-background"
-              aria-label={t(($) => {
-                return $.chat.voice.stopRecording;
-              })}
+              aria-label={t("chat.voice.stopRecording")}
               data-composer-voice-toggle
               aria-keyshortcuts={COMPOSER_VOICE_INPUT_ARIA_KEY_SHORTCUTS}
               disabled={!recording}
               onClick={onStop}
             >
-              {t(($) => {
-                return $.chat.voice.confirmRecording;
-              })}
+              {t("chat.voice.confirmRecording")}
             </Button>
           )}
         </div>
@@ -2750,9 +2615,7 @@ function useComposerAddMenuGroups(
       {
         id: "attach",
         Icon: Paperclip,
-        label: t(($) => {
-          return $.chat.attachments.attach;
-        }),
+        label: t("chat.attachments.attach"),
         onSelect: () => {
           fileInput?.showPicker();
         },
@@ -2768,9 +2631,7 @@ function useComposerAddMenuGroups(
       {
         id: "import-skills",
         Icon: Download,
-        label: t(($) => {
-          return $.workflows.skillImport.action;
-        }),
+        label: t("workflows.skillImport.action"),
         onSelect: () => {
           openSkillImportDialog();
         },
@@ -3131,17 +2992,13 @@ function ComposerSendButton({
         variant="interrupt"
         className="shrink-0"
         onClick={onActivate}
-        aria-label={t(($) => {
-          return $.chat.actions.stop;
-        })}
+        aria-label={t("chat.actions.stop")}
       >
         <Square />
       </Button>
     );
   }
-  const sendLabel = t(($) => {
-    return $.chat.actions.send;
-  });
+  const sendLabel = t("chat.actions.send");
   const button = (
     <Button
       size="icon-sm"
@@ -3253,12 +3110,8 @@ function ComposerModelConfigurationWarning({
   return (
     <ModelConfigurationWarning
       blocker={{
-        message: t(($) => {
-          return $.chat.composer.selectedModelUnavailable;
-        }),
-        actionLabel: t(($) => {
-          return $.chat.composer.configureModel;
-        }),
+        message: t("chat.composer.selectedModelUnavailable"),
+        actionLabel: t("chat.composer.configureModel"),
         onAction: () => {
           detach(configureSelectedModel(pageSignal), Reason.DomCallback);
         },
@@ -3307,9 +3160,7 @@ function ComposerModelPickerControls({
       <ComposerModelPanel
         value={value}
         onChange={onChange}
-        placeholder={t(($) => {
-          return $.chat.composer.selectModel;
-        })}
+        placeholder={t("chat.composer.selectModel")}
         triggerClassName={composerModelPickerTriggerClassName(iconOnly)}
         iconOnly={iconOnly}
         open={open}
@@ -3405,11 +3256,7 @@ function ComposerModelScopeCard({
   return (
     <ComposerNoticeTray role="group" label={label}>
       <span className="min-w-0 max-w-full text-muted-foreground">
-        <span>
-          {t(($) => {
-            return $.chat.composer.temporarilySwitchTo;
-          })}
-        </span>{" "}
+        <span>{t("chat.composer.temporarilySwitchTo")}</span>{" "}
         <span>{model}</span>
       </span>
       {onUseForFutureChats && (
@@ -3423,9 +3270,7 @@ function ComposerModelScopeCard({
           onClick={onUseForFutureChats}
         >
           {updating && <Loader2 className="animate-spin" aria-hidden="true" />}
-          {t(($) => {
-            return $.chat.composer.useForFutureChats;
-          })}
+          {t("chat.composer.useForFutureChats")}
         </Button>
       )}
     </ComposerNoticeTray>
@@ -3514,9 +3359,7 @@ function ComposerTemporaryModelNotice({
   };
   return (
     <ComposerModelScopeCard
-      label={t(($) => {
-        return $.chat.composer.modelForThisChat;
-      })}
+      label={t("chat.composer.modelForThisChat")}
       model={scopedModelLabel}
       updating={updating}
       onUseForFutureChats={
@@ -3571,9 +3414,7 @@ function ComposerFileInput({ signals }: { signals: ComposerSignals }) {
       ref={setFileInput}
       type="file"
       className="hidden"
-      aria-label={t(($) => {
-        return $.chat.attachments.attach;
-      })}
+      aria-label={t("chat.attachments.attach")}
       multiple
       onChange={(event) => {
         const files = event.target.files;
@@ -3624,9 +3465,7 @@ function ComposerVoiceDraft({ signals }: { signals: ComposerSignals }) {
                 notifyDraftChanged();
               }}
               className={ATTACHMENT_REMOVE_BADGE_CLASS}
-              aria-label={t(($) => {
-                return $.chat.voice.removeDraft;
-              })}
+              aria-label={t("chat.voice.removeDraft")}
             >
               <X size={9} />
             </IconTooltipButton>
@@ -4018,9 +3857,7 @@ function ComposerFooter({
         }
         voiceMessage={
           voiceDraftLoadable.state === "hasError"
-            ? t(($) => {
-                return $.chat.voice.storageFailed;
-              })
+            ? t("chat.voice.storageFailed")
             : voiceDraft?.message
         }
       >

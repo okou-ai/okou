@@ -59,23 +59,13 @@ export function OnboardingIndustryPage() {
     <OnboardingStepLayout
       currentStep={flow.currentStep}
       totalSteps={flow.totalSteps}
-      title={t(($) => {
-        return $.onboarding.sourcesFirst.industry.title;
-      })}
-      description={t(($) => {
-        return $.onboarding.sourcesFirst.industry.copy;
-      })}
-      mobileTitle={t(($) => {
-        return $.onboarding.sourcesFirst.mobile.industryTitle;
-      })}
-      mobileDescription={t(($) => {
-        return $.onboarding.sourcesFirst.mobile.industryCopy;
-      })}
+      title={t("onboarding.sourcesFirst.industry.title")}
+      description={t("onboarding.sourcesFirst.industry.copy")}
+      mobileTitle={t("onboarding.sourcesFirst.mobile.industryTitle")}
+      mobileDescription={t("onboarding.sourcesFirst.mobile.industryCopy")}
       mobileFooter={<OnboardingSecurityLink />}
       supplement={<OnboardingCompliance />}
-      primaryLabel={t(($) => {
-        return $.onboarding.sourcesFirst.common.continue;
-      })}
+      primaryLabel={t("onboarding.sourcesFirst.common.continue")}
       onPrimary={() => {
         detach(continueToSources(pageSignal), Reason.DomCallback);
       }}
@@ -124,11 +114,7 @@ export function OnboardingIndustryPage() {
           role="alert"
           className="mt-4 flex items-center justify-between gap-3 text-sm text-muted-foreground"
         >
-          <p>
-            {t(($) => {
-              return $.connectors.catalog.directory.builtinLoadFailed;
-            })}
-          </p>
+          <p>{t("connectors.catalog.directory.builtinLoadFailed")}</p>
         </div>
       ) : null}
     </OnboardingStepLayout>
@@ -139,12 +125,8 @@ export function OnboardingIndustryPage() {
 function useProviderName(provider: SubscriptionProvider): string {
   const { t } = useTranslation();
   return provider === "codex"
-    ? t(($) => {
-        return $.onboarding.sourcesFirst.subscription.codex;
-      })
-    : t(($) => {
-        return $.onboarding.sourcesFirst.subscription.claudeCode;
-      });
+    ? t("onboarding.sourcesFirst.subscription.codex")
+    : t("onboarding.sourcesFirst.subscription.claudeCode");
 }
 
 /** The line under the connect, for a state that needs one. */
@@ -202,14 +184,10 @@ function SubscriptionConnectLabel({
 }) {
   const { t } = useTranslation();
   if (status === "connected") {
-    return t(($) => {
-      return $.onboarding.sourcesFirst.subscription.connected;
-    });
+    return t("onboarding.sourcesFirst.subscription.connected");
   }
   if (status === "connecting") {
-    return t(($) => {
-      return $.onboarding.sourcesFirst.subscription.connecting;
-    });
+    return t("onboarding.sourcesFirst.subscription.connecting");
   }
   return t(
     ($) => {
@@ -323,18 +301,14 @@ function SubscriptionPlanCard({
         />
       }
       title={providerName}
-      description={t(($) => {
-        return $.onboarding.sourcesFirst.subscription.rowCopy;
-      })}
+      description={t("onboarding.sourcesFirst.subscription.rowCopy")}
       mobileTitle={t(
         ($) => {
           return $.onboarding.sourcesFirst.mobile.existingPlan;
         },
         { provider: providerName },
       )}
-      mobileDescription={t(($) => {
-        return $.onboarding.sourcesFirst.mobile.planCopy;
-      })}
+      mobileDescription={t("onboarding.sourcesFirst.mobile.planCopy")}
     />
   );
 }
@@ -366,23 +340,11 @@ export function OnboardingExperiencePage() {
       <OnboardingStepLayout
         currentStep={flow.currentStep}
         totalSteps={flow.totalSteps}
-        title={t(($) => {
-          return $.onboarding.sourcesFirst.experience.title;
-        })}
-        description={t(($) => {
-          return $.onboarding.sourcesFirst.experience.copy;
-        })}
-        mobileTitle={t(($) => {
-          return $.onboarding.sourcesFirst.mobile.experienceTitle;
-        })}
-        trustPoints={[
-          t(($) => {
-            return $.onboarding.sourcesFirst.experience.trust;
-          }),
-        ]}
-        primaryLabel={t(($) => {
-          return $.onboarding.sourcesFirst.common.continue;
-        })}
+        title={t("onboarding.sourcesFirst.experience.title")}
+        description={t("onboarding.sourcesFirst.experience.copy")}
+        mobileTitle={t("onboarding.sourcesFirst.mobile.experienceTitle")}
+        trustPoints={[t("onboarding.sourcesFirst.experience.trust")]}
+        primaryLabel={t("onboarding.sourcesFirst.common.continue")}
         // The connect is its own action: answering the question is what this
         // step asks for, so the way on never waits on the plan.
         onPrimary={goNext}
@@ -412,18 +374,10 @@ export function OnboardingExperiencePage() {
               value="no"
               selected={experienced === false}
               mark={<OnboardingIllustration name="new" alt="" size="choice" />}
-              title={t(($) => {
-                return $.onboarding.sourcesFirst.experience.no;
-              })}
-              description={t(($) => {
-                return $.onboarding.sourcesFirst.experience.noCopy;
-              })}
-              mobileTitle={t(($) => {
-                return $.onboarding.sourcesFirst.mobile.newTitle;
-              })}
-              mobileDescription={t(($) => {
-                return $.onboarding.sourcesFirst.mobile.newCopy;
-              })}
+              title={t("onboarding.sourcesFirst.experience.no")}
+              description={t("onboarding.sourcesFirst.experience.noCopy")}
+              mobileTitle={t("onboarding.sourcesFirst.mobile.newTitle")}
+              mobileDescription={t("onboarding.sourcesFirst.mobile.newCopy")}
             />
             <SubscriptionPlanCard
               provider="codex"

@@ -35,9 +35,7 @@ export function ConnectorDirectorySearch({
       {value && (
         <IconButton
           type="button"
-          aria-label={t(($) => {
-            return $.artifacts.library.clearSearch;
-          })}
+          aria-label={t("artifacts.library.clearSearch")}
           className="absolute right-1 top-1/2 size-7 -translate-y-1/2 text-muted-foreground"
           onClick={(event) => {
             event.currentTarget.parentElement?.querySelector("input")?.focus();

@@ -99,10 +99,7 @@ function networkTarget(entry: NetworkLogEntry, isHttp: boolean): string {
     return nonEmptyLogField(entry.url) ?? hostPortTarget(entry) ?? "—";
   }
   return `${
-    nonEmptyLogField(entry.host) ??
-    i18n.t(($) => {
-      return $.activity.network.unknown;
-    })
+    nonEmptyLogField(entry.host) ?? i18n.t("activity.network.unknown")
   }:${entry.port ?? 0}`;
 }
 
@@ -162,9 +159,7 @@ function TypeBadge({
   if (action === "BLOCK") {
     return (
       <InlineBadge color="warning">
-        {i18n.t(($) => {
-          return $.activity.network.actions.block;
-        })}
+        {i18n.t("activity.network.actions.block")}
       </InlineBadge>
     );
   }
@@ -255,23 +250,14 @@ function typeFilterLabel(
   numberFormat: Intl.NumberFormat,
 ): string {
   if (typeFilter.mode === "all") {
-    return i18n.t(($) => {
-      return $.activity.network.filter.allTypes;
-    });
+    return i18n.t("activity.network.filter.allTypes");
   }
   const selectedTypes = typeFilter.types;
   if (selectedTypes.length === 0) {
-    return i18n.t(($) => {
-      return $.activity.network.filter.allTypes;
-    });
+    return i18n.t("activity.network.filter.allTypes");
   }
   if (selectedTypes.length === 1) {
-    return (
-      selectedTypes[0] ??
-      i18n.t(($) => {
-        return $.activity.network.filter.allTypes;
-      })
-    );
+    return selectedTypes[0] ?? i18n.t("activity.network.filter.allTypes");
   }
   return i18n.t(
     ($) => {
@@ -304,9 +290,7 @@ function TypeFilter({
         render={
           <button
             type="button"
-            aria-label={t(($) => {
-              return $.activity.network.filter.type;
-            })}
+            aria-label={t("activity.network.filter.type")}
             className="flex h-8 min-w-[140px] items-center justify-between gap-1.5 rounded-md border border-border bg-input px-3 text-xs text-foreground outline-none transition-colors hover:bg-input-hover focus:border-primary focus:ring-[3px] focus:ring-primary/10"
           />
         }
@@ -324,9 +308,7 @@ function TypeFilter({
             onChange({ mode: "all" });
           }}
         >
-          {t(($) => {
-            return $.activity.network.filter.allTypes;
-          })}
+          {t("activity.network.filter.allTypes")}
           <span
             className="ml-auto flex size-4 shrink-0 items-center justify-center"
             aria-hidden
@@ -363,12 +345,8 @@ function formatValue(value: unknown, formats: NetworkDetailFormats): string {
   }
   if (typeof value === "boolean") {
     return value
-      ? i18n.t(($) => {
-          return $.activity.network.yes;
-        })
-      : i18n.t(($) => {
-          return $.activity.network.no;
-        });
+      ? i18n.t("activity.network.yes")
+      : i18n.t("activity.network.no");
   }
   if (typeof value === "number") {
     return formats.ungrouped.format(value);
@@ -827,9 +805,7 @@ function NetworkLogRow({
             ) : null}
             {entry.browser_user_agent ? (
               <span className="shrink-0 font-mono text-muted-foreground">
-                {t(($) => {
-                  return $.activity.network.browser;
-                })}
+                {t("activity.network.browser")}
               </span>
             ) : null}
           </div>
@@ -883,39 +859,23 @@ export function NetworkContent({
         <TableHeader>
           <TableRow>
             <TableHead className="w-[160px]">
-              {t(($) => {
-                return $.activity.network.headers.time;
-              })}
+              {t("activity.network.headers.time")}
             </TableHead>
             <TableHead className="w-[60px]">
-              {t(($) => {
-                return $.activity.network.headers.type;
-              })}
+              {t("activity.network.headers.type")}
             </TableHead>
             <TableHead className="w-[60px]">
-              {t(($) => {
-                return $.activity.network.headers.method;
-              })}
+              {t("activity.network.headers.method")}
             </TableHead>
-            <TableHead>
-              {t(($) => {
-                return $.activity.network.headers.urlHost;
-              })}
-            </TableHead>
+            <TableHead>{t("activity.network.headers.urlHost")}</TableHead>
             <TableHead className="w-[60px]">
-              {t(($) => {
-                return $.activity.network.headers.status;
-              })}
+              {t("activity.network.headers.status")}
             </TableHead>
             <TableHead className="w-[80px]">
-              {t(($) => {
-                return $.activity.network.headers.latency;
-              })}
+              {t("activity.network.headers.latency")}
             </TableHead>
             <TableHead className="w-[160px]">
-              {t(($) => {
-                return $.activity.network.headers.permission;
-              })}
+              {t("activity.network.headers.permission")}
             </TableHead>
           </TableRow>
         </TableHeader>
@@ -926,9 +886,7 @@ export function NetworkContent({
                 colSpan={7}
                 className="h-24 text-center text-sm text-muted-foreground"
               >
-                {t(($) => {
-                  return $.activity.network.noMatchingLogs;
-                })}
+                {t("activity.network.noMatchingLogs")}
               </td>
             </TableRow>
           ) : (
@@ -956,9 +914,7 @@ export function NetworkContent({
               className="text-sm text-muted-foreground hover:text-foreground transition-colors"
               onClick={onLoadMore}
             >
-              {t(($) => {
-                return $.activity.network.loadMore;
-              })}
+              {t("activity.network.loadMore")}
             </button>
           )}
         </div>

@@ -88,33 +88,25 @@ function useBatchCardBadge(
   const { t } = useTranslation();
   if (bounced > 0 && count === 1) {
     return {
-      badge: t(($) => {
-        return $.chat.mail.status.bounced;
-      }),
+      badge: t("chat.mail.status.bounced"),
       badgeStatus: "bounced",
     };
   }
   if (sent === count) {
     return {
-      badge: t(($) => {
-        return $.chat.mail.status.sent;
-      }),
+      badge: t("chat.mail.status.sent"),
       badgeStatus: "sent",
     };
   }
   if (queued === count) {
     return {
-      badge: t(($) => {
-        return $.chat.mail.status.queued;
-      }),
+      badge: t("chat.mail.status.queued"),
       badgeStatus: "queued",
     };
   }
   if (drafts === count) {
     return {
-      badge: t(($) => {
-        return $.chat.mail.status.draft;
-      }),
+      badge: t("chat.mail.status.draft"),
       badgeStatus: "draft",
     };
   }
@@ -169,9 +161,7 @@ function useBatchCardLabels(
   preview: MailDraftBatchCardPreview | undefined,
 ) {
   const { t } = useTranslation();
-  const reviewLabel = t(($) => {
-    return $.chat.mail.batch.review;
-  });
+  const reviewLabel = t("chat.mail.batch.review");
   const title = resolved?.title ?? preview?.title ?? reviewLabel;
   const count = resolved?.mailDraftIds.length ?? preview?.count;
   const { drafts = 0, queued = 0, sent = 0, bounced = 0 } = preview ?? {};

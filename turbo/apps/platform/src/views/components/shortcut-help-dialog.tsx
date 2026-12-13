@@ -38,17 +38,10 @@ export function ShortcutHelpDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         maxWidth="sm"
-        closeLabel={t(($) => {
-          return $.appShell.shortcutHelp.close;
-        })}
+        closeLabel={t("appShell.shortcutHelp.close")}
       >
         <DialogHeader>
-          <DialogTitle>
-            {title ??
-              t(($) => {
-                return $.appShell.shortcutHelp.title;
-              })}
-          </DialogTitle>
+          <DialogTitle>{title ?? t("appShell.shortcutHelp.title")}</DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}
         </DialogHeader>
         <ShortcutSectionsView sections={sections} />
