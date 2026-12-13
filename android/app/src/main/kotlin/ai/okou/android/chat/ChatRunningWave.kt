@@ -32,22 +32,29 @@ import kotlin.math.sin
 import kotlinx.coroutines.flow.collectLatest
 
 internal const val STATIC_RUNNING_FRAME = -1L
-private const val WAVE_ROWS = 11
+private const val WAVE_ROWS = 12
 private const val ROW_DELAY_NANOS = 200_000_000L
 private const val CYCLE_NANOS = WAVE_ROWS * ROW_DELAY_NANOS
 private const val CONVERSATION_CYCLE_NANOS = 1_600_000_000L
 
-// Chat list dual concentric hollow ripples inside the 16 x 16dp slot.
-private const val RIPPLE_RING_COUNT = 2
-private const val RIPPLE_RADIUS_START_DP = 1.9f
-private const val RIPPLE_RADIUS_SPAN_DP = 5.5f
-private const val RIPPLE_STROKE_START_DP = 1.65f
-private const val RIPPLE_STROKE_TAPER_DP = 0.80f
-private const val RIPPLE_CURVE_EXPONENT = 1.35f
-private const val RIPPLE_RISE_END = 0.35f
-private const val RIPPLE_PLATEAU_END = 0.58f
-private const val RIPPLE_FADE_SPAN = 1f - RIPPLE_PLATEAU_END
-private const val RIPPLE_HALF_PI = (PI / 2.0).toFloat()
+// Chat list breathing hollow ring + exhale-only soft ripple inside the 16 x 16dp slot.
+private const val BREATH_PI = PI.toFloat()
+private const val BREATH_INHALE_END = 0.42f
+private const val BREATH_EXHALE_SPAN = 1f - BREATH_INHALE_END
+private const val BREATH_INNER_RADIUS_MIN_DP = 2.95f
+private const val BREATH_INNER_RADIUS_SPAN_DP = 0.80f
+private const val BREATH_INNER_STROKE_DP = 1.58f
+private const val BREATH_INNER_ALPHA_MIN = 0.88f
+private const val BREATH_INNER_ALPHA_SPAN = 1f - BREATH_INNER_ALPHA_MIN
+private const val EXHALE_RIPPLE_START = 0.36f
+private const val EXHALE_RIPPLE_END = 0.94f
+private const val EXHALE_RIPPLE_SPAN = EXHALE_RIPPLE_END - EXHALE_RIPPLE_START
+private const val EXHALE_RIPPLE_RADIUS_START_DP = 3.80f
+private const val EXHALE_RIPPLE_RADIUS_SPAN_DP = 3.60f
+private const val EXHALE_RIPPLE_STROKE_START_DP = 1.15f
+private const val EXHALE_RIPPLE_STROKE_TAPER_DP = 0.42f
+private const val EXHALE_RIPPLE_CURVE_EXPONENT = 1.6f
+private const val EXHALE_RIPPLE_ALPHA_PEAK = 0.46f
 private const val STATIC_INNER_RADIUS_DP = 3.2f
 private const val STATIC_INNER_STROKE_DP = 1.60f
 private const val STATIC_OUTER_RADIUS_DP = 6.1f
@@ -128,30 +135,44 @@ internal fun DrawScope.drawRunningWave(colors: ColorScheme, frameNanos: Long, ro
     }
 
     val phase = runningWavePhase(frameNanos, row)
-    for (ring in 0 until RIPPLE_RING_COUNT) {
-        val raw = phase + ring / RIPPLE_RING_COUNT.toFloat()
-        val u = if (raw >= 1f) raw - 1f else raw
-        val alpha = rippleAlpha(u)
-        if (alpha <= 0f) continue
-        val ease = 1f - (1f - u).pow(RIPPLE_CURVE_EXPONENT)
-        val radius = (RIPPLE_RADIUS_START_DP + RIPPLE_RADIUS_SPAN_DP * ease).dp.toPx()
-        val stroke = (RIPPLE_STROKE_START_DP - RIPPLE_STROKE_TAPER_DP * ease).dp.toPx()
-        drawCircle(
-            color = colors.primary.copy(alpha = alpha),
-            radius = radius,
-            style = Stroke(width = stroke),
-        )
+    val breath = breathEnvelope(phase)
+    if (phase >= EXHALE_RIPPLE_START && phase < EXHALE_RIPPLE_END) {
+        val progress = ((phase - EXHALE_RIPPLE_START) / EXHALE_RIPPLE_SPAN).coerceIn(0f, 1f)
+        val rippleAlpha = EXHALE_RIPPLE_ALPHA_PEAK * sin(progress * BREATH_PI).coerceAtLeast(0f)
+        if (rippleAlpha > 0f) {
+            val ease = 1f - (1f - progress).pow(EXHALE_RIPPLE_CURVE_EXPONENT)
+            val rippleRadius =
+                (EXHALE_RIPPLE_RADIUS_START_DP + EXHALE_RIPPLE_RADIUS_SPAN_DP * ease).dp.toPx()
+            val rippleStroke =
+                (EXHALE_RIPPLE_STROKE_START_DP - EXHALE_RIPPLE_STROKE_TAPER_DP * ease).dp.toPx()
+            drawCircle(
+                color = colors.primary.copy(alpha = rippleAlpha),
+                radius = rippleRadius,
+                style = Stroke(width = rippleStroke),
+            )
+        }
     }
+
+    val innerRadius = (BREATH_INNER_RADIUS_MIN_DP + BREATH_INNER_RADIUS_SPAN_DP * breath).dp.toPx()
+    val innerAlpha = BREATH_INNER_ALPHA_MIN + BREATH_INNER_ALPHA_SPAN * breath
+    drawCircle(
+        color = colors.primary.copy(alpha = innerAlpha),
+        radius = innerRadius,
+        style = Stroke(width = BREATH_INNER_STROKE_DP.dp.toPx()),
+    )
 }
 
-private fun rippleAlpha(u: Float): Float =
-    when {
-        u < RIPPLE_RISE_END -> sin((u / RIPPLE_RISE_END).coerceIn(0f, 1f) * RIPPLE_HALF_PI)
-        u <= RIPPLE_PLATEAU_END -> 1f
-        else ->
-            cos(((u - RIPPLE_PLATEAU_END) / RIPPLE_FADE_SPAN).coerceIn(0f, 1f) * RIPPLE_HALF_PI)
-                .coerceAtLeast(0f)
-    }
+private fun breathEnvelope(u: Float): Float {
+    val raw =
+        if (u < BREATH_INHALE_END) {
+            0.5f - 0.5f * cos((u / BREATH_INHALE_END).coerceIn(0f, 1f) * BREATH_PI)
+        } else {
+            0.5f +
+                0.5f *
+                    cos(((u - BREATH_INHALE_END) / BREATH_EXHALE_SPAN).coerceIn(0f, 1f) * BREATH_PI)
+        }
+    return raw.coerceIn(0f, 1f)
+}
 
 @Composable
 internal fun ConversationRunningMark(frame: LongState) {
