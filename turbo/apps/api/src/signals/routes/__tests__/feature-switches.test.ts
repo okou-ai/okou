@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import {
-  CLIENT_TYPE_ANDROID,
   CLIENT_TYPE_APP,
   CLIENT_TYPE_HEADER,
   CLIENT_TYPE_IOS,
@@ -127,15 +126,6 @@ describe("/api/feature-switches", () => {
       [200],
     );
     expect(iosEnabled.body.enabled).toContain("remoteDevices");
-    expect(iosEnabled.body.enabled).toContain("composerVoiceMessages");
-    const androidEnabled = await accept(
-      api().enabled({
-        headers,
-        extraHeaders: { [CLIENT_TYPE_HEADER]: CLIENT_TYPE_ANDROID },
-      }),
-      [200],
-    );
-    expect(androidEnabled.body.enabled).toContain("chatThreadFork");
     expect(iosEnabled.body.enabled).not.toContain("nodeTunnel");
     const rawRequest = setupRawAppRequest({
       context,

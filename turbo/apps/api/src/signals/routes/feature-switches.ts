@@ -1,5 +1,4 @@
 import {
-  CLIENT_TYPE_ANDROID,
   CLIENT_TYPE_HEADER,
   CLIENT_TYPE_IOS,
 } from "@okouai/api-contracts/contracts/client-headers";
@@ -82,16 +81,14 @@ const enabledFeatureSwitchesResponse$ = command(
     return {
       status: 200 as const,
       body: {
-        // Surface: old app -> API. Pre-cutover iOS and Android builds still
-        // check enabled keys for voice messages and reply forks respectively.
-        // iOS < 0.94.2 also needs remoteDevices (#55971). Remove each alias
-        // once that platform's version floor excludes the dependent builds.
         enabled:
+          // Surface: old app -> API. Pre-cutover iOS builds (< 0.94.2) still read
+          // remoteDevices to show Remote Devices surfaces instead of retired legacy
+          // controls; new builds ignore unknown keys. Remove once iOS
+          // client-version floors exclude pre-cutover builds (#55971).
           clientType === CLIENT_TYPE_IOS
-            ? [...enabled, "remoteDevices", "composerVoiceMessages"]
-            : clientType === CLIENT_TYPE_ANDROID
-              ? [...enabled, "chatThreadFork"]
-              : enabled,
+            ? [...enabled, "remoteDevices"]
+            : enabled,
       },
     };
   },
