@@ -32,6 +32,8 @@ export const IMAGE_MODEL_PRICE_TIER = Object.freeze<
   "google/nano-banana-2-lite": "$$",
 });
 
+export const FREE_IMAGE_MODEL_PLAN_KEY = "limited-free-1";
+
 export function isImageModelRestrictedForPlan(
   model: ImageModelId,
   planKey: string | null,
@@ -39,6 +41,6 @@ export function isImageModelRestrictedForPlan(
   return (
     model !== DEFAULT_IMAGE_MODEL &&
     IMAGE_MODEL_PRICE_TIER[model] === "$$$" &&
-    (planKey === null || planKey === "limited-free-1")
+    (planKey === null || planKey === FREE_IMAGE_MODEL_PLAN_KEY)
   );
 }

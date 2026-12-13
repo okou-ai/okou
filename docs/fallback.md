@@ -210,7 +210,12 @@ How to use them:
 - **Old web or app clients.** Keep their API contract until the replacement app
   is live and the client-version floor excludes the old build. An open page
   discovers the floor on its next handled API request and receives `426 Upgrade
-Required`; an idle page makes no request that needs compatibility.
+Required`; an idle page makes no request that needs compatibility. Android is
+  still pre-launch (not publicly released on a store), so do not add Android
+  backward-compatibility fallbacks, response transforms, or retired route
+  bindings — raise `minimumSupportedVersion` in
+  `turbo/apps/api/src/lib/android-client-compatibility.json` directly instead
+  (see `docs/deployment-compatibility.md#android-contract-gate`).
 - **Old API targets.** A new app may need a fallback while an older API remains
   reachable. Remove it after that API is no longer serving or retained for
   rollback.

@@ -703,7 +703,7 @@ private fun WorkspaceSettingsContent(
                         {
                             SettingsRow(
                                 stringResource(R.string.settings_built_in_tools),
-                                leading = { SettingsIcon(R.drawable.ic_build) },
+                                leading = { SettingsIcon(R.drawable.ic_home_repair_service) },
                                 modifier = focusFor(SettingsDestination.BuiltInTools),
                                 onClick = { openPage(SettingsDestination.BuiltInTools) },
                             )

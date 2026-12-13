@@ -21,7 +21,6 @@ export const threadComposerDraftArtifactTransforms = nativeArtifactTransforms(
       chatThreadDraftContract.readComposer.responses[200].parse(body),
     );
   },
-  ["ios"],
 );
 
 export const composerDraftArtifactTransforms = nativeArtifactTransforms(

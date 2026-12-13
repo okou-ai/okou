@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_built_in_tools">組み込みツール</string>
-    <string name="settings_tool_scope">%1$s でツールを使うとクレジットを消費します。</string>
+    <string name="settings_tool_scope">内蔵ツールはクレジットを消費します。変更は「%1$s」での今後の実行に適用されます。準備済みまたは実行中のタスクでは以前の設定が使われる場合があります。</string>
+    <string name="settings_tool_web_search_detail">Okou の内蔵検索でウェブ上の情報を探します。</string>
+    <string name="settings_tool_image_generation_detail">組み込みモデルで画像を生成します。</string>
+    <string name="settings_tool_paid_plan_required">有料プランが必要です</string>
+    <string name="settings_tool_image_plan_unavailable">ワークスペースのプランを確認できませんでした。</string>
     <string name="settings_common_tools">よく使うツール</string>
     <string name="settings_data_tools">データツール</string>
     <string name="settings_tool_web_search">ウェブ検索</string>
