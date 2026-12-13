@@ -173,9 +173,7 @@ function UnavailableCredential({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            {t(($) => {
-              return $.connectors.catalog.remoteControl.credentials;
-            })}
+            {t("connectors.catalog.remoteControl.credentials")}
           </DialogTitle>
         </DialogHeader>
         <DialogBody>
@@ -183,9 +181,7 @@ function UnavailableCredential({
             <LoadingSkeleton
               variant="cards"
               count={1}
-              label={t(($) => {
-                return $.remoteControlSetup.loading;
-              })}
+              label={t("remoteControlSetup.loading")}
             />
           ) : inventory?.state === "hasError" ? (
             selected.startsWith("ssh:") ? (
@@ -195,9 +191,7 @@ function UnavailableCredential({
             )
           ) : (
             <p className="text-sm text-muted-foreground">
-              {t(($) => {
-                return $.remoteControlSetup.resourceUnavailable;
-              })}
+              {t("remoteControlSetup.resourceUnavailable")}
             </p>
           )}
         </DialogBody>
@@ -299,17 +293,13 @@ export function RemoteCredentialsToolbar({
           id="connector-directory-search"
           value={search}
           onChange={setSearch}
-          label={t(($) => {
-            return $.remoteAccessDirectory.searchCredentials;
-          })}
+          label={t("remoteAccessDirectory.searchCredentials")}
         />
       </div>
       <div className="shrink-0">
         <DirectoryAddButton
           primary
-          label={t(($) => {
-            return $.ssh.credential.add;
-          })}
+          label={t("ssh.credential.add")}
           disabled={!firstAvailable}
           onClick={() => {
             if (!firstAvailable) {
@@ -362,9 +352,7 @@ export function RemoteCredentialsPanel() {
       })}
       {pending && (
         <LoadingSkeleton
-          label={t(($) => {
-            return $.remoteControlSetup.loading;
-          })}
+          label={t("remoteControlSetup.loading")}
           variant="cards"
           count={2}
         />

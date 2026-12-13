@@ -31,9 +31,7 @@ export function useGoogleDrivePickerMenuItem(
   const row = {
     id: "google-drive-picker",
     Icon: BrandGoogleDrive,
-    label: t(($) => {
-      return $.chat.attachments.googleDrivePicker.action;
-    }),
+    label: t("chat.attachments.googleDrivePicker.action"),
   };
   // Keep the action bound to the account shown while a refresh is pending.
   const selectedId = choice.selectedId;
@@ -49,9 +47,7 @@ export function useGoogleDrivePickerMenuItem(
   return {
     ...row,
     split: {
-      label: t(($) => {
-        return $.chat.attachments.googleDrivePicker.switchAccount;
-      }),
+      label: t("chat.attachments.googleDrivePicker.switchAccount"),
       ...(selectedId
         ? {
             onSelect: () => {
@@ -126,12 +122,8 @@ export function useGoogleDrivePickerMenuItem(
         >
           <Plus className="text-muted-foreground" aria-hidden="true" />
           {hasAccounts
-            ? t(($) => {
-                return $.chat.attachments.googleDrivePicker.otherAccount;
-              })
-            : t(($) => {
-                return $.chat.attachments.googleDrivePicker.chooseAccount;
-              })}
+            ? t("chat.attachments.googleDrivePicker.otherAccount")
+            : t("chat.attachments.googleDrivePicker.chooseAccount")}
         </DropdownMenuItem>
       </DropdownMenuGroup>
     ),

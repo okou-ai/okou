@@ -132,9 +132,7 @@ function downgradeSuccessToastMessage(
           },
           { date: effectiveDate },
         )
-      : i18n.t(($) => {
-          return $.billing.toasts.cancellationScheduledPeriod;
-        });
+      : i18n.t("billing.toasts.cancellationScheduledPeriod");
   }
 
   return effectiveDate
@@ -144,9 +142,7 @@ function downgradeSuccessToastMessage(
         },
         { date: effectiveDate },
       )
-    : i18n.t(($) => {
-        return $.billing.toasts.downgradeScheduledPeriod;
-      });
+    : i18n.t("billing.toasts.downgradeScheduledPeriod");
 }
 
 const rememberPendingDowngradePayment$ = command(
@@ -211,11 +207,7 @@ const maybeShowPendingRestoreToast$ = command(
     }
 
     set(restorePaymentPending$, false);
-    toast.success(
-      i18n.t(($) => {
-        return $.billing.toasts.planRestored;
-      }),
-    );
+    toast.success(i18n.t("billing.toasts.planRestored"));
   },
 );
 
@@ -619,12 +611,8 @@ export const handleBillingRedirect$ = command(
     if (billing === "pro" || billing === "team") {
       const label =
         billing === "pro"
-          ? i18n.t(($) => {
-              return $.billing.plans.pro.name;
-            })
-          : i18n.t(($) => {
-              return $.billing.plans.team.name;
-            });
+          ? i18n.t("billing.plans.pro.name")
+          : i18n.t("billing.plans.team.name");
       toast.success(
         i18n.t(
           ($) => {
@@ -637,29 +625,17 @@ export const handleBillingRedirect$ = command(
     }
 
     if (credits === "purchased") {
-      toast.success(
-        i18n.t(($) => {
-          return $.billing.toasts.creditsAdded;
-        }),
-      );
+      toast.success(i18n.t("billing.toasts.creditsAdded"));
       set(reloadBillingStatus$);
     }
 
     if (concurrency === "purchased") {
-      toast.success(
-        i18n.t(($) => {
-          return $.billing.toasts.concurrencyAdded;
-        }),
-      );
+      toast.success(i18n.t("billing.toasts.concurrencyAdded"));
       set(reloadBillingStatus$);
     }
 
     if (concurrency === "reduced") {
-      toast.success(
-        i18n.t(($) => {
-          return $.billing.toasts.concurrencyReduced;
-        }),
-      );
+      toast.success(i18n.t("billing.toasts.concurrencyReduced"));
       set(reloadBillingStatus$);
     }
   },
@@ -843,11 +819,7 @@ export const confirmSubscriptionPurchase$ = command(
     set(markBillingPurchaseCompleted$, state.purchaseType, state.attribution);
     set(internalSubscriptionPurchasePreview$, null);
     set(reloadBillingStatus$);
-    toast.success(
-      i18n.t(($) => {
-        return $.billing.toasts.subscriptionChangeConfirmed;
-      }),
-    );
+    toast.success(i18n.t("billing.toasts.subscriptionChangeConfirmed"));
   },
 );
 
@@ -897,11 +869,7 @@ export const confirmUsagePackMigration$ = command(
     );
     signal.throwIfAborted();
     captureBillingFunnelEvent("billing_change_confirmed", { ...attribution });
-    toast.success(
-      i18n.t(($) => {
-        return $.billing.toasts.subscriptionChangeConfirmed;
-      }),
-    );
+    toast.success(i18n.t("billing.toasts.subscriptionChangeConfirmed"));
     set(setUsagePackMigrationPreview$, null);
     set(reloadUsagePackMigration$);
     set(reloadUsagePackManagement$);
@@ -978,11 +946,7 @@ export const confirmUsagePackMigrationRevision$ = command(
     );
     signal.throwIfAborted();
     captureBillingFunnelEvent("billing_change_confirmed", { ...attribution });
-    toast.success(
-      i18n.t(($) => {
-        return $.billing.toasts.subscriptionChangeConfirmed;
-      }),
-    );
+    toast.success(i18n.t("billing.toasts.subscriptionChangeConfirmed"));
     set(setUsagePackMigrationRevisionPreview$, null);
     set(reloadUsagePackMigration$);
     set(reloadBillingStatus$);
@@ -1078,11 +1042,7 @@ export const confirmUsagePackSubscriptionChange$ = command(
       return result.body;
     }
     captureBillingFunnelEvent("billing_change_confirmed", { ...attribution });
-    toast.success(
-      i18n.t(($) => {
-        return $.billing.toasts.subscriptionChangeConfirmed;
-      }),
-    );
+    toast.success(i18n.t("billing.toasts.subscriptionChangeConfirmed"));
     set(setUsagePackSubscriptionChangePreview$, null);
     set(reloadUsagePackManagement$);
     set(reloadBillingStatus$);
@@ -1193,11 +1153,7 @@ export const confirmCreditPurchase$ = command(
     set(markBillingPurchaseCompleted$, "credits", attribution);
     set(internalCreditPurchasePreview$, null);
     set(reloadBillingStatus$);
-    toast.success(
-      i18n.t(($) => {
-        return $.billing.toasts.creditPurchaseConfirmed;
-      }),
-    );
+    toast.success(i18n.t("billing.toasts.creditPurchaseConfirmed"));
   },
 );
 
@@ -1264,11 +1220,7 @@ export const startConcurrencyCheckout$ = command(
       });
       set(internalConcurrencyConfirmDialog$, null);
       set(internalConcurrencyPurchaseDialogOpen$, false);
-      toast.success(
-        i18n.t(($) => {
-          return $.billing.toasts.concurrencyAdded;
-        }),
-      );
+      toast.success(i18n.t("billing.toasts.concurrencyAdded"));
       return;
     }
     if (newTab) {
@@ -1517,9 +1469,7 @@ export const cancelConcurrencySubscription$ = command(
             },
             { date: effectiveDate },
           )
-        : i18n.t(($) => {
-            return $.billing.toasts.concurrencyCanceled;
-          }),
+        : i18n.t("billing.toasts.concurrencyCanceled"),
     );
   },
 );
@@ -1541,11 +1491,7 @@ export const restoreConcurrencySubscription$ = command(
       return x + 1;
     });
     set(internalConcurrencyConfirmDialog$, null);
-    toast.success(
-      i18n.t(($) => {
-        return $.billing.toasts.concurrencyRestored;
-      }),
-    );
+    toast.success(i18n.t("billing.toasts.concurrencyRestored"));
   },
 );
 
@@ -1675,11 +1621,7 @@ export const restorePlan$ = command(
     set(billingReload$, (x) => {
       return x + 1;
     });
-    toast.success(
-      i18n.t(($) => {
-        return $.billing.toasts.planRestored;
-      }),
-    );
+    toast.success(i18n.t("billing.toasts.planRestored"));
   },
 );
 
@@ -1804,11 +1746,7 @@ export const saveAutoRecharge$ = command(
     set(internalPendingEnabled$, null);
     set(internalFormThresholdOverride$, null);
     set(internalFormAmountOverride$, null);
-    toast.success(
-      i18n.t(($) => {
-        return $.billing.toasts.autoRechargeUpdated;
-      }),
-    );
+    toast.success(i18n.t("billing.toasts.autoRechargeUpdated"));
   },
 );
 

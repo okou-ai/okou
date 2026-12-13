@@ -90,9 +90,7 @@ function CustomTemplateDeleteConfirm({
       >
         <DialogHeader className="min-w-0 pr-8">
           <DialogTitle className="break-words leading-tight">
-            {t(($) => {
-              return $.templates.delete.title;
-            })}
+            {t("templates.delete.title")}
           </DialogTitle>
           <DialogDescription className="break-words">
             {t(
@@ -105,16 +103,12 @@ function CustomTemplateDeleteConfirm({
         </DialogHeader>
         {deleteLoadable.state === "hasError" ? (
           <p role="alert" className="text-sm text-destructive">
-            {t(($) => {
-              return $.templates.delete.failed;
-            })}
+            {t("templates.delete.failed")}
           </p>
         ) : null}
         <DialogFooter className="min-w-0">
           <Button variant="outline" disabled={deleting} onClick={cancel}>
-            {t(($) => {
-              return $.templates.delete.cancel;
-            })}
+            {t("templates.delete.cancel")}
           </Button>
           <Button
             variant="destructive"
@@ -127,12 +121,8 @@ function CustomTemplateDeleteConfirm({
             }}
           >
             {deleting
-              ? t(($) => {
-                  return $.templates.delete.deleting;
-                })
-              : t(($) => {
-                  return $.templates.delete.confirm;
-                })}
+              ? t("templates.delete.deleting")
+              : t("templates.delete.confirm")}
           </Button>
         </DialogFooter>
       </DialogContent>

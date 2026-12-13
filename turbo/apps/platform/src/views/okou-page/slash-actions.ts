@@ -261,12 +261,8 @@ function useModelActions(
   const model: SlashAction = {
     id: "model",
     Icon: Box,
-    label: t(($) => {
-      return $.chat.composer.slashActions.model;
-    }),
-    hint: t(($) => {
-      return $.chat.composer.slashActions.modelHint;
-    }),
+    label: t("chat.composer.slashActions.model"),
+    hint: t("chat.composer.slashActions.modelHint"),
     keywords: ["model"],
     submenu: submenus.model,
     run: openPicker,
@@ -274,12 +270,8 @@ function useModelActions(
   const effort: SlashAction = {
     id: "effort",
     Icon: Gauge,
-    label: t(($) => {
-      return $.chat.composer.slashActions.effort;
-    }),
-    hint: t(($) => {
-      return $.chat.composer.slashActions.effortHint;
-    }),
+    label: t("chat.composer.slashActions.effort"),
+    hint: t("chat.composer.slashActions.effortHint"),
     keywords: ["effort", "reasoning", "think"],
     submenu: submenus.effort,
     run: openPicker,
@@ -307,33 +299,25 @@ function useScheduleSubmenu(
     {
       id: "every-morning",
       Icon: Sun,
-      label: t(($) => {
-        return $.chat.composer.slashActions.scheduleEveryMorning;
-      }),
+      label: t("chat.composer.slashActions.scheduleEveryMorning"),
       cadence: "every morning at 9:00",
     },
     {
       id: "every-weekday",
       Icon: BriefcaseBusiness,
-      label: t(($) => {
-        return $.chat.composer.slashActions.scheduleEveryWeekday;
-      }),
+      label: t("chat.composer.slashActions.scheduleEveryWeekday"),
       cadence: "every weekday at 9:00",
     },
     {
       id: "every-monday",
       Icon: CalendarDays,
-      label: t(($) => {
-        return $.chat.composer.slashActions.scheduleEveryMonday;
-      }),
+      label: t("chat.composer.slashActions.scheduleEveryMonday"),
       cadence: "every Monday at 9:00",
     },
     {
       id: "every-month",
       Icon: CalendarRange,
-      label: t(($) => {
-        return $.chat.composer.slashActions.scheduleEveryMonth;
-      }),
+      label: t("chat.composer.slashActions.scheduleEveryMonth"),
       cadence: "on the first day of every month at 9:00",
     },
   ];
@@ -349,9 +333,7 @@ function useScheduleSubmenu(
     footer: {
       id: "custom",
       Icon: CalendarClock,
-      label: t(($) => {
-        return $.chat.composer.slashActions.scheduleCustom;
-      }),
+      label: t("chat.composer.slashActions.scheduleCustom"),
       run: write(CREATE_AUTOMATION_CHAT_PROMPT),
     },
   };
@@ -370,12 +352,8 @@ function useComposerActions(
     {
       id: "connect",
       Icon: Plug,
-      label: t(($) => {
-        return $.chat.composer.slashActions.connect;
-      }),
-      hint: t(($) => {
-        return $.chat.composer.slashActions.connectHint;
-      }),
+      label: t("chat.composer.slashActions.connect"),
+      hint: t("chat.composer.slashActions.connectHint"),
       keywords: ["connect", "connector", "integration"],
       run: () => {
         leave();
@@ -387,12 +365,8 @@ function useComposerActions(
       // with, written where the token was so it can be edited before sending.
       id: "schedule",
       Icon: CalendarClock,
-      label: t(($) => {
-        return $.chat.composer.slashActions.schedule;
-      }),
-      hint: t(($) => {
-        return $.chat.composer.slashActions.scheduleHint;
-      }),
+      label: t("chat.composer.slashActions.schedule"),
+      hint: t("chat.composer.slashActions.scheduleHint"),
       keywords: ["schedule", "automation"],
       submenu: useScheduleSubmenu(composer, leave),
       run: () => {
@@ -426,12 +400,8 @@ function useThreadActions(
     {
       id: "new-chat",
       Icon: SquarePen,
-      label: t(($) => {
-        return $.chat.composer.slashActions.newChat;
-      }),
-      hint: t(($) => {
-        return $.chat.composer.slashActions.newChatHint;
-      }),
+      label: t("chat.composer.slashActions.newChat"),
+      hint: t("chat.composer.slashActions.newChatHint"),
       keywords: ["new", "chat"],
       run: () => {
         leave();
@@ -441,9 +411,7 @@ function useThreadActions(
     {
       id: "rename",
       Icon: PencilLine,
-      label: t(($) => {
-        return $.chat.composer.slashActions.rename;
-      }),
+      label: t("chat.composer.slashActions.rename"),
       keywords: ["rename", "title"],
       run: () => {
         leave();
@@ -454,12 +422,8 @@ function useThreadActions(
       id: "pin",
       Icon: pinned ? PinOff : Pin,
       label: pinned
-        ? t(($) => {
-            return $.chat.composer.slashActions.unpin;
-          })
-        : t(($) => {
-            return $.chat.composer.slashActions.pin;
-          }),
+        ? t("chat.composer.slashActions.unpin")
+        : t("chat.composer.slashActions.pin"),
       keywords: pinned ? ["unpin"] : ["pin"],
       run: () => {
         leave();
@@ -473,9 +437,7 @@ function useThreadActions(
   actions.push({
     id: "archive",
     Icon: Archive,
-    label: t(($) => {
-      return $.chat.composer.slashActions.archive;
-    }),
+    label: t("chat.composer.slashActions.archive"),
     keywords: ["archive"],
     run: () => {
       leave();
@@ -488,12 +450,8 @@ function useThreadActions(
   actions.push({
     id: "share",
     Icon: Share2,
-    label: t(($) => {
-      return $.chat.composer.slashActions.share;
-    }),
-    hint: t(($) => {
-      return $.chat.composer.slashActions.shareHint;
-    }),
+    label: t("chat.composer.slashActions.share"),
+    hint: t("chat.composer.slashActions.shareHint"),
     keywords: ["share", "link"],
     run: () => {
       leave();

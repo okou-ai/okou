@@ -55,21 +55,13 @@ export function RemoteNetworkSummary({
       <dl className="grid grid-cols-[7.25rem_minmax(0,1fr)] gap-x-6 gap-y-4 text-sm">
         <RemoteNetworkAccessSummary scope={config.scope} />
         <dt className="text-muted-foreground">
-          {t(($) => {
-            return $.remoteControlSetup.networkCredentials;
-          })}
+          {t("remoteControlSetup.networkCredentials")}
         </dt>
-        <dd>
-          {t(($) => {
-            return $.remoteControlSetup.securelySaved;
-          })}
-        </dd>
+        <dd>{t("remoteControlSetup.securelySaved")}</dd>
         {kind === "tailscale" && (
           <>
             <dt className="text-muted-foreground">
-              {t(($) => {
-                return $.remoteControlSetup.allowedTags;
-              })}
+              {t("remoteControlSetup.allowedTags")}
             </dt>
             <dd className="break-all">{config.tags.join(", ")}</dd>
           </>
@@ -103,9 +95,7 @@ export function RemoteNetworkConnections({
   const connectors = config.customConnectors ?? [];
   const totalCount = hosts.length + connectors.length;
   const hasConnectors = connectors.length > 0;
-  const listLabel = t(($) => {
-    return $.remoteControlSetup.linkedConnections;
-  });
+  const listLabel = t("remoteControlSetup.linkedConnections");
   return (
     <section
       className={cn(

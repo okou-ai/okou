@@ -128,9 +128,7 @@ function ThinkingSummary({
           <div className="flex items-center gap-2">
             <StatusDot variant="success" />
             <span className="font-semibold text-sm text-foreground shrink-0">
-              {t(($) => {
-                return $.activity.events.thinking;
-              })}
+              {t("activity.events.thinking")}
             </span>
             <span className="flex-1" />
             <span className="text-xs text-muted-foreground shrink-0 ml-4 whitespace-nowrap hidden sm:inline">
@@ -287,9 +285,7 @@ function TaskEventGroupCard({
             <StatusDot variant={isFailed ? "error" : "success"} />
           )}
           <span className="font-semibold text-sm text-foreground shrink-0">
-            {t(($) => {
-              return $.activity.events.task;
-            })}
+            {t("activity.events.task")}
           </span>
           {description && (
             <span className="text-sm text-muted-foreground truncate">
@@ -325,9 +321,7 @@ function TaskEventGroupCard({
               <StatusDot variant={isFailed ? "error" : "success"} />
             )}
             <span className="font-semibold text-sm text-foreground shrink-0">
-              {t(($) => {
-                return $.activity.events.task;
-              })}
+              {t("activity.events.task")}
             </span>
             {description && (
               <span className="text-sm text-muted-foreground truncate min-w-0">
@@ -415,30 +409,20 @@ function CodexSystemEventGroupCard({
     "";
   const codexActivityLabel =
     subtype === "codex_context_compaction"
-      ? t(($) => {
-          return $.activity.codex.contextCompaction;
-        })
+      ? t("activity.codex.contextCompaction")
       : (() => {
           switch (subAgentKind) {
             case "started": {
-              return t(($) => {
-                return $.activity.codex.subAgentActivity.started;
-              });
+              return t("activity.codex.subAgentActivity.started");
             }
             case "interacted": {
-              return t(($) => {
-                return $.activity.codex.subAgentActivity.interacted;
-              });
+              return t("activity.codex.subAgentActivity.interacted");
             }
             case "interrupted": {
-              return t(($) => {
-                return $.activity.codex.subAgentActivity.interrupted;
-              });
+              return t("activity.codex.subAgentActivity.interrupted");
             }
             case "completed": {
-              return t(($) => {
-                return $.activity.codex.subAgentActivity.completed;
-              });
+              return t("activity.codex.subAgentActivity.completed");
             }
           }
         })();
@@ -540,11 +524,7 @@ function SystemEventGroupCard({
       <div className="flex gap-2 items-center relative">
         <StatusDot variant="neutral" />
         <span className="font-semibold text-sm text-foreground">
-          {subtype === "init"
-            ? t(($) => {
-                return $.activity.events.initialize;
-              })
-            : subtype}
+          {subtype === "init" ? t("activity.events.initialize") : subtype}
         </span>
         <span className="flex-1">
           {subtype === "init" && <SystemInitContent eventData={eventData} />}
@@ -586,9 +566,7 @@ function ResultEventGroupCard({
           <div className="flex gap-2 items-center">
             <StatusDot variant={isError ? "error" : "primary"} />
             <span className="font-semibold text-sm text-foreground">
-              {t(($) => {
-                return $.activity.events.summary;
-              })}
+              {t("activity.events.summary")}
             </span>
             <span className="flex-1" />
             <span className="text-xs text-muted-foreground shrink-0 ml-4 whitespace-nowrap hidden sm:inline">
@@ -717,9 +695,7 @@ function TodoCard({
           <div className="flex gap-2 items-center">
             <StatusDot variant="todo" />
             <span className="font-semibold text-sm text-foreground shrink-0">
-              {t(($) => {
-                return $.activity.events.todo;
-              })}
+              {t("activity.events.todo")}
             </span>
             {inProgressTask ? (
               <span className="text-sm text-foreground truncate">
@@ -727,9 +703,7 @@ function TodoCard({
               </span>
             ) : (
               <span className="text-sm text-muted-foreground">
-                {t(($) => {
-                  return $.activity.events.allTasksCompleted;
-                })}
+                {t("activity.events.allTasksCompleted")}
               </span>
             )}
             <span className="text-sm text-muted-foreground shrink-0">

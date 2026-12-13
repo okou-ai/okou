@@ -53,16 +53,12 @@ function DesktopPrompt({
             )}
           </h2>
           <p className="text-sm text-muted-foreground">
-            {t(($) => {
-              return $.remoteDesktop.privacy;
-            })}
+            {t("remoteDesktop.privacy")}
           </p>
         </div>
         {phase === "login" && (
           <label className="grid gap-1.5 text-sm font-medium">
-            {t(($) => {
-              return $.remoteDesktop.username;
-            })}
+            {t("remoteDesktop.username")}
             <Input
               name="username"
               autoCapitalize="none"
@@ -73,16 +69,10 @@ function DesktopPrompt({
           </label>
         )}
         <label className="grid gap-1.5 text-sm font-medium">
-          {t(($) => {
-            return $.remoteDesktop.password;
-          })}
+          {t("remoteDesktop.password")}
           <Input type="password" name="password" autoComplete="off" required />
         </label>
-        <Button type="submit">
-          {t(($) => {
-            return $.remoteDesktop.connect;
-          })}
-        </Button>
+        <Button type="submit">{t("remoteDesktop.connect")}</Button>
       </form>
     );
   }
@@ -96,9 +86,7 @@ function DesktopPrompt({
       </p>
       {phase !== "connecting" && (
         <Button variant="outline" size="sm" onClick={retry}>
-          {t(($) => {
-            return $.remoteDesktop.retry;
-          })}
+          {t("remoteDesktop.retry")}
         </Button>
       )}
     </div>
@@ -116,18 +104,8 @@ function DesktopControl({
   const toggle = useSet(signals.toggle$);
   return (
     <ToggleButton
-      aria-label={t(($) => {
-        return $.remoteDesktop.input;
-      })}
-      title={
-        active
-          ? t(($) => {
-              return $.remoteDesktop.release;
-            })
-          : t(($) => {
-              return $.remoteDesktop.control;
-            })
-      }
+      aria-label={t("remoteDesktop.input")}
+      title={active ? t("remoteDesktop.release") : t("remoteDesktop.control")}
       selected={active}
       onClick={toggle}
       className={cn(
@@ -164,14 +142,10 @@ export function RemoteDesktop({
   const phase = useGet(signals.phase$);
   const generation = useGet(signals.generation$);
   const connected = phase === "watching" || phase === "controlling";
-  const popoutLabel = t(($) => {
-    return $.remoteDesktop.popout;
-  });
+  const popoutLabel = t("remoteDesktop.popout");
   return (
     <section
-      aria-label={t(($) => {
-        return $.remoteDesktop.title;
-      })}
+      aria-label={t("remoteDesktop.title")}
       className="@container flex h-full min-h-0 w-full min-w-0 flex-1 flex-col bg-background"
     >
       <header className="flex min-h-14 shrink-0 items-center gap-1 border-b border-border/60 px-3">
@@ -217,9 +191,7 @@ export function RemoteDesktop({
           showTooltip
           variant="quiet"
           size="icon-sm"
-          aria-label={t(($) => {
-            return $.remoteDesktop.fullscreen;
-          })}
+          aria-label={t("remoteDesktop.fullscreen")}
           onClick={(event) => {
             const panel = event.currentTarget.closest("section");
             if (panel) {
@@ -239,9 +211,7 @@ export function RemoteDesktop({
           showTooltip
           variant="quiet"
           size="icon-sm"
-          aria-label={t(($) => {
-            return $.remoteDesktop.disconnect;
-          })}
+          aria-label={t("remoteDesktop.disconnect")}
           onClick={onClose}
         >
           <X size={16} />
@@ -283,12 +253,7 @@ export function StandaloneDesktop({
   return (
     <RemoteDesktop
       connectionId={connectionId}
-      name={
-        device?.displayName ??
-        t(($) => {
-          return $.remoteDesktop.title;
-        })
-      }
+      name={device?.displayName ?? t("remoteDesktop.title")}
       signals={standaloneDesktop}
       onClose={close}
     />

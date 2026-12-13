@@ -27,11 +27,7 @@ function workspaceSearchChatThread(
 ): WorkspaceSearchChatThread {
   return {
     id: thread.id,
-    title:
-      thread.title ??
-      i18n.t(($) => {
-        return $.chat.newChat;
-      }),
+    title: thread.title ?? i18n.t("chat.newChat"),
     sortAt: thread.sortAt,
   };
 }

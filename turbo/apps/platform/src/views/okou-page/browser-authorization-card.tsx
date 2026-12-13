@@ -36,9 +36,7 @@ export function BrowserAuthorizationCard({
         </div>
         <div className="min-w-0 flex-1">
           <div className="text-[0.9375rem] font-medium text-foreground">
-            {t(($) => {
-              return $.authorization.browser.title;
-            })}
+            {t("authorization.browser.title")}
           </div>
           <p
             className="mt-0.5 text-sm leading-5 text-muted-foreground"
@@ -51,16 +49,10 @@ export function BrowserAuthorizationCard({
                     : $.authorization.browser.actionFailed;
                 })
               : unavailable
-                ? t(($) => {
-                    return $.authorization.browser.unavailableDescription;
-                  })
+                ? t("authorization.browser.unavailableDescription")
                 : enabled
-                  ? t(($) => {
-                      return $.authorization.browser.enabled;
-                    })
-                  : t(($) => {
-                      return $.authorization.browser.cardDescription;
-                    })}
+                  ? t("authorization.browser.enabled")
+                  : t("authorization.browser.cardDescription")}
           </p>
         </div>
       </div>
@@ -80,12 +72,8 @@ export function BrowserAuthorizationCard({
             <Check />
           ) : null}
           {enabled && !failed
-            ? t(($) => {
-                return $.authorization.browser.allowed;
-              })
-            : t(($) => {
-                return $.authorization.browser.allow;
-              })}
+            ? t("authorization.browser.allowed")
+            : t("authorization.browser.allow")}
         </Button>
       )}
     </ChatCard>

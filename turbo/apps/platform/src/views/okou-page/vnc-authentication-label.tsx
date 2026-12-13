@@ -15,64 +15,40 @@ export function VncAuthenticationLabel({
   }
   switch (method) {
     case "client_certificate": {
-      return t(($) => {
-        return $.vnc.security.clientCertificateNone;
-      });
+      return t("vnc.security.clientCertificateNone");
     }
     case "client_certificate_vnc_password": {
-      return t(($) => {
-        return $.vnc.security.clientCertificateVnc;
-      });
+      return t("vnc.security.clientCertificateVnc");
     }
     case "none": {
-      return t(($) => {
-        return $.vnc.security.x509None;
-      });
+      return t("vnc.security.x509None");
     }
     case "vnc_password": {
-      return t(($) => {
-        return $.vnc.credential.method;
-      });
+      return t("vnc.credential.method");
     }
     case "username_password": {
-      return t(($) => {
-        return $.vnc.credential.usernamePasswordMethod;
-      });
+      return t("vnc.credential.usernamePasswordMethod");
     }
     case "qemu_scram_sha256": {
-      return t(($) => {
-        return $.vnc.security.qemuX509Sasl;
-      });
+      return t("vnc.security.qemuX509Sasl");
     }
     case "qemu_kerberos_ticket": {
-      return t(($) => {
-        return $.vnc.kerberos.ticket;
-      });
+      return t("vnc.kerberos.ticket");
     }
     case "qemu_kerberos_keytab": {
-      return t(($) => {
-        return $.vnc.kerberos.keytab;
-      });
+      return t("vnc.kerberos.keytab");
     }
     case "qemu_kerberos_password": {
-      return t(($) => {
-        return $.vnc.kerberos.password;
-      });
+      return t("vnc.kerberos.password");
     }
     case "apple_dh_username_password": {
-      return t(($) => {
-        return $.vnc.credential.appleDhMethod;
-      });
+      return t("vnc.credential.appleDhMethod");
     }
     case "apple_srp_username_password": {
-      return t(($) => {
-        return $.vnc.credential.appleSrpMethod;
-      });
+      return t("vnc.credential.appleSrpMethod");
     }
     case "apple_rsa_srp_username_password": {
-      return t(($) => {
-        return $.vnc.credential.appleRsaSrpMethod;
-      });
+      return t("vnc.credential.appleRsaSrpMethod");
     }
   }
   void (method satisfies never);

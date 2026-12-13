@@ -1280,11 +1280,7 @@ export function messageDocumentToDisplayText(value: unknown): string | null {
     return part.type === "voice";
   });
   if (hasVoice) {
-    blocks.push(
-      i18n.t(($) => {
-        return $.chat.messageDocument.voice;
-      }),
-    );
+    blocks.push(i18n.t("chat.messageDocument.voice"));
   }
 
   let droppedVoice = false;

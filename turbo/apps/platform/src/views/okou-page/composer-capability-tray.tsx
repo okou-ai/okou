@@ -327,9 +327,7 @@ function CapabilityTabsTray({
       className={cn(CAPABILITY_TRAY, className)}
     >
       <TabsPrimitive.List
-        aria-label={t(($) => {
-          return $.chat.capabilityHome.capabilities;
-        })}
+        aria-label={t("chat.capabilityHome.capabilities")}
         // The last tab's concave corner hangs 16px past it; the end padding
         // keeps the scroller from clipping it.
         className="relative flex min-w-0 items-end overflow-x-auto pr-4 [scrollbar-width:none]"
@@ -887,9 +885,7 @@ export function CapabilityCloseButton({
       variant="quiet"
       size="icon-sm"
       iconSize="md"
-      aria-label={t(($) => {
-        return $.chat.capabilityHome.back;
-      })}
+      aria-label={t("chat.capabilityHome.back")}
       className="shrink-0 text-muted-foreground"
       onClick={
         onClose ??

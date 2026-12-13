@@ -52,9 +52,7 @@ function WebsiteTemplatePreviewDialog({
       <DialogContent
         finalFocus={finalFocus}
         aria-describedby={undefined}
-        closeLabel={t(($) => {
-          return $.artifacts.actions.close;
-        })}
+        closeLabel={t("artifacts.actions.close")}
         maxWidth="6xl"
         height={760}
         contentClassName="flex flex-col gap-0 overflow-hidden p-0"
@@ -62,9 +60,7 @@ function WebsiteTemplatePreviewDialog({
         <DialogHeader className="h-[68px] shrink-0 justify-center px-6 pr-14 text-left">
           <DialogTitle className="flex min-w-0 max-w-full items-center justify-start gap-1.5 text-left text-base leading-none">
             <span className="shrink-0 text-muted-foreground">
-              {t(($) => {
-                return $.artifacts.templates.website;
-              })}
+              {t("artifacts.templates.website")}
             </span>
             <span className="shrink-0 text-muted-foreground">/</span>
             <span className="block min-w-0 truncate leading-none">
@@ -116,9 +112,7 @@ function WebsiteTemplatePreviewDialog({
                 );
               }}
             >
-              {t(($) => {
-                return $.chat.websiteExamples.use;
-              })}{" "}
+              {t("chat.websiteExamples.use")}{" "}
               <ArrowUpRight size={14} aria-hidden />
             </Button>
           </div>

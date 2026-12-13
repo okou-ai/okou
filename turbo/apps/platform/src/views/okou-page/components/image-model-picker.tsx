@@ -104,16 +104,12 @@ function ImageModelUpgradeDialog({
                 return $.billing.plans.upgradeTo;
               },
               {
-                plan: t(($) => {
-                  return $.billing.plans.pro.name;
-                }),
+                plan: t("billing.plans.pro.name"),
               },
             )}
           </DialogTitle>
           <DialogDescription>
-            {t(($) => {
-              return $.workflows.automations.webhook.upgrade.adminHint;
-            })}
+            {t("workflows.automations.webhook.upgrade.adminHint")}
           </DialogDescription>
         </DialogHeader>
       </DialogContent>

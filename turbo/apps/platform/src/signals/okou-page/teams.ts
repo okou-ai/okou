@@ -129,42 +129,26 @@ function toastTeamsStatusChange(
   next: TeamsConnectionState,
 ): void {
   if (next.isConnected && !previous.isConnected) {
-    toast.success(
-      i18n.t(($) => {
-        return $.connectors.providerSettings.toasts.teamsConnected;
-      }),
-    );
+    toast.success(i18n.t("connectors.providerSettings.toasts.teamsConnected"));
     return;
   }
   if (next.isInstalled && !previous.isInstalled) {
-    toast.success(
-      i18n.t(($) => {
-        return $.connectors.providerSettings.toasts.teamsInstalled;
-      }),
-    );
+    toast.success(i18n.t("connectors.providerSettings.toasts.teamsInstalled"));
     return;
   }
   if (!next.isInstalled && previous.isInstalled) {
     toast.success(
-      i18n.t(($) => {
-        return $.connectors.providerSettings.toasts.teamsUninstalled;
-      }),
+      i18n.t("connectors.providerSettings.toasts.teamsUninstalled"),
     );
     return;
   }
   if (!next.isConnected && previous.isConnected) {
     toast.success(
-      i18n.t(($) => {
-        return $.connectors.providerSettings.toasts.teamsDisconnected;
-      }),
+      i18n.t("connectors.providerSettings.toasts.teamsDisconnected"),
     );
     return;
   }
-  toast.success(
-    i18n.t(($) => {
-      return $.connectors.providerSettings.toasts.teamsUpdated;
-    }),
-  );
+  toast.success(i18n.t("connectors.providerSettings.toasts.teamsUpdated"));
 }
 
 const showTeamsUninstallDialogState$ = state(false);

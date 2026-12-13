@@ -45,28 +45,18 @@ function AppearanceBlock() {
     <div className="flex flex-col gap-3">
       <PreferenceCardRow
         icon={Palette}
-        title={t(($) => {
-          return $.settings.preferences.appearance.theme.title;
-        })}
-        description={t(($) => {
-          return $.settings.preferences.appearance.theme.description;
-        })}
+        title={t("settings.preferences.appearance.theme.title")}
+        description={t("settings.preferences.appearance.theme.description")}
       >
         <div className="flex flex-wrap gap-2 shrink-0">
           {THEME_OPTIONS.map(({ value, icon: Icon }) => {
             const isActive = current === value;
             const label =
               value === "light"
-                ? t(($) => {
-                    return $.settings.preferences.appearance.theme.light;
-                  })
+                ? t("settings.preferences.appearance.theme.light")
                 : value === "dark"
-                  ? t(($) => {
-                      return $.settings.preferences.appearance.theme.dark;
-                    })
-                  : t(($) => {
-                      return $.settings.preferences.appearance.theme.system;
-                    });
+                  ? t("settings.preferences.appearance.theme.dark")
+                  : t("settings.preferences.appearance.theme.system");
             return (
               <ToggleButton
                 key={value}
@@ -95,9 +85,7 @@ export function PreferenceSection() {
     <div className="flex flex-col gap-8">
       <section className="flex flex-col gap-3">
         <SettingsSectionHeading
-          title={t(($) => {
-            return $.settings.preferences.account.sectionTitle;
-          })}
+          title={t("settings.preferences.account.sectionTitle")}
         />
         <AccountSection />
       </section>
@@ -108,9 +96,7 @@ export function PreferenceSection() {
       >
         <div id="email-subscriptions-heading">
           <SettingsSectionHeading
-            title={t(($) => {
-              return $.settings.preferences.emailSubscription.sectionTitle;
-            })}
+            title={t("settings.preferences.emailSubscription.sectionTitle")}
           />
         </div>
         <div
@@ -124,12 +110,8 @@ export function PreferenceSection() {
 
       <section className="flex flex-col gap-3">
         <SettingsSectionHeading
-          title={t(($) => {
-            return $.settings.preferences.appearance.sectionTitle;
-          })}
-          description={t(($) => {
-            return $.settings.preferences.appearance.description;
-          })}
+          title={t("settings.preferences.appearance.sectionTitle")}
+          description={t("settings.preferences.appearance.description")}
         />
         <AppearanceBlock />
         <ColorThemeSettings />
@@ -138,12 +120,8 @@ export function PreferenceSection() {
 
       <section className="flex flex-col gap-3">
         <SettingsSectionHeading
-          title={t(($) => {
-            return $.settings.preferences.timezone.sectionTitle;
-          })}
-          description={t(($) => {
-            return $.settings.preferences.timezone.description;
-          })}
+          title={t("settings.preferences.timezone.sectionTitle")}
+          description={t("settings.preferences.timezone.description")}
         />
         <TimezoneSettings />
       </section>

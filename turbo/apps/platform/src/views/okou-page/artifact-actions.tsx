@@ -224,11 +224,7 @@ export function ArtifactShareButton({
   url: string;
 }) {
   const { t } = useTranslation();
-  const label =
-    ariaLabel ??
-    t(($) => {
-      return $.artifacts.actions.share;
-    });
+  const label = ariaLabel ?? t("artifacts.actions.share");
   if (isShareableArtifactReference(url)) {
     return (
       <ArtifactShareMenu
@@ -324,21 +320,13 @@ function useGoogleDriveAvailability(
 function useGoogleDriveMenuLabels(target?: GoogleWorkspaceConversionTarget) {
   const { t } = useTranslation();
   return {
-    synced: t(($) => {
-      return $.artifacts.googleDrive.synced;
-    }),
+    synced: t("artifacts.googleDrive.synced"),
     upload:
       target === "document"
-        ? t(($) => {
-            return $.artifacts.googleDrive.uploadDocs;
-          })
+        ? t("artifacts.googleDrive.uploadDocs")
         : target === "spreadsheet"
-          ? t(($) => {
-              return $.artifacts.googleDrive.uploadSheets;
-            })
-          : t(($) => {
-              return $.artifacts.googleDrive.upload;
-            }),
+          ? t("artifacts.googleDrive.uploadSheets")
+          : t("artifacts.googleDrive.upload"),
   };
 }
 
@@ -372,9 +360,7 @@ function GoogleDriveDisabledMenuItem({
   const labels = useGoogleDriveMenuLabels(target);
   const text =
     kind === "connect" && !target && !original
-      ? t(($) => {
-          return $.artifacts.googleDrive.connect;
-        })
+      ? t("artifacts.googleDrive.connect")
       : kind === "synced"
         ? labels.synced
         : labels.upload;
@@ -577,16 +563,10 @@ function GoogleDriveCompletedMenuItem({
     >
       <GoogleDriveMenuIcon target={action.target} />
       {action.target === "document"
-        ? t(($) => {
-            return $.artifacts.googleDrive.openDocs;
-          })
+        ? t("artifacts.googleDrive.openDocs")
         : action.target === "spreadsheet"
-          ? t(($) => {
-              return $.artifacts.googleDrive.openSheets;
-            })
-          : t(($) => {
-              return $.artifacts.googleDrive.openSlides;
-            })}
+          ? t("artifacts.googleDrive.openSheets")
+          : t("artifacts.googleDrive.openSlides")}
     </DropdownMenuItem>
   );
 }
@@ -616,13 +596,8 @@ function GoogleDriveConnectMenuItem({
     >
       <GoogleDriveMenuIcon target={target} />
       {availability.scopeRequired
-        ? t(($) => {
-            return $.artifacts.googleDrive.reconnect;
-          })
-        : (uploadLabel ??
-          t(($) => {
-            return $.artifacts.googleDrive.connect;
-          }))}
+        ? t("artifacts.googleDrive.reconnect")
+        : (uploadLabel ?? t("artifacts.googleDrive.connect"))}
     </DropdownMenuItem>
   );
 }
@@ -681,9 +656,7 @@ function GoogleDriveMenuItem({
     return (
       <DropdownMenuItem disabled>
         <Loader2 size={14} className="animate-spin" />
-        {t(($) => {
-          return $.artifacts.googleDrive.syncingArtifact;
-        })}
+        {t("artifacts.googleDrive.syncingArtifact")}
       </DropdownMenuItem>
     );
   }
@@ -888,9 +861,7 @@ function ArtifactDownloadMenuItem({
       ) : (
         <Download size={14} />
       )}
-      {t(($) => {
-        return $.artifacts.actions.download;
-      })}
+      {t("artifacts.actions.download")}
       {paywallLocked && (
         <span className="ml-auto">
           <ProBadge />
@@ -910,11 +881,7 @@ async function showMarkdownExportError(
     !signal.aborted &&
     !isAbortError(outcome.reason)
   ) {
-    toast.error(
-      i18n.t(($) => {
-        return $.artifacts.actions.markdownExportFailed;
-      }),
-    );
+    toast.error(i18n.t("artifacts.actions.markdownExportFailed"));
   }
 }
 
@@ -935,11 +902,7 @@ export function ArtifactDownloadMenu({
 }: ArtifactDownloadMenuProps) {
   const { t } = useTranslation();
   const url = currentHostedSiteUrl(sourceUrl, useGet(hostedSiteUrlChanges$));
-  const label =
-    ariaLabel ??
-    t(($) => {
-      return $.artifacts.actions.downloadOptions;
-    });
+  const label = ariaLabel ?? t("artifacts.actions.downloadOptions");
   const [downloadLoadable, downloadAttachment] =
     useLoadableSet(downloadAttachment$);
   const [pdfExportLoadable, exportMarkdownPdf] = useLoadableSet(
@@ -1076,9 +1039,7 @@ export function ArtifactImageNavigationControls({
           type="button"
           onClick={navigation.onPrevious}
           data-image-navigation="previous"
-          aria-label={t(($) => {
-            return $.artifacts.actions.previousImage;
-          })}
+          aria-label={t("artifacts.actions.previousImage")}
           data-testid={`${testIdPrefix}-previous-image`}
           variant="quiet"
           size="icon-lg"
@@ -1093,9 +1054,7 @@ export function ArtifactImageNavigationControls({
           type="button"
           onClick={navigation.onNext}
           data-image-navigation="next"
-          aria-label={t(($) => {
-            return $.artifacts.actions.nextImage;
-          })}
+          aria-label={t("artifacts.actions.nextImage")}
           data-testid={`${testIdPrefix}-next-image`}
           variant="quiet"
           size="icon-lg"
@@ -1175,9 +1134,7 @@ export function ArtifactImageZoomControls({
       <ArtifactImageZoomButton
         className={ARTIFACT_IMAGE_ZOOM_STEP_CLASS}
         disabled={!controls.canZoomOut}
-        label={t(($) => {
-          return $.artifacts.actions.zoomOut;
-        })}
+        label={t("artifacts.actions.zoomOut")}
         showTooltip={showTooltip}
         onClick={controls.zoomOut}
         testId={`${testIdPrefix}-image-zoom-out`}
@@ -1193,9 +1150,7 @@ export function ArtifactImageZoomControls({
       <ArtifactImageZoomButton
         className={ARTIFACT_IMAGE_ZOOM_STEP_CLASS}
         disabled={!controls.canZoomIn}
-        label={t(($) => {
-          return $.artifacts.actions.zoomIn;
-        })}
+        label={t("artifacts.actions.zoomIn")}
         showTooltip={showTooltip}
         onClick={controls.zoomIn}
         testId={`${testIdPrefix}-image-zoom-in`}
@@ -1204,9 +1159,7 @@ export function ArtifactImageZoomControls({
       </ArtifactImageZoomButton>
       <ArtifactImageZoomButton
         className="flex h-5 w-5 items-center justify-center rounded-md transition-colors hover:bg-state-hover hover:text-foreground"
-        label={t(($) => {
-          return $.artifacts.actions.resetZoom;
-        })}
+        label={t("artifacts.actions.resetZoom")}
         showTooltip={showTooltip}
         onClick={controls.resetZoom}
         testId={`${testIdPrefix}-image-reset-zoom`}

@@ -59,11 +59,7 @@ function ChatShareSelectionControls({
           disabled={selectableCount === 0}
           onClick={() => {
             if (toggleAll() === "too-large") {
-              toast.error(
-                t(($) => {
-                  return $.chat.sharing.tooLarge;
-                }),
-              );
+              toast.error(t("chat.sharing.tooLarge"));
             }
           }}
         >

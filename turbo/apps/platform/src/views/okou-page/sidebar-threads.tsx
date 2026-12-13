@@ -196,9 +196,7 @@ function ChatThreadMarkUnreadMenuItem({
       }}
     >
       <MessageSquareDot size={16} />
-      {t(($) => {
-        return $.chat.sidebar.markUnread;
-      })}
+      {t("chat.sidebar.markUnread")}
     </DropdownMenuItem>
   );
 }
@@ -213,12 +211,8 @@ function ChatThreadArchiveMenuItem({
   const toggleArchived = useSet(signals.toggleArchived$);
   const pageSignal = useGet(pageSignal$);
   const label = archived
-    ? t(($) => {
-        return $.chat.sidebar.unarchive;
-      })
-    : t(($) => {
-        return $.chat.sidebar.archive;
-      });
+    ? t("chat.sidebar.unarchive")
+    : t("chat.sidebar.archive");
 
   return (
     <DropdownMenuItem
@@ -248,13 +242,7 @@ function ChatThreadMuteMenuItem({
   const muted = useGet(signals.muted$);
   const toggleMuted = useSet(signals.toggleMuted$);
   const pageSignal = useGet(pageSignal$);
-  const label = muted
-    ? t(($) => {
-        return $.chat.sidebar.unmute;
-      })
-    : t(($) => {
-        return $.chat.sidebar.mute;
-      });
+  const label = muted ? t("chat.sidebar.unmute") : t("chat.sidebar.mute");
   return (
     <DropdownMenuItem
       aria-label={label}
@@ -290,13 +278,7 @@ function ChatThreadPinMenuItems({
   const isPinned = useGet(signals.pinned$);
   const togglePinned = useSet(signals.togglePinned$);
   const pageSignal = useGet(pageSignal$);
-  const label = isPinned
-    ? t(($) => {
-        return $.chat.sidebar.unpin;
-      })
-    : t(($) => {
-        return $.chat.sidebar.pin;
-      });
+  const label = isPinned ? t("chat.sidebar.unpin") : t("chat.sidebar.pin");
   return (
     <>
       <DropdownMenuItem
@@ -327,9 +309,7 @@ function ChatThreadRenameMenuItem({
   const { t } = useTranslation();
   const openRename = useSet(signals.openRename$);
   const pageSignal = useGet(pageSignal$);
-  const label = t(($) => {
-    return $.chat.actions.rename;
-  });
+  const label = t("chat.actions.rename");
 
   return (
     <DropdownMenuItem
@@ -380,9 +360,7 @@ function ChatThreadMenuButton({
         } ${CHAT_THREAD_ROW_ICON_CLASS}`,
         className,
       )}
-      aria-label={t(($) => {
-        return $.chat.sidebar.openChatMenu;
-      })}
+      aria-label={t("chat.sidebar.openChatMenu")}
       data-testid="chat-thread-menu-trigger"
       data-pinned={isPinned ? "true" : "false"}
     />
@@ -454,11 +432,7 @@ function ChatThreadMenuTrigger({
           render={<ChatThreadMenuGlyph signals={signals} rowIndex={rowIndex} />}
         />
         <TooltipContent side="bottom">
-          <p className="text-xs">
-            {t(($) => {
-              return $.chat.actions.more;
-            })}
-          </p>
+          <p className="text-xs">{t("chat.actions.more")}</p>
         </TooltipContent>
       </Tooltip>
     </DropdownMenuTrigger>
@@ -489,9 +463,7 @@ function ChatThreadMenuItems({
           }}
         >
           <GitFork size={16} />
-          {t(($) => {
-            return $.chat.fork.action;
-          })}
+          {t("chat.fork.action")}
         </DropdownMenuItem>
       )}
       <ChatThreadRenameMenuItem signals={signals} />
@@ -501,9 +473,7 @@ function ChatThreadMenuItems({
         }}
       >
         <FolderInput size={16} />
-        {t(($) => {
-          return $.projects.move;
-        })}
+        {t("projects.move")}
       </DropdownMenuItem>
       <DropdownMenuItem
         onClick={() => {
@@ -512,9 +482,7 @@ function ChatThreadMenuItems({
         className="text-destructive focus:text-destructive"
       >
         <Trash size={16} />
-        {t(($) => {
-          return $.chat.actions.delete;
-        })}
+        {t("chat.actions.delete")}
       </DropdownMenuItem>
     </>
   );
@@ -647,12 +615,7 @@ function ChatThreadItemLink({
         <HoverScrollTitle
           data-slot="sidebar-thread-title"
           className="text-[color:var(--nav-copy,inherit)]"
-          title={
-            title ??
-            t(($) => {
-              return $.chat.newChat;
-            })
-          }
+          title={title ?? t("chat.newChat")}
         />
         <ChatThreadItemStateText signals={signals} />
       </span>
@@ -750,12 +713,8 @@ function ChatThreadItemRenameForm({
         ref={inlineRenameInputRef}
         name="title"
         type="text"
-        aria-label={t(($) => {
-          return $.chat.sidebar.rename;
-        })}
-        placeholder={t(($) => {
-          return $.chat.sidebar.titlePlaceholder;
-        })}
+        aria-label={t("chat.sidebar.rename")}
+        placeholder={t("chat.sidebar.titlePlaceholder")}
         defaultValue={title ?? ""}
         autoComplete="off"
         className="min-w-0 flex-1 bg-transparent p-0 leading-5 text-[color:var(--nav-copy,inherit)] outline-none placeholder:text-muted-foreground"
@@ -857,15 +816,9 @@ function ChatThreadRenameDialogBody() {
   return (
     <>
       <DialogHeader>
-        <DialogTitle>
-          {t(($) => {
-            return $.chat.sidebar.rename;
-          })}
-        </DialogTitle>
+        <DialogTitle>{t("chat.sidebar.rename")}</DialogTitle>
         <DialogDescription>
-          {t(($) => {
-            return $.chat.sidebar.renameDescription;
-          })}
+          {t("chat.sidebar.renameDescription")}
         </DialogDescription>
       </DialogHeader>
       <form
@@ -883,9 +836,7 @@ function ChatThreadRenameDialogBody() {
             onChange={(e) => {
               return setRenameDialogInput(e.target.value);
             }}
-            placeholder={t(($) => {
-              return $.chat.sidebar.titlePlaceholder;
-            })}
+            placeholder={t("chat.sidebar.titlePlaceholder")}
           />
         </div>
         <DialogFooter>
@@ -896,14 +847,10 @@ function ChatThreadRenameDialogBody() {
               closeRenameDialog();
             }}
           >
-            {t(($) => {
-              return $.chat.actions.cancel;
-            })}
+            {t("chat.actions.cancel")}
           </Button>
           <Button type="submit" disabled={!renameDialogInput.trim()}>
-            {t(($) => {
-              return $.chat.actions.rename;
-            })}
+            {t("chat.actions.rename")}
           </Button>
         </DialogFooter>
       </form>
@@ -922,27 +869,17 @@ function DeleteChatThreadDialogContent({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>
-          {t(($) => {
-            return $.chat.sidebar.deleteTitle;
-          })}
-        </DialogTitle>
+        <DialogTitle>{t("chat.sidebar.deleteTitle")}</DialogTitle>
         <DialogDescription>
-          {t(($) => {
-            return $.chat.sidebar.deleteDescription;
-          })}
+          {t("chat.sidebar.deleteDescription")}
         </DialogDescription>
       </DialogHeader>
       <DialogFooter>
         <Button variant="outline" onClick={onCancel}>
-          {t(($) => {
-            return $.chat.actions.cancel;
-          })}
+          {t("chat.actions.cancel")}
         </Button>
         <Button variant="destructive" onClick={onConfirm}>
-          {t(($) => {
-            return $.chat.actions.delete;
-          })}
+          {t("chat.actions.delete")}
         </Button>
       </DialogFooter>
     </>
@@ -1086,13 +1023,7 @@ function InboxEmptyState({
       />
     );
   }
-  return (
-    <ChatThreadListEmptyState
-      message={t(($) => {
-        return $.chat.sidebar.empty;
-      })}
-    />
-  );
+  return <ChatThreadListEmptyState message={t("chat.sidebar.empty")} />;
 }
 
 function VirtualizedChatThreads({
@@ -1136,9 +1067,7 @@ function ChatThreads({
     if (filter === "muted") {
       return (
         <ChatThreadListEmptyState
-          message={t(($) => {
-            return $.chat.sidebar.noMuted;
-          })}
+          message={t("chat.sidebar.noMuted")}
           action={showAll}
         />
       );
@@ -1146,9 +1075,7 @@ function ChatThreads({
     if (filter === "archived") {
       return (
         <ChatThreadListEmptyState
-          message={t(($) => {
-            return $.chat.sidebar.noArchived;
-          })}
+          message={t("chat.sidebar.noArchived")}
           action={showAll}
         />
       );
@@ -1170,11 +1097,7 @@ function ChatThreadsListMenuTooltip() {
         }
       />
       <TooltipContent side="bottom">
-        <p className="text-xs">
-          {t(($) => {
-            return $.chat.actions.more;
-          })}
-        </p>
+        <p className="text-xs">{t("chat.actions.more")}</p>
       </TooltipContent>
     </Tooltip>
   );
@@ -1225,9 +1148,7 @@ function MarkAllReadMenuItem({
   return (
     <DropdownMenuItem onClick={onSelect} disabled={disabled || !hasUnread}>
       <CheckCheck size={16} />
-      {t(($) => {
-        return $.sidebar.markAllRead;
-      })}
+      {t("sidebar.markAllRead")}
     </DropdownMenuItem>
   );
 }
@@ -1240,11 +1161,7 @@ function ChatThreadFilterMenuItems() {
 
   return (
     <DropdownMenuGroup>
-      <DropdownMenuLabel>
-        {t(($) => {
-          return $.chat.sidebar.filter;
-        })}
-      </DropdownMenuLabel>
+      <DropdownMenuLabel>{t("chat.sidebar.filter")}</DropdownMenuLabel>
       <DropdownMenuRadioGroup
         value={filter}
         onValueChange={(next: ChatThreadFilter) => {
@@ -1262,18 +1179,14 @@ function ChatThreadFilterMenuItems() {
             GLOBAL_KEYBOARD_SHORTCUTS.toggleUnreadOnly.ariaKeyShortcuts
           }
         >
-          {t(($) => {
-            return $.chat.sidebar.unreadOnly;
-          })}
+          {t("chat.sidebar.unreadOnly")}
           <ChatThreadMenuShortcut
             shortcut={GLOBAL_KEYBOARD_SHORTCUTS.toggleUnreadOnly.binding}
           />
           <DropdownMenuRadioItemIndicator className="ml-0" />
         </DropdownMenuRadioItem>
         <DropdownMenuRadioItem value="muted" closeOnClick>
-          {t(($) => {
-            return $.chat.sidebar.muted;
-          })}
+          {t("chat.sidebar.muted")}
           <DropdownMenuRadioItemIndicator />
         </DropdownMenuRadioItem>
         <DropdownMenuRadioItem value="withArchived" closeOnClick>
@@ -1305,9 +1218,7 @@ export function ChatThreadsListMenu({
               size="icon-sm"
               iconSize="md"
               className={cn("shrink-0", touch && "min-h-11 min-w-11")}
-              aria-label={t(($) => {
-                return $.chat.sidebar.openListMenu;
-              })}
+              aria-label={t("chat.sidebar.openListMenu")}
             />
           }
         >
@@ -1337,17 +1248,13 @@ export function useChatThreadsFilterLabel(): string | null {
   const filter = useGet(chatThreadFilter$);
   switch (filter) {
     case "unread": {
-      return t(($) => {
-        return $.chat.sidebar.unreadOnly;
-      });
+      return t("chat.sidebar.unreadOnly");
     }
     case "withArchived": {
       return withArchivedLabel;
     }
     case "muted": {
-      return t(($) => {
-        return $.chat.sidebar.muted;
-      });
+      return t("chat.sidebar.muted");
     }
     case "unarchived": {
       return null;
@@ -1373,9 +1280,7 @@ function useChatThreadsFilteredTitleLabel() {
 function NewChatThreadButton() {
   const { t } = useTranslation();
   const newChatAction = useNewChatAction();
-  const newChatLabel = t(($) => {
-    return $.chat.newChat;
-  });
+  const newChatLabel = t("chat.newChat");
 
   return (
     <TooltipProvider delay={200}>
@@ -1509,9 +1414,7 @@ function UnreadChatThreadsContent({
   if (rows.data.length === 0) {
     return (
       <ChatThreadListEmptyState
-        message={t(($) => {
-          return $.chat.sidebar.noUnread;
-        })}
+        message={t("chat.sidebar.noUnread")}
         action={showAll}
       />
     );
@@ -1651,18 +1554,14 @@ function ChatThreadsViewport({
             : undefined
         }
         contentClassName={contentClassName}
-        aria-label={t(($) => {
-          return $.chat.sidebar.chatThreads;
-        })}
+        aria-label={t("chat.sidebar.chatThreads")}
         data-testid="sidebar-scroll-area"
       >
         {children}
       </OverlayScrollArea>
       {moving.state === "hasError" && (
         <p role="alert" className="px-3 py-1 text-xs text-destructive">
-          {t(($) => {
-            return $.projects.moveError;
-          })}
+          {t("projects.moveError")}
         </p>
       )}
     </div>
@@ -2009,9 +1908,7 @@ function ChatThreadListRowsView({
       </div>
       {moving.state === "hasError" && (
         <p role="alert" className="px-3 py-1 text-xs text-destructive">
-          {t(($) => {
-            return $.projects.moveError;
-          })}
+          {t("projects.moveError")}
         </p>
       )}
       {!touch && <ProjectThreadDragHint />}

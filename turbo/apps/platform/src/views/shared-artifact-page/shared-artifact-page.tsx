@@ -96,9 +96,7 @@ function ArtifactViewerActions({
           variant="quiet"
           size="icon-sm"
           showTooltip
-          aria-label={t(($) => {
-            return $.artifacts.actions.share;
-          })}
+          aria-label={t("artifacts.actions.share")}
           onClick={() => {
             detach(
               copyAttachmentLinkToClipboard(
@@ -136,9 +134,7 @@ function ArtifactViewerActions({
           iconSize="md"
           showTooltip
           disabled={enterLoadable.state === "loading"}
-          aria-label={t(($) => {
-            return $.artifacts.actions.enterFullscreen;
-          })}
+          aria-label={t("artifacts.actions.enterFullscreen")}
           onClick={() => {
             detach(enterFullscreen(pageSignal), Reason.DomCallback);
           }}
@@ -187,16 +183,10 @@ function ArtifactShareAudienceLabel({
     <>
       {" · "}
       {details.audience === "public"
-        ? t(($) => {
-            return $.artifacts.sharing.publicAccess;
-          })
+        ? t("artifacts.sharing.publicAccess")
         : details.audience === "organization"
-          ? t(($) => {
-              return $.artifacts.sharing.organization;
-            })
-          : t(($) => {
-              return $.artifacts.sharing.onlyMe;
-            })}
+          ? t("artifacts.sharing.organization")
+          : t("artifacts.sharing.onlyMe")}
     </>
   );
 }
@@ -221,9 +211,7 @@ function ArtifactVisibilityLabel({
     return (
       <>
         {" · "}
-        {t(($) => {
-          return $.artifacts.sharing.publicAccess;
-        })}
+        {t("artifacts.sharing.publicAccess")}
       </>
     );
   }
@@ -246,14 +234,8 @@ export function SharedArtifactPage({
   const exitButtonRef = useSet(viewer.fullscreen.exitButtonRef$);
   const exitFullscreen = useSet(viewer.fullscreen.exit$);
   const pageSignal = useGet(pageSignal$);
-  const exitLabel = t(($) => {
-    return $.artifacts.actions.exitFullscreen;
-  });
-  const title =
-    artifact?.filename ??
-    t(($) => {
-      return $.artifacts.title;
-    });
+  const exitLabel = t("artifacts.actions.exitFullscreen");
+  const title = artifact?.filename ?? t("artifacts.title");
   return (
     <PreserveScrollAnchor
       layoutKey={fullscreen}

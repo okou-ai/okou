@@ -32,9 +32,7 @@ export const connectDiscordFromWorks$ = command(
         toast.error(
           result.error instanceof DiscordPopupBlockedError
             ? result.error.message
-            : i18n.t(($) => {
-                return $.works.discord.authorizationError;
-              }),
+            : i18n.t("works.discord.authorizationError"),
         );
       }
       throw result.error;
@@ -65,11 +63,6 @@ export const connectDiscordAccount$ = command(
     // Both entry points use the same page. Preserve its operation lifetime so
     // a queued result can still reach a consent tab that is finishing bootstrap.
     set(replacePathSilently$, ROUTES.settingsDiscord, undefined, params);
-    set(
-      updateDocumentTitle$,
-      i18n.t(($) => {
-        return $.works.discord.connectTitle;
-      }),
-    );
+    set(updateDocumentTitle$, i18n.t("works.discord.connectTitle"));
   },
 );

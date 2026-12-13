@@ -72,12 +72,8 @@ function useGuideSteps(
       })
       .join(", "),
     saveAction,
-    clientId: t(($) => {
-      return $.remoteNetworkGuide.clientId;
-    }),
-    clientSecret: t(($) => {
-      return $.remoteNetworkGuide.clientSecret;
-    }),
+    clientId: t("remoteNetworkGuide.clientId"),
+    clientSecret: t("remoteNetworkGuide.clientSecret"),
   };
   const cloudflareStart = useCloudflareStartSteps(values);
   const cloudflareFinish = useCloudflareFinishSteps(values);
@@ -100,13 +96,9 @@ function useCloudflareStartSteps(values: {
       title: t(($) => {
         return $.remoteNetworkGuide.cf2Title;
       }, values),
-      path: t(($) => {
-        return $.remoteNetworkGuide.cf1c;
-      }),
+      path: t("remoteNetworkGuide.cf1c"),
       href: "https://dash.cloudflare.com/",
-      link: t(($) => {
-        return $.remoteNetworkGuide.openCloudflare;
-      }),
+      link: t("remoteNetworkGuide.openCloudflare"),
       actions: [
         t(($) => {
           return $.remoteNetworkGuide.cf2a;
@@ -137,41 +129,23 @@ function useCloudflareFinishSteps(values: {
       description: t(($) => {
         return $.remoteNetworkGuide.cf3b;
       }, values),
-      path: t(($) => {
-        return $.remoteNetworkGuide.cf3a;
-      }),
+      path: t("remoteNetworkGuide.cf3a"),
       rows: [
         {
-          label: t(($) => {
-            return $.remoteNetworkGuide.fieldName;
-          }),
-          value: t(($) => {
-            return $.remoteNetworkGuide.Okou;
-          }),
+          label: t("remoteNetworkGuide.fieldName"),
+          value: t("remoteNetworkGuide.Okou"),
         },
         {
-          label: t(($) => {
-            return $.remoteNetworkGuide.action;
-          }),
-          value: t(($) => {
-            return $.remoteNetworkGuide.serviceAuth;
-          }),
+          label: t("remoteNetworkGuide.action"),
+          value: t("remoteNetworkGuide.serviceAuth"),
         },
         {
-          label: t(($) => {
-            return $.remoteNetworkGuide.selector;
-          }),
-          value: t(($) => {
-            return $.remoteNetworkGuide.serviceToken;
-          }),
+          label: t("remoteNetworkGuide.selector"),
+          value: t("remoteNetworkGuide.serviceToken"),
         },
         {
-          label: t(($) => {
-            return $.remoteNetworkGuide.value;
-          }),
-          value: t(($) => {
-            return $.remoteNetworkGuide.createdToken;
-          }),
+          label: t("remoteNetworkGuide.value"),
+          value: t("remoteNetworkGuide.createdToken"),
         },
       ],
       actions: [],
@@ -216,17 +190,11 @@ function useTailscaleStartSteps(values: {
   const { t } = useTranslation();
   return [
     {
-      title: t(($) => {
-        return $.remoteNetworkGuide.downloadTailscale;
-      }),
-      description: t(($) => {
-        return $.remoteNetworkGuide.installTailscaleHelp;
-      }),
+      title: t("remoteNetworkGuide.downloadTailscale"),
+      description: t("remoteNetworkGuide.installTailscaleHelp"),
       actions: [],
       href: "https://tailscale.com/download",
-      link: t(($) => {
-        return $.remoteNetworkGuide.downloadTailscale;
-      }),
+      link: t("remoteNetworkGuide.downloadTailscale"),
     },
     {
       title: t(($) => {
@@ -269,18 +237,12 @@ function useTailscaleFinishSteps(values: {
       }, values),
       rows: [
         {
-          label: t(($) => {
-            return $.remoteNetworkGuide.authKeys;
-          }),
-          value: t(($) => {
-            return $.remoteNetworkGuide.write;
-          }),
+          label: t("remoteNetworkGuide.authKeys"),
+          value: t("remoteNetworkGuide.write"),
           copyable: true,
         },
         {
-          label: t(($) => {
-            return $.remoteNetworkGuide.tags;
-          }),
+          label: t("remoteNetworkGuide.tags"),
           value: values.tags,
           copyable: Boolean(values.tags),
         },
@@ -484,9 +446,7 @@ function GuideFooter({
         }}
       >
         {lastStep
-          ? t(($) => {
-              return $.remoteNetworkGuide.returnToForm;
-            })
+          ? t("remoteNetworkGuide.returnToForm")
           : t(($) => {
               return provider === "tailscale" && step === 0
                 ? $.remoteNetworkGuide.installedContinue
@@ -512,9 +472,7 @@ function GuideFirstStepSkip({ step }: { readonly step: number }) {
         close();
       }}
     >
-      {t(($) => {
-        return $.remoteNetworkGuide.existingCredentials;
-      })}
+      {t("remoteNetworkGuide.existingCredentials")}
     </Button>
   );
 }
@@ -530,9 +488,7 @@ export function RemoteNetworkCredentialHelp({
       type="button"
       showTooltip
       className="size-7 text-muted-foreground"
-      aria-label={t(($) => {
-        return $.remoteNetworkGuide.open;
-      })}
+      aria-label={t("remoteNetworkGuide.open")}
       onClick={(event) => {
         const field = event.currentTarget
           .closest("form")

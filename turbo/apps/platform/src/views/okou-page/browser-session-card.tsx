@@ -69,12 +69,8 @@ function BrowserSessionStatus({ live }: { readonly live: boolean }) {
         )}
       />
       {live
-        ? t(($) => {
-            return $.browserSession.status.live;
-          })
-        : t(($) => {
-            return $.browserSession.status.stopped;
-          })}
+        ? t("browserSession.status.live")
+        : t("browserSession.status.stopped")}
     </span>
   );
 }
@@ -157,9 +153,7 @@ function BrowserSessionUnavailable({
             data-browser-session-status={
               authorizationRequired ? "unauthorized" : "suspended"
             }
-            aria-label={t(($) => {
-              return $.browserSession.openAction;
-            })}
+            aria-label={t("browserSession.openAction")}
           />
         ) : (
           <button
@@ -175,12 +169,8 @@ function BrowserSessionUnavailable({
             disabled={unavailable}
             aria-label={
               unavailable
-                ? t(($) => {
-                    return $.browserSession.unavailable.title;
-                  })
-                : t(($) => {
-                    return $.browserSession.openAction;
-                  })
+                ? t("browserSession.unavailable.title")
+                : t("browserSession.openAction")
             }
             onClick={() => {
               if (signals) {
@@ -199,17 +189,13 @@ function BrowserSessionUnavailable({
     >
       <span className="flex h-10 shrink-0 w-full items-center gap-2 border-b border-border/60 bg-background/95 px-3 py-2">
         <span className="min-w-0 flex-1 truncate text-sm font-medium">
-          {t(($) => {
-            return $.browserSession.cardTitle;
-          })}
+          {t("browserSession.cardTitle")}
         </span>
         {authorizationRequired ? null : <BrowserSessionStatus live={false} />}
       </span>
       {authorizationRequired ? (
         <span className="flex aspect-[16/10] items-center justify-center px-6 text-center text-sm text-muted-foreground">
-          {t(($) => {
-            return $.browserSession.authorizationRequired;
-          })}
+          {t("browserSession.authorizationRequired")}
         </span>
       ) : (
         <BrowserSessionPreview />
@@ -297,9 +283,7 @@ function BrowserSessionCardState({
     >
       <span className="flex h-10 shrink-0 w-full items-center gap-2 border-b border-border/60 bg-background/95 px-3 py-2">
         <span className="min-w-0 flex-1 truncate text-sm font-medium">
-          {t(($) => {
-            return $.browserSession.cardTitle;
-          })}
+          {t("browserSession.cardTitle")}
         </span>
         <BrowserSessionStatus live={live} />
       </span>

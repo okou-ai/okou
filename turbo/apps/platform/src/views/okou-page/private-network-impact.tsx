@@ -54,10 +54,7 @@ export function PrivateNetworkAffectedMembers({
             (suffixCounts.get(tail) ?? 0) > 1 ? userId : `…${tail}`;
           return (
             <li key={userId}>
-              {displayName ??
-                t(($) => {
-                  return $.cloudflareAccess.nameUnavailable;
-                })}
+              {displayName ?? t("cloudflareAccess.nameUnavailable")}
               {ambiguous &&
                 t(
                   ($) => {

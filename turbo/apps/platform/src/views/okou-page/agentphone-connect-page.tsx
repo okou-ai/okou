@@ -72,9 +72,7 @@ function SmsMmsRiskNotice({ channel }: { channel: string | null }) {
   }
   return (
     <div className="w-full rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-200">
-      {t(($) => {
-        return $.connectors.providerConnect.agentphone.risk;
-      })}
+      {t("connectors.providerConnect.agentphone.risk")}
     </div>
   );
 }
@@ -94,9 +92,7 @@ function AgentPhoneSuccess({
       <ConnectErrorState
         message={connectErrorMessage(
           status.error,
-          t(($) => {
-            return $.connectors.providerConnect.agentphone.errorFallback;
-          }),
+          t("connectors.providerConnect.agentphone.errorFallback"),
         )}
       />
     );
@@ -149,9 +145,7 @@ function AgentPhoneOverview() {
       <ConnectErrorState
         message={connectErrorMessage(
           status.error,
-          t(($) => {
-            return $.connectors.providerConnect.agentphone.errorFallback;
-          }),
+          t("connectors.providerConnect.agentphone.errorFallback"),
         )}
       />
     );
@@ -167,12 +161,8 @@ function AgentPhoneOverview() {
     <>
       <MessageMark />
       <CenterText
-        title={t(($) => {
-          return $.connectors.providerConnect.agentphone.connectTitle;
-        })}
-        body={t(($) => {
-          return $.connectors.providerSettings.agentphone.description;
-        })}
+        title={t("connectors.providerConnect.agentphone.connectTitle")}
+        body={t("connectors.providerSettings.agentphone.description")}
       />
       {status.data.configured && number ? (
         <ConnectSubmitButton
@@ -185,9 +175,7 @@ function AgentPhoneOverview() {
         />
       ) : (
         <p className="text-sm text-muted-foreground">
-          {t(($) => {
-            return $.connectors.providerConnect.agentphone.unavailable;
-          })}
+          {t("connectors.providerConnect.agentphone.unavailable")}
         </p>
       )}
       <SettingsBackLink />
@@ -216,9 +204,7 @@ function WhatsappOverview() {
       <ConnectErrorState
         message={connectErrorMessage(
           status.error,
-          t(($) => {
-            return $.works.whatsapp.codeError;
-          }),
+          t("works.whatsapp.codeError"),
         )}
       />
     );
@@ -235,12 +221,8 @@ function WhatsappOverview() {
     <Dialog open={open} onOpenChange={setOpen}>
       <MessageMark />
       <CenterText
-        title={t(($) => {
-          return $.works.whatsapp.connect;
-        })}
-        body={t(($) => {
-          return $.works.whatsapp.description;
-        })}
+        title={t("works.whatsapp.connect")}
+        body={t("works.whatsapp.description")}
       />
       {status.data.configured ? (
         <ConnectSubmitButton
@@ -249,9 +231,7 @@ function WhatsappOverview() {
         />
       ) : (
         <p className="text-sm text-muted-foreground">
-          {t(($) => {
-            return $.works.whatsapp.unavailable;
-          })}
+          {t("works.whatsapp.unavailable")}
         </p>
       )}
       <SettingsBackLink />
@@ -286,9 +266,7 @@ function PhoneMismatchState({
     <>
       <MessageMark state="warning" />
       <CenterText
-        title={t(($) => {
-          return $.connectors.providerConnect.agentphone.phoneMismatchTitle;
-        })}
+        title={t("connectors.providerConnect.agentphone.phoneMismatchTitle")}
         body={t(
           ($) => {
             return $.connectors.providerConnect.agentphone
@@ -334,12 +312,8 @@ function PhoneInUseState() {
     <>
       <MessageMark state="error" />
       <CenterText
-        title={t(($) => {
-          return $.connectors.providerConnect.agentphone.phoneInUseTitle;
-        })}
-        body={t(($) => {
-          return $.connectors.providerConnect.agentphone.phoneInUseDescription;
-        })}
+        title={t("connectors.providerConnect.agentphone.phoneInUseTitle")}
+        body={t("connectors.providerConnect.agentphone.phoneInUseDescription")}
       />
       <SettingsBackLink />
     </>
@@ -381,19 +355,11 @@ function PageContent() {
     connectLoadable.state === "hasError"
       ? connectErrorMessage(
           connectLoadable.error,
-          t(($) => {
-            return $.connectors.providerConnect.agentphone.errorFallback;
-          }),
+          t("connectors.providerConnect.agentphone.errorFallback"),
         )
       : null;
   if (whatsapp && !enabled) {
-    return (
-      <ConnectErrorState
-        message={t(($) => {
-          return $.works.whatsapp.unavailable;
-        })}
-      />
-    );
+    return <ConnectErrorState message={t("works.whatsapp.unavailable")} />;
   }
   if (
     !["handle", "agent", "ts", "sig", "channel"].some((key) => {
@@ -410,9 +376,7 @@ function PageContent() {
       <ConnectErrorState
         message={connectErrorMessage(
           statusLoadable.error,
-          t(($) => {
-            return $.connectors.providerConnect.agentphone.errorFallback;
-          }),
+          t("connectors.providerConnect.agentphone.errorFallback"),
         )}
       />
     );

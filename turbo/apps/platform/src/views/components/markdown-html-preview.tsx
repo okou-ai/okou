@@ -15,9 +15,7 @@ export function MarkdownHtmlPreview({
     return (
       <div data-markdown-ui data-html-preview-status="error">
         <p role="status" className="text-sm text-muted-foreground">
-          {t(($) => {
-            return $.shared.htmlPreview.loadError;
-          })}
+          {t("shared.htmlPreview.loadError")}
         </p>
         <MarkdownCodeBlock>
           <code>{signals.html}</code>
@@ -35,9 +33,7 @@ export function MarkdownHtmlPreview({
     >
       <iframe
         ref={setFrame}
-        title={t(($) => {
-          return $.shared.htmlPreview.label;
-        })}
+        title={t("shared.htmlPreview.label")}
         sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
         referrerPolicy="no-referrer"
         className="block w-full border-0"

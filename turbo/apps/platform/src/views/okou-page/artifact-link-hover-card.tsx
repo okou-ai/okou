@@ -207,9 +207,7 @@ function ArtifactHoverCardPrimaryAction({
         className={buttonVariants({ variant: "quiet", size: "xs" })}
       >
         <ExternalLink size={16} />
-        {t(($) => {
-          return $.artifacts.actions.openNewTab;
-        })}
+        {t("artifacts.actions.openNewTab")}
       </a>
     );
   }
@@ -217,18 +215,14 @@ function ArtifactHoverCardPrimaryAction({
     return (
       <Button type="button" variant="quiet" size="xs" onClick={onOpenPreview}>
         <Eye size={16} />
-        {t(($) => {
-          return $.artifacts.preview.badge;
-        })}
+        {t("artifacts.preview.badge")}
       </Button>
     );
   }
   return (
     <Button type="button" variant="quiet" size="xs" onClick={onDirectDownload}>
       <Download size={16} />
-      {t(($) => {
-        return $.artifacts.actions.download;
-      })}
+      {t("artifacts.actions.download")}
     </Button>
   );
 }
@@ -244,12 +238,8 @@ function ArtifactHoverCardCopyButton({
   const copiedUrl = useGet(copiedArtifactHoverCardUrl$);
   const copied = copiedUrl === copyTarget;
   const label = copied
-    ? t(($) => {
-        return $.artifacts.sharing.copied;
-      })
-    : t(($) => {
-        return $.artifacts.sharing.copyLink;
-      });
+    ? t("artifacts.sharing.copied")
+    : t("artifacts.sharing.copyLink");
   return (
     <Button
       showTooltip
@@ -307,9 +297,7 @@ function ArtifactHoverCardTrailingActions({
         className="size-7"
         shareUrl={shareUrl}
         url={url}
-        ariaLabel={t(($) => {
-          return $.artifacts.actions.shareArtifact;
-        })}
+        ariaLabel={t("artifacts.actions.shareArtifact")}
         onOpenChange={(open) => {
           setSubmenuOpen("share", open);
         }}
@@ -317,9 +305,7 @@ function ArtifactHoverCardTrailingActions({
       <ArtifactDownloadMenu
         surface="hover_card"
         className="size-7"
-        ariaLabel={t(($) => {
-          return $.artifacts.actions.downloadArtifact;
-        })}
+        ariaLabel={t("artifacts.actions.downloadArtifact")}
         artifactKind={artifactKind}
         contentType={contentType}
         previewKind={previewKind}

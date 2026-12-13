@@ -120,18 +120,10 @@ function useQuestCopy(): Record<GetStartedQuestKey, QuestCopy> {
   const assistantName = useGet(assistantName$);
   return {
     connector: {
-      name: t(($) => {
-        return $.chat.homePage.getStarted.connector.name;
-      }),
-      description: t(($) => {
-        return $.chat.homePage.getStarted.connector.description;
-      }),
-      unit: t(($) => {
-        return $.chat.homePage.getStarted.connector.unit;
-      }),
-      action: t(($) => {
-        return $.chat.homePage.getStarted.connector.action;
-      }),
+      name: t("chat.homePage.getStarted.connector.name"),
+      description: t("chat.homePage.getStarted.connector.description"),
+      unit: t("chat.homePage.getStarted.connector.unit"),
+      action: t("chat.homePage.getStarted.connector.action"),
     },
     slack: {
       name: t(
@@ -140,18 +132,12 @@ function useQuestCopy(): Record<GetStartedQuestKey, QuestCopy> {
         },
         { assistantName },
       ),
-      description: t(($) => {
-        return $.chat.homePage.getStarted.slack.description;
-      }),
+      description: t("chat.homePage.getStarted.slack.description"),
       unit: null,
-      action: t(($) => {
-        return $.chat.homePage.getStarted.slack.action;
-      }),
+      action: t("chat.homePage.getStarted.slack.action"),
     },
     imessage: {
-      name: t(($) => {
-        return $.chat.homePage.getStarted.imessage.name;
-      }),
+      name: t("chat.homePage.getStarted.imessage.name"),
       description: t(
         ($) => {
           return $.chat.homePage.getStarted.imessage.description;
@@ -159,49 +145,25 @@ function useQuestCopy(): Record<GetStartedQuestKey, QuestCopy> {
         { assistantName },
       ),
       unit: null,
-      action: t(($) => {
-        return $.chat.homePage.getStarted.imessage.action;
-      }),
+      action: t("chat.homePage.getStarted.imessage.action"),
     },
     workflow: {
-      name: t(($) => {
-        return $.chat.homePage.getStarted.workflow.name;
-      }),
-      description: t(($) => {
-        return $.chat.homePage.getStarted.workflow.description;
-      }),
+      name: t("chat.homePage.getStarted.workflow.name"),
+      description: t("chat.homePage.getStarted.workflow.description"),
       unit: null,
-      action: t(($) => {
-        return $.chat.homePage.getStarted.workflow.action;
-      }),
+      action: t("chat.homePage.getStarted.workflow.action"),
     },
     invite: {
-      name: t(($) => {
-        return $.chat.homePage.getStarted.invite.name;
-      }),
-      description: t(($) => {
-        return $.chat.homePage.getStarted.invite.description;
-      }),
-      unit: t(($) => {
-        return $.chat.homePage.getStarted.invite.unit;
-      }),
-      action: t(($) => {
-        return $.chat.homePage.getStarted.invite.action;
-      }),
+      name: t("chat.homePage.getStarted.invite.name"),
+      description: t("chat.homePage.getStarted.invite.description"),
+      unit: t("chat.homePage.getStarted.invite.unit"),
+      action: t("chat.homePage.getStarted.invite.action"),
     },
     checkin: {
-      name: t(($) => {
-        return $.chat.homePage.getStarted.checkin.name;
-      }),
-      description: t(($) => {
-        return $.chat.homePage.getStarted.checkin.description;
-      }),
-      unit: t(($) => {
-        return $.chat.homePage.getStarted.checkin.unit;
-      }),
-      action: t(($) => {
-        return $.chat.homePage.getStarted.checkin.action;
-      }),
+      name: t("chat.homePage.getStarted.checkin.name"),
+      description: t("chat.homePage.getStarted.checkin.description"),
+      unit: t("chat.homePage.getStarted.checkin.unit"),
+      action: t("chat.homePage.getStarted.checkin.action"),
     },
   };
 }
@@ -321,11 +283,7 @@ function useQuestState(
         )}`
       : counts;
   }
-  return completedWithoutCredits
-    ? t(($) => {
-        return $.activity.statuses.completed;
-      })
-    : null;
+  return completedWithoutCredits ? t("activity.statuses.completed") : null;
 }
 
 function displayedQuestCredits(quest: GetStartedQuest, done: boolean) {
@@ -357,9 +315,7 @@ function QuestRowBody({
   // instruction.
   const name =
     quest.key === "checkin" && done
-      ? t(($) => {
-          return $.chat.homePage.getStarted.checkedIn;
-        })
+      ? t("chat.homePage.getStarted.checkedIn")
       : copy.name;
   return (
     <>
@@ -395,9 +351,7 @@ function QuestRowBody({
         {!pending && done && <Check className="shrink-0 text-chart-green" />}
         {!pending && quest.status === "inReview" && (
           <span className="text-xs text-muted-foreground">
-            {t(($) => {
-              return $.chat.homePage.getStarted.inReview;
-            })}
+            {t("chat.homePage.getStarted.inReview")}
           </span>
         )}
         {(actionable || pending) && copy.action !== null && (
@@ -535,20 +489,14 @@ function RewardsNote() {
         }}
         aria-expanded={open}
       >
-        <span>
-          {t(($) => {
-            return $.chat.homePage.getStarted.howRewardsWork;
-          })}
-        </span>
+        <span>{t("chat.homePage.getStarted.howRewardsWork")}</span>
         <ChevronRight
           className={`transition-transform ${open ? "rotate-90" : ""}`}
         />
       </button>
       {open && (
         <p className="px-3 pb-1 text-xs leading-[1.5] text-muted-foreground">
-          {t(($) => {
-            return $.chat.homePage.getStarted.rewardsNote;
-          })}
+          {t("chat.homePage.getStarted.rewardsNote")}
         </p>
       )}
     </div>
@@ -667,9 +615,7 @@ function GetStartedEntrySkeleton() {
     >
       <QuestRing completed={0} total={1} />
       <span className="text-[13px] font-medium">
-        {t(($) => {
-          return $.chat.homePage.getStarted.title;
-        })}
+        {t("chat.homePage.getStarted.title")}
       </span>
       <span aria-hidden="true" className="h-4 w-px shrink-0 bg-divider" />
       <Skeleton aria-hidden="true" className="h-3 rounded">
@@ -758,9 +704,7 @@ function GetStartedMenu() {
         >
           <QuestRing completed={summary.completed} total={summary.total} />
           <span className="text-[13px] font-medium">
-            {t(($) => {
-              return $.chat.homePage.getStarted.title;
-            })}
+            {t("chat.homePage.getStarted.title")}
           </span>
           <span aria-hidden="true" className="h-4 w-px shrink-0 bg-divider" />
           <span className="text-xs font-semibold tabular-nums text-muted-foreground">

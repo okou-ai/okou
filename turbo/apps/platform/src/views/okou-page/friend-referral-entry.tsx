@@ -25,9 +25,7 @@ export function FriendReferralEntry() {
             <IconButton
               type="button"
               showTooltip
-              aria-label={t(($) => {
-                return $.friendReferrals.title;
-              })}
+              aria-label={t("friendReferrals.title")}
               className="size-8 shrink-0 text-muted-foreground"
             />
           }

@@ -130,20 +130,12 @@ function ChannelButtonContent({
   const { t } = useTranslation();
   const label =
     channel === "slack"
-      ? t(($) => {
-          return $.onboarding.sourcesFirst.slack.name;
-        })
+      ? t("onboarding.sourcesFirst.slack.name")
       : channel === "telegram"
-        ? t(($) => {
-            return $.onboarding.sourcesFirst.slack.otherTelegram;
-          })
+        ? t("onboarding.sourcesFirst.slack.otherTelegram")
         : channel === "discord"
-          ? t(($) => {
-              return $.works.discord.title;
-            })
-          : t(($) => {
-              return $.onboarding.sourcesFirst.slack.otherTeams;
-            });
+          ? t("works.discord.title")
+          : t("onboarding.sourcesFirst.slack.otherTeams");
   return (
     <>
       {channel === "discord" ? (
@@ -155,9 +147,7 @@ function ChannelButtonContent({
       {connected && (
         <>
           <span className="sr-only">
-            {t(($) => {
-              return $.onboarding.sourcesFirst.slack.otherAdded;
-            })}
+            {t("onboarding.sourcesFirst.slack.otherAdded")}
           </span>
           <Check size={16} aria-hidden="true" />
         </>
@@ -191,16 +181,10 @@ function InstalledChannelButton({
       aria-label={
         channel === "slack"
           ? connected
-            ? t(($) => {
-                return $.onboarding.sourcesFirst.slack.connectedStatus;
-              })
+            ? t("onboarding.sourcesFirst.slack.connectedStatus")
             : state.kind === "connect"
-              ? t(($) => {
-                  return $.onboarding.sourcesFirst.slack.connectAction;
-                })
-              : t(($) => {
-                  return $.onboarding.sourcesFirst.slack.add;
-                })
+              ? t("onboarding.sourcesFirst.slack.connectAction")
+              : t("onboarding.sourcesFirst.slack.add")
           : undefined
       }
       disabled={actionUrl === null}
@@ -248,9 +232,7 @@ function TelegramButton({ connected }: { readonly connected: boolean }) {
       (connection.state === "hasError" ||
         (connection.state === "hasData" && !connection.data)) ? (
         <p role="status" className="text-xs text-muted-foreground">
-          {t(($) => {
-            return $.connectors.providerConnect.telegram.interrupted;
-          })}
+          {t("connectors.providerConnect.telegram.interrupted")}
         </p>
       ) : null}
     </div>
@@ -330,24 +312,18 @@ function InlineImessageConnection() {
       </div>
       {!mobile && (
         <p className="mb-5 text-sm text-muted-foreground">
-          {t(($) => {
-            return $.onboarding.sourcesFirst.chatChannels.imessageCopy;
-          })}
+          {t("onboarding.sourcesFirst.chatChannels.imessageCopy")}
         </p>
       )}
       {status?.linked ? (
         <p className="flex items-center gap-2 text-sm" role="status">
           <Check size={16} aria-hidden="true" />
-          {t(($) => {
-            return $.onboarding.sourcesFirst.chatChannels.imessageConnected;
-          })}
+          {t("onboarding.sourcesFirst.chatChannels.imessageConnected")}
         </p>
       ) : code?.kind === "ready" && status?.agentPhoneNumber ? (
         <>
           <p className="mb-3 text-sm text-muted-foreground max-sm:hidden pointer-coarse:hidden">
-            {t(($) => {
-              return $.onboarding.sourcesFirst.chatChannels.imessageScan;
-            })}
+            {t("onboarding.sourcesFirst.chatChannels.imessageScan")}
           </p>
           <AgentPhoneConnectionCodeContent
             phoneNumber={status.agentPhoneNumber}
@@ -361,9 +337,7 @@ function InlineImessageConnection() {
       ) : code?.kind === "expired" ? (
         <div className="flex min-h-40 flex-col items-center justify-center gap-3">
           <p className="text-sm text-muted-foreground" role="status">
-            {t(($) => {
-              return $.onboarding.sourcesFirst.chatChannels.imessageExpired;
-            })}
+            {t("onboarding.sourcesFirst.chatChannels.imessageExpired")}
           </p>
           <Button
             type="button"
@@ -371,9 +345,7 @@ function InlineImessageConnection() {
             size="sm"
             onClick={createCode}
           >
-            {t(($) => {
-              return $.onboarding.sourcesFirst.chatChannels.imessageRefresh;
-            })}
+            {t("onboarding.sourcesFirst.chatChannels.imessageRefresh")}
           </Button>
         </div>
       ) : codeLoadable.state === "hasError" ? (
@@ -385,9 +357,7 @@ function InlineImessageConnection() {
               return $.onboarding.sourcesFirst.slack.channelUnavailable;
             },
             {
-              channel: t(($) => {
-                return $.onboarding.sourcesFirst.slack.otherImessage;
-              }),
+              channel: t("onboarding.sourcesFirst.slack.otherImessage"),
             },
           )}
         </p>
@@ -444,36 +414,20 @@ export function OnboardingSlackPage() {
       totalSteps={flow.totalSteps}
       title={
         connected
-          ? t(($) => {
-              return $.onboarding.sourcesFirst.chatChannels.connectedTitle;
-            })
-          : t(($) => {
-              return $.onboarding.sourcesFirst.chatChannels.title;
-            })
+          ? t("onboarding.sourcesFirst.chatChannels.connectedTitle")
+          : t("onboarding.sourcesFirst.chatChannels.title")
       }
-      description={t(($) => {
-        return $.onboarding.sourcesFirst.chatChannels.copy;
-      })}
+      description={t("onboarding.sourcesFirst.chatChannels.copy")}
       mobileTitle={
         connected
-          ? t(($) => {
-              return $.onboarding.sourcesFirst.chatChannels.connectedTitle;
-            })
-          : t(($) => {
-              return $.onboarding.sourcesFirst.mobile.channelsTitle;
-            })
+          ? t("onboarding.sourcesFirst.chatChannels.connectedTitle")
+          : t("onboarding.sourcesFirst.mobile.channelsTitle")
       }
-      mobileDescription={t(($) => {
-        return $.onboarding.sourcesFirst.mobile.channelsCopy;
-      })}
-      primaryLabel={t(($) => {
-        return $.onboarding.sourcesFirst.common.continue;
-      })}
+      mobileDescription={t("onboarding.sourcesFirst.mobile.channelsCopy")}
+      primaryLabel={t("onboarding.sourcesFirst.common.continue")}
       onPrimary={flow.goNext}
       primaryDisabled={!connected}
-      secondaryLabel={t(($) => {
-        return $.onboarding.sourcesFirst.common.notNow;
-      })}
+      secondaryLabel={t("onboarding.sourcesFirst.common.notNow")}
       onSecondary={flow.goSkip}
       onBack={flow.goBack}
     >
@@ -481,9 +435,7 @@ export function OnboardingSlackPage() {
         <InlineImessageConnection />
         <div>
           <p className="mb-2 text-xs text-muted-foreground">
-            {t(($) => {
-              return $.onboarding.sourcesFirst.chatChannels.othersLabel;
-            })}
+            {t("onboarding.sourcesFirst.chatChannels.othersLabel")}
           </p>
           <div className={cn("gap-2", mobile ? "grid" : "flex")}>
             <InstalledChannelButton channel="slack" state={slack} />
@@ -494,15 +446,11 @@ export function OnboardingSlackPage() {
           <div className="mt-2 space-y-1">
             <ChannelNote
               state={slack}
-              channel={t(($) => {
-                return $.onboarding.sourcesFirst.slack.name;
-              })}
+              channel={t("onboarding.sourcesFirst.slack.name")}
             />
             <ChannelNote
               state={teams}
-              channel={t(($) => {
-                return $.onboarding.sourcesFirst.slack.otherTeams;
-              })}
+              channel={t("onboarding.sourcesFirst.slack.otherTeams")}
             />
           </div>
         </div>

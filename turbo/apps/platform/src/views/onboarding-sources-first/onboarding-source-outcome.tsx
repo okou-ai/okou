@@ -188,9 +188,7 @@ export function OnboardingSourceOutcome({
   return mobile ? (
     <details className="mt-5 rounded-xl border border-border px-4 py-3">
       <summary className="cursor-default text-sm hover:text-muted-foreground">
-        {t(($) => {
-          return $.onboarding.sourcesFirst.outcomes.expandLabel;
-        })}
+        {t("onboarding.sourcesFirst.outcomes.expandLabel")}
       </summary>
       <div className="mt-3">{figure}</div>
     </details>

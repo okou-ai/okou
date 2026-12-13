@@ -66,27 +66,15 @@ function EffortScaleLabels() {
   return (
     <div className="pointer-events-none mb-2 flex select-none items-start justify-between gap-3 text-xs text-muted-foreground">
       <div className="flex flex-col gap-0.5">
-        <span>
-          {t(($) => {
-            return $.settings.models.picker.effortScale.faster;
-          })}
-        </span>
+        <span>{t("settings.models.picker.effortScale.faster")}</span>
         <span className="text-[11px] text-gray-700">
-          {t(($) => {
-            return $.settings.models.picker.effortScale.lowerUsage;
-          })}
+          {t("settings.models.picker.effortScale.lowerUsage")}
         </span>
       </div>
       <div className="flex flex-col gap-0.5 text-right">
-        <span>
-          {t(($) => {
-            return $.settings.models.picker.effortScale.smarter;
-          })}
-        </span>
+        <span>{t("settings.models.picker.effortScale.smarter")}</span>
         <span className="text-[11px] text-gray-700">
-          {t(($) => {
-            return $.settings.models.picker.effortScale.higherUsage;
-          })}
+          {t("settings.models.picker.effortScale.higherUsage")}
         </span>
       </div>
     </div>
@@ -109,9 +97,7 @@ export function ChatEffortSettings({
 }) {
   const { t } = useTranslation();
   const { efforts, effort: value } = useChatEffort(selection);
-  const label = t(($) => {
-    return $.settings.models.picker.effort;
-  });
+  const label = t("settings.models.picker.effort");
   if (efforts.length === 0 || value === undefined) {
     return null;
   }
@@ -166,9 +152,7 @@ export function ChatFastSetting({
   onChange: (selection: ModelProviderSelection) => void;
 }) {
   const { t } = useTranslation();
-  const label = t(($) => {
-    return $.settings.models.picker.fastMode;
-  });
+  const label = t("settings.models.picker.fastMode");
   return (
     <Field.Root className="flex items-center justify-between gap-3 px-2 py-3">
       <div className="flex min-w-0 items-start gap-2">
@@ -213,9 +197,7 @@ export function ChatSpeedSetting({
   onChange: (selection: ModelProviderSelection) => void;
 }) {
   const { t } = useTranslation();
-  const label = t(($) => {
-    return $.settings.models.picker.speed;
-  });
+  const label = t("settings.models.picker.speed");
   const speed = selection.codexServiceTier ?? "standard";
   return (
     <div className="border-t border-divider px-2 py-2">
@@ -236,30 +218,22 @@ export function ChatSpeedSetting({
         }}
       >
         <SegmentControlItem value="standard" className="flex-1">
-          {t(($) => {
-            return $.settings.models.picker.standard;
-          })}
+          {t("settings.models.picker.standard")}
         </SegmentControlItem>
         {fastImpact !== null && (
           <SegmentControlItem value="fast" className="flex-1">
-            {t(($) => {
-              return $.settings.models.picker.fast;
-            })}
+            {t("settings.models.picker.fast")}
           </SegmentControlItem>
         )}
         <SegmentControlItem value="ultrafast" className="flex-1">
-          {t(($) => {
-            return $.settings.models.picker.ultrafast;
-          })}
+          {t("settings.models.picker.ultrafast")}
         </SegmentControlItem>
       </SegmentControl>
       {speed !== "standard" && (
         <div className="mt-1 text-[11px] text-gray-700">
           {speed === "fast"
             ? fastImpact
-            : t(($) => {
-                return $.settings.models.picker.ultrafastUsage;
-              })}
+            : t("settings.models.picker.ultrafastUsage")}
         </div>
       )}
     </div>

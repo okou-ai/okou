@@ -24,27 +24,15 @@ function useHostedSiteAccessDescription(
   const { t } = useTranslation();
   return reason === "authenticate"
     ? signedIn
-      ? t(($) => {
-          return $.artifacts.access.websiteAuthenticationSignedInDescription;
-        })
-      : t(($) => {
-          return $.artifacts.access.websiteAuthenticationDescription;
-        })
+      ? t("artifacts.access.websiteAuthenticationSignedInDescription")
+      : t("artifacts.access.websiteAuthenticationDescription")
     : reason === "expired"
-      ? t(($) => {
-          return $.artifacts.access.sessionExpiredDescription;
-        })
+      ? t("artifacts.access.sessionExpiredDescription")
       : reason === "unavailable"
-        ? t(($) => {
-            return $.artifacts.access.websiteUnavailableDescription;
-          })
+        ? t("artifacts.access.websiteUnavailableDescription")
         : signedIn
-          ? t(($) => {
-              return $.artifacts.access.signedInDescription;
-            })
-          : t(($) => {
-              return $.artifacts.access.description;
-            });
+          ? t("artifacts.access.signedInDescription")
+          : t("artifacts.access.description");
 }
 
 export function HostedSiteAccessCard({
@@ -71,19 +59,11 @@ export function HostedSiteAccessCard({
       <ResourceAccessCard
         title={title}
         description={description}
-        help={
-          reason === "denied"
-            ? t(($) => {
-                return $.artifacts.access.help;
-              })
-            : undefined
-        }
+        help={reason === "denied" ? t("artifacts.access.help") : undefined}
         email={user?.primaryEmailAddress?.emailAddress}
         error={
           switching.state === "hasError"
-            ? t(($) => {
-                return $.artifacts.access.switchAccountFailed;
-              })
+            ? t("artifacts.access.switchAccountFailed")
             : undefined
         }
       >
@@ -96,12 +76,8 @@ export function HostedSiteAccessCard({
           >
             {!user && <LogIn aria-hidden />}
             {user
-              ? t(($) => {
-                  return $.artifacts.access.continue;
-                })
-              : t(($) => {
-                  return $.artifacts.access.signIn;
-                })}
+              ? t("artifacts.access.continue")
+              : t("artifacts.access.signIn")}
           </a>
         )}
         {target && showRetry && !showAuthorizationLink && (
@@ -109,9 +85,7 @@ export function HostedSiteAccessCard({
             href={target.href}
             className={buttonVariants({ variant: "neutral" })}
           >
-            {t(($) => {
-              return $.artifacts.library.retry;
-            })}
+            {t("artifacts.library.retry")}
           </a>
         )}
         {user && reason !== "unavailable" && (
@@ -127,9 +101,7 @@ export function HostedSiteAccessCard({
             }}
           >
             <ArrowRightLeft aria-hidden />
-            {t(($) => {
-              return $.artifacts.access.switchAccount;
-            })}
+            {t("artifacts.access.switchAccount")}
           </Button>
         )}
       </ResourceAccessCard>
@@ -160,9 +132,7 @@ export function HostedSiteAccessPage({
           <ProductBrandMark size="small" />
         </a>
         <h1 className="min-w-0 flex-1 truncate text-sm font-medium">
-          {t(($) => {
-            return $.artifacts.templates.website;
-          })}
+          {t("artifacts.templates.website")}
         </h1>
         <a
           href="/"

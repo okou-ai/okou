@@ -56,11 +56,7 @@ export function createHostedSiteBannerSignals(
         signal,
       );
       await set(refreshBanner$, signal);
-      toast.success(
-        i18n.t(($) => {
-          return $.artifacts.siteBanner.updated;
-        }),
-      );
+      toast.success(i18n.t("artifacts.siteBanner.updated"));
     },
   );
   return { banner$, changeBanner$ };

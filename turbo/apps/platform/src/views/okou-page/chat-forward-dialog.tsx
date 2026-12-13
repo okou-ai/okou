@@ -73,9 +73,7 @@ export function ChatForwardDialog({
               {target ? (
                 <ForwardTargetContent target={target} />
               ) : (
-                t(($) => {
-                  return $.chat.forward.title;
-                })
+                t("chat.forward.title")
               )}
             </DialogTitle>
           </div>
@@ -105,9 +103,7 @@ export function ChatForwardDialog({
                 <ArrowUpRight size={14} className="shrink-0" />
               </Link>
             ) : (
-              t(($) => {
-                return $.chat.fork.description;
-              })
+              t("chat.fork.description")
             )}
           </DialogDescription>
         </DialogHeader>
@@ -117,9 +113,7 @@ export function ChatForwardDialog({
           <p role="alert" className="text-sm text-muted-foreground">
             {prepared.error instanceof Error
               ? prepared.error.message
-              : t(($) => {
-                  return $.global.errors.requestFailed;
-                })}
+              : t("global.errors.requestFailed")}
           </p>
         ) : (
           <div className="flex min-h-40 items-center justify-center text-muted-foreground">

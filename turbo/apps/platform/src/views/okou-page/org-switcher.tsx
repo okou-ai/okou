@@ -53,12 +53,8 @@ function InvitationRow({ invitation }: { invitation: WorkspaceInvitation }) {
       >
         <Mail size={13} />
         {isAccepting
-          ? t(($) => {
-              return $.appShell.sidebar.workspaceSwitcher.joining;
-            })
-          : t(($) => {
-              return $.appShell.sidebar.workspaceSwitcher.join;
-            })}
+          ? t("appShell.sidebar.workspaceSwitcher.joining")
+          : t("appShell.sidebar.workspaceSwitcher.join")}
       </Button>
     </div>
   );
@@ -85,12 +81,8 @@ function CreateWorkspaceMenuItem() {
         <Plus size={18} className="shrink-0" />
         <span>
           {creatingOrg
-            ? t(($) => {
-                return $.appShell.sidebar.workspaceSwitcher.creating;
-              })
-            : t(($) => {
-                return $.appShell.sidebar.workspaceSwitcher.create;
-              })}
+            ? t("appShell.sidebar.workspaceSwitcher.creating")
+            : t("appShell.sidebar.workspaceSwitcher.create")}
         </span>
       </DropdownMenuItem>
     </div>
@@ -191,9 +183,7 @@ function OrgDropdownBody() {
   const clerk = clerkLoadable.state === "hasData" ? clerkLoadable.data : null;
   const orgName =
     currentOrg?.name ??
-    t(($) => {
-      return $.appShell.sidebar.workspaceSwitcher.organizationFallback;
-    });
+    t("appShell.sidebar.workspaceSwitcher.organizationFallback");
   const memberships = clerk?.user?.organizationMemberships ?? [];
   const currentOrgId = clerk?.organization?.id;
 
@@ -273,9 +263,7 @@ export function OrgSwitcherCompact() {
   const { t } = useTranslation();
   const orgName =
     currentOrg?.name ??
-    t(($) => {
-      return $.appShell.sidebar.workspaceSwitcher.organizationFallback;
-    });
+    t("appShell.sidebar.workspaceSwitcher.organizationFallback");
 
   return (
     <DropdownMenu>
@@ -284,9 +272,7 @@ export function OrgSwitcherCompact() {
           <Button
             showTooltip
             type="button"
-            aria-label={t(($) => {
-              return $.appShell.sidebar.workspaceSwitcher.switch;
-            })}
+            aria-label={t("appShell.sidebar.workspaceSwitcher.switch")}
             variant="quiet"
             size="icon"
             className="relative"
@@ -316,9 +302,7 @@ export function OrgSwitcher() {
   const { t } = useTranslation();
   const orgName =
     currentOrg?.name ??
-    t(($) => {
-      return $.appShell.sidebar.workspaceSwitcher.organizationFallback;
-    });
+    t("appShell.sidebar.workspaceSwitcher.organizationFallback");
 
   return (
     <div>
@@ -327,9 +311,7 @@ export function OrgSwitcher() {
           render={
             <button
               type="button"
-              aria-label={t(($) => {
-                return $.appShell.sidebar.workspaceSwitcher.switch;
-              })}
+              aria-label={t("appShell.sidebar.workspaceSwitcher.switch")}
               className="w-full flex items-center gap-2.5 px-2 py-2 rounded-lg hover:bg-state-hover text-sidebar-foreground transition-colors"
             />
           }

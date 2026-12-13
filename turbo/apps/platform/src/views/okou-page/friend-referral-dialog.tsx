@@ -46,15 +46,9 @@ function ReferralSteps() {
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
   const steps = [
-    t(($) => {
-      return $.friendReferrals.stepSignUp;
-    }),
-    t(($) => {
-      return $.friendReferrals.stepUsagePack;
-    }),
-    t(($) => {
-      return $.friendReferrals.stepUpgrade;
-    }),
+    t("friendReferrals.stepSignUp"),
+    t("friendReferrals.stepUsagePack"),
+    t("friendReferrals.stepUpgrade"),
   ];
   return (
     <ol className="grid grid-cols-3 gap-5">
@@ -96,12 +90,7 @@ function ReferralStat({
 function FriendReferralSkeleton() {
   const { t } = useTranslation();
   return (
-    <div
-      role="status"
-      aria-label={t(($) => {
-        return $.friendReferrals.loading;
-      })}
-    >
+    <div role="status" aria-label={t("friendReferrals.loading")}>
       <div className="grid gap-5" aria-hidden="true">
         <Skeleton className="h-9 w-full" />
         <div className="grid grid-cols-2 gap-5">
@@ -133,34 +122,22 @@ function FriendReferralDetails({
           }}
         >
           {copied ? <Check className="size-4" /> : <Link className="size-4" />}
-          {copied
-            ? t(($) => {
-                return $.friendReferrals.copied;
-              })
-            : t(($) => {
-                return $.friendReferrals.copyLink;
-              })}
+          {copied ? t("friendReferrals.copied") : t("friendReferrals.copyLink")}
         </Button>
         {copyState.state === "hasData" && !copyState.data && (
           <p className="text-center text-xs text-destructive" role="alert">
-            {t(($) => {
-              return $.friendReferrals.copyFailed;
-            })}
+            {t("friendReferrals.copyFailed")}
           </p>
         )}
       </div>
       <div className="grid grid-cols-2 gap-5">
         <ReferralStat
           value={data.registeredCount}
-          label={t(($) => {
-            return $.friendReferrals.registered;
-          })}
+          label={t("friendReferrals.registered")}
         />
         <ReferralStat
           value={data.earnedCredits}
-          label={t(($) => {
-            return $.friendReferrals.earned;
-          })}
+          label={t("friendReferrals.earned")}
         />
       </div>
     </>
@@ -185,15 +162,9 @@ function FriendReferralContent({
     <>
       <ReferralFigure />
       <DialogHeader className="gap-1 sm:text-center">
-        <DialogTitle>
-          {t(($) => {
-            return $.friendReferrals.dialogTitle;
-          })}
-        </DialogTitle>
+        <DialogTitle>{t("friendReferrals.dialogTitle")}</DialogTitle>
         <DialogDescription className="text-xs">
-          {t(($) => {
-            return $.friendReferrals.description;
-          })}
+          {t("friendReferrals.description")}
         </DialogDescription>
       </DialogHeader>
       <ReferralSteps />
@@ -201,23 +172,17 @@ function FriendReferralContent({
       {failed && (
         <div className="grid justify-items-center gap-3">
           <p className="text-xs text-destructive" role="alert">
-            {t(($) => {
-              return $.friendReferrals.loadFailed;
-            })}
+            {t("friendReferrals.loadFailed")}
           </p>
           <Button variant="outline" onClick={onRetry}>
-            {t(($) => {
-              return $.friendReferrals.retry;
-            })}
+            {t("friendReferrals.retry")}
           </Button>
         </div>
       )}
       {!loading && !failed && data && <FriendReferralDetails data={data} />}
       <div className="h-px bg-divider" />
       <p className="text-center text-xs leading-relaxed text-gray-700">
-        {t(($) => {
-          return $.friendReferrals.terms;
-        })}
+        {t("friendReferrals.terms")}
       </p>
     </>
   );

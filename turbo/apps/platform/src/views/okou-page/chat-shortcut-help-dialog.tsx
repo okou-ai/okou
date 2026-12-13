@@ -177,89 +177,37 @@ function translatedSectionTitles(): Readonly<
   Record<ShortcutSectionTitleId, string>
 > {
   return {
-    composer: i18n.t(($) => {
-      return $.appShell.shortcutHelp.sections.composer;
-    }),
-    global: i18n.t(($) => {
-      return $.appShell.shortcutHelp.sections.global;
-    }),
-    messages: i18n.t(($) => {
-      return $.appShell.shortcutHelp.sections.messages;
-    }),
-    pinned: i18n.t(($) => {
-      return $.chat.sidebar.pinned;
-    }),
+    composer: i18n.t("appShell.shortcutHelp.sections.composer"),
+    global: i18n.t("appShell.shortcutHelp.sections.global"),
+    messages: i18n.t("appShell.shortcutHelp.sections.messages"),
+    pinned: i18n.t("chat.sidebar.pinned"),
   };
 }
 
 function translatedShortcutLabels(): Readonly<Record<ShortcutLabelId, string>> {
   return {
-    blurComposer: i18n.t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.blurComposer;
-    }),
-    changeIcon: i18n.t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.changeIcon;
-    }),
-    clearIcon: i18n.t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.clearIcon;
-    }),
-    collapseProject: i18n.t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.collapseProject;
-    }),
-    expandProject: i18n.t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.expandProject;
-    }),
-    movePinDown: i18n.t(($) => {
-      return $.chat.sidebar.movePinDown;
-    }),
-    movePinUp: i18n.t(($) => {
-      return $.chat.sidebar.movePinUp;
-    }),
-    newChat: i18n.t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.newChat;
-    }),
-    nextThread: i18n.t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.nextThread;
-    }),
-    openFirstThread: i18n.t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.openFirstThread;
-    }),
-    previousThread: i18n.t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.previousThread;
-    }),
-    renameChat: i18n.t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.renameChat;
-    }),
-    scrollBottom: i18n.t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.scrollBottom;
-    }),
-    scrollTop: i18n.t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.scrollTop;
-    }),
-    searchWorkspace: i18n.t(($) => {
-      return $.appShell.sidebar.searchWorkspace;
-    }),
-    sendMessage: i18n.t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.sendMessage;
-    }),
-    setIcon: i18n.t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.setIcon;
-    }),
-    showShortcuts: i18n.t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.showShortcuts;
-    }),
-    toggleSidebar: i18n.t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.toggleSidebar;
-    }),
-    togglePin: i18n.t(($) => {
-      return $.appShell.shortcutHelp.shortcuts.togglePin;
-    }),
-    unreadOnly: i18n.t(($) => {
-      return $.chat.sidebar.unreadOnly;
-    }),
-    voiceInput: i18n.t(($) => {
-      return $.chat.voice.input;
-    }),
+    blurComposer: i18n.t("appShell.shortcutHelp.shortcuts.blurComposer"),
+    changeIcon: i18n.t("appShell.shortcutHelp.shortcuts.changeIcon"),
+    clearIcon: i18n.t("appShell.shortcutHelp.shortcuts.clearIcon"),
+    collapseProject: i18n.t("appShell.shortcutHelp.shortcuts.collapseProject"),
+    expandProject: i18n.t("appShell.shortcutHelp.shortcuts.expandProject"),
+    movePinDown: i18n.t("chat.sidebar.movePinDown"),
+    movePinUp: i18n.t("chat.sidebar.movePinUp"),
+    newChat: i18n.t("appShell.shortcutHelp.shortcuts.newChat"),
+    nextThread: i18n.t("appShell.shortcutHelp.shortcuts.nextThread"),
+    openFirstThread: i18n.t("appShell.shortcutHelp.shortcuts.openFirstThread"),
+    previousThread: i18n.t("appShell.shortcutHelp.shortcuts.previousThread"),
+    renameChat: i18n.t("appShell.shortcutHelp.shortcuts.renameChat"),
+    scrollBottom: i18n.t("appShell.shortcutHelp.shortcuts.scrollBottom"),
+    scrollTop: i18n.t("appShell.shortcutHelp.shortcuts.scrollTop"),
+    searchWorkspace: i18n.t("appShell.sidebar.searchWorkspace"),
+    sendMessage: i18n.t("appShell.shortcutHelp.shortcuts.sendMessage"),
+    setIcon: i18n.t("appShell.shortcutHelp.shortcuts.setIcon"),
+    showShortcuts: i18n.t("appShell.shortcutHelp.shortcuts.showShortcuts"),
+    toggleSidebar: i18n.t("appShell.shortcutHelp.shortcuts.toggleSidebar"),
+    togglePin: i18n.t("appShell.shortcutHelp.shortcuts.togglePin"),
+    unreadOnly: i18n.t("chat.sidebar.unreadOnly"),
+    voiceInput: i18n.t("chat.voice.input"),
   };
 }
 
@@ -295,9 +243,7 @@ export function ChatShortcutHelpDialog() {
     <ShortcutHelpDialog
       open={shortcutHelpOpen}
       onOpenChange={setShortcutHelpOpen}
-      description={t(($) => {
-        return $.appShell.shortcutHelp.description;
-      })}
+      description={t("appShell.shortcutHelp.description")}
       sections={shortcutSections}
     />
   );

@@ -20,12 +20,8 @@ export const setupDiscordConnectPage$ = command(
     set(
       updateDocumentTitle$,
       get(pathname$) === ROUTES.settingsDiscordInstall
-        ? i18n.t(($) => {
-            return $.works.discord.installTitle;
-          })
-        : i18n.t(($) => {
-            return $.works.discord.connectTitle;
-          }),
+        ? i18n.t("works.discord.installTitle")
+        : i18n.t("works.discord.connectTitle"),
     );
     await Promise.all([
       set(hideAppSkeleton$, signal),

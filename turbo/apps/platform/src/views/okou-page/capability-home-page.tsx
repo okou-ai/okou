@@ -155,9 +155,7 @@ function ExploreCapabilityCard({
       />
       <div className={CHOICE_ROW}>
         <Button variant="neutral" size="sm" onClick={explore}>
-          {t(($) => {
-            return $.chat.capabilityHome.explore;
-          })}
+          {t("chat.capabilityHome.explore")}
         </Button>
       </div>
     </section>
@@ -182,9 +180,7 @@ function ExploreLink() {
       })}
     >
       <Compass aria-hidden />
-      {t(($) => {
-        return $.chat.capabilityHome.exploreWhatsNew;
-      })}
+      {t("chat.capabilityHome.exploreWhatsNew")}
       <ArrowUpRight aria-hidden />
     </a>
   );
@@ -200,9 +196,7 @@ function WorkflowCapabilityCard({
   readonly signals: ComposerSignals;
 }) {
   const { t } = useTranslation();
-  const title = t(($) => {
-    return $.chat.taskChips.tasks.workflow;
-  });
+  const title = t("chat.taskChips.tasks.workflow");
   const swap = useHomeSwap(signals);
   return (
     <section
@@ -221,9 +215,7 @@ function WorkflowCapabilityCard({
       <CapabilityArt card="workflow" />
       <CapabilityCopy
         title={title}
-        description={t(($) => {
-          return $.chat.capabilityHome.workflow.summary;
-        })}
+        description={t("chat.capabilityHome.workflow.summary")}
         className="max-w-33"
       />
       <div className={cn(CHOICE_ROW, "flex-wrap gap-1.5")}>
@@ -253,9 +245,7 @@ function WorkflowCapabilityCard({
 
 function CapabilityCards({ signals }: { readonly signals: ComposerSignals }) {
   const { t } = useTranslation();
-  const createTitle = t(($) => {
-    return $.chat.capabilityHome.create.title;
-  });
+  const createTitle = t("chat.capabilityHome.create.title");
   const tasks = t(
     ($) => {
       return $.chat.taskChips.tasks;
@@ -270,9 +260,7 @@ function CapabilityCards({ signals }: { readonly signals: ComposerSignals }) {
     <div
       className="grid min-w-0 gap-3 @2xl:grid-cols-18"
       role="group"
-      aria-label={t(($) => {
-        return $.chat.capabilityHome.capabilities;
-      })}
+      aria-label={t("chat.capabilityHome.capabilities")}
     >
       <ExploreCapabilityCard signals={signals} kind="search" />
       <ExploreCapabilityCard signals={signals} kind="research" />
@@ -288,9 +276,7 @@ function CapabilityCards({ signals }: { readonly signals: ComposerSignals }) {
         <CapabilityArt card="create" />
         <CapabilityCopy
           title={createTitle}
-          description={t(($) => {
-            return $.chat.capabilityHome.create.description;
-          })}
+          description={t("chat.capabilityHome.create.description")}
           className="max-w-70"
         />
         <div className={cn(CHOICE_ROW, "flex-wrap gap-1.5")}>
@@ -311,9 +297,7 @@ function CapabilityCards({ signals }: { readonly signals: ComposerSignals }) {
               <Tooltip key={task}>
                 <TooltipTrigger render={button} />
                 <TooltipContent>
-                  {t(($) => {
-                    return $.chat.capabilityHome.create.documentFormats;
-                  })}
+                  {t("chat.capabilityHome.create.documentFormats")}
                 </TooltipContent>
               </Tooltip>
             ) : (

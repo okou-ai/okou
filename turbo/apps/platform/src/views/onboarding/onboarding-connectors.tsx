@@ -129,14 +129,10 @@ function CompactSourceConnectorCard({
         {connected ? (
           <ConnectorEntryStatus
             tone="success"
-            label={t(($) => {
-              return $.connectors.card.connected;
-            })}
+            label={t("connectors.card.connected")}
           />
         ) : (
-          t(($) => {
-            return $.onboarding.sourcesFirst.mobile.connect;
-          })
+          t("onboarding.sourcesFirst.mobile.connect")
         )}
       </Button>
     </Card>
@@ -181,9 +177,7 @@ function SourceConnectorCard(props: SourceConnectorCardProps) {
         connected ? (
           <ConnectorEntryStatus
             tone="success"
-            label={t(($) => {
-              return $.connectors.card.connected;
-            })}
+            label={t("connectors.card.connected")}
             className="min-w-0 flex-1 text-xs text-muted-foreground"
           />
         ) : null
@@ -297,11 +291,7 @@ function ConnectorCatalogReadError() {
       role="alert"
       className="flex items-center justify-between gap-3 text-sm text-muted-foreground"
     >
-      <p>
-        {t(($) => {
-          return $.connectors.catalog.directory.builtinLoadFailed;
-        })}
-      </p>
+      <p>{t("connectors.catalog.directory.builtinLoadFailed")}</p>
     </div>
   );
 }
@@ -338,9 +328,7 @@ function SourcesConnectorGrid({
   if (connectorCatalogItemsLoadable.state === "loading") {
     return (
       <LoadingSkeleton
-        label={t(($) => {
-          return $.connectors.catalog.directory.loading;
-        })}
+        label={t("connectors.catalog.directory.loading")}
         variant="cards"
       />
     );
@@ -471,9 +459,7 @@ function ListConnectorSetup({ connectorSlugs }: ListConnectorSetupProps) {
   if (connectorCatalogItemsLoadable.state === "loading") {
     return (
       <LoadingSkeleton
-        label={t(($) => {
-          return $.connectors.catalog.directory.loading;
-        })}
+        label={t("connectors.catalog.directory.loading")}
         variant="cards"
       />
     );

@@ -91,9 +91,7 @@ function openGithubOAuthWindow(): Pick<Window, "closed" | "location"> {
 
   if (!authWindow && !standalone) {
     throw new Error(
-      i18n.t(($) => {
-        return $.connectors.providerSettings.errors.githubAuthorizationWindow;
-      }),
+      i18n.t("connectors.providerSettings.errors.githubAuthorizationWindow"),
     );
   }
 

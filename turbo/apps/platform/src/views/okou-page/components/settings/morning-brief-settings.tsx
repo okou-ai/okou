@@ -131,12 +131,8 @@ export function MorningBriefSettings() {
         grouped
         inline
         iconContainerClassName="h-10 w-10 rounded-xl bg-primary/10 text-brand-text"
-        title={t(($) => {
-          return $.settings.preferences.morningBrief.title;
-        })}
-        description={t(($) => {
-          return $.settings.preferences.morningBrief.description;
-        })}
+        title={t("settings.preferences.morningBrief.title")}
+        description={t("settings.preferences.morningBrief.description")}
         status={
           <MorningBriefStatus
             state={responseError ?? state}
@@ -147,9 +143,7 @@ export function MorningBriefSettings() {
       >
         <div className="flex shrink-0 items-center gap-2">
           <Switch
-            aria-label={t(($) => {
-              return $.settings.preferences.morningBrief.title;
-            })}
+            aria-label={t("settings.preferences.morningBrief.title")}
             checked={enabled}
             onCheckedChange={handleToggle}
             disabled={isToggleDisabled(

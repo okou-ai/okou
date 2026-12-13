@@ -47,9 +47,7 @@ export function AuthShell({ authBrand, children }: AuthShellProps) {
           "fixed z-50 border-border bg-card text-foreground hover:bg-card-hover",
           "right-safe-offset-6 top-safe-offset-6",
         )}
-        aria-label={t(($) => {
-          return $.auth.toggleTheme;
-        })}
+        aria-label={t("auth.toggleTheme")}
         aria-pressed={theme === "dark"}
       >
         {theme === "dark" ? (

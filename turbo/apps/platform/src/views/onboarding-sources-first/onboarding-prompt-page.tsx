@@ -147,9 +147,7 @@ function OnboardingPastedFile({
             detach(retry(file, pageSignal), Reason.DomCallback);
           }}
         >
-          {t(($) => {
-            return $.artifacts.actions.retry;
-          })}
+          {t("artifacts.actions.retry")}
         </Button>
       )}
       <IconButton
@@ -202,9 +200,7 @@ function OnboardingPromptFeedback({
           role="alert"
           className="text-sm text-destructive"
         >
-          {t(($) => {
-            return $.onboarding.sourcesFirst.prompt.tooLong;
-          })}
+          {t("onboarding.sourcesFirst.prompt.tooLong")}
         </p>
       )}
       {pasteRejection && (
@@ -248,9 +244,7 @@ function OnboardingPromptAttachments({ busy }: { readonly busy: boolean }) {
   }
   return (
     <ul
-      aria-label={t(($) => {
-        return $.chat.attachments.title;
-      })}
+      aria-label={t("chat.attachments.title")}
       className="space-y-1 text-sm text-muted-foreground"
     >
       {fileLabels.map((file) => {
@@ -309,9 +303,7 @@ export function OnboardingSourcesFirstPromptPage() {
   const promptInput = (
     <Textarea
       id="onboarding-prompt"
-      aria-label={t(($) => {
-        return $.onboarding.make.promptLabel;
-      })}
+      aria-label={t("onboarding.make.promptLabel")}
       value={prompt}
       disabled={busy}
       aria-invalid={tooLong || undefined}
@@ -335,15 +327,9 @@ export function OnboardingSourcesFirstPromptPage() {
     <OnboardingStepLayout
       currentStep={1}
       totalSteps={1}
-      title={t(($) => {
-        return $.onboarding.make.promptTitle;
-      })}
-      description={t(($) => {
-        return $.onboarding.sourcesFirst.prompt.intro;
-      })}
-      mobileTitle={t(($) => {
-        return $.onboarding.sourcesFirst.mobile.promptTitle;
-      })}
+      title={t("onboarding.make.promptTitle")}
+      description={t("onboarding.sourcesFirst.prompt.intro")}
+      mobileTitle={t("onboarding.sourcesFirst.mobile.promptTitle")}
       mobileDescription=""
       mobileFooter={<OnboardingSecurityLink />}
       supplement={<OnboardingCompliance />}
@@ -376,14 +362,10 @@ export function OnboardingSourcesFirstPromptPage() {
               id="onboarding-prompt-connectors-title"
               className="text-sm font-medium"
             >
-              {t(($) => {
-                return $.onboarding.sourcesFirst.prompt.connectorsTitle;
-              })}
+              {t("onboarding.sourcesFirst.prompt.connectorsTitle")}
             </h2>
             <p className="text-sm leading-relaxed text-muted-foreground">
-              {t(($) => {
-                return $.onboarding.sourcesFirst.prompt.connectorsDescription;
-              })}
+              {t("onboarding.sourcesFirst.prompt.connectorsDescription")}
             </p>
           </div>
           <OnboardingConnectorSetup

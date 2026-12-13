@@ -33,21 +33,15 @@ function useNetworkGroups(networks: readonly RemoteSetupNetwork[]) {
   const modes = [
     {
       mode: "tailscale",
-      label: t(($) => {
-        return $.tailscale.title;
-      }),
+      label: t("tailscale.title"),
     },
     {
       mode: "cloudflare_access",
-      label: t(($) => {
-        return $.ssh.cloudflare.title;
-      }),
+      label: t("ssh.cloudflare.title"),
     },
     {
       mode: "tailscale_ssh",
-      label: t(($) => {
-        return $.ssh.tailscale.sshTitle;
-      }),
+      label: t("ssh.tailscale.sshTitle"),
     },
   ] as const;
   return modes.map(({ mode, label }) => {
@@ -117,17 +111,13 @@ function NetworkOptions({
             disabled
             aria-describedby="remote-network-guidance"
           >
-            {t(($) => {
-              return $.remoteControlSetup.networkTitle;
-            })}
+            {t("remoteControlSetup.networkTitle")}
           </SelectItem>
           <p
             id="remote-network-guidance"
             className="px-2 pb-2 text-xs leading-relaxed text-muted-foreground"
           >
-            {t(($) => {
-              return $.remoteControlSetup.networkManagementHelp;
-            })}
+            {t("remoteControlSetup.networkManagementHelp")}
           </p>
         </>
       )}
@@ -149,12 +139,8 @@ export function RemoteConnectionNetwork({
   const groups = useNetworkGroups(available);
   const direct: ConnectionOption = {
     value: "direct",
-    label: t(($) => {
-      return $.remoteControlSetup.direct;
-    }),
-    text: t(($) => {
-      return $.remoteControlSetup.direct;
-    }),
+    label: t("remoteControlSetup.direct"),
+    text: t("remoteControlSetup.direct"),
     mode: "direct",
     networkId: "",
   };
@@ -180,17 +166,13 @@ export function RemoteConnectionNetwork({
           htmlFor="remote-connection-network"
           className="text-sm font-medium text-foreground"
         >
-          {t(($) => {
-            return $.remoteControlSetup.connectionMethod;
-          })}
+          {t("remoteControlSetup.connectionMethod")}
         </label>
         {networks.state === "loading" && (
           <LoadingSkeleton
             variant="text"
             className="w-16 shrink-0"
-            label={t(($) => {
-              return $.remoteControlSetup.loading;
-            })}
+            label={t("remoteControlSetup.loading")}
           />
         )}
       </div>
@@ -208,26 +190,16 @@ export function RemoteConnectionNetwork({
         }}
       >
         <SelectTrigger id="remote-connection-network">
-          <SelectValue
-            placeholder={t(($) => {
-              return $.remoteControlSetup.network;
-            })}
-          />
+          <SelectValue placeholder={t("remoteControlSetup.network")} />
         </SelectTrigger>
         <NetworkOptions direct={direct} groups={groups} isEmpty={isEmpty} />
       </Select>
       {networks.state === "hasError" && (
-        <LoadErrorRow
-          message={t(($) => {
-            return $.remoteControlSetup.failedLoad;
-          })}
-        />
+        <LoadErrorRow message={t("remoteControlSetup.failedLoad")} />
       )}
       {networks.state === "hasData" && !ready && (
         <p role="alert" className="text-sm text-destructive">
-          {t(($) => {
-            return $.remoteControlSetup.networkUnavailable;
-          })}
+          {t("remoteControlSetup.networkUnavailable")}
         </p>
       )}
     </div>

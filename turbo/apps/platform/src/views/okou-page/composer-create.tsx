@@ -112,12 +112,8 @@ function ComposerSelectedTask({
       },
       { returnObjects: true },
     ),
-    search: t(($) => {
-      return $.chat.capabilityHome.search.title;
-    }),
-    research: t(($) => {
-      return $.chat.capabilityHome.research.title;
-    }),
+    search: t("chat.capabilityHome.search.title"),
+    research: t("chat.capabilityHome.research.title"),
   };
   const label = labels[task];
   const Icon = TASK_ICONS[task];

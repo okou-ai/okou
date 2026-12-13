@@ -78,11 +78,7 @@ export function CreateRemoteCredentialDialog({
         contentClassName="flex flex-col"
       >
         <DialogHeader className="shrink-0 pr-7">
-          <DialogTitle>
-            {t(($) => {
-              return $.ssh.credential.add;
-            })}
-          </DialogTitle>
+          <DialogTitle>{t("ssh.credential.add")}</DialogTitle>
         </DialogHeader>
         <div className="shrink-0">
           <RemoteCredentialProtocol protocol={protocol} disabled={disabled} />
@@ -141,9 +137,7 @@ export function CreateRemoteCredentialDialog({
             disabled={disabled}
             pending={pending}
           >
-            {t(($) => {
-              return $.ssh.credential.add;
-            })}
+            {t("ssh.credential.add")}
           </Button>
         </RemoteDialogFooter>
       </DialogContent>

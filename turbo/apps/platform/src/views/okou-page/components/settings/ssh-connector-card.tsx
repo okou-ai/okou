@@ -13,12 +13,8 @@ export function SshConnectorCard() {
   return (
     <ConnectorEntryCard
       icon={<Terminal size={20} aria-hidden="true" />}
-      label={t(($) => {
-        return $.ssh.label;
-      })}
-      description={t(($) => {
-        return $.ssh.description;
-      })}
+      label={t("ssh.label")}
+      description={t("ssh.description")}
       showDescription
       interactive
       action={
@@ -31,9 +27,7 @@ export function SshConnectorCard() {
               type: "ssh",
             }),
           }}
-          aria-label={t(($) => {
-            return $.ssh.manage;
-          })}
+          aria-label={t("ssh.manage")}
           className="absolute inset-0 z-10 rounded-[inherit] outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         />
       }

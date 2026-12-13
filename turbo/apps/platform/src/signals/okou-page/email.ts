@@ -120,12 +120,9 @@ const connectOriginalEmail$ = command(async ({ get }, signal: AbortSignal) => {
     { showErrorToast: false },
   );
   signal.throwIfAborted();
-  toast.success(
-    i18n.t(($) => {
-      return $.works.email.connected;
-    }),
-    { description: response.body.emailAddress },
-  );
+  toast.success(i18n.t("works.email.connected"), {
+    description: response.body.emailAddress,
+  });
   return response.body;
 });
 export const connectEmailFromLink$ = command(

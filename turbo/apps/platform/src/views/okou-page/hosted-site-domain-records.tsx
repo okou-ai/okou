@@ -46,25 +46,17 @@ function DomainRecord({
           {passed && (
             <>
               <Check size={12} className="text-green-600" aria-hidden />
-              {t(($) => {
-                return $.artifacts.customDomain.checkPassed;
-              })}
+              {t("artifacts.customDomain.checkPassed")}
             </>
           )}
         </span>
         <span className="min-w-0 flex-1 text-muted-foreground">
           {certificate
-            ? t(($) => {
-                return $.artifacts.customDomain.checks.certificate;
-              })
+            ? t("artifacts.customDomain.checks.certificate")
             : record.type === "TXT" &&
                 record.name === `_okou-challenge.${domain.hostname}`
-              ? t(($) => {
-                  return $.artifacts.customDomain.checks.ownership;
-                })
-              : t(($) => {
-                  return $.artifacts.customDomain.checks.dns;
-                })}
+              ? t("artifacts.customDomain.checks.ownership")
+              : t("artifacts.customDomain.checks.dns")}
         </span>
       </div>
       <div className="space-y-1">
@@ -73,12 +65,8 @@ function DomainRecord({
             <div key={field} className="flex items-start gap-2">
               <span className="w-10 shrink-0 pt-2 text-xs text-muted-foreground">
                 {field === "name"
-                  ? t(($) => {
-                      return $.artifacts.customDomain.recordName;
-                    })
-                  : t(($) => {
-                      return $.artifacts.customDomain.recordValue;
-                    })}
+                  ? t("artifacts.customDomain.recordName")
+                  : t("artifacts.customDomain.recordValue")}
               </span>
               <code className="min-w-0 flex-1 break-all py-2 text-xs leading-5">
                 {record[field]}
@@ -140,9 +128,7 @@ export function DomainRecords({
     <div className="space-y-3">
       {sharedTxt && (
         <p className="text-xs leading-5 text-muted-foreground">
-          {t(($) => {
-            return $.artifacts.customDomain.keepTxtValues;
-          })}
+          {t("artifacts.customDomain.keepTxtValues")}
         </p>
       )}
       {records.map((record) => {

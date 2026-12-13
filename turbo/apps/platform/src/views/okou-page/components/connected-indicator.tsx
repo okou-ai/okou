@@ -37,9 +37,7 @@ export function ConnectedIndicator({
               },
               { detail: connectedDetail },
             )
-          : t(($) => {
-              return $.works.connected;
-            })}
+          : t("works.connected")}
       </span>
     </span>
   );

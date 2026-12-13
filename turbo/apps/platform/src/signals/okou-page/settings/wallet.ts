@@ -109,9 +109,7 @@ export const connectWallet$ = command(async ({ get }, signal: AbortSignal) => {
   );
   if (!authWindow && !standalone) {
     throw new Error(
-      i18n.t(($) => {
-        return $.connectors.connectDialog.errors.authorizationWindow;
-      }),
+      i18n.t("connectors.connectDialog.errors.authorizationWindow"),
     );
   }
   if (authWindow) {

@@ -128,11 +128,7 @@ function ProfileSection({
     const dimensions = await readImageDimensions(file, modalSignal);
     modalSignal.throwIfAborted();
     if (!dimensions) {
-      toast.error(
-        t(($) => {
-          return $.settings.workspace.validation.imageUnreadable;
-        }),
-      );
+      toast.error(t("settings.workspace.validation.imageUnreadable"));
       return;
     }
     const { width, height } = dimensions;
@@ -281,12 +277,8 @@ function ProfileSection({
               disabled={saving}
             >
               {saving
-                ? t(($) => {
-                    return $.settings.shared.saving;
-                  })
-                : t(($) => {
-                    return $.settings.shared.saveChanges;
-                  })}
+                ? t("settings.shared.saving")
+                : t("settings.shared.saveChanges")}
             </Button>
             <Button
               variant="ghost"
@@ -295,9 +287,7 @@ function ProfileSection({
               onClick={handleDiscard}
               disabled={saving}
             >
-              {t(($) => {
-                return $.settings.shared.discard;
-              })}
+              {t("settings.shared.discard")}
             </Button>
           </div>
         </div>
@@ -371,11 +361,7 @@ function DangerZoneSection({ isAdmin }: { isAdmin: boolean }) {
                   </Button>
                 }
               />
-              <DialogContent
-                closeLabel={t(($) => {
-                  return $.settings.shared.close;
-                })}
-              >
+              <DialogContent closeLabel={t("settings.shared.close")}>
                 <DialogHeader>
                   <DialogTitle>{labels.leave.titleQuestion}</DialogTitle>
                   <DialogDescription>
@@ -386,9 +372,7 @@ function DangerZoneSection({ isAdmin }: { isAdmin: boolean }) {
                   <DialogClose
                     render={
                       <Button variant="outline" size="sm">
-                        {t(($) => {
-                          return $.settings.shared.cancel;
-                        })}
+                        {t("settings.shared.cancel")}
                       </Button>
                     }
                   />
@@ -428,17 +412,11 @@ function DangerZoneSection({ isAdmin }: { isAdmin: boolean }) {
                     size="sm"
                     className="shrink-0 gap-1.5"
                   >
-                    {t(($) => {
-                      return $.settings.shared.delete;
-                    })}
+                    {t("settings.shared.delete")}
                   </Button>
                 }
               />
-              <DialogContent
-                closeLabel={t(($) => {
-                  return $.settings.shared.close;
-                })}
-              >
+              <DialogContent closeLabel={t("settings.shared.close")}>
                 <DialogHeader>
                   <DialogTitle>{labels.delete.titleQuestion}</DialogTitle>
                   <DialogDescription>
@@ -459,9 +437,7 @@ function DangerZoneSection({ isAdmin }: { isAdmin: boolean }) {
                   <DialogClose
                     render={
                       <Button variant="outline" size="sm">
-                        {t(($) => {
-                          return $.settings.shared.cancel;
-                        })}
+                        {t("settings.shared.cancel")}
                       </Button>
                     }
                   />
@@ -512,9 +488,7 @@ function GeneralTabSkeleton() {
     <div
       className="flex flex-col gap-8"
       role="status"
-      aria-label={t(($) => {
-        return $.settings.shared.loading;
-      })}
+      aria-label={t("settings.shared.loading")}
     >
       <section className="flex flex-col gap-3">
         <div className="h-4 w-12 rounded bg-muted/50 animate-pulse" />

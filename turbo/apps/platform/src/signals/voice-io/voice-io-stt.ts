@@ -65,9 +65,7 @@ const VOICE_ACTIVITY_RMS_THRESHOLD = 0.025;
 const AUDIO_INPUT_QUOTA_TOAST_ID = "voice-input-quota-limit";
 
 function microphoneAccessDeniedMessage(): string {
-  return i18n.t(($) => {
-    return $.chat.voice.microphoneAccessDenied;
-  });
+  return i18n.t("chat.voice.microphoneAccessDenied");
 }
 
 function audioInputQuotaLimitMessage(
@@ -75,26 +73,16 @@ function audioInputQuotaLimitMessage(
   isAdmin: boolean,
 ): string {
   if (tier === "team") {
-    return i18n.t(($) => {
-      return $.chat.voice.inputLimitReachedReset;
-    });
+    return i18n.t("chat.voice.inputLimitReachedReset");
   }
   if (tier === "pro") {
     return isAdmin
-      ? i18n.t(($) => {
-          return $.chat.voice.inputLimitReachedPro;
-        })
-      : i18n.t(($) => {
-          return $.chat.voice.inputLimitReachedProMember;
-        });
+      ? i18n.t("chat.voice.inputLimitReachedPro")
+      : i18n.t("chat.voice.inputLimitReachedProMember");
   }
   return isAdmin
-    ? i18n.t(($) => {
-        return $.chat.voice.inputLimitReached;
-      })
-    : i18n.t(($) => {
-        return $.chat.voice.inputLimitReachedMember;
-      });
+    ? i18n.t("chat.voice.inputLimitReached")
+    : i18n.t("chat.voice.inputLimitReachedMember");
 }
 
 interface AudioActivityMonitor {

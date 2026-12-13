@@ -113,9 +113,7 @@ export function findPermissionInMetadata(
   if (name === UNKNOWN_PERMISSION_GRANT) {
     return {
       name: UNKNOWN_PERMISSION_GRANT,
-      description: i18n.t(($) => {
-        return $.connectors.permissions.otherEndpoints;
-      }),
+      description: i18n.t("connectors.permissions.otherEndpoints"),
     };
   }
   return (

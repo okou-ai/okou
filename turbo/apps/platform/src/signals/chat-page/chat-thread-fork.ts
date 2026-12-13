@@ -69,11 +69,7 @@ export const forkChatThread$ = command(
     if (!thread) {
       return;
     }
-    const titleSnapshot =
-      thread.title ||
-      i18n.t(($) => {
-        return $.chat.newChat;
-      });
+    const titleSnapshot = thread.title || i18n.t("chat.newChat");
     // Prepending installs the reference synchronously. Navigate while the new
     // composer takes over loading and reconciling the workspace draft.
     const prepared = set(

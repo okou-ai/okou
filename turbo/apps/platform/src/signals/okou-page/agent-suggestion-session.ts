@@ -481,12 +481,9 @@ const refreshAfterUnavailableSuggestion$ = command(
     }
     pageSignal.throwIfAborted();
     // Cards found gone together share one notice.
-    toast.info(
-      i18n.t(($) => {
-        return $.chat.agentSuggestions.unavailable;
-      }),
-      { id: SUGGESTION_UNAVAILABLE_TOAST_ID },
-    );
+    toast.info(i18n.t("chat.agentSuggestions.unavailable"), {
+      id: SUGGESTION_UNAVAILABLE_TOAST_ID,
+    });
     await set(reloadSuggestionSession$, pageSignal);
   },
 );

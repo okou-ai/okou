@@ -110,11 +110,7 @@ export const importSshPrivateKeyFile$ = command(
       return "size";
     }
     // Keep native form validation active while replacing an optional existing key.
-    privateKey.setCustomValidity(
-      i18n.t(($) => {
-        return $.ssh.fileReading;
-      }),
-    );
+    privateKey.setCustomValidity(i18n.t("ssh.fileReading"));
     const clearReadConstraint = () => {
       return privateKey.setCustomValidity("");
     };

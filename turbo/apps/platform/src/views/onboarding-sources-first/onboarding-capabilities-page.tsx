@@ -110,25 +110,15 @@ function OnboardingCapabilitiesContent() {
     <OnboardingStepLayout
       currentStep={flow.currentStep}
       totalSteps={flow.totalSteps}
-      title={t(($) => {
-        return $.onboarding.sourcesFirst.capabilities.title;
-      })}
-      description={t(($) => {
-        return $.onboarding.sourcesFirst.capabilities.copy;
-      })}
-      primaryLabel={t(($) => {
-        return $.onboarding.sourcesFirst.common.continue;
-      })}
+      title={t("onboarding.sourcesFirst.capabilities.title")}
+      description={t("onboarding.sourcesFirst.capabilities.copy")}
+      primaryLabel={t("onboarding.sourcesFirst.common.continue")}
       primaryBusy={pending}
       onPrimary={flow.goNext}
       onBack={flow.goBack}
     >
       {tools.state === "hasData" && disabledTools.state === "hasData" ? (
-        <ul
-          aria-label={t(($) => {
-            return $.onboarding.sourcesFirst.capabilities.listLabel;
-          })}
-        >
+        <ul aria-label={t("onboarding.sourcesFirst.capabilities.listLabel")}>
           {tools.data.map((tool) => {
             return (
               <CapabilityRow
@@ -145,22 +135,14 @@ function OnboardingCapabilitiesContent() {
         </ul>
       ) : failed ? (
         <p role="alert" className="text-sm text-destructive">
-          {t(($) => {
-            return $.settings.paidTools.loadError;
-          })}
+          {t("settings.paidTools.loadError")}
         </p>
       ) : (
-        <LoadingSkeleton
-          label={t(($) => {
-            return $.settings.paidTools.loading;
-          })}
-        />
+        <LoadingSkeleton label={t("settings.paidTools.loading")} />
       )}
       {save.state === "hasError" && (
         <p role="alert" className="mt-3 text-sm text-destructive">
-          {t(($) => {
-            return $.settings.paidTools.saveError;
-          })}
+          {t("settings.paidTools.saveError")}
         </p>
       )}
     </OnboardingStepLayout>

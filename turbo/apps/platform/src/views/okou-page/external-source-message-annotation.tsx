@@ -202,13 +202,9 @@ export function ExternalSourceMessageAnnotation({
           { integration: sourceLabel },
         )
       : sourceKind === "slack"
-        ? t(($) => {
-            return $.chat.origins.openSlackMessage;
-          })
+        ? t("chat.origins.openSlackMessage")
         : sourceKind === "discord"
-          ? t(($) => {
-              return $.chat.origins.openDiscordMessage;
-            })
+          ? t("chat.origins.openDiscordMessage")
           : sourceKind === "feishu" || sourceKind === "lark"
             ? t(($) => {
                 return $.chat.origins[
@@ -216,17 +212,11 @@ export function ExternalSourceMessageAnnotation({
                 ];
               })
             : sourceKind === "teams"
-              ? t(($) => {
-                  return $.chat.origins.openTeamsMessage;
-                })
+              ? t("chat.origins.openTeamsMessage")
               : sourceKind === "telegram"
-                ? t(($) => {
-                    return $.chat.origins.openTelegramMessage;
-                  })
+                ? t("chat.origins.openTelegramMessage")
                 : sourceKind === "github"
-                  ? t(($) => {
-                      return $.chat.origins.openGithubMessage;
-                    })
+                  ? t("chat.origins.openGithubMessage")
                   : openLabel;
   const content = (
     <>

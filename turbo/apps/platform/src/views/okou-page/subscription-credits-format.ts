@@ -33,9 +33,7 @@ export function formatSubscriptionCredits(
     { provider },
   );
   const value = credits?.unlimited
-    ? i18n.t(($) => {
-        return $.settings.models.personal.creditsUnlimited;
-      })
+    ? i18n.t("settings.models.personal.creditsUnlimited")
     : credits === null || credits.balance === null
       ? "—"
       : credits.balance > 0 && credits.balance < 0.01

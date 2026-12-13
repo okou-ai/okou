@@ -38,12 +38,8 @@ export function BrowserAuthorizationPage() {
   if (requestLoadable.state === "hasError" || !request) {
     return (
       <AuthorizationErrorState
-        title={t(($) => {
-          return $.authorization.browser.unavailableTitle;
-        })}
-        description={t(($) => {
-          return $.authorization.browser.unavailableDescription;
-        })}
+        title={t("authorization.browser.unavailableTitle")}
+        description={t("authorization.browser.unavailableDescription")}
       />
     );
   }
@@ -64,14 +60,10 @@ export function BrowserAuthorizationPage() {
           </div>
           <div className="flex flex-col gap-2">
             <h1 className="text-lg font-medium text-foreground">
-              {t(($) => {
-                return $.authorization.browser.title;
-              })}
+              {t("authorization.browser.title")}
             </h1>
             <p className="mx-auto max-w-md text-sm leading-5 text-muted-foreground">
-              {t(($) => {
-                return $.authorization.browser.description;
-              })}
+              {t("authorization.browser.description")}
             </p>
           </div>
         </div>
@@ -92,12 +84,8 @@ export function BrowserAuthorizationPage() {
             <Globe size={16} />
           )}
           {enabled && applyLoadable.state !== "hasError"
-            ? t(($) => {
-                return $.authorization.browser.enabled;
-              })
-            : t(($) => {
-                return $.authorization.browser.enable;
-              })}
+            ? t("authorization.browser.enabled")
+            : t("authorization.browser.enable")}
         </Button>
 
         {applyLoadable.state === "hasError" && (

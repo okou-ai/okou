@@ -30,11 +30,7 @@ function SharedImageAttachment({
   ) : (
     <span className="flex h-40 w-60 max-w-full items-center justify-center px-3 text-xs text-muted-foreground">
       {resourceUrl.state === "hasError" ? (
-        <span role="status">
-          {t(($) => {
-            return $.artifacts.access.title;
-          })}
-        </span>
+        <span role="status">{t("artifacts.access.title")}</span>
       ) : (
         <span className="h-full w-full animate-pulse bg-muted/30" />
       )}

@@ -63,22 +63,14 @@ export function WechatCard() {
           actionsPlacement={connected ? "footer" : "header"}
           showDescription={!connected || !status.configured}
           icon={<img src={wechatIconImg} alt="" className="size-5" />}
-          title={t(($) => {
-            return $.works.wechat.name;
-          })}
+          title={t("works.wechat.name")}
           description={
             <>
               {status?.status === "reconnect_required"
-                ? t(($) => {
-                    return $.works.wechat.reconnect_required;
-                  })
+                ? t("works.wechat.reconnect_required")
                 : status && !status.configured
-                  ? t(($) => {
-                      return $.works.wechat.unavailable;
-                    })
-                  : t(($) => {
-                      return $.works.channelExamples.wechat;
-                    })}
+                  ? t("works.wechat.unavailable")
+                  : t("works.channelExamples.wechat")}
               {workspaceName && !connected ? (
                 <p className="mt-1 break-words">{workspaceName}</p>
               ) : null}
@@ -102,12 +94,8 @@ export function WechatCard() {
                       className="shrink-0 rounded-md border border-border/60"
                       aria-label={
                         status?.status === "reconnect_required"
-                          ? t(($) => {
-                              return $.works.wechat.reconnect;
-                            })
-                          : t(($) => {
-                              return $.works.wechat.connect;
-                            })
+                          ? t("works.wechat.reconnect")
+                          : t("works.wechat.connect")
                       }
                     />
                   }
@@ -118,12 +106,8 @@ export function WechatCard() {
               )}
               {status && status.status !== "disconnected" ? (
                 <ProviderCardMenu
-                  moreOptionsLabel={t(($) => {
-                    return $.works.actions.moreOptions;
-                  })}
-                  disconnectLabel={t(($) => {
-                    return $.works.wechat.disconnect;
-                  })}
+                  moreOptionsLabel={t("works.actions.moreOptions")}
+                  disconnectLabel={t("works.wechat.disconnect")}
                   disconnecting={disconnecting.state === "loading"}
                   onDisconnect={() => {
                     return detach(disconnect(signal), Reason.DomCallback);
@@ -161,16 +145,8 @@ function WechatConnectDialog({
   return (
     <DialogContent smMaxWidth={440}>
       <DialogHeader>
-        <DialogTitle>
-          {t(($) => {
-            return $.works.wechat.title;
-          })}
-        </DialogTitle>
-        <DialogDescription>
-          {t(($) => {
-            return $.works.wechat.instructions;
-          })}
-        </DialogDescription>
+        <DialogTitle>{t("works.wechat.title")}</DialogTitle>
+        <DialogDescription>{t("works.wechat.instructions")}</DialogDescription>
       </DialogHeader>
       <WechatConnectForm
         loading={loading}

@@ -45,9 +45,7 @@ export function useRemoteNetworkOrganization() {
   const org = useLoadable(org$);
   return org.state === "hasData" && org.data
     ? org.data.name
-    : t(($) => {
-        return $.remoteNetworkScope.unknownOrganization;
-      });
+    : t("remoteNetworkScope.unknownOrganization");
 }
 const scopeLayout = {
   standard: "grid gap-3",
@@ -101,14 +99,10 @@ export function RemoteNetworkScopeField({
   return (
     <fieldset className="grid gap-2">
       <legend className="mb-2 text-sm font-medium text-foreground">
-        {t(($) => {
-          return $.cloudflareAccess.scope;
-        })}
+        {t("cloudflareAccess.scope")}
       </legend>
       <RadioGroup
-        aria-label={t(($) => {
-          return $.cloudflareAccess.scope;
-        })}
+        aria-label={t("cloudflareAccess.scope")}
         value={scope}
         disabled={disabled}
         className={scopeLayout[layout]}
@@ -178,16 +172,12 @@ export function RemoteNetworkScopeField({
       </RadioGroup>
       {hasConnectorDependencies && !standard && (
         <p className="text-sm text-muted-foreground">
-          {t(($) => {
-            return $.cloudflareAccess.inUse;
-          })}
+          {t("cloudflareAccess.inUse")}
         </p>
       )}
       {!isAdmin && (
         <p className="text-sm text-muted-foreground">
-          {t(($) => {
-            return $.remoteNetworkScope.adminRule;
-          })}
+          {t("remoteNetworkScope.adminRule")}
         </p>
       )}
     </fieldset>
@@ -202,19 +192,11 @@ export function RemoteNetworkAccessSummary({
   const organization = useRemoteNetworkOrganization();
   return (
     <>
-      <dt className="text-muted-foreground">
-        {t(($) => {
-          return $.cloudflareAccess.scope;
-        })}
-      </dt>
+      <dt className="text-muted-foreground">{t("cloudflareAccess.scope")}</dt>
       <dd className="break-words">
         {scope === "organization"
-          ? `${organization} · ${t(($) => {
-              return $.remoteNetworkScope.members;
-            })}`
-          : t(($) => {
-              return $.remoteNetworkScope.onlyMe;
-            })}
+          ? `${organization} · ${t("remoteNetworkScope.members")}`
+          : t("remoteNetworkScope.onlyMe")}
       </dd>
     </>
   );
@@ -286,46 +268,30 @@ function ScopeImpactContent({ busy }: { readonly busy: boolean }) {
     <DialogBody className="grid min-h-0 gap-4 overflow-y-auto text-sm">
       <p className="font-medium">{pending.config.name}</p>
       <div className="flex items-center justify-between gap-3 rounded-xl border border-divider bg-gray-50 px-3.5 py-2.5">
-        <span>
-          {`${organization} · ${t(($) => {
-            return $.remoteNetworkScope.members;
-          })}`}
-        </span>
+        <span>{`${organization} · ${t("remoteNetworkScope.members")}`}</span>
         <ArrowRight size={16} className="shrink-0" aria-hidden />
         <strong className="font-medium">
-          {t(($) => {
-            return $.remoteNetworkScope.onlyMe;
-          })}
+          {t("remoteNetworkScope.onlyMe")}
         </strong>
       </div>
-      <p>
-        {t(($) => {
-          return $.remoteNetworkScope.restrictHelp;
-        })}
-      </p>
+      <p>{t("remoteNetworkScope.restrictHelp")}</p>
       <PrivateNetworkHostReferences config={pending.config} />
       {impact.state === "loading" && (
         <LoadingSkeleton
-          label={t(($) => {
-            return $.remoteNetworkScope.reviewLoading;
-          })}
+          label={t("remoteNetworkScope.reviewLoading")}
           variant="text"
         />
       )}
       {impact.state !== "loading" && !preview && (
         <p role="alert" className="text-sm text-destructive">
-          {t(($) => {
-            return $.remoteNetworkScope.scopeUnavailable;
-          })}
+          {t("remoteNetworkScope.scopeUnavailable")}
         </p>
       )}
       {needsAck && preview && (
         <>
           <PrivateNetworkAffectedMembers preview={preview} />
           <p className="text-sm text-muted-foreground">
-            {t(($) => {
-              return $.remoteNetworkScope.impactVisibility;
-            })}
+            {t("remoteNetworkScope.impactVisibility")}
           </p>
           <label className="flex items-start gap-2">
             <Checkbox
@@ -335,11 +301,7 @@ function ScopeImpactContent({ busy }: { readonly busy: boolean }) {
                 acknowledge(checked ? preview.impactSnapshot : null);
               }}
             />
-            <span>
-              {t(($) => {
-                return $.remoteNetworkScope.acknowledge;
-              })}
-            </span>
+            <span>{t("remoteNetworkScope.acknowledge")}</span>
           </label>
         </>
       )}
@@ -373,9 +335,7 @@ export function RemoteNetworkScopeConfirmation({
     }
     return status.savedId === configId ? (
       <p role="status" className="text-sm">
-        {t(($) => {
-          return $.remoteNetworkScope.scopeSaved;
-        })}
+        {t("remoteNetworkScope.scopeSaved")}
       </p>
     ) : null;
   }
@@ -398,11 +358,7 @@ export function RemoteNetworkScopeConfirmation({
         contentClassName="flex max-h-[90dvh] flex-col"
       >
         <DialogHeader>
-          <DialogTitle>
-            {t(($) => {
-              return $.remoteNetworkScope.restrictTitle;
-            })}
-          </DialogTitle>
+          <DialogTitle>{t("remoteNetworkScope.restrictTitle")}</DialogTitle>
         </DialogHeader>
         <ScopeImpactContent busy={busy} />
         <RemoteDialogFooter>
@@ -412,9 +368,7 @@ export function RemoteNetworkScopeConfirmation({
             disabled={busy}
             onClick={cancel}
           >
-            {t(($) => {
-              return $.remoteNetworkScope.keepEditing;
-            })}
+            {t("remoteNetworkScope.keepEditing")}
           </Button>
           <Button
             type="submit"
@@ -423,9 +377,7 @@ export function RemoteNetworkScopeConfirmation({
             disabled={blocked}
             onClick={approve}
           >
-            {t(($) => {
-              return $.remoteNetworkScope.restrictAction;
-            })}
+            {t("remoteNetworkScope.restrictAction")}
           </Button>
         </RemoteDialogFooter>
       </DialogContent>

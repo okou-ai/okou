@@ -142,12 +142,8 @@ function ComposerTemplateShelf({
   const pageSignal = useGet(pageSignal$);
   // Named one key at a time: the extractor only keeps keys it can see.
   const labels = {
-    image: t(($) => {
-      return $.chat.taskChips.shelf.image;
-    }),
-    website: t(($) => {
-      return $.chat.taskChips.shelf.website;
-    }),
+    image: t("chat.taskChips.shelf.image"),
+    website: t("chat.taskChips.shelf.website"),
   };
   const label = labels[task];
   return (
@@ -356,9 +352,7 @@ function ComposerDocumentRecommendations({
   const custom = useCustomTemplateRecommendations(signals, "document");
   const { catalog: builtinCatalog, isLoading: builtinLoading } =
     useBuiltinTemplateCatalog();
-  const label = t(($) => {
-    return $.chat.taskChips.shelf.document;
-  });
+  const label = t("chat.taskChips.shelf.document");
   return (
     <div
       className="flex min-w-0 flex-col gap-3"
@@ -422,24 +416,18 @@ export function ComposerDocumentTemplateCategories({
       },
       { returnObjects: true },
     ),
-    custom: t(($) => {
-      return $.templates.custom;
-    }),
+    custom: t("templates.custom"),
   };
   return (
     <div
       role="group"
-      aria-label={t(($) => {
-        return $.chat.taskChips.shelf.document;
-      })}
+      aria-label={t("chat.taskChips.shelf.document")}
       aria-busy={isLoading || undefined}
       className="flex min-w-0 flex-col"
     >
       <TemplateCategoryFilter
         defaultValue="all"
-        label={t(($) => {
-          return $.ideation.categoryFilter;
-        })}
+        label={t("ideation.categoryFilter")}
         categories={panels.map(({ category }) => {
           return { value: category, label: categoryLabels[category] };
         })}
