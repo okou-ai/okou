@@ -2034,6 +2034,90 @@ describe("DB-backed subscription usage cache", () => {
     expect(calls).toBe(4);
   });
 
+  it("keeps the original TTL of a carried zero when publication timestamps coincide", async () => {
+    const reset = Date.UTC(2030, 0, 1);
+    mockNow(reset - 1);
+    await connectCodexAccount(createBddApi(context).user(), randomUUID());
+    const initial = {
+      primary_window: { used_percent: 100, reset_at: reset / 1000 },
+      secondary_window: { used_percent: 100, limit_window_seconds: 604_800 },
+    };
+    const reads = mockCodexRateLimits([
+      initial,
+      initial,
+      { primary_window: { used_percent: 5 } },
+      { secondary_window: { limit_window_seconds: 604_800 } },
+      { secondary_window: { used_percent: 25 } },
+    ]);
+    // A forced publication advances to the next millisecond, when only
+    // the primary window will refresh.
+    await firstSubscription(true);
+    const prior = await firstSubscription(true);
+    mockNow(reset);
+    const current = await firstProvider();
+    expect(current?.subscriptionUsageCachedAt).toBe(
+      prior?.subscriptionUsageCachedAt,
+    );
+    expect(current?.subscriptionUsage?.fiveHour?.remainingPercent).toBe(95);
+
+    mockNow(reset + 500);
+    await firstSubscription(true);
+    const expiry = reset - 1 + CACHE_TTL_MS;
+    mockNow(expiry - 1);
+    const before = await firstProvider();
+    expect(before?.subscriptionUsage?.weekly?.remainingPercent).toBe(0);
+    expect(reads()).toBe(4);
+    mockNow(expiry);
+    const after = await firstProvider();
+    expect(after?.subscriptionUsage?.weekly?.remainingPercent).toBe(75);
+    expect(reads()).toBe(5);
+  });
+
+  it("refreshes a replaced window when a carried zero shares both timestamps with the new reading", async () => {
+    const reset = Date.UTC(2030, 0, 1);
+    mockNow(reset - 1);
+    await connectCodexAccount(createBddApi(context).user(), randomUUID());
+    const reads = mockCodexRateLimits([
+      {
+        primary_window: { used_percent: 100, reset_at: reset / 1000 },
+        secondary_window: { used_percent: 100 },
+      },
+      {},
+      {
+        primary_window: {
+          used_percent: 5,
+          limit_window_seconds: 18_000,
+          reset_at: reset / 1000 + 3600,
+        },
+      },
+      { primary_window: { limit_window_seconds: 3600 } },
+      { primary_window: { used_percent: 15, limit_window_seconds: 3600 } },
+    ]);
+    const prior = await firstProvider();
+    mockNow(reset + 4);
+    await firstProvider();
+    // A worker five milliseconds behind retries the miss at the same
+    // instant as the first measurement. Only the primary window renews.
+    mockNow(reset - 1);
+    const current = await firstProvider();
+    expect(current?.subscriptionUsageCachedAt).toBe(
+      prior?.subscriptionUsageCachedAt,
+    );
+    expect(current?.subscriptionUsage?.fiveHour?.remainingPercent).toBe(95);
+    mockNow(reset + 500);
+    await expect(firstSubscription(true)).resolves.toMatchObject({
+      subscriptionUsage: { fiveHour: null, weekly: { remainingPercent: 0 } },
+    });
+    mockNow(reset + 30_000);
+    const updated = await firstProvider();
+    expect(updated?.subscriptionUsage).toMatchObject({
+      fiveHour: { remainingPercent: 85, windowSeconds: 3600 },
+      weekly: { remainingPercent: 0 },
+    });
+    await expect(firstProvider()).resolves.toStrictEqual(updated);
+    expect(reads()).toBe(5);
+  });
+
   it("expires only the older exhausted window when neither has a reset time", async () => {
     const start = Date.UTC(2030, 0, 1);
     mockNow(start);

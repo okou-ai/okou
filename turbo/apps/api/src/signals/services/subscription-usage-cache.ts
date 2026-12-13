@@ -5,7 +5,7 @@ import {
 } from "@okouai/api-contracts/contracts/model-providers";
 import type { ModelProviderSubscriptionUsageCache } from "@okouai/db/jsonb-contracts/model-provider-account";
 import type { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
-import { number, object, string } from "zod";
+import { literal, number, object, string } from "zod";
 
 import { accountResponse } from "./model-provider-account.service";
 import {
@@ -25,7 +25,11 @@ const cachedWindowSchema = modelProviderSubscriptionUsageWindowSchema.extend({
   reportedAtMs: number().optional(),
   priorAmount: modelProviderSubscriptionUsageWindowSchema
     .omit({ windowSeconds: true })
-    .extend({ observedAtMs: number(), cachedAtMs: number() })
+    .extend({
+      carried: literal(true).optional(),
+      observedAtMs: number(),
+      cachedAtMs: number(),
+    })
     .optional(),
 });
 
@@ -162,6 +166,12 @@ function windowAt(
 
 type WindowState = ReturnType<typeof windowAt>;
 
+// A carried zero stays visible on its own deadline. Only an amount from
+// the current measurement can keep the snapshot fresh or share its age.
+function measuredWithSnapshot(amount: Amount | undefined) {
+  return amount !== undefined && !amount.carried;
+}
+
 function freshQuota(stored: StoredSubscription, nowMs: number) {
   if (
     stored.account.subscriptionUsageCache?.lastRead?.outcome === "miss" ||
@@ -175,8 +185,8 @@ function freshQuota(stored: StoredSubscription, nowMs: number) {
   return (
     !fiveHour.expired &&
     !weekly.expired &&
-    (fiveHour.amount?.cachedAtMs === stored.cachedAtMs ||
-      weekly.amount?.cachedAtMs === stored.cachedAtMs)
+    (measuredWithSnapshot(fiveHour.amount) ||
+      measuredWithSnapshot(weekly.amount))
   );
 }
 
@@ -299,7 +309,6 @@ type ObservedWindow = ReturnType<typeof observeWindow>;
 function storeWindow(
   window: ObservedWindow,
   refreshed: ObservedSubscription | undefined,
-  previousCachedAtMs: number | undefined,
 ): CachedWindow | null {
   if (window.measured) {
     return window.measured;
@@ -310,20 +319,18 @@ function storeWindow(
   const { windowSeconds, resetAt, priorAmount } = window;
   // A partial success replaces the quota snapshot. Only a still-exhausted
   // sibling can carry forward. A failed refresh leaves ordinary hits intact.
-  const amount =
-    !refreshed ||
-    (priorAmount?.remainingPercent === 0 &&
-      amountDeadline(priorAmount) > refreshed.startedAtMs)
-      ? priorAmount
-      : undefined;
+  let amount = priorAmount;
+  if (refreshed) {
+    amount =
+      priorAmount?.remainingPercent === 0 &&
+      amountDeadline(priorAmount) > refreshed.startedAtMs
+        ? { ...priorAmount, carried: true }
+        : undefined;
+  }
   if (!amount && !resetAt && windowSeconds === null) {
     return null;
   }
-  const shared =
-    !refreshed &&
-    amount &&
-    amount.cachedAtMs === previousCachedAtMs &&
-    amount.resetAt === resetAt;
+  const shared = measuredWithSnapshot(amount) && amount?.resetAt === resetAt;
   return {
     ...usageWindow(windowSeconds, resetAt, shared ? amount : undefined),
     reportedAtMs: window.reportedAtMs,
@@ -454,8 +461,8 @@ function mergeUsage(
     refreshed,
     reset: subscriptionResetFields(stored.account, nowMs, short, long),
     subscriptionUsage: {
-      fiveHour: storeWindow(short, refreshed, stored.cachedAtMs),
-      weekly: storeWindow(long, refreshed, stored.cachedAtMs),
+      fiveHour: storeWindow(short, refreshed),
+      weekly: storeWindow(long, refreshed),
     },
   };
 }

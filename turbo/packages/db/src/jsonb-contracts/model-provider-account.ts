@@ -10,6 +10,9 @@ interface CachedWindow extends NonNullable<Usage["fiveHour"]> {
   // earlier amount may have a shorter lifetime or a different timestamp.
   // Leave the shared percentages null in that case for older readers.
   readonly priorAmount?: {
+    // An exhausted sibling can survive a new measurement. Its timestamps
+    // can coincide with that measurement's even when it came from an older read.
+    readonly carried?: true;
     readonly usedPercent: number | null;
     readonly remainingPercent: number | null;
     readonly resetAt: string | null;
