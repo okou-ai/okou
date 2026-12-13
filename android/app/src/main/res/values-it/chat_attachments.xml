@@ -2,6 +2,8 @@
 <resources>
     <string name="chat_attachments">Allegati</string>
     <string name="chat_attachment_photos">Foto e video</string>
+    <string name="chat_attachment_take_photo">Scatta foto</string>
+    <string name="chat_attachment_camera_unavailable">Impossibile aprire un’app fotocamera</string>
     <string name="chat_attachment_files">File</string>
     <string name="chat_attachment_count">Numero di allegati %1$d</string>
     <string name="chat_attachment_done">Fine</string>

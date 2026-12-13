@@ -699,7 +699,7 @@ visible label or parent semantics.
 | Use                                                                            | Symbol                                                                                       |
 | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
 | Filter, Search, Settings, More                                                 | `filter_list`, `search`, `settings`, `more_horiz`                                            |
-| Insert, Photo/video, File, Remove                                              | `add`, `image`, `folder`, `close`                                                            |
+| Insert, Photo/video, Take photo, File, Remove                                  | `add`, `image`, `photo_camera`, `folder`, `close`                                            |
 | Back, New chat, Send, Latest, Source chat                                      | `arrow_back`, `edit_square`, `arrow_upward`, `arrow_downward`, `arrow_forward`               |
 | Archive/Unarchive, Pin/Unpin, Mute/Unmute, Mark all read                       | `archive`, `unarchive`, `keep`, `keep_off`, `notifications_off`, `notifications`, `done_all` |
 | Read and unread actions                                                        | `mark_chat_read`, `mark_chat_unread`                                                         |

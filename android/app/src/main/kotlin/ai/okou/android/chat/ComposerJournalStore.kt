@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.SystemClock
 import java.io.File
 import java.io.IOException
+import java.util.UUID
 import kotlin.time.AbstractLongTimeSource
 import kotlin.time.DurationUnit
 import kotlin.time.TimeSource
@@ -40,11 +41,46 @@ enum class ComposerCommit {
 
 data class RestoredComposer(val journal: ComposerJournal, val durable: Boolean)
 
+internal const val CAMERA_CAPTURES_DIRECTORY = "camera-captures"
+internal const val CAMERA_CAPTURE_ORPHAN_MAX_AGE_MILLIS = 24L * 60L * 60L * 1000L
+
+internal fun cameraCapturesRoot(cacheDir: File): File =
+    cacheDir.resolve("chat-attachments").resolve(CAMERA_CAPTURES_DIRECTORY)
+
+internal fun validCameraCaptureId(captureId: String): String? =
+    try {
+        UUID.fromString(captureId).toString()
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+
+internal fun validCameraCaptureFilename(filename: String): String? =
+    filename.trim().takeIf {
+        it.isNotEmpty() &&
+            it.length <= 255 &&
+            it != "." &&
+            it != ".." &&
+            '/' !in it &&
+            '\\' !in it &&
+            it.none(Char::isISOControl)
+    }
+
+internal fun cameraCaptureFile(cacheDir: File, captureId: String, filename: String): File? {
+    val id = validCameraCaptureId(captureId) ?: return null
+    val name = validCameraCaptureFilename(filename) ?: return null
+    return cameraCapturesRoot(cacheDir).resolve(id).resolve(name)
+}
+
+internal fun deleteCameraCapture(cacheDir: File, captureId: String) {
+    val id = validCameraCaptureId(captureId) ?: return
+    cameraCapturesRoot(cacheDir).resolve(id).deleteRecursively()
+}
+
 /** App-owned accepted writes survive presentation retirement. This is user intent, never cache. */
 class ComposerJournalStore(
     context: Context,
     private val directory: File = context.noBackupFilesDir.resolve("chat-input"),
-    private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    internal val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     internal val sendClock: TimeSource =
         object : AbstractLongTimeSource(DurationUnit.NANOSECONDS) {
             override fun read() = SystemClock.elapsedRealtimeNanos()
@@ -52,6 +88,7 @@ class ComposerJournalStore(
     internal val wallMillis: () -> Long = System::currentTimeMillis,
 ) {
     internal val contentResolver = context.applicationContext.contentResolver
+    internal val cacheDir: File = context.cacheDir
     private val attachmentCache = context.cacheDir.resolve("chat-attachments")
 
     internal fun attachmentDirectory(identity: WorkspaceIdentity) =
@@ -71,6 +108,26 @@ class ComposerJournalStore(
         withContext(dispatcher) {
             attachmentDirectory(identity).listFiles()?.forEach {
                 if (it.name.removeSuffix(".copy") !in retained) it.delete()
+            }
+        }
+
+    internal suspend fun pruneCameraCaptures() =
+        withContext(dispatcher) {
+            val root = attachmentCache.resolve(CAMERA_CAPTURES_DIRECTORY)
+            val cutoff = wallMillis() - CAMERA_CAPTURE_ORPHAN_MAX_AGE_MILLIS
+            root.listFiles()?.forEach { entry ->
+                val newestModified =
+                    if (entry.isDirectory) {
+                        maxOf(
+                            entry.lastModified(),
+                            entry.listFiles()?.maxOfOrNull { it.lastModified() } ?: 0L,
+                        )
+                    } else {
+                        entry.lastModified()
+                    }
+                if (newestModified <= cutoff) {
+                    entry.deleteRecursively()
+                }
             }
         }
 

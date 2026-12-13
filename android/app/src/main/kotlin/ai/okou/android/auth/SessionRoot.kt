@@ -34,6 +34,7 @@ import ai.okou.android.chat.LocalWorkspaceConversationActions
 import ai.okou.android.chat.MailReconnectAuthorizationHost
 import ai.okou.android.chat.RaTeXMathRenderer
 import ai.okou.android.chat.WorkspaceRealtimeLifecycle
+import ai.okou.android.chat.rememberChatCameraCapture
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.entryBrandNameStyle
 import ai.okou.android.entrySpacing
@@ -150,6 +151,25 @@ internal fun SessionRoot(
         val cached = state.opening as? OpeningWorkspace.Cached
         val entries = state.ready?.entries ?: state.opening.entryModels()
         val identity = ready?.identity ?: state.opening?.identity
+        val activeComposer =
+            ready?.composer
+                ?: opened?.composer
+                ?: cached?.draftComposer
+                ?: (state.opening as? OpeningWorkspace.CheckingAccess)?.draftComposer
+        val clearPendingCamera =
+            when (state.stage) {
+                SessionStage.SignIn,
+                SessionStage.ChooseWorkspace,
+                SessionStage.AccessRemoved,
+                SessionStage.UpdateRequired -> true
+                else -> false
+            }
+        val cameraCapture =
+            rememberChatCameraCapture(
+                activeWorkspaceKey = identity?.workspaceStorageKey(),
+                composer = activeComposer,
+                clearPending = clearPendingCamera,
+            )
         val workspace = state.memberships.firstOrNull { it.id == identity?.workspaceId }
         val switchWorkspace: (String) -> Unit = { id ->
             switchTarget = id
@@ -217,10 +237,7 @@ internal fun SessionRoot(
                     }
                     OkouApp(
                         ready?.chats ?: opened?.chats,
-                        ready?.composer
-                            ?: opened?.composer
-                            ?: cached?.draftComposer
-                            ?: (state.opening as? OpeningWorkspace.CheckingAccess)?.draftComposer,
+                        activeComposer,
                         ready?.controls,
                         workflows = entries?.workflows,
                         workflowDirectoryReadAnnouncements =
@@ -336,6 +353,7 @@ internal fun SessionRoot(
                         actionOrgId = identity.workspaceId,
                         actionUserId = identity.userId,
                         workspaceName = ready?.organization?.name ?: workspace?.name,
+                        cameraCapture = cameraCapture,
                     )
                 }
                 if (!state.signingOut) {

@@ -260,7 +260,7 @@ use the lock described in its [send outcomes](for-you.md#directions-and-send-out
 
 | Entry                    | Action                                                                                                                                                                                                                                                       |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Photos and videos, Files | Android system selection with multi-select. See [attachments](#attachments).                                                                                                                                                                                 |
+| Photos and videos, Take photo, Files | Android system Photo Picker (`Photos and videos`), system camera (`Take photo`, shown when the device has a camera), and system document picker (`Files`). See [attachments](#attachments).                                                                   |
 | Workflow                 | Use the same directory as slash suggestions. Insert editable command at the captured cursor. “Use in chat” from the workflow detail can insert into a new chat. Confirm and run on explicit send.                                                            |
 | Model                    | Open the [shared model panel](settings.md#model-panel), showing current choice in the supporting row. Hide the entry when `Okou` is the only selectable model and is selected. Keep the entry for a saved specific model so the user can return to `Okou`.   |
 | Connectors               | Use the [chat connector picker](connectors.md#connectors-in-chat) to manage workspace member access policies.                                                                                                                                                |
@@ -474,10 +474,7 @@ as structured message parts, including when they are the only content.
 
 ## Attachments
 
-Open the system Photo Picker for photo and video and the system document
-picker for files. Allow multiple selections. Keep selection scoped to
-the origin draft and retain the original draft on cancel. Above text,
-show attachments in add order in a horizontally scrolling strip.
+Open the system Photo Picker for photo and video, the system camera (`Take photo`, shown when the device has a camera) for capturing a new photo, and the system document picker for files. Allow multiple selections for photo/video and file pickers, and delegate camera capture without requesting the `CAMERA` permission. Keep selection and capture scoped to the originating workspace and draft, stage valid captured photos locally even across Activity recreation or process death before remote workspace verification completes, and upload automatically once authorized. Retain the original draft, cursor/selection, and focus restoration rules on cancel, 0-byte capture, or unavailable camera app; when no camera app can handle capture, show `Couldn’t open a camera app.` in the originating pane or panel Snackbar. Keep failed/unreadable attachment reselection routed to the photo and file pickers. Above text, show attachments in add order in a horizontally scrolling strip.
 Images show their full thumbnail and open the [image viewer](artifacts-and-sharing.md#image-viewer).
 Locally selected videos show an extracted frame in a 40dp leading thumbnail
 with 8dp corners in the existing file card. Use a video type icon if decoding
@@ -774,6 +771,15 @@ position throughout.
   receipt and history. Verify one transcript bubble and a Queue count
   scoped to automation. Skip a trigger successfully and exercise failure
   with the panel open and closed. Confirm stable focus and reading anchors.
+- From New Chat, an existing chat, Reply Fork, and For You on a device with a
+  camera, open Chat Options and verify `Take photo` appears between `Photos and
+  videos` and `Files` (and is omitted on devices without a camera). Capture a
+  photo, confirm thumbnail rendering, EXIF orientation, 512 MiB enforcement, and
+  upload; verify cancel and 0-byte results clean up scratch files and restore
+  draft, selection, and focus; verify unavailable camera apps show `Couldn’t
+  open a camera app.` without mutating the draft; and verify process-death
+  recovery stages the captured photo locally and uploads once workspace
+  verification settles.
 - Share plain text, a link with a subject, a single photo/file, combined text
   and media, and multiple files from Android's share flow into both an empty
   and a non-empty workspace new-chat draft, on cold start and warm start.

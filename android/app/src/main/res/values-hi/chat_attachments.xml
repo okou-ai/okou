@@ -2,6 +2,8 @@
 <resources>
     <string name="chat_attachments">अटैचमेंट</string>
     <string name="chat_attachment_photos">फ़ोटो और वीडियो</string>
+    <string name="chat_attachment_take_photo">फ़ोटो लें</string>
+    <string name="chat_attachment_camera_unavailable">कैमरा ऐप नहीं खुल सका</string>
     <string name="chat_attachment_files">फ़ाइलें</string>
     <string name="chat_attachment_count">अटैचमेंट की संख्या %1$d</string>
     <string name="chat_attachment_done">हो गया</string>

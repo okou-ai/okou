@@ -2,6 +2,8 @@
 <resources>
     <string name="chat_attachments">添付ファイル</string>
     <string name="chat_attachment_photos">写真と動画</string>
+    <string name="chat_attachment_take_photo">写真を撮る</string>
+    <string name="chat_attachment_camera_unavailable">カメラアプリを開けませんでした</string>
     <string name="chat_attachment_files">ファイル</string>
     <string name="chat_attachment_count">添付ファイル %1$d 件</string>
     <string name="chat_attachment_done">完了</string>

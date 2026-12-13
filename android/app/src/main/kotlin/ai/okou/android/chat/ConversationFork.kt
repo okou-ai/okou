@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
+import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSheetScroll
 import ai.okou.android.SettingsSheetSidePadding
 import ai.okou.android.artifacts.InlineArtifactImages
@@ -82,10 +83,12 @@ internal fun ConversationForkHost(
                 R.drawable.ic_folder,
             )
         }
+    val forkSnackbar = remember(target.key) { SnackbarHostState() }
     SettingsSheet(
         title = stringResource(R.string.conversation_fork_title),
         onDismiss = { model.closeFork(target) },
         contentKey = target.key,
+        feedback = SettingsSheetFeedback(forkSnackbar),
         scroll = SettingsSheetScroll.None,
         contentHandlesHorizontalPadding = true,
     ) {
@@ -139,6 +142,7 @@ internal fun ConversationForkHost(
                     ),
             attachmentPicker = picker,
             attachmentImages = images,
+            conversationSnackbar = forkSnackbar,
             defaultModel = defaultModel,
             modelPicker = rememberChatModelPicker(defaultModel, null, target, state),
             sendDestination = destination,
