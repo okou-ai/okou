@@ -167,7 +167,9 @@ private fun List<HistoryBlock>.needsPreviewWarning(): Boolean = any { block ->
 private val snapshotLink = Regex("""(?:https?://|/artifacts/|/api/)[^\s\p{Z}\uFEFF<>"'`)\]]+""")
 
 private const val StorageHostSuffix = ".r2.cloudflarestorage.com"
-private val zeroPortAuthority = Regex("""^(https?://[^:/\\?#]+):0+(?:[/\\?#]|$)""")
+
+// The publisher normalizes extra slashes and empty user info before checking the host.
+private val zeroPortAuthority = Regex("""^([^:]+:[/\\]+(?::?@)?[^:/\\?#@]+):0+(?:[/\\?#]|$)""")
 
 private fun String.hasSnapshotLink(): Boolean =
     snapshotLink.findAll(this).any { match ->

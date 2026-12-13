@@ -339,7 +339,7 @@ class StructuredUserMessageTest {
                 "$storage$path" to true,
                 "$storage:443$path" to true,
                 "$storage:0$path" to true,
-                "$storage:000$path" to true,
+                "https:///account.R2.cloudflarestorage.com:000$path" to true,
                 "$storage:65536$path" to false,
                 "https://example.org:0/?next=$storage:0" to false,
                 "https://example.org:0/api/web/file-url?file_id=$artifactId" to false,
