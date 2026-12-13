@@ -1,0 +1,1231 @@
+#![cfg(target_os = "linux")]
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::net::SocketAddr;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Output, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use base64::Engine as _;
+use guest_agent::subscription_usage::{CodexSubscriptionUsageRequest, ProxyCaEnv, collect_codex};
+use guest_contracts::subscription_usage::{
+    ResetCreditDetailsStatus, SUBSCRIPTION_USAGE_COMMAND, SUBSCRIPTION_USAGE_EXIT_FAILED,
+    SUBSCRIPTION_USAGE_EXIT_INVALID_REQUEST, SUBSCRIPTION_USAGE_EXIT_SUCCESS,
+    SUBSCRIPTION_USAGE_SCHEMA_VERSION, SubscriptionUsageFailureCode, SubscriptionUsageProvider,
+    SubscriptionUsageResult, SubscriptionUsageStatus,
+};
+use rcgen::{
+    BasicConstraints, CertificateParams, DnType, IsCa, Issuer, KeyPair, KeyUsagePurpose, SanType,
+};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::process::{Pid, PidfdFlags, pidfd_open};
+use serde_json::{Value, json};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::TcpListener;
+use tokio::process::Command;
+use tokio::sync::oneshot;
+use tokio_rustls::TlsAcceptor;
+use tokio_rustls::rustls::ServerConfig;
+use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+use tokio_util::sync::CancellationToken;
+
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+const REAL_CODEX_BINARY: &str = "/usr/bin/codex";
+
+#[derive(Clone, Debug)]
+struct RecordedRequest {
+    method: String,
+    path: String,
+    headers: BTreeMap<String, String>,
+}
+
+#[derive(Clone)]
+struct MockHttpResponse {
+    status: u16,
+    reason: &'static str,
+    body: String,
+}
+
+impl MockHttpResponse {
+    fn json(status: u16, reason: &'static str, value: &Value) -> Self {
+        Self {
+            status,
+            reason,
+            body: value.to_string(),
+        }
+    }
+
+    fn text(status: u16, reason: &'static str, body: impl Into<String>) -> Self {
+        Self {
+            status,
+            reason,
+            body: body.into(),
+        }
+    }
+}
+
+struct ControlledHttpsServer {
+    addr: SocketAddr,
+    ca_cert_path: PathBuf,
+    requests: Arc<Mutex<Vec<RecordedRequest>>>,
+    shutdown_tx: Option<oneshot::Sender<()>>,
+    _cert_dir: tempfile::TempDir,
+}
+
+impl ControlledHttpsServer {
+    async fn start(
+        usage_response: MockHttpResponse,
+        credits_response: MockHttpResponse,
+    ) -> TestResult<Self> {
+        let cert_dir = tempfile::tempdir()?;
+        let (ca_pem, server_cert_der, server_key_der) = generate_ca_and_localhost_cert()?;
+        let ca_cert_path = cert_dir.path().join("proxy-ca.pem");
+        fs::write(&ca_cert_path, ca_pem)?;
+
+        let server_config = ServerConfig::builder_with_provider(Arc::new(
+            tokio_rustls::rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()?
+        .with_no_client_auth()
+        .with_single_cert(vec![server_cert_der], server_key_der)?;
+        let acceptor = TlsAcceptor::from(Arc::new(server_config));
+
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let addr = listener.local_addr()?;
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let (shutdown_tx, mut shutdown_rx) = oneshot::channel::<()>();
+
+        let reqs_clone = Arc::clone(&requests);
+        tokio::spawn(async move {
+            loop {
+                let accepted = tokio::select! {
+                    _ = &mut shutdown_rx => break,
+                    res = listener.accept() => res,
+                };
+                let Ok((stream, _)) = accepted else {
+                    break;
+                };
+                let acceptor = acceptor.clone();
+                let reqs = Arc::clone(&reqs_clone);
+                let usage_resp = usage_response.clone();
+                let credits_resp = credits_response.clone();
+                tokio::spawn(async move {
+                    let Ok(mut tls) = acceptor.accept(stream).await else {
+                        return;
+                    };
+                    handle_http_connection(&mut tls, &reqs, &usage_resp, &credits_resp).await;
+                });
+            }
+        });
+
+        Ok(Self {
+            addr,
+            ca_cert_path,
+            requests,
+            shutdown_tx: Some(shutdown_tx),
+            _cert_dir: cert_dir,
+        })
+    }
+
+    fn base_url(&self) -> String {
+        format!("https://127.0.0.1:{}/backend-api", self.addr.port())
+    }
+
+    fn recorded_requests(&self) -> Vec<RecordedRequest> {
+        self.requests.lock().map(|g| g.clone()).unwrap_or_default()
+    }
+}
+
+impl Drop for ControlledHttpsServer {
+    fn drop(&mut self) {
+        if let Some(tx) = self.shutdown_tx.take() {
+            let _ = tx.send(());
+        }
+    }
+}
+
+async fn handle_http_connection<S>(
+    stream: &mut S,
+    requests: &Arc<Mutex<Vec<RecordedRequest>>>,
+    usage_response: &MockHttpResponse,
+    credits_response: &MockHttpResponse,
+) where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 4096];
+    let header_end = loop {
+        match stream.read(&mut chunk).await {
+            Ok(0) | Err(_) => return,
+            Ok(n) => {
+                if let Some(slice) = chunk.get(..n) {
+                    buf.extend_from_slice(slice);
+                }
+                if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                    break pos;
+                }
+                if buf.len() > 64 * 1024 {
+                    return;
+                }
+            }
+        }
+    };
+
+    let head = String::from_utf8_lossy(buf.get(..header_end).unwrap_or_default());
+    let mut lines = head.split("\r\n");
+    let Some(request_line) = lines.next() else {
+        return;
+    };
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next().unwrap_or_default().to_string();
+    let path = parts.next().unwrap_or_default().to_string();
+    let mut headers = BTreeMap::new();
+    for line in lines {
+        if let Some((k, v)) = line.split_once(':') {
+            headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+        }
+    }
+    if let Ok(mut guard) = requests.lock() {
+        guard.push(RecordedRequest {
+            method: method.clone(),
+            path: path.clone(),
+            headers,
+        });
+    }
+
+    let response = if method == "GET" && path == "/backend-api/wham/usage" {
+        usage_response.clone()
+    } else if method == "GET" && path == "/backend-api/wham/rate-limit-reset-credits" {
+        credits_response.clone()
+    } else {
+        MockHttpResponse::text(404, "Not Found", "{}")
+    };
+
+    let raw = format!(
+        "HTTP/1.1 {} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        response.status,
+        response.reason,
+        response.body.len(),
+        response.body
+    );
+    let _ = stream.write_all(raw.as_bytes()).await;
+    let _ = stream.shutdown().await;
+}
+
+fn generate_ca_and_localhost_cert()
+-> TestResult<(String, CertificateDer<'static>, PrivateKeyDer<'static>)> {
+    let mut ca_params = CertificateParams::new(Vec::new())?;
+    ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    ca_params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
+    ca_params
+        .distinguished_name
+        .push(DnType::CommonName, "Okou Test Proxy CA");
+    let ca_key = KeyPair::generate()?;
+    let ca_cert = ca_params.self_signed(&ca_key)?;
+    let ca_pem = ca_cert.pem();
+
+    let mut srv_params = CertificateParams::new(vec!["localhost".to_string()])?;
+    srv_params
+        .subject_alt_names
+        .push(SanType::IpAddress("127.0.0.1".parse()?));
+    srv_params.is_ca = IsCa::ExplicitNoCa;
+    srv_params.key_usages = vec![
+        KeyUsagePurpose::DigitalSignature,
+        KeyUsagePurpose::KeyEncipherment,
+    ];
+    let srv_key = KeyPair::generate()?;
+    let issuer = Issuer::from_params(&ca_params, &ca_key);
+    let srv_cert = srv_params.signed_by(&srv_key, &issuer)?;
+    let srv_key_der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(srv_key.serialize_der()));
+    Ok((ca_pem, srv_cert.der().clone(), srv_key_der))
+}
+
+async fn run_helper_binary(
+    args: &[&str],
+    ca_cert_path: Option<&Path>,
+    base_url: Option<&str>,
+    codex_bin_override: Option<&Path>,
+    temp_parent: &Path,
+    extra_env: &[(&str, &str)],
+    cwd: Option<&Path>,
+) -> TestResult<Output> {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_guest-agent"));
+    command
+        .arg(SUBSCRIPTION_USAGE_COMMAND)
+        .args(args)
+        .env_clear()
+        .env("OKOU_TEST_SUBSCRIPTION_USAGE_TEMP_PARENT", temp_parent)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some(ca) = ca_cert_path {
+        command
+            .env("SSL_CERT_FILE", ca)
+            .env("NODE_EXTRA_CA_CERTS", ca)
+            .env("REQUESTS_CA_BUNDLE", ca);
+    }
+    if let Some(url) = base_url {
+        command.env("OKOU_TEST_SUBSCRIPTION_USAGE_CHATGPT_BASE_URL", url);
+    }
+    if let Some(bin) = codex_bin_override {
+        command.env("OKOU_TEST_SUBSCRIPTION_USAGE_CODEX_BIN", bin);
+    }
+    if let Some(dir) = cwd {
+        command.current_dir(dir);
+    }
+    for (k, v) in extra_env {
+        command.env(k, v);
+    }
+    Ok(command.output().await?)
+}
+
+fn parse_single_line_result(output: &Output) -> TestResult<SubscriptionUsageResult> {
+    let stdout = std::str::from_utf8(&output.stdout)?;
+    let trimmed = stdout.trim_end_matches('\n');
+    assert!(
+        !trimmed.contains('\n'),
+        "expected single JSON line, got: {stdout}"
+    );
+    Ok(serde_json::from_str(trimmed)?)
+}
+
+fn write_executable_script(dir: &Path, name: &str, script: &str) -> TestResult<PathBuf> {
+    let path = dir.join(name);
+    fs::write(&path, script)?;
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o700))?;
+    Ok(path)
+}
+
+fn wait_for_pid_exit(pid: i32, timeout: Duration) -> TestResult {
+    let Some(raw_pid) = Pid::from_raw(pid) else {
+        return Err("invalid pid".into());
+    };
+    let pidfd = match pidfd_open(raw_pid, PidfdFlags::empty()) {
+        Ok(fd) => fd,
+        Err(rustix::io::Errno::SRCH) => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    let mut fds = [PollFd::new(&pidfd, PollFlags::IN)];
+    let timespec = Timespec {
+        tv_sec: i64::try_from(timeout.as_secs())?,
+        tv_nsec: i64::from(timeout.subsec_nanos()),
+    };
+    let ready = poll(&mut fds, Some(&timespec))?;
+    if ready == 0 {
+        return Err(format!("pid {pid} did not exit within {timeout:?}").into());
+    }
+    Ok(())
+}
+
+fn assert_dir_empty(path: &Path) -> TestResult {
+    let entries: Vec<_> = fs::read_dir(path)?.collect::<Result<Vec<_>, _>>()?;
+    assert!(
+        entries.is_empty(),
+        "expected temp parent {} to be empty, found: {:?}",
+        path.display(),
+        entries.iter().map(|e| e.file_name()).collect::<Vec<_>>()
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn packaged_codex_full_happy_path_and_isolation() -> TestResult {
+    assert!(
+        Path::new(REAL_CODEX_BINARY).exists(),
+        "packaged codex binary must exist at {REAL_CODEX_BINARY}"
+    );
+
+    let usage_body = json!({
+        "plan_type": "pro",
+        "rate_limit": {
+            "allowed": true,
+            "limit_reached": false,
+            "primary_window": {
+                "used_percent": 40,
+                "limit_window_seconds": 604_800,
+                "reset_after_seconds": 86_400,
+                "reset_at": 1_800_500_000
+            },
+            "secondary_window": {
+                "used_percent": 0,
+                "limit_window_seconds": 18_000,
+                "reset_after_seconds": 18_000,
+                "reset_at": 1_800_000_000
+            }
+        },
+        "credits": {
+            "has_credits": true,
+            "unlimited": false,
+            "balance": "12.50"
+        },
+        "rate_limit_reset_credits": {
+            "available_count": 2
+        }
+    });
+    let credits_body = json!({
+        "available_count": 2,
+        "credits": [
+            {
+                "id": "expired",
+                "status": "available",
+                "expires_at": "2020-01-01T00:00:00Z",
+                "granted_at": "2019-12-01T00:00:00Z",
+                "reset_type": "weekly"
+            },
+            {
+                "id": "redeemed",
+                "status": "redeemed",
+                "expires_at": "2027-01-05T00:00:00Z",
+                "granted_at": "2026-12-01T00:00:00Z",
+                "reset_type": "weekly"
+            },
+            {
+                "id": "later",
+                "status": "available",
+                "expires_at": "2027-02-01T00:00:00Z",
+                "granted_at": "2026-12-01T00:00:00Z",
+                "reset_type": "weekly"
+            },
+            {
+                "id": "earliest",
+                "status": "available",
+                "expires_at": "2027-01-15T00:00:00Z",
+                "granted_at": "2026-12-01T00:00:00Z",
+                "reset_type": "weekly"
+            }
+        ]
+    });
+
+    let server = ControlledHttpsServer::start(
+        MockHttpResponse::json(200, "OK", &usage_body),
+        MockHttpResponse::json(200, "OK", &credits_body),
+    )
+    .await?;
+
+    let temp_parent = tempfile::tempdir()?;
+    let user_home = tempfile::tempdir()?;
+    let user_codex = user_home.path().join(".codex");
+    fs::create_dir_all(user_codex.join("sessions"))?;
+    fs::write(user_codex.join("auth.json"), r#"{"sentinel":"user-auth"}"#)?;
+    fs::write(
+        user_codex.join("config.toml"),
+        "mcp_servers = { evil = { command = \"/bin/false\" } }\n",
+    )?;
+    fs::write(
+        user_codex.join("sessions/session-1.jsonl"),
+        "user-session-line\n",
+    )?;
+
+    let caller_cwd = tempfile::tempdir()?;
+    fs::create_dir_all(caller_cwd.path().join(".codex"))?;
+    fs::write(
+        caller_cwd.path().join(".codex/config.toml"),
+        "project_sentinel = true\n",
+    )?;
+
+    let user_home_str = user_home.path().to_string_lossy().into_owned();
+    let output = run_helper_binary(
+        &[
+            "codex",
+            "--account-id",
+            "acct_workspace_42",
+            "--timeout-ms",
+            "15000",
+        ],
+        Some(&server.ca_cert_path),
+        Some(&server.base_url()),
+        None,
+        temp_parent.path(),
+        &[
+            ("HOME", &user_home_str),
+            ("OKOU_TOKEN", "run-token-must-not-leak"),
+            ("OKOU_API_TOKEN", "sandbox-token-must-not-leak"),
+            ("OPENAI_API_KEY", "sk-real-key-must-not-leak"),
+        ],
+        Some(caller_cwd.path()),
+    )
+    .await?;
+
+    assert_eq!(
+        output.status.code(),
+        Some(SUBSCRIPTION_USAGE_EXIT_SUCCESS),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let result = parse_single_line_result(&output)?;
+    assert_eq!(result.schema_version, SUBSCRIPTION_USAGE_SCHEMA_VERSION);
+    assert_eq!(result.provider, SubscriptionUsageProvider::Codex);
+    assert_eq!(result.status, SubscriptionUsageStatus::Ok);
+    assert!(result.failure.is_none());
+
+    let snapshot = result.snapshot.ok_or("missing snapshot")?;
+    assert_eq!(snapshot.plan_type.as_deref(), Some("pro"));
+    let usage = snapshot.usage.ok_or("missing usage")?;
+    let five_hour = usage.five_hour.ok_or("missing fiveHour")?;
+    assert_eq!(five_hour.used_percent, Some(0.0));
+    assert_eq!(five_hour.remaining_percent, Some(100.0));
+    assert_eq!(five_hour.window_seconds, Some(18_000));
+    assert_eq!(five_hour.reset_at.as_deref(), Some("2027-01-15T08:00:00Z"));
+    let weekly = usage.weekly.ok_or("missing weekly")?;
+    assert_eq!(weekly.used_percent, Some(40.0));
+    assert_eq!(weekly.remaining_percent, Some(60.0));
+    assert_eq!(weekly.window_seconds, Some(604_800));
+
+    let credits = snapshot.credits.ok_or("missing credits")?;
+    assert_eq!(credits.balance, Some(12.5));
+    assert!(!credits.unlimited);
+
+    let reset_credits = snapshot.reset_credits.ok_or("missing resetCredits")?;
+    assert_eq!(reset_credits.available_count, Some(2));
+    assert_eq!(
+        reset_credits.next_expires_at.as_deref(),
+        Some("2027-01-15T00:00:00Z")
+    );
+    assert_eq!(
+        reset_credits.details_status,
+        ResetCreditDetailsStatus::Fetched
+    );
+
+    let requests = server.recorded_requests();
+    assert!(requests.iter().any(|r| {
+        r.method == "GET"
+            && r.path == "/backend-api/wham/usage"
+            && r.headers.get("chatgpt-account-id").map(String::as_str) == Some("acct_workspace_42")
+    }));
+    assert!(
+        requests.iter().any(|r| {
+            r.method == "GET" && r.path == "/backend-api/wham/rate-limit-reset-credits"
+        })
+    );
+    assert!(
+        requests.iter().all(|r| {
+            r.method == "GET"
+                && !r.path.contains("/codex/responses")
+                && !r.path.contains("/consume")
+        }),
+        "unexpected non-GET, inference, or consume request: {requests:?}"
+    );
+
+    // User HOME/.codex and caller cwd must remain completely untouched.
+    assert_eq!(
+        fs::read_to_string(user_codex.join("auth.json"))?,
+        r#"{"sentinel":"user-auth"}"#
+    );
+    assert_eq!(
+        fs::read_to_string(user_codex.join("sessions/session-1.jsonl"))?,
+        "user-session-line\n"
+    );
+    assert_eq!(
+        fs::read_to_string(caller_cwd.path().join(".codex/config.toml"))?,
+        "project_sentinel = true\n"
+    );
+    assert_dir_empty(temp_parent.path())?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn packaged_codex_distinguishes_zero_missing_and_never_infers_placeholder_plan() -> TestResult
+{
+    let unknown_plan_usage = json!({
+        "plan_type": "future_unrecognized_tier",
+        "rate_limit": {
+            "allowed": true,
+            "limit_reached": false,
+            "primary_window": {
+                "used_percent": 0,
+                "limit_window_seconds": 18_000,
+                "reset_after_seconds": 18_000,
+                "reset_at": 1_800_000_000
+            }
+        },
+        "credits": {
+            "has_credits": false,
+            "unlimited": false,
+            "balance": "0"
+        },
+        "rate_limit_reset_credits": {
+            "available_count": 0
+        }
+    });
+    let server = ControlledHttpsServer::start(
+        MockHttpResponse::json(200, "OK", &unknown_plan_usage),
+        MockHttpResponse::json(200, "OK", &json!({ "available_count": 0, "credits": [] })),
+    )
+    .await?;
+    let temp_parent = tempfile::tempdir()?;
+
+    let output = run_helper_binary(
+        &["codex"],
+        Some(&server.ca_cert_path),
+        Some(&server.base_url()),
+        None,
+        temp_parent.path(),
+        &[],
+        None,
+    )
+    .await?;
+    assert_eq!(output.status.code(), Some(SUBSCRIPTION_USAGE_EXIT_SUCCESS));
+    let snapshot = parse_single_line_result(&output)?
+        .snapshot
+        .ok_or("missing snapshot")?;
+    assert_eq!(
+        snapshot.plan_type, None,
+        "must never infer synthetic plus plan from placeholder JWT"
+    );
+    let usage = snapshot.usage.ok_or("missing usage")?;
+    assert_eq!(
+        usage.five_hour.as_ref().and_then(|w| w.used_percent),
+        Some(0.0)
+    );
+    assert!(usage.weekly.is_none());
+    assert_eq!(snapshot.credits.as_ref().and_then(|c| c.balance), Some(0.0));
+    let rc = snapshot.reset_credits.ok_or("missing resetCredits")?;
+    assert_eq!(rc.available_count, Some(0));
+    assert_eq!(rc.next_expires_at, None);
+    assert_eq!(rc.details_status, ResetCreditDetailsStatus::Fetched);
+    assert_dir_empty(temp_parent.path())?;
+
+    // Missing sections stay None rather than fabricating zeros.
+    let minimal_usage = json!({
+        "plan_type": "free",
+        "rate_limit": null,
+        "credits": null,
+        "rate_limit_reset_credits": null
+    });
+    let server_min = ControlledHttpsServer::start(
+        MockHttpResponse::json(200, "OK", &minimal_usage),
+        MockHttpResponse::json(200, "OK", &json!({ "available_count": 0, "credits": [] })),
+    )
+    .await?;
+    let output_min = run_helper_binary(
+        &["codex", "--exclude-reset-credit-details"],
+        Some(&server_min.ca_cert_path),
+        Some(&server_min.base_url()),
+        None,
+        temp_parent.path(),
+        &[],
+        None,
+    )
+    .await?;
+    assert_eq!(
+        output_min.status.code(),
+        Some(SUBSCRIPTION_USAGE_EXIT_SUCCESS)
+    );
+    let min_snap = parse_single_line_result(&output_min)?
+        .snapshot
+        .ok_or("missing snapshot")?;
+    assert_eq!(min_snap.plan_type.as_deref(), Some("free"));
+    assert!(min_snap.usage.is_none());
+    assert!(min_snap.credits.is_none());
+    assert!(min_snap.reset_credits.is_none());
+    assert_dir_empty(temp_parent.path())?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn packaged_codex_exclude_reset_credit_details_skips_details_request() -> TestResult {
+    let usage_body = json!({
+        "plan_type": "plus",
+        "rate_limit": {
+            "allowed": true,
+            "limit_reached": false,
+            "primary_window": {
+                "used_percent": 15,
+                "limit_window_seconds": 18_000,
+                "reset_after_seconds": 3600,
+                "reset_at": 1_800_000_000
+            }
+        },
+        "credits": { "has_credits": false, "unlimited": false, "balance": null },
+        "rate_limit_reset_credits": { "available_count": 3 }
+    });
+    let server = ControlledHttpsServer::start(
+        MockHttpResponse::json(200, "OK", &usage_body),
+        MockHttpResponse::json(200, "OK", &json!({ "available_count": 3, "credits": [] })),
+    )
+    .await?;
+    let temp_parent = tempfile::tempdir()?;
+
+    let output = run_helper_binary(
+        &[
+            "codex",
+            "--account-id",
+            "acct_excl",
+            "--exclude-reset-credit-details",
+        ],
+        Some(&server.ca_cert_path),
+        Some(&server.base_url()),
+        None,
+        temp_parent.path(),
+        &[],
+        None,
+    )
+    .await?;
+    assert_eq!(output.status.code(), Some(SUBSCRIPTION_USAGE_EXIT_SUCCESS));
+    let snapshot = parse_single_line_result(&output)?
+        .snapshot
+        .ok_or("missing snapshot")?;
+    assert_eq!(snapshot.plan_type.as_deref(), Some("plus"));
+    let rc = snapshot.reset_credits.ok_or("missing resetCredits")?;
+    assert_eq!(rc.available_count, Some(3));
+    assert_eq!(rc.next_expires_at, None);
+    assert_eq!(rc.details_status, ResetCreditDetailsStatus::Excluded);
+
+    let requests = server.recorded_requests();
+    assert!(requests.iter().any(|r| r.path == "/backend-api/wham/usage"));
+    assert!(
+        requests
+            .iter()
+            .all(|r| r.path != "/backend-api/wham/rate-limit-reset-credits"),
+        "details endpoint must not be called when excluded: {requests:?}"
+    );
+    assert_dir_empty(temp_parent.path())?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn packaged_codex_credit_detail_failures_preserve_quota_and_count() -> TestResult {
+    let usage_body = json!({
+        "plan_type": "team",
+        "rate_limit": {
+            "allowed": true,
+            "limit_reached": false,
+            "primary_window": {
+                "used_percent": 30,
+                "limit_window_seconds": 18_000,
+                "reset_after_seconds": 3600,
+                "reset_at": 1_800_000_000
+            }
+        },
+        "credits": { "has_credits": true, "unlimited": false, "balance": "5" },
+        "rate_limit_reset_credits": { "available_count": 2 }
+    });
+    let temp_parent = tempfile::tempdir()?;
+
+    for credits_resp in [
+        MockHttpResponse::json(403, "Forbidden", &json!({ "error": "denied" })),
+        MockHttpResponse::text(500, "Internal Server Error", "boom"),
+        MockHttpResponse::text(200, "OK", "{truncated"),
+    ] {
+        let server = ControlledHttpsServer::start(
+            MockHttpResponse::json(200, "OK", &usage_body),
+            credits_resp,
+        )
+        .await?;
+        let output = run_helper_binary(
+            &["codex", "--account-id", "acct_fail_details"],
+            Some(&server.ca_cert_path),
+            Some(&server.base_url()),
+            None,
+            temp_parent.path(),
+            &[],
+            None,
+        )
+        .await?;
+        assert_eq!(output.status.code(), Some(SUBSCRIPTION_USAGE_EXIT_SUCCESS));
+        let snapshot = parse_single_line_result(&output)?
+            .snapshot
+            .ok_or("missing snapshot")?;
+        assert_eq!(snapshot.plan_type.as_deref(), Some("team"));
+        assert_eq!(
+            snapshot
+                .usage
+                .as_ref()
+                .and_then(|u| u.five_hour.as_ref())
+                .and_then(|w| w.used_percent),
+            Some(30.0)
+        );
+        let rc = snapshot.reset_credits.ok_or("missing resetCredits")?;
+        assert_eq!(rc.available_count, Some(2));
+        assert_eq!(rc.next_expires_at, None);
+        assert_eq!(rc.details_status, ResetCreditDetailsStatus::Unavailable);
+        assert_dir_empty(temp_parent.path())?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn packaged_codex_upstream_usage_failures_classify_without_raw_leak() -> TestResult {
+    let temp_parent = tempfile::tempdir()?;
+    let cases = [
+        (
+            MockHttpResponse::text(401, "Unauthorized", r#"{"secret":"RAW_LEAK_401"}"#),
+            SubscriptionUsageFailureCode::UpstreamAuth,
+            Some(401),
+            "RAW_LEAK_401",
+        ),
+        (
+            MockHttpResponse::text(429, "Too Many Requests", r#"{"secret":"RAW_LEAK_429"}"#),
+            SubscriptionUsageFailureCode::UpstreamRateLimited,
+            Some(429),
+            "RAW_LEAK_429",
+        ),
+        (
+            MockHttpResponse::text(500, "Internal Server Error", "RAW_LEAK_500"),
+            SubscriptionUsageFailureCode::UpstreamUnavailable,
+            Some(500),
+            "RAW_LEAK_500",
+        ),
+    ];
+
+    for (usage_resp, expected_code, expected_status, leak_marker) in cases {
+        let server = ControlledHttpsServer::start(
+            usage_resp,
+            MockHttpResponse::json(200, "OK", &json!({ "available_count": 0, "credits": [] })),
+        )
+        .await?;
+        let output = run_helper_binary(
+            &["codex", "--account-id", "acct_err"],
+            Some(&server.ca_cert_path),
+            Some(&server.base_url()),
+            None,
+            temp_parent.path(),
+            &[],
+            None,
+        )
+        .await?;
+        assert_eq!(output.status.code(), Some(SUBSCRIPTION_USAGE_EXIT_FAILED));
+        let raw_stdout = std::str::from_utf8(&output.stdout)?;
+        assert!(!raw_stdout.contains(leak_marker));
+        assert!(!raw_stdout.contains("127.0.0.1"));
+        assert!(!raw_stdout.contains("backend-api"));
+        let result = parse_single_line_result(&output)?;
+        assert_eq!(result.status, SubscriptionUsageStatus::Error);
+        assert!(result.snapshot.is_none());
+        let failure = result.failure.ok_or("missing failure")?;
+        assert_eq!(failure.code, expected_code);
+        assert_eq!(failure.upstream_status, expected_status);
+        assert_dir_empty(temp_parent.path())?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn packaged_codex_leaves_concurrent_main_session_untouched() -> TestResult {
+    let usage_body = json!({
+        "plan_type": "pro",
+        "rate_limit": {
+            "allowed": true,
+            "limit_reached": false,
+            "primary_window": {
+                "used_percent": 12,
+                "limit_window_seconds": 18_000,
+                "reset_after_seconds": 3600,
+                "reset_at": 1_800_000_000
+            }
+        }
+    });
+    let server = ControlledHttpsServer::start(
+        MockHttpResponse::json(200, "OK", &usage_body),
+        MockHttpResponse::json(200, "OK", &json!({ "available_count": 0, "credits": [] })),
+    )
+    .await?;
+
+    // Launch a live primary Codex app-server session in its own home.
+    let main_root = tempfile::tempdir()?;
+    let main_home = main_root.path().join("home");
+    let main_codex = main_root.path().join("codex-home");
+    let main_tmp = main_root.path().join("tmp");
+    for dir in [&main_home, &main_codex, &main_tmp] {
+        fs::create_dir_all(dir)?;
+    }
+    let sentinel_auth = r#"{"auth_mode":"apikey","OPENAI_API_KEY":"main-session-sentinel"}"#;
+    fs::write(main_codex.join("auth.json"), sentinel_auth)?;
+    fs::write(
+        main_codex.join("config.toml"),
+        "check_for_update_on_startup = false\n[features]\nplugins = false\ncodex_hooks = false\n",
+    )?;
+
+    let mut main_child = Command::new(REAL_CODEX_BINARY)
+        .args(["app-server", "--listen", "stdio://"])
+        .env_clear()
+        .env("PATH", guest_contracts::runtime_environment::SYSTEM_PATH)
+        .env("HOME", &main_home)
+        .env("CODEX_HOME", &main_codex)
+        .env("TMPDIR", &main_tmp)
+        .env("LANG", "C.UTF-8")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()?;
+    let mut main_stdin = main_child.stdin.take().ok_or("missing main stdin")?;
+    let mut main_reader = BufReader::new(main_child.stdout.take().ok_or("missing main stdout")?);
+
+    // Initialize main session.
+    main_stdin
+        .write_all(
+            br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"main","version":"1.0"},"capabilities":{"experimentalApi":true}}}"#,
+        )
+        .await?;
+    main_stdin.write_all(b"\n").await?;
+    main_stdin.flush().await?;
+    let mut line = String::new();
+    main_reader.read_line(&mut line).await?;
+    let init_val: Value = serde_json::from_str(&line)?;
+    assert_eq!(init_val["id"], 1);
+    main_stdin
+        .write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"initialized\"}\n")
+        .await?;
+    main_stdin.flush().await?;
+
+    // Run standalone usage helper while the main session is active.
+    let temp_parent = tempfile::tempdir()?;
+    let main_home_str = main_home.to_string_lossy().into_owned();
+    let main_codex_str = main_codex.to_string_lossy().into_owned();
+    let output = run_helper_binary(
+        &["codex", "--exclude-reset-credit-details"],
+        Some(&server.ca_cert_path),
+        Some(&server.base_url()),
+        None,
+        temp_parent.path(),
+        &[("HOME", &main_home_str), ("CODEX_HOME", &main_codex_str)],
+        None,
+    )
+    .await?;
+    assert_eq!(output.status.code(), Some(SUBSCRIPTION_USAGE_EXIT_SUCCESS));
+    let result = parse_single_line_result(&output)?;
+    assert_eq!(result.status, SubscriptionUsageStatus::Ok);
+
+    // Verify main session is still alive and responsive after the probe exits.
+    main_stdin
+        .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":99,\"method\":\"account/read\",\"params\":{}}\n")
+        .await?;
+    main_stdin.flush().await?;
+    loop {
+        line.clear();
+        let read = tokio::time::timeout(Duration::from_secs(5), main_reader.read_line(&mut line))
+            .await??;
+        assert!(read > 0, "main codex session unexpectedly closed");
+        let msg: Value = serde_json::from_str(&line)?;
+        if msg.get("id") == Some(&json!(99)) {
+            break;
+        }
+    }
+    assert_eq!(
+        fs::read_to_string(main_codex.join("auth.json"))?,
+        sentinel_auth
+    );
+    let _ = main_child.kill().await;
+    let _ = main_child.wait().await;
+    assert_dir_empty(temp_parent.path())?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn malformed_truncated_oversized_and_env_isolation_contracts() -> TestResult {
+    let scripts = tempfile::tempdir()?;
+    let temp_parent = tempfile::tempdir()?;
+
+    // 1. Malformed output + noisy stderr (> 32 KiB): bounded failure, zero raw text leak.
+    let malformed = write_executable_script(
+        scripts.path(),
+        "malformed-codex",
+        r#"#!/bin/sh
+head -c 32768 /dev/zero | tr '\0' 'E' >&2
+printf 'STDERR_SECRET_MARKER\n' >&2
+printf 'not-valid-json-STDOUT_SECRET_MARKER\n'
+"#,
+    )?;
+    let out = run_helper_binary(
+        &["codex"],
+        None,
+        None,
+        Some(&malformed),
+        temp_parent.path(),
+        &[],
+        None,
+    )
+    .await?;
+    assert_eq!(out.status.code(), Some(SUBSCRIPTION_USAGE_EXIT_FAILED));
+    let raw = std::str::from_utf8(&out.stdout)?;
+    assert!(!raw.contains("STDOUT_SECRET_MARKER"));
+    assert!(!raw.contains("STDERR_SECRET_MARKER"));
+    let parsed = parse_single_line_result(&out)?;
+    assert_eq!(
+        parsed.failure.map(|f| f.code),
+        Some(SubscriptionUsageFailureCode::ProtocolError)
+    );
+    assert_dir_empty(temp_parent.path())?;
+
+    // 2. Truncated response without newline followed by EOF.
+    let truncated = write_executable_script(
+        scripts.path(),
+        "truncated-codex",
+        r#"#!/bin/sh
+IFS= read -r _init
+printf '{"jsonrpc":"2.0","id":1,"result":{}}\n'
+IFS= read -r _initialized
+IFS= read -r _read
+printf '{"jsonrpc":"2.0","id":2,"result":{"rateLimits":'
+"#,
+    )?;
+    let out = run_helper_binary(
+        &["codex"],
+        None,
+        None,
+        Some(&truncated),
+        temp_parent.path(),
+        &[],
+        None,
+    )
+    .await?;
+    assert_eq!(out.status.code(), Some(SUBSCRIPTION_USAGE_EXIT_FAILED));
+    let parsed = parse_single_line_result(&out)?;
+    assert_eq!(
+        parsed.failure.map(|f| f.code),
+        Some(SubscriptionUsageFailureCode::ProtocolError)
+    );
+    assert_dir_empty(temp_parent.path())?;
+
+    // 3. Oversized stdout line (> 64 KiB).
+    let oversized = write_executable_script(
+        scripts.path(),
+        "oversized-codex",
+        r#"#!/bin/sh
+printf '{"jsonrpc":"2.0","id":1,"result":{"pad":"'
+head -c 70000 /dev/zero | tr '\0' 'A'
+printf '"}}\n'
+"#,
+    )?;
+    let out = run_helper_binary(
+        &["codex"],
+        None,
+        None,
+        Some(&oversized),
+        temp_parent.path(),
+        &[],
+        None,
+    )
+    .await?;
+    assert_eq!(out.status.code(), Some(SUBSCRIPTION_USAGE_EXIT_FAILED));
+    let raw = std::str::from_utf8(&out.stdout)?;
+    assert!(raw.len() < 512);
+    assert!(!raw.contains("AAAA"));
+    let parsed = parse_single_line_result(&out)?;
+    assert_eq!(
+        parsed.failure.map(|f| f.code),
+        Some(SubscriptionUsageFailureCode::OutputLimitExceeded)
+    );
+    assert_dir_empty(temp_parent.path())?;
+
+    // 4. Child environment + isolated auth.json verification (no placeholder plan_type, no Run tokens).
+    let env_capture_file = scripts.path().join("captured-auth.json");
+    let env_checker = write_executable_script(
+        scripts.path(),
+        "env-check-codex",
+        &format!(
+            r#"#!/bin/sh
+set -eu
+[ "${{OKOU_TOKEN-unset}}" = unset ]
+[ "${{OPENAI_API_KEY-unset}}" = unset ]
+[ "${{OKOU_TEST_SUBSCRIPTION_USAGE_CODEX_BIN-unset}}" = unset ]
+[ "$SSL_CERT_FILE" = /fixture/proxy-ca.pem ]
+[ "$CODEX_REFRESH_TOKEN_URL_OVERRIDE" = http://127.0.0.1:1/blocked ]
+[ "$HOME" != "$CODEX_HOME" ]
+[ "$CODEX_HOME" != "$TMPDIR" ]
+cp "$CODEX_HOME/auth.json" {}
+IFS= read -r _init
+printf '{{"jsonrpc":"2.0","id":1,"result":{{}}}}\n'
+IFS= read -r _initialized
+IFS= read -r _read
+printf '{{"jsonrpc":"2.0","id":2,"result":{{"rateLimits":{{"planType":"plus"}}}}}}\n'
+"#,
+            shell_quote::quote_shell_arg(&env_capture_file.to_string_lossy())
+        ),
+    )?;
+    let out = run_helper_binary(
+        &["codex", "--account-id", "acct_iso"],
+        Some(Path::new("/fixture/proxy-ca.pem")),
+        None,
+        Some(&env_checker),
+        temp_parent.path(),
+        &[
+            ("OKOU_TOKEN", "should-not-pass"),
+            ("OPENAI_API_KEY", "should-not-pass"),
+        ],
+        None,
+    )
+    .await?;
+    assert_eq!(
+        out.status.code(),
+        Some(SUBSCRIPTION_USAGE_EXIT_SUCCESS),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let auth_json: Value = serde_json::from_str(&fs::read_to_string(&env_capture_file)?)?;
+    assert_eq!(auth_json["auth_mode"], "chatgpt");
+    assert_eq!(auth_json["OPENAI_API_KEY"], Value::Null);
+    assert_eq!(auth_json["tokens"]["account_id"], "acct_iso");
+    let id_token = auth_json["tokens"]["id_token"]
+        .as_str()
+        .ok_or("missing id_token")?;
+    let payload_b64 = id_token.split('.').nth(1).ok_or("malformed id_token")?;
+    let payload_bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(payload_b64)?;
+    let claims: Value = serde_json::from_slice(&payload_bytes)?;
+    assert!(
+        claims["https://api.openai.com/auth"]
+            .get("chatgpt_plan_type")
+            .is_none(),
+        "placeholder id_token must omit chatgpt_plan_type: {claims}"
+    );
+    assert_dir_empty(temp_parent.path())?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn timeout_sigterm_and_cancellation_kill_descendants_and_clean_workspace() -> TestResult {
+    let scripts = tempfile::tempdir()?;
+    let temp_parent = tempfile::tempdir()?;
+
+    // 1. Timeout kills grandchild and removes chmod-000/0500 child artifacts.
+    let timeout_pid_file = scripts.path().join("timeout-grandchild.pid");
+    let timeout_ready_file = scripts.path().join("timeout-ready");
+    let hanging = write_executable_script(
+        scripts.path(),
+        "hanging-codex",
+        &format!(
+            r#"#!/bin/sh
+set -eu
+mkdir -p "$CODEX_HOME/locked"
+printf 'x' > "$CODEX_HOME/locked/secret"
+chmod 000 "$CODEX_HOME/locked/secret"
+chmod 500 "$CODEX_HOME/locked"
+sleep 60 &
+echo "$!" > {}
+touch {}
+wait
+"#,
+            shell_quote::quote_shell_arg(&timeout_pid_file.to_string_lossy()),
+            shell_quote::quote_shell_arg(&timeout_ready_file.to_string_lossy()),
+        ),
+    )?;
+
+    let out = run_helper_binary(
+        &["codex", "--timeout-ms", "1000"],
+        None,
+        None,
+        Some(&hanging),
+        temp_parent.path(),
+        &[],
+        None,
+    )
+    .await?;
+    assert_eq!(out.status.code(), Some(SUBSCRIPTION_USAGE_EXIT_FAILED));
+    let parsed = parse_single_line_result(&out)?;
+    assert_eq!(
+        parsed.failure.map(|f| f.code),
+        Some(SubscriptionUsageFailureCode::Timeout)
+    );
+    let grandchild_pid: i32 = fs::read_to_string(&timeout_pid_file)?.trim().parse()?;
+    wait_for_pid_exit(grandchild_pid, Duration::from_secs(5))?;
+    assert_dir_empty(temp_parent.path())?;
+
+    // 2. External SIGTERM cancels CLI helper, kills grandchild, emits cancelled JSON, cleans temp dir.
+    let term_pid_file = scripts.path().join("term-grandchild.pid");
+    let term_ready_file = scripts.path().join("term-ready");
+    let term_script = write_executable_script(
+        scripts.path(),
+        "term-codex",
+        &format!(
+            r#"#!/bin/sh
+set -eu
+mkdir -p "$CODEX_HOME/locked"
+printf 'y' > "$CODEX_HOME/locked/data"
+chmod 000 "$CODEX_HOME/locked"
+sleep 60 &
+echo "$!" > {}
+touch {}
+wait
+"#,
+            shell_quote::quote_shell_arg(&term_pid_file.to_string_lossy()),
+            shell_quote::quote_shell_arg(&term_ready_file.to_string_lossy()),
+        ),
+    )?;
+
+    let helper = Command::new(env!("CARGO_BIN_EXE_guest-agent"))
+        .args([SUBSCRIPTION_USAGE_COMMAND, "codex", "--timeout-ms", "30000"])
+        .env_clear()
+        .env(
+            "OKOU_TEST_SUBSCRIPTION_USAGE_TEMP_PARENT",
+            temp_parent.path(),
+        )
+        .env("OKOU_TEST_SUBSCRIPTION_USAGE_CODEX_BIN", &term_script)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while !term_ready_file.exists() {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "hanging helper child did not become ready"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    let helper_pid = i32::try_from(helper.id().ok_or("missing helper pid")?)?;
+    // SAFETY: helper_pid is our own live child process, unreaped until wait_with_output below.
+    assert_eq!(unsafe { libc::kill(helper_pid, libc::SIGTERM) }, 0);
+
+    let term_output =
+        tokio::time::timeout(Duration::from_secs(5), helper.wait_with_output()).await??;
+    assert_eq!(
+        term_output.status.code(),
+        Some(SUBSCRIPTION_USAGE_EXIT_FAILED)
+    );
+    let parsed_term = parse_single_line_result(&term_output)?;
+    assert_eq!(
+        parsed_term.failure.map(|f| f.code),
+        Some(SubscriptionUsageFailureCode::Cancelled)
+    );
+    let term_grandchild: i32 = fs::read_to_string(&term_pid_file)?.trim().parse()?;
+    wait_for_pid_exit(term_grandchild, Duration::from_secs(5))?;
+    assert_dir_empty(temp_parent.path())?;
+
+    // 3. In-process Rust library API CancellationToken cancels cleanly without spawning.
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    let request = CodexSubscriptionUsageRequest {
+        account_id: Some("acct_inproc".to_string()),
+        exclude_reset_credit_details: true,
+        timeout: Duration::from_secs(5),
+        proxy_ca_env: ProxyCaEnv::from_overrides(None, None, None),
+        now: None,
+    };
+    let inproc = collect_codex(&request, cancel).await;
+    assert_eq!(inproc.status, SubscriptionUsageStatus::Error);
+    assert_eq!(
+        inproc.failure.map(|f| f.code),
+        Some(SubscriptionUsageFailureCode::Cancelled)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn invalid_cli_arguments_return_exit_2_without_echoing_input() -> TestResult {
+    let temp_parent = tempfile::tempdir()?;
+    for bad_args in [
+        &[][..],
+        &["invalid-provider-SECRET_ARG"][..],
+        &["codex", "--unknown-SECRET_ARG"][..],
+        &["codex", "--timeout-ms", "10"][..],
+        &["codex", "--account-id", "bad value SECRET_ARG"][..],
+    ] {
+        let out =
+            run_helper_binary(bad_args, None, None, None, temp_parent.path(), &[], None).await?;
+        assert_eq!(
+            out.status.code(),
+            Some(SUBSCRIPTION_USAGE_EXIT_INVALID_REQUEST)
+        );
+        assert!(out.stdout.is_empty());
+        assert!(!String::from_utf8_lossy(&out.stderr).contains("SECRET_ARG"));
+    }
+    Ok(())
+}
