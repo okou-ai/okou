@@ -7,10 +7,7 @@ import {
   isAutoSelectedModel,
   sameSelectedModel,
 } from "@okouai/core/auto-run-model";
-import {
-  isChatInputEventType,
-  isChatRunTerminalEventType,
-} from "@okouai/api-contracts/contracts/chat-events";
+import { isChatRunTerminalEventType } from "@okouai/api-contracts/contracts/chat-events";
 import type {
   ChatThreadDraft,
   UserMessageDocument,
@@ -62,10 +59,9 @@ import {
 } from "./thread-sidebar.ts";
 import { createThreadImageNavigationSignals } from "./event-image-navigation.ts";
 
-import {
-  isInterruptControlEvent,
-  type SemanticChatGroups as GenericSemanticChatGroups,
-  type SemanticChatEventState,
+import type {
+  SemanticChatGroups as GenericSemanticChatGroups,
+  SemanticChatEventState,
 } from "@okouai/api-contracts/contracts/chat-event-semantics";
 import type { Root } from "hast";
 import {
@@ -151,7 +147,6 @@ import type {
 } from "./chat-forward.ts";
 import type {
   ChatPanelSignals,
-  EventImageGroupProjection,
   MessageListSignals,
   ThinkingIndicators,
 } from "./chat-panel-signals.ts";
@@ -227,17 +222,6 @@ const noOpComposerDraftAction$ = command(
     return Promise.resolve();
   },
 );
-
-function isInputChatEvent(
-  event: ChatEvent,
-): event is Extract<
-  ChatEvent,
-  { eventType: "input.prompt" | "input.rejected" }
-> {
-  return (
-    event.eventType === "input.prompt" || event.eventType === "input.rejected"
-  );
-}
 
 // ---------------------------------------------------------------------------
 // Thinking-indicator constants and helpers
@@ -599,28 +583,9 @@ function createRenderedChatGroups(
       get(eventRenderResources$),
     );
   });
-  const eventImageGroups$ = computed((get): EventImageGroupProjection[] => {
-    return get(allChatGroups$).map((group) => {
-      return {
-        id: group.beginEventId,
-        role: group.role,
-        events: group.events.map((event) => {
-          return {
-            id: event.id,
-            userMessage: isInputChatEvent(event)
-              ? event.userMessage
-              : undefined,
-            userMessageRenderDocument: event.userMessageRenderDocument,
-            tree: event.tree,
-          };
-        }),
-      };
-    });
-  });
-
   return {
     allSemanticChatGroups$,
-    eventImageGroups$,
+    allChatGroups$,
   };
 }
 
@@ -840,65 +805,6 @@ function latestRunFinishCreatedAtFromRaw(
     }
   }
   return undefined;
-}
-
-/**
- * A Run starts at its first consumed input. Later steering, output or usage
- * from that Run cannot move it ahead of a newer Run.
- */
-function latestRunIdFromRaw(raw: readonly ChatEvent[]): string | null {
-  const seenRunIds = new Set<string>();
-  let latestRunId: string | null = null;
-  for (const event of raw) {
-    if (
-      isChatInputEventType(event.eventType) &&
-      "runId" in event &&
-      typeof event.runId === "string" &&
-      !seenRunIds.has(event.runId)
-    ) {
-      seenRunIds.add(event.runId);
-      latestRunId = event.runId;
-    }
-  }
-  return latestRunId;
-}
-
-/** The newest Run while nothing has ended or interrupted it yet. */
-function liveRunIdFromRaw(
-  runId: string | null,
-  raw: readonly ChatEvent[],
-): string | null {
-  if (runId === null) {
-    return null;
-  }
-  const ended = raw.some((event) => {
-    return (
-      (isInterruptControlEvent(event) && event.interruptsRunId === runId) ||
-      ("runId" in event &&
-        event.runId === runId &&
-        isChatRunTerminalEventType(event.eventType))
-    );
-  });
-  return ended ? null : runId;
-}
-
-function createLatestEventSignals(chatEvents$: Computed<ChatEvent[]>) {
-  const latestRunId$ = computed((get): string | null => {
-    return latestRunIdFromRaw(get(chatEvents$));
-  });
-  const liveRunId$ = computed((get): string | null => {
-    return liveRunIdFromRaw(get(latestRunId$), get(chatEvents$));
-  });
-  const latestRunFinishCreatedAt$ = computed(
-    (get): Promise<string | undefined> => {
-      return Promise.resolve(latestRunFinishCreatedAtFromRaw(get(chatEvents$)));
-    },
-  );
-  return {
-    latestRunId$,
-    liveRunId$,
-    latestRunFinishCreatedAt$,
-  };
 }
 
 interface EventTreeRegistries {
@@ -1531,7 +1437,11 @@ function createPagedEventProjections({
   return {
     chatEvents$,
     hasEvents$,
-    ...createLatestEventSignals(chatEvents$),
+    latestRunId$: chatEvents.latestRunId$,
+    liveRunId$: chatEvents.liveRunId$,
+    latestRunFinishCreatedAt$: computed((get) => {
+      return Promise.resolve(latestRunFinishCreatedAtFromRaw(get(chatEvents$)));
+    }),
     ...createEventSemanticSignals(semanticGroups$, {
       ...thinkingSources,
       runActive$,
@@ -1690,11 +1600,7 @@ function createEventChangeEffects({
     },
   );
   const afterEventsChange$ = command(
-    async (
-      { get, set },
-      _handler: ChatEventChangeHandler,
-      signal: AbortSignal,
-    ): Promise<void> => {
+    async ({ get, set }, signal: AbortSignal): Promise<void> => {
       signal.throwIfAborted();
       const hasOptimisticUserMessage = get(
         chatEvents.hasOptimisticUserMessage$,
@@ -1949,7 +1855,7 @@ function createChatThreadMessagePipeline({
     resourceCatalog: effects.resourceCatalog,
     imageNavigation: createThreadImageNavigationSignals(
       threadId,
-      projections.eventImageGroups$,
+      projections.allChatGroups$,
       effects.sidebar,
     ),
     ...lifecycle,

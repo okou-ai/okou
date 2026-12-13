@@ -1,5 +1,4 @@
 import { command, computed, state } from "ccstate";
-import type { ClientChatEvent as ChatEvent } from "@okouai/api-contracts/contracts/chat-threads";
 import type { SessionOutputDelta } from "@okouai/api-contracts/contracts/realtime";
 import type {
   OptimisticChatEvent,
@@ -26,13 +25,9 @@ export const appendOptimisticSessionOutput$ = command(
   (
     { get, set },
     chunk: SessionOutputDelta,
-    events: readonly ChatEvent[],
+    persistedIds: ReadonlySet<string>,
   ): boolean => {
-    if (
-      events.some((event) => {
-        return event.id === chunk.eventId;
-      })
-    ) {
+    if (persistedIds.has(chunk.eventId)) {
       return false;
     }
     const entries = get(internalOptimisticChatEvents$);
@@ -121,19 +116,16 @@ export const appendOptimisticChatEvent$ = command(
 export const reconcileOptimisticChatEvents$ = command(
   (
     { set },
-    { threadId, events }: { threadId: string; events: readonly ChatEvent[] },
+    {
+      threadId,
+      serverIds,
+      completedRunIds,
+    }: {
+      readonly threadId: string;
+      readonly serverIds: ReadonlySet<string>;
+      readonly completedRunIds: ReadonlySet<string>;
+    },
   ) => {
-    if (events.length === 0) {
-      return;
-    }
-    const serverIds = new Set<string>();
-    const completedRunIds = new Set<string>();
-    for (const event of events) {
-      serverIds.add(event.id);
-      if (event.eventType === "run.completed" && event.runId !== undefined) {
-        completedRunIds.add(event.runId);
-      }
-    }
     set(internalOptimisticChatEvents$, (prev) => {
       return prev.filter((entry) => {
         if (entry.threadId !== threadId) {

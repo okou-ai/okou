@@ -141,7 +141,6 @@ import {
 } from "@okouai/ui";
 import { RUN_ERROR_GUIDANCE } from "@okouai/api-contracts/contracts/errors";
 import {
-  knownRunFailureReasonSchema,
   normalizeRunFailureReason,
   type KnownRunFailureReason,
 } from "@okouai/api-contracts/contracts/run-failure-reasons";
@@ -180,7 +179,6 @@ import {
 } from "./chat-thread-header-actions.tsx";
 import { Markdown, MarkdownEventBody } from "../components/markdown.tsx";
 import { QuotedMathText } from "../components/math-formula.tsx";
-import { hasChatEventBodyContent } from "../../signals/chat-page/chat-event-body-blocks.ts";
 import { i18n } from "../../i18n/index.ts";
 import { artifactFallbackSubtitle } from "./artifact-display.ts";
 import { useLoadableSet } from "ccstate-react/experimental";
@@ -315,7 +313,12 @@ import {
   sameSelectedModel,
 } from "@okouai/core/auto-run-model";
 import type { ChatRunModelSelection } from "../../signals/chat-page/chat-event-state.ts";
-import type { AssistantErrorRecovery } from "../../signals/chat-page/assistant-error-recovery.ts";
+import {
+  type AssistantErrorRecovery,
+  structuredFailureHasActions,
+  isBillingRecoveryError,
+  isLegacyUsageLimitError,
+} from "../../signals/chat-page/assistant-error-recovery.ts";
 import { localizedRunError } from "../../lib/run-error.ts";
 import { PlainTextWithLinks } from "../components/plain-text-with-links.tsx";
 import {
@@ -2660,7 +2663,7 @@ function ChatThreadRow({
   const {
     group,
     runWorkSection,
-    statusTailEvents,
+    statusTailCount,
     stackFirstOnPrevious,
     holdsStatusRow,
     animateAvatar,
@@ -2705,7 +2708,9 @@ function ChatThreadRow({
           toggleRunWorkExpanded,
         )}
         statusRow={statusRow}
-        statusTailEvents={statusTailEvents}
+        statusTailEvents={
+          statusTailCount ? group.events.slice(-statusTailCount) : undefined
+        }
       />
     </div>
   );
@@ -2891,33 +2896,14 @@ function modelChangeLabel(
         });
 }
 
-function FoldedModelChangeDivider({ change }: { change: RunModelChange }) {
-  const { t } = useTranslation();
-  const models = useLastResolved(userModels$);
-  return (
-    <RunSectionDivider
-      label={modelChangeLabel(t, change, models)}
-      labelPosition="right"
-    />
-  );
-}
-
-interface RunWorkSectionProps {
-  startTime: number;
-  endTime?: number;
-  stepCount: number;
-  collapsible: boolean;
-  expanded: boolean;
-  onToggle: () => void;
-}
 function RunWorkSectionRow({
   startTime,
   endTime,
   stepCount,
-  collapsible,
   expanded,
   onToggle,
-}: RunWorkSectionProps) {
+}: RunWorkSectionControl) {
+  const collapsible = stepCount > 0;
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
   const content = (
@@ -2955,7 +2941,7 @@ function RunWorkSectionRow({
                 );
           }}
         </ElapsedTime>
-        {stepCount > 0 ? (
+        {collapsible ? (
           <>
             <span aria-hidden>·</span>
             <span>
@@ -4372,11 +4358,6 @@ function InsufficientCreditsCard({ error }: { readonly error: string }) {
   );
 }
 
-function isBillingRecoveryError(error: string): boolean {
-  const normalized = error.trim().toLowerCase();
-  return normalized === "insufficient_credits" || normalized === "pro_required";
-}
-
 /** Formatters for the reset times in an assistant recovery description. */
 interface AssistantRecoveryResetFormats {
   readonly date: Intl.DateTimeFormat;
@@ -4579,7 +4560,6 @@ function AssistantRecoveryActions({
   const selectingModel = selectModelLoadable.state === "loading";
   const actionsDisabled = retrying || resetting || selectingModel;
   const resetAction = recovery.actions.resetAndTryAgain;
-  const hasRetryAction = recovery.actions.tryAgain !== null;
   const continueAction =
     recovery.kind === "execution-timeout" ||
     recovery.kind === "autonomy-budget-exhausted" ||
@@ -4594,7 +4574,7 @@ function AssistantRecoveryActions({
           detach(selectModel(selection, pageSignal), Reason.DomCallback);
         }}
       />
-      {hasRetryAction && (
+      {recovery.actions.tryAgain && (
         <Button
           type="button"
           size="sm"
@@ -4766,11 +4746,7 @@ const STRUCTURED_FAILURE_TITLES = Object.freeze({
   },
   guest_root_filesystem_full: filesystemFullTitle,
   guest_home_filesystem_full: filesystemFullTitle,
-  guest_memory_oom_killed: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.genericTitle;
-    });
-  },
+  guest_memory_oom_killed: genericFailureTitle,
   execution_timeout: () => {
     return i18n.t(($) => {
       return $.chat.errors.recovery.timeoutTitle;
@@ -4858,11 +4834,7 @@ const STRUCTURED_FAILURE_TITLES = Object.freeze({
       return $.chat.errors.recovery.providerBadRequestTitle;
     });
   },
-  firewall_auth_failed: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.genericTitle;
-    });
-  },
+  firewall_auth_failed: genericFailureTitle,
   response_connection_lost: () => {
     return i18n.t(($) => {
       return $.chat.errors.recovery.connectionLostTitle;
@@ -4894,10 +4866,6 @@ const STRUCTURED_FAILURE_TITLES = Object.freeze({
     });
   },
 } satisfies Record<KnownRunFailureReason, StructuredFailureTitle>);
-
-function structuredFailureTitle(reason: KnownRunFailureReason): string {
-  return STRUCTURED_FAILURE_TITLES[reason]();
-}
 
 type StructuredFailureDescription = (t: TFunction<"common">) => string;
 
@@ -4981,11 +4949,7 @@ const STRUCTURED_FAILURE_DESCRIPTIONS = Object.freeze({
   session_history_limit: FAILURE_DESCRIPTIONS.newChat,
   guest_root_filesystem_full: FAILURE_DESCRIPTIONS.filesystemFull,
   guest_home_filesystem_full: FAILURE_DESCRIPTIONS.filesystemFull,
-  guest_memory_oom_killed: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.runErrors.transient;
-    });
-  },
+  guest_memory_oom_killed: FAILURE_DESCRIPTIONS.transient,
   execution_timeout: FAILURE_DESCRIPTIONS.timeout,
   insufficient_credits: () => {
     return "";
@@ -5015,11 +4979,7 @@ const STRUCTURED_FAILURE_DESCRIPTIONS = Object.freeze({
       return $.chat.errors.recovery.providerBadRequestDescription;
     });
   },
-  firewall_auth_failed: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.runErrors.transient;
-    });
-  },
+  firewall_auth_failed: FAILURE_DESCRIPTIONS.transient,
   response_connection_lost: FAILURE_DESCRIPTIONS.capacity,
   safety_policy_refusal: FAILURE_DESCRIPTIONS.safety,
   reconnect_required: FAILURE_DESCRIPTIONS.providerConnection,
@@ -5031,13 +4991,6 @@ const STRUCTURED_FAILURE_DESCRIPTIONS = Object.freeze({
   },
   usage_limit: FAILURE_DESCRIPTIONS.usage,
 } satisfies Record<KnownRunFailureReason, StructuredFailureDescription>);
-
-function structuredFailureDescription(
-  reason: KnownRunFailureReason,
-  t: TFunction<"common">,
-): string {
-  return STRUCTURED_FAILURE_DESCRIPTIONS[reason](t);
-}
 
 const GENERIC_FAILURE_REASONS: ReadonlySet<KnownRunFailureReason> = new Set([
   "unknown",
@@ -5078,14 +5031,15 @@ function structuredFailureIcon(reason: KnownRunFailureReason): LucideIcon {
   return Coffee;
 }
 
-function structuredFailureHasActions(reason: KnownRunFailureReason): boolean {
-  return (
-    !GENERIC_FAILURE_REASONS.has(reason) &&
-    reason !== "insufficient_credits" &&
-    reason !== "account_verification_required" &&
-    reason !== "input_too_large" &&
-    reason !== "provider_image_too_large"
-  );
+function structuredFailureContent(
+  reason: KnownRunFailureReason,
+  t: TFunction<"common">,
+): AssistantErrorCardContent {
+  return {
+    icon: structuredFailureIcon(reason),
+    title: STRUCTURED_FAILURE_TITLES[reason](),
+    description: STRUCTURED_FAILURE_DESCRIPTIONS[reason](t),
+  };
 }
 
 function assistantRecoveryFrameworkLabel(
@@ -5111,55 +5065,6 @@ function assistantRecoveryFrameworkLabel(
   }
 }
 
-function assistantRecoveryTitle(
-  recovery: AssistantErrorRecovery,
-  t: TFunction<"common">,
-): string {
-  if (recovery.kind === "subscription-error") {
-    return t(($) => {
-      return $.chat.errors.genericTitle;
-    });
-  }
-  if (recovery.kind === "autonomy-budget-exhausted") {
-    return t(($) => {
-      return $.chat.errors.recovery.autonomyLimitTitle;
-    });
-  }
-  if (
-    recovery.kind === "usage-limit" &&
-    recovery.failureReason === null &&
-    recovery.framework !== null
-  ) {
-    return t(
-      ($) => {
-        return $.chat.errors.recovery.usageTitle;
-      },
-      { framework: assistantRecoveryFrameworkLabel(recovery.framework, t) },
-    );
-  }
-  if (recovery.failureReason) {
-    return structuredFailureTitle(recovery.failureReason);
-  }
-  if (recovery.kind === "execution-timeout") {
-    return t(($) => {
-      return $.chat.errors.recovery.timeoutTitle;
-    });
-  }
-  if (recovery.kind === "model-unavailable") {
-    return t(($) => {
-      return $.chat.errors.recovery.unavailableTitle;
-    });
-  }
-  if (recovery.kind === "model-capacity") {
-    return t(($) => {
-      return $.chat.errors.recovery.capacityTitle;
-    });
-  }
-  return t(($) => {
-    return $.chat.errors.recovery.usageFallbackTitle;
-  });
-}
-
 function assistantRecoverySourceDescription(
   recovery: AssistantErrorRecovery,
   t: TFunction<"common">,
@@ -5182,23 +5087,23 @@ function assistantRecoverySourceDescription(
     : null;
 }
 
-interface AssistantRecoveryDescription {
-  readonly content: ReactNode;
-  readonly title: string;
-}
-
-function textAssistantRecoveryDescription(
-  text: string,
-): AssistantRecoveryDescription {
-  return { content: text, title: text };
-}
-
-function assistantRecoveryDescription(
+function assistantRecoveryCopy(
   recovery: AssistantErrorRecovery,
   t: TFunction<"common">,
   resetFormats: AssistantRecoveryResetFormats,
-): AssistantRecoveryDescription {
+): AssistantErrorCardContent {
   if (recovery.kind === "usage-limit") {
+    const title =
+      recovery.failureReason === null && recovery.framework !== null
+        ? t(
+            ($) => {
+              return $.chat.errors.recovery.usageTitle;
+            },
+            {
+              framework: assistantRecoveryFrameworkLabel(recovery.framework, t),
+            },
+          )
+        : STRUCTURED_FAILURE_TITLES.usage_limit();
     const sourceDescription = assistantRecoverySourceDescription(recovery, t);
     const resetTexts = assistantRecoveryResetTexts(recovery, resetFormats);
     const details = [sourceDescription, ...resetTexts].filter(
@@ -5206,81 +5111,63 @@ function assistantRecoveryDescription(
         return Boolean(part);
       },
     );
-    if (details.length === 0) {
-      return textAssistantRecoveryDescription(
-        t(($) => {
-          return $.chat.errors.recovery.usageDescription;
-        }),
-      );
-    }
+    const descriptionTitle = details.length
+      ? details.join(" · ")
+      : FAILURE_DESCRIPTIONS.usage(t);
     return {
-      title: details.join(" · "),
-      content: (
-        <>
-          {details.map((detail, index) => {
-            return (
-              <span key={detail}>
-                {index > 0 ? " · " : ""}
-                <span>{detail}</span>
-              </span>
-            );
-          })}
-        </>
-      ),
+      icon: Clock,
+      title,
+      descriptionTitle,
+      details: <p>{descriptionTitle}</p>,
+      description:
+        details.length === 0 ? (
+          descriptionTitle
+        ) : (
+          <>
+            {details.map((detail, index) => {
+              return (
+                <span key={detail}>
+                  {index > 0 ? " · " : ""}
+                  <span>{detail}</span>
+                </span>
+              );
+            })}
+          </>
+        ),
     };
   }
-  if (recovery.kind === "subscription-error") {
-    return textAssistantRecoveryDescription(
-      localizedRunError(recovery.providerMessage),
-    );
+  if (recovery.failureReason !== null) {
+    return structuredFailureContent(recovery.failureReason, t);
   }
-  if (recovery.failureReason) {
-    return textAssistantRecoveryDescription(
-      structuredFailureDescription(recovery.failureReason, t),
-    );
+  switch (recovery.kind) {
+    case "subscription-error": {
+      return {
+        icon: Coffee,
+        title: genericFailureTitle(),
+        description: localizedRunError(recovery.providerMessage),
+      };
+    }
+    case "autonomy-budget-exhausted": {
+      return {
+        icon: Hand,
+        title: t(($) => {
+          return $.chat.errors.recovery.autonomyLimitTitle;
+        }),
+        description: t(($) => {
+          return $.chat.errors.recovery.autonomyLimitDescription;
+        }),
+      };
+    }
+    case "execution-timeout": {
+      return structuredFailureContent("execution_timeout", t);
+    }
+    case "model-unavailable": {
+      return structuredFailureContent("unsupported_model", t);
+    }
+    case "model-capacity": {
+      return structuredFailureContent("provider_overloaded", t);
+    }
   }
-  if (recovery.kind === "execution-timeout") {
-    return textAssistantRecoveryDescription(
-      t(($) => {
-        return $.chat.errors.recovery.timeoutDescription;
-      }),
-    );
-  }
-  if (recovery.kind === "autonomy-budget-exhausted") {
-    return textAssistantRecoveryDescription(
-      t(($) => {
-        return $.chat.errors.recovery.autonomyLimitDescription;
-      }),
-    );
-  }
-  if (recovery.kind === "model-unavailable") {
-    return textAssistantRecoveryDescription(
-      t(($) => {
-        return $.chat.errors.recovery.unavailableDescription;
-      }),
-    );
-  }
-  if (recovery.kind === "model-capacity") {
-    return textAssistantRecoveryDescription(
-      t(($) => {
-        return $.chat.errors.recovery.capacityDescription;
-      }),
-    );
-  }
-  return textAssistantRecoveryDescription("");
-}
-
-function assistantRecoveryIcon(recovery: AssistantErrorRecovery): LucideIcon {
-  if (recovery.kind === "autonomy-budget-exhausted") {
-    return Hand;
-  }
-  if (recovery.failureReason) {
-    return structuredFailureIcon(recovery.failureReason);
-  }
-  return recovery.kind === "usage-limit" ||
-    recovery.kind === "execution-timeout"
-    ? Clock
-    : Coffee;
 }
 
 function assistantErrorRecoveryContent(
@@ -5289,19 +5176,9 @@ function assistantErrorRecoveryContent(
   t: TFunction<"common">,
   resetFormats: AssistantRecoveryResetFormats,
 ): AssistantErrorCardContent {
-  const hasActions =
-    recovery.kind !== "input-too-large" &&
-    (recovery.failureReason === null ||
-      structuredFailureHasActions(recovery.failureReason));
-  const description = assistantRecoveryDescription(recovery, t, resetFormats);
+  const hasActions = recovery.kind !== "input-too-large";
   return {
-    icon: assistantRecoveryIcon(recovery),
-    title: assistantRecoveryTitle(recovery, t),
-    description: description.content,
-    descriptionTitle: description.title,
-    ...(recovery.kind === "usage-limit"
-      ? { details: <p>{description.title}</p> }
-      : {}),
+    ...assistantRecoveryCopy(recovery, t, resetFormats),
     ...(hasActions
       ? {
           actions: (
@@ -5353,48 +5230,10 @@ function noModelProviderErrorContent(
   };
 }
 
-/**
- * Returns null for the billing errors that own a different card. That choice
- * reads the failure text the card mounts with, so it cannot change while the
- * card is on screen: the recovery classification never claims
- * `insufficient_credits` or `pro_required`.
- */
-function isLegacyUsageLimitError(
+function legacyErrorContent(
   error: string,
-  failureReason: string | undefined,
-): boolean {
-  if (failureReason !== undefined) {
-    return failureReason === "usage_limit";
-  }
-  return (
-    /you(?:'|’)ve hit your (?:usage|session|weekly|5[- ]hour|opus(?:\s+[\w.-]+)?|sonnet(?:\s+[\w.-]+)?|haiku(?:\s+[\w.-]+)?) limit\b/iu.test(
-      error,
-    ) || /\bclaude(?: code)? (?:rate|usage) limit reached\b/iu.test(error)
-  );
-}
-
-function assistantErrorFallbackContent(
-  error: string,
-  failureReason: string | undefined,
   t: TFunction<"common">,
-): AssistantErrorCardContent | null {
-  const knownReason = knownRunFailureReasonSchema.safeParse(failureReason);
-  if (
-    (failureReason === undefined && isBillingRecoveryError(error)) ||
-    (knownReason.success && knownReason.data === "insufficient_credits")
-  ) {
-    return null;
-  }
-
-  if (knownReason.success) {
-    return {
-      icon: structuredFailureIcon(knownReason.data),
-      title: structuredFailureTitle(knownReason.data),
-      description: structuredFailureDescription(knownReason.data, t),
-      reserveActions: structuredFailureHasActions(knownReason.data),
-    };
-  }
-
+): AssistantErrorCardContent {
   if (error.trim().toLowerCase() === "run cancelled") {
     return {
       icon: Hand,
@@ -5449,7 +5288,7 @@ function assistantErrorFallbackContent(
 
   const description = localizedRunError(error);
   const showDetails = /[\r\n]/u.test(description) || description.length > 240;
-  const legacyUsageLimit = isLegacyUsageLimitError(error, failureReason);
+  const legacyUsageLimit = isLegacyUsageLimitError(error);
   return {
     icon: AlertCircle,
     title: t(($) => {
@@ -5477,7 +5316,7 @@ function AssistantErrorContent({
 }: {
   error: string;
   eventId: string;
-  failureReason: string | undefined;
+  failureReason: KnownRunFailureReason | undefined;
   thread: ChatPanelSignals;
 }) {
   // A paused run has no asynchronous description or actions to reserve space for.
@@ -5507,7 +5346,7 @@ function AssistantErrorState({
 }: {
   error: string;
   eventId: string;
-  failureReason: string | undefined;
+  failureReason: KnownRunFailureReason | undefined;
   thread: ChatPanelSignals;
 }) {
   const { t } = useTranslation();
@@ -5519,8 +5358,11 @@ function AssistantErrorState({
   const pendingEventId = useLastResolved(thread.assistantErrorRecoveryEventId$);
   const resetDateFormat = useGet(zonedDateTimeFormat$);
   const numberFormat = useGet(numberFormat$);
-  const fallback = assistantErrorFallbackContent(error, failureReason, t);
-  if (fallback === null) {
+  if (
+    failureReason === undefined
+      ? isBillingRecoveryError(error)
+      : failureReason === "insufficient_credits"
+  ) {
     return <InsufficientCreditsCard error={error} />;
   }
   const resolved = loadable.state === "hasData" ? loadable.data : null;
@@ -5533,7 +5375,12 @@ function AssistantErrorState({
         date: resetDateFormat,
         number: numberFormat,
       })
-    : fallback;
+    : failureReason === undefined
+      ? legacyErrorContent(error, t)
+      : {
+          ...structuredFailureContent(failureReason, t),
+          reserveActions: structuredFailureHasActions(failureReason),
+        };
   return (
     <AssistantErrorCard
       {...content}
@@ -5589,7 +5436,6 @@ function PagedGroupRow({
       animateAvatar={animateAvatar}
       group={group}
       thread={thread}
-      modelChanges={modelChanges}
       runWorkSection={runWorkSection}
       statusRow={statusRow}
       statusTailEvents={statusTailEvents}
@@ -5637,14 +5483,16 @@ function SelectablePagedGroupRow({
     true;
   const sharing = phase !== "idle";
   const displayGroup = sharing ? chatGroupForSharing(group) : group;
-  const events = displayGroup.events.flatMap((event) => {
-    const shareable = shareableEventFromChatEvent(event);
-    return shareable ? [shareable] : [];
-  });
+  const events = sharing
+    ? displayGroup.events.flatMap((event) => {
+        const shareable = shareableEventFromChatEvent(event);
+        return shareable ? [shareable] : [];
+      })
+    : [];
   const { leadingDate, contentDates } = shareGroupDates(
     displayGroup,
     dateDividers,
-    sharing && events.length > 0,
+    events.length > 0,
   );
   const content = (
     <PagedGroupRow
@@ -5659,7 +5507,7 @@ function SelectablePagedGroupRow({
       statusTailEvents={sharing ? undefined : statusTailEvents}
     />
   );
-  if (phase === "idle" || events.length === 0) {
+  if (events.length === 0) {
     return content;
   }
   const selectedCount = events.filter((event) => {
@@ -5685,14 +5533,7 @@ function SelectablePagedGroupRow({
 
   const aliasEventIds =
     group.role === "assistant"
-      ? [
-          ...group.events,
-          ...(runWorkSection
-            ? runWorkSection.hiddenGroups.flatMap((hiddenGroup) => {
-                return hiddenGroup.events;
-              })
-            : []),
-        ]
+      ? [...group.events, ...(runWorkSection?.hiddenEvents ?? [])]
           .map((event) => {
             return event.id;
           })
@@ -7271,179 +7112,30 @@ type PagedAssistantGroupProps = {
   readonly animateAvatar: boolean;
   readonly group: ChatEventGroup;
   readonly thread: ChatPanelSignals;
-  readonly modelChanges: ReadonlyMap<string, RunModelChange>;
   readonly runWorkSection?: RunWorkSectionControl;
   readonly statusRow?: RunStatusRow;
   readonly statusTailEvents?: readonly EnrichedChatEvent[];
 };
 
-type PagedAssistantHistoryItem =
-  | {
-      readonly kind: "assistant";
-      readonly event: EnrichedChatEvent;
-    }
-  | {
-      readonly kind: "model-change";
-      readonly eventId: string;
-      readonly change: RunModelChange;
-    };
-
-type PagedAssistantTimelineItem =
-  | PagedAssistantHistoryItem
-  | {
-      readonly kind: "run-work";
-      readonly control: RunWorkSectionControl;
-      readonly historyItems: readonly PagedAssistantHistoryItem[];
-    }
-  | {
-      readonly kind: "run-work-main";
-      readonly event: EnrichedChatEvent;
-    };
-
-function assistantTimelineItems(
-  events: readonly EnrichedChatEvent[],
-): PagedAssistantHistoryItem[] {
-  return events.filter(isRenderableAssistantEvent).map((event) => {
-    return { kind: "assistant", event };
-  });
-}
-
-function foldedRunWorkTimelineItems(
-  groups: readonly ChatEventGroup[],
-  modelChanges: ReadonlyMap<string, RunModelChange>,
-): PagedAssistantHistoryItem[] {
-  return groups.flatMap((group) => {
-    return group.events.flatMap((event): PagedAssistantHistoryItem[] => {
-      const change = modelChanges.get(event.id);
-      if (change !== undefined) {
-        return [{ kind: "model-change", eventId: event.id, change }];
-      }
-      return isRenderableAssistantEvent(event)
-        ? [{ kind: "assistant", event }]
-        : [];
-    });
-  });
-}
-
-function buildPagedAssistantTimeline({
-  group,
-  modelChanges,
-  runWorkSection,
-}: Pick<
-  PagedAssistantGroupProps,
-  "group" | "modelChanges" | "runWorkSection"
->): PagedAssistantTimelineItem[] {
-  const items: PagedAssistantTimelineItem[] = [];
-  if (runWorkSection === undefined) {
-    items.push(...assistantTimelineItems(group.events));
-    return items;
-  }
-
-  const anchorIndex = group.events.findIndex((event) => {
-    return event.id === runWorkSection.anchorEventId;
-  });
-  if (anchorIndex === -1) {
-    items.push(...assistantTimelineItems(group.events));
-    return items;
-  }
-
-  const historyItems: PagedAssistantHistoryItem[] = [];
-  const showAllHistory = runWorkSection.expanded || !runWorkSection.collapsible;
-  if (showAllHistory) {
-    historyItems.push(
-      ...foldedRunWorkTimelineItems(runWorkSection.hiddenGroups, modelChanges),
-    );
-  }
-  historyItems.push(
-    ...assistantTimelineItems(group.events.slice(0, anchorIndex)),
-  );
-  items.push({ kind: "run-work", control: runWorkSection, historyItems });
-  const anchorEvent = group.events[anchorIndex];
-  if (anchorEvent !== undefined) {
-    items.push({
-      kind: "run-work-main",
-      event: anchorEvent,
-    });
-  }
-  return items;
-}
-
-function PagedAssistantTimeline({
-  items,
+function AssistantMessages({
+  events,
   thread,
-  mainActions,
+  artifactLinkHoverCard,
   workHistory = false,
-  artifactLinkHoverCard = false,
 }: {
-  items: readonly PagedAssistantTimelineItem[];
-  thread: ChatPanelSignals;
-  mainActions?: ReactNode;
-  workHistory?: boolean;
-  artifactLinkHoverCard?: boolean;
+  readonly events: readonly EnrichedChatEvent[];
+  readonly thread: ChatPanelSignals;
+  readonly artifactLinkHoverCard: boolean;
+  readonly workHistory?: boolean;
 }) {
-  return items.map((item) => {
-    if (item.kind === "model-change") {
-      return (
-        <FoldedModelChangeDivider key={item.eventId} change={item.change} />
-      );
-    }
-    if (item.kind === "run-work") {
-      return (
-        <div
-          key="run-work:history"
-          data-chat-run-work-history
-          className={CHAT_THREAD_RESPONSE_COMPACT_STACK_CLASS}
-        >
-          <RunWorkSectionRow
-            startTime={item.control.startTime}
-            endTime={item.control.endTime}
-            stepCount={item.control.stepCount}
-            collapsible={item.control.collapsible}
-            expanded={item.control.expanded}
-            onToggle={item.control.onToggle}
-          />
-          {item.historyItems.length === 0 ? null : (
-            <div
-              data-chat-run-work-history-list
-              className={cn(
-                "ml-2 w-[calc(100%-0.5rem)] border-l border-border/70 pl-[15px]",
-                CHAT_THREAD_RESPONSE_COMPACT_STACK_CLASS,
-              )}
-            >
-              <PagedAssistantTimeline
-                items={item.historyItems}
-                thread={thread}
-                workHistory
-                artifactLinkHoverCard={artifactLinkHoverCard}
-              />
-            </div>
-          )}
-        </div>
-      );
-    }
-    if (item.kind === "run-work-main") {
-      return (
-        <div
-          key={item.event.id}
-          data-chat-run-work-main
-          className={CHAT_THREAD_RESPONSE_STACK_CLASS}
-        >
-          <PagedAssistantEventItem
-            event={item.event}
-            thread={thread}
-            artifactLinkHoverCard={artifactLinkHoverCard}
-          />
-          {mainActions}
-        </div>
-      );
-    }
+  return events.map((event) => {
     return (
       <PagedAssistantEventItem
-        key={item.event.id}
-        event={item.event}
+        key={event.id}
+        event={event}
         thread={thread}
-        workHistory={workHistory}
         artifactLinkHoverCard={artifactLinkHoverCard}
+        workHistory={workHistory}
       />
     );
   });
@@ -7452,85 +7144,91 @@ function PagedAssistantTimeline({
 function PagedRunWorkAssistantContent({
   group,
   thread,
-  modelChanges,
-  runWorkSection,
+  runWorkSection: section,
   statusRow,
   statusTailEvents,
-  artifactLinkHoverCard = false,
-}: Pick<
-  PagedAssistantGroupProps,
-  | "group"
-  | "thread"
-  | "modelChanges"
-  | "runWorkSection"
-  | "statusRow"
-  | "statusTailEvents"
-> & {
-  artifactLinkHoverCard?: boolean;
+  artifactLinkHoverCard,
+}: Omit<PagedAssistantGroupProps, "animateAvatar"> & {
+  readonly artifactLinkHoverCard: boolean;
 }) {
-  const timelineItems = buildPagedAssistantTimeline({
-    group: {
-      ...group,
-      events: group.events.filter((event) => {
-        return !statusTailEvents?.includes(event);
-      }),
-    },
-    modelChanges,
-    runWorkSection,
-  });
-  const mainEvent = runWorkSection
-    ? group.events.find((event) => {
-        return event.id === runWorkSection.anchorEventId;
-      })
-    : undefined;
-  const finalEvent =
-    mainEvent ??
-    group.events
-      .filter((event) => {
-        return event.eventType === "output.message";
-      })
-      .at(-1);
-  const mainActions =
-    mainEvent !== undefined ? (
-      <PagedGroupActions
-        group={group}
-        content={mainEvent.content ?? ""}
-        thread={thread}
-        shareEvents={[mainEvent]}
-        relatedArtifacts={runWorkSection?.remainingArtifactCards}
-        embedded
-      />
-    ) : undefined;
-
+  // Folding starts a group at every anchor. Its history contains only visible
+  // assistant outputs; model switches belong to the input that opened a phase.
+  const messages = { thread, artifactLinkHoverCard };
+  const main = section ? group.events[0]! : undefined;
+  const showHistory =
+    section &&
+    (section.expanded || section.stepCount === 0) &&
+    section.hiddenEvents.length > 0;
   return (
     <>
-      <PagedAssistantTimeline
-        items={timelineItems}
-        thread={thread}
-        mainActions={mainActions}
-        artifactLinkHoverCard={artifactLinkHoverCard}
-      />
-      {(statusTailEvents?.length ?? 0) > 0 || statusRow !== undefined ? (
+      {section && main ? (
+        <>
+          <div
+            data-chat-run-work-history
+            className={CHAT_THREAD_RESPONSE_COMPACT_STACK_CLASS}
+          >
+            <RunWorkSectionRow {...section} />
+            {showHistory ? (
+              <div
+                data-chat-run-work-history-list
+                className={cn(
+                  "ml-2 w-[calc(100%-0.5rem)] border-l border-border/70 pl-[15px]",
+                  CHAT_THREAD_RESPONSE_COMPACT_STACK_CLASS,
+                )}
+              >
+                <AssistantMessages
+                  events={section.hiddenEvents}
+                  {...messages}
+                  workHistory
+                />
+              </div>
+            ) : null}
+          </div>
+          <div
+            key={main.id}
+            data-chat-run-work-main
+            className={CHAT_THREAD_RESPONSE_STACK_CLASS}
+          >
+            <PagedAssistantEventItem event={main} {...messages} />
+            <PagedGroupActions
+              group={group}
+              content={main.content ?? ""}
+              thread={thread}
+              shareEvents={[main]}
+              relatedArtifacts={section.remainingArtifactCards}
+              embedded
+            />
+          </div>
+        </>
+      ) : (
+        <AssistantMessages
+          events={
+            statusTailEvents?.length
+              ? group.events.slice(0, -statusTailEvents.length)
+              : group.events
+          }
+          {...messages}
+        />
+      )}
+      {statusTailEvents?.length || statusRow !== undefined ? (
         <div
           data-chat-run-status-tail
           className={CHAT_THREAD_RESPONSE_STACK_CLASS}
         >
           {statusTailEvents?.length ? (
-            statusTailEvents.map((event) => {
-              return (
-                <PagedAssistantEventItem
-                  key={event.id}
-                  event={event}
-                  thread={thread}
-                  artifactLinkHoverCard={artifactLinkHoverCard}
-                />
-              );
-            })
+            <AssistantMessages events={statusTailEvents} {...messages} />
           ) : statusRow !== undefined ? (
             <RunStatusRowContent
               thread={thread}
               statusRow={statusRow}
-              finalEvent={finalEvent}
+              finalEvent={
+                main ??
+                group.events
+                  .filter((event) => {
+                    return event.eventType === "output.message";
+                  })
+                  .at(-1)
+              }
             />
           ) : null}
         </div>
@@ -7542,7 +7240,6 @@ function PagedRunWorkAssistantContent({
 function PagedAssistantGroup({
   group,
   thread,
-  modelChanges,
   animateAvatar,
   runWorkSection,
   statusRow,
@@ -7553,24 +7250,12 @@ function PagedAssistantGroup({
   const nameLine = switches?.[FeatureSwitchKey.ChatReplyNameLine] === true;
   const artifactLinkHoverCard =
     switches?.[FeatureSwitchKey.ArtifactLinkHoverCard] === true;
-  const hasRenderableEvent = group.events.some((event) => {
-    return isRenderableAssistantEvent(event);
-  });
-  if (!hasRenderableEvent && !runWorkSection && statusRow === undefined) {
+  const first = group.events.find(isRenderableAssistantEvent);
+  if (!first && !runWorkSection && statusRow === undefined) {
     return null;
   }
-
   const groupElementId = `chat-event-group-${group.beginEventId}`;
   const runId = firstRunIdForEvents(group.events);
-  const fullContent = group.events
-    .filter((event) => {
-      return isChatEventContentTextType(event.eventType);
-    })
-    .map((m) => {
-      return m.content;
-    })
-    .filter(Boolean)
-    .join("\n\n");
   const usesRunWorkPresentation =
     runWorkSection !== undefined ||
     statusRow !== undefined ||
@@ -7587,10 +7272,7 @@ function PagedAssistantGroup({
     >
       <ChatConversationLandingHighlight
         thread={thread}
-        eventId={
-          runWorkSection?.anchorEventId ??
-          group.events.find(isRenderableAssistantEvent)?.id
-        }
+        eventId={runWorkSection ? group.beginEventId : first?.id}
       />
       <div
         className={
@@ -7619,19 +7301,14 @@ function PagedAssistantGroup({
             <PagedRunWorkAssistantContent
               group={group}
               thread={thread}
-              modelChanges={modelChanges}
               runWorkSection={runWorkSection}
               statusRow={statusRow}
               statusTailEvents={statusTailEvents}
               artifactLinkHoverCard={artifactLinkHoverCard}
             />
           ) : (
-            <PagedAssistantTimeline
-              items={buildPagedAssistantTimeline({
-                group,
-                modelChanges,
-                runWorkSection: undefined,
-              })}
+            <AssistantMessages
+              events={group.events}
               thread={thread}
               artifactLinkHoverCard={artifactLinkHoverCard}
             />
@@ -7641,7 +7318,15 @@ function PagedAssistantGroup({
       {!usesRunWorkPresentation ? (
         <PagedGroupActions
           group={group}
-          content={fullContent}
+          content={group.events
+            .filter((event) => {
+              return isChatEventContentTextType(event.eventType);
+            })
+            .map((m) => {
+              return m.content;
+            })
+            .filter(Boolean)
+            .join("\n\n")}
           thread={thread}
           shareEvents={group.events}
         />
@@ -7686,10 +7371,7 @@ function PagedAssistantEventItem({
     );
   }
 
-  if (
-    (isChatEventContentTextType(event.eventType) && event.content) ||
-    hasChatEventBodyContent(event)
-  ) {
+  if (isChatEventContentTextType(event.eventType) && event.content) {
     return (
       <ChatAssistantMessageBody
         className={cn(

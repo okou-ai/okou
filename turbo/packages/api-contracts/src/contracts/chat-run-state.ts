@@ -1,5 +1,5 @@
 import {
-  chatEventCompatibilityRole,
+  isChatInputEventType,
   isChatRunTerminalEventType,
   revokedChatEventIds,
   terminatedChatRunIds,
@@ -18,225 +18,84 @@ interface ChatRunEvent {
 // "running" means a run is live or a sent prompt is still optimistic; "queued"
 // means the server holds input without a run.
 export type RunIndicatorState = "running" | "queued" | null;
-type ActiveRunIndicatorState = "running" | null;
 
-export interface ChatRunEventContext {
-  readonly revokedEventIds: ReadonlySet<string>;
-  readonly terminatedRunIds: ReadonlySet<string>;
-}
-
-export function chatRunEventContextFromChatEvents(
-  events: readonly ChatRunEvent[],
-): ChatRunEventContext {
-  return {
-    revokedEventIds: revokedChatEventIds(events),
-    terminatedRunIds: terminatedChatRunIds(events),
-  };
-}
-
-/** Distinct live runs in first-appearance order; shared by Web and native conformance fixtures. */
-export function liveRunIdsFromChatEvents(
-  events: readonly ChatRunEvent[],
-  { terminatedRunIds, revokedEventIds }: ChatRunEventContext,
-): string[] {
-  const liveRunIds: string[] = [];
-  const seenRunIds = new Set<string>();
-  for (const event of events) {
-    const runId = event.runId;
-    if (
-      runId !== undefined &&
-      !revokedEventIds.has(event.id) &&
-      !terminatedRunIds.has(runId) &&
-      event.eventType !== "usage.recorded" &&
-      !seenRunIds.has(runId)
-    ) {
-      liveRunIds.push(runId);
-      seenRunIds.add(runId);
-    }
-  }
-  return liveRunIds;
-}
-
-function runActivityIndicatorState(
-  context: ChatRunEventContext,
-  runId: string,
-): ActiveRunIndicatorState | undefined {
-  if (context.terminatedRunIds.has(runId)) {
-    return undefined;
-  }
-  return "running";
-}
-
-function assistantRunIndicatorState(
-  context: ChatRunEventContext,
-  event: ChatRunEvent,
-): ActiveRunIndicatorState | undefined {
-  const runId = event.runId;
-  if (isChatRunTerminalEventType(event.eventType)) {
-    return null;
-  }
-  if (runId === undefined) {
-    return undefined;
-  }
-  return runActivityIndicatorState(context, runId);
-}
-
-function nonAssistantRunIndicatorState(
-  context: ChatRunEventContext,
-  event: ChatRunEvent,
-): ActiveRunIndicatorState | undefined {
-  const { runId } = event;
-  return runId === undefined
-    ? undefined
-    : runActivityIndicatorState(context, runId);
-}
-
-function visibleRunStartIndexByRunId(
-  events: readonly ChatRunEvent[],
-  revokedEventIds: ReadonlySet<string>,
-): ReadonlyMap<string, number> {
-  const runStartIndexByRunId = new Map<string, number>();
-  for (let index = 0; index < events.length; index++) {
-    const event = events[index]!;
-    const runId = event.runId;
-    if (
-      (event.eventType !== "input.prompt" &&
-        event.eventType !== "input.rejected") ||
-      runId === undefined ||
-      runStartIndexByRunId.has(runId) ||
-      revokedEventIds.has(event.id)
-    ) {
-      continue;
-    }
-    runStartIndexByRunId.set(runId, index);
-  }
-  return runStartIndexByRunId;
-}
-
-function laterStartedRunIndicatorState(
-  events: readonly ChatRunEvent[],
-  terminatedRunId: string,
-  context: ChatRunEventContext,
-  revokedEventIds: ReadonlySet<string>,
-  runStartIndexByRunId: ReadonlyMap<string, number>,
-): "running" | undefined {
-  const terminatedRunStartIndex = runStartIndexByRunId.get(terminatedRunId);
-  if (terminatedRunStartIndex === undefined) {
-    return undefined;
-  }
-
-  for (let index = events.length - 1; index >= 0; index--) {
-    const event = events[index]!;
-    const runId = event.runId;
-    if (
-      runId === undefined ||
-      (runStartIndexByRunId.get(runId) ?? -1) <= terminatedRunStartIndex ||
-      revokedEventIds.has(event.id) ||
-      event.eventType === "usage.recorded"
-    ) {
-      continue;
-    }
-    const state =
-      chatEventCompatibilityRole(event.eventType) === "assistant"
-        ? assistantRunIndicatorState(context, event)
-        : nonAssistantRunIndicatorState(context, event);
-    if (state === "running") {
-      return state;
-    }
-  }
-  return undefined;
-}
-
-function activeRunIndicatorStateFromChatEvents(
-  events: readonly ChatRunEvent[],
-  revokedEventIds: ReadonlySet<string>,
-  context: ChatRunEventContext,
-): ActiveRunIndicatorState {
-  const runStartIndexByRunId = visibleRunStartIndexByRunId(
-    events,
-    revokedEventIds,
-  );
-  for (let index = events.length - 1; index >= 0; index--) {
-    const event = events[index]!;
-    if (revokedEventIds.has(event.id)) {
-      continue;
-    }
-    if (event.eventType === "usage.recorded") {
-      continue;
-    }
-    if (chatEventCompatibilityRole(event.eventType) === "assistant") {
-      const state = assistantRunIndicatorState(context, event);
-      if (state === null && event.runId !== undefined) {
-        const laterRunState = laterStartedRunIndicatorState(
-          events,
-          event.runId,
-          context,
-          revokedEventIds,
-          runStartIndexByRunId,
-        );
-        if (laterRunState !== undefined) {
-          return laterRunState;
-        }
-      }
-      if (state === null) {
-        return null;
-      }
-      if (state === "running") {
-        return state;
-      }
-      if (
-        event.runId === undefined &&
-        (event.eventType === "output.message" ||
-          event.eventType === "output.error")
-      ) {
-        return null;
-      }
-      continue;
-    }
-    if (nonAssistantRunIndicatorState(context, event) === "running") {
-      return "running";
-    }
-  }
-  return null;
-}
-
-export function deriveRunIndicatorStateFromChatEvents(
-  events: readonly ChatRunEvent[],
-  context: ChatRunEventContext,
-): ActiveRunIndicatorState {
-  return activeRunIndicatorStateFromChatEvents(
-    events,
-    context.revokedEventIds,
-    context,
+function clearsRunlessIndicator(type: ChatEventType): boolean {
+  return (
+    type === "output.message" ||
+    type === "output.error" ||
+    isChatRunTerminalEventType(type)
   );
 }
 
-function hasRunlessInput(
-  events: readonly ChatRunEvent[],
-  revokedEventIds: ReadonlySet<string>,
-): boolean {
-  return events.some((event) => {
-    return (
-      (event.eventType === "input.prompt" ||
-        event.eventType === "input.automation") &&
-      event.runId === undefined &&
-      !revokedEventIds.has(event.id)
-    );
-  });
+function indicator(running: boolean, queued: boolean): RunIndicatorState {
+  return running ? "running" : queued ? "queued" : null;
 }
 
 /**
- * Run state of the thread as the server has persisted it. Pass only persisted
- * events: optimistic input has not reached the server queue yet. Input that no
- * run has consumed while no run is live waits in the server queue.
+ * Project one event list. Server queue state uses persisted rows only. A panel
+ * with optimistic rows uses its own projection for sending and subscriptions.
  */
-export function deriveServerRunStateFromChatEvents(
-  events: readonly ChatRunEvent[],
-): RunIndicatorState {
-  const context = chatRunEventContextFromChatEvents(events);
-  const state = deriveRunIndicatorStateFromChatEvents(events, context);
-  if (state !== null) {
-    return state;
+export function projectChatRuns(events: readonly ChatRunEvent[]) {
+  const revokedEventIds = revokedChatEventIds(events);
+  const terminated = terminatedChatRunIds(events);
+  const consumed = new Set<string>();
+  const live = new Set<string>();
+  const starts = new Map<string, number>();
+  let latestRunId: string | null = null;
+  let latestLiveStart = -1;
+  let running = false;
+  let queued = false;
+
+  for (const event of events) {
+    const { runId, eventType } = event;
+    // Browser control follows the first consumed input, even after replacement.
+    if (
+      runId !== undefined &&
+      isChatInputEventType(eventType) &&
+      !consumed.has(runId)
+    ) {
+      consumed.add(runId);
+      latestRunId = runId;
+    }
+    if (eventType === "usage.recorded" || revokedEventIds.has(event.id)) {
+      continue;
+    }
+    if (runId === undefined) {
+      if (eventType === "input.prompt" || eventType === "input.automation") {
+        queued = true;
+      } else if (clearsRunlessIndicator(eventType)) {
+        running = false;
+      }
+      continue;
+    }
+
+    // A delayed terminal can only yield to a live Run that started later.
+    // Steering the same Run must not advance its first visible start.
+    const active = !terminated.has(runId);
+    if (
+      (eventType === "input.prompt" || eventType === "input.rejected") &&
+      !starts.has(runId)
+    ) {
+      starts.set(runId, starts.size);
+      if (active) {
+        latestLiveStart = starts.size - 1;
+      }
+    }
+    if (active) {
+      live.add(runId);
+      running = true;
+    } else if (isChatRunTerminalEventType(eventType)) {
+      const start = starts.get(runId);
+      running = start !== undefined && latestLiveStart > start;
+    }
   }
-  return hasRunlessInput(events, context.revokedEventIds) ? "queued" : null;
+  return {
+    state: indicator(running, queued),
+    revokedEventIds,
+    // Interruption and model selection depend on first non-revoked appearance.
+    liveRunIds: [...live],
+    latestRunId,
+    latestLiveRunId:
+      latestRunId !== null && !terminated.has(latestRunId) ? latestRunId : null,
+  };
 }

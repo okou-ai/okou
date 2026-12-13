@@ -3,17 +3,9 @@ import type { TranscriptPages } from "./chat-transcript-pages.ts";
 import type { ChatRunUsageSignals } from "./chat-run-usage.ts";
 import type { ChatRelationSignals } from "./chat-relations.ts";
 import type { ThinkingMessage } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
-import type { Root } from "hast";
 import type { Command, Computed } from "ccstate";
-import type {
-  ChatThreadDraft,
-  UserMessageDocument,
-} from "@okouai/api-contracts/contracts/chat-threads";
+import type { ChatThreadDraft } from "@okouai/api-contracts/contracts/chat-threads";
 import type { ChatClipboardPayload } from "../okou-page/clipboard.ts";
-import type {
-  ChatEventGroup,
-  UserMessageRenderDocument,
-} from "./chat-event.ts";
 import type { ThreadMeta } from "./chat-thread-event-sourcing.ts";
 import type { HeaderAutomationSignals } from "./header-automation-menu.ts";
 import type { ThreadSidebarSignals } from "./thread-sidebar.ts";
@@ -47,17 +39,6 @@ export type ThinkingIndicators =
       readonly runId: string | null;
       readonly messages: readonly ThinkingMessage[];
     };
-
-export interface EventImageGroupProjection {
-  readonly id: string;
-  readonly role: ChatEventGroup["role"];
-  readonly events: readonly {
-    readonly id: string;
-    readonly userMessage?: UserMessageDocument;
-    readonly userMessageRenderDocument?: UserMessageRenderDocument;
-    readonly tree?: Root;
-  }[];
-}
 
 /**
  * Message rendering and interaction signals owned by a chat thread.

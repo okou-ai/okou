@@ -135,7 +135,7 @@ function createComposerSignalsWithDraft(
       load$: options.inPlace ? noOpAction$ : workspaceDraft.load$,
       save$: options.inPlace ? noOpAction$ : workspaceDraft.queueDraftSync$,
     },
-    eventSignals: createChatEventProjectionSignals(chatEvents$),
+    eventSignals: createChatEventProjectionSignals(chatEvents$, chatEvents$),
     voiceDraftTarget: "new-chat",
     singleLineOnMobile: false,
     forwardComposer: options.inPlace === true,
