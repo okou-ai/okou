@@ -25,7 +25,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.pow
+import kotlin.math.sin
 import kotlinx.coroutines.flow.collectLatest
 
 internal const val STATIC_RUNNING_FRAME = -1L
@@ -41,10 +44,10 @@ private const val RIPPLE_RADIUS_SPAN_DP = 5.5f
 private const val RIPPLE_STROKE_START_DP = 1.65f
 private const val RIPPLE_STROKE_TAPER_DP = 0.80f
 private const val RIPPLE_CURVE_EXPONENT = 1.35f
-private const val RIPPLE_RISE_END = 0.07f
-private const val RIPPLE_RISE_START_ALPHA = 0.14f
+private const val RIPPLE_RISE_END = 0.35f
 private const val RIPPLE_PLATEAU_END = 0.58f
 private const val RIPPLE_FADE_SPAN = 1f - RIPPLE_PLATEAU_END
+private const val RIPPLE_HALF_PI = (PI / 2.0).toFloat()
 private const val STATIC_INNER_RADIUS_DP = 3.2f
 private const val STATIC_INNER_STROKE_DP = 1.60f
 private const val STATIC_OUTER_RADIUS_DP = 6.1f
@@ -143,16 +146,11 @@ internal fun DrawScope.drawRunningWave(colors: ColorScheme, frameNanos: Long, ro
 
 private fun rippleAlpha(u: Float): Float =
     when {
-        u < RIPPLE_RISE_END -> {
-            val t = (u / RIPPLE_RISE_END).coerceIn(0f, 1f)
-            val smooth = t * t * (3f - 2f * t)
-            RIPPLE_RISE_START_ALPHA + (1f - RIPPLE_RISE_START_ALPHA) * smooth
-        }
+        u < RIPPLE_RISE_END -> sin((u / RIPPLE_RISE_END).coerceIn(0f, 1f) * RIPPLE_HALF_PI)
         u <= RIPPLE_PLATEAU_END -> 1f
         else ->
-            (1f - (u - RIPPLE_PLATEAU_END) / RIPPLE_FADE_SPAN)
+            cos(((u - RIPPLE_PLATEAU_END) / RIPPLE_FADE_SPAN).coerceIn(0f, 1f) * RIPPLE_HALF_PI)
                 .coerceAtLeast(0f)
-                .pow(RIPPLE_CURVE_EXPONENT)
     }
 
 @Composable

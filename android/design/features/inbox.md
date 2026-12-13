@@ -114,11 +114,13 @@ across every frame.
   first. For each ring's normalized progress `u ∈ [0, 1)`, compute
   `ease = 1 - (1 - u)^1.35`, expand the radius from 1.9dp to 7.4dp, and taper
   the stroke width from 1.65dp to 0.85dp.
-- Ramp ring opacity from 14% to 100% over `u ∈ [0, 0.07)` with cubic
-  smoothstep, hold full 100% `Primary` opacity across the plateau
-  `u ∈ [0.07, 0.58]`, and decay as `(1 - (u - 0.58) / 0.42)^1.35` over
-  `u ∈ (0.58, 1)`. The 0.51 plateau span guarantees at least one full-opacity
-  ring with clear radial separation and a hollow center on every frame.
+- Ramp ring opacity from 0% to 100% over `u ∈ [0, 0.35)` via
+  `sin((u / 0.35) * π / 2)` (770ms), hold full 100% `Primary` opacity across
+  the plateau `u ∈ [0.35, 0.58]` (506ms), and decay from 100% to 0% over
+  `u ∈ (0.58, 1)` via `cos(((u - 0.58) / 0.42) * π / 2)` (924ms). At the
+  weakest handoff crossover (`u ≈ 0.227` / `0.727`), at least one ring remains
+  above 85% `Primary` opacity with clear radial separation and a hollow center
+  on every frame.
 
 Use a shared 2.2s clock, offset adjacent rows by 200ms and repeat the phase
 every 11 rows. Play while the app is in foreground and the mark in view.
@@ -569,10 +571,10 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
   mark.
 - Check the chat-list running ripples on ordinary and selected rows in every
   light and dark palette, including hover and press feedback. Measure at least
-  3:1 contrast on the active full-opacity ring against the adjacent row across
-  ring birth, plateau, half-cycle swap, and 2.2s cycle wrap. With reduced
-  motion, verify the two static concentric hollow rings stay still with a
-  hollow center.
+  3:1 contrast on the strongest active ring against the adjacent row across
+  ring birth, handoff crossover, plateau, half-cycle swap, and 2.2s cycle wrap.
+  With reduced motion, verify the two static concentric hollow rings stay still
+  with a hollow center.
 - Use Mark all read with an eligible unread chat in a collapsed Project.
   Verify a single workspace submission, an updated list after refresh,
   and one failure message if the workspace write fails.
