@@ -3093,7 +3093,6 @@
       "browseTimeout": "Tempo scaduto durante la lettura delle cartelle.",
       "chooseComputer": "Scegli computer",
       "computerOffline": "Il computer è offline.",
-      "confirm": "Fine",
       "enterPath": "Inserisci percorso",
       "folderNotFound": "Cartella non trovata.",
       "loadingFolders": "Caricamento cartelle…",
@@ -3104,8 +3103,7 @@
       "permissionDenied": "Autorizzazione negata per questa cartella.",
       "retry": "Riprova",
       "updateDesktopToBrowse": "Aggiorna Okou Desktop per esplorare le cartelle.",
-      "upOneLevel": "Cartella superiore",
-      "useThisFolder": "Usa questa cartella"
+      "upOneLevel": "Cartella superiore"
     }
   },
   "connectorChatAccess": {
@@ -5190,13 +5188,13 @@
     }
   },
   "projects": {
-    "attachLocalFolder": "Collega cartella locale",
     "back": "Back",
     "clearLocalFolder": "Rimuovi cartella",
     "close": "Close",
     "collapse": "Comprimi",
     "confirmDeleteThreads": "Permanently delete",
     "create": "Create Project",
+    "createAction": "Crea progetto",
     "delete": "Delete",
     "deleteChoiceDescription": "Delete just the Project to keep your threads, or delete it together with its threads.",
     "deleteProjectAndThreads_one": "Delete project and {{count}} thread",
@@ -5215,6 +5213,7 @@
     "expand": "Espandi",
     "folderAlreadyLinked": "Questa cartella è già collegata a \"{{name}}\".",
     "fromChat": "Create a Project from this chat",
+    "hidePath": "Nascondi percorso",
     "loadThreadsError": "Could not load all threads. Try again before deleting them.",
     "localFolder": "Cartella locale (facoltativa)",
     "localFolderAccessActive": "Accesso attivo",
@@ -5240,6 +5239,8 @@
     "saveError": "Could not save Project",
     "saving": "Saving…",
     "search": "Search projects…",
+    "selectFolder": "Seleziona cartella",
+    "showPath": "Mostra percorso completo",
     "threadsChanged": "The threads in this Project have changed. Review the updated list and confirm again.",
     "toggle": "Show or hide chats in {{name}}",
     "unavailable": "Project unavailable",

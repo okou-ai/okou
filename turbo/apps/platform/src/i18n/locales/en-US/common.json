@@ -3035,7 +3035,6 @@
       "browseTimeout": "Timed out reading folders.",
       "chooseComputer": "Choose computer",
       "computerOffline": "Computer is offline.",
-      "confirm": "Done",
       "enterPath": "Enter path",
       "folderNotFound": "Folder not found.",
       "loadingFolders": "Loading folders…",
@@ -3046,8 +3045,7 @@
       "permissionDenied": "Permission denied for this folder.",
       "retry": "Retry",
       "updateDesktopToBrowse": "Update Okou Desktop to browse folders.",
-      "upOneLevel": "Parent folder",
-      "useThisFolder": "Use this folder"
+      "upOneLevel": "Parent folder"
     }
   },
   "connectorChatAccess": {
@@ -5121,13 +5119,13 @@
     }
   },
   "projects": {
-    "attachLocalFolder": "Attach local folder",
     "back": "Back",
     "clearLocalFolder": "Clear folder",
     "close": "Close",
     "collapse": "Collapse",
     "confirmDeleteThreads": "Permanently delete",
     "create": "Create Project",
+    "createAction": "Create project",
     "delete": "Delete",
     "deleteChoiceDescription": "Delete just the Project to keep your threads, or delete it together with its threads.",
     "deleteProjectAndThreads_one": "Delete project and {{count}} thread",
@@ -5144,6 +5142,7 @@
     "expand": "Expand",
     "folderAlreadyLinked": "This folder is already linked to \"{{name}}\".",
     "fromChat": "Create a Project from this chat",
+    "hidePath": "Hide path",
     "loadThreadsError": "Could not load all threads. Try again before deleting them.",
     "localFolder": "Local folder (optional)",
     "localFolderAccessActive": "Access active",
@@ -5169,6 +5168,8 @@
     "saveError": "Could not save Project",
     "saving": "Saving…",
     "search": "Search projects…",
+    "selectFolder": "Select folder",
+    "showPath": "Show full path",
     "threadsChanged": "The threads in this Project have changed. Review the updated list and confirm again.",
     "toggle": "Show or hide chats in {{name}}",
     "unavailable": "Project unavailable",

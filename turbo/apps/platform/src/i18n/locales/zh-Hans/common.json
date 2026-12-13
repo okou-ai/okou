@@ -3012,7 +3012,6 @@
       "browseTimeout": "读取文件夹超时。",
       "chooseComputer": "选择电脑",
       "computerOffline": "电脑当前离线。",
-      "confirm": "确定",
       "enterPath": "输入路径",
       "folderNotFound": "找不到此文件夹。",
       "loadingFolders": "正在加载文件夹…",
@@ -3023,8 +3022,7 @@
       "permissionDenied": "没有权限访问此文件夹。",
       "retry": "重试",
       "updateDesktopToBrowse": "请更新 Okou Desktop 以浏览文件夹。",
-      "upOneLevel": "上一级文件夹",
-      "useThisFolder": "使用此文件夹"
+      "upOneLevel": "上一级文件夹"
     }
   },
   "connectorChatAccess": {
@@ -5096,13 +5094,13 @@
     }
   },
   "projects": {
-    "attachLocalFolder": "绑定本地文件夹",
     "back": "返回",
     "clearLocalFolder": "清除文件夹",
     "close": "Close",
     "collapse": "收起",
     "confirmDeleteThreads": "永久删除",
     "create": "创建 Project",
+    "createAction": "创建项目",
     "delete": "删除",
     "deleteChoiceDescription": "可以只删除 Project 并保留聊天，也可以同时删除其中的聊天。",
     "deleteProjectAndThreads_other": "删除 Project 和 {{count}} 个聊天",
@@ -5117,6 +5115,7 @@
     "expand": "展开",
     "folderAlreadyLinked": "该文件夹已绑定到项目「{{name}}」。",
     "fromChat": "从此聊天创建 Project",
+    "hidePath": "隐藏路径",
     "loadThreadsError": "无法加载全部聊天，请重试后再删除。",
     "localFolder": "本地文件夹（可选）",
     "localFolderAccessActive": "已授权访问",
@@ -5142,6 +5141,8 @@
     "saveError": "无法保存 Project",
     "saving": "正在保存…",
     "search": "Search projects…",
+    "selectFolder": "选择文件夹",
+    "showPath": "显示完整路径",
     "threadsChanged": "此 Project 中的聊天已发生变化，请检查更新后的列表并再次确认。",
     "toggle": "Show or hide chats in {{name}}",
     "unavailable": "Project 不可用",

@@ -3035,7 +3035,6 @@
       "browseTimeout": "फ़ोल्डर पढ़ने में समय समाप्त हो गया।",
       "chooseComputer": "कंप्यूटर चुनें",
       "computerOffline": "कंप्यूटर ऑफ़लाइन है।",
-      "confirm": "पूर्ण",
       "enterPath": "पाथ दर्ज करें",
       "folderNotFound": "फ़ोल्डर नहीं मिला।",
       "loadingFolders": "फ़ोल्डर लोड हो रहे हैं…",
@@ -3046,8 +3045,7 @@
       "permissionDenied": "इस फ़ोल्डर की अनुमति नहीं है।",
       "retry": "पुनः प्रयास करें",
       "updateDesktopToBrowse": "फ़ोल्डर ब्राउज़ करने के लिए Okou Desktop अपडेट करें।",
-      "upOneLevel": "पैरेंट फ़ोल्डर",
-      "useThisFolder": "यह फ़ोल्डर चुनें"
+      "upOneLevel": "पैरेंट फ़ोल्डर"
     }
   },
   "connectorChatAccess": {
@@ -5123,13 +5121,13 @@
     }
   },
   "projects": {
-    "attachLocalFolder": "स्थानीय फ़ोल्डर संलग्न करें",
     "back": "Back",
     "clearLocalFolder": "फ़ोल्डर हटाएँ",
     "close": "Close",
     "collapse": "संक्षिप्त करें",
     "confirmDeleteThreads": "Permanently delete",
     "create": "Create Project",
+    "createAction": "प्रोजेक्ट बनाएँ",
     "delete": "Delete",
     "deleteChoiceDescription": "Delete just the Project to keep your threads, or delete it together with its threads.",
     "deleteProjectAndThreads_one": "Delete project and {{count}} thread",
@@ -5146,6 +5144,7 @@
     "expand": "विस्तृत करें",
     "folderAlreadyLinked": "यह फ़ोल्डर पहले से \"{{name}}\" से जुड़ा है।",
     "fromChat": "Create a Project from this chat",
+    "hidePath": "पाथ छिपाएँ",
     "loadThreadsError": "Could not load all threads. Try again before deleting them.",
     "localFolder": "स्थानीय फ़ोल्डर (वैकल्पिक)",
     "localFolderAccessActive": "एक्सेस सक्रिय",
@@ -5171,6 +5170,8 @@
     "saveError": "Could not save Project",
     "saving": "Saving…",
     "search": "Search projects…",
+    "selectFolder": "फ़ोल्डर चुनें",
+    "showPath": "पूरा पाथ दिखाएँ",
     "threadsChanged": "The threads in this Project have changed. Review the updated list and confirm again.",
     "toggle": "Show or hide chats in {{name}}",
     "unavailable": "Project unavailable",

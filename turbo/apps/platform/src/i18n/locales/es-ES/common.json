@@ -3093,7 +3093,6 @@
       "browseTimeout": "Se agotó el tiempo al leer las carpetas.",
       "chooseComputer": "Elegir ordenador",
       "computerOffline": "El ordenador está sin conexión.",
-      "confirm": "Listo",
       "enterPath": "Introducir ruta",
       "folderNotFound": "Carpeta no encontrada.",
       "loadingFolders": "Cargando carpetas…",
@@ -3104,8 +3103,7 @@
       "permissionDenied": "Permiso denegado para esta carpeta.",
       "retry": "Reintentar",
       "updateDesktopToBrowse": "Actualiza Okou Desktop para explorar carpetas.",
-      "upOneLevel": "Carpeta superior",
-      "useThisFolder": "Usar esta carpeta"
+      "upOneLevel": "Carpeta superior"
     }
   },
   "connectorChatAccess": {
@@ -5190,13 +5188,13 @@
     }
   },
   "projects": {
-    "attachLocalFolder": "Vincular carpeta local",
     "back": "Back",
     "clearLocalFolder": "Quitar carpeta",
     "close": "Close",
     "collapse": "Contraer",
     "confirmDeleteThreads": "Permanently delete",
     "create": "Create Project",
+    "createAction": "Crear proyecto",
     "delete": "Delete",
     "deleteChoiceDescription": "Delete just the Project to keep your threads, or delete it together with its threads.",
     "deleteProjectAndThreads_one": "Delete project and {{count}} thread",
@@ -5215,6 +5213,7 @@
     "expand": "Expandir",
     "folderAlreadyLinked": "Esta carpeta ya está vinculada a \"{{name}}\".",
     "fromChat": "Create a Project from this chat",
+    "hidePath": "Ocultar ruta",
     "loadThreadsError": "Could not load all threads. Try again before deleting them.",
     "localFolder": "Carpeta local (opcional)",
     "localFolderAccessActive": "Acceso activo",
@@ -5240,6 +5239,8 @@
     "saveError": "Could not save Project",
     "saving": "Saving…",
     "search": "Search projects…",
+    "selectFolder": "Seleccionar carpeta",
+    "showPath": "Mostrar ruta completa",
     "threadsChanged": "The threads in this Project have changed. Review the updated list and confirm again.",
     "toggle": "Show or hide chats in {{name}}",
     "unavailable": "Project unavailable",

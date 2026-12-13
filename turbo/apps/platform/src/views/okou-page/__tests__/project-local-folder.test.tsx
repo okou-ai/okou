@@ -122,13 +122,14 @@ async function openComputerFolders(): Promise<HTMLElement> {
   await projectEditor(context, [], { path: "chat" });
   click(await findFastControl("button", "Create Project"));
   const dialog = await screen.findByRole("dialog", { name: "Create Project" });
-  click(await findFastControl("button", "Attach local folder", dialog));
+  click(await findFastControl("button", "Local folder (optional)", dialog));
   click(await findFastControl("button", "Ethan's MacBook Pro", dialog));
   return dialog;
 }
 
 test("creates a local-folder Project from the sidebar dialog and omits the standalone composer workspace button", async () => {
   installDesktopDevice();
+  let createdId: string | undefined;
   let capturedBody: {
     readonly name: string;
     readonly connectionId?: string;
@@ -137,6 +138,7 @@ test("creates a local-folder Project from the sidebar dialog and omits the stand
 
   await projectEditor(context, [], { path: "chat" });
   context.mocks.api(projectsContract.create, ({ body, respond }) => {
+    createdId = body.id;
     capturedBody = {
       name: body.name,
       connectionId: body.connectionId,
@@ -158,26 +160,58 @@ test("creates a local-folder Project from the sidebar dialog and omits the stand
   click(await findFastControl("button", "Create Project"));
   const dialog = await screen.findByRole("dialog", { name: "Create Project" });
 
-  click(await findFastControl("button", "Attach local folder", dialog));
+  click(await findFastControl("button", "Local folder (optional)", dialog));
   click(await findFastControl("button", "Ethan's MacBook Pro", dialog));
   click(await findFastControl("button", "Enter path", dialog));
   await fill(
     within(dialog).getByLabelText("Folder path"),
     "/Users/ethan/dev/okou-app",
   );
-  click(await findFastControl("button", "Done", dialog));
+  click(await findFastControl("button", "Select folder", dialog));
 
   // Selecting a folder auto-fills an empty project name from its basename.
   expect(within(dialog).getByLabelText("Project name")).toHaveValue("okou-app");
 
-  click(await findFastControl("button", "Save", dialog));
+  click(await findFastControl("button", "Create project", dialog));
   await waitFor(() => {
+    expect(location.pathname).toBe("/projects/" + createdId);
     expect(capturedBody).toStrictEqual({
       name: "okou-app",
       connectionId: CONNECTION_ID,
       path: "/Users/ethan/dev/okou-app",
     });
   });
+});
+
+test("a rejected folder binding keeps the selected path and name available for retry", async () => {
+  installDesktopDevice();
+  mockLoopbackNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
+  const dialog = await openComputerFolders();
+  click(await findFastControl("button", "dev", dialog));
+  await findFastControl("button", "okou", dialog);
+  click(await findFastControl("button", "Select folder", dialog));
+  await fill(within(dialog).getByLabelText("Project name"), "Release");
+  let reject = true;
+  context.mocks.api(projectsContract.create, ({ body, respond }) => {
+    if (reject) {
+      return respond(409, {
+        error: { code: "CONFLICT", message: "Folder unavailable" },
+      });
+    }
+    return respond(201, {
+      ...project(body.name),
+      id: body.id,
+      connectionId: body.connectionId,
+      path: body.path,
+    });
+  });
+  click(await findFastControl("button", "Create project", dialog));
+  await within(dialog).findByText("Could not save Project");
+  expect(within(dialog).getByLabelText("Project name")).toHaveValue("Release");
+  expect(within(dialog).getByText(HOME + "/dev")).toBeInTheDocument();
+  reject = false;
+  click(await findFastControl("button", "Create project", dialog));
+  await screen.findByLabelText("Remove Release");
 });
 
 test("reports an offline computer from the node tunnel instead of falling back to the directory pipe", async () => {
@@ -191,7 +225,7 @@ test("reports an offline computer from the node tunnel instead of falling back t
 
   click(await findFastControl("button", "Create Project"));
   const dialog = await screen.findByRole("dialog", { name: "Create Project" });
-  click(await findFastControl("button", "Attach local folder", dialog));
+  click(await findFastControl("button", "Local folder (optional)", dialog));
   click(await findFastControl("button", "Ethan's MacBook Pro", dialog));
 
   await expect(
@@ -204,6 +238,7 @@ test("lists a computer's folders through the node tunnel and opens a subfolder",
   mockLoopbackNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
   const dialog = await openComputerFolders();
 
+  expect(queryFastControl("button", "Create project", dialog)).toBeNull();
   const dev = await findFastControl("button", "dev", dialog);
   expect(queryFastControl("button", "Documents", dialog)).toBeInTheDocument();
   expect(within(dialog).getByText("~")).toBeInTheDocument();
@@ -214,6 +249,15 @@ test("lists a computer's folders through the node tunnel and opens a subfolder",
   ).resolves.toBeInTheDocument();
   expect(within(dialog).getByText("~/dev")).toBeInTheDocument();
   expect(queryFastControl("button", "Documents", dialog)).toBeNull();
+  click(await findFastControl("button", "Select folder", dialog));
+  await fill(within(dialog).getByLabelText("Project name"), "Campaign");
+  click(await findFastControl("button", "Select folder", dialog));
+  await findFastControl("button", "okou", dialog);
+  click(await findFastControl("button", "Cancel", dialog));
+  await expect(
+    within(dialog).findByLabelText("Project name"),
+  ).resolves.toHaveValue("Campaign");
+  expect(within(dialog).getByText("/Users/ethan/dev")).toBeInTheDocument();
 });
 
 test("shows the node's permission error for a folder it cannot read", async () => {
@@ -396,7 +440,7 @@ test("suggests the local folder's files for an @ mention through the node tunnel
   expect(within(menu).getByText("docs/readme")).toBeInTheDocument();
 });
 
-test("warns and disables Save when selecting a folder already linked to an existing Project", async () => {
+test("offers the existing project instead of creating a duplicate when selecting a folder already linked to an existing Project", async () => {
   installDesktopDevice();
   const existing = {
     ...project("Okou Repo"),
@@ -408,22 +452,20 @@ test("warns and disables Save when selecting a folder already linked to an exist
   click(await findFastControl("button", "Create Project"));
   const dialog = await screen.findByRole("dialog", { name: "Create Project" });
 
-  click(await findFastControl("button", "Attach local folder", dialog));
+  click(await findFastControl("button", "Local folder (optional)", dialog));
   click(await findFastControl("button", "Ethan's MacBook Pro", dialog));
   click(await findFastControl("button", "Enter path", dialog));
   await fill(
     within(dialog).getByLabelText("Folder path"),
     "/Users/ethan/dev/okou",
   );
-  click(await findFastControl("button", "Done", dialog));
+  click(await findFastControl("button", "Select folder", dialog));
 
   const alert = await within(dialog).findByRole("alert");
   expect(alert).toHaveTextContent(
     'This folder is already linked to "Okou Repo".',
   );
-  await expect(
-    findFastControl("button", "Save", dialog),
-  ).resolves.toBeDisabled();
+  expect(queryFastControl("button", "Create project", dialog)).toBeNull();
 
   click(await findFastControl("button", "Open project", dialog));
   await waitFor(() => {
