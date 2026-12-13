@@ -1027,14 +1027,14 @@ async fn execute_cli_inner(
         runtime.framework.agent_type()
     );
 
-    if matches!(runtime.framework, env::Framework::ClaudeCode) {
-        write_claude_append_system_prompt_file(runtime)?;
-    }
-
-    let cmd = if matches!(runtime.framework, env::Framework::Pi) {
-        build_pi_command_for_runtime(runtime)?
+    // Keep the discovery directory alive until Claude exits, including resumed sessions.
+    let (cmd, _claude_skills) = if matches!(runtime.framework, env::Framework::Pi) {
+        (build_pi_command_for_runtime(runtime)?, None)
     } else {
-        command::build_claude_command_for_runtime(runtime)
+        write_claude_append_system_prompt_file(runtime)?;
+        let mut cmd = command::build_claude_command_for_runtime(runtime);
+        let skills = claude::attach_skills(&mut cmd, Path::new(runtime.home_dir.as_ref()))?;
+        (cmd, skills)
     };
     let (bin, args) = cmd
         .split_first()

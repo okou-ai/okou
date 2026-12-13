@@ -4,11 +4,8 @@ use api_contracts::generated::constants::runners::paths::CANONICAL_GUEST_HOME_DI
 use api_contracts::generated::types::runners::storage::ArtifactEntryMissingRootPolicy;
 use guest_contracts::{
     agent_instructions::instruction_paths,
-    env::{CliAgentTypeSelection, CliFramework},
-    storage_manifest::{
-        CANONICAL_ANTIGRAVITY_SKILLS_DIR, CANONICAL_CLAUDE_SKILLS_DIR, CANONICAL_CODEX_SKILLS_DIR,
-        MEMORY_STORAGE_NAME, PI_SKILLS_ROOT, member_memory_mount,
-    },
+    env::CliAgentTypeSelection,
+    storage_manifest::{MEMORY_STORAGE_NAME, SHARED_SKILLS_DIR, member_memory_mount},
 };
 use runner_types::{
     storage_manifest::{
@@ -209,12 +206,6 @@ fn normalize(
     inputs: StartupInputs,
 ) -> Result<ExecutionContext, String> {
     let framework = CliAgentTypeSelection::parse(&context.cli_agent_type);
-    let skill_root = match framework.framework() {
-        CliFramework::ClaudeCode => CANONICAL_CLAUDE_SKILLS_DIR,
-        CliFramework::Codex => CANONICAL_CODEX_SKILLS_DIR,
-        CliFramework::Pi => PI_SKILLS_ROOT,
-        CliFramework::Antigravity => CANONICAL_ANTIGRAVITY_SKILLS_DIR,
-    };
     let packages = inputs.content_bundles;
     let memory = inputs
         .memory
@@ -230,7 +221,10 @@ fn normalize(
     };
     for skill in packages.skills {
         validate_workflow_skill_name(&skill.name)?;
-        let mount_path = format!("{skill_root}/{}", skill.name);
+        let mount_path = format!(
+            "{CANONICAL_GUEST_HOME_DIR}/{SHARED_SKILLS_DIR}/{}",
+            skill.name
+        );
         if !paths.insert(mount_path.clone()) {
             return Err("Conflicting content bundle mount".into());
         }

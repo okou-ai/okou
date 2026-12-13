@@ -66,7 +66,7 @@
 //! - `reason` identifies the task role: `framework_home_instructions`,
 //!   `framework_skill_child`, or `other`. A task with an instructions target
 //!   has the first role; otherwise a task mounted below
-//!   `/home/user/.codex/skills`, `/home/user/.claude/skills`, or
+//!   `/home/user/.agents/skills`, `/home/user/.codex/skills`, `/home/user/.claude/skills`, or
 //!   `/home/user/.gemini/skills` has the second role.
 //!
 //! The size buckets are half-open ranges: zero bytes; 1..65,535 bytes;
@@ -123,6 +123,7 @@
 use crate::source;
 use guest_contracts::storage_manifest::{
     CANONICAL_ANTIGRAVITY_SKILLS_DIR, CANONICAL_CLAUDE_SKILLS_DIR, CANONICAL_CODEX_SKILLS_DIR,
+    CANONICAL_GUEST_HOME_DIR, SHARED_SKILLS_DIR,
 };
 use guest_telemetry::telemetry::{
     SandboxOpDimensions, record_sandbox_op, record_sandbox_op_with_dimensions,
@@ -795,7 +796,9 @@ fn potential_parent_child_overlap_count(normalized_paths: &[&Path]) -> usize {
 }
 
 fn is_framework_skill_child_path(path: &Path) -> bool {
-    is_child_path(path, Path::new(CANONICAL_CODEX_SKILLS_DIR))
+    path.strip_prefix(CANONICAL_GUEST_HOME_DIR)
+        .is_ok_and(|relative| is_child_path(relative, Path::new(SHARED_SKILLS_DIR)))
+        || is_child_path(path, Path::new(CANONICAL_CODEX_SKILLS_DIR))
         || is_child_path(path, Path::new(CANONICAL_CLAUDE_SKILLS_DIR))
         || is_child_path(path, Path::new(CANONICAL_ANTIGRAVITY_SKILLS_DIR))
 }

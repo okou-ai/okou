@@ -830,7 +830,14 @@ async def check_skills(server, endpoint):
         home = Path(root, "home")
         workspace = Path(root, "workspace")
         workspace.mkdir()
-        skill = home / ".gemini/skills/okou-fixture"
+        runtime = Path(root, "runtime")
+        agents = runtime / ".agents"
+        agents.mkdir(parents=True)
+        skills = home / ".agents/skills"
+        (agents / "skills.json").write_text(
+            json.dumps({"entries": [{"path": str(skills)}]})
+        )
+        skill = skills / "okou-fixture"
         skill.mkdir(parents=True)
         instruction = skill / "SKILL.md"
         resource = skill / "reference.md"
@@ -853,6 +860,9 @@ async def check_skills(server, endpoint):
             home,
             endpoint,
             "--dangerously-skip-permissions",
+            "--include-default-customizations=false",
+            "--add-dir",
+            str(runtime),
             workspace=workspace,
             settings={
                 "toolPermission": "always-proceed",
