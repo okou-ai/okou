@@ -407,10 +407,26 @@ def load_auth(codex_home):
     return tokens.get("access_token") or "", tokens.get("account_id")
 
 
+class DecodeResponseError(Exception):
+    def __init__(self, detail, content_type, body):
+        super().__init__(detail)
+        self.detail = detail
+        self.content_type = content_type
+        self.body = body
+
+
 def fetch_json(url, headers, ctx):
     req = urllib.request.Request(url, headers=headers, method="GET")
     with urllib.request.urlopen(req, context=ctx, timeout=10) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+        raw_body = resp.read().decode("utf-8", errors="replace")
+        content_type = resp.headers.get("Content-Type", "")
+        try:
+            parsed = json.loads(raw_body)
+        except json.JSONDecodeError as err:
+            raise DecodeResponseError(str(err), content_type, raw_body) from err
+        if not isinstance(parsed, dict):
+            raise DecodeResponseError(f"invalid type: {type(parsed).__name__}", content_type, raw_body)
+        return parsed, content_type, raw_body
 
 
 def map_window(raw):
@@ -490,15 +506,33 @@ def main():
 
             usage_url = f"{base_url.rstrip('/')}/wham/usage"
             try:
-                usage_body = fetch_json(usage_url, headers, ctx)
+                usage_body, usage_ct, usage_raw = fetch_json(usage_url, headers, ctx)
+                raw_rl = usage_body.get("rate_limit")
+                if raw_rl is not None and not isinstance(raw_rl, dict):
+                    raise DecodeResponseError(
+                        f"invalid type: {json.dumps(raw_rl)}, expected struct RateLimitStatusDetails",
+                        usage_ct,
+                        usage_raw,
+                    )
             except urllib.error.HTTPError as err:
                 err_body = err.read().decode("utf-8", errors="replace")
+                err_ct = err.headers.get("Content-Type", "") if err.headers else ""
                 emit({
                     "jsonrpc": "2.0",
                     "id": req_id,
                     "error": {
                         "code": -32603,
-                        "message": f"failed to fetch codex rate limits: GET {usage_url} failed: {err.code} {err.reason}; body={err_body}",
+                        "message": f"failed to fetch codex rate limits: GET {usage_url} failed: {err.code} {err.reason}; content-type={err_ct}; body={err_body}",
+                    },
+                })
+                continue
+            except DecodeResponseError as err:
+                emit({
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "error": {
+                        "code": -32603,
+                        "message": f"failed to fetch codex rate limits: Decode error for {usage_url}: {err.detail}; content-type={err.content_type}; body={err.body}",
                     },
                 })
                 continue
@@ -512,7 +546,6 @@ def main():
 
             raw_plan = usage_body.get("plan_type")
             plan_type = raw_plan if isinstance(raw_plan, str) and raw_plan in KNOWN_PLANS else ("unknown" if raw_plan is not None else None)
-            raw_rl = usage_body.get("rate_limit")
             raw_credits = usage_body.get("credits")
             rate_limits = {
                 "primary": map_window(raw_rl.get("primary_window")) if isinstance(raw_rl, dict) else None,
@@ -536,7 +569,7 @@ def main():
                 if not exclude_details:
                     details_url = f"{base_url.rstrip('/')}/wham/rate-limit-reset-credits"
                     try:
-                        details_body = fetch_json(details_url, headers, ctx)
+                        details_body, _, _ = fetch_json(details_url, headers, ctx)
                         if isinstance(details_body, dict) and isinstance(details_body.get("credits"), list):
                             reset_credits["credits"] = [
                                 {
@@ -1013,6 +1046,22 @@ async fn run_upstream_usage_failures_classify_without_raw_leak(
             SubscriptionUsageFailureCode::UpstreamUnavailable,
             Some(500),
             "RAW_LEAK_500",
+        ),
+        (
+            MockHttpResponse::text(200, "OK", "login failed: 401 RAW_LEAK_200"),
+            SubscriptionUsageFailureCode::ProtocolError,
+            None,
+            "RAW_LEAK_200",
+        ),
+        (
+            MockHttpResponse::text(
+                200,
+                "OK",
+                r#"{"rate_limit":"failed: 401 RAW_LEAK_200_JSON"}"#,
+            ),
+            SubscriptionUsageFailureCode::ProtocolError,
+            None,
+            "RAW_LEAK_200_JSON",
         ),
     ];
 

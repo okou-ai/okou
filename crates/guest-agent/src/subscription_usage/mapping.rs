@@ -188,7 +188,7 @@ fn select_slot(
     secondary: Option<&MappedWindow>,
     now_epoch_seconds: i64,
 ) -> Option<SubscriptionUsageWindow> {
-    let mut candidates = Vec::with_capacity(3);
+    let mut candidates = Vec::with_capacity(2);
     for candidate in [primary, secondary].into_iter().flatten() {
         if candidate.window.window_seconds == Some(target_seconds) {
             candidates.push(candidate);
@@ -289,7 +289,23 @@ fn map_reset_credits(
 /// Classify a Codex app-server JSON-RPC error message without returning any
 /// raw CLI output, URL, or upstream response body.
 pub(super) fn classify_rpc_error(message: &str) -> (SubscriptionUsageFailureCode, Option<u16>) {
-    if let Some(status) = extract_http_status(message) {
+    // Strip untrusted trailing metadata/body segments before classification so
+    // upstream response payloads cannot spoof HTTP statuses or error classes.
+    let without_body = message.split("; body=").next().unwrap_or(message);
+    let header = without_body
+        .split("; content-type=")
+        .next()
+        .unwrap_or(without_body);
+
+    // Check decode errors before HTTP status scanning because serde diagnostics
+    // can quote untrusted JSON string values (e.g. `"failed: 401"`) inside the
+    // decode message itself.
+    let lower = header.to_ascii_lowercase();
+    if lower.contains("decode error") {
+        return (SubscriptionUsageFailureCode::ProtocolError, None);
+    }
+
+    if let Some(status) = extract_http_status(header) {
         let code = match status {
             401 | 403 => SubscriptionUsageFailureCode::UpstreamAuth,
             429 => SubscriptionUsageFailureCode::UpstreamRateLimited,
@@ -300,10 +316,6 @@ pub(super) fn classify_rpc_error(message: &str) -> (SubscriptionUsageFailureCode
         return (code, Some(status));
     }
 
-    let lower = message.to_ascii_lowercase();
-    if lower.contains("decode error") {
-        return (SubscriptionUsageFailureCode::ProtocolError, None);
-    }
     if lower.contains("error sending request")
         || lower.contains("timed out")
         || lower.contains("connection")
@@ -522,6 +534,26 @@ mod tests {
         );
         assert_eq!(
             classify_rpc_error("something else entirely"),
+            (SubscriptionUsageFailureCode::RpcError, None)
+        );
+        // Untrusted response bodies and serde decode diagnostics must never spoof
+        // HTTP status codes or transport error categories.
+        assert_eq!(
+            classify_rpc_error(
+                "failed to fetch codex rate limits: Decode error for https://chatgpt.com/backend-api/wham/usage: expected value at line 1 column 1; content-type=text/html; body=login failed: 401"
+            ),
+            (SubscriptionUsageFailureCode::ProtocolError, None)
+        );
+        assert_eq!(
+            classify_rpc_error(
+                "failed to fetch codex rate limits: Decode error for https://chatgpt.com/backend-api/wham/usage: invalid type: string \"failed: 401\", expected struct RateLimitStatusDetails; content-type=application/json; body={\"rate_limit\":\"failed: 401\"}"
+            ),
+            (SubscriptionUsageFailureCode::ProtocolError, None)
+        );
+        assert_eq!(
+            classify_rpc_error(
+                "unclassified rpc failure; content-type=text/plain; body=failed: 429 timed out connection"
+            ),
             (SubscriptionUsageFailureCode::RpcError, None)
         );
     }
