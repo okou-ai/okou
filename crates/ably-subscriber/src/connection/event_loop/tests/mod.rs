@@ -100,6 +100,7 @@ fn test_event_loop_state(event_tx: EventSender) -> EventLoopState {
         rest_host: "rest.example.com".to_string(),
         heartbeat_interval: None,
         enter_presence: false,
+        report_presence_latency: false,
         next_msg_serial: 0,
         http: reqwest::Client::new(),
         get_token: Box::new(|| -> TokenFuture {

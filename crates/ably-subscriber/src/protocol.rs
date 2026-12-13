@@ -35,6 +35,7 @@ pub mod action {
 
 pub mod presence_action {
     pub const ENTER: i32 = 2;
+    pub const UPDATE: i32 = 4;
 }
 
 pub mod error_code {

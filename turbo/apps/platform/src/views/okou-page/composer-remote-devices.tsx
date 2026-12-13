@@ -23,10 +23,8 @@ import { useTranslation } from "react-i18next";
 import { now } from "../../lib/time.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import {
-  composerRemoteDeviceClock$,
   deviceAccessAllowed,
   focusDeviceMenuControl$,
-  mountComposerRemoteDeviceExpiry$,
   mountRemoteDeviceDirectory$,
   remoteDeviceDirectory$,
 } from "../../signals/remote-devices.ts";
@@ -40,6 +38,7 @@ import {
   RemoteDeviceLoadError,
   RemoteDevicePolicyControl,
   matchesRemoteDevice,
+  useDeviceExpiry,
 } from "./remote-device-directory.tsx";
 
 function ComposerDeviceRow({
@@ -325,29 +324,13 @@ function ComposerDeviceHeader({
 
 export function useComposerDevices() {
   const mount = useSet(mountRemoteDeviceDirectory$);
-  const mountExpiry = useSet(mountComposerRemoteDeviceExpiry$);
   const load = useLoadable(remoteDeviceDirectory$);
   const devices = useLastResolved(remoteDeviceDirectory$);
-  const clock = useGet(composerRemoteDeviceClock$);
   const time = now();
   const allowed = devices?.filter((device) => {
     return deviceAccessAllowed(device, time);
   });
-  const nextExpiry = allowed?.reduce<string | null>((earliest, device) => {
-    const expiresAt = device.accessExpiresAt;
-    return expiresAt &&
-      (!earliest || Date.parse(expiresAt) < Date.parse(earliest))
-      ? expiresAt
-      : earliest;
-  }, null);
-  const expiry = nextExpiry && (
-    <time
-      hidden
-      dateTime={nextExpiry}
-      key={`${nextExpiry}:${clock}`}
-      ref={mountExpiry}
-    />
-  );
+  const expiry = useDeviceExpiry(allowed);
   return { mount, load, devices, time, allowed, expiry };
 }
 
