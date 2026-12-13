@@ -603,12 +603,20 @@ internal constructor(
                 return
             }
         val policy = freshDevices[request.deviceId]?.policyStatus(request.service)
-        if (policy?.isActiveAt(clock.now()) == true) {
-            settleGrant(request, input, recheckGrant = notFound)
-        } else {
-            val next =
-                if (notFound && policy != null) ApprovalState.Unavailable else ApprovalState.Idle
-            updateEntry(request) { it.copy(approval = next) }
+        val recorded = input?.capture()
+        when {
+            recorded != null ->
+                updateEntry(request) {
+                    it.copy(approval = ApprovalState.Idle, followup = recorded.toFollowupState())
+                }
+            policy?.isActiveAt(clock.now()) == true ->
+                settleGrant(request, input, recheckGrant = notFound)
+            else -> {
+                val next =
+                    if (notFound && policy != null) ApprovalState.Unavailable
+                    else ApprovalState.Idle
+                updateEntry(request) { it.copy(approval = next) }
+            }
         }
     }
 
@@ -760,7 +768,8 @@ private data class PolicyStatus(val allowed: Boolean, val expiresAt: Instant?) {
     fun isActiveAt(now: Instant): Boolean = allowed && (expiresAt == null || expiresAt > now)
 }
 
-private fun DirectoryDevice.isUnifiedAccess(): Boolean = services != null && unifiedAccess == true
+private fun DirectoryDevice.isUnifiedAccess(): Boolean =
+    services?.isNotEmpty() == true && unifiedAccess == true
 
 private fun DirectoryDevice.policyStatus(service: RemoteDeviceService?): PolicyStatus? {
     val list =

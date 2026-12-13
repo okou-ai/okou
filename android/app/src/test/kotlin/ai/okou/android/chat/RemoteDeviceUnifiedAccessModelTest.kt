@@ -168,7 +168,9 @@ internal class RemoteDeviceUnifiedAccessModelTest : RemoteDeviceActionFixture() 
                 resourcePolicy(RemoteDeviceDirectoryDevicesItemResourcePolicyAction.ASK)
             fixture.model.activate(macReq)
             runCurrent()
-            assertEquals(Status.Unavailable, fixture.status(macReq))
+            val emptyState = fixture.model.currentState(macReq, fixture.clock.now())
+            assertEquals(Status.Unavailable, emptyState.status)
+            assertFalse(emptyState.unifiedAccess)
             fixture.model.allow(macReq)
             runCurrent()
             assertTrue(fixture.serviceGrants.isEmpty())
@@ -303,6 +305,42 @@ internal class RemoteDeviceUnifiedAccessModelTest : RemoteDeviceActionFixture() 
             runCurrent()
             assertEquals(Status.ApprovalFailed, fixture.status(macReq))
             assertTrue(fixture.model.recoveryEntries().isEmpty())
+        }
+    }
+
+    @Test
+    fun unifiedMac404SettlesCapturedReceiptEvenIfGrantWasRevokedBeforeDirectoryRefresh() = runTest {
+        withFixture { fixture ->
+            val grantGate = CompletableDeferred<Unit>()
+            fixture.unifiedAccess = true
+            fixture.servicePolicies = unifiedPolicies()
+            fixture.beforeServiceGrant = {
+                grantGate.await()
+                throw ApiFailure.Http(404, null, "Not found", null)
+            }
+            fixture.model.activate(request)
+            runCurrent()
+
+            fixture.model.allow(request)
+            runCurrent()
+            fixture.history.value =
+                historyWithInput(request.threadId, request.actionId, FollowupDelivery.Sent)
+            runCurrent()
+            fixture.history.value = ConversationUiState()
+            runCurrent()
+            grantGate.complete(Unit)
+            runCurrent()
+
+            assertEquals(Status.Continued, fixture.status(request))
+            assertEquals(
+                ApprovalState.Idle,
+                fixture.model.state.value.entries[request.key]?.approval,
+            )
+            assertEquals(
+                FollowupState.Sent,
+                fixture.model.state.value.entries[request.key]?.followup,
+            )
+            assertTrue(fixture.sends.isEmpty())
         }
     }
 
