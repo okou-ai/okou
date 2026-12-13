@@ -116,14 +116,14 @@ NODE_VERSION="26.15.0"
 GO_VERSION="1.27.5"
 RUST_VERSION="1.100.1"
 CLAUDE_CODE_VERSION="2.1.346"
-CODEX_CLI_VERSION="0.177.3"
-AGY_VERSION="1.5.29"
-AGY_BUILD="4984632496750592"
+CODEX_CLI_VERSION="0.177.4"
+AGY_VERSION="1.5.30"
+AGY_BUILD="6546581994995712"
 GWSCLI_VERSION="1.0.6.1026726559"
 XURL_VERSION="1.3.4"
 AGENT_BROWSER_VERSION="0.39.4-vm0.1"
 PNPM_VERSION="12.29.0"
-UV_VERSION="0.13.14"
+UV_VERSION="0.13.15"
 CHROMIUM_VERSION="156.0.8078.149-1~deb12u1"
 CHROMIUM_SECURITY_SNAPSHOT_URL="https://snapshot.debian.org/archive/debian-security/20261211T234509Z"
 
@@ -530,11 +530,11 @@ install_runtimes() {
     case "$(dpkg --print-architecture)" in
       amd64)
         asset=linux-x64/cli_linux_x64.tar.gz
-        digest=c1a8daa2fba8a7e03d2281c524bf48ff8f76d83d8f91b8dda24d9638b913eed3c98a83bc7b2d3e46ca285ce908bc363ac0d04332a37b53ffa24bab989f892c26
+        digest=de52a594377781005cf96e28736e15f9e198abec6c473a366ada3c96072798d37a6327c8af4e6297e9bada5f3a1419c686588d85d09ac59a38335525d99dc868
         ;;
       arm64)
         asset=linux-arm/cli_linux_arm64.tar.gz
-        digest=040fbdca9f8baac95744e03d5861229745861d694ef59c5c52d24b9fc430e31f99f3a355debac8692dde8a9f260e2a85842c9611d0df4dc52cf92149b3ec1b3b
+        digest=9d8cd240217558b6bfd78d1128f61972266e2da8461f1c0a099e211042847863c50bc9873232f3927b123901585faa8513375b614cd4318817452b41562f0e83
         ;;
       *) echo "Unsupported Antigravity CLI architecture" >&2; exit 1 ;;
     esac
