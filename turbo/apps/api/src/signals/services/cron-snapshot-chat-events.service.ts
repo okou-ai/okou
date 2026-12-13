@@ -19,8 +19,10 @@ import {
   and,
   asc,
   eq,
+  exists,
   gt,
   inArray,
+  isNotNull,
   isNull,
   lt,
   lte,
@@ -1479,6 +1481,30 @@ function snapshotRepairCandidateIdsSql(): SQL {
     .getSQL();
 }
 
+// A deduplicated append can reserve a sequence without inserting a row.
+// Search advances across those gaps. Only bootstrap from a physical event in
+// the indexed range; existing heads still require prefix validation and repair.
+function hasSnapshotSource() {
+  return or(
+    isNotNull(currentSnapshot.id),
+    exists(
+      new QueryBuilder()
+        .select({ seqId: chatEvents.seqId })
+        .from(chatEvents)
+        .where(
+          and(
+            eq(chatEvents.chatThreadId, chatThreads.id),
+            gt(chatEvents.seqId, 0),
+            lte(
+              chatEvents.seqId,
+              chatEventSearchMessageWatermarks.indexedSeqId,
+            ),
+          ),
+        ),
+    ),
+  );
+}
+
 function snapshotCandidateRowsSql(): SQL {
   return new QueryBuilder()
     .select(snapshotCandidateSelection())
@@ -1522,14 +1548,12 @@ function globalSnapshotCandidatesSql(
     .limit(4 * limit);
   const repairIds = snapshotRepairCandidateIdsSql();
   const candidateRows = snapshotCandidateRowsSql();
-  const eligibleSource = sql.join(
-    [
-      ...(cycleUpperBoundLastMessageAt === null
-        ? []
-        : [lte(chatThreads.lastMessageAt, cycleUpperBoundLastMessageAt)]),
-      sql`${chatEventSearchMessageWatermarks.indexedSeqId} > 0`,
-    ],
-    sql` AND `,
+  const eligibleSource = and(
+    cycleUpperBoundLastMessageAt === null
+      ? undefined
+      : lte(chatThreads.lastMessageAt, cycleUpperBoundLastMessageAt),
+    sql`${chatEventSearchMessageWatermarks.indexedSeqId} > 0`,
+    hasSnapshotSource(),
   );
   const headWhere = and(
     eligibleSource,
@@ -1677,6 +1701,7 @@ const loadSnapshotCandidates$ = command(
             ? undefined
             : lte(chatThreads.lastMessageAt, cycleUpperBoundLastMessageAt),
           gt(chatEventSearchMessageWatermarks.indexedSeqId, 0),
+          hasSnapshotSource(),
           or(
             isNull(currentSnapshot.id),
             lt(

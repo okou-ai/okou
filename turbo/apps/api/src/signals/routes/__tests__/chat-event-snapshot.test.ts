@@ -2,12 +2,19 @@ import { randomUUID } from "node:crypto";
 
 import { chatEventRowSchema } from "@okouai/api-contracts/contracts/chat-event-rows";
 import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
-import { describe, expect, it } from "vitest";
+import {
+  cronProjectChatEventSearchContract,
+  cronSnapshotChatEventsContract,
+} from "@okouai/api-contracts/contracts/cron";
+import { describe, expect, it, test } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
+import { env } from "../../../lib/env";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatThreadRoutes } from "../chat-threads";
+import { cronProjectChatEventSearchRoutes } from "../cron-project-chat-event-search";
+import { cronSnapshotChatEventsRoutes } from "../cron-snapshot-chat-events";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createRouteMocks } from "./helpers/route-test";
@@ -190,4 +197,62 @@ describe("chat event snapshot read endpoints", () => {
       expect(response.body.error.code).toBe("NOT_FOUND");
     }
   });
+});
+
+test("ignores a cross-thread replay until the thread has an event to snapshot", async () => {
+  const operator = await setupApp({
+    context,
+    routes: [
+      ...cronProjectChatEventSearchRoutes,
+      ...cronSnapshotChatEventsRoutes,
+    ],
+    isolatePg: true,
+  });
+  const cronHeaders = { authorization: `Bearer ${env("CRON_SECRET")}` };
+  const archive = async () => {
+    await accept(
+      operator(cronProjectChatEventSearchContract).project({
+        headers: cronHeaders,
+      }),
+      [200],
+    );
+    const result = await accept(
+      operator(cronSnapshotChatEventsContract).snapshot({
+        headers: cronHeaders,
+      }),
+      [200],
+    );
+    return result.body;
+  };
+
+  bdd.acceptStorageWrites();
+  const owner = bdd.user();
+  const input = {
+    prompt: "First message",
+    clientEventId: randomUUID(),
+    model: null,
+  };
+  await sendAuto(owner, input);
+  const { id: threadId } = await chat.createThread(owner, { model: null });
+  await sendAuto(owner, { ...input, threadId });
+  await flushWaitUntilForTest();
+
+  await expect(archive()).resolves.toMatchObject({
+    snapshots: 1,
+    skippedFailedHeads: 0,
+  });
+  await expect(archive()).resolves.toMatchObject({ selectedCandidates: 0 });
+  const snapshot = () => {
+    return events(owner).snapshot({ headers, params: { threadId } });
+  };
+  const missing = await accept(snapshot(), [404]);
+  expect(missing.body.error.code).toBe("CHAT_EVENT_SNAPSHOT_NOT_FOUND");
+
+  await sendAuto(owner, { threadId, prompt: "New message", model: null });
+  await flushWaitUntilForTest();
+  const { first, rows } = await coldStartRows(owner, threadId);
+  expect(first.seqId).toBeGreaterThan(1);
+  await archive();
+  const published = await accept(snapshot(), [200]);
+  expect(published.body.lastEventId).toBe(rows.at(-1)?.id);
 });
