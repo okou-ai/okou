@@ -873,7 +873,10 @@ internal class ChatComposerOwner(
                     restoring?.join()
                     val selected =
                         if (contentUris.isEmpty()) emptyList()
-                        else store.readAttachmentMetadata(contentUris)
+                        else
+                            store.readAttachmentMetadataSources(
+                                contentUris.map { IncomingAttachmentSource(it) },
+                            )
                     if (selection != null) {
                         uiState.first { state ->
                             val key = selection.destination(state.journal)
@@ -892,7 +895,7 @@ internal class ChatComposerOwner(
                             draft.text.isBlankWebDraft() -> sharedText
                             else -> "${draft.text}\n\n$sharedText"
                         }
-                    val freshAttachments = selected.map { it.second }
+                    val freshAttachments = selected.map { it.second.attachment }
                     val mergedAttachments = draft.attachments + freshAttachments
                     val updatedDraft =
                         draft.copy(
@@ -912,9 +915,22 @@ internal class ChatComposerOwner(
                             .firstOrNull { it.canUseRemote() }
                             ?.let { draftSynchronizer.synchronize(it, ServerDraftTarget()) }
                     }
-                    selected.forEach { (uri, attachment) ->
-                        if (remote != null) attachmentUploads.start(remote, attachment, uri)
-                        else attachmentUploads.stage(attachment, uri)
+                    selected.forEach { (incomingSource, resolved) ->
+                        if (remote != null)
+                            attachmentUploads.start(
+                                remote,
+                                resolved.attachment,
+                                incomingSource.uri,
+                                incomingSource.permissionRetainer,
+                                resolved.sniffStagedImage,
+                            )
+                        else
+                            attachmentUploads.stage(
+                                resolved.attachment,
+                                incomingSource.uri,
+                                incomingSource.permissionRetainer,
+                                resolved.sniffStagedImage,
+                            )
                     }
                 } finally {
                     if (selection != null) {
@@ -1005,7 +1021,7 @@ internal class ChatComposerOwner(
                         return@launch
                     val draft = journal.drafts[key] ?: EditableComposerDraft()
                     val old = draft.attachments
-                    val fresh = selected.map { it.second }
+                    val fresh = selected.map { it.second.attachment }
                     val attachments =
                         if (replacing == null) old + fresh
                         else {
@@ -1018,11 +1034,12 @@ internal class ChatComposerOwner(
                             ?: connections.firstOrNull { it.canUseRemote() }
                     putAttachments(remote, key, draft.copy(source = source), attachments)
                     replacing?.let(attachmentUploads::discard)
-                    selected.forEach { (incomingSource, attachment) ->
+                    selected.forEach { (incomingSource, resolved) ->
                         attachmentUploads.stage(
-                            attachment,
+                            resolved.attachment,
                             incomingSource.uri,
                             incomingSource.permissionRetainer,
+                            resolved.sniffStagedImage,
                         )
                     }
                 } finally {

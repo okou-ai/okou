@@ -94,6 +94,7 @@ internal class AttachmentUploadCoordinator(
         attachment: DraftChatAttachment,
         source: Uri,
         permissionRetainer: Any? = null,
+        sniffStagedImage: Boolean = false,
     ) {
         val key = attachment.key
         if (attachment.reference != null || attachment.failure != null || key in jobs) return
@@ -119,7 +120,7 @@ internal class AttachmentUploadCoordinator(
                         if (!active()) return@launch
                         val finalized =
                             withContext(Dispatchers.IO) {
-                                finalizeStagedAttachment(attachment, file, size)
+                                finalizeStagedAttachment(attachment, file, size, sniffStagedImage)
                             }
                         if (!active()) return@launch
                         stagedForUpload =
@@ -170,9 +171,10 @@ internal class AttachmentUploadCoordinator(
         attachment: DraftChatAttachment,
         source: Uri? = null,
         permissionRetainer: Any? = null,
+        sniffStagedImage: Boolean = false,
     ) {
         if (source != null) {
-            stage(attachment, source, permissionRetainer)
+            stage(attachment, source, permissionRetainer, sniffStagedImage)
             return
         }
         val service = connection.service.attachmentService ?: return

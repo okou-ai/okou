@@ -115,9 +115,113 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
             streamTypes = null,
             displayName = "capture.pdf",
         )
-        val metadata = app.contentResolver.attachmentMetadata(Uri.parse("content://$authority/1"))
-        assertEquals("application/octet-stream", metadata.contentType)
-        assertEquals("capture.pdf", metadata.filename)
+        val resolved =
+            app.contentResolver.resolveAttachmentMetadata(
+                Uri.parse("content://$authority/1"),
+                clipMimeHint = "text/plain",
+            )
+        assertEquals("application/octet-stream", resolved.attachment.contentType)
+        assertEquals("capture.pdf", resolved.attachment.filename)
+        assertTrue(resolved.sniffStagedImage)
+
+        val videoAuthority = "com.external.meta.wildcardvideo"
+        registerMetadataProvider(
+            videoAuthority,
+            type = "video/*",
+            streamTypes = null,
+            displayName = "clip.txt",
+        )
+        val videoResolved =
+            app.contentResolver.resolveAttachmentMetadata(
+                Uri.parse("content://$videoAuthority/1"),
+                clipMimeHint = "image/png",
+            )
+        assertEquals("application/octet-stream", videoResolved.attachment.contentType)
+        assertEquals("clip.txt", videoResolved.attachment.filename)
+        assertFalse(videoResolved.sniffStagedImage)
+    }
+
+    @Test
+    fun blankDisplayNamePreservesUriLastPathSegmentFallback() {
+        val nullAuthority = "com.external.meta.nullname"
+        registerMetadataProvider(
+            nullAuthority,
+            type = null,
+            streamTypes = null,
+            displayName = null,
+        )
+        val fromNull =
+            app.contentResolver.attachmentMetadata(
+                Uri.parse("content://$nullAuthority/screenshot.png"),
+            )
+        assertEquals("screenshot.png", fromNull.filename)
+        assertEquals("image/png", fromNull.contentType)
+
+        val blankAuthority = "com.external.meta.blankname"
+        registerMetadataProvider(
+            blankAuthority,
+            type = null,
+            streamTypes = null,
+            displayName = "   ",
+        )
+        val fromBlank =
+            app.contentResolver.attachmentMetadata(
+                Uri.parse("content://$blankAuthority/report.pdf"),
+            )
+        assertEquals("report.pdf", fromBlank.filename)
+        assertEquals("application/pdf", fromBlank.contentType)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun headerSniffingOverridesMismatchedExtensionWhenProviderAndClipLackConcreteMime() {
+        val authority = "com.external.meta.sniffoverride"
+        registerMetadataProvider(
+            authority,
+            type = "image/*",
+            streamTypes = null,
+            displayName = "photo.jpg",
+        )
+        val resolved =
+            app.contentResolver.resolveAttachmentMetadata(Uri.parse("content://$authority/1"))
+        assertEquals("image/jpeg", resolved.attachment.contentType)
+        assertTrue(resolved.sniffStagedImage)
+
+        val pngBytes = encodeTestImage(Bitmap.CompressFormat.PNG)
+        val pngFile = File(temporary.root, "mismatched-png").apply { writeBytes(pngBytes) }
+        val finalizedPng =
+            finalizeStagedAttachment(
+                resolved.attachment,
+                pngFile,
+                pngBytes.size.toLong(),
+                sniffStagedImage = resolved.sniffStagedImage,
+            )
+        assertEquals("image/png", finalizedPng.contentType)
+        assertEquals("photo.jpg.png", finalizedPng.filename)
+
+        val pdfAuthority = "com.external.meta.pdfkeep"
+        registerMetadataProvider(
+            pdfAuthority,
+            type = "application/octet-stream",
+            streamTypes = null,
+            displayName = "contract.pdf",
+        )
+        val resolvedPdf =
+            app.contentResolver.resolveAttachmentMetadata(Uri.parse("content://$pdfAuthority/1"))
+        assertEquals("application/pdf", resolvedPdf.attachment.contentType)
+        assertTrue(resolvedPdf.sniffStagedImage)
+
+        val pdfFile =
+            File(temporary.root, "contract").apply { writeBytes("%PDF-1.7".toByteArray()) }
+        val finalizedPdf =
+            finalizeStagedAttachment(
+                resolvedPdf.attachment,
+                pdfFile,
+                pdfFile.length(),
+                sniffStagedImage = resolvedPdf.sniffStagedImage,
+            )
+        assertEquals("application/pdf", finalizedPdf.contentType)
+        assertEquals("contract.pdf", finalizedPdf.filename)
     }
 
     @Test

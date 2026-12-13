@@ -312,6 +312,8 @@ internal fun ChatComposerField(
     var destinationReturn by
         remember(target.key) { mutableStateOf<Pair<ComposerDraftPosition, Boolean>?>(null) }
     val controller = remember(input, model, target) { ComposerTextController(input, model, target) }
+    DisposableEffect(controller) { onDispose { controller.synchronize() } }
+    val latestController by rememberUpdatedState(controller)
     val captureDestinationReturn = rememberUpdatedState {
         controller.synchronize()
         destinationReturn = if (inputFocused) input.draftPosition() to imeVisible else null
@@ -408,14 +410,14 @@ internal fun ChatComposerField(
     val textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface)
     val shortWindowState = rememberUpdatedState(shortWindow)
     val effectiveMentions = controller.liveMentions(mentions)
-    val mentionsState = rememberUpdatedState(effectiveMentions)
+    val committedMentionsState = rememberUpdatedState(mentions)
     val mentionBgState = rememberUpdatedState(colors.secondaryContainer)
     val mentionFgState = rememberUpdatedState(colors.onSecondaryContainer)
     // A new transformation identity restarts Compose's active platform input session.
     val draftDisplay =
         remember(editorKey) {
             OutputTransformation {
-                val currentMentions = mentionsState.value
+                val currentMentions = latestController.liveMentions(committedMentionsState.value)
                 val rawText =
                     if (currentMentions.isNotEmpty()) asCharSequence().toString() else null
                 if (shortWindowState.value) {
@@ -489,7 +491,6 @@ internal fun ChatComposerField(
         rememberUpdatedState(
             model.acceptsAttachments || (workspacePreparing && model.canStageAttachments),
         )
-    val latestController by rememberUpdatedState(controller)
     val latestDraftKey by rememberUpdatedState(draftKey)
     val latestTargetKey by rememberUpdatedState(target.key)
     val receiveContentListener =
@@ -646,6 +647,7 @@ internal fun ChatComposerField(
     }
     LaunchedEffect(compactMentionToken) {
         val token = compactMentionToken ?: return@LaunchedEffect
+        controller.synchronize()
         val current = latestInput
         val position = current.draftPosition()
         if (

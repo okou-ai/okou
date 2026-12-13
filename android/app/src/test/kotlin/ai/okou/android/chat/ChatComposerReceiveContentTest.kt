@@ -337,20 +337,88 @@ internal class ChatComposerReceiveContentTest {
     }
 
     @Test
-    fun singleItemWithHtmlTextAlongsideUriAttachesFileAndLeavesItemUnconsumed() {
+    fun singleItemWithHtmlTextAlongsideUriPreservesSelectionWhenPlainTextEmptyAndInsertsWhenPresent() {
         val authority = "com.external.receive.htmlitem"
         val image = Uri.parse("content://$authority/photo.png")
         registerTypedProvider(authority, mapOf("photo.png" to "image/png"))
 
-        val clip =
+        val withPlainText =
             ClipData(
-                ClipDescription("html-image", arrayOf("text/html", "image/png")),
+                ClipDescription("html-image", arrayOf("text/html", "text/plain", "image/png")),
+                ClipData.Item("Photo caption", "<b>Photo caption</b>", null, image),
+            )
+        val plainPartition = partitionReceivedClipData(app, withPlainText)
+        assertEquals(listOf(image), plainPartition.attachments.map { it.uri })
+        assertEquals("image/png", plainPartition.attachments.single().clipMimeHint)
+        assertTrue(plainPartition.consumedItemIndices.isEmpty())
+
+        val emptyPlainText =
+            ClipData(
+                ClipDescription("html-only-image", arrayOf("text/html", "image/png")),
                 ClipData.Item("", "<b>Photo caption</b>", null, image),
             )
-        val partition = partitionReceivedClipData(app, clip)
-        assertEquals(listOf(image), partition.attachments.map { it.uri })
-        assertEquals("image/png", partition.attachments.single().clipMimeHint)
-        assertTrue(partition.consumedItemIndices.isEmpty())
+        val emptyPartition = partitionReceivedClipData(app, emptyPlainText)
+        assertEquals(listOf(image), emptyPartition.attachments.map { it.uri })
+        assertEquals("image/png", emptyPartition.attachments.single().clipMimeHint)
+        assertEquals(setOf(0), emptyPartition.consumedItemIndices)
+    }
+
+    @Test
+    fun clipTransportMimeTypesAndUriTextAreFilteredFromClipMimeHint() {
+        val authority = "com.external.receive.transport"
+        val uri = Uri.parse("content://$authority/payload")
+        registerTypedProvider(authority, mapOf("payload" to "image/*"))
+
+        val rawUriClip = ClipData.newRawUri("photo", uri)
+        assertNull(partitionReceivedClipData(app, rawUriClip).attachments.single().clipMimeHint)
+
+        val uriListWithConcrete =
+            ClipData(
+                ClipDescription(
+                    "photo",
+                    arrayOf("image/png", ClipDescription.MIMETYPE_TEXT_URILIST),
+                ),
+                ClipData.Item(uri),
+            )
+        assertEquals(
+            "image/png",
+            partitionReceivedClipData(app, uriListWithConcrete).attachments.single().clipMimeHint,
+        )
+
+        val intentMimeWithConcrete =
+            ClipData(
+                ClipDescription(
+                    "doc",
+                    arrayOf(ClipDescription.MIMETYPE_TEXT_INTENT, "application/pdf"),
+                ),
+                ClipData.Item(uri),
+            )
+        assertEquals(
+            "application/pdf",
+            partitionReceivedClipData(app, intentMimeWithConcrete)
+                .attachments
+                .single()
+                .clipMimeHint,
+        )
+
+        val uriWithSelfText =
+            ClipData(
+                ClipDescription("uri-text", arrayOf(ClipDescription.MIMETYPE_TEXT_PLAIN)),
+                ClipData.Item(uri.toString(), null, uri),
+            )
+        assertNull(
+            partitionReceivedClipData(app, uriWithSelfText).attachments.single().clipMimeHint,
+        )
+
+        val plainTextFileUri =
+            ClipData(
+                ClipDescription("text-file", arrayOf(ClipDescription.MIMETYPE_TEXT_PLAIN)),
+                ClipData.Item(uri),
+            )
+        assertEquals(
+            "text/plain",
+            partitionReceivedClipData(app, plainTextFileUri).attachments.single().clipMimeHint,
+        )
     }
 
     private fun registerTypedProvider(authority: String, types: Map<String, String>) {

@@ -185,15 +185,21 @@ internal fun sniffStagedImageMimeType(file: File): String? =
         null
     }
 
+internal data class ResolvedAttachmentMetadata(
+    val attachment: DraftChatAttachment,
+    val sniffStagedImage: Boolean = false,
+)
+
 internal fun finalizeStagedAttachment(
     attachment: DraftChatAttachment,
     file: File,
     size: Long,
+    sniffStagedImage: Boolean = false,
 ): DraftChatAttachment {
     val currentMime = attachment.contentType.toSpecificMimeType()
-    val resolvedMime =
-        if (currentMime != null) currentMime
-        else sniffStagedImageMimeType(file) ?: FallbackAttachmentMimeType
+    val sniffedMime =
+        if (currentMime == null || sniffStagedImage) sniffStagedImageMimeType(file) else null
+    val resolvedMime = sniffedMime ?: currentMime ?: FallbackAttachmentMimeType
     val resolvedFilename =
         if (resolvedMime == attachment.contentType) attachment.filename
         else normalizeAttachmentFilename(attachment.filename, resolvedMime)
@@ -208,7 +214,12 @@ internal fun finalizeStagedAttachment(
 internal fun ContentResolver.attachmentMetadata(
     uri: Uri,
     clipMimeHint: String? = null,
-): DraftChatAttachment {
+): DraftChatAttachment = resolveAttachmentMetadata(uri, clipMimeHint).attachment
+
+internal fun ContentResolver.resolveAttachmentMetadata(
+    uri: Uri,
+    clipMimeHint: String? = null,
+): ResolvedAttachmentMetadata {
     var filename = uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
     var size: Long? = null
     var rawType: String? = null
@@ -226,7 +237,15 @@ internal fun ContentResolver.attachmentMetadata(
                 if (cursor.moveToFirst()) {
                     val name = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                     val bytes = cursor.getColumnIndex(OpenableColumns.SIZE)
-                    if (name >= 0) filename = cursor.getString(name)
+                    if (name >= 0 && !cursor.isNull(name)) {
+                        cursor
+                            .getString(name)
+                            ?.trim()
+                            ?.takeIf { it.isNotEmpty() }
+                            ?.let {
+                                filename = it
+                            }
+                    }
                     if (bytes >= 0 && !cursor.isNull(bytes))
                         size = cursor.getLong(bytes).takeIf { it >= 0 }
                 }
@@ -236,21 +255,34 @@ internal fun ContentResolver.attachmentMetadata(
     } catch (_: IllegalArgumentException) {
         failure = AttachmentFailure.SourceUnavailable
     }
-    val wildcardImage = rawType?.substringBefore(';')?.trim().equals("image/*", ignoreCase = true)
-    val extensionMime =
-        mimeTypeFromFilename(filename)?.takeUnless { wildcardImage && !it.isAttachmentImage }
-    val contentType =
-        resolvedType
-            ?: clipMimeHint.toSpecificMimeType()
-            ?: extensionMime
-            ?: FallbackAttachmentMimeType
+    val wildcardFamily =
+        rawType
+            ?.substringBefore(';')
+            ?.trim()
+            ?.lowercase(Locale.US)
+            ?.takeIf { it.endsWith("/*") && it != "*/*" }
+            ?.substringBefore('/')
+    fun String.matchesWildcardFamily(): Boolean =
+        wildcardFamily == null || startsWith("$wildcardFamily/", ignoreCase = true)
+
+    val specificClipHint = clipMimeHint.toSpecificMimeType()?.takeIf { it.matchesWildcardFamily() }
+    val authoritativeMime = resolvedType ?: specificClipHint
+    val extensionMime = mimeTypeFromFilename(filename)?.takeIf { it.matchesWildcardFamily() }
+    val contentType = authoritativeMime ?: extensionMime ?: FallbackAttachmentMimeType
     val normalizedName = normalizeAttachmentFilename(filename, contentType)
-    return DraftChatAttachment(
-        UUID.randomUUID().toString(),
-        normalizedName,
-        contentType,
-        size,
-        failure = if ((size ?: 0) > MaxChatAttachmentBytes) AttachmentFailure.TooLarge else failure,
+    return ResolvedAttachmentMetadata(
+        attachment =
+            DraftChatAttachment(
+                UUID.randomUUID().toString(),
+                normalizedName,
+                contentType,
+                size,
+                failure =
+                    if ((size ?: 0) > MaxChatAttachmentBytes) AttachmentFailure.TooLarge
+                    else failure,
+            ),
+        sniffStagedImage =
+            authoritativeMime == null && (wildcardFamily == null || wildcardFamily == "image"),
     )
 }
 

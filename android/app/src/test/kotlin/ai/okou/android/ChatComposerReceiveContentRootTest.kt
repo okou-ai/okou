@@ -44,6 +44,9 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputContentInfo
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -371,6 +374,67 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
         }
         input.assertTextContains("Notes: ")
         assertEquals("Notes: ", checkNotNull(editor).uiState.value.entry(ComposerTarget()).text)
+    }
+
+    @Test
+    fun pastingRawUriClipWithoutProviderTypeSniffsPngInsteadOfUriListMime() {
+        val app = compose.activity.application as ComposerRootApplication
+        app.contextGate.countDown()
+        val authority = "com.external.ui.rawuri"
+        val uri = Uri.parse("content://$authority/photo")
+        val pngBytes = encodePng()
+        val provider =
+            object : ContentProvider() {
+                override fun onCreate() = true
+
+                override fun query(
+                    uri: Uri,
+                    projection: Array<out String>?,
+                    selection: String?,
+                    selectionArgs: Array<out String>?,
+                    sortOrder: String?,
+                ): Cursor =
+                    MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE))
+                        .apply { addRow(arrayOf<Any?>(null, pngBytes.size.toLong())) }
+
+                override fun getType(uri: Uri): String? = null
+
+                override fun insert(uri: Uri, values: ContentValues?) = null
+
+                override fun delete(
+                    uri: Uri,
+                    selection: String?,
+                    selectionArgs: Array<out String>?,
+                ) = 0
+
+                override fun update(
+                    uri: Uri,
+                    values: ContentValues?,
+                    selection: String?,
+                    selectionArgs: Array<out String>?,
+                ) = 0
+            }
+        provider.attachInfo(
+            compose.activity.application,
+            ProviderInfo().apply { this.authority = authority },
+        )
+        ShadowContentResolver.registerProviderInternal(authority, provider)
+        shadowOf(compose.activity.contentResolver).registerInputStream(uri, pngBytes.inputStream())
+
+        openNewChat()
+        val input = compose.onNodeWithTag("message_input").assertIsDisplayed()
+        input.performClick()
+
+        clipboard().setPrimaryClip(ClipData.newRawUri("photo", uri))
+        input.performSemanticsAction(SemanticsActions.PasteText)
+
+        compose.waitUntilExactlyOneExists(hasContentDescription("photo.png"), 10_000)
+        awaitConversation {
+            editor?.uiState?.value?.attachments(ComposerTarget())?.singleOrNull()?.reference != null
+        }
+        val attachment = checkNotNull(editor).uiState.value.attachments(ComposerTarget()).single()
+        assertEquals("photo.png", attachment.filename)
+        assertEquals("image/png", attachment.contentType)
     }
 
     private fun openNewChat() {
@@ -842,6 +906,69 @@ internal class ChatComposerReceiveContentLockTest {
                 controller.synchronize()
                 assertEquals("@Research remote!", model.uiState.value.entry(target).text)
                 assertEquals(listOf(remoteMention), model.uiState.value.mentions(target))
+            }
+        } finally {
+            runBlocking { store.close() }
+        }
+    }
+
+    @Test
+    fun switchingTargetsInsideSharedEditorKeyAdoptsNewDraftCleanly() {
+        val store = ComposerJournalStore(compose.activity, temporary.newFolder("journal-switch"))
+        val service = stubService(withAttachments = true)
+        val model =
+            ChatComposerModel(
+                service,
+                store,
+                WorkspaceIdentity("https://api.example/", "u", "s", "o"),
+                { true },
+                {},
+                {},
+            )
+        val firstTarget = ComposerTarget()
+        val secondTarget = ComposerTarget(threadId = "thread-2")
+        var activeTarget by mutableStateOf(firstTarget)
+        var mounted by mutableStateOf(true)
+
+        try {
+            compose.setContent {
+                OkouTheme(false) {
+                    if (mounted) {
+                        ChatComposerField(model = model, target = activeTarget, editorKey = Unit)
+                    }
+                }
+            }
+            compose.waitUntil(5_000) { model.uiState.value.journal != null }
+
+            val input = compose.onNodeWithTag("message_input").assertIsDisplayed()
+            input.performClick()
+            val firstConnection = compose.runOnIdle {
+                val focused = checkNotNull(compose.activity.window.decorView.findFocus())
+                checkNotNull(focused.onCreateInputConnection(EditorInfo()))
+            }
+            compose.runOnIdle {
+                assertTrue(firstConnection.commitText("Draft A", 1))
+                activeTarget = secondTarget
+            }
+            compose.waitUntil(5_000) {
+                input.fetchSemanticsNode().config[SemanticsProperties.EditableText].text.isEmpty()
+            }
+            compose.runOnIdle {
+                assertEquals("Draft A", model.uiState.value.entry(firstTarget).text)
+                assertEquals("", model.uiState.value.entry(secondTarget).text)
+            }
+
+            input.performClick()
+            val secondConnection = compose.runOnIdle {
+                val focused = checkNotNull(compose.activity.window.decorView.findFocus())
+                checkNotNull(focused.onCreateInputConnection(EditorInfo()))
+            }
+            compose.runOnIdle {
+                assertTrue(secondConnection.commitText("Draft B", 1))
+                mounted = false
+            }
+            compose.runOnIdle {
+                assertEquals("Draft B", model.uiState.value.entry(secondTarget).text)
             }
         } finally {
             runBlocking { store.close() }

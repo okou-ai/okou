@@ -58,16 +58,16 @@ internal fun partitionReceivedClipData(
     val resolver = context.contentResolver
     val acceptedUris = mutableListOf<Uri>()
     val consumedItemIndices = mutableSetOf<Int>()
-    var hasUnconsumedText = false
+    var hasClipText = false
     var hasOtherNonTextItem = false
 
     for (index in 0 until itemCount) {
         val item = clipData.getItemAt(index)
+        if (item.hasAnyClipText()) hasClipText = true
         val uri = item.uri
         if (
             uri == null || item.intent != null || !isAllowedSharedUri(context, uri, ownAuthorities)
         ) {
-            if (item.hasDistinctText(uri)) hasUnconsumedText = true
             if (uri != null || item.intent != null) hasOtherNonTextItem = true
             continue
         }
@@ -76,11 +76,9 @@ internal fun partitionReceivedClipData(
             try {
                 resolver.getType(uri)
             } catch (_: SecurityException) {
-                if (item.hasDistinctText(uri)) hasUnconsumedText = true
                 hasOtherNonTextItem = true
                 continue
             } catch (_: IllegalArgumentException) {
-                if (item.hasDistinctText(uri)) hasUnconsumedText = true
                 hasOtherNonTextItem = true
                 continue
             }
@@ -95,16 +93,13 @@ internal fun partitionReceivedClipData(
                     emptyArray()
                 }
             if (streamTypes.none { it.toConcreteMimeType() != null }) {
-                if (item.hasDistinctText(uri)) hasUnconsumedText = true
                 hasOtherNonTextItem = true
                 continue
             }
         }
 
         acceptedUris += uri
-        if (item.hasDistinctText(uri)) {
-            hasUnconsumedText = true
-        } else {
+        if (!item.hasDistinctPlainText(uri)) {
             consumedItemIndices += index
         }
     }
@@ -113,7 +108,7 @@ internal fun partitionReceivedClipData(
 
     val clipMimeHint =
         if (acceptedUris.size == 1 && !hasOtherNonTextItem) {
-            resolveClipDescriptionMimeHint(clipData.description, hasUnconsumedText)
+            resolveClipDescriptionMimeHint(clipData.description, hasClipText)
         } else null
     val attachments = acceptedUris.map { uri ->
         IncomingAttachmentSource(
@@ -125,23 +120,35 @@ internal fun partitionReceivedClipData(
     return ClipDataPartition(attachments, consumedItemIndices)
 }
 
-private fun ClipData.Item.hasDistinctText(uri: Uri? = null): Boolean {
+private val ClipTransportMimeTypes =
+    setOf(
+        ClipDescription.MIMETYPE_TEXT_URILIST,
+        ClipDescription.MIMETYPE_TEXT_INTENT,
+    )
+
+private fun ClipData.Item.hasAnyClipText(): Boolean =
+    !text.isNullOrEmpty() || !htmlText.isNullOrEmpty()
+
+private fun ClipData.Item.hasDistinctPlainText(uri: Uri? = null): Boolean {
     val plain = text
-    if (!plain.isNullOrEmpty() && (uri == null || plain.toString() != uri.toString())) {
-        return true
-    }
-    val html = htmlText
-    return !html.isNullOrEmpty() && (uri == null || html != uri.toString())
+    return !plain.isNullOrEmpty() && (uri == null || plain.toString() != uri.toString())
 }
 
 private fun resolveClipDescriptionMimeHint(
     description: ClipDescription,
-    hasUnconsumedText: Boolean,
+    hasClipText: Boolean,
 ): String? {
     val concrete = linkedSetOf<String>()
     for (index in 0 until description.mimeTypeCount) {
         val mime = description.getMimeType(index).toConcreteMimeType() ?: continue
-        if (hasUnconsumedText && (mime == "text/plain" || mime == "text/html")) continue
+        if (mime in ClipTransportMimeTypes) continue
+        if (
+            hasClipText &&
+                (mime == ClipDescription.MIMETYPE_TEXT_PLAIN ||
+                    mime == ClipDescription.MIMETYPE_TEXT_HTML)
+        ) {
+            continue
+        }
         concrete += mime
     }
     return concrete.singleOrNull()
