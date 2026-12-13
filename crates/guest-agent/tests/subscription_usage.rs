@@ -15,8 +15,8 @@ use guest_agent::subscription_usage::{CodexSubscriptionUsageRequest, ProxyCaEnv,
 use guest_contracts::subscription_usage::{
     ResetCreditDetailsStatus, SUBSCRIPTION_USAGE_COMMAND, SUBSCRIPTION_USAGE_EXIT_FAILED,
     SUBSCRIPTION_USAGE_EXIT_INVALID_REQUEST, SUBSCRIPTION_USAGE_EXIT_SUCCESS,
-    SUBSCRIPTION_USAGE_SCHEMA_VERSION, SubscriptionUsageFailureCode, SubscriptionUsageProvider,
-    SubscriptionUsageResult, SubscriptionUsageStatus,
+    SubscriptionUsageFailureCode, SubscriptionUsageProvider, SubscriptionUsageResult,
+    SubscriptionUsageStatus,
 };
 use rcgen::{
     BasicConstraints, CertificateParams, DnType, IsCa, Issuer, KeyPair, KeyUsagePurpose, SanType,
@@ -746,7 +746,6 @@ async fn run_full_happy_path_and_isolation(codex_bin_override: Option<&Path>) ->
         String::from_utf8_lossy(&output.stderr)
     );
     let result = parse_single_line_result(&output)?;
-    assert_eq!(result.schema_version, SUBSCRIPTION_USAGE_SCHEMA_VERSION);
     assert_eq!(result.provider, SubscriptionUsageProvider::Codex);
     assert_eq!(result.status, SubscriptionUsageStatus::Ok);
     assert!(result.failure.is_none());

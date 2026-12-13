@@ -109,7 +109,7 @@ impl Default for CodexSubscriptionUsageRequest {
 
 /// Run an isolated, bounded Codex subscription-usage probe in-process.
 ///
-/// Always returns a versioned [`SubscriptionUsageResult`] without raw CLI output.
+/// Always returns a bounded [`SubscriptionUsageResult`] without raw CLI output.
 pub async fn collect_codex(
     request: &CodexSubscriptionUsageRequest,
     cancel: CancellationToken,

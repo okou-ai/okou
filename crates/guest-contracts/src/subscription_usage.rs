@@ -3,14 +3,12 @@
 //! Ordinary Runs invoke the guest-agent library directly, while EphemeralTask
 //! runs invoke `/usr/local/bin/guest-agent subscription-usage <provider>` with
 //! literal arguments and no Run environment or payload scripts. Both paths
-//! produce the same bounded, versioned JSON envelope.
+//! produce the same bounded JSON envelope.
 
 use serde::{Deserialize, Serialize};
 
 /// Guest Agent helper subcommand name.
 pub const SUBSCRIPTION_USAGE_COMMAND: &str = "subscription-usage";
-/// Current wire schema version for [`SubscriptionUsageResult`].
-pub const SUBSCRIPTION_USAGE_SCHEMA_VERSION: u32 = 1;
 /// CLI provider selector for ChatGPT/Codex subscriptions.
 pub const SUBSCRIPTION_USAGE_CODEX_PROVIDER: &str = "codex";
 
@@ -200,12 +198,10 @@ pub struct SubscriptionUsageSnapshot {
     pub reset_credits: Option<SubscriptionUsageResetCredits>,
 }
 
-/// Single bounded, versioned JSON envelope returned by the subscription-usage helper.
+/// Single bounded JSON envelope returned by the subscription-usage helper.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SubscriptionUsageResult {
-    /// Contract version; currently [`SUBSCRIPTION_USAGE_SCHEMA_VERSION`] (`1`).
-    pub schema_version: u32,
     /// Provider adapter that produced this result.
     pub provider: SubscriptionUsageProvider,
     /// High-level outcome status.
@@ -217,14 +213,13 @@ pub struct SubscriptionUsageResult {
 }
 
 impl SubscriptionUsageResult {
-    /// Build a successful versioned result.
+    /// Build a successful result.
     #[must_use]
     pub const fn ok(
         provider: SubscriptionUsageProvider,
         snapshot: SubscriptionUsageSnapshot,
     ) -> Self {
         Self {
-            schema_version: SUBSCRIPTION_USAGE_SCHEMA_VERSION,
             provider,
             status: SubscriptionUsageStatus::Ok,
             snapshot: Some(snapshot),
@@ -240,7 +235,6 @@ impl SubscriptionUsageResult {
         upstream_status: Option<u16>,
     ) -> Self {
         Self {
-            schema_version: SUBSCRIPTION_USAGE_SCHEMA_VERSION,
             provider,
             status: SubscriptionUsageStatus::Error,
             snapshot: None,
@@ -339,7 +333,6 @@ mod tests {
         assert!(json.len() <= SUBSCRIPTION_USAGE_MAX_OUTPUT_BYTES);
         let parsed: SubscriptionUsageResult = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed, result);
-        assert_eq!(parsed.schema_version, SUBSCRIPTION_USAGE_SCHEMA_VERSION);
     }
 
     #[test]
@@ -351,7 +344,7 @@ mod tests {
         );
 
         let value = serde_json::to_value(&result).unwrap();
-        assert_eq!(value["schemaVersion"], 1);
+        assert!(value.get("schemaVersion").is_none());
         assert_eq!(value["provider"], "codex");
         assert_eq!(value["status"], "error");
         assert_eq!(value["snapshot"], serde_json::Value::Null);
@@ -364,7 +357,7 @@ mod tests {
 
     #[test]
     fn rejects_unknown_fields_and_validates_inputs() {
-        let with_extra = r#"{"schemaVersion":1,"provider":"codex","status":"error","snapshot":null,"failure":{"code":"timeout","upstreamStatus":null},"extra":true}"#;
+        let with_extra = r#"{"provider":"codex","status":"error","snapshot":null,"failure":{"code":"timeout","upstreamStatus":null},"extra":true}"#;
         assert!(serde_json::from_str::<SubscriptionUsageResult>(with_extra).is_err());
 
         assert!(is_valid_account_id("acct_123-abc"));

@@ -1,5 +1,5 @@
 //! Normalization from Codex `account/rateLimits/read` responses and RPC errors
-//! into the versioned [`guest_contracts::subscription_usage`] schema.
+//! into the [`guest_contracts::subscription_usage`] contract.
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use guest_contracts::subscription_usage::{

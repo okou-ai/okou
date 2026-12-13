@@ -140,7 +140,7 @@
 //! over dedicated stdio pipes with isolated `HOME`, `CODEX_HOME`, `TMPDIR`, and
 //! working directory, trusted proxy CA settings, and placeholder ChatGPT auth
 //! omitting `chatgpt_plan_type`. Reads `account/rateLimits/read` without
-//! inference or credit consumption and writes one bounded, versioned
+//! inference or credit consumption and writes one bounded
 //! [`SubscriptionUsageResult`](guest_contracts::subscription_usage::SubscriptionUsageResult)
 //! JSON line to stdout.
 //!
