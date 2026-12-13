@@ -65,7 +65,7 @@ internal fun ChatArtifactLinkPreview(
     onClose: () -> Unit,
     threadId: String? = null,
     threads: List<ConfirmedChat> = emptyList(),
-    onSource: ((ConfirmedChat) -> Unit)? = null,
+    onSource: ((ConversationLink.Chat) -> Unit)? = null,
     handleSystemBack: Boolean = true,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
@@ -108,7 +108,7 @@ internal fun ChatArtifactResources(
     resourceFocusKey: String?,
     availableRelatedChats: Map<String, String?>,
     threads: List<ConfirmedChat>,
-    onSource: (ConfirmedChat) -> Unit,
+    onSource: (ConversationLink.Chat) -> Unit,
     onResourceFocusTaken: () -> Unit,
     onOpenLink: (ConversationLink, String) -> Unit,
     onOpenWorkflow: ((String, String) -> Unit)?,

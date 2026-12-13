@@ -12,7 +12,6 @@ import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.api.boundedRetryDelayMillis
 import ai.okou.android.api.finiteReadRetryDelays
 import ai.okou.android.api.retryAfter
-import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationTextAction
 import ai.okou.android.openInSystemBrowser
@@ -133,7 +132,7 @@ internal fun ArtifactPreview(
     active: Boolean = true,
     paging: Boolean = false,
     localFile: File? = null,
-    documentActions: ChatArtifactActions? = null,
+    documentActions: ArtifactDocumentActions? = null,
     startupLoading: Boolean? = null,
     mediaState: ArtifactPreviewMediaState? = null,
     onRenewMediaAccess: (suspend () -> HttpUrl?)? = null,
@@ -290,9 +289,12 @@ internal fun ArtifactPreview(
                     paging,
                     localFile,
                     documentActions?.copy(
-                        restoreReply = {
-                            if (titleFocus.requestFocus()) documentActions.restored()
-                        },
+                        media =
+                            documentActions.media.copy(
+                                restoreReply = {
+                                    if (titleFocus.requestFocus()) documentActions.media.restored()
+                                },
+                            ),
                     ),
                     startupLoading,
                     mediaState,
@@ -449,7 +451,7 @@ private fun PreviewContent(
     active: Boolean,
     paging: Boolean,
     localFile: File?,
-    documentActions: ChatArtifactActions?,
+    documentActions: ArtifactDocumentActions?,
     startupLoading: Boolean?,
     mediaState: ArtifactPreviewMediaState?,
     onRenewMediaAccess: (suspend () -> HttpUrl?)?,
@@ -486,9 +488,9 @@ private fun PreviewContent(
             SelectionContainer(surface) {
                 val style = MaterialTheme.typography.bodyLarge
                 val markup = content.markdown
-                if (markup != null && documentActions != null)
+                if (markup != null) {
                     markup.Content(style, documentActions)
-                else Text(content.rendered, Modifier.fillMaxWidth(), style = style)
+                } else Text(content.text, Modifier.fillMaxWidth(), style = style)
             }
         hosted -> {
             Surface(

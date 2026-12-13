@@ -1782,10 +1782,10 @@ internal fun OkouApp(
         }
     }
 
-    fun showArtifactSource(chat: ConfirmedChat) {
+    fun showArtifactSource(chat: ConversationLink.Chat) {
         cancelNotificationRouting()
         openMessageLink(
-            ConversationLink.Chat(chat.id, null),
+            chat,
             ConversationLinkSource("", null),
             fromArtifact = true,
         )
@@ -2067,6 +2067,7 @@ internal fun OkouApp(
             }
         }
     fun returnFromArtifactSource() {
+        linkPosition = null
         closeResources()
         closeFind()
         codeReading.close()
@@ -4217,9 +4218,18 @@ internal fun OkouApp(
                                                     promoteManageConnectorsToOpenSearch(
                                                         keepCurrentArtifact = true,
                                                     )
-                                                conversations.open(
-                                                    source.id,
-                                                )
+                                                linkPosition =
+                                                    source.anchor?.let {
+                                                        ConversationLinkPosition(
+                                                            destination =
+                                                                ConversationFindTarget(
+                                                                    it.id,
+                                                                    null,
+                                                                    it.isRun,
+                                                                ),
+                                                        )
+                                                    }
+                                                conversations.open(source.threadId)
                                                 navigation =
                                                     navigation.copy(
                                                         search =
@@ -4229,7 +4239,7 @@ internal fun OkouApp(
                                                             (navigation.artifacts
                                                                     ?: ArtifactsDestination())
                                                                 .copy(
-                                                                    sourceId = source.id,
+                                                                    sourceId = source.threadId,
                                                                 ),
                                                     )
                                             },

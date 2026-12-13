@@ -166,7 +166,7 @@ internal constructor(
 
     private var sourceReturnVisit: ArtifactPreviewVisit? = null
 
-    internal var documentImages by mutableStateOf<ArtifactDocumentImages?>(null)
+    internal var documentPreview by mutableStateOf<ArtifactDocumentPreview?>(null)
         private set
 
     private val revokedPreviews = mutableStateMapOf<String, ArtifactProblem>()
@@ -452,7 +452,7 @@ internal constructor(
     internal fun select(id: String?, item: ArtifactItem? = null) {
         if (mutable.value.preview?.id == id) return
         clearSaveConfirmation()
-        documentImages = null
+        documentPreview = null
         if (id == null || previewVisit == null) cancelPreviewReads()
         val current = mutable.value
         val initial = id?.let { current.preview(it) ?: initialPreview(it, item) }
@@ -493,7 +493,7 @@ internal constructor(
         cancelPreviewReads()
         revokedPreviews.clear()
         replacedPreviewImages.clear()
-        documentImages = null
+        documentPreview = null
         previewVisit = visit
         mutable.update { it.copy(preview = null, adjacentPreviews = emptyMap()) }
     }
@@ -505,7 +505,7 @@ internal constructor(
     internal fun independentThumbnailUrl(preview: ArtifactPreviewState): String? =
         service.independentThumbnailUrl(preview.info, preview.access?.url)
 
-    internal fun documentImageModel(visit: ArtifactPreviewVisit) =
+    internal fun documentViewerModel(visit: ArtifactPreviewVisit) =
         ArtifactCatalogModel(
                 service,
                 sharedInlineImages = inlineImages,
@@ -532,27 +532,36 @@ internal constructor(
                 } else entry.item
             entry.copy(description = description, item = item)
         }
-        documentImages =
-            ArtifactDocumentImages(
-                id,
-                focus,
-                ArtifactPreviewVisit(scope, pages, start, autoPlayInitial = autoPlay),
-            )
+        return openDocumentPreview(
+            id,
+            focus,
+            ArtifactPreviewVisit(scope, pages, start, autoPlayInitial = autoPlay),
+        )
+    }
+
+    internal fun openDocumentPreview(
+        id: String,
+        focus: String,
+        visit: ArtifactPreviewVisit,
+    ): Boolean {
+        val parent = mutable.value.preview?.takeIf { it.id == id } ?: return false
+        if ((parent.content as? ArtifactContent.Text)?.markdown == null) return false
+        documentPreview = ArtifactDocumentPreview(id, focus, visit)
         return true
     }
 
-    internal fun closeDocumentImages(opened: ArtifactDocumentImages) {
-        if (documentImages === opened) documentImages = opened.copy(visit = null)
+    internal fun closeDocumentPreview(opened: ArtifactDocumentPreview) {
+        if (documentPreview === opened) documentPreview = opened.copy(visit = null)
     }
 
-    internal fun restoreDocumentImageFocus(returning: ArtifactDocumentImages?) {
-        if (documentImages === returning) documentImages = null
+    internal fun restoreDocumentFocus(returning: ArtifactDocumentPreview?) {
+        if (documentPreview === returning) documentPreview = null
     }
 
-    private fun invalidateDocumentImages(ids: Set<String>) {
+    private fun invalidateDocuments(ids: Set<String>) {
         if (ids.isEmpty()) return
         inlineImages.invalidate(ids.mapTo(mutableSetOf(), ::artifactDocumentImageScope))
-        if (documentImages?.artifactId in ids) documentImages = null
+        if (documentPreview?.artifactId in ids) documentPreview = null
     }
 
     private fun initialPreview(id: String, item: ArtifactItem?): ArtifactPreviewState =
@@ -1270,7 +1279,7 @@ internal constructor(
         if (catalogVisible) {
             cancelPreviewReads()
             val state = mutable.value
-            invalidateDocumentImages(state.adjacentPreviews.keys + listOfNotNull(state.preview?.id))
+            invalidateDocuments(state.adjacentPreviews.keys + listOfNotNull(state.preview?.id))
         }
         mutable.update {
             it.copy(
@@ -1308,7 +1317,7 @@ internal constructor(
         thumbnails.evictAll()
         thumbnailRevision++
         inlineImages.invalidate()
-        documentImages = null
+        documentPreview = null
         cache?.let {
             storeCatalog {
                 it.deleteArtifactCatalog()
@@ -1787,13 +1796,14 @@ internal constructor(
         val current = mutable.value
         val preview = current.preview(id) ?: return
         val next = preview.change()
-        if ((next.content as? ArtifactContent.Text)?.markdown == null) {
-            val previousDocument = (preview.content as? ArtifactContent.Text)?.markdown
-            if (
-                previousDocument?.images?.isNotEmpty() == true ||
-                    (next.content == null && next.problem.isImageUnavailable)
-            )
-                invalidateDocumentImages(setOf(id))
+        val previous = preview.content as? ArtifactContent.Text
+        val replacement = next.content as? ArtifactContent.Text
+        if (
+            (previous?.markdown != null &&
+                (replacement?.markdown == null || previous.text != replacement.text)) ||
+                (next.content == null && next.problem.isImageUnavailable)
+        ) {
+            invalidateDocuments(setOf(id))
         }
         mutable.value =
             if (current.preview?.id == id) current.copy(preview = next)

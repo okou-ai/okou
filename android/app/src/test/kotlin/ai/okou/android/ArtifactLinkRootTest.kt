@@ -73,7 +73,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         }
 
         openArtifact(fixture, fixture.checklist.title)
-        awaitText(fixture.checklistBody, partial = true)
+        fixture.checklistBody.lines().forEach { awaitText(it.substringAfter(". ")) }
         assertEquals(emptyList<String>(), reads)
         try {
             compose.onNodeWithContentDescription("More actions").performClick()

@@ -1,31 +1,54 @@
 package ai.okou.android
 
 import ai.okou.android.auth.SessionModel
+import android.content.ClipboardManager
 import androidx.activity.ComponentDialog
+import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performFirstLinkClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.width
 import androidx.lifecycle.ViewModelProvider
+import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.TimeSource
 import okhttp3.mockwebserver.MockResponse
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
@@ -79,7 +102,13 @@ internal class ArtifactMarkdownRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun documentImagesPageInReadingOrderAndReturnToTheOpeningOccurrence() {
         openDocument()
-        awaitText("https://example.com/report", partial = true)
+        val badge = hasContentDescription("Release badge") and hasClickAction()
+        compose.waitUntilExactlyOneExists(badge, 10_000)
+        compose.onNode(badge).performClick()
+        assertEquals(
+            "https://example.com/report",
+            shadowOf(compose.activity).nextStartedActivity.dataString,
+        )
         val first = hasContentDescription("Launch measurement") and hasClickAction()
         compose.waitUntilExactlyOneExists(first, 10_000)
         compose.onNode(first).performClick()
@@ -204,6 +233,238 @@ internal class ArtifactMarkdownRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithContentDescription("Back to artifact preview").assertDoesNotExist()
     }
 
+    @Test
+    fun documentRendersSelectableBlocksWithMaterialHeadingsAndTableCopy() {
+        openDocument(
+            markdown =
+                "# Review\n\n## Detail\n\n### Notes\n\n" +
+                    "3. First\n\n    7. Nested\n\n4. Second\n\n" +
+                    "> **Ready** for <em>review</em>\n\n---\n\n" +
+                    "| Task | Owner |\n| --- | --- |\n| Proofread | Sam |\n\n" +
+                    "A paragraph.\n\nAnother paragraph.\n\n<script>literal</script>",
+        )
+        awaitText("Proofread")
+        for ((name, type) in
+            listOf(
+                "Review" to OkouTypography.titleLarge,
+                "Detail" to OkouTypography.titleMedium,
+                "Notes" to OkouTypography.titleMedium,
+            )) {
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText(name).performSemanticsAction(
+                SemanticsActions.GetTextLayoutResult,
+            ) {
+                assertTrue(it(layouts))
+            }
+            val style = layouts.single().layoutInput.style
+            assertEquals(type.fontSize, style.fontSize)
+            assertEquals(type.letterSpacing, style.letterSpacing)
+            assertEquals(FontWeight.Bold, style.fontWeight)
+        }
+        for (label in
+            listOf(
+                "3.",
+                "First",
+                "7.",
+                "Nested",
+                "4.",
+                "Second",
+                "Ready for review",
+                "A paragraph.",
+                "Another paragraph.",
+            )) {
+            compose.onNodeWithText(label).assertExists()
+        }
+        compose.onNodeWithTag("conversation_markdown_quote").assertExists()
+        compose.onNodeWithTag("conversation_markdown_divider").assertExists()
+        compose.onNodeWithText("<script>literal</script>", substring = true).assertExists()
+        compose.onNodeWithText("| Task |", substring = true).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Copy table").performScrollTo().performClick()
+        assertClipboard("Task\tOwner\nProofread\tSam")
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1100dp-h850dp")
+    fun fullCodeUsesTheDetailPaneAndRestoresSelectionScrollAndFocus() = withHardwareKeyboard {
+        val source = (1..16).joinToString("\n", postfix = "\n") { "val item$it = $it" }
+        openDocument(markdown = "Notes\n\n".repeat(14) + "~~~kotlin\n$source~~~")
+        awaitText("Showing 12 / 16 lines")
+        compose.onNodeWithContentDescription("Copy code").performScrollTo().performClick()
+        assertClipboard(source)
+        val open = compose.onNodeWithText("View full code")
+        open.performScrollTo().performSemanticsAction(SemanticsActions.RequestFocus) {
+            assertTrue(it())
+        }
+        val origin = open.getUnclippedBoundsInRoot()
+        open.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        awaitText("Full code")
+        val viewer = compose.onNodeWithTag("conversation_full_code")
+        val pane = viewer.getUnclippedBoundsInRoot()
+        val selection = TextRange(0, 6)
+        val full = compose.onNodeWithTag("conversation_code_source")
+        full.performSemanticsAction(SemanticsActions.SetSelection) {
+            assertTrue(it(selection.start, selection.end, false))
+        }
+        compose.onNodeWithContentDescription("Expand code viewer").performClick()
+        assertTrue(viewer.getUnclippedBoundsInRoot().width > pane.width)
+        compose.onNodeWithContentDescription("Collapse code viewer").performClick()
+        assertEquals(pane, viewer.getUnclippedBoundsInRoot())
+        assertEquals(
+            selection,
+            full.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+        )
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntilExactlyOneExists(hasText("View full code") and isFocused(), 10_000)
+        assertEquals(origin, open.getUnclippedBoundsInRoot())
+    }
+
+    @Test
+    fun mermaidTogglesSourceAndReturnsFromTheZoomViewer() {
+        openDocument(markdown = "~~~mermaid\nflowchart LR\nA[Draft] --> B[Review]\n~~~")
+        val diagram = hasTestTag("conversation_mermaid_preview")
+        compose.waitUntilExactlyOneExists(diagram, 10_000)
+        compose.onNodeWithText("Show source").performClick()
+        compose.onNodeWithText("flowchart LR", substring = true).assertExists()
+        compose.onNodeWithText("Hide source").performClick()
+        compose.onNodeWithText("flowchart LR", substring = true).assertDoesNotExist()
+        compose.onNode(diagram).performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_image_transform"), 10_000)
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitUntilExactlyOneExists(diagram and isFocused(), 10_000)
+    }
+
+    @Test
+    fun inlineLinksUseCustomTabsOrShowFailureAndNeverPromoteActions() {
+        val url = "https://example.org/releases?version=2"
+        openDocument(markdown = "[Read notes]($url)\n\n[Open browser](/browsers/$CHAT_PERSONAL)")
+        awaitText("Read notes")
+        compose.onNodeWithText(url, substring = true).assertDoesNotExist()
+        val link = compose.onNodeWithText("Read notes")
+        link.performFirstLinkClick()
+        val intent = shadowOf(compose.activity).nextStartedActivity
+        assertEquals(url, intent.dataString)
+        assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
+        val android = shadowOf(app)
+        android.checkActivities(true)
+        try {
+            compose.onNodeWithText("Open browser").performFirstLinkClick()
+            awaitText(app.getString(R.string.browser_unavailable))
+            link.assertIsDisplayed()
+        } finally {
+            android.checkActivities(false)
+        }
+    }
+
+    @Test
+    fun artifactAndChatLinksReturnToTheirDocument() = withHardwareKeyboard {
+        fun assertLinkFocused(text: String) {
+            awaitText(text, partial = true)
+            val link =
+                SemanticsMatcher.keyIsDefined(SemanticsProperties.LinkTestMarker) and
+                    hasAnyAncestor(hasText(text, substring = true))
+            compose.onNode(link, useUnmergedTree = true).assertIsFocused()
+        }
+        openDocument(
+            markdown =
+                "[Checklist](/artifacts/checklist1.md)\n\n[Original chat](/chats/$CHAT_PERSONAL)\n\n" +
+                    "[Hidden chat](/chats/$CHAT_IN_PROJECT)",
+        )
+        awaitText("Checklist")
+        compose.onNodeWithText("Checklist").performFirstLinkClick()
+        awaitText("Check the release notes")
+        compose.onNodeWithContentDescription("Back to artifact preview").performClick()
+        assertLinkFocused("Checklist")
+        compose.onNodeWithText("Original chat", substring = true).performFirstLinkClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation"), 10_000)
+        compose.onNodeWithContentDescription("Back to artifact preview").performClick()
+        assertLinkFocused("Original chat")
+        compose.onNodeWithText("Hidden chat", substring = true).performFirstLinkClick()
+        awaitText(app.getString(R.string.conversation_link_unavailable))
+    }
+
+    private fun withHardwareKeyboard(run: () -> Unit) {
+        val input = InstrumentationRegistry.getInstrumentation()
+        input.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            run()
+        } finally {
+            input.resetInTouchMode()
+        }
+    }
+
+    @Test
+    fun messageCardOpensRichDocumentAndAccessLossRetiresItsDiagram() {
+        val fixture = ArtifactApiFixture(app.fixture)
+        fixture.install()
+        fixture.installInlineHistory()
+        val respond = app.fixture.commandResponse
+        val denied = AtomicBoolean()
+        app.fixture.commandResponse = { request ->
+            when {
+                denied.get() &&
+                    request.requestUrl?.encodedPath == "/api/artifact-references/artifacts2.md" ->
+                    MockResponse().setResponseCode(403)
+                request.requestUrl?.encodedPath == "/artifact-bytes/summary" ->
+                    MockResponse().setBody("~~~mermaid\nflowchart LR\nA --> B\n~~~")
+                else -> respond(request)
+            }
+        }
+        awaitSourceChat(fixture.sourceTitle)
+        compose.onNodeWithText(fixture.sourceTitle).performClick()
+        awaitText(fixture.summary.title)
+        compose.onNodeWithText(fixture.summary.title).performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation_mermaid_preview"), 10_000)
+        compose.onNodeWithTag("conversation_mermaid_preview").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_image_transform"), 10_000)
+        denied.set(true)
+        resumeArtifactRoute()
+        awaitText("You don’t have access to this artifact")
+        compose.onNodeWithTag("artifact_image_transform").assertDoesNotExist()
+        compose.onNodeWithTag("conversation_mermaid_preview").assertDoesNotExist()
+    }
+
+    @Test
+    fun overflowingBlocksOwnEdgeDragsAndTheRestOfTheDocumentCanPage() {
+        openDocument(
+            markdown =
+                "Swipe here\n\n" +
+                    "| Name | Owner | Status | Region | Date | Notes |\n|---|---|---|---|---|---|\n" +
+                    "| Proposal | Product | Reviewing | North | Friday | Needs review |\n\n" +
+                    "~~~kotlin\nval title = \"${"Long title ".repeat(20)}\"\n~~~",
+        )
+        awaitText("Proposal")
+        val axis = SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange)
+        val table =
+            axis and
+                hasAnyDescendant(hasText("Proposal")) and
+                hasAnyAncestor(hasTestTag("image_viewer_pager"))
+        val code = axis and hasAnyAncestor(hasTestTag("conversation_code_card"))
+        for (matcher in listOf(table, code)) {
+            val scroll = compose.onNode(matcher)
+            fun range() =
+                scroll.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange]
+            assertTrue(range().maxValue() > 0f)
+            scroll.performTouchInput { swipeRight() }
+            compose.onNodeWithText("Swipe here").assertIsDisplayed()
+            scroll.performTouchInput { swipeLeft() }
+            assertTrue(range().value() > 0f)
+            scroll.performSemanticsAction(SemanticsActions.ScrollBy) { it(20_000f, 0f) }
+            compose.waitForIdle()
+            scroll.performTouchInput { swipeLeft() }
+            compose.onNodeWithText("Swipe here").assertIsDisplayed()
+        }
+        compose.onNodeWithText("Swipe here").performTouchInput { swipeRight() }
+        awaitText("Check the release notes")
+    }
+
+    private fun assertClipboard(expected: String) {
+        val clipboard = compose.activity.getSystemService(ClipboardManager::class.java)
+        compose.waitUntil(5_000) {
+            clipboard.primaryClip?.getItemAt(0)?.text?.toString() == expected
+        }
+    }
+
     private fun awaitUnavailableImage() {
         compose.waitUntilExactlyOneExists(
             hasContentDescription("Launch measurement") and
@@ -217,16 +478,18 @@ internal class ArtifactMarkdownRootTest : ArtifactCatalogRootTestFixture() {
 
     private fun openDocument(
         images: InlineImageFixture = InlineImageFixture(app.fixture),
+        markdown: String? = null,
     ): ArtifactApiFixture {
         val fixture = ArtifactApiFixture(app.fixture)
         fixture.install()
-        images.install(earlier = false)
+        if (markdown == null) images.install(earlier = false)
         val respond = app.fixture.commandResponse
         app.fixture.commandResponse = { request ->
             if (request.requestUrl?.encodedPath == "/artifact-bytes/summary") {
                 MockResponse()
                     .setBody(
-                        """# Review
+                        markdown
+                            ?: """# Review
 
                         |![Launch measurement](/artifacts/${images.readyReference})
                         |
@@ -236,7 +499,7 @@ internal class ArtifactMarkdownRootTest : ArtifactCatalogRootTestFixture() {
                         |
                         |![Relative diagram](assets/diagram.png)
                     """
-                            .trimMargin(),
+                                .trimMargin(),
                     )
             } else respond(request)
         }

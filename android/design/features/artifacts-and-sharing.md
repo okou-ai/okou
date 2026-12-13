@@ -134,6 +134,27 @@ Use accessible previous and next actions where available and arrow
 keys from the pager region. Focused editing or horizontal content
 retains its own keys.
 
+### Markdown documents
+
+Open Markdown files from the catalog, conversation resources, search and
+message cards in the same selectable reader. Use the conversation renderer
+for headings, lists, quotes, rules, inline HTML, math and native tables.
+Keep document links inline. Never turn them into message cards or approval
+controls. Open web links in Custom Tabs with a Snackbar on failure. Keep
+authorized chat and artifact destinations in the app.
+
+Use the conversation code card with highlighting, Copy and a 12-line
+preview. Full Code replaces the document in its current pane, with the
+same expand and collapse controls on wide screens. Keep horizontal drags
+inside overflowing tables and code, even at either end. Swiping elsewhere
+can still change pages. Mermaid diagrams toggle source and open the
+zoomable diagram viewer on tap.
+
+Browse inline images and videos together in document order, excluding
+media with an active outer link. Back from a reader, viewer or linked
+destination restores the document page, scroll position and keyboard
+focus at the opener. Discard child content when document access is lost.
+
 ### Loading neighboring results
 
 Prioritize the current item. Prepare the immediately adjacent items'

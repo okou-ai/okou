@@ -6,9 +6,9 @@ import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
-import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ChatDiagramViewer
 import ai.okou.android.chat.ConfirmedChat
+import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.MermaidDiagramVisit
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.state.ArtifactPageState
@@ -183,16 +183,22 @@ internal fun ChatArtifactSequence(
     wide: Boolean,
     onBack: () -> Unit,
     threads: List<ConfirmedChat> = emptyList(),
-    onSource: ((ConfirmedChat) -> Unit)? = null,
+    onSource: ((ConversationLink.Chat) -> Unit)? = null,
     handleSystemBack: Boolean = true,
 ) {
     LiveDestinationBackHandler(enabled = handleSystemBack, onBack = onBack)
     val entry = visit.entries.singleOrNull()
     if (entry?.diagram != null) {
         key(entry.diagram) {
-            ChatDiagramViewer(entry.diagram, entry.description, wide, onBack) {
-                model.previewVisit === visit && visit.edge != ArtifactPreviewEdge.Denied
-            }
+            ChatDiagramViewer(
+                entry.diagram,
+                entry.description,
+                wide,
+                onBack,
+                current = {
+                    model.previewVisit === visit && visit.edge != ArtifactPreviewEdge.Denied
+                },
+            )
         }
         return
     }
@@ -225,7 +231,7 @@ internal fun ArtifactPreviewSequence(
     page: ArtifactPageState,
     saveLauncher: ActivityResultLauncher<Intent>,
     threads: List<ConfirmedChat> = emptyList(),
-    onSource: ((ConfirmedChat) -> Unit)? = null,
+    onSource: ((ConversationLink.Chat) -> Unit)? = null,
     scopeTitle: String? = null,
     initiallyExpanded: Boolean = false,
 ) {
@@ -293,7 +299,7 @@ internal fun ArtifactPreviewSequence(
         if (onSource == null) return
         export.leavePreview()
         page.restoreSourceArtifactId = selected
-        onSource(source)
+        onSource(ConversationLink.Chat(source.id, null))
     }
     val finishSourceReturn: () -> Unit = {
         if (page.restoreSourceArtifactId == selected) page.restoreSourceArtifactId = null
@@ -302,7 +308,7 @@ internal fun ArtifactPreviewSequence(
         sourceChat(current).takeIf { fullScreenMedia && revoked == null && onSource != null }
     val linkSource = current?.linkSource.takeIf { revoked == null }
     val hasMediaActions = mediaSource != null || original != null || linkSource != null
-    val reading: @Composable (ChatArtifactActions?) -> Unit = { documentActions ->
+    val reading: @Composable (ArtifactDocumentActions?) -> Unit = { documentActions ->
         visit.readingHistory.Content { savedPages ->
             ImageViewerGroup(
                 pager,
@@ -432,7 +438,9 @@ internal fun ArtifactPreviewSequence(
                             val paging =
                                 if (active && visit.hasPaging) {
                                     val viewportFocus = remember { FocusRequester() }
-                                    val focusOnEntry = remember { !restoreSourceFocus }
+                                    val focusOnEntry = remember {
+                                        !restoreSourceFocus && documentActions?.restoring != true
+                                    }
                                     val focusForMissingSource =
                                         source == null &&
                                             (((!focusOnEntry || restoreSourceFocus) &&
@@ -495,7 +503,9 @@ internal fun ArtifactPreviewSequence(
             current,
             wide,
             expanded.value,
-            export.leavePreview,
+            export,
+            threads,
+            onSource,
             content = reading,
         )
 }

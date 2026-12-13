@@ -8,7 +8,7 @@ import ai.okou.android.artifacts.ArtifactPreviewEdge
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.rememberArtifactSaveLauncher
 import ai.okou.android.chat.ChatListUiState
-import ai.okou.android.chat.ConfirmedChat
+import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.WorkspaceSearchHeader
 import ai.okou.android.chat.WorkspaceSearchInputFocus
 import ai.okou.android.chat.WorkspaceSearchType
@@ -81,7 +81,7 @@ internal fun WorkspaceHubStandalone(
     startupRecovery: (@Composable () -> Unit)? = null,
     timezone: String = TimeZone.getDefault().id,
     onClose: () -> Unit = {},
-    onSource: (ConfirmedChat) -> Unit = {},
+    onSource: (ConversationLink.Chat) -> Unit = {},
     onCreateWorkflow: (Boolean) -> Unit = {},
     onUseWorkflow: (ai.okou.android.api.generated.WorkflowDetail, Boolean) -> Unit = { _, _ -> },
     onViewConnection: ((String, String?) -> Unit)? = null,

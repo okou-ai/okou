@@ -14,6 +14,7 @@ import ai.okou.android.artifacts.ImageViewerGroup
 import ai.okou.android.artifacts.ImageViewerPage
 import ai.okou.android.artifacts.ImageViewerToolbar
 import ai.okou.android.artifacts.shareOriginalFile
+import ai.okou.android.state.rememberImageViewerExpanded
 import ai.okou.android.updateFocusOutline
 import android.content.ActivityNotFoundException
 import android.graphics.Bitmap
@@ -178,6 +179,7 @@ internal fun ChatDiagramViewer(
     wide: Boolean,
     onBack: () -> Unit,
     current: () -> Boolean,
+    initiallyExpanded: Boolean = false,
 ) {
     LaunchedWhenInteractive(diagram) { diagram.prepare() }
     val interactive by rememberUpdatedState(LocalDestinationInteractive.current)
@@ -262,6 +264,7 @@ internal fun ChatDiagramViewer(
         wide,
         onBack,
         activeUnavailable = false,
+        expandedState = rememberImageViewerExpanded(initiallyExpanded),
         toolbar = { expanded, toggle ->
             ImageViewerToolbar(
                 R.string.back,

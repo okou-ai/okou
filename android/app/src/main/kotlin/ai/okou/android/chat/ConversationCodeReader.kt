@@ -293,7 +293,7 @@ internal fun ConversationCodeCard(
                                 end = 12.dp,
                                 bottom = 12.dp,
                             )
-                            .horizontalScroll(horizontal),
+                            .markdownHorizontalScroll(horizontal),
                         onFocus = retainSource,
                     )
                     if (long) {
@@ -448,13 +448,36 @@ private fun ConversationFullCode(
     )
 }
 
+internal class FullCodePageState(val vertical: ScrollState, val horizontal: ScrollState) {
+    val selection = mutableStateOf(TextRange.Zero)
+    private var previous: TextRange? = null
+
+    fun beforeMove() {
+        previous = selection.value.takeUnless { it.collapsed }
+    }
+
+    fun afterMove() {
+        // Detaching the old focus node can clear selection during a pane or window move.
+        previous?.let { selection.value = it }
+        previous = null
+    }
+}
+
 @Composable
-private fun FullCodePage(
+internal fun rememberFullCodePageState(): FullCodePageState {
+    val vertical = rememberScrollState()
+    val horizontal = rememberScrollState()
+    return remember(vertical, horizontal) { FullCodePageState(vertical, horizontal) }
+}
+
+@Composable
+internal fun FullCodePage(
     source: ConversationCodeSource?,
     wide: Boolean,
     expanded: Boolean,
     back: () -> Unit,
     expand: () -> Unit,
+    state: FullCodePageState = rememberFullCodePageState(),
 ) {
     val colors = MaterialTheme.colorScheme
     val feedback = remember { SnackbarHostState() }
@@ -471,8 +494,6 @@ private fun FullCodePage(
     val backFocus = remember { FocusRequester() }
     val input = LocalInputModeManager.current
     var expansionFocused by remember { mutableStateOf(false) }
-    val selection = remember { mutableStateOf(TextRange.Zero) }
-    var selectionBeforeToggle by remember { mutableStateOf<TextRange?>(null) }
     LaunchedWhenInteractive(backFocus) {
         if (input.inputMode == InputMode.Keyboard) backFocus.requestFocus()
     }
@@ -482,11 +503,7 @@ private fun FullCodePage(
             backFocus.requestFocus()
         }
     }
-    LaunchedEffect(expanded) {
-        // Moving the reader can clear the text field's selection when its focus node detaches.
-        selectionBeforeToggle?.let { selection.value = it }
-        selectionBeforeToggle = null
-    }
+    LaunchedEffect(expanded) { state.afterMove() }
     Surface(Modifier.fillMaxSize().testTag("conversation_full_code"), color = colors.surface) {
         Column {
             WorkspaceDetailTopBar(
@@ -506,7 +523,7 @@ private fun FullCodePage(
                             if (expanded) R.string.conversation_code_collapse
                             else R.string.conversation_code_expand,
                             {
-                                selectionBeforeToggle = selection.value.takeUnless { it.collapsed }
+                                state.beforeMove()
                                 expand()
                             },
                             Modifier.onFocusChanged { if (it.isFocused) expansionFocused = true },
@@ -522,19 +539,17 @@ private fun FullCodePage(
                 },
             )
             Box(Modifier.fillMaxWidth().weight(1f)) {
-                val vertical = rememberScrollState()
-                val horizontal = rememberScrollState()
                 if (source != null) {
                     Box(
-                        Modifier.fillMaxSize().padding(16.dp).verticalScroll(vertical),
+                        Modifier.fillMaxSize().padding(16.dp).verticalScroll(state.vertical),
                     ) {
                         CodeText(
                             source.text,
                             source.language,
                             colors.surface,
-                            Modifier.fillMaxWidth().horizontalScroll(horizontal),
-                            vertical,
-                            selection = selection,
+                            Modifier.fillMaxWidth().horizontalScroll(state.horizontal),
+                            state.vertical,
+                            selection = state.selection,
                             onFocus = { expansionFocused = false },
                         )
                     }

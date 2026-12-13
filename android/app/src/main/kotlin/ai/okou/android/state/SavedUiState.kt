@@ -1571,6 +1571,11 @@ internal class ArtifactPreviewPageHistory {
 }
 
 @Composable
+internal fun rememberArtifactDocumentLinkFocus(): MutableState<String?> = rememberSaveable {
+    mutableStateOf(null)
+}
+
+@Composable
 internal fun rememberArtifactBrowserFocusReturn(): MutableState<Boolean> = rememberSaveable {
     mutableStateOf(false)
 }

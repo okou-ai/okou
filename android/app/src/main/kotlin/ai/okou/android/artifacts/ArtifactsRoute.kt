@@ -7,6 +7,7 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.WorkspaceDetailEmptyPlaceholder
 import ai.okou.android.chat.ConfirmedChat
+import ai.okou.android.chat.ConversationLink
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.state.ArtifactPageState
@@ -87,7 +88,7 @@ internal fun ArtifactDetailPane(
     saveLauncher: ActivityResultLauncher<Intent>?,
     threads: List<ConfirmedChat>,
     onBack: () -> Unit,
-    onSource: (ConfirmedChat) -> Unit,
+    onSource: (ConversationLink.Chat) -> Unit,
     modifier: Modifier = Modifier,
     startupRecovery: (@Composable () -> Unit)? = null,
 ) {
@@ -250,7 +251,7 @@ internal fun ArtifactSelectionPreview(
     onBack: () -> Unit,
     @StringRes backLabel: Int,
     threads: List<ConfirmedChat> = emptyList(),
-    onSource: ((ConfirmedChat) -> Unit)? = null,
+    onSource: ((ConversationLink.Chat) -> Unit)? = null,
     scopeTitle: String? = null,
     startupLoading: Boolean? = null,
     startupBackFocus: ArtifactPreviewBackFocus? = null,
@@ -309,7 +310,7 @@ internal fun ArtifactSelectionPreview(
         val openSource: (ConfirmedChat) -> Unit = {
             export.leavePreview()
             page.restoreSourceArtifactId = id
-            onSource?.invoke(it)
+            onSource?.invoke(ConversationLink.Chat(it.id, null))
         }
         ArtifactLinkControls(
             id,
@@ -378,7 +379,7 @@ internal fun ArtifactSelectionPreview(
                     remember(mediaOpened, mediaPosition) {
                         ArtifactPreviewMediaState(mediaOpened, mediaPosition)
                     }
-                ArtifactDocumentLayers(model, preview, wide, expanded, export.leavePreview) {
+                ArtifactDocumentLayers(model, preview, wide, expanded, export, threads, onSource) {
                     documentActions ->
                     ImageViewerSurface(
                         wide,
