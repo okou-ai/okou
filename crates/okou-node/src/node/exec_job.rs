@@ -7,8 +7,10 @@
 //! did; a SIGNAL message is the way to stop it.
 
 use std::collections::HashSet;
+use std::ffi::CString;
 use std::fs::{self, File, OpenOptions};
 use std::io;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -131,9 +133,24 @@ impl JobFiles {
             return;
         };
         change(&mut state);
-        if state.exited && !state.relaying && !state.keep {
-            let _ = fs::remove_dir_all(&self.dir);
+        if state.exited && !state.relaying {
+            if state.keep {
+                touch_dir_mtime(&self.dir);
+            } else {
+                let _ = fs::remove_dir_all(&self.dir);
+            }
         }
+    }
+}
+
+fn touch_dir_mtime(path: &Path) {
+    let Ok(c_path) = CString::new(path.as_os_str().as_bytes()) else {
+        return;
+    };
+    // SAFETY: `c_path` is a valid NUL-terminated path; passing a null `times`
+    // pointer sets atime and mtime to the current time per POSIX `utimensat(2)`.
+    unsafe {
+        libc::utimensat(libc::AT_FDCWD, c_path.as_ptr(), std::ptr::null(), 0);
     }
 }
 
@@ -601,8 +618,6 @@ async fn supervise(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::ffi::CString;
-    use std::os::unix::ffi::OsStrExt;
     use std::time::UNIX_EPOCH;
 
     fn set_dir_mtime(path: &Path, time: SystemTime) {
@@ -645,6 +660,27 @@ mod tests {
         assert!(
             !active_dir.exists(),
             "expired job dir should be deleted after JobFiles is dropped"
+        );
+    }
+
+    #[test]
+    fn kept_job_refreshes_mtime_on_completion_so_long_runs_keep_their_ttl() {
+        let root = tempfile::tempdir().unwrap();
+        let kept_dir = root.path().join("job-long-kept");
+        fs::create_dir(&kept_dir).unwrap();
+
+        let two_hours_ago = SystemTime::now() - Duration::from_secs(2 * 60 * 60);
+        set_dir_mtime(&kept_dir, two_hours_ago);
+
+        let files = JobFiles::new(kept_dir.clone());
+        files.command_exited(true);
+        files.relay_ended(false);
+        drop(files);
+
+        remove_expired_jobs(root.path());
+        assert!(
+            kept_dir.exists(),
+            "kept output dir from a >1h script must retain its post-completion TTL"
         );
     }
 

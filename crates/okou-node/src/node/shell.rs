@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
+use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 
 /// How long the login shell may take to report its environment.
@@ -50,6 +51,13 @@ pub(super) fn user_shell() -> PathBuf {
 }
 
 async fn resolve_vars(shell: &Path) -> Option<HashMap<String, String>> {
+    resolve_vars_with_timeout(shell, RESOLVE_TIMEOUT).await
+}
+
+async fn resolve_vars_with_timeout(
+    shell: &Path,
+    timeout: Duration,
+) -> Option<HashMap<String, String>> {
     let script = format!("printf '%s' {MARKER}; exec /usr/bin/env -0");
     let mut command = std::process::Command::new(shell);
     command
@@ -68,22 +76,34 @@ async fn resolve_vars(shell: &Path) -> Option<HashMap<String, String>> {
     }
     let mut command = Command::from(command);
     command.kill_on_drop(true);
-    let child = command.spawn().ok()?;
-    let pgid = child.id().and_then(|pid| libc::pid_t::try_from(pid).ok());
-    let Ok(output) = tokio::time::timeout(RESOLVE_TIMEOUT, child.wait_with_output()).await else {
-        if let Some(pgid) = pgid {
-            // SAFETY: SIGKILL to the resolving shell's own session group.
+    let mut child = command.spawn().ok()?;
+    let mut stdout = child.stdout.take()?;
+    // Drain stdout before calling `child.wait()` so the shell leader stays
+    // unreaped (pinning its PGID) even if it exits while a background child
+    // keeps stdout open.
+    let result = tokio::time::timeout(timeout, async {
+        let mut out = Vec::new();
+        stdout.read_to_end(&mut out).await?;
+        let status = child.wait().await?;
+        std::io::Result::Ok((status, out))
+    })
+    .await;
+    let Ok(Ok((status, out))) = result else {
+        if let Some(pgid) = child.id().and_then(|pid| libc::pid_t::try_from(pid).ok()) {
+            // SAFETY: `child` has not been reaped yet (`child.id()` is `Some`),
+            // so its session/process group ID cannot have been reused.
             unsafe {
                 libc::killpg(pgid, libc::SIGKILL);
             }
         }
+        drop(stdout);
+        let _ = child.wait().await;
         return None;
     };
-    let output = output.ok()?;
-    if !output.status.success() {
+    if !status.success() {
         return None;
     }
-    parse_env(&output.stdout)
+    parse_env(&out)
 }
 
 /// Parses `env -0` output that follows the marker.
@@ -107,8 +127,9 @@ fn parse_env(stdout: &[u8]) -> Option<HashMap<String, String>> {
 #[cfg(test)]
 mod tests {
     use std::os::unix::fs::PermissionsExt;
+    use std::time::Duration;
 
-    use super::{parse_env, resolve_vars};
+    use super::{parse_env, resolve_vars, resolve_vars_with_timeout};
 
     #[tokio::test]
     async fn reads_the_environment_a_login_shell_sets_up() {
@@ -139,5 +160,57 @@ mod tests {
         assert_eq!(vars["PATH"], "/opt/homebrew/bin:/usr/bin");
         assert_eq!(vars["MULTI"], "a\nb");
         assert_eq!(parse_env(b"no marker"), None);
+    }
+
+    fn process_alive(pid: libc::pid_t) -> bool {
+        // SAFETY: signal 0 only probes whether the process exists.
+        if unsafe { libc::kill(pid, 0) } != 0 {
+            return false;
+        }
+        std::fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |stat| {
+            !stat
+                .rsplit(')')
+                .next()
+                .is_some_and(|rest| rest.trim_start().starts_with('Z'))
+        })
+    }
+
+    #[tokio::test]
+    async fn timeout_kills_process_group_when_background_child_keeps_stdout_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let pid_file = dir.path().join("bg.pid");
+        let shell = dir.path().join("hanging-shell");
+        // The shell leader exits immediately while a background descendant keeps
+        // stdout open; timeout must kill the whole process group before reaping.
+        std::fs::write(
+            &shell,
+            format!(
+                "#!/bin/sh\nsleep 30 &\nprintf '%s' \"$!\" > '{}'\nexit 0\n",
+                pid_file.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+        let vars = resolve_vars_with_timeout(&shell, Duration::from_millis(500)).await;
+        assert!(vars.is_none());
+
+        let bg_pid: libc::pid_t = std::fs::read_to_string(&pid_file)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        let mut alive = true;
+        for _ in 0..40 {
+            if !process_alive(bg_pid) {
+                alive = false;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(
+            !alive,
+            "background descendant {bg_pid} survived resolve_vars timeout"
+        );
     }
 }
