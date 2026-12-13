@@ -26,6 +26,7 @@ import type {
   SubscriptionUsageWindowMetadata,
 } from "./model-provider-subscription-usage.types";
 import {
+  currentUsageWindows,
   fixedWindowReset,
   FIVE_HOUR_SECONDS,
   WEEK_SECONDS,
@@ -257,12 +258,9 @@ function planTypeFromTiers(response: LoadCodeAssistResponse): string | null {
 }
 
 function usageWindow(
-  bucket: CandidateBucket | null,
+  bucket: CandidateBucket,
   windowSeconds: number,
-): SubscriptionUsageWindowMetadata | null {
-  if (!bucket) {
-    return null;
-  }
+): SubscriptionUsageWindowMetadata {
   const { fraction, resetAt } = bucket;
   const remainingPercent =
     fraction === null
@@ -328,23 +326,13 @@ function classifyBucketWindow(
   return null;
 }
 
-function isTighterCandidate(
-  candidate: CandidateBucket,
-  current: CandidateBucket | null,
-): boolean {
-  if (!current) {
-    return true;
-  }
-  // Use a reset alone only if no bucket for this window reports a fraction.
-  if (candidate.fraction !== current.fraction) {
-    return (
-      candidate.fraction !== null &&
-      (current.fraction === null || candidate.fraction < current.fraction)
-    );
-  }
+// Compare unrounded fractions and use the earliest reset to break ties.
+function tightestFirst(left: CandidateBucket, right: CandidateBucket) {
   return (
-    (candidate.resetAt?.getTime() ?? Number.MAX_SAFE_INTEGER) <
-    (current.resetAt?.getTime() ?? Number.MAX_SAFE_INTEGER)
+    (left.fraction ?? Number.MAX_VALUE) -
+      (right.fraction ?? Number.MAX_VALUE) ||
+    (left.resetAt?.getTime() ?? Number.MAX_SAFE_INTEGER) -
+      (right.resetAt?.getTime() ?? Number.MAX_SAFE_INTEGER)
   );
 }
 
@@ -354,8 +342,10 @@ function isTighterCandidate(
 function usageFromQuotaSummary(
   response: QuotaSummaryResponse,
 ): SubscriptionUsageMetadata | null {
-  let fiveHour: CandidateBucket | null = null;
-  let weekly: CandidateBucket | null = null;
+  const buckets: Record<QuotaWindowKind, CandidateBucket[]> = {
+    fiveHour: [],
+    weekly: [],
+  };
 
   for (const group of response.groups ?? []) {
     if (!isGeminiQuotaGroup(group)) {
@@ -374,16 +364,11 @@ function usageFromQuotaSummary(
       if (fraction === null && !resetAt) {
         continue;
       }
-      const candidate = { fraction, resetAt };
-      if (kind === "fiveHour" && isTighterCandidate(candidate, fiveHour)) {
-        fiveHour = candidate;
-      } else if (kind === "weekly" && isTighterCandidate(candidate, weekly)) {
-        weekly = candidate;
-      }
+      buckets[kind].push({ fraction, resetAt });
     }
   }
 
-  if (!fiveHour && !weekly) {
+  if (buckets.fiveHour.length === 0 && buckets.weekly.length === 0) {
     // Group and bucket identifiers are not secret; record them to adjust matching.
     L.warn("antigravity quota summary has no gemini window", {
       groups: (response.groups ?? []).slice(0, 10).map((group) => {
@@ -402,8 +387,12 @@ function usageFromQuotaSummary(
   }
 
   return {
-    fiveHour: usageWindow(fiveHour, FIVE_HOUR_SECONDS),
-    weekly: usageWindow(weekly, WEEK_SECONDS),
+    fiveHour: buckets.fiveHour.sort(tightestFirst).map((bucket) => {
+      return usageWindow(bucket, FIVE_HOUR_SECONDS);
+    }),
+    weekly: buckets.weekly.sort(tightestFirst).map((bucket) => {
+      return usageWindow(bucket, WEEK_SECONDS);
+    }),
   };
 }
 
@@ -453,12 +442,10 @@ export async function fetchAntigravitySubscriptionMetadata(
   if (!planType && !subscriptionUsage) {
     return undefined;
   }
+  const { fiveHour, weekly } = currentUsageWindows(subscriptionUsage, now());
   return {
     ...(planType ? { planType } : {}),
-    ...fixedWindowReset(
-      subscriptionUsage?.fiveHour?.resetAt,
-      subscriptionUsage?.weekly?.resetAt,
-    ),
+    ...fixedWindowReset(fiveHour?.resetAt, weekly?.resetAt),
     ...(subscriptionUsage ? { subscriptionUsage } : {}),
   };
 }

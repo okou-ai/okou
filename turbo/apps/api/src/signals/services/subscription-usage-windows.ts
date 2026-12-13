@@ -1,4 +1,7 @@
-import type { SubscriptionUsageWindowMetadata } from "./model-provider-subscription-usage.types";
+import type {
+  SubscriptionUsageMetadata,
+  SubscriptionUsageWindowMetadata,
+} from "./model-provider-subscription-usage.types";
 
 const MINUTE_SECONDS = 60;
 const HOUR_SECONDS = 60 * MINUTE_SECONDS;
@@ -29,22 +32,41 @@ export function providerUsageWindow(args: {
   };
 }
 
-// Keep the provider's preference order among readings. Use a duration alone
-// only when none of the candidates supplies a percentage or deadline.
+// Rank only live readings. An elapsed reset can still end an earlier
+// measurement, independently of which candidate describes the next cycle.
 export function selectUsageWindow(
-  candidates: readonly (SubscriptionUsageWindowMetadata | null)[],
+  candidates: readonly SubscriptionUsageWindowMetadata[],
+  startedAtMs: number,
+  reportedAtMs?: number,
 ) {
+  let reading: SubscriptionUsageWindowMetadata | null = null;
   let durationOnly: SubscriptionUsageWindowMetadata | null = null;
+  const elapsed: SubscriptionUsageWindowMetadata[] = [];
   for (const window of candidates) {
-    if (!window) {
-      continue;
+    const reset = window.resetAt?.getTime();
+    if (
+      reset !== undefined &&
+      (reset <= startedAtMs ||
+        (reportedAtMs !== undefined && reset < reportedAtMs))
+    ) {
+      elapsed.push(window);
+    } else if (window.usedPercent !== null || window.resetAt !== null) {
+      reading ??= window;
+    } else {
+      durationOnly ??= window;
     }
-    if (window.usedPercent !== null || window.resetAt !== null) {
-      return window;
-    }
-    durationOnly ??= window;
   }
-  return durationOnly;
+  return { current: reading ?? durationOnly, elapsed };
+}
+
+// Sign-in has no prior measurement to reconcile.
+export function currentUsageWindows(
+  usage: SubscriptionUsageMetadata | null | undefined,
+  nowMs: number,
+) {
+  const fiveHour = selectUsageWindow(usage?.fiveHour ?? [], nowMs).current;
+  const weekly = selectUsageWindow(usage?.weekly ?? [], nowMs).current;
+  return { fiveHour, weekly };
 }
 
 // Claude and Google identify fixed slots. Prefer a reported weekly reset.

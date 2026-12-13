@@ -21,9 +21,9 @@ import { extractCodexAccountEmailFromIdToken } from "./codex-auth-json-parser";
 import {
   codexResetWindow,
   codexWindowPeriod,
+  currentUsageWindows,
   FIVE_HOUR_SECONDS,
   providerUsageWindow,
-  selectUsageWindow,
   WEEK_SECONDS,
 } from "./subscription-usage-windows";
 
@@ -226,9 +226,11 @@ function subscriptionUsageFromRateLimit(
     seconds: number,
     positional: SubscriptionUsageWindowMetadata | null,
   ) {
-    const candidates = [primary, secondary].filter((window) => {
-      return window?.windowSeconds === seconds;
-    });
+    const candidates = [primary, secondary].filter(
+      (window): window is SubscriptionUsageWindowMetadata => {
+        return window !== null && window.windowSeconds === seconds;
+      },
+    );
     if (
       positional &&
       positional.windowSeconds !== FIVE_HOUR_SECONDS &&
@@ -236,12 +238,12 @@ function subscriptionUsageFromRateLimit(
     ) {
       candidates.push(positional);
     }
-    return selectUsageWindow(candidates);
+    return candidates;
   }
   const fiveHour = forPeriod(FIVE_HOUR_SECONDS, primary);
   const weekly = forPeriod(WEEK_SECONDS, secondary);
 
-  if (!fiveHour && !weekly) {
+  if (fiveHour.length === 0 && weekly.length === 0) {
     return null;
   }
   return {
@@ -310,7 +312,9 @@ export async function fetchCodexUsageMetadata(
     parsed.data.rate_limit?.secondary_window,
     receivedAtMs,
   );
-  const resetWindow = codexResetWindow(primary, secondary);
+  const subscriptionUsage = subscriptionUsageFromRateLimit(primary, secondary);
+  const { fiveHour, weekly } = currentUsageWindows(subscriptionUsage, now());
+  const resetWindow = codexResetWindow(fiveHour, weekly);
   const expiry = resetCreditExpiry();
   return {
     accountEmail: extractCodexAccountEmailFromIdToken(args.idToken),
@@ -318,7 +322,7 @@ export async function fetchCodexUsageMetadata(
     workspaceName: workspaceNameFromUsage(parsed.data),
     subscriptionResetPeriod: codexWindowPeriod(resetWindow?.windowSeconds),
     subscriptionNextResetAt: resetWindow?.resetAt ?? null,
-    subscriptionUsage: subscriptionUsageFromRateLimit(primary, secondary),
+    subscriptionUsage,
     subscriptionCredits: subscriptionCreditsFromUsage(parsed.data.credits),
     subscriptionResetCredits:
       parsed.data.rate_limit_reset_credits?.available_count ?? null,

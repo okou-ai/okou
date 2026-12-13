@@ -448,6 +448,35 @@ describe("personal subscription controls", () => {
     },
   );
 
+  it("keeps the live Claude weekly reading when the tighter model just reset", async () => {
+    const start = Date.UTC(2030, 0, 1);
+    mockNow(start);
+    const resetAt = new Date(start + 60_000).toISOString();
+    let reads = 0;
+    anthropic(() => {
+      reads += 1;
+      return HttpResponse.json({
+        seven_day_opus: {
+          utilization: 100,
+          resets_at: new Date(start).toISOString(),
+        },
+        seven_day_sonnet: { utilization: 20, resets_at: resetAt },
+      });
+    });
+    const member = user();
+    await connectClaude(member);
+    for (const [account] of [
+      await listSubscriptions(member),
+      await listSubscriptions(member),
+    ]) {
+      expect(account).toMatchObject({
+        subscriptionNextResetAt: resetAt,
+        subscriptionUsage: { weekly: { remainingPercent: 80, resetAt } },
+      });
+    }
+    expect(reads).toBe(1);
+  });
+
   it("retires an exhausted Claude window when only its duration changes", async () => {
     const start = Date.UTC(2030, 0, 1);
     mockNow(start);

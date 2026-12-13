@@ -1300,6 +1300,34 @@ describe("DB-backed subscription usage cache", () => {
     },
   );
 
+  it("keeps the live Codex window when the first matching window has elapsed", async () => {
+    const start = Date.UTC(2030, 0, 1);
+    mockNow(start);
+    await connectCodexAccount(createBddApi(context).user(), randomUUID());
+    const resetAt = new Date(start + 60_000).toISOString();
+    const reads = mockCodexRateLimits([
+      {
+        primary_window: {
+          used_percent: 100,
+          limit_window_seconds: 18_000,
+          reset_at: start / 1000,
+        },
+        secondary_window: {
+          used_percent: 20,
+          limit_window_seconds: 18_000,
+          reset_at: start / 1000 + 60,
+        },
+      },
+    ]);
+    for (const account of [await firstProvider(), await firstSubscription()]) {
+      expect(account).toMatchObject({
+        subscriptionNextResetAt: resetAt,
+        subscriptionUsage: { fiveHour: { remainingPercent: 80, resetAt } },
+      });
+    }
+    expect(reads()).toBe(1);
+  });
+
   it.each(["reset", "duration"] as const)(
     "labels a Codex reset when the %s arrives first",
     async (first) => {

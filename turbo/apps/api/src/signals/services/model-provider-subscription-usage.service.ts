@@ -51,6 +51,7 @@ import type {
   SubscriptionUsageMetadata,
   SubscriptionUsageWindowMetadata,
 } from "./model-provider-subscription-usage.types";
+import { currentUsageWindows } from "./subscription-usage-windows";
 import {
   connectedPersonalAccounts,
   isPersonalSubscriptionProviderType,
@@ -74,51 +75,14 @@ interface SubscriptionMetadata {
   readonly subscriptionResetPeriod?: string | null;
   readonly subscriptionNextResetAt?: Date | null;
   readonly subscriptionUsage?: SubscriptionUsageMetadata | null;
+  readonly subscriptionCredits?: ModelProviderResponse["subscriptionCredits"];
   readonly subscriptionResetCredits?: number | null;
   readonly subscriptionResetCreditsNextExpiresAt?: Date | null;
   readonly resetCreditExpiryTrustedUntilMs?: number;
 }
 
-type SerializedSubscriptionUsage = NonNullable<
-  ModelProviderResponse["subscriptionUsage"]
->;
-
-function serializeUsageWindow(
-  window: SubscriptionUsageWindowMetadata | null,
-): SerializedSubscriptionUsage["fiveHour"] {
-  if (!window) {
-    return null;
-  }
-  return {
-    usedPercent: window.usedPercent,
-    remainingPercent: window.remainingPercent,
-    resetAt: window.resetAt?.toISOString() ?? null,
-    windowSeconds: window.windowSeconds,
-  };
-}
-
-function serializeSubscriptionUsage(
-  usage: SubscriptionUsageMetadata | null | undefined,
-): SerializedSubscriptionUsage | null {
-  if (!usage) {
-    return null;
-  }
-
-  const fiveHour = serializeUsageWindow(usage.fiveHour);
-  const weekly = serializeUsageWindow(usage.weekly);
-  if (!fiveHour && !weekly) {
-    return null;
-  }
-
-  return {
-    fiveHour,
-    weekly,
-  };
-}
-
-export function buildUsageCacheSnapshot(
+function snapshotFields(
   metadata: SubscriptionMetadata,
-  subscriptionCredits?: ModelProviderResponse["subscriptionCredits"],
 ): ModelProviderSubscriptionUsageCache {
   return {
     accountEmail: metadata.accountEmail ?? null,
@@ -127,12 +91,35 @@ export function buildUsageCacheSnapshot(
     subscriptionResetPeriod: metadata.subscriptionResetPeriod ?? null,
     subscriptionNextResetAt:
       metadata.subscriptionNextResetAt?.toISOString() ?? null,
-    subscriptionUsage: serializeSubscriptionUsage(metadata.subscriptionUsage),
-    ...(subscriptionCredits !== undefined ? { subscriptionCredits } : {}),
+    subscriptionCredits: metadata.subscriptionCredits,
     subscriptionResetCredits: metadata.subscriptionResetCredits ?? null,
     subscriptionResetCreditsNextExpiresAt:
       metadata.subscriptionResetCreditsNextExpiresAt?.toISOString() ?? null,
     resetCreditExpiryTrustedUntilMs: metadata.resetCreditExpiryTrustedUntilMs,
+  };
+}
+
+export function buildUsageCacheSnapshot(
+  metadata: SubscriptionMetadata,
+): ModelProviderSubscriptionUsageCache {
+  function serialize(window: SubscriptionUsageWindowMetadata | null) {
+    return window
+      ? { ...window, resetAt: window.resetAt?.toISOString() ?? null }
+      : null;
+  }
+  const { fiveHour, weekly } = currentUsageWindows(
+    metadata.subscriptionUsage,
+    now(),
+  );
+  return {
+    ...snapshotFields(metadata),
+    subscriptionUsage:
+      fiveHour || weekly
+        ? {
+            fiveHour: serialize(fiveHour),
+            weekly: serialize(weekly),
+          }
+        : null,
   };
 }
 
@@ -211,11 +198,11 @@ const readProviderUsage$ = command(
     { set },
     args: RefreshProviderArgs,
     signal: AbortSignal,
-  ): Promise<ModelProviderSubscriptionUsageCache | null> => {
+  ): Promise<SubscriptionMetadata | null> => {
     const { account } = args.credentials;
     if (account.type === "antigravity") {
       const metadata = await set(readAntigravityUsage$, args, signal);
-      return metadata ? buildUsageCacheSnapshot(metadata) : null;
+      return metadata ?? null;
     }
 
     if (account.type === "codex-oauth-token") {
@@ -236,7 +223,7 @@ const readProviderUsage$ = command(
       if (!accountId || !accessToken) {
         return null;
       }
-      const metadata = await fetchCodexUsageMetadata(
+      return await fetchCodexUsageMetadata(
         {
           accessToken,
           accountId,
@@ -245,7 +232,6 @@ const readProviderUsage$ = command(
         },
         signal,
       );
-      return buildUsageCacheSnapshot(metadata, metadata.subscriptionCredits);
     }
 
     if (account.type === "claude-code-oauth-token") {
@@ -266,7 +252,7 @@ const readProviderUsage$ = command(
         signal,
       );
       return metadata && (metadata.usageResolved || metadata.planType)
-        ? buildUsageCacheSnapshot(metadata)
+        ? metadata
         : null;
     }
     return null;
@@ -431,15 +417,16 @@ const refreshSubscription$ = command(
     ) {
       logRefreshProviderError(account, result.error);
     }
-    const snapshot = result.ok ? result.value : null;
+    const metadata = result.ok ? result.value : null;
     const nowMs = now();
     const update = subscriptionCacheUpdate({
       account,
       readId: pendingRead.id,
       nowMs,
-      observed: snapshot
+      observed: metadata
         ? {
-            snapshot,
+            snapshot: snapshotFields(metadata),
+            usage: metadata.subscriptionUsage,
             startedAtMs: pendingRead.startedAtMs,
             forceRefresh: request.forceRefresh,
           }

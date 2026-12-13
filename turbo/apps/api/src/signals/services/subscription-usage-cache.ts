@@ -8,11 +8,16 @@ import type { modelProviderAccounts } from "@okouai/db/schema/model-provider-acc
 import { literal, number, object, string } from "zod";
 
 import { accountResponse } from "./model-provider-account.service";
+import type {
+  SubscriptionUsageMetadata,
+  SubscriptionUsageWindowMetadata,
+} from "./model-provider-subscription-usage.types";
 import {
   codexResetWindow,
   codexWindowPeriod,
   FIVE_HOUR_SECONDS,
   fixedWindowReset,
+  selectUsageWindow,
   WEEK_SECONDS,
 } from "./subscription-usage-windows";
 
@@ -73,7 +78,9 @@ type CachedWindow = NonNullable<
 >;
 type Amount = NonNullable<CachedWindow["priorAmount"]>;
 
-function hasPercentage(window: UsageWindow) {
+function hasPercentage(
+  window: Pick<UsageWindow, "remainingPercent" | "usedPercent">,
+) {
   return window.remainingPercent !== null || window.usedPercent !== null;
 }
 
@@ -219,6 +226,7 @@ export function subscriptionUsageDue(
 
 interface ObservedSubscription {
   readonly snapshot: ModelProviderSubscriptionUsageCache;
+  readonly usage: SubscriptionUsageMetadata | null | undefined;
   readonly startedAtMs: number;
   readonly forceRefresh: boolean;
 }
@@ -236,53 +244,89 @@ function usageWindow(
   };
 }
 
+function differentDuration(
+  previous: WindowState,
+  incoming: SubscriptionUsageWindowMetadata,
+) {
+  return (
+    previous.windowSeconds !== null &&
+    incoming.windowSeconds !== null &&
+    previous.windowSeconds !== incoming.windowSeconds
+  );
+}
+
 // A reset can predate the latest metadata but still end the cycle in
 // which the percentage was measured. It can only shorten that reading.
 function boundAmount(
-  { amount, measuredAfterMs }: WindowState,
-  resetAt: string | null | undefined,
+  previous: WindowState,
+  current: SubscriptionUsageWindowMetadata | null,
+  elapsed: readonly SubscriptionUsageWindowMetadata[],
 ) {
-  if (!amount || !resetAt) {
-    return amount;
+  const { amount, measuredAfterMs } = previous;
+  if (!amount) {
+    return undefined;
   }
-  const resetMs = Date.parse(resetAt);
-  return resetMs >= (measuredAfterMs ?? amount.observedAtMs) &&
-    resetMs <= amountDeadline(amount)
-    ? { ...amount, resetAt }
-    : amount;
+  let deadline = amountDeadline(amount);
+  let bounded = amount;
+  for (const window of [current, ...elapsed]) {
+    if (!window?.resetAt || differentDuration(previous, window)) {
+      continue;
+    }
+    const reset = window.resetAt.getTime();
+    if (
+      reset >= (measuredAfterMs ?? amount.observedAtMs) &&
+      reset <= deadline
+    ) {
+      deadline = reset;
+      bounded = { ...amount, resetAt: window.resetAt.toISOString() };
+    }
+  }
+  return bounded;
 }
 
-function matchWindow(previous: WindowState, incoming: UsageWindow | null) {
-  const update =
-    incoming?.resetAt &&
-    previous.reportedAtMs !== undefined &&
-    Date.parse(incoming.resetAt) < previous.reportedAtMs
-      ? null
-      : incoming;
-  const differentDuration =
-    previous.windowSeconds !== null &&
-    incoming !== null &&
-    incoming.windowSeconds !== null &&
-    previous.windowSeconds !== incoming.windowSeconds;
-  const replaced = update !== null && differentDuration;
-  const matchingReset = differentDuration ? null : incoming?.resetAt;
+function matchWindow(
+  previous: WindowState,
+  candidates: readonly SubscriptionUsageWindowMetadata[],
+  startedAtMs: number,
+) {
+  const { current, elapsed } = selectUsageWindow(
+    candidates,
+    startedAtMs,
+    previous.reportedAtMs,
+  );
+  // An older cycle can bound the amount without superseding newer metadata.
+  const ended = elapsed.find((window) => {
+    if (current && differentDuration(previous, window)) {
+      return false;
+    }
+    return (
+      previous.reportedAtMs === undefined ||
+      (window.resetAt !== null &&
+        window.resetAt.getTime() >= previous.reportedAtMs)
+    );
+  });
+  const update = current ?? ended;
+  const replaced = update !== undefined && differentDuration(previous, update);
+  const retireReset = replaced || ended !== undefined;
   return {
     update,
-    resetAt: update?.resetAt ?? (replaced ? null : previous.resetAt),
-    priorAmount: replaced ? undefined : boundAmount(previous, matchingReset),
-    replacedResetAt: replaced ? previous.resetAt : null,
+    resetAt:
+      update?.resetAt?.toISOString() ?? (retireReset ? null : previous.resetAt),
+    priorAmount: replaced ? undefined : boundAmount(previous, current, elapsed),
+    replacedResetAt: retireReset ? previous.resetAt : null,
   };
 }
 
 function observeWindow(
   previous: WindowState,
-  incoming: UsageWindow | null,
+  candidates: readonly SubscriptionUsageWindowMetadata[],
   startedAtMs: number,
   defaultWindowSeconds: number | null,
 ) {
   const { update, resetAt, priorAmount, replacedResetAt } = matchWindow(
     previous,
-    incoming,
+    candidates,
+    startedAtMs,
   );
   // Only use Claude's nominal duration when the live window has none.
   const windowSeconds =
@@ -444,7 +488,7 @@ function mergeUsage(
   nowMs: number,
   observation?: ObservedSubscription,
 ) {
-  const usage = observation?.snapshot.subscriptionUsage;
+  const usage = observation?.usage;
   if (!observation || !usage) {
     return {
       subscriptionUsage: stored.snapshot?.subscriptionUsage,

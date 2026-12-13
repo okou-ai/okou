@@ -247,6 +247,12 @@ describe("Google AI subscription usage", () => {
               resetTime: inHours(1),
             },
             {
+              bucketId: "gemini-5h-elapsed",
+              window: "5h",
+              remainingFraction: 0,
+              resetTime: inHours(-1),
+            },
+            {
               bucketId: "gemini-5h-disabled",
               window: "5h",
               remainingFraction: 0,
@@ -352,6 +358,61 @@ describe("Google AI subscription usage", () => {
           );
         }
       }
+    },
+  );
+
+  it.each(["before", "after"] as const)(
+    "keeps the live Gemini deadline when another bucket reset %s the last measurement",
+    async (when) => {
+      const start = Date.UTC(2030, 0, 1);
+      mockNow(start);
+      const short = { bucketId: "gemini-5h", window: "5h" };
+      const buckets: QuotaSummaryBucketFixture[] = [
+        { ...short, remainingFraction: 0, resetTime: inHours(2) },
+      ];
+      const { quotaRequests } = mockGoogle({
+        tier: { id: "free", name: "Free" },
+        groups: [{ displayName: "Gemini", buckets }],
+      });
+      await connectGoogleAccount();
+      const initial = await listGoogleAccount();
+      expect(initial?.subscriptionUsage?.fiveHour?.remainingPercent).toBe(0);
+
+      mockNow(start + 1000);
+      const resetAt = new Date(start + 60_000).toISOString();
+      buckets[0] = { ...short, resetTime: resetAt };
+      buckets.push({
+        bucketId: "gemini-other",
+        window: "5h",
+        resetTime: new Date(
+          start + (when === "before" ? -500 : 500),
+        ).toISOString(),
+      });
+      const forced = await accept(
+        providersListClient.list({
+          headers: authHeaders(),
+          query: { refresh: "true" },
+        }),
+        [200],
+      );
+      const current = forced.body.modelProviders[0];
+      expect(current?.subscriptionNextResetAt).toBe(resetAt);
+      if (when === "before") {
+        expect(current?.subscriptionUsage?.fiveHour).toMatchObject({
+          remainingPercent: 0,
+          resetAt,
+        });
+        expect(current?.subscriptionUsageCachedAt).toBe(
+          initial?.subscriptionUsageCachedAt,
+        );
+        mockNow(start + 60_000);
+      } else {
+        expect(current?.subscriptionUsage).toBeNull();
+      }
+      buckets[0] = { ...short, remainingFraction: 0.8 };
+      const next = await listGoogleAccount();
+      expect(next?.subscriptionUsage?.fiveHour?.remainingPercent).toBe(80);
+      expect(quotaRequests).toHaveLength(3);
     },
   );
 
