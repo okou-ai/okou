@@ -15,8 +15,9 @@ export function desktop(cli: Context, resources?: "allow" | "deny") {
   const device = {
     id,
     displayName: "Studio",
-    services: resources
-      ? [{ service: "resources", action: resources, expiresAt: null }]
+    services: resources ? [] : undefined,
+    resourcePolicy: resources
+      ? { action: resources, expiresAt: null }
       : undefined,
     accessAllowed: true,
     accessExpiresAt: null,

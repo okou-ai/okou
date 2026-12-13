@@ -77,6 +77,10 @@ describe("node tunnel routes", () => {
         id: connectionId,
         ownerAccess: true,
         supportsResources: true,
+        resourcePolicy: { action: "deny", expiresAt: null },
+        services: expect.not.arrayContaining([
+          expect.objectContaining({ service: "resources" }),
+        ]),
         accessAllowed: false,
       }),
     );

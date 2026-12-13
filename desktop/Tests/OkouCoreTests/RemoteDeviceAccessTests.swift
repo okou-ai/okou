@@ -139,6 +139,23 @@ final class RemoteDeviceAccessTests: XCTestCase {
       .object(["service": .string("desktop"), "action": .string("ask")]))
   }
 
+  func testResourcePolicyIsIndependentOfFileAccess() throws {
+    let json = """
+      {"devices":[{"id":"mac","displayName":"Mac","accessAllowed":true,"accessExpiresAt":null,
+      "connections":[{"id":"mac","kind":"desktop","displayName":"Mac","lastSeenAt":null,"sshDependencyIds":[]}],
+      "services":[{"service":"fs","action":"allow","expiresAt":null}],
+      "resourcePolicy":{"action":"deny","expiresAt":null}}]}
+      """
+    let directory = try JSONDecoder().decode(RemoteDeviceDirectory.self, from: Data(json.utf8))
+    let state = try XCTUnwrap(RemoteDeviceAccessState.from(directory: directory, hostId: "mac"))
+    XCTAssertEqual(
+      state.services,
+      [
+        ServicePolicy(service: .fs, action: .allow, expiresAt: nil),
+        ServicePolicy(service: .resources, action: .deny, expiresAt: nil),
+      ])
+  }
+
   func testDirectoryLookupMatchesDesktopHostConnection() {
     let directory = RemoteDeviceDirectory(devices: [
       .init(

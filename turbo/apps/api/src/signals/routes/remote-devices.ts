@@ -104,6 +104,26 @@ const discoveryCapabilities = [
   Capability,
 ])[];
 
+function directoryItem({ services, ...device }: RemoteDeviceDirectoryItem) {
+  const resource = services?.find(({ service }) => {
+    return service === "resources";
+  });
+  return {
+    ...device,
+    services: services?.flatMap(({ service, ...policy }) => {
+      return service === "resources" ? [] : [{ service, ...policy }];
+    }),
+    ...(resource
+      ? {
+          resourcePolicy: {
+            action: resource.action,
+            expiresAt: resource.expiresAt,
+          },
+        }
+      : {}),
+  };
+}
+
 const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "no-store");
   const owner = get(organizationAuthContext$);
@@ -117,7 +137,10 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   signal.throwIfAborted();
-  return { status: 200 as const, body: { devices } };
+  return {
+    status: 200 as const,
+    body: { devices: devices.map(directoryItem) },
+  };
 });
 
 const listForRun$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -151,7 +174,10 @@ const listForRun$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
   return {
     status: 200 as const,
-    body: { chatThreadId: run.chatThreadId, devices },
+    body: {
+      chatThreadId: run.chatThreadId,
+      devices: devices.map(directoryItem),
+    },
   };
 });
 

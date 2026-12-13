@@ -4,7 +4,10 @@ import { randomUUID } from "node:crypto";
 import type { Server } from "node:net";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
-import { remoteDeviceApprovalSchema } from "@okouai/api-contracts/validators/remote-device-approval";
+import {
+  readDirectoryItem,
+  remoteDeviceApprovalSchema,
+} from "@okouai/api-contracts/validators/remote-device-approval";
 import { Command, InvalidArgumentError } from "commander";
 import { uuid } from "zod";
 import { getClientConfig, handleError } from "../lib/api/core/client-factory";
@@ -43,40 +46,42 @@ async function readDirectory() {
     remoteDevicesContract.listForRun.responses[200].parse(result.body);
   // Only connection-scoped responses can carry a grant. A draining API can
   // still return a legacy group containing one or more unrelated hosts.
-  const connections = devices.flatMap(
-    ({
-      id,
-      accessAllowed,
-      accessExpiresAt,
-      services,
-      connections,
-      managed,
-      sharedWithMe,
-    }) => {
-      const [connection] = connections;
-      if (
-        connections.length !== 1 ||
-        !connection ||
-        connection.id !== id ||
-        (connection.kind !== "desktop" && connection.kind !== "ios")
-      ) {
-        return [];
-      }
-      return [
-        {
-          id,
-          kind: connection.kind,
-          displayName: connection.displayName,
-          lastSeenAt: connection.lastSeenAt,
-          accessAllowed,
-          accessExpiresAt,
-          services,
-          ...(managed ? { managed } : {}),
-          ...(sharedWithMe ? { sharedWithMe } : {}),
-        },
-      ];
-    },
-  );
+  const connections = devices
+    .map(readDirectoryItem)
+    .flatMap(
+      ({
+        id,
+        accessAllowed,
+        accessExpiresAt,
+        services,
+        connections,
+        managed,
+        sharedWithMe,
+      }) => {
+        const [connection] = connections;
+        if (
+          connections.length !== 1 ||
+          !connection ||
+          connection.id !== id ||
+          (connection.kind !== "desktop" && connection.kind !== "ios")
+        ) {
+          return [];
+        }
+        return [
+          {
+            id,
+            kind: connection.kind,
+            displayName: connection.displayName,
+            lastSeenAt: connection.lastSeenAt,
+            accessAllowed,
+            accessExpiresAt,
+            services,
+            ...(managed ? { managed } : {}),
+            ...(sharedWithMe ? { sharedWithMe } : {}),
+          },
+        ];
+      },
+    );
   return { chatThreadId, connections };
 }
 

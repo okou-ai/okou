@@ -85,7 +85,17 @@ const directoryDevice = device.extend({
   supportsResources: boolean().optional(),
   services: array(servicePolicy).optional(),
 });
-const directory = object({ devices: array(directoryDevice) });
+// Installed directory readers decode a closed set of service names.
+const wireDevice = directoryDevice.extend({
+  services: array(
+    servicePolicy.extend({
+      service: remoteServiceSchema.exclude(["resources"]),
+    }),
+  ).optional(),
+  resourcePolicy: servicePolicy.omit({ service: true }).optional(),
+});
+export type RemoteDeviceWireItem = Infer<typeof wireDevice>;
+const directory = object({ devices: array(wireDevice) });
 // Installed iOS clients and pinned CLIs decode this field. Retire the original
 // routes once those clients have aged out (see #52033).
 const legacyDirectory = object({

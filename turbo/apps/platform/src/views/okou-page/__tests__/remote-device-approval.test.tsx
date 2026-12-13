@@ -9,7 +9,7 @@ import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel"
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import {
   remoteDevicesContract,
-  type RemoteDeviceDirectoryItem,
+  type RemoteDeviceWireItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -758,7 +758,7 @@ test("approval card allows re-approving when an earlier temporary grant has expi
 
 test("a computer row counts allowed services and edits one grant without enabling the desktop", async () => {
   const user = userEvent.setup();
-  const device: RemoteDeviceDirectoryItem = {
+  const device: RemoteDeviceWireItem = {
     id: deviceId,
     displayName: "Build Mac",
     accessAllowed: true,
@@ -897,7 +897,7 @@ test("a chat requests only the named service even when file access is already al
 
 test("the owner can select a workspace member without granting any service", async () => {
   const user = userEvent.setup();
-  const device: RemoteDeviceDirectoryItem = {
+  const device: RemoteDeviceWireItem = {
     id: deviceId,
     displayName: "Build Linux",
     accessAllowed: false,
@@ -1025,7 +1025,8 @@ test("the owner can inspect live resources with all agent permissions denied", a
           supportsResources: true,
           accessAllowed: false,
           accessExpiresAt: null,
-          services: [{ service: "resources", action: "deny", expiresAt: null }],
+          services: [],
+          resourcePolicy: { action: "deny", expiresAt: null },
           connections: [
             {
               id: deviceId,
@@ -1071,6 +1072,7 @@ test("the owner can inspect live resources with all agent permissions denied", a
     await screen.findByRole("dialog", { name: "Build Mac" }),
   );
   await expect(panel.findByText("83%")).resolves.toBeInTheDocument();
+  expect(panel.getByText("↑ 200 B/s · ↓ 10 B/s")).toBeInTheDocument();
   expect(panel.getByText("1 GiB")).toBeInTheDocument();
   expect(panel.queryByText("GPU idle")).not.toBeInTheDocument();
   expect(

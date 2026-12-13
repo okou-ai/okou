@@ -56,7 +56,7 @@ export function NodeResources({ id }: { readonly id: string }) {
     <section
       ref={mount}
       data-connection-id={id}
-      className="@container grid gap-3 rounded-xl border border-divider bg-card p-4 text-xs tabular-nums"
+      className="@container grid gap-3 rounded-xl border border-border bg-card p-4 text-xs tabular-nums"
     >
       <h3 className="text-sm font-medium">
         {t(($) => {
@@ -118,7 +118,7 @@ export function NodeResources({ id }: { readonly id: string }) {
               />
             )}
           </div>
-          <div className="flex flex-wrap justify-between gap-2 border-t border-divider pt-2">
+          <div className="flex flex-wrap justify-between gap-2 border-t border-border pt-2">
             <span>
               {[data.link.transport, data.link.colo, data.link.country]
                 .filter(Boolean)

@@ -81,6 +81,10 @@ public enum ServiceAccessOption: String, CaseIterable, Sendable {
   }
 }
 
+extension ServicePolicy.Service {
+  public static let resources = Self(rawValue: "resources")
+}
+
 extension ServicePolicy {
   public var title: String {
     switch service {
@@ -177,13 +181,20 @@ public struct RemoteDeviceAccessState: Equatable, Sendable {
         item.connections.contains { $0.kind == .desktop && $0.id == hostId }
       })
     else { return nil }
+    var services = device.services
+    if let resource = device.resourcePolicy {
+      services?.append(
+        ServicePolicy(
+          service: .resources, action: .init(rawValue: resource.action.rawValue),
+          expiresAt: resource.expiresAt))
+    }
     return RemoteDeviceAccessState(
       deviceId: device.id,
       displayName: device.displayName,
       accessAllowed: device.accessAllowed,
       accessExpiresAt: device.accessExpiresAt.flatMap(Self.parseISO8601),
       ownerAccess: device.ownerAccess == true,
-      services: device.services
+      services: services
     )
   }
 

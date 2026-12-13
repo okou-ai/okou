@@ -1,3 +1,4 @@
+import { readDirectoryItem } from "@okouai/api-contracts/validators/remote-device-approval";
 import { delay } from "signal-timers";
 import { now } from "../lib/time.ts";
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
@@ -261,7 +262,7 @@ export const remoteDeviceDirectory$ = computed(async (get) => {
     get(apiClient$)(remoteDevicesContract).list(),
     [200],
   );
-  return body.devices;
+  return body.devices.map(readDirectoryItem);
 });
 
 // The directory also feeds chat and project pickers. Only the visible Remote

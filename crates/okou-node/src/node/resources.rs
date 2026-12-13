@@ -72,12 +72,13 @@ fn sample(previous: Option<Sample>, probe: bool) -> Sample {
     let seconds = at.duration_since(start).as_secs_f64();
     if probe {
         let disks = Disks::new_with_refreshed_list();
-        let home = crate::config::home_dir().unwrap_or_else(|_| "/".into());
-        let disk = disks
-            .list()
-            .iter()
-            .filter(|disk| home.starts_with(disk.mount_point()))
-            .max_by_key(|disk| disk.mount_point().as_os_str().len());
+        let disk = crate::config::home_dir().ok().and_then(|home| {
+            disks
+                .list()
+                .iter()
+                .filter(|disk| home.starts_with(disk.mount_point()))
+                .max_by_key(|disk| disk.mount_point().as_os_str().len())
+        });
         value.insert("diskTotal".into(), json!(disk.map(|d| d.total_space())));
         value.insert(
             "diskAvailable".into(),
@@ -148,7 +149,7 @@ async fn gpu() -> Option<Value> {
     let name = text
         .split_once("\"model\" = \"")
         .and_then(|(_, v)| v.split('"').next())
-        .unwrap_or("Apple GPU");
+        .filter(|model| !model.trim().is_empty())?;
     Some(json!({"name":name, "idle":idle}))
 }
 

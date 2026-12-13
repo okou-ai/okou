@@ -331,10 +331,14 @@ then changed samples or keepalive comments every second. Disk and GPU
 readings refresh every five seconds. Readers share a machine sample.
 The node keeps no history and sampling stops when there are no readers.
 File access and legacy grants do not imply the agent's `resources` permission.
+The directory returns its action and expiry in the optional `resourcePolicy`
+field alongside `services`, keeping the service names understood by installed
+clients stable.
 
-Capacity and memory fields are bytes, interface rates are bytes per second
-excluding loopback, and idle percentages are 0–100. Node process CPU uses
-one core as 100%. Disk figures refer to the home volume. GPU and disk data
+Capacity and memory fields are bytes. The device reports upload (`tx`) and
+download (`rx`) in bytes per second across interfaces, excluding loopback.
+Idle percentages are 0–100. Node process CPU uses one core as 100%. Disk
+figures refer to the home volume. GPU and disk data
 can be missing. Per-stream `link` describes Loopback, WebRTC or Relay. When
 available, the worker returns its edge code and the host's egress country
 on the host upgrade only. Direct transports omit them.
