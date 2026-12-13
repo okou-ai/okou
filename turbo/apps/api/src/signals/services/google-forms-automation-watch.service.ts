@@ -1,4 +1,3 @@
-import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import {
   observedWorkflowAutomationCondition,
   type WorkflowAutomationSnapshot,
@@ -27,28 +26,20 @@ import {
 
 import { optionalEnv } from "../../lib/env";
 import { nowDate } from "../../lib/time";
+import { googleWatchResponse } from "./google-watch-http.service";
+import { resolveGoogleFormsAccess$ } from "./automation-connector-access.service";
 import { db$, writeDb$ } from "../external/db";
-import { settle, safeJsonParse, tapError, safeUrlParse } from "../utils";
+import { safeJsonParse, tapError, safeUrlParse } from "../utils";
 import { workflowAutomationColumns } from "./autonomy-budget-schema.service";
-import {
-  loadBuiltinConnectorCredentialConnection$,
-  loadBuiltinConnectorCredentialValues$,
-  refreshBuiltinConnectorCredentialAccess$,
-  builtinConnectorCredentialRuntimeValueRef,
-} from "./builtin-connector-credential-runtime.service";
+
 import { googleFormsAccountProjectionStatement } from "./google-forms-automation-account.service";
 import { readWorkflowAutomationConnectorAccount$ } from "./workflow-automation-account.service";
 import type { AutomationRow } from "./workflow-automation-enqueue.service";
-import { readConnectorRuntimeAuthSelection$ } from "./connector-catalog-slug-source.service";
-
-const GOOGLE_FORMS_ACCESS_TOKEN_ENVIRONMENT_NAME = "GOOGLE_FORMS_TOKEN";
 
 const GOOGLE_FORMS_API_BASE = "https://forms.googleapis.com/v1/forms";
 
 const GOOGLE_FORMS_RESPONSE_FIELDS =
   "responses(responseId,createTime,lastSubmittedTime,respondentEmail),nextPageToken";
-
-const TOKEN_REFRESH_BUFFER_MS = 5 * 60 * 1000;
 
 export const PUBSUB_CONFIGURATION_ERROR =
   "Google Forms Pub/Sub push is not configured";
@@ -94,15 +85,6 @@ const googleFormsErrorSchema = object({
 export type GoogleFormsWatchStateRow =
   typeof googleFormsWatchStates.$inferSelect;
 
-interface GoogleFormsAccess {
-  readonly connectorId: string;
-  readonly accessToken: string;
-}
-
-type GoogleFormsAccessResult =
-  | { readonly kind: "ok"; readonly access: GoogleFormsAccess }
-  | { readonly kind: "bad_request"; readonly message: string };
-
 interface GoogleFormsFetchOk<T> {
   readonly kind: "ok";
   readonly value: T;
@@ -133,128 +115,6 @@ type GoogleFormsWatchReconcileResult =
   | { readonly kind: "stopped" }
   | { readonly kind: "failed" };
 
-function tokenNeedsRefresh(
-  tokenExpiresAt: Date | null,
-  currentTime: Date,
-): boolean {
-  if (tokenExpiresAt === null) {
-    return true;
-  }
-  return (
-    tokenExpiresAt.getTime() <= currentTime.getTime() + TOKEN_REFRESH_BUFFER_MS
-  );
-}
-
-export const resolveGoogleFormsAccess$ = command(
-  async (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly connectorId: string;
-    },
-    signal: AbortSignal,
-  ): Promise<GoogleFormsAccessResult> => {
-    const currentTime = nowDate();
-    const snapshot = await set(
-      readConnectorRuntimeAuthSelection$,
-      {
-        connectorSlugs: ["google-forms"],
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    const loaded = await set(loadBuiltinConnectorCredentialConnection$, {
-      snapshot,
-      orgId: args.orgId,
-      userId: args.userId,
-      connectorSlug: "google-forms",
-      connectorId: args.connectorId,
-    });
-    signal.throwIfAborted();
-    if (loaded.kind === "missing") {
-      return {
-        kind: "bad_request",
-        message:
-          "Connect Google Forms before adding a Google Forms response automation",
-      };
-    }
-    if (loaded.kind === "unavailable" || loaded.connection.needsReconnect) {
-      return {
-        kind: "bad_request",
-        message:
-          "Reconnect Google Forms before using Google Forms response automations",
-      };
-    }
-    const connection = loaded.connection;
-    const accessTokenValueRef = builtinConnectorCredentialRuntimeValueRef(
-      connection,
-      GOOGLE_FORMS_ACCESS_TOKEN_ENVIRONMENT_NAME,
-    );
-    if (accessTokenValueRef === null) {
-      return {
-        kind: "bad_request",
-        message:
-          "Reconnect Google Forms before using Google Forms response automations",
-      };
-    }
-    const values = await set(
-      loadBuiltinConnectorCredentialValues$,
-      {
-        connection,
-        valueRefs: [accessTokenValueRef],
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    const accessToken = values.get(accessTokenValueRef);
-    if (!accessToken) {
-      return {
-        kind: "bad_request",
-        message:
-          "Reconnect Google Forms before using Google Forms response automations",
-      };
-    }
-    if (!tokenNeedsRefresh(connection.tokenExpiresAt, currentTime)) {
-      return {
-        kind: "ok",
-        access: { connectorId: connection.connectorId, accessToken },
-      };
-    }
-    const refreshed = await set(
-      refreshBuiltinConnectorCredentialAccess$,
-      {
-        connection,
-        orgId: args.orgId,
-        userId: args.userId,
-        runtimeEnvironmentName: GOOGLE_FORMS_ACCESS_TOKEN_ENVIRONMENT_NAME,
-        persist: { markNeedsReconnectOnFailure: true },
-      },
-      signal,
-    );
-    if (refreshed.kind === "configuration-unavailable") {
-      return {
-        kind: "bad_request",
-        message: "Google OAuth client env vars are not configured",
-      };
-    }
-    if (refreshed.kind !== "ok") {
-      return {
-        kind: "bad_request",
-        message:
-          "Reconnect Google Forms before using Google Forms response automations",
-      };
-    }
-    return {
-      kind: "ok",
-      access: {
-        connectorId: connection.connectorId,
-        accessToken: refreshed.accessToken,
-      },
-    };
-  },
-);
-
 export async function googleFormsFetchJson<T>(
   args: {
     readonly schema: ZodType<T>;
@@ -265,29 +125,7 @@ export async function googleFormsFetchJson<T>(
   signal: AbortSignal,
 ): Promise<GoogleFormsFetchResult<T>> {
   const response = await tapError(
-    (async () => {
-      const acceptedResponse = await settle(
-        accept(
-          fetch(args.url, {
-            ...args.init,
-            headers: {
-              Authorization: `Bearer ${args.accessToken}`,
-              "Content-Type": "application/json",
-              ...args.init.headers,
-            },
-          }),
-          [200, 204],
-        ),
-      );
-      if (!acceptedResponse.ok) {
-        const error = acceptedResponse.error;
-        if (error instanceof HttpStatusError && error.status >= 300) {
-          return error.response;
-        }
-        throw error;
-      }
-      return acceptedResponse.value;
-    })(),
+    googleWatchResponse(args.accessToken, args.url, args.init, [200, 204]),
   );
   signal.throwIfAborted();
   if (!response) {

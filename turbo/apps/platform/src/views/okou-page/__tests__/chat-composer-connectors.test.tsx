@@ -443,7 +443,7 @@ test("Find a Node connection in a chat and inspect the scope of device access wi
   );
   expect(
     sidebar.getByText(
-      "Applies immediately to this connection across all chats.",
+      "Revocation blocks new access across chats. Existing WebRTC connections may stay open.",
     ),
   ).toBeInTheDocument();
   click(await findFastControl("button", "Close connections", panel));

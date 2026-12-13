@@ -41,19 +41,23 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.LazyListItemInfo
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Badge
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItemShapes
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.LongState
 import androidx.compose.runtime.SideEffect
@@ -66,6 +70,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -87,6 +92,9 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
@@ -116,10 +124,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.NumberFormat
+import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.first
 
 private val ChatListContentInset = 16.dp
 internal val ChatListLeadingIconSize = 18.dp
@@ -245,44 +256,11 @@ internal fun ChatListScreen(
         ) {
             state.projectUnreadChatIds(unreadChatIds)
         }
-    val archiveSwipes =
+    val activeSwipes =
         remember(listState, projectExpansion, state.filter) {
             mutableStateMapOf<String, ChatArchiveSwipe>()
         }
     val reducedMotion = rememberReducedMotion()
-    for ((id, swipe) in archiveSwipes) {
-        val current = state.threads.firstOrNull { it.id == id }
-        val sameRow =
-            current != null && current.hidden != true && current.projectId == swipe.thread.projectId
-        val exit = swipe.leavesFilter && sameRow && current.archived != swipe.thread.archived
-        val waitingForProjection =
-            swipe.leavesFilter && sameRow && !exit && state.pendingRowActions[id] == swipe.action
-        key(id) {
-            LaunchedEffect(swipe, sameRow, exit, waitingForProjection) {
-                if (!waitingForProjection) {
-                    if (sameRow) swipe.settle(exit)
-                    archiveSwipes.remove(id)
-                }
-            }
-        }
-    }
-    // Keep the original filter membership for the moving slot, but use the latest row content.
-    val listThreads =
-        if (archiveSwipes.isEmpty()) state.threads
-        else
-            remember(state.threads, archiveSwipes.toMap()) {
-                state.threads.map { row ->
-                    val swipe = archiveSwipes[row.id]
-                    if (
-                        swipe != null &&
-                            swipe.leavesFilter &&
-                            row.projectId == swipe.thread.projectId &&
-                            row.archived != swipe.thread.archived
-                    )
-                        row.copy(archived = swipe.thread.archived)
-                    else row
-                }
-            }
     val currentGroups =
         rememberChatListGroups(
             state.threads,
@@ -291,6 +269,132 @@ internal fun ChatListScreen(
             projectUnreadChatIds,
             pendingByProject.keys,
         )
+    val hasConfirmedChatList = state.confirmedAt != null
+    val swipes = activeSwipes.toMap()
+    // Share the original positions across overlapping swipes. Sync can remove
+    // the first visible row itself, so keep the other visible rows as well.
+    val swipeAnchor =
+        remember(listState, state.filter, swipes.isEmpty()) {
+            SwipeAnchor(listState, active = swipes.isNotEmpty())
+        }
+    val currentSwipeAnchor by rememberUpdatedState(swipeAnchor)
+    val swipeUserScroll = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                if (consumed.y != 0f) currentSwipeAnchor.markUserScrolled()
+                return Offset.Zero
+            }
+        }
+    }
+    if (swipes.isNotEmpty()) {
+        LaunchedEffect(swipeAnchor) {
+            snapshotFlow { listState.isScrollInProgress }.first { it }
+            swipeAnchor.markUserScrolled()
+        }
+    }
+    val swipingRows = findChatsByIds(state.threads, swipes.keys)
+    fun ChatArchiveSwipe.currentRow() =
+        swipingRows[thread.id]?.takeIf { it.hidden != true && it.projectId == thread.projectId }
+
+    var retained = swipes
+    var exiting = swipes
+    var hasReturningSwipe = false
+    for ((id, swipe) in swipes) {
+        val current = swipe.currentRow()
+        val projectId = swipe.thread.projectId
+        val projectGroup =
+            if (swipe.leavesFilter && projectId != null)
+                currentGroups.firstOrNull { it.project?.id == projectId }
+            else null
+        // Archived includes every child if sync archives the Project during a restore.
+        val canExit = swipe.leavesFilter && projectGroup?.project?.archived != true
+        val exit = canExit && current != null && current.archived != swipe.thread.archived
+        val waitingForProjection =
+            canExit && current != null && !exit && state.pendingRowActions[id] == swipe.action
+        val project = projectGroup.takeIf { exit }
+        val hasPendingChild = projectId in pendingByProject
+        val needsAction =
+            project != null && hasConfirmedChatList && !hasPendingChild && project.threads.isEmpty()
+        // Resolve overlapping exits together. If sync takes over the last child's slot,
+        // no shrinking sibling can stand in for the action or anchor the replacement.
+        val lastChild =
+            if (project == null) null
+            else
+                swipes.values.firstOrNull {
+                    it.wasLastProjectChild &&
+                        it.thread.projectId == projectId &&
+                        it.currentRow()?.let { row -> row.archived != it.thread.archived } == true
+                }
+        val superseded =
+            when {
+                project == null -> false
+                needsAction -> lastChild == null
+                // A sibling reversing its own swipe still needs the animated handoff.
+                lastChild != null ->
+                    hasPendingChild || project.threads.any { swipes[it.id]?.leavesFilter != true }
+                else -> false
+            }
+        val retain = current != null && !superseded
+        if (!retain) retained = retained - id
+        if (!retain || !exit) exiting = exiting - id
+        val keepAction = swipe.replacesProjectChat && needsAction
+        if (
+            retain &&
+                swipe.leavesFilter &&
+                !waitingForProjection &&
+                (!exit || (keepAction && swipe.handoffFraction < 1f))
+        ) {
+            hasReturningSwipe = true
+        }
+        key(id) {
+            // Layout can run before the new effect starts. A final-frame reversal
+            // must keep the first visible item from scrolling out in that gap.
+            if (retain && !waitingForProjection && (!exit || keepAction)) {
+                SideEffect {
+                    if (swipe.keepVisibleSlot()) swipeAnchor.sync(growing = true)
+                }
+            }
+            LaunchedEffect(swipe, retain, exit, waitingForProjection, keepAction) {
+                if (!waitingForProjection) {
+                    if (retain) {
+                        swipe.settle(exit, keepAction) { growing ->
+                            swipeAnchor.sync(growing)
+                        }
+                    }
+                    activeSwipes.remove(id)
+                }
+            }
+        }
+    }
+    // Lazy items must see the same swipe membership as the retained groups during cleanup.
+    val archiveSwipes = retained
+    // Size exiting rows first. A returning row and then its divider account for
+    // the pixels already used, even if the first row is the scroll anchor.
+    val overlaps =
+        if (archiveSwipes.size < 2) emptyMap()
+        else
+            archiveSwipes.values
+                .filter { it.leavesFilter }
+                .groupBy { it.thread.projectId }
+                .mapValues { (_, group) ->
+                    val (leaving, returning) = group.partition { it.thread.id in exiting }
+                    if (returning.isEmpty() || leaving.isEmpty()) emptyList()
+                    else leaving + returning
+                }
+    // Keep the original filter membership for the moving slot, but use the latest row content.
+    val listThreads =
+        if (exiting.isEmpty()) state.threads
+        else
+            remember(state.threads, exiting) {
+                state.threads.map { row ->
+                    val swipe = exiting[row.id]
+                    if (swipe == null) row else row.copy(archived = swipe.thread.archived)
+                }
+            }
     val groups =
         if (listThreads === state.threads) currentGroups
         else
@@ -327,7 +431,6 @@ internal fun ChatListScreen(
             else -> immediatePlacement
         }
     SideEffect { previousExpansion.ids = savedExpansion }
-    val hasConfirmedChatList = state.confirmedAt != null
     val sections =
         remember(groups, expandedProjectIds, pendingByProject, hasConfirmedChatList) {
             chatListSections(
@@ -468,6 +571,14 @@ internal fun ChatListScreen(
         KeepChatListProjectAnchor(listState, knownProjects) { key, offset ->
             sections.findScrollAnchor(key, offset)
         }
+        if (swipes.isNotEmpty()) {
+            // A frame can request a scroll just before sync changes the lazy item indices.
+            // Retarget that request before measuring the updated sections.
+            SideEffect { swipeAnchor.retarget(sections, hasReturningSwipe) }
+        }
+        if (swipes.size != archiveSwipes.size) {
+            SideEffect { listState.keepInterruptedSwipeAnchor(sections) }
+        }
         if (moveFocus != null) {
             val pending = state.pendingRowActions[moveFocus.threadId] == ChatRowAction.MoveProject
             LaunchedWhenInteractive(moveFocus, moveFocusSection, pending) {
@@ -566,6 +677,7 @@ internal fun ChatListScreen(
             }
         LazyColumn(
             Modifier.fillMaxSize()
+                .nestedScroll(swipeUserScroll)
                 .focusProperties {
                     canFocus = restoreInboxFocus || undoReturnFocus.pending != null || listFocused
                 }
@@ -649,11 +761,42 @@ internal fun ChatListScreen(
                         else currentGroups.firstOrNull { it.projectId == group.projectId }
                     val project = group.project
                     val pending = section.provisionalChats
+                    val overlap = overlaps[group.projectId].orEmpty()
+                    // A header that started closing reverses with its children on sync.
+                    val closingChildren =
+                        if (state.filter == ChatListFilter.Archived && project != null)
+                            group.threads.closingSwipes(archiveSwipes)
+                        else null
                     if (project != null) {
                         val key = projectRowKey(project.id)
                         val archived = project.archived == true
                         val canStartChat = newChatEnabled && !archived
                         item(key = key) {
+                            val header = Modifier.animateItem(null, placement, null)
+                            val activity = collapsedActivity[project.id]
+                            if (closingChildren != null) {
+                                ListItem(
+                                    modifier =
+                                        header
+                                            .closingGroupSlot(
+                                                swipeAnchor,
+                                                key,
+                                                closingChildren,
+                                                overlap,
+                                            )
+                                            .clearAndSetSemantics {}
+                                            .fillMaxWidth(),
+                                ) {
+                                    ProjectRowContent(
+                                        project.name,
+                                        archived,
+                                        activity,
+                                        runningFrame,
+                                        section.firstRow,
+                                    )
+                                }
+                                return@item
+                            }
                             val canOrganize =
                                 chatActionsEnabled && state.projectList.canOrganize(project.id)
                             val organizationActions = buildList {
@@ -724,12 +867,12 @@ internal fun ChatListScreen(
                             }
                             ProjectRow(
                                 project.name,
-                                modifier = Modifier.animateItem(null, placement, null),
+                                modifier = header,
                                 archived = archived,
                                 organizationActions = organizationActions,
                                 organizationFocus =
                                     undoRowFocus.takeIf { undoFocus?.rowKey == key },
-                                activity = collapsedActivity[project.id],
+                                activity = activity,
                                 runningFrame = runningFrame,
                                 row = section.firstRow,
                                 toggle = { projectExpansion?.toggle(project.id) },
@@ -755,7 +898,7 @@ internal fun ChatListScreen(
                             )
                         }
                         if (section.showsEmptyProjectAction) {
-                            item(key = "project_actions_${project.id}") {
+                            item(key = projectActionKey(project.id)) {
                                 Column(
                                     Modifier.animateItem(
                                             fadeInSpec =
@@ -767,41 +910,51 @@ internal fun ChatListScreen(
                                         )
                                         .projectChildIndent(outline),
                                 ) {
-                                    if (!canStartChat) {
-                                        ChatNotice(R.string.chat_project_empty)
-                                    }
-                                    if (!archived)
-                                        WithButtonFocusOutline(
-                                            MaterialTheme.colorScheme.onSurface,
-                                        ) {
-                                            TextButton(
-                                                onClick = { newChat(project.id) },
-                                                modifier = Modifier.heightIn(min = 48.dp),
-                                                enabled = canStartChat,
-                                            ) {
-                                                Icon(
-                                                    painterResource(R.drawable.ic_add),
-                                                    null,
-                                                    Modifier.size(ButtonDefaults.IconSize),
-                                                )
-                                                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                                                Text(stringResource(R.string.composer_new_project))
-                                            }
-                                        }
+                                    if (archived) ChatNotice(R.string.chat_project_empty)
+                                    else NewProjectChatRow(canStartChat) { newChat(project.id) }
                                 }
                             }
                         }
                     }
-                    if (!section.collapsed) {
-                        val pinTail = section.pinTail
-                        val firstPending = pinTail + 1
+                    if (!section.collapsed && !section.showsEmptyProjectAction) {
+                        val firstPending = section.pinTail + 1
                         fun confirmedIndex(index: Int) =
                             if (index < firstPending) index else index - pending.size
-                        items(
-                            group.threads.size + pending.size,
+                        fun LazyItemScope.childModifier(swiping: Boolean): Modifier {
+                            val item =
+                                Modifier.animateItem(
+                                    fadeInSpec =
+                                        projectChildFade.takeIf {
+                                            project != null && project.id in newlyExpanded
+                                        },
+                                    placementSpec = placement,
+                                    fadeOutSpec =
+                                        projectChildFade.takeIf { project != null && !swiping },
+                                )
+                            return if (group.projectId == null) item
+                            else item.projectChildIndent(outline)
+                        }
+                        chatItems(
+                            section,
                             key = { index ->
                                 pending.getOrNull(index - firstPending)?.threadId
                                     ?: group.threads[confirmedIndex(index)].id
+                            },
+                            divider = {
+                                HorizontalDivider(
+                                    childModifier(swiping = false)
+                                        .pinnedDividerSlot(
+                                            swipeAnchor,
+                                            section,
+                                            archiveSwipes,
+                                            overlap,
+                                        )
+                                        .padding(
+                                            horizontal = ChatListContentInset,
+                                            vertical = 6.dp,
+                                        ),
+                                    thickness = 1.dp,
+                                )
                             },
                         ) { index ->
                             val provisional = pending.getOrNull(index - firstPending)
@@ -810,21 +963,17 @@ internal fun ChatListScreen(
                                 if (provisional == null) group.threads[threadIndex] else null
                             val id = provisional?.threadId ?: checkNotNull(thread).id
                             val archiveSwipe = archiveSwipes[id]
-                            val itemModifier =
-                                Modifier.animateItem(
-                                    fadeInSpec =
-                                        projectChildFade.takeIf {
-                                            project != null && project.id in newlyExpanded
-                                        },
-                                    placementSpec = placement,
-                                    fadeOutSpec =
-                                        projectChildFade.takeIf {
-                                            project != null && archiveSwipe == null
-                                        },
-                                )
+                            val replacing = archiveSwipe?.replacesProjectChat == true
+                            val child = childModifier(swiping = archiveSwipe != null)
                             Column(
-                                if (group.projectId == null) itemModifier
-                                else itemModifier.projectChildIndent(outline),
+                                if (replacing)
+                                    child.archiveSlot(
+                                        swipeAnchor,
+                                        id,
+                                        archiveSwipe::handoffFraction,
+                                        sharingSpace = overlap,
+                                    )
+                                else child,
                             ) {
                                 val unread = thread != null && id in unreadChatIds
                                 ChatRow(
@@ -866,8 +1015,13 @@ internal fun ChatListScreen(
                                         if (archiveSwipe == null) Modifier
                                         else
                                             Modifier.archiveSlot(
-                                                    archiveSwipe::slotHeight,
+                                                    swipeAnchor,
+                                                    // The action already holds this entire slot.
+                                                    id.takeUnless { replacing },
+                                                    archiveSwipe::slotFraction,
                                                     archiveSwipe::alpha,
+                                                    sharingSpace =
+                                                        if (replacing) emptyList() else overlap,
                                                 )
                                                 .then(
                                                     if (archiveSwipe.leavesFilter)
@@ -875,29 +1029,33 @@ internal fun ChatListScreen(
                                                     else Modifier,
                                                 ),
                                     archiveSwipe = archiveSwipe,
-                                    commitArchive = { action, offset, width ->
-                                        if (
-                                            performRowAction(id, action) &&
-                                                thread != null &&
-                                                !reducedMotion
-                                        ) {
+                                    commitArchive = { action, offset, size ->
+                                        val accepted = performRowAction(id, action)
+                                        if (thread != null && !reducedMotion) {
                                             val leavesFilter =
-                                                when (state.filter) {
-                                                    ChatListFilter.Inbox ->
-                                                        action == ChatRowAction.Archive
-                                                    ChatListFilter.Archived ->
-                                                        action == ChatRowAction.Unarchive &&
-                                                            project?.archived != true
-                                                    ChatListFilter.Unread,
-                                                    ChatListFilter.Muted -> false
-                                                }
-                                            archiveSwipes[id] =
+                                                accepted &&
+                                                    when (state.filter) {
+                                                        ChatListFilter.Inbox ->
+                                                            action == ChatRowAction.Archive
+                                                        ChatListFilter.Archived ->
+                                                            action == ChatRowAction.Unarchive &&
+                                                                project?.archived != true
+                                                        ChatListFilter.Unread,
+                                                        ChatListFilter.Muted -> false
+                                                    }
+                                            activeSwipes[id] =
                                                 ChatArchiveSwipe(
                                                     thread,
                                                     action,
                                                     leavesFilter,
                                                     offset,
-                                                    width,
+                                                    size,
+                                                    wasLastProjectChild =
+                                                        leavesFilter &&
+                                                            project != null &&
+                                                            hasConfirmedChatList &&
+                                                            pending.isEmpty() &&
+                                                            actionGroup?.threads?.size == 1,
                                                 )
                                         }
                                     },
@@ -920,22 +1078,13 @@ internal fun ChatListScreen(
                                     if (provisional != null) openProvisional(provisional)
                                     else open(checkNotNull(thread))
                                 }
-                                if (index == pinTail) {
-                                    val dividerModifier =
-                                        if (archiveSwipe == null) Modifier
-                                        else
-                                            Modifier.pinnedDividerSlot(
-                                                group.threads,
-                                                pinTail,
-                                                archiveSwipes,
-                                            )
-                                    HorizontalDivider(
-                                        dividerModifier.padding(
-                                            horizontal = ChatListContentInset,
-                                            vertical = 6.dp,
-                                        ),
-                                        thickness = 1.dp,
-                                    )
+                                if (replacing) {
+                                    Column(
+                                        Modifier.replacingChat(archiveSwipe)
+                                            .clearAndSetSemantics {},
+                                    ) {
+                                        NewProjectChatRow(newChatEnabled)
+                                    }
                                 }
                             }
                         }
@@ -946,30 +1095,326 @@ internal fun ChatListScreen(
     }
 }
 
-private fun Modifier.archiveSlot(height: (Int) -> Int, opacity: () -> Float): Modifier =
+// Keep a surviving divider in the viewport when the pin above it was the first visible item.
+private fun LazyListScope.chatItems(
+    section: ChatListSection,
+    key: (Int) -> String,
+    divider: @Composable LazyItemScope.() -> Unit,
+    row: @Composable LazyItemScope.(Int) -> Unit,
+) {
+    // Use the same composition for a surviving chat when a divider appears or disappears.
+    fun rows(start: Int, end: Int) {
+        items(end - start, key = { key(start + it) }) { row(start + it) }
+    }
+    val split = section.pinTail + 1
+    if (section.dividerKey != null) {
+        rows(0, split)
+        item(key = section.dividerKey, content = divider)
+    }
+    rows(split, section.childRowCount)
+}
+
+private fun visibleSlotHeight(
+    available: Int,
+    progress: Float,
+    anchored: Boolean,
+    adjustment: Float,
+): Int {
+    if (progress == 0f) return 0
+    if (progress == 1f || available == 0) return available
+    // Only the first visible item needs a pixel to hold the scroll position.
+    val minimum = if (anchored) 1 else 0
+    return (available * progress + adjustment).roundToInt().coerceIn(minimum, available)
+}
+
+private class SwipeAnchor(private val list: LazyListState, active: Boolean) {
+    private val offsets =
+        if (active) list.layoutInfo.visibleItemsInfo.associate { it.key to it.offset }
+        else emptyMap()
+    private val clippedKey: Any? =
+        if (active) list.layoutInfo.visibleItemsInfo.firstOrNull()?.takeIf { it.offset < 0 }?.key
+        else null
+    private val clippedOffset: Int = clippedKey?.let { -(offsets[it] ?: 0) } ?: 0
+    private var clippedFraction: (() -> Float)? = null
+    private var userScrolled = false
+    private var requestedKey: Any? = null
+    private var requestedIndex = -1
+    private var lastSections: List<ChatListSection> = emptyList()
+
+    fun markUserScrolled() {
+        userScrolled = true
+        requestedKey = null
+    }
+
+    fun clippedHeight(key: String?): Int =
+        if (key != null && key == clippedKey && clippedFraction != null) clippedOffset else 0
+
+    @Composable
+    fun isAnchored(key: String?) =
+        remember(this, key) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                key != null &&
+                    (key == clippedKey ||
+                        list.layoutInfo.visibleItemsInfo.firstOrNull()?.key == key)
+            }
+        }
+
+    fun bindClippedFraction(key: String?, fraction: () -> Float) {
+        if (key != null && key == clippedKey && (clippedFraction != null || !userScrolled)) {
+            clippedFraction = fraction
+        }
+    }
+
+    fun clearClippedFraction(key: String?) {
+        if (key != null && key == clippedKey) clippedFraction = null
+    }
+
+    private fun targetOffset(key: Any): Int? {
+        val offset = offsets[key] ?: return null
+        val fraction = clippedFraction
+        if (key == clippedKey && fraction != null) {
+            return -(clippedOffset * fraction()).roundToInt()
+        }
+        return offset
+    }
+
+    private fun requestScroll(key: Any, index: Int, scrollOffset: Int) {
+        requestedKey = key
+        requestedIndex = index
+        list.requestScrollToItem(index, scrollOffset)
+    }
+
+    // Keep a clipped anchor aligned as its height changes, and undo automatic
+    // bottom-clamped scrolling as rows grow, until the user scrolls away.
+    fun sync(growing: Boolean) {
+        if (userScrolled || list.isScrollInProgress) {
+            if (list.isScrollInProgress) markUserScrolled()
+            return
+        }
+        val visible = list.layoutInfo.visibleItemsInfo
+        val clipped = clippedKey
+        val fraction = clippedFraction
+        if (clipped != null && fraction != null) {
+            val hidden = (clippedOffset * fraction()).roundToInt()
+            val item = visible.firstOrNull { it.key == clipped }
+            if (item != null) {
+                if (item.offset < -hidden || (growing && item.offset > -hidden)) {
+                    requestScroll(clipped, item.index, hidden)
+                    return
+                }
+            } else if (growing) {
+                val index =
+                    lastSections.findScrollAnchor(clipped, 0, allowCollapsedChat = false)?.index
+                if (index != null) {
+                    requestScroll(clipped, index, hidden)
+                    return
+                }
+            }
+        }
+        if (!growing || list.canScrollForward) return
+        for (item in visible) {
+            val target = targetOffset(item.key) ?: continue
+            if (item.offset <= target) return
+            requestScroll(item.key, item.index, -target)
+            return
+        }
+    }
+
+    fun retarget(sections: List<ChatListSection>, returning: Boolean) {
+        lastSections = sections
+        if (userScrolled || list.isScrollInProgress) {
+            if (list.isScrollInProgress) markUserScrolled()
+            return
+        }
+        val pendingKey = requestedKey
+        if (pendingKey != null) {
+            val target = targetOffset(pendingKey)
+            val index =
+                if (target != null)
+                    sections.findScrollAnchor(pendingKey, 0, allowCollapsedChat = false)?.index
+                else null
+            if (index != null && target != null) {
+                if (
+                    index != requestedIndex &&
+                        (returning || list.firstVisibleItemIndex == requestedIndex)
+                ) {
+                    requestScroll(pendingKey, index, -target)
+                }
+                return
+            }
+            requestedKey = null
+        }
+        if (!returning || list.canScrollForward) return
+        for (item in list.layoutInfo.visibleItemsInfo) {
+            val target = targetOffset(item.key) ?: continue
+            if (item.offset <= target) return
+            val index =
+                if (item.index == 0) item.index
+                else
+                    sections.findScrollAnchor(item.key, 0, allowCollapsedChat = false)?.index
+                        ?: continue
+            requestScroll(item.key, index, -target)
+            return
+        }
+    }
+}
+
+@Composable
+private fun Modifier.archiveSlot(
+    anchor: SwipeAnchor,
+    key: String?,
+    fraction: () -> Float,
+    opacity: () -> Float = fraction,
+    sharingSpace: List<ChatArchiveSwipe> = emptyList(),
+): Modifier {
+    // Scale the clipped portion of the first lazy item alongside its visible part
+    // so shrinking and rolling back stay continuous even across the list end.
+    if (key != null) {
+        SideEffect { anchor.bindClippedFraction(key, fraction) }
+        DisposableEffect(anchor, key) { onDispose { anchor.clearClippedFraction(key) } }
+    }
+    val anchored = anchor.isAnchored(key)
+    val siblings =
+        sharingSpace.takeWhile { it.thread.id != key }.map { it to anchor.isAnchored(it.thread.id) }
+    return clipToBounds()
+        .layout { measurable, constraints ->
+            val child = measurable.measure(constraints)
+            val clip = minOf(child.height, anchor.clippedHeight(key))
+            val available = child.height - clip
+            val progress = fraction()
+            var adjustment = 0f
+            if (progress > 0f && progress < 1f && siblings.isNotEmpty()) {
+                // Round the combined height once by accounting for the pixels
+                // already used by the other slots, excluding their clipped parts.
+                for ((swipe, siblingAnchored) in siblings) {
+                    val siblingClip =
+                        minOf(swipe.size.height, anchor.clippedHeight(swipe.thread.id))
+                    val height = (swipe.size.height - siblingClip).coerceAtLeast(0)
+                    val part =
+                        if (swipe.replacesProjectChat) swipe.handoffFraction else swipe.slotFraction
+                    adjustment +=
+                        height * part -
+                            visibleSlotHeight(height, part, siblingAnchored.value, adjustment)
+                }
+            }
+            val hidden = (clip * progress).roundToInt()
+            val visible = visibleSlotHeight(available, progress, anchored.value, adjustment)
+            layout(child.width, hidden + visible) {
+                child.place(0, hidden - clip)
+            }
+        }
+        .graphicsLayer { alpha = opacity() }
+}
+
+private class ClosingChats(private val swipes: List<ChatArchiveSwipe>) {
+    // A returning chat can take the place of a departing one. Their boundary
+    // stays full size while they still occupy a whole row between them.
+    private inline fun combined(fraction: (ChatArchiveSwipe) -> Float) =
+        swipes.fold(0f) { total, swipe -> total + fraction(swipe) }.coerceAtMost(1f)
+
+    fun slotFraction() = combined { it.slotFraction }
+
+    fun alpha() = combined { it.alpha() }
+}
+
+@Composable
+private fun Modifier.closingGroupSlot(
+    anchor: SwipeAnchor,
+    key: String?,
+    chats: ClosingChats,
+    overlap: List<ChatArchiveSwipe>,
+) = archiveSlot(anchor, key, chats::slotFraction, chats::alpha, sharingSpace = overlap)
+
+// A single stationary child keeps its group's boundary at full size.
+private fun List<ConfirmedChat>.closingSwipes(
+    swipes: Map<String, ChatArchiveSwipe>,
+    range: IntRange = indices,
+): ClosingChats? {
+    if (range.isEmpty() || range.last - range.first + 1 > swipes.size) return null
+    return ClosingChats(
+        range.map { index ->
+            swipes[this[index].id]?.takeIf { it.leavesFilter } ?: return null
+        },
+    )
+}
+
+@Composable
+private fun Modifier.pinnedDividerSlot(
+    anchor: SwipeAnchor,
+    section: ChatListSection,
+    swipes: Map<String, ChatArchiveSwipe>,
+    overlap: List<ChatArchiveSwipe>,
+): Modifier {
+    if (swipes.isEmpty()) return this
+    val threads = section.group.threads
+    val tail = section.pinTail
+    val pins = threads.closingSwipes(swipes, 0..tail)
+    val ordinary =
+        if (section.provisionalChats.isEmpty())
+            threads.closingSwipes(swipes, tail + 1..threads.lastIndex)
+        else null
+    val closing = pins ?: ordinary ?: return this
+    // A separator needs space for two rows. When both sides move, account for
+    // both losses so one returning row cannot reopen it under an exiting one.
+    val fraction: () -> Float =
+        if (pins != null && ordinary != null) {
+            { (pins.slotFraction() + ordinary.slotFraction() - 1f).coerceAtLeast(0f) }
+        } else closing::slotFraction
+    val opacity: () -> Float =
+        if (pins != null && ordinary != null) {
+            { minOf(pins.alpha(), ordinary.alpha()) }
+        } else closing::alpha
+    return archiveSlot(anchor, section.dividerKey, fraction, opacity, sharingSpace = overlap)
+}
+
+// Reveal the action from the bottom in the space vacated by the last closing child.
+private fun Modifier.replacingChat(swipe: ChatArchiveSwipe): Modifier =
     clipToBounds()
         .layout { measurable, constraints ->
             val child = measurable.measure(constraints)
-            layout(child.width, height(child.height)) { child.place(0, 0) }
+            val remaining = (child.height * swipe.slotFraction).roundToInt()
+            layout(child.width, child.height - remaining) { child.place(0, -remaining) }
         }
-        .graphicsLayer { alpha = opacity() }
+        .graphicsLayer { alpha = 1f - swipe.alpha() }
 
-private fun Modifier.pinnedDividerSlot(
-    threads: List<ConfirmedChat>,
-    pinTail: Int,
-    archiveSwipes: Map<String, ChatArchiveSwipe>,
-): Modifier {
-    val pinnedSwipes = buildList {
-        for (index in 0..pinTail) {
-            // A remaining pin keeps the boundary at full size, even when its host exits.
-            add(archiveSwipes[threads[index].id] ?: return this@pinnedDividerSlot)
+@Composable
+private fun NewProjectChatRow(enabled: Boolean, onClick: (() -> Unit)? = null) {
+    if (!enabled) ChatNotice(R.string.chat_project_empty)
+    val label: @Composable () -> Unit = {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                painterResource(R.drawable.ic_edit_square),
+                contentDescription = null,
+                tint =
+                    if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
+                    else LocalContentColor.current,
+                modifier = Modifier.size(ChatListLeadingIconSize),
+            )
+            Spacer(Modifier.width(ChatListLeadingIconGap))
+            Text(
+                stringResource(R.string.composer_new_project),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
-    // If all pins are exiting, retain the boundary through the last closing slot.
-    return archiveSlot(
-        height = { height -> pinnedSwipes.maxOf { it.slotHeight(height) } },
-        opacity = { pinnedSwipes.maxOf { it.alpha() } },
-    )
+    if (onClick == null) {
+        ListItem(modifier = Modifier.fillMaxWidth()) { label() }
+    } else {
+        WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface, inset = ChatListRowFocusInset) {
+            ListItem(
+                onClick = onClick,
+                enabled = enabled,
+                shapes = chatRowShapes(),
+                modifier =
+                    Modifier.fillMaxWidth().cancelClickOnRowSwipe().semantics {
+                        role = Role.Button
+                    },
+            ) {
+                label()
+            }
+        }
+    }
 }
 
 @Composable
@@ -1096,21 +1541,32 @@ private fun KeepChatListProjectAnchor(
     SideEffect {
         if (previous.ids == projectIds) return@SideEffect
         previous.ids = projectIds
-        if (
-            listState.isScrollInProgress ||
-                (listState.canScrollBackward && !listState.canScrollForward)
-        ) {
-            return@SideEffect
-        }
         // A folded Project can move a chat beyond Compose's nearby-key index.
-        val firstIndex = listState.firstVisibleItemIndex
-        val first =
-            listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == firstIndex }
-                ?: return@SideEffect
+        val first = listState.firstAnchorItem() ?: return@SideEffect
         val anchor =
             findAnchor(first.key, listState.firstVisibleItemScrollOffset) ?: return@SideEffect
         listState.requestScrollToItem(anchor.index, anchor.offset)
     }
+}
+
+private fun LazyListState.firstAnchorItem(): LazyListItemInfo? {
+    if (isScrollInProgress || (canScrollBackward && !canScrollForward)) return null
+    val index = firstVisibleItemIndex
+    if (index == 0) return null // The list header never moves.
+    return layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+}
+
+private fun LazyListState.keepInterruptedSwipeAnchor(sections: List<ChatListSection>) {
+    val first = firstAnchorItem() ?: return
+    if (sections.findScrollAnchor(first.key, 0) != null) return
+    // Sync can remove a clipped child and its divider together. Anchor the next
+    // surviving row only if the old index would scroll past its replacement.
+    val next =
+        layoutInfo.visibleItemsInfo.firstNotNullOfOrNull { item ->
+            if (item.index > first.index) sections.findScrollAnchor(item.key, -item.offset)
+            else null
+        } ?: return
+    if (next.index <= first.index) requestScrollToItem(next.index, next.offset)
 }
 
 private fun List<ChatListSection>.findScrollAnchor(
@@ -1125,7 +1581,11 @@ private fun List<ChatListSection>.findScrollAnchor(
         if (project != null) {
             if (key == projectRowKey(project.id)) return ChatListScrollAnchor(row, offset)
             row++
+            if (section.showsEmptyProjectAction && key == projectActionKey(project.id))
+                return ChatListScrollAnchor(row, offset)
         }
+        if (key == section.dividerKey)
+            return ChatListScrollAnchor(row + section.pinTail + 1, offset)
         val threads = section.group.threads
         val pending = section.provisionalChats
         val threadIndex = threads.indexOfFirst { it.id == key }
@@ -1140,11 +1600,9 @@ private fun List<ChatListSection>.findScrollAnchor(
                     threadIndex >= firstPending -> threadIndex + pending.size
                     else -> threadIndex
                 }
-            return ChatListScrollAnchor(row + chatIndex, offset)
+            return ChatListScrollAnchor(row + section.childItemOffset(chatIndex), offset)
         }
-        if (!section.collapsed) {
-            row += if (section.showsEmptyProjectAction) 1 else threads.size + pending.size
-        }
+        row += section.childItemOffset(section.childRowCount)
     }
     return null
 }
@@ -1267,6 +1725,8 @@ internal fun DeleteProjectDialog(
 
 private fun projectRowKey(id: String) = "group_$id"
 
+private fun projectActionKey(id: String) = "project_actions_$id"
+
 @Composable
 private fun ProjectRow(
     name: String,
@@ -1291,7 +1751,6 @@ private fun ProjectRow(
     onMoveFocusFinished: (ProjectMoveFocus) -> Unit,
 ) {
     val collapsed = activity != null
-    val status = activity?.status ?: ChatRowStatus.None
     val colors = MaterialTheme.colorScheme
     val locale = LocalConfiguration.current.locales[0]
     val number = remember(locale) { NumberFormat.getIntegerInstance(locale) }
@@ -1375,49 +1834,7 @@ private fun ProjectRow(
                             }
                         },
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        painterResource(
-                            if (collapsed) R.drawable.ic_folder else R.drawable.ic_folder_open,
-                        ),
-                        contentDescription = null,
-                        tint = colors.onSurfaceVariant,
-                        modifier = Modifier.size(ChatListLeadingIconSize),
-                    )
-                    Spacer(Modifier.width(ChatListLeadingIconGap))
-                    Row(
-                        Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            name,
-                            Modifier.weight(1f, fill = false),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            fontWeight =
-                                if (status == ChatRowStatus.Unread) FontWeight.SemiBold
-                                else FontWeight.Normal,
-                        )
-                        if (archived) {
-                            Text(
-                                stringResource(R.string.chat_archived),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
-                            )
-                        }
-                        Icon(
-                            painterResource(
-                                if (collapsed) R.drawable.ic_chevron_right
-                                else R.drawable.ic_expand_more,
-                            ),
-                            contentDescription = null,
-                            tint = colors.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                    ChatStatusGlyph(status, runningFrame, row)
-                }
+                ProjectRowContent(name, archived, activity, runningFrame, row)
             }
         }
         if (menuOpen && canOpenMenu) {
@@ -1473,6 +1890,58 @@ private fun ProjectRow(
 }
 
 @Composable
+private fun ProjectRowContent(
+    name: String,
+    archived: Boolean,
+    activity: ProjectActivity?,
+    runningFrame: LongState,
+    row: Int,
+) {
+    val collapsed = activity != null
+    val status = activity?.status ?: ChatRowStatus.None
+    val colors = MaterialTheme.colorScheme
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            painterResource(if (collapsed) R.drawable.ic_folder else R.drawable.ic_folder_open),
+            contentDescription = null,
+            tint = colors.onSurfaceVariant,
+            modifier = Modifier.size(ChatListLeadingIconSize),
+        )
+        Spacer(Modifier.width(ChatListLeadingIconGap))
+        Row(
+            Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                name,
+                Modifier.weight(1f, fill = false),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                fontWeight =
+                    if (status == ChatRowStatus.Unread) FontWeight.SemiBold else FontWeight.Normal,
+            )
+            if (archived) {
+                Text(
+                    stringResource(R.string.chat_archived),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+            Icon(
+                painterResource(
+                    if (collapsed) R.drawable.ic_chevron_right else R.drawable.ic_expand_more,
+                ),
+                contentDescription = null,
+                tint = colors.onSurfaceVariant,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        ChatStatusGlyph(status, runningFrame, row)
+    }
+}
+
+@Composable
 private fun Modifier.contextMenuInput(openMenu: (() -> Unit)?): Modifier {
     val latestOpenMenu by rememberUpdatedState(openMenu)
     return onKeyEvent {
@@ -1514,7 +1983,7 @@ private fun ChatRow(
     enabled: Boolean,
     modifier: Modifier,
     archiveSwipe: ChatArchiveSwipe?,
-    commitArchive: (ChatRowAction, Float, Int) -> Unit,
+    commitArchive: (ChatRowAction, Float, IntSize) -> Unit,
     deleteDialogOpen: Boolean,
     undoFocus: FocusRequester?,
     rename: (Boolean) -> Unit,

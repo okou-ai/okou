@@ -45,7 +45,7 @@ mod event_delivery_budget_tests;
 mod exec_boundary;
 mod heartbeat_monitor;
 mod jsonl_result;
-mod line_reader;
+pub(crate) mod line_reader;
 mod live_context;
 mod message_event_delivery;
 mod native_child;

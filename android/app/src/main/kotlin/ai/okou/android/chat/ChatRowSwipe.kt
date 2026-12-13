@@ -43,6 +43,8 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -56,6 +58,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
@@ -77,43 +80,75 @@ internal class ChatArchiveSwipe(
     val action: ChatRowAction,
     val leavesFilter: Boolean,
     initialOffset: Float,
-    private val width: Int,
+    val size: IntSize,
+    val wasLastProjectChild: Boolean,
 ) {
+    val replacesProjectChat = wasLastProjectChild && action == ChatRowAction.Archive
+
     var offset by mutableFloatStateOf(initialOffset)
         private set
 
-    private var slotFraction by mutableFloatStateOf(1f)
-    private var opacity by mutableFloatStateOf(1f)
+    var slotFraction by mutableFloatStateOf(1f)
+        private set
 
-    fun slotHeight(height: Int): Int = (height * slotFraction).roundToInt()
+    var handoffFraction by mutableFloatStateOf(1f)
+        private set
+
+    private var opacity by mutableFloatStateOf(1f)
 
     fun alpha(): Float = opacity
 
-    suspend fun settle(exit: Boolean) = coroutineScope {
-        launch {
-            animate(
-                offset,
-                if (exit) -width.toFloat() else 0f,
-                animationSpec = if (exit) swipeExit else swipeReturn,
-            ) { value, _ ->
-                offset = value
-            }
+    fun keepVisibleSlot(): Boolean {
+        val pixel = 1f / size.height
+        if (replacesProjectChat) {
+            if (handoffFraction >= pixel) return false
+            handoffFraction = pixel
+            return true
         }
-        launch {
-            animate(slotFraction, if (exit) 0f else 1f, animationSpec = swipeReturn) { value, _ ->
-                slotFraction = value
-            }
-        }
-        launch {
-            animate(
-                opacity,
-                if (exit) 0f else 1f,
-                animationSpec = if (exit) swipeExit else swipeReturn,
-            ) { value, _ ->
-                opacity = value
-            }
-        }
+        if (slotFraction >= pixel) return false
+        slotFraction = pixel
+        return true
     }
+
+    suspend fun settle(exit: Boolean, keepAction: Boolean, onStep: (Boolean) -> Unit) =
+        coroutineScope {
+            launch {
+                animate(
+                    offset,
+                    if (exit) -size.width.toFloat() else 0f,
+                    animationSpec = if (exit) swipeExit else swipeReturn,
+                ) { value, _ ->
+                    offset = value
+                }
+            }
+            launch {
+                animate(slotFraction, if (exit) 0f else 1f, animationSpec = swipeReturn) { value, _
+                    ->
+                    val previous = slotFraction
+                    slotFraction = value
+                    if (value != previous) onStep(value > previous)
+                }
+            }
+            // If a sibling returns, give it back the space reserved for the Project action.
+            val target = if (exit && !keepAction) 0f else 1f
+            if (replacesProjectChat && handoffFraction != target)
+                launch {
+                    animate(handoffFraction, target, animationSpec = swipeReturn) { value, _ ->
+                        val previous = handoffFraction
+                        handoffFraction = value
+                        if (value != previous) onStep(value > previous)
+                    }
+                }
+            launch {
+                animate(
+                    opacity,
+                    if (exit) 0f else 1f,
+                    animationSpec = if (exit) swipeExit else swipeReturn,
+                ) { value, _ ->
+                    opacity = value
+                }
+            }
+        }
 }
 
 internal data class SwipeReveal(val offset: Float = 0f, val ready: Boolean = false) {
@@ -125,6 +160,22 @@ internal data class SwipeReveal(val offset: Float = 0f, val ready: Boolean = fal
 
 private fun Offset.reachesSwipeThreshold(threshold: Float): Boolean =
     abs(x) >= maxOf(threshold, SwipeHorizontalRatio * abs(y))
+
+// Consume the horizontal drag at touch slop so a ListItem cannot treat its release as a tap.
+private suspend fun AwaitPointerEventScope.awaitRowSwipe(down: PointerInputChange) =
+    awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ ->
+        if (change.id != down.id) return@awaitHorizontalTouchSlopOrCancellation
+        val delta = change.position - down.position
+        if (abs(delta.x) >= SwipeHorizontalRatio * abs(delta.y)) change.consume()
+    }
+
+internal fun Modifier.cancelClickOnRowSwipe(): Modifier =
+    pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            if (down.type == PointerType.Touch) awaitRowSwipe(down)
+        }
+    }
 
 private fun resistedSwipeOffset(drag: Float, start: Float, limit: Float): Float {
     val extra = abs(drag) - start
@@ -140,7 +191,7 @@ internal fun ChatRowSwipe(
     performAction: (ChatRowAction) -> Unit,
     modifier: Modifier = Modifier,
     archiveSwipe: ChatArchiveSwipe? = null,
-    commitArchive: ((ChatRowAction, Float, Int) -> Unit)? = null,
+    commitArchive: ((ChatRowAction, Float, IntSize) -> Unit)? = null,
     content: @Composable (Modifier) -> Unit,
 ) =
     ListRowSwipe(
@@ -152,12 +203,12 @@ internal fun ChatRowSwipe(
         icon = ChatRowAction::icon,
         committedAction = archiveSwipe?.action,
         committedReveal = archiveSwipe?.let { SwipeReveal(it.offset, ready = true) },
-        onCommit = { action, offset, width ->
+        onCommit = { action, offset, size ->
             if (
                 commitArchive != null &&
                     (action == ChatRowAction.Archive || action == ChatRowAction.Unarchive)
             ) {
-                commitArchive(action, offset, width)
+                commitArchive(action, offset, size)
             } else performAction(action)
         },
         content = content,
@@ -173,7 +224,7 @@ internal fun <T : Any> ListRowSwipe(
     modifier: Modifier = Modifier,
     committedAction: T? = null,
     committedReveal: SwipeReveal? = null,
-    onCommit: ((T, Float, Int) -> Unit)? = null,
+    onCommit: ((T, Float, IntSize) -> Unit)? = null,
     content: @Composable (Modifier) -> Unit,
 ) {
     val action by rememberUpdatedState(performAction)
@@ -197,7 +248,7 @@ internal fun <T : Any> ListRowSwipe(
         }
     }
     val input =
-        if (startAction == null && endAction == null) Modifier
+        if (startAction == null && endAction == null) Modifier.cancelClickOnRowSwipe()
         else
             Modifier.pointerInput(startAction, endAction, direction, leftEdge, rightEdge) {
                 val directionSign = if (direction == LayoutDirection.Ltr) 1f else -1f
@@ -226,21 +277,14 @@ internal fun <T : Any> ListRowSwipe(
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val x = windowX + down.position.x
                     if (
-                        returning ||
-                            down.type != PointerType.Touch ||
+                        down.type != PointerType.Touch ||
                             x < leftEdge ||
                             x >= view.width - rightEdge
                     )
                         return@awaitEachGesture
-                    val start =
-                        awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ ->
-                            if (change.id != down.id) return@awaitHorizontalTouchSlopOrCancellation
-                            val delta = change.position - down.position
-                            // Cancel the row click even on a side without a swipe action.
-                            if (abs(delta.x) >= SwipeHorizontalRatio * abs(delta.y)) {
-                                change.consume()
-                            }
-                        } ?: return@awaitEachGesture
+                    val settling = returning
+                    val start = awaitRowSwipe(down) ?: return@awaitEachGesture
+                    if (settling) return@awaitEachGesture
                     try {
                         var lastDrag = start.position - down.position
                         updateReveal(lastDrag)
@@ -260,7 +304,7 @@ internal fun <T : Any> ListRowSwipe(
                                     reveal = SwipeReveal()
                                     val onRelease = commit
                                     if (onRelease == null) action(releasedAction)
-                                    else onRelease(releasedAction, offset, size.width)
+                                    else onRelease(releasedAction, offset, size)
                                 }
                                 break
                             }

@@ -707,6 +707,65 @@ describe("Native Computer Use session authentication", () => {
     };
   }
 
+  it("keeps older shareable hosts on Pipe and hides unsupported shells", async () => {
+    const { owner, oauthHeaders } = standaloneOwner();
+    const host = {
+      installationId: randomUUID(),
+      hostName: "Legacy node",
+      appVersion: "1.12.0",
+      osVersion: "Linux",
+      permissions: { accessibility: false, screenRecording: false },
+    };
+    const enrolled = await accept(
+      sessionHosts().enroll({ headers: oauthHeaders, body: host }),
+      [200],
+    );
+    const {
+      body: { hostId: connectionId },
+    } = await accept(
+      sessionHosts().register({
+        headers: { authorization: "Bearer " + enrolled.body.hostCredential },
+        body: {
+          ...host,
+          livenessMode: "presence",
+          presenceOnly: true,
+          supportedCapabilities: [
+            "node.tunnel.v2",
+            "node.team.v1",
+            "node.webrtc.v1",
+            "node.resources.v1",
+          ],
+        },
+      }),
+      [200],
+    );
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: "node" }],
+    });
+    await updateFeatureSwitchesForUser(context, owner, {
+      [FeatureSwitchKey.NodeWebRtc]: true,
+      [FeatureSwitchKey.WebTerminal]: true,
+    });
+    signInDesktop(owner);
+    const node = setupApp({ context, routes: nodeTunnelRoutes })(
+      nodeTunnelContract,
+    );
+    const headers = sessionHeaders;
+    const pipe = await accept(
+      node.createPipe({
+        headers,
+        body: { connectionId, services: ["svc:fs"] },
+      }),
+      [200],
+    );
+    expect(pipe.body.webRtcToken).toBeUndefined();
+    const unsupported = await accept(
+      node.openTerminal({ headers, body: { connectionId } }),
+      [409],
+    );
+    expect(unsupported.body.error.code).toBe("HOST_UNSUPPORTED");
+  });
+
   it("shares an enrolled node without inheriting grants and waits for per-service relay revocation", async () => {
     const { owner, oauthHeaders } = standaloneOwner();
     const recipient = {
@@ -744,6 +803,8 @@ describe("Native Computer Use session authentication", () => {
             "node.team.v1",
             "node.resources.v1",
             "node.webrtc.v1",
+            "node.webrtc.managed.v1",
+            "node.terminal.v1",
           ],
         },
       }),
@@ -756,6 +817,7 @@ describe("Native Computer Use session authentication", () => {
     const params = { deviceId: connectionId };
     for (const actor of [owner, recipient]) {
       await updateFeatureSwitchesForUser(context, actor, {
+        [FeatureSwitchKey.WebTerminal]: true,
         [FeatureSwitchKey.NodeWebRtc]: true,
       });
     }
@@ -787,6 +849,10 @@ describe("Native Computer Use session authentication", () => {
     await allow();
     signInDesktop(recipient);
     await expect(list()).resolves.toBeUndefined();
+    const terminal = () => {
+      return node.openTerminal({ headers, body: { connectionId } });
+    };
+    await accept(terminal(), [404]);
     setAuthToken(owner, "sess_" + owner.userId);
     await accept(
       devices.setSharing({
@@ -799,6 +865,7 @@ describe("Native Computer Use session authentication", () => {
     signInDesktop(recipient);
     await expect(list()).resolves.toMatchObject({
       sharedWithMe: true,
+      connections: [expect.objectContaining({ supportsTerminal: true })],
       services: expect.arrayContaining([
         { service: "fs", action: "ask", expiresAt: null },
       ]),
@@ -819,6 +886,29 @@ describe("Native Computer Use session authentication", () => {
         body: { service: "desktop", action: "allow", expiresIn: "always" },
       }),
       [404],
+    );
+    const view = (await accept(terminal(), [200])).body;
+    expect(view.authorization.localPort).toBeNull();
+    expect(view.grant.sub).toBe(owner.orgId + ":" + recipient.userId);
+    expect(view.grant.webRtcToken).toBeTruthy();
+    const terminalClaims: unknown = JSON.parse(
+      Buffer.from(
+        view.authorization.ticket.split(".")[1] ?? "",
+        "base64url",
+      ).toString(),
+    );
+    expect(terminalClaims).toMatchObject({
+      owner: true,
+      aud: connectionId,
+      scope: ["svc:terminal"],
+      link: `relay:${view.grant.sub}:${view.grant.port}`,
+    });
+    await accept(
+      node.createTicket({
+        headers,
+        body: { connectionId, services: ["svc:exec"] },
+      }),
+      [403],
     );
     await accept(ticket(), [403]);
     await accept(
@@ -849,7 +939,7 @@ describe("Native Computer Use session authentication", () => {
       [200],
     );
     expect(pipe.body.sub).toBe(owner.orgId + ":" + recipient.userId);
-    expect(pipe.body.webRtcToken).toBeUndefined();
+    expect(pipe.body.webRtcToken).toBeTruthy();
     let available = false;
     const closed: string[] = [];
     server.use(
@@ -882,7 +972,7 @@ describe("Native Computer Use session authentication", () => {
       node.createPipe({ headers, body: { connectionId } }),
       [200],
     );
-    expect(ownerPipe.body.webRtcToken).toBeUndefined();
+    expect(ownerPipe.body.webRtcToken).toBeTruthy();
     await accept(revoke(), [204]);
     expect(closed).not.toContain(ownerPipe.body.pipeId);
     const snapshot = await accept(
@@ -913,10 +1003,12 @@ describe("Native Computer Use session authentication", () => {
       devices.setSharing({ headers, params, body: { scope: "private" } }),
       [204],
     );
-    expect(closed.at(-1)).toBe(another.body.pipeId);
+    expect(closed).toContain(another.body.pipeId);
+    expect(closed).toContain(view.grant.pipeId);
     expect(closed).not.toContain(ownerPipe.body.pipeId);
     signInDesktop(recipient);
     await accept(ticket(), [404]);
+    await accept(terminal(), [404]);
     signInDesktop(owner);
     await accept(
       devices.setSharing({ headers, params, body: { scope: "organization" } }),

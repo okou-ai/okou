@@ -134,7 +134,8 @@ impl Cipher {
 async fn handshake(
     stream: &mut (impl AsyncRead + AsyncWrite + Unpin),
     secret: [u8; 32],
-) -> io::Result<(Cipher, Cipher, TcpStream)> {
+    purpose: &[u8],
+) -> io::Result<(Cipher, Cipher)> {
     let mut client = [0; 65];
     stream.read_exact(&mut client).await?;
     let private =
@@ -142,7 +143,7 @@ async fn handshake(
     let public = private.compute_public_key().map_err(invalid)?;
     stream.write_all(public.as_ref()).await?;
     let peer = UnparsedPublicKey::new(&ECDH_P256, client);
-    let (mut rx, mut tx) = agreement::agree_ephemeral(private, peer, Unspecified, |shared| {
+    let (mut rx, tx) = agreement::agree_ephemeral(private, peer, Unspecified, |shared| {
         let prk = hkdf::Salt::new(hkdf::HKDF_SHA256, &secret).extract(shared);
         let mut material = [0; 64];
         struct KeyPair;
@@ -151,16 +152,14 @@ async fn handshake(
                 64
             }
         }
-        prk.expand(&[b"okou-vnc-v1", &client, public.as_ref()], KeyPair)?
+        prk.expand(&[purpose, &client, public.as_ref()], KeyPair)?
             .fill(&mut material)?;
         Ok((Cipher::new(&material[..32])?, Cipher::new(&material[32..])?))
     })
     .map_err(invalid)?;
     // Require proof of possession before touching the local service.
     rx.receive(stream, &mut [0; TAG]).await?;
-    let socket = TcpStream::connect(("127.0.0.1", 5900)).await?;
-    tx.send(stream, &[]).await?;
-    Ok((rx, tx, socket))
+    Ok((rx, tx))
 }
 
 pub(super) async fn serve(
@@ -168,11 +167,38 @@ pub(super) async fn serve(
     secret: [u8; 32],
     opened: impl FnOnce(),
 ) -> io::Result<()> {
-    let (mut rx, mut tx, mut socket) =
-        timeout(Duration::from_secs(10), handshake(&mut stream, secret)).await??;
+    let (rx, tx, socket) = timeout(Duration::from_secs(10), async {
+        let (rx, tx) = handshake(&mut stream, secret, b"okou-vnc-v1").await?;
+        let socket = TcpStream::connect(("127.0.0.1", 5900)).await?;
+        Ok::<_, io::Error>((rx, tx, socket))
+    })
+    .await??;
     opened();
+    bridge(stream, rx, tx, socket).await
+}
+
+pub(super) async fn terminal_link(
+    mut stream: impl AsyncRead + AsyncWrite + Unpin,
+    secret: [u8; 32],
+    socket: tokio::io::DuplexStream,
+) -> io::Result<()> {
+    let (rx, tx) = timeout(
+        Duration::from_secs(10),
+        handshake(&mut stream, secret, b"okou-terminal-v1"),
+    )
+    .await??;
+    bridge(stream, rx, tx, socket).await
+}
+
+async fn bridge(
+    mut stream: impl AsyncRead + AsyncWrite + Unpin,
+    mut rx: Cipher,
+    mut tx: Cipher,
+    socket: impl AsyncRead + AsyncWrite + Unpin,
+) -> io::Result<()> {
+    tx.send(&mut stream, &[]).await?;
     let (mut input, mut output) = tokio::io::split(stream);
-    let (mut reader, mut writer) = socket.split();
+    let (mut reader, mut writer) = tokio::io::split(socket);
     let upstream = async {
         let mut buffer = vec![0; MAX_RECORD + TAG];
         loop {

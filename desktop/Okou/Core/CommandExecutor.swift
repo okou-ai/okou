@@ -6,6 +6,7 @@ public actor CommandExecutor {
     NodeProcessManager.nodeTunnelCapability,
     "node.webrtc.v1",
     "node.resources.v1",
+    "node.terminal.v1",
   ]
   public let directories: DirectoryBrowser
   public let node: NodeProcessManager

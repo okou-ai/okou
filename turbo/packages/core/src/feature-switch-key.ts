@@ -45,5 +45,6 @@ export enum FeatureSwitchKey {
   CloudBrowserPanel = "cloudBrowserPanel",
   ToolsSettingsCards = "toolsSettingsCards",
   UsageSubscriptionTokens = "usageSubscriptionTokens",
+  WebTerminal = "webTerminal",
   NodeWebRtc = "nodeWebRtc",
 }

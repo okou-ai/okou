@@ -1,4 +1,9 @@
 import { standaloneDesktopId$ } from "../../signals/remote-desktop.ts";
+import {
+  terminalConnection$,
+  terminalEnabled$,
+} from "../../signals/remote-terminal.ts";
+import { StandaloneTerminal } from "./remote-terminal.tsx";
 import { StandaloneDesktop } from "./remote-desktop.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import { selectedRemoteDeviceId$ } from "../../signals/remote-devices.ts";
@@ -1155,6 +1160,11 @@ function RemoteAccessDialogs() {
 
 export function ConnectorsPage() {
   const desktopId = useGet(standaloneDesktopId$);
+  const terminalId = useGet(terminalConnection$);
+  const terminalEnabled = useLastResolved(terminalEnabled$);
+  if (terminalEnabled && terminalId) {
+    return <StandaloneTerminal key={terminalId} connectionId={terminalId} />;
+  }
   if (desktopId) {
     return <StandaloneDesktop key={desktopId} connectionId={desktopId} />;
   }

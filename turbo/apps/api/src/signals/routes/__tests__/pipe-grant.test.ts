@@ -295,6 +295,7 @@ describe("Node tunnel grants", () => {
           "node.tunnel.v2",
           "node.delegate.v1",
           "node.resources.v1",
+          "node.terminal.v1",
           "node.webrtc.v1",
         ],
       },
@@ -530,6 +531,9 @@ describe("Node tunnel grants", () => {
       expect(revoked.body.error.code).toBe("REMOTE_DEVICE_ACCESS_REQUIRED");
     }
 
+    await updateFeatureSwitchesForUser(context, memberIdentity, {
+      [FeatureSwitchKey.WebTerminal]: true,
+    });
     const request = {
       headers: { authorization: "Bearer clerk-session" },
       params: { deviceId: directDevice.id },
@@ -551,6 +555,20 @@ describe("Node tunnel grants", () => {
         return device.id === directDevice.id;
       }),
     ).toMatchObject({ unifiedAccess: true, accessAllowed: false });
+    const openTerminal = () => {
+      return tunnel.openTerminal({
+        headers: agentHeaders,
+        body: { connectionId: directHost.hostId },
+      });
+    };
+    await accept(openTerminal(), [403]);
+    await accept(
+      tunnel.openTerminal({
+        headers: request.headers,
+        body: { connectionId: directHost.hostId },
+      }),
+      [200],
+    );
     await accept(
       tunnel.createTicket({ headers: agentHeaders, body: tunnelTicketBody }),
       [403],
@@ -583,6 +601,7 @@ describe("Node tunnel grants", () => {
       [204],
     );
     await accept(remoteDevices.setServiceAccess(approval), [404]);
+    await accept(openTerminal(), [403]);
     await accept(
       tunnel.createTicket({ headers: agentHeaders, body: tunnelTicketBody }),
       [403],
@@ -604,6 +623,21 @@ describe("Node tunnel grants", () => {
       [204],
     );
     await accept(resources(), [200]);
+    const authorizedTerminal = (await accept(openTerminal(), [200])).body;
+    expect(authorizedTerminal.authorization).not.toHaveProperty("threadId");
+    const terminalClaims: unknown = JSON.parse(
+      Buffer.from(
+        authorizedTerminal.authorization.ticket.split(".")[1] ?? "",
+        "base64url",
+      ).toString(),
+    );
+    expect(terminalClaims).toMatchObject({
+      scope: ["svc:terminal"],
+      aud: directHost.hostId,
+      access_exp: expect.any(Number),
+    });
+    expect(terminalClaims).not.toHaveProperty("owner");
+
     await accept(
       tunnel.createTicket({ headers: agentHeaders, body: tunnelTicketBody }),
       [200],
@@ -626,5 +660,13 @@ describe("Node tunnel grants", () => {
     ])) {
       expect(offline.body.error.code).toBe("HOST_OFFLINE");
     }
+    await runs.requestCancelRun(member, authorizedLaunch.runId, [200]);
+    await webhooks.requestAgentComplete(
+      { runId: authorizedLaunch.runId, exitCode: 1, error: "Run cancelled" },
+      { authorization: `Bearer ${authorizedExec.sandboxToken}` },
+      [200],
+    );
+    activeRuns.delete(authorizedLaunch.runId);
+    await accept(openTerminal(), [403]);
   });
 });
