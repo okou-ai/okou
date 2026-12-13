@@ -62,6 +62,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
@@ -149,12 +150,25 @@ internal class ChatListArchiveSwipeTest : ChatListInteractionFixture() {
         assertPinnedArchiveMotion(remainingPin = null)
     }
 
-    private fun assertPinnedArchiveMotion(remainingPin: ConfirmedChat?) {
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    fun scrolledPinKeepsItsSeparatorWithTheEarlierPinOffscreen() {
+        assertPinnedArchiveMotion(
+            remainingPin = chat(MENU_CHAT_C, "Earlier pin", MENU_TEST_DATE),
+            scrollToPin = true,
+        )
+    }
+
+    private fun assertPinnedArchiveMotion(
+        remainingPin: ConfirmedChat?,
+        scrollToPin: Boolean = false,
+    ) {
         val pinned = chat(MENU_CHAT_A, "Outgoing pin", MENU_TEST_DATE)
         val ordinary = chat(MENU_CHAT_B, "Ordinary chat")
+        val following = if (scrollToPin) List(8) { chat("next-$it", "Next $it") } else emptyList()
         val initial =
             ChatListUiState(
-                threads = listOfNotNull(remainingPin, pinned, ordinary),
+                threads = listOfNotNull(remainingPin, pinned, ordinary) + following,
                 confirmedAt = 100L,
                 source = ChatListSource.Network,
             )
@@ -166,13 +180,21 @@ internal class ChatListArchiveSwipeTest : ChatListInteractionFixture() {
                 uiState.value =
                     initial.copy(
                         threads =
-                            listOfNotNull(remainingPin, pinned.copy(archived = true), ordinary),
+                            listOfNotNull(remainingPin, pinned.copy(archived = true), ordinary) +
+                                following,
                     )
                 true
             },
         )
         val outgoing = compose.onNodeWithTag("chat_$MENU_CHAT_A")
         val neighbor = compose.onNodeWithTag("chat_$MENU_CHAT_B")
+        if (scrollToPin) {
+            val list = compose.onNodeWithTag("chat_list").performScrollToIndex(2)
+            assertEquals(
+                list.getUnclippedBoundsInRoot().top,
+                outgoing.getUnclippedBoundsInRoot().top,
+            )
+        }
         val outgoingBounds = outgoing.getUnclippedBoundsInRoot()
         val originalTop = neighbor.getUnclippedBoundsInRoot().top
         assertTrue(originalTop > outgoingBounds.bottom)
@@ -180,31 +202,13 @@ internal class ChatListArchiveSwipeTest : ChatListInteractionFixture() {
         val expectedTop =
             if (remainingPin == null) outgoingBounds.top else originalTop - outgoingHeight
 
-        compose.mainClock.autoAdvance = false
-        try {
-            outgoing.performTouchInput { swipe(center, center - Offset(96.dp.toPx(), 0f)) }
-            val positions =
-                List(20) {
-                    compose.mainClock.advanceTimeByFrame()
-                    neighbor.getUnclippedBoundsInRoot().top
-                }
-            assertTrue(
-                "Expected a visible transition: $positions",
-                positions.any {
-                    it > expectedTop && it < originalTop
-                },
-            )
-            assertTrue(
-                "The ordinary row moved down: $positions",
-                positions.zipWithNext().all { (before, after) ->
-                    after <= before
-                },
-            )
-            assertEquals(expectedTop.value, positions.last().value, 0.1f)
-            outgoing.assertDoesNotExist()
-        } finally {
-            compose.mainClock.autoAdvance = true
-        }
+        val positions = swipeAndTrackNextRow()
+        assertTrue(
+            "Expected a visible transition: $positions",
+            positions.any { it > expectedTop && it < originalTop },
+        )
+        assertSmoothClose(positions, expectedTop)
+        outgoing.assertDoesNotExist()
     }
 
     @Test
@@ -260,8 +264,15 @@ internal class ChatListArchiveSwipeTest : ChatListInteractionFixture() {
                 true
             },
         )
-        val target = compose.onNodeWithTag("chat_$MENU_CHAT_C").getUnclippedBoundsInRoot().bottom
-        assertSmoothClose(swipeAndTrackNextRow(), target)
+        val pinRow = compose.onNodeWithTag("chat_$MENU_CHAT_C")
+        val target = pinRow.getUnclippedBoundsInRoot().bottom
+        val positions = swipeAndTrackNextRow {
+            pinRow.performSemanticsAction(SemanticsActions.OnLongClick)
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithText("Unpin chat").assertIsDisplayed()
+        }
+        assertSmoothClose(positions, target)
+        compose.onNodeWithText("Unpin chat").assertIsDisplayed()
     }
 
     @Test

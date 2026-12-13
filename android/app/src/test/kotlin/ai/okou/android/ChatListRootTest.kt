@@ -1313,8 +1313,17 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
                     extra = if (index <= 160) ",\"projectId\":\"$CHAT_PROJECT\"" else "",
                 )
             }
+        // The anchor sits below a pin and its separator both before and after Project metadata.
+        val pin =
+            chatEventWire(
+                seq = 191,
+                thread = "62000000-0000-4000-8000-000000000190",
+                kind = "pinned",
+                extra = ",\"pinOrder\":\"a0\"",
+            )
         app.fixture.events = { request ->
-            val events = if (request.requestUrl?.queryParameter("sinceSeqId") == null) rows else ""
+            val events =
+                if (request.requestUrl?.queryParameter("sinceSeqId") == null) "$rows,$pin" else ""
             jsonResponse("""{"events":[$events],"hasMore":false}""")
         }
         try {

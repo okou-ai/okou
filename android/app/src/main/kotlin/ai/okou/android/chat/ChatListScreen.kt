@@ -40,6 +40,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Badge
@@ -802,16 +804,40 @@ internal fun ChatListScreen(
                             }
                         }
                     }
-                    if (!section.collapsed) {
-                        val pinTail = section.pinTail
-                        val firstPending = pinTail + 1
+                    if (!section.collapsed && !section.showsEmptyProjectAction) {
+                        val firstPending = section.pinTail + 1
                         fun confirmedIndex(index: Int) =
                             if (index < firstPending) index else index - pending.size
-                        items(
-                            group.threads.size + pending.size,
+                        fun LazyItemScope.childModifier(swiping: Boolean): Modifier {
+                            val item =
+                                Modifier.animateItem(
+                                    fadeInSpec =
+                                        projectChildFade.takeIf {
+                                            project != null && project.id in newlyExpanded
+                                        },
+                                    placementSpec = placement,
+                                    fadeOutSpec =
+                                        projectChildFade.takeIf { project != null && !swiping },
+                                )
+                            return if (group.projectId == null) item
+                            else item.projectChildIndent(outline)
+                        }
+                        chatItems(
+                            section,
                             key = { index ->
                                 pending.getOrNull(index - firstPending)?.threadId
                                     ?: group.threads[confirmedIndex(index)].id
+                            },
+                            divider = {
+                                HorizontalDivider(
+                                    childModifier(swiping = false)
+                                        .pinnedDividerSlot(section, archiveSwipes)
+                                        .padding(
+                                            horizontal = ChatListContentInset,
+                                            vertical = 6.dp,
+                                        ),
+                                    thickness = 1.dp,
+                                )
                             },
                         ) { index ->
                             val provisional = pending.getOrNull(index - firstPending)
@@ -820,22 +846,7 @@ internal fun ChatListScreen(
                                 if (provisional == null) group.threads[threadIndex] else null
                             val id = provisional?.threadId ?: checkNotNull(thread).id
                             val archiveSwipe = archiveSwipes[id]
-                            val itemModifier =
-                                Modifier.animateItem(
-                                    fadeInSpec =
-                                        projectChildFade.takeIf {
-                                            project != null && project.id in newlyExpanded
-                                        },
-                                    placementSpec = placement,
-                                    fadeOutSpec =
-                                        projectChildFade.takeIf {
-                                            project != null && archiveSwipe == null
-                                        },
-                                )
-                            Column(
-                                if (group.projectId == null) itemModifier
-                                else itemModifier.projectChildIndent(outline),
-                            ) {
+                            Column(childModifier(swiping = archiveSwipe != null)) {
                                 val unread = thread != null && id in unreadChatIds
                                 ChatRow(
                                     id,
@@ -928,16 +939,6 @@ internal fun ChatListScreen(
                                     if (provisional != null) openProvisional(provisional)
                                     else open(checkNotNull(thread))
                                 }
-                                if (index == pinTail) {
-                                    HorizontalDivider(
-                                        Modifier.pinnedDividerSlot(section, pinTail, archiveSwipes)
-                                            .padding(
-                                                horizontal = ChatListContentInset,
-                                                vertical = 6.dp,
-                                            ),
-                                        thickness = 1.dp,
-                                    )
-                                }
                                 if (
                                     closingChildren != null &&
                                         state.filter == ChatListFilter.Inbox &&
@@ -958,6 +959,25 @@ internal fun ChatListScreen(
             }
         }
     }
+}
+
+// Keep a surviving divider in the viewport when the pin above it was the first visible item.
+private fun LazyListScope.chatItems(
+    section: ChatListSection,
+    key: (Int) -> String,
+    divider: @Composable LazyItemScope.() -> Unit,
+    row: @Composable LazyItemScope.(Int) -> Unit,
+) {
+    // Use the same composition for a surviving chat when a divider appears or disappears.
+    fun rows(start: Int, end: Int) {
+        items(end - start, key = { key(start + it) }) { row(start + it) }
+    }
+    val split = section.pinTail + 1
+    if (section.dividerKey != null) {
+        rows(0, split)
+        item(key = section.dividerKey, content = divider)
+    }
+    rows(split, section.childRowCount)
 }
 
 private fun Modifier.archiveSlot(height: (Int) -> Int, opacity: () -> Float): Modifier =
@@ -989,11 +1009,11 @@ private fun List<ConfirmedChat>.closingSwipes(
 
 private fun Modifier.pinnedDividerSlot(
     section: ChatListSection,
-    tail: Int,
     swipes: Map<String, ChatArchiveSwipe>,
 ): Modifier {
     if (swipes.isEmpty()) return this
     val threads = section.group.threads
+    val tail = section.pinTail
     val pins = threads.closingSwipes(swipes, 0..tail)
     val ordinary =
         if (section.provisionalChats.isEmpty())
@@ -1211,6 +1231,8 @@ private fun List<ChatListSection>.findScrollAnchor(
             if (key == projectRowKey(project.id)) return ChatListScrollAnchor(row, offset)
             row++
         }
+        if (key == section.dividerKey)
+            return ChatListScrollAnchor(row + section.pinTail + 1, offset)
         val threads = section.group.threads
         val pending = section.provisionalChats
         val threadIndex = threads.indexOfFirst { it.id == key }
@@ -1225,9 +1247,9 @@ private fun List<ChatListSection>.findScrollAnchor(
                     threadIndex >= firstPending -> threadIndex + pending.size
                     else -> threadIndex
                 }
-            return ChatListScrollAnchor(row + chatIndex, offset)
+            return ChatListScrollAnchor(row + section.childItemOffset(chatIndex), offset)
         }
-        row += section.childRowCount
+        row += section.childItemOffset(section.childRowCount)
     }
     return null
 }

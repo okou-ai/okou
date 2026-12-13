@@ -344,7 +344,7 @@ class ChatReplayTest {
     }
 
     @Test
-    fun waveCountsIdleRowsAndProjectHeadersButSkipsFoldedChildren() {
+    fun waveCountsIdleRowsAndProjectHeadersButSkipsDividersAndFoldedChildren() {
         val member = ",\"projectId\":\"$CHAT_PROJECT\""
         val threads =
             replay(
@@ -356,6 +356,7 @@ class ChatReplayTest {
                     extra = member,
                     thread = "99999999-9999-4999-8999-999999999999",
                 ),
+                event(4, "pinned", thread = CHAT_IN_PROJECT, extra = ",\"pinOrder\":\"a1\""),
             )
         val project =
             ConfirmedProject(

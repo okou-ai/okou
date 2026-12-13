@@ -190,7 +190,8 @@ list slot over 200ms standard easing, with these group rules:
   chat action in place. Keep one child row of space throughout the handoff
   and enable the action only once the exit finishes.
 - Keep the separator at full height while both pinned and ordinary chats
-  remain. Close it with the last chat on either side.
+  remain, even if the surviving pins are above the viewport. Close it with
+  the last chat on either side.
 - When restoring the last match removes a Project from Archived, close
   its header with its children. The departing header is visual only.
 
@@ -621,9 +622,12 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
 - In a group with pinned and ordinary chats, swipe to archive the pinned
   chat directly above the separator. With another pin remaining, verify the
   separator stays visible and the first ordinary chat moves upward without a
-  downward correction. Repeat with a single pin and verify the separator
-  closes with that pin. Archive the last ordinary chat under a pin and
-  check that the separator closes smoothly too.
+  downward correction. Scroll the earlier pin offscreen and repeat with
+  the bottom pin at the top of the viewport. The first ordinary chat must
+  settle below the separator without an extra step when the pin disappears.
+  With a single pin, verify the separator closes with that pin. Archive the
+  last ordinary chat under a pin. Open the surviving pin’s menu during the
+  animation and verify it stays open when the separator finishes closing.
 - Swipe the last child in an expanded Inbox Project. Verify the following
   row stays still as the action replaces the chat. Check a narrow pane at
   large font size, consecutive swipes, early rollback, a provisional child,
