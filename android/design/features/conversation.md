@@ -282,7 +282,10 @@ Clear the marker without moving the anchor.
 
 Show matching local history immediately. If a background sync saved new
 messages while the chat was away or reopening, show them even while the
-foreground refresh is pending or offline. After confirmed deletion or loss of access,
+foreground refresh is pending or offline. If saving a confirmed reply failed,
+keep it visible while the saved history is behind. Show a newly restored
+history even when its last message is unchanged.
+After confirmed deletion or loss of access,
 withhold the old history and reading position even if local removal fails.
 Clear both as soon as the server acknowledges deletion, even while the list
 is refreshing. If deletion returns 404 or the response is lost, wait for

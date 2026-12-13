@@ -104,6 +104,9 @@ internal data class CachedHistory(
     val cacheRevision: HistoryCacheRevision? = null,
 )
 
+// The observation can expire while a save is outstanding. It cannot certify the unsaved rows.
+internal class PendingHistory(val history: CachedHistory, val observed: HistoryCacheRevision)
+
 @Serializable data class CachedUnread(val confirmedAt: Long, val unreadAt: Map<String, String>)
 
 @Serializable
@@ -374,9 +377,11 @@ internal constructor(
                 revision.threadId == threadId &&
                 revision in historyRevisions
 
-        internal fun isCurrentHistory(history: CachedHistory) =
+        internal fun trackPendingHistory(history: CachedHistory, baseline: CachedHistory?) =
             synchronized(leaseGuard) {
-                isCurrentHistoryRevision(history.checkpoint.threadId, history.cacheRevision)
+                val observed =
+                    baseline?.cacheRevision ?: historyRevision(history.checkpoint.threadId)
+                PendingHistory(history, observed)
             }
 
         // Selection excludes subsequent warming writes. Only the current transaction could
@@ -696,7 +701,22 @@ internal constructor(
 
         private fun removal(threadId: String) = removals.current(key, threadId)
 
-        internal suspend fun loadHistory(threadId: String): CachedHistory? =
+        internal suspend fun restoreHistory(
+            threadId: String,
+            retained: CachedHistory?,
+            pending: PendingHistory?,
+        ): CachedHistory? {
+            checkCurrent()
+            val observed = pending?.observed ?: retained?.cacheRevision
+            if (synchronized(leaseGuard) { isCurrentHistoryRevision(threadId, observed) })
+                return pending?.history ?: retained
+            return loadHistory(threadId, pending?.history?.checkpoint?.cursor) ?: pending?.history
+        }
+
+        internal suspend fun loadHistory(
+            threadId: String,
+            minimum: HistoryCursor? = null,
+        ): CachedHistory? =
             withContext(dispatcher) {
                 checkCurrent()
                 // WAL readers could still see denied rows until a queued delete commits.
@@ -712,11 +732,16 @@ internal constructor(
                                 stored.eventVersion != ApiHeaders.CHAT_EVENT_SCHEMA_VERSION
                         )
                             return@readSnapshot null
+                        // A later commit can rebuild the prefix at the same cursor, but a
+                        // partial catch-up must not displace a more advanced network result.
+                        val cursor = HistoryCursor(stored.eventId, stored.seqId)
+                        if (minimum != null && cursor.seqId <= minimum.seqId && cursor != minimum)
+                            return@readSnapshot null
                         val checkpoint =
                             HistoryCheckpoint(
                                 threadId,
                                 dao.readHistoryRows(threadId),
-                                HistoryCursor(stored.eventId, stored.seqId),
+                                cursor,
                             )
                         checkpoint.validate()
                         CachedHistory(checkpoint, stored.confirmedAt, revision)

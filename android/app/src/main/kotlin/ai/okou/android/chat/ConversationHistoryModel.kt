@@ -193,7 +193,7 @@ class ConversationHistoryModel(
         }
     }
 
-    private val dirty = mutableMapOf<String, CachedHistory>()
+    private val dirty = mutableMapOf<String, PendingHistory>()
     // Preserve the foreground missing screen across navigation until the next successful read.
     private val missingThreads = mutableSetOf<String>()
 
@@ -415,7 +415,7 @@ class ConversationHistoryModel(
                 update?.cancel()
                 var next = CachedHistory(fetched.checkpoint, wallMillis())
                 requireCurrent(ticket)
-                dirty[thread.id] = next
+                dirty[thread.id] = cache.trackPendingHistory(next, saved)
                 try {
                     val committed = cache.saveHistory(next.checkpoint, next.confirmedAt, saved)
                     val disk = committed ?: cache.loadHistory(thread.id)
@@ -520,26 +520,21 @@ class ConversationHistoryModel(
 
     private suspend fun showCachedHistory(threadId: String, ticket: Long, startedAt: Long) {
         val retained = confirmed?.history
+        val pending = dirty[threadId]
         val saved =
-            dirty[threadId]
-                ?: run {
-                    if (retained != null && cache.isCurrentHistory(retained)) return
-                    try {
-                        cache.loadHistory(threadId) ?: return
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        requireCurrent(ticket)
-                        Log.w(
-                            "ConversationHistory",
-                            "Could not read the conversation history cache",
-                        )
-                        return
-                    }
-                }
-        if (saved === retained) return
+            try {
+                cache.restoreHistory(threadId, retained, pending)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                requireCurrent(ticket)
+                Log.w("ConversationHistory", "Could not read the conversation history cache")
+                pending?.history
+            }
+        if (saved == null || saved === retained) return
         val timeline = projectTimeline(saved)
         requireCurrent(ticket)
+        if (pending != null && saved !== pending.history) dirty.remove(threadId)
         confirmed = timeline
         missingThreads.remove(threadId)
         val state = mutable.value

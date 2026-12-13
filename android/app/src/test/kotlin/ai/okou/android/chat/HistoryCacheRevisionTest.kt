@@ -449,10 +449,20 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
             service.rowsRead = { _, _ -> throw IOException("offline") }
             model.open(thread(CHAT_IN_PROJECT))
             model.denyWarmRead(baseline)
+            driver.resetCounts()
             model.open(thread())
             assertSame(
                 fresh.transcript,
                 model.uiState.first { it.phase == HistoryPhase.Failed }.transcript,
+            )
+            assertEquals(fresh.confirmation?.cursor, service.requested.last())
+            assertEquals(ReadWork(0, 0), driver.reads())
+            service.rowsRead = { _, cursor -> HistoryPage(emptyList(), cursor, false) }
+            model.refresh()
+            model.uiState.first { it.phase == HistoryPhase.Ready }
+            assertEquals(
+                fresh.confirmation?.cursor,
+                lease.loadHistory(CHAT_PERSONAL)?.checkpoint?.cursor,
             )
         } finally {
             model.close()
@@ -680,6 +690,118 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
 internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
+    @Test
+    fun aWarmCommitCanAdvancePastANetworkResultThatFailedToPersist() = runTest {
+        reopenAfterFailedAppend(warmed = 37..40, expected = 37..40)
+    }
+
+    @Test
+    fun aWarmCommitCanRebuildThePrefixOfAnUnsavedAppendAtTheSameCursor() = runTest {
+        reopenAfterFailedAppend(warmed = 36..39, expected = 36..39)
+    }
+
+    @Test
+    fun aPartialWarmCommitCannotRollBackAnUnsavedAppend() = runTest {
+        reopenAfterFailedAppend(warmed = 37..38, expected = 37..39)
+    }
+
+    private suspend fun TestScope.reopenAfterFailedAppend(warmed: IntRange, expected: IntRange) {
+        val driver = HistoryDriver()
+        val lease = cache(driver).open(identity) { true }
+        val initial = history(CHAT_PERSONAL, 37..37)
+        val unsaved = history(CHAT_PERSONAL, 37..39)
+        val background = history(CHAT_PERSONAL, warmed)
+        val latest = history(CHAT_PERSONAL, expected)
+        lease.saveHistory(initial, 100)
+        val service = Service()
+        val model = ConversationHistoryModel(service, lease, backgroundScope, { true }, {}, {})
+        try {
+            service.rowsRead = { _, _ -> HistoryPage(unsaved.rows.drop(1), unsaved.cursor, false) }
+            driver.insertFailure.set(IOException("write failed"))
+            model.open(thread())
+            val ready = model.uiState.first { it.phase == HistoryPhase.Ready }
+            assertEquals(unsaved.cursor, ready.confirmation?.cursor)
+            assertEquals(initial, lease.loadHistory(CHAT_PERSONAL)?.checkpoint)
+
+            service.rowsRead = { _, _ -> throw IOException("offline") }
+            model.open(thread(CHAT_IN_PROJECT))
+            model.uiState.first { it.phase == HistoryPhase.Failed }
+            val selected = { model.uiState.value.thread?.id }
+            if (warmed.first < initial.cursor.seqId) {
+                lease.saveWarmedHistory(
+                    background.copy(replaced = true),
+                    200,
+                    lease.warmBaselineFor(CHAT_PERSONAL),
+                    selected,
+                )
+            } else {
+                lease.appendWarmedHistories(
+                    lease.historyBaselines(listOf(CHAT_PERSONAL)),
+                    mapOf(CHAT_PERSONAL to background.rows.drop(1)),
+                    200,
+                    selected,
+                )
+            }
+            assertEquals(background, lease.loadHistory(CHAT_PERSONAL)?.checkpoint)
+            driver.resetCounts()
+            model.open(thread())
+            assertSame(ready.transcript, model.uiState.value.transcript)
+            val reopened = model.uiState.first { it.phase == HistoryPhase.Failed }
+            assertEquals(latest.rows.map { it.id }, reopened.transcript!!.messages.map { it.id })
+            assertEquals(latest.cursor, service.requested.last())
+            assertNull(reopened.confirmation)
+            if (warmed != expected) assertEquals(ReadWork(0, 0), driver.reads())
+
+            driver.resetCounts()
+            service.rowsRead = { _, from -> HistoryPage(emptyList(), from, false) }
+            model.refresh()
+            val refreshed = model.uiState.first { it.phase == HistoryPhase.Ready }
+            assertEquals(latest.cursor, refreshed.confirmation?.cursor)
+            if (warmed == expected) assertEquals(ReadWork(0, 0), driver.reads())
+            assertEquals(latest, lease.loadHistory(CHAT_PERSONAL)?.checkpoint)
+        } finally {
+            model.close()
+            lease.close()
+        }
+    }
+
+    @Test
+    fun anOldDiskPrefixCannotReplaceAnUnsavedSnapshotAtTheSameCursor() = runTest {
+        val driver = HistoryDriver()
+        val lease = cache(driver).open(identity) { true }
+        val initial = checkpoint()
+        lease.saveHistory(initial, 100)
+        val rebuilt = listOf(row(id = "archived", seq = 36)) + initial.rows
+        val service = Service()
+        val model = ConversationHistoryModel(service, lease, backgroundScope, { true }, {}, {})
+        try {
+            var expired = true
+            service.rowsRead = { _, cursor ->
+                if (expired) {
+                    expired = false
+                    throw ApiFailure.Http(410, null, null, null)
+                }
+                HistoryPage(if (cursor.seqId == 0L) rebuilt else emptyList(), initial.cursor, false)
+            }
+            driver.insertFailure.set(IOException("write failed"))
+            model.open(thread())
+            val fresh = model.uiState.first { it.phase == HistoryPhase.Ready }
+            assertEquals(rebuilt.map { it.id }, fresh.transcript!!.messages.map { it.id })
+            assertEquals(initial, lease.loadHistory(CHAT_PERSONAL)?.checkpoint)
+            service.rowsRead = { _, _ -> throw IOException("offline") }
+            model.open(thread(CHAT_IN_PROJECT))
+            model.uiState.first { it.phase == HistoryPhase.Failed }
+            model.open(thread())
+            assertSame(
+                fresh.transcript,
+                model.uiState.first { it.phase == HistoryPhase.Failed }.transcript,
+            )
+        } finally {
+            model.close()
+            lease.close()
+        }
+    }
+
     @Test
     fun readingAnOlderSnapshotDuringReplacementCannotCertifyTheOldPrefix() = runTest {
         val driver = HistoryDriver()

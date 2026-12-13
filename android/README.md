@@ -213,8 +213,10 @@ time in `history_scopes`, and lossless raw event JSON, identity and sequence in
 are recreated. Snapshot replacement and tail appends commit atomically.
 A save that confirms the full history prefix returns the checkpoint directly.
 If Room may hold a different prefix or a newer cursor, the reader reloads it
-before publication. A failed write keeps
-the confirmed network result available and retries it on refresh.
+before publication. A failed write keeps the confirmed network result
+available for retry. Reuse it until the stored history changes. A later
+commit can supersede it by advancing the cursor or rebuilding the history
+at that same cursor. A partial catch-up cannot roll the conversation back.
 
 Warming requests register each chat before reading the cache, even for a
 chat with no stored rows. A successful catch-up retires older requests for
