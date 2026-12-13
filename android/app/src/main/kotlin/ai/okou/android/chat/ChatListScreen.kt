@@ -1128,7 +1128,6 @@ private class SwipeAnchor(private val list: LazyListState, active: Boolean) {
         else null
     private val clippedOffset: Int = clippedKey?.let { -(offsets[it] ?: 0) } ?: 0
     private var clippedFraction: (() -> Float)? = null
-    private var clippedSlotOffset = 0
     private var userScrolled = false
     private var requestedKey: Any? = null
     private var requestedIndex = -1
@@ -1140,7 +1139,7 @@ private class SwipeAnchor(private val list: LazyListState, active: Boolean) {
     }
 
     fun clippedHeight(key: String?): Int =
-        if (key != null && key == clippedKey) clippedSlotOffset else 0
+        if (key != null && key == clippedKey && clippedFraction != null) clippedOffset else 0
 
     @Composable
     fun isAnchored(key: String?) =
@@ -1153,28 +1152,20 @@ private class SwipeAnchor(private val list: LazyListState, active: Boolean) {
         }
 
     fun bindClippedFraction(key: String?, fraction: () -> Float) {
-        if (key != null && key == clippedKey) {
-            if (clippedFraction == null) {
-                val currentOffset =
-                    list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }?.offset ?: 0
-                clippedSlotOffset = (-currentOffset).coerceIn(0, clippedOffset)
-            }
+        if (key != null && key == clippedKey && (clippedFraction != null || !userScrolled)) {
             clippedFraction = fraction
         }
     }
 
     fun clearClippedFraction(key: String?) {
-        if (key != null && key == clippedKey) {
-            clippedFraction = null
-            clippedSlotOffset = 0
-        }
+        if (key != null && key == clippedKey) clippedFraction = null
     }
 
     private fun targetOffset(key: Any): Int? {
         val offset = offsets[key] ?: return null
         val fraction = clippedFraction
-        if (key == clippedKey && fraction != null && clippedSlotOffset > 0) {
-            return offset + clippedSlotOffset - (clippedSlotOffset * fraction()).roundToInt()
+        if (key == clippedKey && fraction != null) {
+            return -(clippedOffset * fraction()).roundToInt()
         }
         return offset
     }
@@ -1195,21 +1186,19 @@ private class SwipeAnchor(private val list: LazyListState, active: Boolean) {
         val visible = list.layoutInfo.visibleItemsInfo
         val clipped = clippedKey
         val fraction = clippedFraction
-        if (clipped != null && fraction != null && clippedSlotOffset > 0) {
-            val hidden = (clippedSlotOffset * fraction()).roundToInt()
-            val target = if (list.canScrollForward) -hidden else targetOffset(clipped) ?: -hidden
+        if (clipped != null && fraction != null) {
+            val hidden = (clippedOffset * fraction()).roundToInt()
             val item = visible.firstOrNull { it.key == clipped }
             if (item != null) {
-                if (item.offset < -hidden || (growing && item.offset > target)) {
-                    val scrollOffset = if (item.offset < -hidden) hidden else -target
-                    requestScroll(clipped, item.index, scrollOffset)
+                if (item.offset < -hidden || (growing && item.offset > -hidden)) {
+                    requestScroll(clipped, item.index, hidden)
                     return
                 }
             } else if (growing) {
                 val index =
                     lastSections.findScrollAnchor(clipped, 0, allowCollapsedChat = false)?.index
                 if (index != null) {
-                    requestScroll(clipped, index, -target)
+                    requestScroll(clipped, index, hidden)
                     return
                 }
             }

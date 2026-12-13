@@ -884,6 +884,116 @@ internal class ChatListClippedSwipeTest : ChatListInteractionFixture() {
         assertUserScrollDuringShrinkPreserved(useTouchDrag = true)
     }
 
+    @Test
+    fun lateBoundClippedHeaderReturnsSmoothlyWithoutOscillatingAcrossListEnd() {
+        val state =
+            showProjectPair(
+                chat(MENU_CHAT_C, "First").copy(archived = true),
+                ChatListFilter.Archived,
+                extraRows = 1,
+            )
+        val initial = state.value
+        compose.onNodeWithTag("chat_list").performScrollToKey(MENU_CHAT_C)
+        compose.waitForIdle()
+        val headerKey = "group_$MENU_PROJECT"
+        val initialHeader = chatListState.layoutInfo.visibleItemsInfo.first { it.key == headerKey }
+        assertTrue("Expected clipped header: ${initialHeader.offset}", initialHeader.offset < 0)
+        val firstRow = compose.onNodeWithTag("chat_$MENU_CHAT_C")
+        val originalFirst = firstRow.getUnclippedBoundsInRoot()
+        val rollbackOffsets = mutableListOf<Dp>()
+        var rollingBack = false
+        swipeAndTrackNextRow(
+            first = MENU_CHAT_A,
+            interruptAt = 4,
+            onFrame = {
+                if (rollingBack) {
+                    chatListState.layoutInfo.visibleItemsInfo
+                        .firstOrNull { it.key == headerKey }
+                        ?.let { rollbackOffsets.add(with(compose.density) { it.offset.toDp() }) }
+                }
+            },
+        ) { advanceFrames ->
+            firstRow.performTouchInput {
+                swipe(center, center - Offset(96.dp.toPx(), 0f), durationMillis = 16)
+            }
+            val shiftedHeader =
+                chatListState.layoutInfo.visibleItemsInfo.first { it.key == headerKey }
+            assertTrue(
+                "Expected list end to shift clipped header down while still clipped (${initialHeader.offset} -> ${shiftedHeader.offset})",
+                shiftedHeader.offset > initialHeader.offset && shiftedHeader.offset < 0,
+            )
+            advanceFrames(5)
+            rollingBack = true
+            compose.runOnIdle { state.value = initial }
+        }
+        assertTrue("Expected rollback header frames: $rollbackOffsets", rollbackOffsets.size >= 5)
+        assertTrue(
+            "Clipped header oscillated during rollback: $rollbackOffsets",
+            rollbackOffsets.zipWithNext().all { (a, b) -> b <= a },
+        )
+        assertEquals(
+            with(compose.density) { initialHeader.offset.toDp() },
+            rollbackOffsets.last(),
+        )
+        assertEquals(originalFirst, firstRow.assertIsDisplayed().getUnclippedBoundsInRoot())
+    }
+
+    @Test
+    fun lateBoundClippedPinExitsSmoothlyWhileLowerChatReversesAtListEnd() {
+        val state =
+            showProjectPair(
+                chat(MENU_CHAT_C, "Pin", MENU_TEST_DATE),
+                ChatListFilter.Inbox,
+                extraRows = 2,
+            )
+        scrollFromChatTop(MENU_CHAT_C, 48.dp)
+        val initialPin = chatListState.layoutInfo.visibleItemsInfo.first { it.key == MENU_CHAT_C }
+        assertTrue("Expected clipped pin: ${initialPin.offset}", initialPin.offset < 0)
+        val pinRow = compose.onNodeWithTag("chat_$MENU_CHAT_C")
+        val childRow = compose.onNodeWithTag("chat_$MENU_CHAT_A")
+        val pinOffsets = mutableListOf<Dp>()
+        var trackingPin = false
+        swipeAndTrackNextRow(
+            first = MENU_CHAT_A,
+            interruptAt = 10,
+            onFrame = {
+                if (trackingPin) {
+                    chatListState.layoutInfo.visibleItemsInfo
+                        .firstOrNull { it.key == MENU_CHAT_C }
+                        ?.let { pinOffsets.add(with(compose.density) { it.offset.toDp() }) }
+                }
+            },
+        ) { advanceFrames ->
+            val shiftedPin =
+                chatListState.layoutInfo.visibleItemsInfo.first { it.key == MENU_CHAT_C }
+            assertTrue(
+                "Expected list end to shift clipped pin fully into view (${initialPin.offset} -> ${shiftedPin.offset})",
+                shiftedPin.offset >= 0,
+            )
+            pinRow.performTouchInput {
+                swipe(center, center - Offset(96.dp.toPx(), 0f), durationMillis = 16)
+            }
+            trackingPin = true
+            advanceFrames(4)
+            compose.runOnIdle {
+                state.value =
+                    state.value.copy(
+                        threads =
+                            state.value.threads.map {
+                                if (it.id == MENU_CHAT_A) it.copy(archived = false) else it
+                            },
+                    )
+            }
+        }
+        assertTrue("Expected clipped pin frames: $pinOffsets", pinOffsets.size >= 4)
+        assertTrue(
+            "Clipped pin offset jumped while exiting: $pinOffsets",
+            pinOffsets.zipWithNext().all { (a, b) -> abs((b - a).value) <= 24f },
+        )
+        pinRow.assertDoesNotExist()
+        childRow.assertIsDisplayed()
+    }
+
     private fun assertUserScrollDuringShrinkPreserved(useTouchDrag: Boolean) {
         val initial =
             projectList(
