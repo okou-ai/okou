@@ -658,6 +658,31 @@ internal fun ChatListScreen(
                         val archived = project.archived == true
                         val canStartChat = newChatEnabled && !archived
                         item(key = key) {
+                            val header = Modifier.animateItem(null, placement, null)
+                            val activity = collapsedActivity[project.id]
+                            if (
+                                state.filter == ChatListFilter.Archived && closingChildren != null
+                            ) {
+                                ListItem(
+                                    modifier =
+                                        header
+                                            .archiveSlot(
+                                                closingChildren::slotHeight,
+                                                closingChildren::alpha,
+                                            )
+                                            .clearAndSetSemantics {}
+                                            .fillMaxWidth(),
+                                ) {
+                                    ProjectRowContent(
+                                        project.name,
+                                        archived,
+                                        activity,
+                                        runningFrame,
+                                        section.firstRow,
+                                    )
+                                }
+                                return@item
+                            }
                             val canOrganize =
                                 chatActionsEnabled && state.projectList.canOrganize(project.id)
                             val organizationActions = buildList {
@@ -728,24 +753,12 @@ internal fun ChatListScreen(
                             }
                             ProjectRow(
                                 project.name,
-                                modifier =
-                                    Modifier.animateItem(null, placement, null)
-                                        .then(
-                                            if (
-                                                state.filter == ChatListFilter.Archived &&
-                                                    closingChildren != null
-                                            )
-                                                Modifier.archiveSlot(
-                                                    closingChildren::slotHeight,
-                                                    closingChildren::alpha,
-                                                )
-                                            else Modifier,
-                                        ),
+                                modifier = header,
                                 archived = archived,
                                 organizationActions = organizationActions,
                                 organizationFocus =
                                     undoRowFocus.takeIf { undoFocus?.rowKey == key },
-                                activity = collapsedActivity[project.id],
+                                activity = activity,
                                 runningFrame = runningFrame,
                                 row = section.firstRow,
                                 toggle = { projectExpansion?.toggle(project.id) },
@@ -1358,7 +1371,6 @@ private fun ProjectRow(
     onMoveFocusFinished: (ProjectMoveFocus) -> Unit,
 ) {
     val collapsed = activity != null
-    val status = activity?.status ?: ChatRowStatus.None
     val colors = MaterialTheme.colorScheme
     val locale = LocalConfiguration.current.locales[0]
     val number = remember(locale) { NumberFormat.getIntegerInstance(locale) }
@@ -1440,49 +1452,7 @@ private fun ProjectRow(
                             }
                         },
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        painterResource(
-                            if (collapsed) R.drawable.ic_folder else R.drawable.ic_folder_open,
-                        ),
-                        contentDescription = null,
-                        tint = colors.onSurfaceVariant,
-                        modifier = Modifier.size(ChatListLeadingIconSize),
-                    )
-                    Spacer(Modifier.width(ChatListLeadingIconGap))
-                    Row(
-                        Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            name,
-                            Modifier.weight(1f, fill = false),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            fontWeight =
-                                if (status == ChatRowStatus.Unread) FontWeight.SemiBold
-                                else FontWeight.Normal,
-                        )
-                        if (archived) {
-                            Text(
-                                stringResource(R.string.chat_archived),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
-                            )
-                        }
-                        Icon(
-                            painterResource(
-                                if (collapsed) R.drawable.ic_chevron_right
-                                else R.drawable.ic_expand_more,
-                            ),
-                            contentDescription = null,
-                            tint = colors.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                    ChatStatusGlyph(status, runningFrame, row)
-                }
+                ProjectRowContent(name, archived, activity, runningFrame, row)
             }
         }
         if (menuOpen && canOpenMenu) {
@@ -1534,6 +1504,58 @@ private fun ProjectRow(
             }
             WorkspaceMenu(items, close = { menuOpen = false })
         }
+    }
+}
+
+@Composable
+private fun ProjectRowContent(
+    name: String,
+    archived: Boolean,
+    activity: ProjectActivity?,
+    runningFrame: LongState,
+    row: Int,
+) {
+    val collapsed = activity != null
+    val status = activity?.status ?: ChatRowStatus.None
+    val colors = MaterialTheme.colorScheme
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            painterResource(if (collapsed) R.drawable.ic_folder else R.drawable.ic_folder_open),
+            contentDescription = null,
+            tint = colors.onSurfaceVariant,
+            modifier = Modifier.size(ChatListLeadingIconSize),
+        )
+        Spacer(Modifier.width(ChatListLeadingIconGap))
+        Row(
+            Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                name,
+                Modifier.weight(1f, fill = false),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                fontWeight =
+                    if (status == ChatRowStatus.Unread) FontWeight.SemiBold else FontWeight.Normal,
+            )
+            if (archived) {
+                Text(
+                    stringResource(R.string.chat_archived),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+            Icon(
+                painterResource(
+                    if (collapsed) R.drawable.ic_chevron_right else R.drawable.ic_expand_more,
+                ),
+                contentDescription = null,
+                tint = colors.onSurfaceVariant,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        ChatStatusGlyph(status, runningFrame, row)
     }
 }
 

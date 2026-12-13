@@ -266,9 +266,11 @@ internal class ChatListArchiveSwipeTest : ChatListInteractionFixture() {
         val following = chat(MENU_CHAT_B, "Next").copy(archived = true)
         val state =
             mutableStateOf(projectList(child, following).copy(filter = ChatListFilter.Archived))
+        val destinations = mutableListOf<String?>()
         setChatListContent(
             state,
             expandProjects = setOf(MENU_PROJECT),
+            newChat = { destinations += it },
             performRowAction = { _, action ->
                 assertEquals(ChatRowAction.Unarchive, action)
                 state.value =
@@ -278,7 +280,19 @@ internal class ChatListArchiveSwipeTest : ChatListInteractionFixture() {
         )
         val header = compose.onNodeWithText("Research")
         val target = header.getUnclippedBoundsInRoot().top
-        assertSmoothClose(swipeAndTrackNextRow(), target)
+        val list = compose.onNodeWithTag("chat_list")
+        val headerTop = target - list.getUnclippedBoundsInRoot().top
+        val positions = swipeAndTrackNextRow {
+            list.performTouchInput {
+                val start = Offset(centerX, (headerTop + 4.dp).toPx())
+                swipe(start, start + Offset(96.dp.toPx(), 0f), durationMillis = 48)
+            }
+            compose.runOnIdle {
+                assertTrue("Departing header opened $destinations", destinations.isEmpty())
+            }
+            header.assertDoesNotExist()
+        }
+        assertSmoothClose(positions, target)
         header.assertDoesNotExist()
     }
 

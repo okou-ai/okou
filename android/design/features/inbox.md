@@ -192,7 +192,7 @@ list slot over 200ms standard easing, with these group rules:
 - Keep the separator at full height while both pinned and ordinary chats
   remain. Close it with the last chat on either side.
 - When restoring the last match removes a Project from Archived, close
-  its header with its children.
+  its header with its children. The departing header is visual only.
 
 If the row stays in the current filter, return it from the drag offset over
 200ms standard easing. Recover from an early reversal of the archive state from
@@ -624,8 +624,9 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
   large font size, consecutive swipes, early rollback, a provisional child,
   and the destination after tapping the action.
 - In Archived, restore the last match in an active Project. Check that the
-  following row moves continuously into the header's position. In an
-  archived Project the child and header both stay in place.
+  following row moves continuously into the header's position. Swiping the
+  departing header must not open a new chat. In an archived Project the
+  child and header both stay in place.
 - Create, rename, reorder, archive and restore a Project with an empty
   or expanded child group and hidden neighbors. Confirming Project deletion
   closes the dialog immediately, removes the Project group with no inline
