@@ -1,6 +1,6 @@
 import { Collapsible } from "@base-ui/react/collapsible";
 import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import type { MemberConnectorOverviewEntry } from "@okouai/api-contracts/contracts/chat-connector-access";
 import type { ConnectorAccountConnection } from "@okouai/api-contracts/contracts/connector-accounts";
 import { connectorAccountExternalIdentity } from "@okouai/api-contracts/validators/connector-accounts";
@@ -347,14 +347,15 @@ interface ConnectorEntryProps {
   readonly inline?: boolean;
 }
 
-function PermissionsButton({ signals, entry, inline }: ConnectorEntryProps) {
+export function PermissionsAction({
+  label,
+  inline,
+  ...props
+}: ComponentProps<typeof Button> & {
+  readonly label: string;
+  readonly inline?: boolean;
+}) {
   const { t } = useTranslation();
-  const permissions = useSet(signals.connector.chatAccess.setPermissions$);
-  const setPopoverOpen = useSet(signals.connector.setPopoverOpen$);
-  const { target, label } = entry;
-  if (target.kind !== "builtin" || !entry.hasPermissions) {
-    return null;
-  }
   return (
     <Button
       variant="quiet"
@@ -374,17 +375,7 @@ function PermissionsButton({ signals, entry, inline }: ConnectorEntryProps) {
             )
           : undefined
       }
-      disabled={!entry.accounts.length}
-      onClick={(event) => {
-        permissions({
-          target,
-          label,
-          trigger: inline ? event.currentTarget : undefined,
-        });
-        if (!inline) {
-          setPopoverOpen(false);
-        }
-      }}
+      {...props}
     >
       <SlidersHorizontal
         aria-hidden
@@ -397,6 +388,32 @@ function PermissionsButton({ signals, entry, inline }: ConnectorEntryProps) {
         return $.connectorChatAccess.permissions;
       })}
     </Button>
+  );
+}
+
+function PermissionsButton({ signals, entry, inline }: ConnectorEntryProps) {
+  const permissions = useSet(signals.connector.chatAccess.setPermissions$);
+  const setPopoverOpen = useSet(signals.connector.setPopoverOpen$);
+  const { target, label } = entry;
+  if (target.kind !== "builtin" || !entry.hasPermissions) {
+    return null;
+  }
+  return (
+    <PermissionsAction
+      label={label}
+      inline={inline}
+      disabled={!entry.accounts.length}
+      onClick={(event) => {
+        permissions({
+          target,
+          label,
+          trigger: inline ? event.currentTarget : undefined,
+        });
+        if (!inline) {
+          setPopoverOpen(false);
+        }
+      }}
+    />
   );
 }
 
