@@ -56,6 +56,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.LongState
 import androidx.compose.runtime.SideEffect
@@ -68,6 +69,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -89,6 +91,9 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
@@ -124,6 +129,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.NumberFormat
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.first
 
 private val ChatListContentInset = 16.dp
 internal val ChatListLeadingIconSize = 18.dp
@@ -270,12 +276,32 @@ internal fun ChatListScreen(
         remember(listState, state.filter, swipes.isEmpty()) {
             SwipeAnchor(listState, active = swipes.isNotEmpty())
         }
+    val currentSwipeAnchor by rememberUpdatedState(swipeAnchor)
+    val swipeUserScroll = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                if (consumed.y != 0f) currentSwipeAnchor.markUserScrolled()
+                return Offset.Zero
+            }
+        }
+    }
+    if (swipes.isNotEmpty()) {
+        LaunchedEffect(swipeAnchor) {
+            snapshotFlow { listState.isScrollInProgress }.first { it }
+            swipeAnchor.markUserScrolled()
+        }
+    }
     val swipingRows = findChatsByIds(state.threads, swipes.keys)
     fun ChatArchiveSwipe.currentRow() =
         swipingRows[thread.id]?.takeIf { it.hidden != true && it.projectId == thread.projectId }
 
     var retained = swipes
     var exiting = swipes
+    var hasReturningSwipe = false
     for ((id, swipe) in swipes) {
         val current = swipe.currentRow()
         val projectId = swipe.thread.projectId
@@ -309,17 +335,27 @@ internal fun ChatListScreen(
         if (!retain) retained = retained - id
         if (!retain || !exit) exiting = exiting - id
         val keepAction = swipe.replacesProjectChat && needsAction
+        if (
+            retain &&
+                swipe.leavesFilter &&
+                !waitingForProjection &&
+                (!exit || (keepAction && swipe.handoffFraction < 1f))
+        ) {
+            hasReturningSwipe = true
+        }
         key(id) {
             // Layout can run before the new effect starts. A final-frame reversal
             // must keep the first visible item from scrolling out in that gap.
             if (retain && !waitingForProjection && (!exit || keepAction)) {
-                SideEffect { swipe.keepVisibleSlot() }
+                SideEffect {
+                    if (swipe.keepVisibleSlot()) swipeAnchor.sync(growing = true)
+                }
             }
             LaunchedEffect(swipe, retain, exit, waitingForProjection, keepAction) {
                 if (!waitingForProjection) {
                     if (retain) {
-                        swipe.settle(exit, keepAction) {
-                            swipeAnchor.restore()
+                        swipe.settle(exit, keepAction) { growing ->
+                            swipeAnchor.sync(growing)
                         }
                     }
                     activeSwipes.remove(id)
@@ -530,7 +566,7 @@ internal fun ChatListScreen(
         if (swipes.isNotEmpty()) {
             // A frame can request a scroll just before sync changes the lazy item indices.
             // Retarget that request before measuring the updated sections.
-            SideEffect { swipeAnchor.restore(sections) }
+            SideEffect { swipeAnchor.retarget(sections, hasReturningSwipe) }
         }
         if (swipes.size != archiveSwipes.size) {
             SideEffect { listState.keepInterruptedSwipeAnchor(sections) }
@@ -633,6 +669,7 @@ internal fun ChatListScreen(
             }
         LazyColumn(
             Modifier.fillMaxSize()
+                .nestedScroll(swipeUserScroll)
                 .focusProperties {
                     canFocus = restoreInboxFocus || undoReturnFocus.pending != null || listFocused
                 }
@@ -1086,45 +1123,140 @@ private class SwipeAnchor(private val list: LazyListState, active: Boolean) {
     private val offsets =
         if (active) list.layoutInfo.visibleItemsInfo.associate { it.key to it.offset }
         else emptyMap()
-    private var restoringKey by mutableStateOf<Any?>(null)
+    private val clippedKey: Any? =
+        if (active) list.layoutInfo.visibleItemsInfo.firstOrNull()?.takeIf { it.offset < 0 }?.key
+        else null
+    private val clippedOffset: Int = clippedKey?.let { -(offsets[it] ?: 0) } ?: 0
+    private var clippedFraction: (() -> Float)? = null
+    private var clippedSlotOffset = 0
+    private var userScrolled = false
+    private var requestedKey: Any? = null
+    private var requestedIndex = -1
+    private var lastSections: List<ChatListSection> = emptyList()
+
+    fun markUserScrolled() {
+        userScrolled = true
+        requestedKey = null
+    }
+
+    fun clippedHeight(key: String?): Int =
+        if (key != null && key == clippedKey) clippedSlotOffset else 0
 
     @Composable
-    fun clippedHeight(key: String?) =
+    fun isAnchored(key: String?) =
         remember(this, key) {
             derivedStateOf(structuralEqualityPolicy()) {
-                val first = list.layoutInfo.visibleItemsInfo.firstOrNull()
-                when {
-                    list.canScrollForward ->
-                        if (first != null && first.key == key) (-first.offset).coerceAtLeast(0)
-                        else null
-                    // requestScrollToItem updates the position before layoutInfo. Use
-                    // the requested clip until that measure so a short item cannot be
-                    // skipped. At the end, feeding the measured offset back into the
-                    // height would make the bottom-aligned list remeasure in a loop.
-                    key != null &&
-                        key == restoringKey &&
-                        first != null &&
-                        (first.index != list.firstVisibleItemIndex ||
-                            first.offset != -list.firstVisibleItemScrollOffset) ->
-                        list.firstVisibleItemScrollOffset.takeIf { it > 0 }
-                    else -> null
-                }
+                key != null &&
+                    (key == clippedKey ||
+                        list.layoutInfo.visibleItemsInfo.firstOrNull()?.key == key)
             }
         }
 
-    // Undo automatic scrolling as rows grow, until the user scrolls away.
-    fun restore(sections: List<ChatListSection>? = null) {
-        if (list.isScrollInProgress || list.canScrollForward) return
-        for (item in list.layoutInfo.visibleItemsInfo) {
-            val offset = offsets[item.key] ?: continue
-            if (item.offset <= offset) return
+    fun bindClippedFraction(key: String?, fraction: () -> Float) {
+        if (key != null && key == clippedKey) {
+            if (clippedFraction == null) {
+                val currentOffset =
+                    list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }?.offset ?: 0
+                clippedSlotOffset = (-currentOffset).coerceIn(0, clippedOffset)
+            }
+            clippedFraction = fraction
+        }
+    }
+
+    fun clearClippedFraction(key: String?) {
+        if (key != null && key == clippedKey) {
+            clippedFraction = null
+            clippedSlotOffset = 0
+        }
+    }
+
+    private fun targetOffset(key: Any): Int? {
+        val offset = offsets[key] ?: return null
+        val fraction = clippedFraction
+        if (key == clippedKey && fraction != null && clippedSlotOffset > 0) {
+            return offset + clippedSlotOffset - (clippedSlotOffset * fraction()).roundToInt()
+        }
+        return offset
+    }
+
+    private fun requestScroll(key: Any, index: Int, scrollOffset: Int) {
+        requestedKey = key
+        requestedIndex = index
+        list.requestScrollToItem(index, scrollOffset)
+    }
+
+    // Keep a clipped anchor aligned as its height changes, and undo automatic
+    // bottom-clamped scrolling as rows grow, until the user scrolls away.
+    fun sync(growing: Boolean) {
+        if (userScrolled || list.isScrollInProgress) {
+            if (list.isScrollInProgress) markUserScrolled()
+            return
+        }
+        val visible = list.layoutInfo.visibleItemsInfo
+        val clipped = clippedKey
+        val fraction = clippedFraction
+        if (clipped != null && fraction != null && clippedSlotOffset > 0) {
+            val hidden = (clippedSlotOffset * fraction()).roundToInt()
+            val target = if (list.canScrollForward) -hidden else targetOffset(clipped) ?: -hidden
+            val item = visible.firstOrNull { it.key == clipped }
+            if (item != null) {
+                if (item.offset < -hidden || (growing && item.offset > target)) {
+                    val scrollOffset = if (item.offset < -hidden) hidden else -target
+                    requestScroll(clipped, item.index, scrollOffset)
+                    return
+                }
+            } else if (growing) {
+                val index =
+                    lastSections.findScrollAnchor(clipped, 0, allowCollapsedChat = false)?.index
+                if (index != null) {
+                    requestScroll(clipped, index, -target)
+                    return
+                }
+            }
+        }
+        if (!growing || list.canScrollForward) return
+        for (item in visible) {
+            val target = targetOffset(item.key) ?: continue
+            if (item.offset <= target) return
+            requestScroll(item.key, item.index, -target)
+            return
+        }
+    }
+
+    fun retarget(sections: List<ChatListSection>, returning: Boolean) {
+        lastSections = sections
+        if (userScrolled || list.isScrollInProgress) {
+            if (list.isScrollInProgress) markUserScrolled()
+            return
+        }
+        val pendingKey = requestedKey
+        if (pendingKey != null) {
+            val target = targetOffset(pendingKey)
             val index =
-                if (sections == null || item.index == 0) item.index
+                if (target != null)
+                    sections.findScrollAnchor(pendingKey, 0, allowCollapsedChat = false)?.index
+                else null
+            if (index != null && target != null) {
+                if (
+                    index != requestedIndex &&
+                        (returning || list.firstVisibleItemIndex == requestedIndex)
+                ) {
+                    requestScroll(pendingKey, index, -target)
+                }
+                return
+            }
+            requestedKey = null
+        }
+        if (!returning || list.canScrollForward) return
+        for (item in list.layoutInfo.visibleItemsInfo) {
+            val target = targetOffset(item.key) ?: continue
+            if (item.offset <= target) return
+            val index =
+                if (item.index == 0) item.index
                 else
                     sections.findScrollAnchor(item.key, 0, allowCollapsedChat = false)?.index
                         ?: continue
-            restoringKey = item.key.takeIf { offset < 0 }
-            list.requestScrollToItem(index, -offset)
+            requestScroll(item.key, index, -target)
             return
         }
     }
@@ -1138,36 +1270,40 @@ private fun Modifier.archiveSlot(
     opacity: () -> Float = fraction,
     sharingSpace: List<ChatArchiveSwipe> = emptyList(),
 ): Modifier {
-    // Keep the clipped part of the first lazy item until the visible part closes.
-    // Otherwise the list can advance past it and a reversal grows it above the viewport.
-    val clipped = anchor.clippedHeight(key)
+    // Scale the clipped portion of the first lazy item alongside its visible part
+    // so shrinking and rolling back stay continuous even across the list end.
+    if (key != null) {
+        SideEffect { anchor.bindClippedFraction(key, fraction) }
+        DisposableEffect(anchor, key) { onDispose { anchor.clearClippedFraction(key) } }
+    }
+    val anchored = anchor.isAnchored(key)
     val siblings =
-        sharingSpace
-            .takeWhile { it.thread.id != key }
-            .map { it to anchor.clippedHeight(it.thread.id) }
+        sharingSpace.takeWhile { it.thread.id != key }.map { it to anchor.isAnchored(it.thread.id) }
     return clipToBounds()
         .layout { measurable, constraints ->
             val child = measurable.measure(constraints)
-            val clipHeight = clipped.value
-            val top = minOf(child.height, clipHeight ?: 0)
-            val available = child.height - top
+            val clip = minOf(child.height, anchor.clippedHeight(key))
+            val available = child.height - clip
             val progress = fraction()
             var adjustment = 0f
             if (progress > 0f && progress < 1f && siblings.isNotEmpty()) {
                 // Round the combined height once by accounting for the pixels
                 // already used by the other slots, excluding their clipped parts.
-                for ((swipe, hidden) in siblings) {
-                    val clip = hidden.value
-                    val height = (swipe.size.height - (clip ?: 0)).coerceAtLeast(0)
+                for ((swipe, siblingAnchored) in siblings) {
+                    val siblingClip =
+                        minOf(swipe.size.height, anchor.clippedHeight(swipe.thread.id))
+                    val height = (swipe.size.height - siblingClip).coerceAtLeast(0)
                     val part =
                         if (swipe.replacesProjectChat) swipe.handoffFraction else swipe.slotFraction
                     adjustment +=
-                        height * part - visibleSlotHeight(height, part, clip != null, adjustment)
+                        height * part -
+                            visibleSlotHeight(height, part, siblingAnchored.value, adjustment)
                 }
             }
-            val visible = visibleSlotHeight(available, progress, clipHeight != null, adjustment)
-            layout(child.width, top + visible) {
-                child.place(0, 0)
+            val hidden = (clip * progress).roundToInt()
+            val visible = visibleSlotHeight(available, progress, anchored.value, adjustment)
+            layout(child.width, hidden + visible) {
+                child.place(0, hidden - clip)
             }
         }
         .graphicsLayer { alpha = opacity() }
@@ -1221,17 +1357,17 @@ private fun Modifier.pinnedDividerSlot(
             threads.closingSwipes(swipes, tail + 1..threads.lastIndex)
         else null
     val closing = pins ?: ordinary ?: return this
-    if (pins == null || ordinary == null)
-        return closingGroupSlot(anchor, section.dividerKey, closing, overlap)
     // A separator needs space for two rows. When both sides move, account for
     // both losses so one returning row cannot reopen it under an exiting one.
-    return archiveSlot(
-        anchor,
-        section.dividerKey,
-        fraction = { (pins.slotFraction() + ordinary.slotFraction() - 1f).coerceAtLeast(0f) },
-        opacity = { minOf(pins.alpha(), ordinary.alpha()) },
-        sharingSpace = overlap,
-    )
+    val fraction: () -> Float =
+        if (pins != null && ordinary != null) {
+            { (pins.slotFraction() + ordinary.slotFraction() - 1f).coerceAtLeast(0f) }
+        } else closing::slotFraction
+    val opacity: () -> Float =
+        if (pins != null && ordinary != null) {
+            { minOf(pins.alpha(), ordinary.alpha()) }
+        } else closing::alpha
+    return archiveSlot(anchor, section.dividerKey, fraction, opacity, sharingSpace = overlap)
 }
 
 // Reveal the action from the bottom in the space vacated by the last closing child.

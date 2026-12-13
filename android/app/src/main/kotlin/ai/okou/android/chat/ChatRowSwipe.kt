@@ -98,47 +98,57 @@ internal class ChatArchiveSwipe(
 
     fun alpha(): Float = opacity
 
-    fun keepVisibleSlot() {
+    fun keepVisibleSlot(): Boolean {
         val pixel = 1f / size.height
-        if (replacesProjectChat) handoffFraction = handoffFraction.coerceAtLeast(pixel)
-        else slotFraction = slotFraction.coerceAtLeast(pixel)
+        if (replacesProjectChat) {
+            if (handoffFraction >= pixel) return false
+            handoffFraction = pixel
+            return true
+        }
+        if (slotFraction >= pixel) return false
+        slotFraction = pixel
+        return true
     }
 
-    suspend fun settle(exit: Boolean, keepAction: Boolean, onGrow: () -> Unit) = coroutineScope {
-        launch {
-            animate(
-                offset,
-                if (exit) -size.width.toFloat() else 0f,
-                animationSpec = if (exit) swipeExit else swipeReturn,
-            ) { value, _ ->
-                offset = value
-            }
-        }
-        launch {
-            animate(slotFraction, if (exit) 0f else 1f, animationSpec = swipeReturn) { value, _ ->
-                if (value > slotFraction) onGrow()
-                slotFraction = value
-            }
-        }
-        // If a sibling returns, give it back the space reserved for the Project action.
-        val target = if (exit && !keepAction) 0f else 1f
-        if (replacesProjectChat && handoffFraction != target)
+    suspend fun settle(exit: Boolean, keepAction: Boolean, onStep: (Boolean) -> Unit) =
+        coroutineScope {
             launch {
-                animate(handoffFraction, target, animationSpec = swipeReturn) { value, _ ->
-                    if (value > handoffFraction) onGrow()
-                    handoffFraction = value
+                animate(
+                    offset,
+                    if (exit) -size.width.toFloat() else 0f,
+                    animationSpec = if (exit) swipeExit else swipeReturn,
+                ) { value, _ ->
+                    offset = value
                 }
             }
-        launch {
-            animate(
-                opacity,
-                if (exit) 0f else 1f,
-                animationSpec = if (exit) swipeExit else swipeReturn,
-            ) { value, _ ->
-                opacity = value
+            launch {
+                animate(slotFraction, if (exit) 0f else 1f, animationSpec = swipeReturn) { value, _
+                    ->
+                    val previous = slotFraction
+                    slotFraction = value
+                    if (value != previous) onStep(value > previous)
+                }
+            }
+            // If a sibling returns, give it back the space reserved for the Project action.
+            val target = if (exit && !keepAction) 0f else 1f
+            if (replacesProjectChat && handoffFraction != target)
+                launch {
+                    animate(handoffFraction, target, animationSpec = swipeReturn) { value, _ ->
+                        val previous = handoffFraction
+                        handoffFraction = value
+                        if (value != previous) onStep(value > previous)
+                    }
+                }
+            launch {
+                animate(
+                    opacity,
+                    if (exit) 0f else 1f,
+                    animationSpec = if (exit) swipeExit else swipeReturn,
+                ) { value, _ ->
+                    opacity = value
+                }
             }
         }
-    }
 }
 
 internal data class SwipeReveal(val offset: Float = 0f, val ready: Boolean = false) {

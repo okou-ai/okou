@@ -38,6 +38,7 @@ import android.view.MotionEvent
 import android.view.WindowManager
 import android.view.inspector.WindowInspector
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -78,6 +79,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -822,6 +824,141 @@ internal class ChatListClippedSwipeTest : ChatListInteractionFixture() {
         assertClippedRollback(ChatListFilter.Inbox, (-4).dp, nearEnd = true, addPin = true)
     }
 
+    @Test
+    fun clippedHeaderShrinksSmoothlyAcrossListEndWithoutRecompositionJump() {
+        val state =
+            showProjectPair(
+                chat(MENU_CHAT_C, "Pin", MENU_TEST_DATE),
+                ChatListFilter.Archived,
+                extraRows = 3,
+            )
+        scrollFromChatTop(MENU_CHAT_A, (-4).dp)
+        val headerKey = "group_$MENU_PROJECT"
+        val initialHeader = chatListState.layoutInfo.visibleItemsInfo.first { it.key == headerKey }
+        assertTrue(initialHeader.offset < 0)
+        assertTrue(chatListState.canScrollForward)
+        val sizes = mutableListOf<Dp>()
+        val offsets = mutableListOf<Dp>()
+        var reachedEnd = false
+        swipeAndTrackNextRow(
+            interruptAt = 11,
+            onFrame = {
+                if (!chatListState.canScrollForward) reachedEnd = true
+                chatListState.layoutInfo.visibleItemsInfo
+                    .firstOrNull { it.key == headerKey }
+                    ?.let { item ->
+                        sizes.add(with(compose.density) { item.size.toDp() })
+                        offsets.add(with(compose.density) { item.offset.toDp() })
+                    }
+            },
+        ) {
+            assertTrue("Expected exit to reach list end before recomposition", reachedEnd)
+            compose.runOnIdle {
+                state.value =
+                    state.value.copy(
+                        threads =
+                            state.value.threads.map {
+                                if (it.id == MENU_CHAT_B) it.copy(title = "Next updated") else it
+                            },
+                    )
+            }
+        }
+        assertTrue("Expected header exit frames: $sizes", sizes.size >= 8)
+        assertTrue(
+            "Clipped header height must shrink monotonically: $sizes",
+            sizes.zipWithNext().all { (a, b) -> a >= b && a - b <= 24.dp },
+        )
+        assertTrue(
+            "Clipped header offset must advance smoothly: $offsets",
+            offsets.zipWithNext().all { (a, b) -> a <= b && b - a <= 24.dp },
+        )
+    }
+
+    @Test
+    fun userScrollDuringShrinkStaysInControlAfterReachingEndAndRollingBack() {
+        assertUserScrollDuringShrinkPreserved(useTouchDrag = false)
+    }
+
+    @Test
+    fun userTouchDragDuringShrinkStaysInControlOnRollback() {
+        assertUserScrollDuringShrinkPreserved(useTouchDrag = true)
+    }
+
+    private fun assertUserScrollDuringShrinkPreserved(useTouchDrag: Boolean) {
+        val initial =
+            projectList(
+                *Array(9) {
+                    chat("pin-$it", "Pin $it", MENU_TEST_DATE).copy(projectId = MENU_PROJECT)
+                },
+                chat(MENU_CHAT_A, "Child").copy(projectId = MENU_PROJECT),
+                chat(MENU_CHAT_B, "Next"),
+            )
+        val state = mutableStateOf(initial)
+        setChatListContent(
+            state,
+            expandProjects = setOf(MENU_PROJECT),
+            performRowAction = { id, _ ->
+                state.value =
+                    state.value.copy(
+                        threads =
+                            state.value.threads.map {
+                                if (it.id == id) it.copy(archived = true) else it
+                            },
+                    )
+                true
+            },
+        )
+        val list = compose.onNodeWithTag("chat_list").performScrollToKey(initial.threads.last().id)
+        val pin = compose.onNodeWithTag("chat_pin-8")
+        val originalPinTop = pin.getUnclippedBoundsInRoot().top
+        var pinTopBeforeRollback = Dp.Unspecified
+        var rollingBack = false
+        val rollbackPinTops = mutableListOf<Dp>()
+        val positions =
+            swipeAndTrackNextRow(
+                interruptAt = 4,
+                onFrame = {
+                    if (rollingBack) rollbackPinTops.add(pin.getUnclippedBoundsInRoot().top)
+                },
+            ) { advanceFrames ->
+                if (useTouchDrag) {
+                    list.performTouchInput {
+                        down(center)
+                        moveBy(Offset(0f, 36.dp.toPx()), delayMillis = 100L)
+                        up()
+                    }
+                    advanceFrames(4)
+                } else {
+                    val pixels = with(compose.density) { 16.dp.toPx() }
+                    list.performSemanticsAction(SemanticsActions.ScrollBy) {
+                        assertTrue(it(0f, -pixels))
+                    }
+                    advanceFrames(8)
+                    assertTrue(
+                        "Expected shrink to reach list end again after short scroll",
+                        !chatListState.canScrollForward,
+                    )
+                }
+                pinTopBeforeRollback = pin.getUnclippedBoundsInRoot().top
+                assertTrue(
+                    "Expected pin to move down from $originalPinTop: $pinTopBeforeRollback",
+                    pinTopBeforeRollback > originalPinTop,
+                )
+                rollingBack = true
+                compose.runOnIdle { state.value = initial }
+            }
+        val finalPinTop = pin.assertIsDisplayed().getUnclippedBoundsInRoot().top
+        assertTrue(
+            "Expected rollback to keep user scroll ($pinTopBeforeRollback): $rollbackPinTops",
+            finalPinTop >= pinTopBeforeRollback &&
+                rollbackPinTops.zipWithNext().all { (a, b) -> a <= b },
+        )
+        assertTrue(
+            "Expected next row to expand below original end: $positions",
+            positions.last() > positions.first(),
+        )
+    }
+
     private fun assertClippedRollback(
         filter: ChatListFilter,
         scrollFromTop: Dp,
@@ -836,11 +973,26 @@ internal class ChatListClippedSwipeTest : ChatListInteractionFixture() {
             )
         val initial = state.value
         scrollFromChatTop(MENU_CHAT_A, scrollFromTop)
+        val clippedKey = chatListState.layoutInfo.visibleItemsInfo.first().key
+        val initialClippedOffset = chatListState.layoutInfo.visibleItemsInfo.first().offset
+        assertTrue("Expected clipped top item: $initialClippedOffset", initialClippedOffset < 0)
+        val clippedSizes = mutableListOf<Dp>()
+        val clippedOffsets = mutableListOf<Dp>()
         val row = compose.onNodeWithTag("chat_$MENU_CHAT_A")
         val original = row.getUnclippedBoundsInRoot()
         // Reverse near the end, when the visible height can already round to zero.
         val positions =
-            swipeAndTrackNextRow(interruptAt = 13) { advance ->
+            swipeAndTrackNextRow(
+                interruptAt = 13,
+                onFrame = {
+                    chatListState.layoutInfo.visibleItemsInfo
+                        .firstOrNull { it.key == clippedKey }
+                        ?.let { item ->
+                            clippedSizes.add(with(compose.density) { item.size.toDp() })
+                            clippedOffsets.add(with(compose.density) { item.offset.toDp() })
+                        }
+                },
+            ) { advance ->
                 compose.runOnIdle { state.value = initial }
                 if (addPin) {
                     // Change the divider's index as the list scrolls back to it.
@@ -863,6 +1015,23 @@ internal class ChatListClippedSwipeTest : ChatListInteractionFixture() {
                 returning.zipWithNext().all { (a, b) -> a <= b },
             )
         }
+        val minSizeIndex = clippedSizes.indexOf(clippedSizes.min())
+        assertTrue(
+            "Clipped item shrank abruptly: $clippedSizes",
+            clippedSizes.take(minSizeIndex + 1).zipWithNext().all { (a, b) ->
+                a >= b && a - b <= 24.dp
+            },
+        )
+        assertTrue(
+            "Clipped item expanded abruptly: $clippedSizes",
+            clippedSizes.drop(minSizeIndex).zipWithNext().all { (a, b) ->
+                a <= b && b - a <= 24.dp
+            },
+        )
+        assertTrue(
+            "Clipped item offset teleported: $clippedOffsets",
+            clippedOffsets.zipWithNext().all { (a, b) -> abs((b - a).value) <= 28f },
+        )
         assertEquals(original.bottom, positions.last())
         assertEquals(original, row.assertIsDisplayed().getUnclippedBoundsInRoot())
     }
@@ -2034,6 +2203,8 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
 internal abstract class ChatListInteractionFixture {
     @get:Rule val compose = createComposeRule()
 
+    protected lateinit var chatListState: LazyListState
+
     protected fun projectList(vararg threads: ConfirmedChat) =
         ChatListUiState(
             threads = threads.toList(),
@@ -2100,6 +2271,7 @@ internal abstract class ChatListInteractionFixture {
     protected fun swipeAndTrackNextRow(
         first: String = MENU_CHAT_A,
         interruptAt: Int = 7,
+        onFrame: (() -> Unit)? = null,
         duringExit: ((advanceFrames: (Int) -> Unit) -> Unit)? = null,
     ): List<Dp> {
         val next = compose.onNodeWithTag("chat_$MENU_CHAT_B")
@@ -2113,6 +2285,7 @@ internal abstract class ChatListInteractionFixture {
                 repeat(count) {
                     compose.mainClock.advanceTimeByFrame()
                     positions.add(next.getUnclippedBoundsInRoot().top)
+                    onFrame?.invoke()
                 }
             }
             if (duringExit != null) {
@@ -2160,6 +2333,7 @@ internal abstract class ChatListInteractionFixture {
         compose.setContent {
             ChatListTestTheme(fontScale) {
                 val listState = rememberLazyListState()
+                chatListState = listState
                 val undoReturnFocus = remember { DirectoryReturnFocus() }
                 ChatListScreen(
                     state = uiState.value,
