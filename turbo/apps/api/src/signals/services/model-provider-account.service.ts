@@ -217,6 +217,21 @@ export function personalModelProviderAccounts(
   });
 }
 
+function hasMeasuredSubscriptionUsage(
+  cache: PersonalProviderAccountMetadata["subscriptionUsageCache"],
+): boolean {
+  const usage = cache?.subscriptionUsage;
+  if (!usage) {
+    return false;
+  }
+  return [usage.fiveHour, usage.weekly].some((window) => {
+    return (
+      window !== null &&
+      (window.remainingPercent !== null || window.usedPercent !== null)
+    );
+  });
+}
+
 function subscriptionMetadataValues(
   type: PersonalSubscriptionProviderType,
   metadata: PersonalProviderAccountMetadata | undefined,
@@ -232,8 +247,9 @@ function subscriptionMetadataValues(
     subscriptionNextResetAt: metadata?.subscriptionNextResetAt ?? missing,
     subscriptionUsageCache,
     subscriptionUsageCachedAt:
-      metadata?.subscriptionUsageCache &&
-      metadata.subscriptionUsageCache.antigravityQuotaRetryAfterMs === undefined
+      subscriptionUsageCache &&
+      subscriptionUsageCache.antigravityQuotaRetryAfterMs === undefined &&
+      hasMeasuredSubscriptionUsage(subscriptionUsageCache)
         ? nowDate()
         : null,
   };

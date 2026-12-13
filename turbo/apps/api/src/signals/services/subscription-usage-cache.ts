@@ -294,16 +294,76 @@ function resetFromWindows(
   return undefined;
 }
 
-function hasCreditMetadataUpdate(
-  accountType: string,
-  snapshot: ModelProviderSubscriptionUsageCache,
-): boolean {
-  return (
-    accountType === "codex-oauth-token" &&
-    (snapshot.subscriptionCredits !== undefined ||
-      snapshot.subscriptionResetCredits !== undefined ||
-      snapshot.subscriptionResetCreditsNextExpiresAt !== undefined)
-  );
+function isPresent<T>(value: T | null | undefined): value is T {
+  return value !== null && value !== undefined;
+}
+
+function codexResetCreditExpiry(
+  resetCredits: number | null,
+  expiry: string | null | undefined,
+): string | null {
+  return resetCredits === 0 ? null : (expiry ?? null);
+}
+
+function preservedCodexCredits(
+  prior: StoredSnapshot,
+  observedExpiry: string | null | undefined,
+) {
+  const resetCredits = prior?.subscriptionResetCredits ?? null;
+  return {
+    subscriptionCredits: prior?.subscriptionCredits ?? null,
+    subscriptionResetCredits: resetCredits,
+    subscriptionResetCreditsNextExpiresAt: codexResetCreditExpiry(
+      resetCredits,
+      prior?.subscriptionResetCreditsNextExpiresAt ?? observedExpiry,
+    ),
+    metadataObservedAtMs: prior?.metadataObservedAtMs,
+  };
+}
+
+function metadataOnlyCredits(ctx: CacheUpdateContext) {
+  const { account, observed, prior } = ctx;
+  if (account.type !== "codex-oauth-token") {
+    return {
+      subscriptionCredits: undefined,
+      subscriptionResetCredits: null,
+      subscriptionResetCreditsNextExpiresAt: null,
+      metadataObservedAtMs: undefined,
+    };
+  }
+  const { snapshot, startedAtMs } = observed;
+  if (
+    isPresent(snapshot.subscriptionCredits) ||
+    isPresent(snapshot.subscriptionResetCredits)
+  ) {
+    const resetCredits = snapshot.subscriptionResetCredits ?? null;
+    return {
+      subscriptionCredits: snapshot.subscriptionCredits ?? null,
+      subscriptionResetCredits: resetCredits,
+      subscriptionResetCreditsNextExpiresAt: codexResetCreditExpiry(
+        resetCredits,
+        snapshot.subscriptionResetCreditsNextExpiresAt,
+      ),
+      metadataObservedAtMs: startedAtMs,
+    };
+  }
+  const priorObservedAtMs =
+    prior?.metadataObservedAtMs ?? account.subscriptionUsageCachedAt?.getTime();
+  if (fresh(priorObservedAtMs, startedAtMs)) {
+    return preservedCodexCredits(
+      prior,
+      snapshot.subscriptionResetCreditsNextExpiresAt,
+    );
+  }
+  const freshExpiry = snapshot.subscriptionResetCreditsNextExpiresAt ?? null;
+  return {
+    subscriptionCredits: null,
+    subscriptionResetCredits: null,
+    subscriptionResetCreditsNextExpiresAt: freshExpiry,
+    metadataObservedAtMs: freshExpiry
+      ? startedAtMs
+      : prior?.metadataObservedAtMs,
+  };
 }
 
 interface CacheUpdateContext {
@@ -342,10 +402,10 @@ function measuredQuotaUpdate(ctx: CacheUpdateContext) {
       observed.snapshot.subscriptionCredits,
     ),
     subscriptionResetCredits: resetCredits,
-    subscriptionResetCreditsNextExpiresAt:
-      resetCredits === 0
-        ? null
-        : (observed.snapshot.subscriptionResetCreditsNextExpiresAt ?? null),
+    subscriptionResetCreditsNextExpiresAt: codexResetCreditExpiry(
+      resetCredits,
+      observed.snapshot.subscriptionResetCreditsNextExpiresAt,
+    ),
     lastAttemptId: ctx.readId,
   };
   return {
@@ -370,33 +430,11 @@ function metadataOnlyUpdate(ctx: CacheUpdateContext) {
   const reset =
     observedReset ??
     (observed.usage ? accountResetFields(account, nowMs) : undefined);
-  const resetCredits =
-    observed.snapshot.subscriptionResetCredits ??
-    prior?.subscriptionResetCredits ??
-    null;
-  const isCodex = account.type === "codex-oauth-token";
-  const resetCreditsExpiry =
-    resetCredits === 0
-      ? null
-      : isCodex
-        ? (observed.snapshot.subscriptionResetCreditsNextExpiresAt ?? null)
-        : (prior?.subscriptionResetCreditsNextExpiresAt ?? null);
   const subscriptionUsageCache: ModelProviderSubscriptionUsageCache = {
     ...prior,
     ...identityFields(observed.snapshot, prior, planType),
     ...reset,
-    subscriptionCredits: subscriptionCreditsField(
-      account.type,
-      observed.snapshot.subscriptionCredits ?? prior?.subscriptionCredits,
-    ),
-    subscriptionResetCredits: resetCredits,
-    subscriptionResetCreditsNextExpiresAt: resetCreditsExpiry,
-    metadataObservedAtMs: hasCreditMetadataUpdate(
-      account.type,
-      observed.snapshot,
-    )
-      ? observed.startedAtMs
-      : prior?.metadataObservedAtMs,
+    ...metadataOnlyCredits(ctx),
     antigravityQuotaRetryAfterMs:
       account.subscriptionUsageCache?.antigravityQuotaRetryAfterMs,
     lastAttemptId: ctx.readId,

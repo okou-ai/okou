@@ -1843,4 +1843,96 @@ describe("DB-backed subscription usage cache", () => {
       expect(reads).toBe(3);
     },
   );
+
+  it("does not extend or resurrect expired Codex credits on plan-only or partial-credit refreshes", async () => {
+    const start = Date.UTC(2030, 0, 5, 12, 0, 0);
+    mockNow(start);
+    const expiry = new Date(start + 3_600_000).toISOString();
+    const id = await connectCodexAccount(
+      createBddApi(context).user(),
+      randomUUID(),
+    );
+    let usageCalls = 0;
+    let detailsStatus = 200;
+    server.use(
+      http.get("https://chatgpt.com/backend-api/wham/usage", () => {
+        usageCalls += 1;
+        if (usageCalls === 1) {
+          return HttpResponse.json({
+            plan_type: "plus",
+            credits: { has_credits: true, unlimited: false, balance: "500" },
+            rate_limit_reset_credits: { available_count: 2 },
+            rate_limit: {
+              primary_window: {
+                used_percent: 20,
+                limit_window_seconds: 18_000,
+              },
+            },
+          });
+        }
+        if (usageCalls <= 3) {
+          return HttpResponse.json({ plan_type: "pro" });
+        }
+        return HttpResponse.json({
+          rate_limit_reset_credits: { available_count: 1 },
+        });
+      }),
+      http.get(
+        "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
+        () => {
+          if (detailsStatus !== 200) {
+            return new HttpResponse(null, { status: detailsStatus });
+          }
+          return HttpResponse.json({
+            credits: [{ status: "available", expires_at: expiry }],
+          });
+        },
+      ),
+    );
+
+    await expect(firstProvider()).resolves.toMatchObject({
+      id,
+      planType: "plus",
+      subscriptionCredits: { balance: 500, unlimited: false },
+      subscriptionResetCredits: 2,
+      subscriptionResetCreditsNextExpiresAt: expiry,
+    });
+
+    // Within 5 minutes, a plan-only refresh keeps still-fresh credit fields.
+    mockNow(start + 10_000);
+    detailsStatus = 500;
+    await expect(firstSubscription(true)).resolves.toMatchObject({
+      planType: "pro",
+      subscriptionCredits: { balance: 500, unlimited: false },
+      subscriptionResetCredits: 2,
+      subscriptionResetCreditsNextExpiresAt: expiry,
+      subscriptionUsage: null,
+      subscriptionUsageCachedAt: null,
+    });
+
+    // Once the original 5-minute TTL elapses, a plan-only refresh cannot
+    // extend or resurrect those expired credit fields.
+    mockNow(start + CACHE_TTL_MS);
+    const expiredPlanOnly = await firstProvider();
+    expect(expiredPlanOnly).toMatchObject({
+      planType: "pro",
+      subscriptionCredits: null,
+      subscriptionResetCreditsNextExpiresAt: null,
+      subscriptionUsage: null,
+      subscriptionUsageCachedAt: null,
+    });
+    expect(expiredPlanOnly?.subscriptionResetCredits).toBeUndefined();
+
+    // A partial credit refresh reporting only reset credits does not resurrect
+    // the expired balance from the earlier snapshot.
+    mockNow(start + CACHE_TTL_MS + 1000);
+    const resetCreditsOnly = await firstProvider();
+    expect(resetCreditsOnly).toMatchObject({
+      planType: "pro",
+      subscriptionCredits: null,
+      subscriptionResetCredits: 1,
+      subscriptionResetCreditsNextExpiresAt: null,
+    });
+    expect(usageCalls).toBe(4);
+  });
 });

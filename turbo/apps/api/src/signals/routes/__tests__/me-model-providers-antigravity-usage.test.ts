@@ -79,6 +79,7 @@ function mockGoogle(quota: GoogleQuota, beforeRefresh?: () => Promise<void>) {
   let revokeRefreshGrant = false;
   let minAcceptedRefreshGeneration = 0;
   let currentTier = quota.tier;
+  let currentGroups = quota.groups;
   let cloudCodeErrorStatus: number | null = null;
   server.use(
     http.post("https://oauth2.googleapis.com/token", async ({ request }) => {
@@ -140,7 +141,7 @@ function mockGoogle(quota: GoogleQuota, beforeRefresh?: () => Promise<void>) {
         );
       }
       quotaRequests.push(await request.json());
-      return HttpResponse.json({ groups: quota.groups });
+      return HttpResponse.json({ groups: currentGroups });
     }),
   );
   return {
@@ -154,6 +155,9 @@ function mockGoogle(quota: GoogleQuota, beforeRefresh?: () => Promise<void>) {
     },
     setTier(tier: GoogleQuota["tier"]) {
       currentTier = tier;
+    },
+    setGroups(groups: GoogleQuota["groups"]) {
+      currentGroups = groups;
     },
     setCloudCodeErrorStatus(status: number | null) {
       cloudCodeErrorStatus = status;
@@ -830,5 +834,53 @@ describe("Google AI subscription usage", () => {
       planType: "ultra",
       subscriptionUsageCachedAt: null,
     });
+  });
+
+  it("does not record a measured cache timestamp when Google sign-in only returns reset metadata", async () => {
+    const baseTimeMs = Math.floor(now() / 1000) * 1000;
+    mockNow(baseTimeMs);
+    const resetAt = inHours(3);
+    const google = mockGoogle({
+      tier: { id: "g1-pro-tier", name: "Google AI Pro" },
+      groups: [
+        {
+          displayName: "Gemini",
+          buckets: [
+            {
+              bucketId: "gemini-5h-unmeasured",
+              window: "5h",
+              resetTime: resetAt,
+            },
+          ],
+        },
+      ],
+    });
+    await connectGoogleAccount();
+
+    google.setGroups([
+      {
+        displayName: "Gemini",
+        buckets: [
+          {
+            bucketId: "gemini-5h-primary",
+            window: "5h",
+            remainingFraction: 0.75,
+            resetTime: resetAt,
+          },
+        ],
+      },
+    ]);
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      planType: "pro",
+      subscriptionResetPeriod: "5-hour window",
+      subscriptionNextResetAt: resetAt,
+      subscriptionUsage: {
+        fiveHour: { remainingPercent: 75, usedPercent: 25 },
+      },
+      // Sign-in only had reset metadata, so the first measured quota keeps the
+      // exact observation timestamp without a monotonic +1ms bump.
+      subscriptionUsageCachedAt: new Date(baseTimeMs).toISOString(),
+    });
+    expect(google.quotaRequests).toHaveLength(2);
   });
 });
