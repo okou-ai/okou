@@ -141,7 +141,6 @@ import * as chatThreadEventSchema from "./schema/chat-thread-event";
 import * as chatThreadSnapshotSchema from "./schema/chat-thread-snapshot";
 import * as lastThreadRunMetaSchema from "./schema/last-thread-run-meta";
 import * as orgCustomConnectorSchema from "./schema/org-custom-connector";
-import * as orgCustomConnectorCloudflareBindingSchema from "./schema/org-custom-connector-cloudflare-binding";
 import * as orgCustomConnectorOauthConfigSchema from "./schema/org-custom-connector-oauth-config";
 import * as orgCustomConnectorDcrRegistrationSchema from "./schema/org-custom-connector-dcr-registration";
 import * as customConnectorAccountOauthBindingSchema from "./schema/custom-connector-account-oauth-binding";
@@ -170,8 +169,6 @@ import * as browserOwnerSchema from "./schema/browser-owner";
 import * as browserChatSessionSchema from "./schema/browser-chat-session";
 import * as presentationTemplateSchema from "./schema/presentation-template";
 import * as userTemplateSchema from "./schema/user-template";
-import * as cloudflareAccessConfigSchema from "./schema/cloudflare-access-config";
-import * as tailscaleConfigSchema from "./schema/tailscale-config";
 
 export const schema = {
   ...auditEventSchema,
@@ -346,9 +343,6 @@ export const schema = {
   ...browserChatSessionSchema,
   ...presentationTemplateSchema,
   ...userTemplateSchema,
-  ...cloudflareAccessConfigSchema,
-  ...orgCustomConnectorCloudflareBindingSchema,
-  ...tailscaleConfigSchema,
 };
 
 export type DatabaseSchema = typeof schema;

@@ -4719,6 +4719,13 @@
       "when": 1797136503664,
       "tag": "1752_retire_private_network",
       "breakpoints": true
+    },
+    {
+      "idx": 1753,
+      "version": "7",
+      "when": 1797138403894,
+      "tag": "1753_drop_retired_remote_storage",
+      "breakpoints": true
     }
   ]
 }

@@ -88,16 +88,15 @@ import { validatePermanentBrowserOwnerStorage } from "./test-browser-owner-stora
 import { validateBrowserOwnerDdlReplay } from "./test-browser-owner-ddl-replay";
 import { validateProactiveSchedulePreparation } from "./test-proactive-schedule-preparation";
 import { validateHostedDomainVerificationInvalidation } from "./test-hosted-domain-verification-invalidation";
+import { validateConnectionGrantRetention } from "./test-connection-grant-retention";
 import { validateConnectorBindingRetirement } from "./test-connector-binding-retirement";
 import { validateRevokedDesktopHostCleanup } from "./test-revoked-desktop-host-cleanup";
 import { validateEmailIntegrationMigration } from "./test-email-integration-migration";
-import { validatePermanentSshStorage } from "./test-ssh-storage-permanent";
 import {
   validateLegacyStorageRetirement,
   validateRetiredStorageSchema,
 } from "./test-legacy-storage-retirement";
 import { validateLegacyAgentApiProfileRetirement } from "./test-legacy-agent-api-profile-retirement";
-import { validatePermanentNativeVncStorage } from "./test-vnc-native-storage-permanent";
 import { validateTeamsIdentityRetirement } from "./test-teams-identity-retirement";
 import { validateWorkspaceWorkflowIdentity } from "./test-workspace-workflow-identity";
 import { validatePermanentWorkflowNameScopes } from "./test-workflow-name-scopes-permanent";
@@ -2742,6 +2741,10 @@ async function main(): Promise<void> {
       dbUrl1,
       await migrationTimestamp("1752_retire_private_network"),
     );
+    await validateConnectionGrantRetention(
+      dbUrl1,
+      await migrationTimestamp("1753_drop_retired_remote_storage"),
+    );
     await runMigrations(dbUrl1);
     console.log("   ✅ Migrations applied successfully\n");
 
@@ -2781,8 +2784,6 @@ async function main(): Promise<void> {
     await validateRetiredStorageSchema(dbUrl1);
     await validatePermanentMemberMetadata(dbUrl1);
     await validatePermanentComputerUseHostStorage(dbUrl1);
-    await validatePermanentSshStorage(dbUrl1);
-    await validatePermanentNativeVncStorage(dbUrl1);
     await validateTeamsIdentityRetirement(dbUrl1);
     await validatePermanentPlatformGenerationReceipts(dbUrl1);
     await validateChatRelations(dbUrl1);
@@ -2837,9 +2838,7 @@ async function main(): Promise<void> {
     await validatePermanentArtifactThreadCatalog(dbUrl2);
     await validatePermanentMemberMetadata(dbUrl2);
     await validatePermanentComputerUseHostStorage(dbUrl2);
-    await validatePermanentSshStorage(dbUrl2);
     await validateCanonicalBillingSources(dbUrl2);
-    await validatePermanentNativeVncStorage(dbUrl2);
     await validateTeamsIdentityRetirement(dbUrl2);
     await validatePermanentPlatformGenerationReceipts(dbUrl2);
     await validateChatRelations(dbUrl2);
