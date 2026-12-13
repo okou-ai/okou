@@ -32,7 +32,9 @@ const templateKindSchema = zEnum(USER_TEMPLATE_KINDS);
 
 type PrefetchedTemplates = Pick<
   AgentRunContextSignals,
-  "requestTemplateInputId$" | "requestTemplateSources$"
+  | "requestTemplateInputId$"
+  | "requestTemplateSources$"
+  | "executionPackageSources$"
 >;
 
 export type RunTemplatesResult =
@@ -168,7 +170,7 @@ function createRunTemplateGuidance(
         }
       : null;
   });
-  const currentSources$ = createRunTemplateSources(sourceInput$);
+  const currentSources$ = createRunTemplateSources(sourceInput$, prefetched);
   const sources$ = createSelectedTemplateSources(
     event$,
     currentSources$,
