@@ -19,8 +19,11 @@ class ConversationHistorySync(
     private val service: ConversationHistoryService,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
-    suspend fun synchronize(threadId: String, cached: HistoryCheckpoint?): HistoryCheckpoint =
-        read(threadId, cached).checkpoint
+    suspend fun synchronize(
+        threadId: String,
+        cached: HistoryCheckpoint?,
+        onThreadRequest: (startsSnapshot: Boolean) -> Unit = {},
+    ): HistoryCheckpoint = read(threadId, cached, onThreadRequest).checkpoint
 
     internal suspend fun read(
         threadId: String,

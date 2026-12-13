@@ -297,7 +297,10 @@ Clear the timeline and reading position on a current 403 or 404 from that
 check. Keep both through temporary failures. When two checks of the same
 chat details overlap, a newer success supersedes an older response, even
 if one check is a retry or runs in the background. A detail check cannot
-override a denial from the history endpoint. After removal, sync the
+override a denial from the history endpoint. The same history access
+rules apply when checking a stop or skip and when validating recovery
+of a failed reply. A failure of the command itself or a subscription
+check does not establish loss of chat access. After removal, sync the
 entire history on the next visit.
 
 A late background result cannot undo a newer access decision, even when
@@ -2021,6 +2024,9 @@ are reached through Find.
   arrives, verify that both the open transcript and the saved position
   disappear and remain absent after restart. A list refresh that merely
   omits a hidden chat preserves its history and position.
+- Deny the history request while checking a stop or validating Continue.
+  Verify that the transcript and reading position disappear. Repeat with
+  a temporary failure or a newer successful refresh and keep both.
 - Collapse an earlier reply containing an image artifact link in a table.
   Verify its card remains available. Show the same artifact in the latest
   reply's table and verify a duplicate earlier card does not appear.

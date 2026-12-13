@@ -713,6 +713,9 @@ internal constructor(
         internal fun beginDetailRead(threadId: String) =
             registerHistoryRead(listOf(threadId), detailOnly = true)
 
+        internal fun beginHistoryRead(threadId: String) =
+            registerHistoryRead(listOf(threadId), detailOnly = false)
+
         // A later page makes a fresh access check. It cannot make an earlier, superseded
         // prefix safe to publish again. Keep the original cursor for overlapping writes.
         internal fun beginRecoveryRequest(
@@ -724,7 +727,7 @@ internal constructor(
                 HistoryWarmBaseline(
                     id,
                     previous.cursor,
-                    registerHistoryRead(listOf(id), detailOnly = false),
+                    beginHistoryRead(id),
                     canPublish =
                         startsSnapshot ||
                             (previous.canPublish && acceptsHistoryRead(id, previous.request)),
@@ -738,7 +741,7 @@ internal constructor(
 
         // A successful detail check supersedes older detail checks only. It cannot
         // establish that the history endpoint still grants access.
-        internal fun confirmDetailRead(threadId: String, request: HistoryReadRequest) =
+        internal fun confirmAccess(threadId: String, request: HistoryReadRequest) =
             retireHistoryReads(threadId, request)
 
         // Decide at network confirmation, before SQLite writes. Foreground history
@@ -821,7 +824,7 @@ internal constructor(
             selected: () -> String?,
         ) {
             require(expected.threadId == checkpoint.threadId)
-            retireHistoryReads(checkpoint.threadId, expected.request)
+            confirmAccess(checkpoint.threadId, expected.request)
             if (!expected.canPublish) return
             writeHistory(checkpoint, confirmedAt, warming = setOf(checkpoint.threadId)) { stored ->
                 selected() != checkpoint.threadId &&
@@ -871,7 +874,7 @@ internal constructor(
                 for (id in events.keys) {
                     val baseline = expected.getValue(id)
                     require(baseline.threadId == id)
-                    retireHistoryReads(id, baseline.request)
+                    confirmAccess(id, baseline.request)
                 }
                 if (events.values.all { it.isEmpty() }) return@withContext
                 val written = hashSetOf<String>()

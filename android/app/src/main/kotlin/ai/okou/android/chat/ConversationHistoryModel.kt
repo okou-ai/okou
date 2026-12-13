@@ -613,11 +613,36 @@ class ConversationHistoryModel(
         )
     }
 
-    private suspend fun fetchDetail(threadId: String, request: HistoryReadRequest): ThreadDetail {
-        val detail = service.threadDetail(threadId)
+    private suspend fun confirmAccess(threadId: String, request: HistoryReadRequest) {
         currentCoroutineContext().ensureActive()
         if (retired || !authorized()) throw CancellationException("Conversation owner retired")
-        cache.confirmDetailRead(threadId, request)
+        cache.confirmAccess(threadId, request)
+    }
+
+    // Control and recovery checks do not publish a timeline, but each snapshot or page
+    // checks access to the same history. Keep command and account failures outside this read.
+    internal suspend fun readBackgroundHistory(
+        threadId: String,
+        reader: ConversationHistorySync,
+        cached: HistoryCheckpoint? = checkpoint(threadId),
+    ): HistoryCheckpoint {
+        lateinit var request: HistoryReadRequest
+        val result =
+            try {
+                reader.synchronize(threadId, cached) { request = cache.beginHistoryRead(threadId) }
+            } catch (error: ApiFailure.Http) {
+                currentCoroutineContext().ensureActive()
+                if (!retired && authorized() && (error.status == 403 || error.status == 404))
+                    evictHistory(threadId, error, request)
+                throw error
+            }
+        confirmAccess(threadId, request)
+        return result
+    }
+
+    private suspend fun fetchDetail(threadId: String, request: HistoryReadRequest): ThreadDetail {
+        val detail = service.threadDetail(threadId)
+        confirmAccess(threadId, request)
         return detail
     }
 

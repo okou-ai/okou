@@ -243,6 +243,11 @@ A successful detail read can satisfy an older pending foreground request
 or supersede an older background denial for the same chat. A denial from
 a pending history read still applies.
 
+Checks for stop, skip and assistant recovery read the same history endpoint.
+Each snapshot or event page participates in access ordering, even when the
+caller only needs the result to decide whether to retry. Rejection of a
+command, a model lookup or a subscription check alone keeps the chat available.
+
 A successful DELETE takes effect before list readback.
 A DELETE that returns 404 or loses its response
 requires confirmation from the list. A new `deleted` event also clears

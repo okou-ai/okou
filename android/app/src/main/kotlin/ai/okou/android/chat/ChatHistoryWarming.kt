@@ -183,11 +183,9 @@ internal constructor(
         var baseline = batch
         val checkpoint =
             try {
-                history
-                    .read(threadId, null) { startsSnapshot ->
-                        baseline = cache.beginRecoveryRequest(baseline, startsSnapshot)
-                    }
-                    .checkpoint
+                history.synchronize(threadId, null) { startsSnapshot ->
+                    baseline = cache.beginRecoveryRequest(baseline, startsSnapshot)
+                }
             } catch (error: ApiFailure.Http) {
                 if (error.status != 403 && error.status != 404) throw error
                 withContext(Dispatchers.Main.immediate) {

@@ -626,6 +626,61 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
     }
 
     @Test
+    fun missingHistoryDuringStopCheckClearsTranscriptAndStoredPosition() = runTest {
+        withControls { f ->
+            val intent = f.acceptStop()
+            val anchor = ConversationAnchor(eventId("input"), 18f)
+            f.history.rememberReadingAnchor(CHAT_PERSONAL, anchor)
+            runCurrent()
+            f.api.historyRows = {
+                jsonResponse("""{"error":{"code":"NOT_FOUND","message":"Chat missing"}}""")
+                    .setResponseCode(404)
+            }
+            f.controls.check(CHAT_PERSONAL)
+            f.controls.uiState.first { it.phases[intent.id] == RunControlPhase.Unknown }
+            runCurrent()
+            assertEquals(HistoryPhase.Missing, f.history.uiState.value.phase)
+            assertNull(f.history.uiState.value.transcript)
+            assertNull(f.history.restoreReadingAnchor(CHAT_PERSONAL))
+            assertEquals(1, f.remote.posts.size)
+            f.cache.open(f.api.identity, f.authorized::get).use { reopened ->
+                assertNull(reopened.loadHistory(CHAT_PERSONAL))
+                assertNull(reopened.loadReadingAnchor(CHAT_PERSONAL))
+            }
+        }
+    }
+
+    @Test
+    fun olderStopCheckDenialCannotEraseReconfirmedHistory() = runTest {
+        withControls { f ->
+            val intent = f.acceptStop()
+            val anchor = ConversationAnchor(eventId("input"), 18f)
+            f.history.rememberReadingAnchor(CHAT_PERSONAL, anchor)
+            val entered = CompletableDeferred<Unit>()
+            val release = CountDownLatch(1)
+            val rows = f.api.historyRows
+            f.api.historyRows = { request ->
+                if (entered.complete(Unit)) {
+                    release.await()
+                    jsonResponse("""{"error":{"code":"FORBIDDEN","message":"Access denied"}}""")
+                        .setResponseCode(403)
+                } else rows(request)
+            }
+            try {
+                f.controls.check(CHAT_PERSONAL)
+                entered.await()
+                f.refresh()
+            } finally {
+                release.countDown()
+            }
+            f.controls.uiState.first { it.phases[intent.id] == RunControlPhase.Unknown }
+            assertEquals(HistoryPhase.Ready, f.history.uiState.value.phase)
+            assertEquals(anchor, f.history.restoreReadingAnchor(CHAT_PERSONAL))
+            assertEquals(1, f.remote.posts.size)
+        }
+    }
+
+    @Test
     fun controlReadFailureIsIndependentOfOrdinaryHistoryAndDoesNotPermitRetry() = runTest {
         withControls { f ->
             f.controls.stop(CHAT_PERSONAL, listOf(HISTORY_RUN))

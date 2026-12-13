@@ -342,6 +342,36 @@ class AssistantRecoveryRefreshTest {
     }
 
     @Test
+    fun continueClearsHistoryOnlyWhenTheChatReadIsDenied() = runTest {
+        for (denyChat in listOf(false, true)) withRecovery { f ->
+            val rejected = AtomicBoolean()
+            fun deny() =
+                jsonResponse("""{"error":{"code":"FORBIDDEN","message":"Access denied"}}""")
+                    .setResponseCode(403)
+                    .also { rejected.set(true) }
+            if (denyChat) f.api.historyRows = { deny() }
+            else {
+                val original = f.api.commandResponse
+                f.api.commandResponse = { request ->
+                    if (request.requestUrl?.encodedPath == "/api/me/3rd-party-subscriptions") deny()
+                    else original(request)
+                }
+            }
+            f.composer.recover(target, RecoveryApiFixture.FAILURE)
+            f.composer.uiState.first {
+                target.key !in it.busy && it.persistence != ComposerPersistence.Pending
+            }
+            assertTrue(rejected.get())
+            assertTrue(f.remote.inputs.isEmpty())
+            assertTrue(f.remote.resets.isEmpty())
+            assertTrue(f.auth.get())
+            val expected = if (denyChat) HistoryPhase.Missing else HistoryPhase.Ready
+            assertEquals(expected, f.history.uiState.value.phase)
+            assertEquals(denyChat, f.history.uiState.value.transcript == null)
+        }
+    }
+
+    @Test
     fun inPlaceRefreshDoesNotAbortInFlightRecoverOperation() = runTest {
         withRecovery { f ->
             val entered = CompletableDeferred<Unit>()
