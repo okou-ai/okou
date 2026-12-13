@@ -121,7 +121,7 @@ describe("expanded image preferences on Android builds with the tolerant reader"
         status: 200,
       });
     };
-    expect(transforms("0.133.6")).toHaveLength(1);
-    expect(transforms("0.133.7")).toEqual([]);
+    expect(transforms("0.134.0")).toHaveLength(1);
+    expect(transforms("0.134.1")).toEqual([]);
   });
 });

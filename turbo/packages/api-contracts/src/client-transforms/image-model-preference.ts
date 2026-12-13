@@ -5,10 +5,10 @@ import type { ClientResponseTransform } from "./types";
 
 // Old native app -> new API: installed response contracts cannot decode Nano
 // Banana 3. Omit only that optional value, preserving the member's stored choice.
-// Android builds after 0.133.6 read expanded image IDs as optional strings.
+// Android builds after 0.134.0 read expanded image IDs as optional strings.
 // Keep the iOS transform until iOS adopts that model. Remove each transform
 // when its native floor excludes incompatible builds (#55486).
-const LAST_ANDROID_LEGACY_IMAGE_MODEL_VERSION = "0.133.6";
+const LAST_ANDROID_LEGACY_IMAGE_MODEL_VERSION = "0.134.0";
 
 function nativeImagePreference<
   T extends { readonly selectedExpandedImageModel?: ExpandedImageModel },

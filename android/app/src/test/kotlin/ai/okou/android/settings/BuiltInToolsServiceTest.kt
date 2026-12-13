@@ -19,7 +19,7 @@ class BuiltInToolsServiceTest {
             server.enqueue(jsonResponse(preference))
 
             val origin = server.url("/")
-            ApiClient(origin, { "workspace-token" }, version = "0.133.7").use { api ->
+            ApiClient(origin, { "workspace-token" }, version = "0.134.1").use { api ->
                 CanonicalBuiltInToolsService(api, origin).use { service ->
                     assertEquals(expanded, service.imageModel())
                     assertEquals(expanded, service.selectImageModel(expanded))
