@@ -3,15 +3,21 @@ package ai.okou.android
 import ai.okou.android.auth.MembershipAccess
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionModel
+import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceMembership
+import ai.okou.android.auth.scopeHash
+import ai.okou.android.auth.workspaceStorageKey
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ChatAttachmentService
+import ai.okou.android.chat.ChatCameraCapture
+import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatComposerService
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.DraftChatAttachment
 import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.cameraCapturesRoot
 import ai.okou.android.chat.plainDraftDocument
+import ai.okou.android.chat.rememberChatCameraCapture
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
@@ -21,6 +27,9 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Looper
 import android.provider.MediaStore
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -48,6 +57,9 @@ import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import java.io.ByteArrayOutputStream
@@ -610,6 +622,200 @@ class ChatCameraAttachmentRootTest {
         } finally {
             refreshGate.complete(Unit)
             recreatedController.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun capturedPhotoSurvivesWorkspaceReauthorizationAfterProcessDeath() {
+        setCameraHardware(true)
+        val uploadedNames = CopyOnWriteArrayList<String>()
+        enableAttachmentFixture(uploadedNames)
+        val auth = app.authentication as TestAuthentication
+        auth.state.value =
+            testAuthenticationState()
+                .copy(
+                    membershipAccess =
+                        listOf(MembershipAccess("org-a", "org:member", listOf("old"))),
+                )
+        app.contextGate.countDown()
+        app.sendGate.countDown()
+
+        val firstController = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val savedState = Bundle()
+        var requestCode = 0
+        try {
+            openNewChat()
+            compose.onNodeWithTag("chat-options-button").performClick()
+            compose.onNodeWithTag("chat-options-camera").performClick()
+            val started = checkNotNull(shadowOf(firstController.get()).nextStartedActivityForResult)
+            requestCode = started.requestCode
+            checkNotNull(app.contentResolver.openOutputStream(outputUriOf(started.intent))).use {
+                it.write(sampleJpeg)
+            }
+            firstController.pause().saveInstanceState(savedState).stop().destroy()
+        } catch (error: Throwable) {
+            firstController.destroy()
+            throw error
+        }
+
+        // Return updated membership access during refresh so SessionModel retires the cached
+        // composer with reauthorizing = true and replaces it for the same workspace.
+        val refreshGate = CompletableDeferred<Unit>()
+        auth.refreshedMembership = { MembershipAccess("org-a", "org:admin", emptyList()) }
+        auth.refreshAction = { refreshGate.await() }
+        val recreatedController =
+            Robolectric.buildActivity(MainActivity::class.java)
+                .create(savedState)
+                .start()
+                .resume()
+                .visible()
+        try {
+            val recreatedActivity = recreatedController.get()
+            waitUntilIdle {
+                val opening =
+                    ViewModelProvider(recreatedActivity)[SessionModel::class.java]
+                        .uiState
+                        .value
+                        .opening
+                opening is OpeningWorkspace.Cached
+            }
+            refreshGate.complete(Unit)
+            assertTrue(
+                recreatedActivity.activityResultRegistry.dispatchResult(
+                    requestCode,
+                    Activity.RESULT_OK,
+                    null,
+                ),
+            )
+            waitUntilIdle {
+                val ready =
+                    ViewModelProvider(recreatedActivity)[SessionModel::class.java]
+                        .uiState
+                        .value
+                        .ready
+                ready != null && uploadedNames.size == 1 && captureDirCount() == 0
+            }
+            val ready =
+                checkNotNull(
+                    ViewModelProvider(recreatedActivity)[SessionModel::class.java]
+                        .uiState
+                        .value
+                        .ready,
+                )
+            assertEquals(
+                scopeHash(listOf("org:admin", "org:admin", "known")),
+                ready.identity.authorizationScope,
+            )
+            val filename = uploadedNames.single()
+            assertEquals(
+                filename,
+                ready.composer.uiState.value.attachments(ComposerTarget()).single().filename,
+            )
+            openNewChat()
+            compose.onNodeWithContentDescription(filename).assertIsDisplayed()
+            assertEquals(0, captureDirCount())
+        } finally {
+            refreshGate.complete(Unit)
+            recreatedController.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun staleComposerDefersPendingCapturedPhotoUntilReplacementAcceptsIt() {
+        setCameraHardware(true)
+        val uploadedNames = CopyOnWriteArrayList<String>()
+        enableAttachmentFixture(uploadedNames)
+        app.contextGate.countDown()
+        app.sendGate.countDown()
+        val identity = WorkspaceIdentity(BuildConfig.API_ORIGIN, "user-a", "session-a", "org-a")
+        val store = checkNotNull(app.journalStore)
+        val retiredOwner = ViewModelStore()
+        val activeOwner = ViewModelStore()
+        try {
+            val retiredComposer =
+                ViewModelProvider(
+                    retiredOwner,
+                    viewModelFactory {
+                        initializer {
+                            ChatComposerModel(
+                                app.composerService,
+                                store,
+                                identity,
+                                { false },
+                                {},
+                                {},
+                            )
+                        }
+                    },
+                )[ChatComposerModel::class.java]
+            val activeComposer =
+                ViewModelProvider(
+                    activeOwner,
+                    viewModelFactory {
+                        initializer {
+                            ChatComposerModel(
+                                app.composerService,
+                                store,
+                                identity,
+                                { true },
+                                {},
+                                {},
+                            )
+                        }
+                    },
+                )[ChatComposerModel::class.java]
+            val composerState = mutableStateOf(retiredComposer)
+            lateinit var capture: ChatCameraCapture
+
+            ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    activity.setContent {
+                        capture =
+                            rememberChatCameraCapture(
+                                activeWorkspaceKey = identity.workspaceStorageKey(),
+                                composer = composerState.value,
+                                clearPending = false,
+                            )
+                    }
+                }
+                compose.waitForIdle()
+
+                var requestCode = 0
+                scenario.onActivity { activity ->
+                    capture.launch(identity.workspaceStorageKey(), "new:", "new:") {}
+                    val started = checkNotNull(shadowOf(activity).nextStartedActivityForResult)
+                    requestCode = started.requestCode
+                    checkNotNull(app.contentResolver.openOutputStream(outputUriOf(started.intent)))
+                        .use { it.write(sampleJpeg) }
+                    assertTrue(
+                        activity.activityResultRegistry.dispatchResult(
+                            requestCode,
+                            Activity.RESULT_OK,
+                            null,
+                        ),
+                    )
+                }
+                compose.waitForIdle()
+                shadowOf(Looper.getMainLooper()).idle()
+
+                // Retired composer must reject without discarding pending state or temp capture.
+                assertTrue(capture.active)
+                assertEquals(1, captureDirCount())
+                assertTrue(uploadedNames.isEmpty())
+                assertTrue(retiredComposer.uiState.value.attachments(ComposerTarget()).isEmpty())
+
+                compose.runOnUiThread { composerState.value = activeComposer }
+                compose.waitForIdle()
+                waitUntilIdle {
+                    uploadedNames.size == 1 && captureDirCount() == 0 && !capture.active
+                }
+                val attachment = activeComposer.uiState.value.attachments(ComposerTarget()).single()
+                assertEquals(uploadedNames.single(), attachment.filename)
+                assertNotNull(attachment.reference)
+            }
+        } finally {
+            activeOwner.clear()
+            retiredOwner.clear()
         }
     }
 

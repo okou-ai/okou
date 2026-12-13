@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import java.io.IOException
 import java.util.UUID
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
@@ -57,6 +58,13 @@ internal fun rememberChatCameraCapture(
         }
     val scope = rememberCoroutineScope()
     var pending by rememberPendingCameraCapture()
+    fun deletePendingCapture(captureId: String) {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            withContext(NonCancellable + Dispatchers.IO) {
+                deleteCameraCapture(context.cacheDir, captureId)
+            }
+        }
+    }
     val takePicture =
         rememberLauncherForActivityResult(TakePicture()) { saved ->
             val current = pending ?: return@rememberLauncherForActivityResult
@@ -64,9 +72,7 @@ internal fun rememberChatCameraCapture(
                 pending = current.copy(captured = true)
             } else {
                 pending = null
-                scope.launch(NonCancellable + Dispatchers.IO) {
-                    deleteCameraCapture(context.cacheDir, current.captureId)
-                }
+                deletePendingCapture(current.captureId)
             }
         }
     LaunchedEffect(pending, activeWorkspaceKey, composer, clearPending) {
@@ -84,20 +90,24 @@ internal fun rememberChatCameraCapture(
         if (!current.captured) return@LaunchedEffect
         val targetComposer = composer ?: return@LaunchedEffect
         if (activeWorkspaceKey != current.workspaceKey) return@LaunchedEffect
-        pending = null
         val file = cameraCaptureFile(context.cacheDir, current.captureId, current.filename)
         if (file == null) {
+            pending = null
             withContext(NonCancellable + Dispatchers.IO) {
                 deleteCameraCapture(context.cacheDir, current.captureId)
             }
             return@LaunchedEffect
         }
-        targetComposer.addCapturedPhoto(
-            draftKey = current.draftKey,
-            source = current.targetKey,
-            file = file,
-            filename = current.filename,
-        )
+        if (
+            targetComposer.addCapturedPhoto(
+                draftKey = current.draftKey,
+                source = current.targetKey,
+                file = file,
+                filename = current.filename,
+            )
+        ) {
+            pending = null
+        }
     }
     return ChatCameraCapture(
         available = hasCamera,
@@ -108,9 +118,7 @@ internal fun rememberChatCameraCapture(
         val filename = cameraCaptureFilename()
         fun failLaunch() {
             pending = null
-            scope.launch(NonCancellable + Dispatchers.IO) {
-                deleteCameraCapture(context.cacheDir, captureId)
-            }
+            deletePendingCapture(captureId)
             onUnavailable()
         }
         val file = cameraCaptureFile(context.cacheDir, captureId, filename)

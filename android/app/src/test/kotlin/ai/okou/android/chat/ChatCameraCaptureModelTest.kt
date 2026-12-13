@@ -59,7 +59,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
             val tempFile = createCaptureFile(store.cacheDir, filename)
             val tempDir = checkNotNull(tempFile.parentFile)
 
-            composer.addCapturedPhoto(target.key, target.key, tempFile, filename)
+            assertTrue(composer.addCapturedPhoto(target.key, target.key, tempFile, filename))
             val state =
                 composer.uiState.first {
                     it.attachments(target).singleOrNull()?.reference != null
@@ -112,7 +112,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
                         },
                     )[ChatComposerModel::class.java]
 
-                draftComposer.addCapturedPhoto("new:", "new:", tempFile, filename)
+                assertTrue(draftComposer.addCapturedPhoto("new:", "new:", tempFile, filename))
                 val stagedState =
                     draftComposer.uiState.first {
                         it.attachments(ComposerTarget()).singleOrNull()?.staged == true
@@ -213,7 +213,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
             val tempDir = checkNotNull(tempFile.parentFile)
             RandomAccessFile(tempFile, "rw").use { it.setLength(MaxChatAttachmentBytes + 1L) }
 
-            composer.addCapturedPhoto(target.key, target.key, tempFile, filename)
+            assertTrue(composer.addCapturedPhoto(target.key, target.key, tempFile, filename))
             val state =
                 composer.uiState.first {
                     it.attachments(target).singleOrNull()?.failure == AttachmentFailure.TooLarge
@@ -375,5 +375,65 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
             oversizedFailed = true
         }
         assertTrue(oversizedFailed)
+    }
+
+    @Test
+    fun retiredComposerRejectsCapturedPhotoWithoutDeletingTempFile() = check { service, store, _ ->
+        service.enableAttachments()
+        val filename = "Photo 2026-12-13 20-15-00.jpg"
+        val tempFile = createCaptureFile(store.cacheDir, filename)
+        val tempDir = checkNotNull(tempFile.parentFile)
+
+        val retiredOwner = ViewModelStore()
+        val activeOwner = ViewModelStore()
+        try {
+            var authorized = false
+            val retiredComposer =
+                ViewModelProvider(
+                    retiredOwner,
+                    viewModelFactory {
+                        initializer {
+                            ChatComposerModel(service, store, identity, { authorized }, {}, {})
+                        }
+                    },
+                )[ChatComposerModel::class.java]
+
+            assertFalse(retiredComposer.addCapturedPhoto("new:", "new:", tempFile, filename))
+            advanceUntilIdle()
+            assertTrue(tempDir.isDirectory)
+            assertTrue(tempFile.isFile)
+            assertTrue(retiredComposer.uiState.value.attachments(ComposerTarget()).isEmpty())
+
+            authorized = true
+            retiredOwner.clear()
+            assertFalse(retiredComposer.addCapturedPhoto("new:", "new:", tempFile, filename))
+            advanceUntilIdle()
+            assertTrue(tempDir.isDirectory)
+            assertTrue(tempFile.isFile)
+
+            val activeComposer =
+                ViewModelProvider(
+                    activeOwner,
+                    viewModelFactory {
+                        initializer {
+                            ChatComposerModel(service, store, identity, { true }, {}, {})
+                        }
+                    },
+                )[ChatComposerModel::class.java]
+            assertTrue(activeComposer.addCapturedPhoto("new:", "new:", tempFile, filename))
+            val state =
+                activeComposer.uiState.first {
+                    it.attachments(ComposerTarget()).singleOrNull()?.reference != null
+                }
+            advanceUntilIdle()
+
+            val attachment = state.attachments(ComposerTarget()).single()
+            assertEquals(filename, attachment.filename)
+            assertNotNull(attachment.reference)
+            assertFalse(tempDir.exists())
+        } finally {
+            activeOwner.clear()
+            retiredOwner.clear()
+        }
     }
 }

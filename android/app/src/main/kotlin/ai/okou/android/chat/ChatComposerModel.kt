@@ -185,7 +185,7 @@ class ChatComposerModel(
         source: String,
         file: File,
         filename: String,
-    ) = owner.addCapturedPhoto(connection, draftKey, source, file, filename)
+    ): Boolean = owner.addCapturedPhoto(connection, draftKey, source, file, filename)
 
     internal fun removeAttachment(key: String) = owner.removeAttachment(connection, key)
 

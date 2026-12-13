@@ -998,20 +998,17 @@ internal class ChatComposerOwner(
         source: String,
         file: File,
         filename: String,
-    ) {
+    ): Boolean {
+        if (!connection.current()) return false
         fun deleteTempCapture() {
-            val capturesRoot = cameraCapturesRoot(store.cacheDir).canonicalFile
             val captureDir =
                 try {
+                    val capturesRoot = cameraCapturesRoot(store.cacheDir).canonicalFile
                     file.parentFile?.takeIf { it.canonicalFile.parentFile == capturesRoot }
                 } catch (_: IOException) {
                     null
                 }
             if (captureDir != null) captureDir.deleteRecursively() else file.delete()
-        }
-        if (!connection.current()) {
-            localScope.launch(NonCancellable + store.dispatcher) { deleteTempCapture() }
-            return
         }
         val safeFilename = validCameraCaptureFilename(filename) ?: "photo.jpg"
         val selection = PendingAttachmentSelection(draftKey, source)
@@ -1117,22 +1114,26 @@ internal class ChatComposerOwner(
                     }
                 } finally {
                     val orphanStagedKey = stagedKey
-                    withContext(NonCancellable + store.dispatcher) {
-                        deleteTempCapture()
-                        orphanStagedKey?.let { attachmentUploads.file(it).delete() }
+                    try {
+                        withContext(NonCancellable + store.dispatcher) {
+                            deleteTempCapture()
+                            orphanStagedKey?.let { attachmentUploads.file(it).delete() }
+                        }
+                    } finally {
+                        val state = mutable.value
+                        mutable.value =
+                            state.copy(
+                                readingAttachmentSelections =
+                                    state.readingAttachmentSelections - selection,
+                            )
+                        releaseLocalWork(self)
                     }
-                    val state = mutable.value
-                    mutable.value =
-                        state.copy(
-                            readingAttachmentSelections =
-                                state.readingAttachmentSelections - selection,
-                        )
-                    releaseLocalWork(self)
                 }
             }
         retainLocalWork(work)
         restoreJournal()
         work.start()
+        return true
     }
 
     fun removeAttachment(connection: Connection, key: String) {
