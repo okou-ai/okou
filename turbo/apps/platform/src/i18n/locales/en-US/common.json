@@ -6365,7 +6365,6 @@
         "deploymentStatusDescription": "Run when a matching deployment status is created.",
         "deploymentStatusRule": "When a matching GitHub deployment status is created",
         "deploymentStatusTitle": "GitHub deployment status created",
-        "editLabel": "Edit label",
         "editWebhookFilters": "Edit {{title}} filters",
         "editWorkflowFilters": "Edit GitHub workflow filters",
         "environments": "Environments",
@@ -6680,13 +6679,7 @@
       "workflows": "Workflows"
     },
     "createDialog": {
-      "addAutomation": "Add automation",
-      "chooseWorkflow": "Choose a workflow to automate, or create one in chat.",
-      "createAutomation": "Create Automation",
-      "createInChat": "Create in chat",
-      "createInChatDescription": "Start from a chat when no workflow fits yet.",
-      "createWorkflow": "Create workflow",
-      "noWorkflows": "No workflows yet. Create one in chat to continue."
+      "createWorkflow": "Create workflow"
     },
     "detail": {
       "access": {

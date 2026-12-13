@@ -6450,7 +6450,6 @@
         "deploymentStatusDescription": "Exécuter lorsqu'un état de déploiement correspondant est créé.",
         "deploymentStatusRule": "Lorsqu'un état de déploiement GitHub correspondant est créé",
         "deploymentStatusTitle": "État de déploiement GitHub créé",
-        "editLabel": "Modifier l'étiquette",
         "editWebhookFilters": "Modifier les filtres {{title}}",
         "editWorkflowFilters": "Modifier les filtres de workflow GitHub",
         "environments": "Environnements",
@@ -6765,13 +6764,7 @@
       "workflows": "Workflows"
     },
     "createDialog": {
-      "addAutomation": "Ajouter l'automatisation",
-      "chooseWorkflow": "Choisissez un workflow à automatiser, ou créez-en un en chat.",
-      "createAutomation": "Créer une automatisation",
-      "createInChat": "Créer en chat",
-      "createInChatDescription": "Commencez à partir d'une conversation lorsque aucun workflow ne correspond encore.",
-      "createWorkflow": "Créer un workflow",
-      "noWorkflows": "Pas encore de workflow. Créez-en un en chat pour continuer."
+      "createWorkflow": "Créer un workflow"
     },
     "detail": {
       "access": {

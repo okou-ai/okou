@@ -6450,7 +6450,6 @@
         "deploymentStatusDescription": "Esegui quando viene creato uno stato di distribuzione corrispondente.",
         "deploymentStatusRule": "Quando viene creato uno stato di distribuzione GitHub corrispondente",
         "deploymentStatusTitle": "GitHub stato della distribuzione creato",
-        "editLabel": "Modifica etichetta",
         "editWebhookFilters": "Modifica i filtri {{title}}",
         "editWorkflowFilters": "Modifica i filtri del flusso di lavoro GitHub",
         "environments": "Ambienti",
@@ -6765,13 +6764,7 @@
       "workflows": "Flussi di lavoro"
     },
     "createDialog": {
-      "addAutomation": "Aggiungi automazione",
-      "chooseWorkflow": "Scegli un flusso di lavoro da automatizzare o creane uno in chat.",
-      "createAutomation": "Crea automazione",
-      "createInChat": "Crea nella chat",
-      "createInChatDescription": "Inizia da una conversazione quando nessun flusso di lavoro è ancora adatto.",
-      "createWorkflow": "Crea flusso di lavoro",
-      "noWorkflows": "Nessun flusso di lavoro ancora. Creane uno in chat per continuare."
+      "createWorkflow": "Crea flusso di lavoro"
     },
     "detail": {
       "access": {

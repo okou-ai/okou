@@ -42,7 +42,7 @@ import {
 } from "../../signals/workflows-page/workflows-signals.ts";
 import { Link } from "../router/link.tsx";
 import { emptyWorkflowImg } from "../okou-page/platform-assets.ts";
-import { CreateWorkflowAutomationDialog } from "../okou-page/workflow-automations-page.tsx";
+import { CreateWorkflowDialog } from "../okou-page/workflow-automations-page.tsx";
 import { workflowTitle } from "./workflow-shared.tsx";
 import { WorkflowWebhookUpgradeDialog } from "./workflow-webhook-upgrade-dialog.tsx";
 import {
@@ -52,7 +52,6 @@ import {
   VisibilityIcon,
   ConnectorCell,
   WorkflowRowIcon,
-  hasAutomations,
   useImportSkills,
   WorkflowsHeaderActions,
 } from "./workflow-list-shared.tsx";
@@ -123,7 +122,7 @@ function WorkflowRow({
         </Link>
       </WorkflowTooltip>
       <div className="ml-11 flex min-w-0 items-center gap-3 sm:ml-auto sm:max-w-[45%] sm:shrink-0">
-        <ConnectorCell entries={entries} redesigned />
+        <ConnectorCell entries={entries} />
         <VisibilityIcon workflow={workflow} />
       </div>
     </article>
@@ -152,7 +151,7 @@ function applyWorkflowFilters(
     ) {
       return false;
     }
-    const automated = hasAutomations(workflow.id, entriesByWorkflowId);
+    const automated = entriesByWorkflowId.has(workflow.id);
     if (automationFilter === "automated" && !automated) {
       return false;
     }
@@ -214,13 +213,9 @@ function WorkflowListPanel({
   readonly emptyDescription: string;
   readonly emptyTitle: string;
   /** Offered under the description when the list is empty. */
-  readonly emptyAction?: ReactNode;
-  readonly automationEntriesByWorkflowId?: WorkflowAutomationEntryMap;
+  readonly emptyAction: ReactNode;
+  readonly automationEntriesByWorkflowId: WorkflowAutomationEntryMap;
 }) {
-  const entriesByWorkflowId =
-    automationEntriesByWorkflowId ??
-    new Map<string, readonly WorkflowAutomationEntry[]>();
-
   return (
     <section className="min-h-[520px]">
       {loading ? (
@@ -228,7 +223,7 @@ function WorkflowListPanel({
       ) : workflows && workflows.length > 0 ? (
         <WorkflowRowList
           workflows={workflows}
-          entriesByWorkflowId={entriesByWorkflowId}
+          entriesByWorkflowId={automationEntriesByWorkflowId}
         />
       ) : (
         <div
@@ -580,14 +575,14 @@ function WorkflowFilterBar({
 
 function WorkflowEmptyAction({
   onImportSkills,
+  searching,
+  filtered,
 }: {
   readonly onImportSkills: () => void;
+  readonly searching: boolean;
+  readonly filtered: boolean;
 }) {
   const { t } = useTranslation();
-  const searching = useGet(workflowSearchQuery$).trim().length > 0;
-  const filter = useGet(workflowFilter$);
-  const automationFilter = useGet(workflowAutomationFilter$);
-  const filtered = filter !== "all" || automationFilter !== "all";
   const setSearchQuery = useSet(setWorkflowSearchQuery$);
   const clearFilters = useSet(clearWorkflowFilters$);
   return searching || filtered ? (
@@ -696,10 +691,7 @@ export function WorkflowDirectoryPage() {
               {/* h-9 actions sit 4px above the 28px title line so both share a
                 vertical center. */}
               <div className="max-w-full md:-mt-1">
-                <WorkflowsHeaderActions
-                  onImportSkills={importSkills}
-                  redesigned
-                />
+                <WorkflowsHeaderActions onImportSkills={importSkills} />
               </div>
             </header>
             <WorkflowFilterBar sortMode={sortMode} />
@@ -725,7 +717,11 @@ export function WorkflowDirectoryPage() {
                     })
               }
               emptyAction={
-                <WorkflowEmptyAction onImportSkills={importSkills} />
+                <WorkflowEmptyAction
+                  onImportSkills={importSkills}
+                  searching={searching}
+                  filtered={filtered}
+                />
               }
               automationEntriesByWorkflowId={automationEntriesByWorkflowId}
             />
@@ -733,7 +729,7 @@ export function WorkflowDirectoryPage() {
         </PageScrollArea>
       </main>
 
-      <CreateWorkflowAutomationDialog />
+      <CreateWorkflowDialog />
       <WorkflowWebhookUpgradeDialog />
     </div>
   );

@@ -1,15 +1,7 @@
 import { detachedNavigateTo$ } from "../../signals/route.ts";
-import {
-  useGet,
-  useLastLoadable,
-  useLastResolved,
-  useSet,
-} from "ccstate-react";
+import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import type {
-  WorkflowSummary,
-  WorkflowAutomationSummary,
-} from "@okouai/api-contracts/contracts/workflows";
+import type { WorkflowAutomationSummary } from "@okouai/api-contracts/contracts/workflows";
 import {
   CalendarClock,
   Clock,
@@ -32,14 +24,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@okouai/ui/components/ui/dialog";
-import { Skeleton } from "@okouai/ui/components/ui/skeleton";
 import { useTranslation } from "react-i18next";
+import { LoadingSwitch } from "../components/loading-switch.tsx";
 import { i18n } from "../../i18n/index.ts";
 import {
-  setWorkflowAutomationDialogOpen$,
-  startCreateWorkflowFromAutomationDialog$,
-  workflowAutomationDialogIntent$,
-  workflowAutomationDialogOpen$,
+  setCreateWorkflowDialogOpen$,
+  createWorkflowDialogOpen$,
 } from "../../signals/automation-page/workflow-automation-dialog.ts";
 import {
   displayMediumDateFormat$,
@@ -49,13 +39,9 @@ import {
 } from "../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
-import { Link as RouterLink } from "../router/link.tsx";
-import { shouldHandleLinkClick } from "../router/link-click.ts";
 import {
-  allVisibleWorkflows$,
   setWorkflowAutomationEnabled$,
   workflowWebhookUpgradeDialogSource$,
-  type WorkflowAutomationEntry,
 } from "../../signals/workflows-page/workflows-signals.ts";
 import {
   atTimeInTimezone,
@@ -65,15 +51,11 @@ import { detach, Reason } from "../../signals/utils.ts";
 import {
   formatWorkflowIntervalSeconds,
   githubAutomationFilterValueLabel,
-  gmailAutomationSummary,
+  workflowAutomationMatchSummary,
   workflowEventTitle,
   isGithubWorkflowAutomation,
-  workflowTitle,
 } from "../workflows-page/workflow-shared.tsx";
-import {
-  CREATE_AUTOMATION_CHAT_PROMPT,
-  CREATE_WORKFLOW_WITH_CHAT_PROMPT,
-} from "../../signals/chat-page/workflow-prompt-action";
+import { CREATE_WORKFLOW_WITH_CHAT_PROMPT } from "../../signals/chat-page/workflow-prompt-action";
 
 /** The user's display zone and the formatters schedule labels render with. */
 export interface ScheduleLabelFormat {
@@ -449,7 +431,7 @@ export function humanReadableAutomationRuleLabel(
   }
 
   if (automation.eventType === "gmail-new-message") {
-    const summary = gmailAutomationSummary(automation);
+    const summary = workflowAutomationMatchSummary(automation, "workflow");
     const allInboundMessages = i18n.t(($) => {
       return $.workflows.automations.gmail.allInboundMessages;
     });
@@ -644,11 +626,15 @@ export function AutomationListIcon({
 }
 
 export function WorkflowAutomationEnabledSwitch({
-  entry,
-  size = "default",
+  automation,
+  title,
+  canManage,
+  compact = false,
 }: {
-  readonly entry: WorkflowAutomationEntry;
-  readonly size?: "default" | "sm";
+  readonly automation: WorkflowAutomationSummary;
+  readonly title: string;
+  readonly canManage: boolean;
+  readonly compact?: boolean;
 }) {
   const pageSignal = useGet(pageSignal$);
   const [enabledLoadable, setEnabled] = useLoadableSet(
@@ -659,191 +645,50 @@ export function WorkflowAutomationEnabledSwitch({
   const busy =
     enabledLoadable.state === "loading" ||
     (upgradeDialogSource?.action === "enable" &&
-      upgradeDialogSource.automationId === entry.automation.id);
-  const title = workflowTitle(entry.workflow);
+      upgradeDialogSource.automationId === automation.id);
+  const label = t(
+    ($) => {
+      return automation.enabled
+        ? $.workflows.automations.common.disable
+        : $.workflows.automations.common.enable;
+    },
+    { title },
+  );
+  const onCheckedChange = (enabled: boolean) => {
+    detach(
+      setEnabled({ automationId: automation.id, enabled }, pageSignal),
+      Reason.DomCallback,
+    );
+  };
 
-  return (
+  return compact ? (
     <Switch
-      checked={entry.automation.enabled}
-      disabled={busy || !entry.workflow.canManage}
-      size={size}
-      aria-label={
-        entry.automation.enabled
-          ? t(
-              ($) => {
-                return $.workflows.automations.common.disable;
-              },
-              { title },
-            )
-          : t(
-              ($) => {
-                return $.workflows.automations.common.enable;
-              },
-              { title },
-            )
-      }
+      checked={automation.enabled}
+      disabled={busy || !canManage}
+      size="sm"
+      aria-label={label}
       className="data-checked:bg-primary data-unchecked:bg-muted"
-      onCheckedChange={(enabled) => {
-        detach(
-          setEnabled(
-            { automationId: entry.automation.id, enabled },
-            pageSignal,
-          ),
-          Reason.DomCallback,
-        );
-      }}
+      onCheckedChange={onCheckedChange}
+    />
+  ) : (
+    <LoadingSwitch
+      checked={automation.enabled}
+      loading={busy}
+      disabled={!canManage}
+      ariaLabel={label}
+      onCheckedChange={onCheckedChange}
     />
   );
 }
 
-function WorkflowSelectionStep({
-  workflows,
-  loading,
-  onClose,
-  onCreateWorkflow,
-}: {
-  readonly workflows: readonly WorkflowSummary[];
-  readonly loading: boolean;
-  readonly onClose: () => void;
-  readonly onCreateWorkflow: () => void;
-}) {
+export function CreateWorkflowDialog() {
   const { t } = useTranslation();
-
-  if (loading) {
-    return (
-      <div className="grid gap-2 px-5 pb-4">
-        {["a", "b", "c"].map((key) => {
-          return (
-            <div
-              key={key}
-              className="rounded-lg border border-border/60 px-3 py-3"
-            >
-              <Skeleton className="h-4 w-44 rounded-md" />
-              <Skeleton className="mt-2 h-3 w-64 rounded-md" />
-            </div>
-          );
-        })}
-      </div>
-    );
-  }
-
-  return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">
-      <button
-        type="button"
-        className="mb-3 flex w-full min-w-0 items-start gap-3 rounded-lg border border-border/60 px-3 py-3 text-left transition-colors hover:bg-state-hover"
-        onClick={onCreateWorkflow}
-      >
-        <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-nested-fill text-muted-foreground">
-          <MessageCircle size={16} />
-        </span>
-        <span className="min-w-0">
-          <span className="block text-sm font-medium text-foreground">
-            {t(($) => {
-              return $.workflows.createDialog.createInChat;
-            })}
-          </span>
-          <span className="mt-0.5 block text-sm text-muted-foreground">
-            {t(($) => {
-              return $.workflows.createDialog.createInChatDescription;
-            })}
-          </span>
-        </span>
-      </button>
-
-      {workflows.length > 0 ? (
-        <div className="grid gap-2">
-          {workflows.map((workflow) => {
-            return (
-              <RouterLink
-                key={workflow.id}
-                pathname={ROUTES.workflowDetailAutomations}
-                options={{ pathParams: { workflowId: workflow.id } }}
-                className="flex min-w-0 items-start gap-3 rounded-lg border border-border/60 px-3 py-3 text-left transition-colors hover:bg-state-hover"
-                onClick={(event) => {
-                  if (shouldHandleLinkClick(event)) {
-                    onClose();
-                  }
-                }}
-              >
-                <span className="min-w-0">
-                  <span className="block truncate text-sm font-medium text-foreground">
-                    {workflowTitle(workflow)}
-                  </span>
-                  <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
-                    {workflow.shadowedBy ? (
-                      <span>
-                        {t(($) => {
-                          return $.workflows.workspace.overridden;
-                        })}
-                      </span>
-                    ) : null}
-                    {workflow.description ? (
-                      <>
-                        <span className="min-w-0 truncate">
-                          {workflow.description}
-                        </span>
-                      </>
-                    ) : null}
-                  </span>
-                </span>
-              </RouterLink>
-            );
-          })}
-        </div>
-      ) : (
-        <p className="px-1 py-2 text-sm text-muted-foreground">
-          {t(($) => {
-            return $.workflows.createDialog.noWorkflows;
-          })}
-        </p>
-      )}
-    </div>
-  );
-}
-
-function WorkflowAutomationDialogFooter({
-  onCancel,
-}: {
-  readonly onCancel: () => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <DialogFooter className="shrink-0 border-t border-border/60 bg-card px-5 py-4">
-      <Button type="button" variant="outline" onClick={onCancel}>
-        {t(($) => {
-          return $.workflows.common.cancel;
-        })}
-      </Button>
-    </DialogFooter>
-  );
-}
-
-export function CreateWorkflowAutomationDialog() {
-  const { t } = useTranslation();
-  const workflowsLoadable = useLastLoadable(allVisibleWorkflows$);
-  const workflows =
-    workflowsLoadable.state === "hasData" ? workflowsLoadable.data : [];
-  const workflowsLoading = workflowsLoadable.state === "loading";
-  const open = useGet(workflowAutomationDialogOpen$);
-  const setOpen = useSet(setWorkflowAutomationDialogOpen$);
-  const intent = useGet(workflowAutomationDialogIntent$);
-  const startCreateWorkflow = useSet(startCreateWorkflowFromAutomationDialog$);
+  const open = useGet(createWorkflowDialogOpen$);
+  const setOpen = useSet(setCreateWorkflowDialogOpen$);
   const navigateHome = useSet(detachedNavigateTo$);
-
-  const openWorkspaceChat = () => {
-    const prompt =
-      intent === "automation-chat"
-        ? CREATE_AUTOMATION_CHAT_PROMPT
-        : CREATE_WORKFLOW_WITH_CHAT_PROMPT;
-    const searchParams = new URLSearchParams({ prompt });
-    setOpen(false);
-    navigateHome(ROUTES.home, { searchParams });
-  };
-
-  const creatingAutomationInChat = intent === "automation-chat";
-  const creatingWorkflow = intent === "workflow";
-  const selectingExistingWorkflow = intent === "automation";
+  const title = t(($) => {
+    return $.workflows.createDialog.createWorkflow;
+  });
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -852,58 +697,40 @@ export function CreateWorkflowAutomationDialog() {
         contentClassName="flex flex-col overflow-hidden gap-0 p-0"
       >
         <DialogHeader className="shrink-0 px-5 pb-3 pt-5">
-          <DialogTitle className="text-base font-semibold">
-            {creatingAutomationInChat
-              ? t(($) => {
-                  return $.workflows.createDialog.createAutomation;
-                })
-              : creatingWorkflow
-                ? t(($) => {
-                    return $.workflows.createDialog.createWorkflow;
-                  })
-                : t(($) => {
-                    return $.workflows.createDialog.addAutomation;
-                  })}
-          </DialogTitle>
+          <DialogTitle className="text-base font-semibold">{title}</DialogTitle>
           <DialogDescription className="mt-1 text-sm text-muted-foreground">
-            {selectingExistingWorkflow
-              ? t(($) => {
-                  return $.workflows.createDialog.chooseWorkflow;
-                })
-              : t(($) => {
-                  return $.workflows.workspace.createDescription;
-                })}
+            {t(($) => {
+              return $.workflows.workspace.createDescription;
+            })}
           </DialogDescription>
         </DialogHeader>
-
-        {selectingExistingWorkflow ? (
-          <WorkflowSelectionStep
-            workflows={workflows}
-            loading={workflowsLoading}
-            onClose={() => {
+        <div className="px-5 pb-4">
+          <Button
+            variant="neutral"
+            onClick={() => {
+              const searchParams = new URLSearchParams({
+                prompt: CREATE_WORKFLOW_WITH_CHAT_PROMPT,
+              });
+              setOpen(false);
+              navigateHome(ROUTES.home, { searchParams });
+            }}
+          >
+            {title}
+          </Button>
+        </div>
+        <DialogFooter className="shrink-0 border-t border-border/60 bg-card px-5 py-4">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
               setOpen(false);
             }}
-            onCreateWorkflow={startCreateWorkflow}
-          />
-        ) : (
-          <div className="px-5 pb-4">
-            <Button variant="neutral" onClick={openWorkspaceChat}>
-              {creatingAutomationInChat
-                ? t(($) => {
-                    return $.workflows.createDialog.createAutomation;
-                  })
-                : t(($) => {
-                    return $.workflows.createDialog.createWorkflow;
-                  })}
-            </Button>
-          </div>
-        )}
-
-        <WorkflowAutomationDialogFooter
-          onCancel={() => {
-            setOpen(false);
-          }}
-        />
+          >
+            {t(($) => {
+              return $.workflows.common.cancel;
+            })}
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
