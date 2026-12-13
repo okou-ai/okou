@@ -610,7 +610,7 @@ function SelectedLocalFolderCard({
         <p className="text-xs text-muted-foreground">{deviceName}</p>
         {folder.path.length > 45 ? (
           <details className="group text-xs text-muted-foreground">
-            <summary className="block cursor-pointer py-1 hover:text-foreground">
+            <summary className="block py-1 hover:text-foreground">
               <span className="mb-1 line-clamp-2 font-mono group-open:hidden">
                 {folder.path}
               </span>
