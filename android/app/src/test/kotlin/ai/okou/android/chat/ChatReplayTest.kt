@@ -390,12 +390,12 @@ class ChatReplayTest {
     }
 
     @Test
-    fun waveRowsTrailByTwoHundredMillisecondsAndWrapEveryTwelveRows() {
+    fun waveRowsTrailByTwoHundredMillisecondsAndWrapEveryEightRows() {
         val time = 1_100_000_000L
         assertEquals(runningWavePhase(time, 0), runningWavePhase(time + 200_000_000L, 1), 0f)
-        assertEquals(runningWavePhase(time, 0), runningWavePhase(time, 12), 0f)
-        assertEquals(runningWavePhase(time, 0), runningWavePhase(time + 2_400_000_000L, 0), 0f)
-        assertEquals(11f / 12f, runningWavePhase(0, 1), 0.00001f)
+        assertEquals(runningWavePhase(time, 0), runningWavePhase(time, 8), 0f)
+        assertEquals(runningWavePhase(time, 0), runningWavePhase(time + 1_600_000_000L, 0), 0f)
+        assertEquals(7f / 8f, runningWavePhase(0, 1), 0.00001f)
     }
 
     @Test

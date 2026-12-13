@@ -116,8 +116,8 @@ mode to the app and system bars.
   for primary text and `OnSurfaceVariant` for supporting copy. Use `Primary`
   for unread, running, update-available, upload, and loading indicators.
   The [chat running pulse](../features/inbox.md#running-pulse) shares the
-  `Primary` role with the unread dot and uses a complete ring around a smaller
-  center to distinguish the two states. Use
+  `Primary` role with the unread dot and uses a hollow four-petal Okou mark
+  to distinguish the two states. Use
   `Error` for actionable account or authorization errors, field or upload
   failure, unavailable originals, confirmed email delivery failure (`Bounced`),
   system incompatibility, and installation error. Run failure and temporary

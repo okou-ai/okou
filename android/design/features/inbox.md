@@ -105,21 +105,26 @@ text and state contrast on resting, selected and pressed colors.
 
 ### Running pulse
 
-Use `Primary` for an opaque center and a complete surrounding ring.
-Keep the ring visible throughout the cycle so the running mark remains
-distinct from the solid 8dp unread dot. Maintain at least 3:1 center and
-ring contrast against the adjacent row.
+Use an opaque `Primary` four-petal Okou mark (`okou_logomark` outer contour,
+7.62dp outer radius inside the 16 × 16dp slot) with a hollow tilted oval cutout
+so the running mark remains distinct from the solid 8dp unread dot. Maintain at
+least 3:1 contrast against the adjacent row across every frame.
 
-- Over 1248ms, grow the center diameter from 5 to 6dp and the 1.5dp ring
-  from 13 to 15dp outer diameter. Raise ring opacity from 80% to 100%.
-- Over 1152ms, return both sizes and opacity to their starting values.
-  Use `p²(3−2p)` easing for both phases.
+- Run a two-beat 1.6s cycle (800ms per beat). On each beat, rotate the outer
+  four-petal contour 90° clockwise using
+  `0.35 · easeInOutCubic(u) + 0.65 · easeInOutQuint(u)` so two beats complete a
+  seamless 180° wrap.
+- Keep the inner cutout tilted 24.59° clockwise from vertical and morph its
+  semi-axes linearly with the beat curve between `0.475R × 0.320R` and
+  `0.320R × 0.475R`: beat 1 transitions from the upright Okou oval through a
+  pure circle (`0.3975R`) at mid-beat to the 90°-orthogonal oval, and beat 2
+  returns through the pure circle to the starting oval.
 
-Use a shared 2.4s clock, offset adjacent rows by 200ms and repeat the
-phase every 12 rows. Play while the app is in foreground and the mark
-in view. Scrolling and refresh keep the clock and row geometry. Reduced
-motion uses a solid 5.5dp dot and a static 14dp ring with a 1.5dp stroke
-at full opacity.
+Use a shared 1.6s clock, offset adjacent rows by 200ms and repeat the phase
+every 8 rows. Play while the app is in foreground and the mark in view.
+Scrolling and refresh keep the clock and row geometry. Reduced motion shows the
+static upright mark (`0°` rotation, `0.475R × 0.320R` oval cutout at 24.59°) at
+full `Primary` opacity.
 
 ### Row gestures and menu
 
@@ -554,14 +559,15 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
   remains reachable from More when Update takes the first slot.
 - Start a Run in a chat with an unread result. Verify the running chat
   leaves Unread and can reappear when the next eligible result arrives.
-- Compare adjacent running and unread chats. Check that the ring remains
-  visible and separate from the smaller center throughout the pulse.
-  Verify the same pulse on a collapsed
-  Project with only running chats and on the active conversation row.
-- Check the running dot on ordinary and selected rows in every light and
+- Compare adjacent running and unread chats. Check that the hollow four-petal
+  Okou mark stays visibly distinct from the solid unread dot throughout the
+  beat rotation and oval-circle-oval morph. Verify the same indicator on a
+  collapsed Project with only running chats and on the active conversation row.
+- Check the running mark on ordinary and selected rows in every light and
   dark palette, including hover and press feedback. Measure at least 3:1
-  against the adjacent row at the smallest size, peak and during the return.
-  With reduced motion, verify the dot and ring stay still and apart.
+  contrast against the adjacent row across resting beats, mid-beat circle
+  transitions and cycle wrap. With reduced motion, verify the static upright
+  mark stays still with its hollow tilted center visible.
 - Use Mark all read with an eligible unread chat in a collapsed Project.
   Verify a single workspace submission, an updated list after refresh,
   and one failure message if the workspace write fails.
