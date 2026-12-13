@@ -1,25 +1,11 @@
-import { pageSignal$ } from "../../signals/page-signal.ts";
-import { detach, Reason } from "../../signals/utils.ts";
-import { ApiError } from "../../lib/api-error.ts";
-import { ArtifactAccessCard } from "../components/artifact-access-card.tsx";
+import { ArtifactPreviewContent } from "./artifact-preview-content.tsx";
+import { useArtifactImageNavigation } from "./artifact-image-navigation-region.tsx";
 import type { ArtifactDeletionOrigin } from "../../signals/artifact-deletion-origin.ts";
 import { ArtifactDeleteButton } from "./artifact-deletion.tsx";
 import { ArtifactPreviewActionGroup } from "./artifact-preview-action-group.tsx";
 import { ArtifactDiagramLightbox } from "../components/artifact-diagram-lightbox.tsx";
-import { HostedSiteAccessCard } from "../hosted-site-authorization/hosted-site-access-page.tsx";
-import {
-  hostedSiteRecoveryTarget,
-  hostedSiteRecoveryReason,
-} from "../../lib/hosted-site-access.ts";
 import type { ReactNode } from "react";
-import {
-  ArrowLeft,
-  Maximize2,
-  Minimize2,
-  ExternalLink,
-  Loader2,
-  X,
-} from "lucide-react";
+import { ArrowLeft, Maximize2, Minimize2, ExternalLink, X } from "lucide-react";
 import {
   useGet,
   useLastLoadable,
@@ -35,7 +21,6 @@ import {
   Button,
   buttonVariants,
   FullscreenPanel,
-  cn,
   useMediaQuery,
 } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
@@ -44,52 +29,25 @@ import {
   emptyPreviewItem$,
   type ChatArtifactPreviewItem,
 } from "../../signals/chat-page/chat-artifact-preview.ts";
-import {
-  CsvPreviewTable,
-  parseCsvPreviewRows,
-  TextPreviewLoader,
-} from "./attachment-chips.tsx";
 import { publicAttachmentUrl } from "./attachment-url.ts";
-import { ArtifactImageNavigationRegion } from "./artifact-image-navigation-region.tsx";
-import {
-  ArtifactMarkdownDocument,
-  type ArtifactMarkdownSelection,
-} from "../components/artifact-markdown-document.tsx";
+import type { ArtifactMarkdownSelection } from "../components/artifact-markdown-document.tsx";
 import { THREAD_SIDEBAR_SPLIT_MEDIA_QUERY } from "../../signals/chat-page/chat-layout.ts";
 import type { TextPreviewComputed } from "../../signals/text-preview.ts";
-import { JsonPreview } from "../components/json-preview.tsx";
 import type { MarkdownPreviewTreeComputed } from "../../signals/markdown-preview-tree.ts";
 import type { ZoomableImageCanvasSignals } from "../../signals/zoomable-image-canvas.ts";
-import { ZoomableArtifactImageCanvas } from "./zoomable-image-canvas.tsx";
-import { artifactVideoFrameRef$ } from "../../signals/artifact-video-frame.ts";
-import {
-  byteFormats$,
-  monthDayTimeFormat$,
-} from "../../signals/locale-formatters.ts";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 import type { ChatThreadArtifactFile } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   ArtifactActionSeparator,
   ArtifactActionTooltip,
   ArtifactDownloadMenu,
-  ArtifactImageZoomControls,
   ArtifactShareButton,
   artifactSidebarSyncTarget,
   type ArtifactDownloadSyncTarget,
   type ArtifactImageNavigationActions,
 } from "./artifact-actions.tsx";
-import {
-  artifactFallbackSubtitle,
-  artifactTitleLink,
-  artifactTitleSubtitle,
-  type ArtifactSubtitleFormats,
-  type ArtifactTitleLink,
-} from "./artifact-display.ts";
-import { ArtifactTitle } from "./artifact-title.tsx";
-import { AutoFocusedArtifactIframe } from "./auto-focused-artifact-iframe.tsx";
-import { PresentationArtifactViewport } from "./presentation-artifact-viewport.tsx";
-import { OfficeDocumentPreview } from "./office-document-preview.tsx";
-import { isOfficeFilePreview } from "./office-file-preview.ts";
+import type { ArtifactTitleLink } from "./artifact-display.ts";
+import { ArtifactTitle, useArtifactTitle } from "./artifact-title.tsx";
 
 // ---------------------------------------------------------------------------
 // ArtifactSidebar — thread-owned pane for rendering kind-specific artifact
@@ -106,10 +64,7 @@ type ArtifactSidebarProps = {
   readonly artifactRef: ArtifactRef;
   readonly readOwner$: NonNullable<ArtifactDownloadSyncTarget["readOwner$"]>;
   readonly fullscreenState: ArtifactSidebarFullscreenState;
-  readonly markdownTree$?: MarkdownPreviewTreeComputed;
-  readonly onBack?: () => void;
   readonly onClose: () => void;
-  readonly text$?: TextPreviewComputed;
   readonly thread: ChatPanelSignals;
 };
 
@@ -139,49 +94,29 @@ export function ArtifactSidebar({
   artifactRef,
   readOwner$,
   fullscreenState,
-  markdownTree$: providedMarkdownTree$,
-  onBack,
   onClose,
-  text$: providedText$,
   thread,
 }: ArtifactSidebarProps) {
   const detail = useLoadable(
     artifactRef.artifactReads?.item$ ?? emptyPreviewItem$,
   );
   const item = detail.state === "hasData" ? detail.data : undefined;
+
   const setArtifactSourceRef = useSet(thread.feedback.setArtifactSourceRef$);
-  const imageNavigation = thread.imageNavigation.sidebar;
-  const pageSignal = useGet(pageSignal$);
-  const neighbors = useLoadable(imageNavigation.neighbors$);
-  const hasPreviousImage =
-    neighbors.state === "hasData" && neighbors.data.previous !== undefined;
-  const hasNextImage =
-    neighbors.state === "hasData" && neighbors.data.next !== undefined;
-  const navigate = useSet(imageNavigation.navigate$);
-  const text$ = providedText$ ?? artifactRef.text$;
-  const markdownTree$ = providedMarkdownTree$ ?? artifactRef.markdownTree$;
+  const imageNavigation = useArtifactImageNavigation(
+    thread.imageNavigation.sidebar,
+  );
   return (
     <>
       <ArtifactSidebarContent
-        actionsPending={!item && detail.state === "loading"}
+        actionsPending={detail.state === "loading"}
         artifactRef={artifactRef}
         readOwner$={readOwner$}
         fullscreenState={fullscreenState}
         imageCanvasSignals={thread.sidebar.imageCanvas}
-        imageNavigation={{
-          onNext: hasNextImage
-            ? () => {
-                detach(navigate("next", pageSignal), Reason.DomCallback);
-              }
-            : undefined,
-          onPrevious: hasPreviousImage
-            ? () => {
-                detach(navigate("previous", pageSignal), Reason.DomCallback);
-              }
-            : undefined,
-        }}
+        imageNavigation={imageNavigation}
         item={item}
-        markdownTree$={markdownTree$}
+        markdownTree$={artifactRef.markdownTree$}
         markdownSelection={
           item
             ? {
@@ -198,30 +133,14 @@ export function ArtifactSidebar({
               }
             : undefined
         }
-        onBack={onBack}
         onClose={onClose}
         deletionOrigin={{ kind: "thread-sidebar", threadId: thread.threadId }}
-        text$={text$}
+        text$={artifactRef.text$}
         threadId={thread.threadId}
       />
       <ArtifactDiagramLightbox signals={thread.sidebar.diagram} />
     </>
   );
-}
-
-function artifactSidebarSyncTargetForItem({
-  item,
-  threadId,
-}: {
-  item?: ChatArtifactPreviewItem;
-  threadId?: string;
-}): ArtifactDownloadSyncTarget | undefined {
-  return item
-    ? artifactSidebarSyncTarget({
-        threadId,
-        file: item.file,
-      })
-    : undefined;
 }
 
 function useMarkdownArtifactSelection(
@@ -252,7 +171,6 @@ export function ArtifactSidebarContent({
   text$,
   threadId,
 }: ArtifactSidebarContentProps) {
-  const { t } = useTranslation();
   const fullscreen = fullscreenState.active;
   const selection = useMarkdownArtifactSelection(markdownSelection, fullscreen);
   const toggleFullscreen = fullscreenState.toggle;
@@ -261,131 +179,19 @@ export function ArtifactSidebarContent({
       ? artifactRef.imageUrl$
       : artifactRef.resourceUrl$,
   );
-  const resourceUrl = resource.state === "hasData" ? resource.data : null;
+
   const share = useLoadable(artifactRef.shareUrl$);
   const shareUrl = useLastResolved(artifactRef.shareUrl$);
-  const byteFormats = useGet(byteFormats$);
-  const generatedTimeFormat = useGet(monthDayTimeFormat$);
-  const resolvedDisplay = resolveArtifactDisplay(
-    artifactRef,
-    { bytes: byteFormats, generatedTime: generatedTimeFormat },
-    item,
-  );
-  const display = {
-    ...resolvedDisplay,
-    artifactKind: artifactKind ?? resolvedDisplay.artifactKind,
-  };
-  const resolvedSyncTarget =
+  const { url, kind } = artifactRef;
+  const file = item?.file;
+  const filename = file ? file.filename : artifactRef.filename;
+  const { title, subtitle, titleLink } = useArtifactTitle(kind, filename, file);
+  const displayKind = artifactKind ?? file?.artifactKind;
+  const target =
     providedSyncTarget ??
-    artifactSidebarSyncTargetForItem({
-      item,
-      threadId,
-    });
-  const syncTarget =
-    resolvedSyncTarget && readOwner$
-      ? { ...resolvedSyncTarget, readOwner$ }
-      : resolvedSyncTarget;
-  const recoveryTarget =
-    display.kind === "html" ? hostedSiteRecoveryTarget(display.url) : null;
-  let recovery: ReactNode = null;
-  if (resource.state === "hasError") {
-    if (recoveryTarget) {
-      recovery = (
-        <HostedSiteAccessCard
-          target={recoveryTarget}
-          reason={hostedSiteRecoveryReason(resource.error)}
-        />
-      );
-    } else if (
-      resource.error instanceof ApiError &&
-      [401, 403, 404].includes(resource.error.status)
-    ) {
-      recovery = <ArtifactAccessCard />;
-    } else {
-      recovery = (
-        <p role="status" className="text-sm text-muted-foreground">
-          {t(($) => {
-            return $.artifacts.preview.genericUnavailable;
-          })}
-        </p>
-      );
-    }
-  }
-
-  return (
-    <ArtifactSidebarResolvedContent
-      actionsPending={actionsPending}
-      artifactId={
-        viewerOnly ? undefined : (artifactId ?? syncTarget?.artifactId)
-      }
-      managementAction={
-        <ArtifactDeleteButton
-          artifactId={artifactId ?? syncTarget?.artifactId}
-          favoriteUrl={artifactRef.url}
-          origin={deletionOrigin}
-          menu
-        />
-      }
-      recovery={recovery}
-      resourceUrl={resourceUrl}
-      sharePending={share.state === "loading"}
-      shareUrl={shareUrl}
-      closePreview={onClose}
-      display={display}
-      fullscreen={fullscreen}
-      imageCanvasSignals={imageCanvasSignals}
-      imageNavigation={imageNavigation}
-      markdownTree$={markdownTree$}
-      markdownSelection={selection}
-      onBack={onBack}
-      syncTarget={syncTarget}
-      text$={text$}
-      toggleFullscreen={toggleFullscreen}
-    />
-  );
-}
-
-type ArtifactSidebarResolvedContentProps = {
-  readonly actionsPending: boolean;
-  readonly artifactId?: string;
-  readonly sharePending: boolean;
-  readonly managementAction: ReactNode;
-  readonly recovery: ReactNode;
-  readonly resourceUrl: string | null;
-  readonly shareUrl: string | null | undefined;
-  readonly closePreview: () => void;
-  readonly display: ArtifactDisplay;
-  readonly fullscreen: boolean;
-  readonly imageCanvasSignals: ZoomableImageCanvasSignals;
-  readonly imageNavigation?: ArtifactImageNavigationActions;
-  readonly markdownTree$?: MarkdownPreviewTreeComputed;
-  readonly markdownSelection?: ArtifactMarkdownSelection;
-  readonly onBack?: () => void;
-  readonly syncTarget?: ArtifactDownloadSyncTarget;
-  readonly text$?: TextPreviewComputed;
-  readonly toggleFullscreen: () => void;
-};
-
-function ArtifactSidebarResolvedContent({
-  actionsPending,
-  artifactId,
-  sharePending,
-  managementAction,
-  recovery,
-  resourceUrl,
-  shareUrl,
-  closePreview,
-  display,
-  fullscreen,
-  imageCanvasSignals,
-  imageNavigation,
-  markdownTree$,
-  markdownSelection,
-  onBack,
-  syncTarget,
-  text$,
-  toggleFullscreen,
-}: ArtifactSidebarResolvedContentProps) {
+    (file ? artifactSidebarSyncTarget({ file, threadId }) : undefined);
+  const syncTarget = target && readOwner$ ? { ...target, readOwner$ } : target;
+  const id = artifactId ?? syncTarget?.artifactId;
   return (
     <FullscreenPanel
       fullscreen={fullscreen}
@@ -394,7 +200,7 @@ function ArtifactSidebarResolvedContent({
       }
       data-testid="artifact-sidebar"
       scrollAnchor={
-        display.kind === "markdown"
+        kind === "markdown"
           ? {
               viewportSelector: '[data-slot="artifact-scroll-viewport"]',
               anchorSelector: "h1, h2, h3, h4, h5, h6, p, pre, li, tr",
@@ -404,100 +210,52 @@ function ArtifactSidebarResolvedContent({
     >
       <ArtifactSidebarHeader
         actionsPending={actionsPending}
-        artifactId={artifactId}
-        sharePending={sharePending}
-        managementAction={managementAction}
+        artifactId={viewerOnly ? undefined : id}
+        sharePending={share.state === "loading"}
+        managementAction={
+          <ArtifactDeleteButton
+            artifactId={id}
+            favoriteUrl={url}
+            origin={deletionOrigin}
+            menu
+          />
+        }
         shareUrl={shareUrl}
-        title={display.title}
-        filename={display.filename}
-        kind={display.kind}
-        artifactKind={display.artifactKind}
-        contentType={display.contentType}
-        subtitle={display.subtitle}
-        titleLink={display.titleLink}
-        shareAvailable={display.shareAvailable}
+        title={title}
+        filename={filename}
+        kind={kind}
+        artifactKind={displayKind}
+        contentType={file ? file.contentType : artifactRef.contentType}
+        subtitle={subtitle}
+        titleLink={titleLink}
+        shareAvailable={artifactRef.shareAvailable ?? true}
         syncTarget={syncTarget}
-        url={display.url}
+        url={url}
         fullscreen={fullscreen}
         onBack={onBack}
         onToggleFullscreen={toggleFullscreen}
-        onClose={closePreview}
+        onClose={onClose}
       />
       <div className="min-h-0 flex-1 overflow-hidden bg-background">
-        {(display.kind === "image" ? null : recovery) ?? (
-          <ArtifactBody
-            recovery={recovery}
-            resourceUrl={resourceUrl}
-            shareUrl={shareUrl}
-            url={display.url}
-            kind={display.kind}
-            filename={display.filename}
-            artifactKind={display.artifactKind}
-            imageNavigation={imageNavigation}
-            imageCanvasSignals={imageCanvasSignals}
-            fullscreen={fullscreen}
-            markdownTree$={markdownTree$}
-            markdownSelection={markdownSelection}
-            text$={text$}
-          />
-        )}
+        <ArtifactPreviewContent
+          surface="sidebar"
+          resource={resource}
+          shareUrl={shareUrl}
+          url={url}
+          kind={kind}
+          filename={filename}
+          artifactKind={displayKind}
+          imageNavigation={imageNavigation}
+          imageCanvasSignals={imageCanvasSignals}
+          fullscreen={fullscreen}
+          markdownTree$={markdownTree$}
+          markdownSelection={selection}
+          text$={text$}
+          unsupported={<ArtifactGenericBody filename={filename} />}
+        />
       </div>
     </FullscreenPanel>
   );
-}
-
-interface ArtifactDisplay {
-  url: string;
-  kind: ArtifactKindForBody;
-  filename: string;
-  title: string;
-  subtitle: string;
-  titleLink: ArtifactTitleLink | null;
-  shareAvailable: boolean;
-  artifactKind?: ChatThreadArtifactFile["artifactKind"];
-  contentType?: string | undefined;
-}
-
-type ArtifactKindForBody =
-  | "markdown"
-  | "text"
-  | "json"
-  | "csv"
-  | "html"
-  | "pdf"
-  | "image"
-  | "video"
-  | "audio"
-  | "file";
-
-function resolveArtifactDisplay(
-  ref: ArtifactRef,
-  formats: ArtifactSubtitleFormats,
-  item?: ChatArtifactPreviewItem,
-): ArtifactDisplay {
-  if (item) {
-    return {
-      url: ref.url,
-      kind: ref.kind,
-      filename: item.file.filename,
-      title: item.file.title ?? item.file.filename,
-      subtitle: artifactTitleSubtitle(ref.kind, item.file, formats),
-      titleLink: artifactTitleLink(ref.kind, item.file),
-      shareAvailable: ref.shareAvailable ?? true,
-      artifactKind: item.file.artifactKind,
-      contentType: item.file.contentType,
-    };
-  }
-  return {
-    url: ref.url,
-    kind: ref.kind,
-    filename: ref.filename,
-    title: ref.filename,
-    subtitle: artifactFallbackSubtitle(ref.kind, ref.filename),
-    titleLink: null,
-    shareAvailable: ref.shareAvailable ?? true,
-    contentType: ref.contentType,
-  };
 }
 
 function ArtifactSidebarHeader({
@@ -528,7 +286,7 @@ function ArtifactSidebarHeader({
   shareUrl?: string | null;
   title: string;
   filename: string;
-  kind?: ArtifactKindForBody;
+  kind?: ArtifactRef["kind"];
   artifactKind?: ChatThreadArtifactFile["artifactKind"];
   contentType?: string | undefined;
   subtitle: string;
@@ -617,7 +375,7 @@ function ArtifactSidebarActions({
   artifactKind?: ChatThreadArtifactFile["artifactKind"];
   contentType?: string | undefined;
   fullscreen: boolean;
-  kind?: ArtifactKindForBody;
+  kind?: ArtifactRef["kind"];
   onClose: () => void;
   onToggleFullscreen: () => void;
   shareAvailable: boolean;
@@ -676,7 +434,7 @@ function ArtifactSidebarPreviewActions({
   shareUrl?: string | null;
   artifactKind?: ChatThreadArtifactFile["artifactKind"];
   contentType?: string | undefined;
-  kind?: ArtifactKindForBody;
+  kind?: ArtifactRef["kind"];
   shareAvailable: boolean;
   syncTarget?: ArtifactDownloadSyncTarget;
   filename: string;
@@ -791,638 +549,16 @@ function ArtifactCloseAction({ onClose }: { onClose: () => void }) {
   );
 }
 
-function ArtifactBody({
-  recovery,
-  resourceUrl,
-  shareUrl,
-  url,
-  kind,
-  filename,
-  artifactKind,
-  imageCanvasSignals,
-  imageNavigation,
-  fullscreen,
-  markdownTree$,
-  markdownSelection,
-  text$,
-}: {
-  recovery: ReactNode;
-  resourceUrl: string | null;
-  shareUrl: string | null | undefined;
-  url: string;
-  kind: ArtifactKindForBody;
-  filename: string;
-  artifactKind?: ChatThreadArtifactFile["artifactKind"];
-  imageCanvasSignals: ZoomableImageCanvasSignals;
-  imageNavigation?: ArtifactImageNavigationActions;
-  fullscreen: boolean;
-  markdownTree$?: MarkdownPreviewTreeComputed;
-  markdownSelection?: ArtifactMarkdownSelection;
-  text$?: TextPreviewComputed;
-}) {
-  const { t } = useTranslation();
-  if (kind === "markdown") {
-    return markdownTree$ ? (
-      <ArtifactMarkdownBody
-        tree$={markdownTree$}
-        selection={markdownSelection}
-      />
-    ) : (
-      <ArtifactBodyError
-        message={t(($) => {
-          return $.artifacts.preview.genericUnavailable;
-        })}
-      />
-    );
-  }
-  if (kind === "text" || kind === "json") {
-    return text$ ? (
-      <ArtifactPlainTextBody kind={kind} text$={text$} />
-    ) : (
-      <ArtifactBodyError
-        message={t(($) => {
-          return $.artifacts.preview.genericUnavailable;
-        })}
-      />
-    );
-  }
-  if (kind === "csv") {
-    return text$ ? (
-      <ArtifactCsvBody text$={text$} />
-    ) : (
-      <ArtifactBodyError
-        message={t(($) => {
-          return $.artifacts.preview.genericUnavailable;
-        })}
-      />
-    );
-  }
-  if (kind === "image") {
-    return (
-      <ArtifactImageBody
-        recovery={recovery}
-        resourceUrl={resourceUrl}
-        fullscreen={fullscreen}
-        imageCanvasSignals={imageCanvasSignals}
-        imageNavigation={imageNavigation}
-        url={url}
-        filename={filename}
-      />
-    );
-  }
-  if (kind === "video") {
-    return <ArtifactVideoBody resourceUrl={resourceUrl} filename={filename} />;
-  }
-  if (kind === "audio") {
-    return <ArtifactAudioBody resourceUrl={resourceUrl} filename={filename} />;
-  }
-  if (kind === "html" || kind === "pdf") {
-    return (
-      <ArtifactIframeBody
-        resourceUrl={resourceUrl}
-        kind={kind}
-        filename={filename}
-        artifactKind={artifactKind}
-        fullscreen={fullscreen}
-      />
-    );
-  }
-  if (isOfficeFilePreview(filename)) {
-    return (
-      <ArtifactOfficeDocumentBody
-        resourceUrl={shareUrl === undefined ? null : (shareUrl ?? resourceUrl)}
-        filename={filename}
-        fullscreen={fullscreen}
-        url={url}
-      />
-    );
-  }
-  return <ArtifactGenericBody filename={filename} />;
-}
-
-function ArtifactSpinner() {
-  const { t } = useTranslation();
-  return (
-    <div
-      role="status"
-      aria-label={t(($) => {
-        return $.artifacts.catalog.loading;
-      })}
-      className="flex h-full items-center justify-center text-muted-foreground"
-    >
-      <Loader2 size={20} className="animate-spin" />
-    </div>
-  );
-}
-
-function ArtifactBodyError({ message }: { message: string }): ReactNode {
-  return (
-    <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-sm text-muted-foreground">
-      <span>{message}</span>
-    </div>
-  );
-}
-
-function ArtifactStageShell({
-  centered = false,
-  children,
-  flush = false,
-  gap = false,
-  scrollable = true,
-}: {
-  centered?: boolean;
-  children: ReactNode;
-  flush?: boolean;
-  gap?: boolean;
-  scrollable?: boolean;
-}) {
-  return (
-    <div
-      className={cn(
-        "h-full min-h-0 bg-muted/30",
-        flush ? "p-0" : "p-5",
-        scrollable ? "overflow-auto" : "overflow-hidden",
-      )}
-      data-testid="artifact-sidebar-stage"
-      data-slot="artifact-scroll-viewport"
-    >
-      <div
-        className={cn(
-          "mx-auto flex w-full flex-col",
-          flush ? "max-w-none" : "max-w-[900px]",
-          scrollable ? "min-h-full" : "h-full min-h-0",
-          centered && "items-center justify-center",
-          gap && "gap-3",
-        )}
-      >
-        {children}
-      </div>
-    </div>
-  );
-}
-
-function ArtifactStageCard({
-  children,
-  fillHeight = false,
-}: {
-  children: ReactNode;
-  fillHeight?: boolean;
-}) {
-  return (
-    <div
-      className={cn(
-        "flex w-full flex-1 flex-col overflow-hidden",
-        fillHeight
-          ? "h-full min-h-0 bg-transparent"
-          : "min-h-[420px] rounded-xl border border-border/70 bg-background shadow-sm",
-      )}
-    >
-      {children}
-    </div>
-  );
-}
-
-function ArtifactMarkdownBody({
-  tree$,
-  selection,
-}: {
-  tree$: MarkdownPreviewTreeComputed;
-  selection?: ArtifactMarkdownSelection;
-}) {
-  const { t } = useTranslation();
-  const loadable = useLoadable(tree$);
-  if (loadable.state === "loading") {
-    return (
-      <ArtifactStageShell>
-        <ArtifactStageCard>
-          <ArtifactSpinner />
-        </ArtifactStageCard>
-      </ArtifactStageShell>
-    );
-  }
-  if (loadable.state === "hasError") {
-    return (
-      <ArtifactStageShell>
-        <ArtifactStageCard>
-          <ArtifactBodyError
-            message={t(
-              ($) => {
-                return $.artifacts.preview.unavailable;
-              },
-              {
-                kind: t(($) => {
-                  return $.artifacts.kinds.markdown;
-                }),
-              },
-            )}
-          />
-        </ArtifactStageCard>
-      </ArtifactStageShell>
-    );
-  }
-  return (
-    <ArtifactStageShell>
-      <ArtifactStageCard>
-        <ArtifactMarkdownDocument tree={loadable.data} selection={selection} />
-      </ArtifactStageCard>
-    </ArtifactStageShell>
-  );
-}
-
-function ArtifactPlainTextBody({
-  kind,
-  text$,
-}: {
-  kind: "text" | "json";
-  text$: TextPreviewComputed;
-}) {
-  const { t } = useTranslation();
-  return (
-    <TextPreviewLoader text$={text$}>
-      {({ status, text, preview }) => {
-        if (status === "loading") {
-          return (
-            <ArtifactStageShell>
-              <ArtifactStageCard>
-                <ArtifactSpinner />
-              </ArtifactStageCard>
-            </ArtifactStageShell>
-          );
-        }
-        if (status === "error") {
-          return (
-            <ArtifactStageShell>
-              <ArtifactStageCard>
-                <ArtifactBodyError
-                  message={
-                    kind === "json"
-                      ? t(
-                          ($) => {
-                            return $.artifacts.preview.unavailable;
-                          },
-                          {
-                            kind: t(($) => {
-                              return $.artifacts.kinds.json;
-                            }),
-                          },
-                        )
-                      : t(
-                          ($) => {
-                            return $.artifacts.preview.unavailable;
-                          },
-                          {
-                            kind: t(($) => {
-                              return $.artifacts.kinds.text;
-                            }),
-                          },
-                        )
-                  }
-                />
-              </ArtifactStageCard>
-            </ArtifactStageShell>
-          );
-        }
-        if (kind === "json" && preview) {
-          return (
-            <ArtifactStageShell scrollable={false}>
-              <ArtifactStageCard fillHeight>
-                <JsonPreview preview={preview} />
-              </ArtifactStageCard>
-            </ArtifactStageShell>
-          );
-        }
-        const formatted = text;
-        return (
-          <ArtifactStageShell>
-            <ArtifactStageCard>
-              <pre
-                className="m-0 h-full overflow-auto whitespace-pre-wrap break-words p-6 text-sm text-foreground"
-                data-testid={`artifact-sidebar-body-${kind}`}
-              >
-                {formatted}
-              </pre>
-            </ArtifactStageCard>
-          </ArtifactStageShell>
-        );
-      }}
-    </TextPreviewLoader>
-  );
-}
-
-function ArtifactCsvBody({ text$ }: { text$: TextPreviewComputed }) {
-  const { t } = useTranslation();
-  return (
-    <TextPreviewLoader text$={text$}>
-      {({ status, text }) => {
-        if (status === "loading") {
-          return (
-            <ArtifactStageShell>
-              <ArtifactStageCard>
-                <ArtifactSpinner />
-              </ArtifactStageCard>
-            </ArtifactStageShell>
-          );
-        }
-        if (status === "error") {
-          return (
-            <ArtifactStageShell>
-              <ArtifactStageCard>
-                <ArtifactBodyError
-                  message={t(
-                    ($) => {
-                      return $.artifacts.preview.unavailable;
-                    },
-                    {
-                      kind: t(($) => {
-                        return $.artifacts.kinds.csv;
-                      }),
-                    },
-                  )}
-                />
-              </ArtifactStageCard>
-            </ArtifactStageShell>
-          );
-        }
-        const rows = parseCsvPreviewRows(text);
-        if (rows === null) {
-          return (
-            <ArtifactStageShell>
-              <ArtifactStageCard>
-                <pre className="m-0 h-full overflow-auto whitespace-pre-wrap break-words p-6 text-sm text-foreground">
-                  {text}
-                </pre>
-              </ArtifactStageCard>
-            </ArtifactStageShell>
-          );
-        }
-        if (rows.length === 0) {
-          return (
-            <ArtifactStageShell>
-              <ArtifactStageCard>
-                <ArtifactBodyError
-                  message={t(($) => {
-                    return $.artifacts.preview.emptyCsv;
-                  })}
-                />
-              </ArtifactStageCard>
-            </ArtifactStageShell>
-          );
-        }
-        return (
-          <ArtifactStageShell>
-            <ArtifactStageCard>
-              <div className="h-full overflow-auto p-5">
-                <CsvPreviewTable rows={rows} />
-              </div>
-            </ArtifactStageCard>
-          </ArtifactStageShell>
-        );
-      }}
-    </TextPreviewLoader>
-  );
-}
-
-// Small images fill more of the stage without magnifying pixels indefinitely.
-const ARTIFACT_IMAGE_MAX_UPSCALE = 2;
-
-function ArtifactImageBody({
-  recovery,
-  resourceUrl,
-  fullscreen,
-  imageCanvasSignals,
-  imageNavigation,
-  url,
-  filename,
-}: {
-  recovery: ReactNode;
-  resourceUrl: string | null;
-  fullscreen: boolean;
-  imageCanvasSignals: ZoomableImageCanvasSignals;
-  imageNavigation?: ArtifactImageNavigationActions;
-  url: string;
-  filename: string;
-}) {
-  return (
-    <ArtifactStageShell flush scrollable={false}>
-      <ArtifactStageCard fillHeight>
-        <ArtifactImageNavigationRegion
-          signals={imageCanvasSignals}
-          filename={filename}
-          navigation={imageNavigation}
-          testIdPrefix="artifact-sidebar"
-        >
-          {recovery ??
-            (resourceUrl === null ? (
-              <ArtifactSpinner />
-            ) : (
-              <ZoomableArtifactImageCanvas
-                key={`${fullscreen ? "fullscreen" : "sidebar"}:${url}`}
-                src={resourceUrl}
-                alt={filename}
-                signals={imageCanvasSignals}
-                imageTestId="artifact-sidebar-body-image"
-                contentClassName="p-6"
-                maxUpscale={ARTIFACT_IMAGE_MAX_UPSCALE}
-                pendingContent={<ArtifactSpinner />}
-              >
-                {(controls) => {
-                  return (
-                    <ArtifactImageZoomControls
-                      controls={controls}
-                      testIdPrefix="artifact-sidebar"
-                    />
-                  );
-                }}
-              </ZoomableArtifactImageCanvas>
-            ))}
-        </ArtifactImageNavigationRegion>
-      </ArtifactStageCard>
-    </ArtifactStageShell>
-  );
-}
-
-function ArtifactVideoBody({
-  resourceUrl,
-  filename,
-}: {
-  resourceUrl: string | null;
-  filename: string;
-}) {
-  const { t } = useTranslation();
-  const frameRef = useSet(artifactVideoFrameRef$);
-  return (
-    <ArtifactStageShell flush scrollable={false}>
-      {/* Container units fit the frame to the stage's width and height. */}
-      <div
-        className="flex min-h-0 flex-1 items-center justify-center p-5 [container-type:size]"
-        data-testid="artifact-sidebar-video-stage"
-      >
-        {resourceUrl !== null && (
-          <video
-            ref={frameRef}
-            src={resourceUrl}
-            controls
-            playsInline
-            className="block aspect-[var(--artifact-video-aspect-ratio,16/9)] h-auto w-[min(100cqw,calc(100cqh*var(--artifact-video-aspect-ratio,16/9)))] rounded-xl border border-border/70 bg-black object-contain shadow-sm"
-            aria-label={t(
-              ($) => {
-                return $.artifacts.preview.videoLabel;
-              },
-              { filename },
-            )}
-            data-testid="artifact-sidebar-body-video"
-          />
-        )}
-      </div>
-    </ArtifactStageShell>
-  );
-}
-
-function ArtifactAudioBody({
-  resourceUrl,
-  filename,
-}: {
-  resourceUrl: string | null;
-  filename: string;
-}) {
-  const { t } = useTranslation();
-  return (
-    <ArtifactStageShell centered>
-      <div className="flex w-full max-w-[520px] flex-col items-center gap-4 rounded-xl border border-border/70 bg-background p-6 shadow-sm">
-        <p className="text-sm text-muted-foreground">{filename}</p>
-        {resourceUrl !== null && (
-          <audio
-            src={resourceUrl}
-            controls
-            preload="metadata"
-            className="w-full"
-            aria-label={t(
-              ($) => {
-                return $.artifacts.preview.audioLabel;
-              },
-              { filename },
-            )}
-            data-testid="artifact-sidebar-body-audio"
-          />
-        )}
-      </div>
-    </ArtifactStageShell>
-  );
-}
-
-function ArtifactIframeBody({
-  resourceUrl,
-  kind,
-  filename,
-  artifactKind,
-  fullscreen,
-}: {
-  resourceUrl: string | null;
-  kind: "html" | "pdf";
-  filename: string;
-  artifactKind?: ChatThreadArtifactFile["artifactKind"];
-  fullscreen: boolean;
-}) {
-  const { t } = useTranslation();
-  // PDF Open Parameters: #navpanes=0 hides Chromium's built-in left rail
-  // (thumbnails / bookmarks) so the embedded preview shows just the page
-  // and toolbar by default. Firefox/PDF.js silently ignores it.
-  const src =
-    resourceUrl !== null && kind === "pdf"
-      ? `${resourceUrl}#navpanes=0`
-      : resourceUrl;
-  const isPresentationHtml =
-    kind === "html" && artifactKind === "presentation-html";
-  if (resourceUrl === null || src === null) {
-    return <ArtifactSpinner />;
-  }
-  if (kind === "html") {
-    const frame = (
-      <AutoFocusedArtifactIframe
-        focusKey={`${resourceUrl}:${fullscreen ? "fullscreen" : "sidebar"}`}
-        focusOnMount={fullscreen && !isPresentationHtml}
-        src={resourceUrl}
-        title={t(
-          ($) => {
-            return $.artifacts.preview.dialogLabel;
-          },
-          { filename },
-        )}
-        sandbox="allow-same-origin allow-scripts"
-        tabIndex={isPresentationHtml ? -1 : undefined}
-        className="h-full w-full border-0 bg-background"
-        data-testid={`artifact-sidebar-body-${kind}`}
-      />
-    );
-
-    return (
-      <div className="h-full w-full">
-        {isPresentationHtml ? (
-          <PresentationArtifactViewport>{frame}</PresentationArtifactViewport>
-        ) : (
-          frame
-        )}
-      </div>
-    );
-  }
-
-  return (
-    <ArtifactStageShell scrollable={false}>
-      <div className="flex h-full min-h-0 w-full flex-1 overflow-hidden rounded-xl border border-border/70 bg-background shadow-sm">
-        <iframe
-          src={src}
-          title={t(
-            ($) => {
-              return $.artifacts.preview.dialogLabel;
-            },
-            { filename },
-          )}
-          className="h-full min-h-0 w-full border-0 bg-background"
-          data-testid={`artifact-sidebar-body-${kind}`}
-        />
-      </div>
-    </ArtifactStageShell>
-  );
-}
-
-function ArtifactOfficeDocumentBody({
-  resourceUrl,
-  filename,
-  fullscreen,
-  url,
-}: {
-  resourceUrl: string | null;
-  filename: string;
-  fullscreen: boolean;
-  url: string;
-}) {
-  return (
-    <ArtifactStageShell scrollable={false}>
-      <div className="flex h-full min-h-0 w-full flex-1 overflow-hidden rounded-xl border border-border/70 bg-background shadow-sm">
-        <OfficeDocumentPreview
-          resourceUrl={resourceUrl}
-          filename={filename}
-          focusKey={`${url}:${fullscreen ? "fullscreen" : "sidebar"}`}
-          focusOnMount={fullscreen}
-          testId="artifact-sidebar-body-office"
-        />
-      </div>
-    </ArtifactStageShell>
-  );
-}
-
 function ArtifactGenericBody({ filename }: { filename: string }) {
   const { t } = useTranslation();
   return (
-    <ArtifactStageShell centered>
-      <div className="flex w-full max-w-md flex-col items-center justify-center gap-3 rounded-xl border border-border/70 bg-background p-6 text-center text-muted-foreground shadow-sm">
-        <p className="text-sm">
-          {t(($) => {
-            return $.artifacts.preview.noInline;
-          })}
-        </p>
-        <p className="text-xs">{filename}</p>
-      </div>
-    </ArtifactStageShell>
+    <div className="flex w-full max-w-md flex-col items-center justify-center gap-3 rounded-xl border border-border/70 bg-background p-6 text-center text-muted-foreground shadow-sm">
+      <p className="text-sm">
+        {t(($) => {
+          return $.artifacts.preview.noInline;
+        })}
+      </p>
+      <p className="text-xs">{filename}</p>
+    </div>
   );
 }

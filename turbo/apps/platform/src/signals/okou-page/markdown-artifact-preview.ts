@@ -5,15 +5,8 @@ import { captureArtifactAction } from "../../lib/posthog.ts";
 import { downloadAttachment$ } from "../attachment-download.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { isTextPreviewKind } from "../text-preview.ts";
-
 import type { MarkdownCardRef } from "../chat-page/markdown-card-ref.ts";
-import {
-  openAudioLightbox$,
-  openDocumentLightbox$,
-  openFileLightbox$,
-  openImageLightbox$,
-  openVideoLightbox$,
-} from "./attachment-chips.ts";
+import { openAttachmentLightbox$ } from "./attachment-chips.ts";
 
 /** Links use the same preview commands and resource state as artifact cards. */
 export const openMarkdownArtifact$ = command(
@@ -61,34 +54,14 @@ export const openMarkdownArtifact$ = command(
       url,
       preview: signals,
     };
-    switch (kind) {
-      case "image": {
-        return set(
-          openImageLightbox$,
-          { ...input, sourceEventId: card.eventId },
-          signal,
-        );
-      }
-      case "video": {
-        return set(openVideoLightbox$, input, signal);
-      }
-      case "audio": {
-        return set(openAudioLightbox$, input, signal);
-      }
-      case "file": {
-        return set(openFileLightbox$, input, signal);
-      }
-      default: {
-        return set(
-          openDocumentLightbox$,
-          {
-            ...input,
-            kind,
-            text$: isTextPreviewKind(kind) ? signals.text$ : undefined,
-          },
-          signal,
-        );
-      }
-    }
+    set(
+      openAttachmentLightbox$,
+      kind === "image"
+        ? { ...input, kind, sourceEventId: card.eventId }
+        : isTextPreviewKind(kind)
+          ? { ...input, kind, text$: signals.text$ }
+          : { ...input, kind },
+      signal,
+    );
   },
 );

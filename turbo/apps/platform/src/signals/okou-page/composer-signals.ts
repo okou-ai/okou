@@ -97,8 +97,7 @@ import {
   type ImageAnnotationSignals,
 } from "./image-annotation.ts";
 import {
-  openImageLightbox$,
-  openVideoLightbox$,
+  openAttachmentLightbox$,
   type AnnotationImage,
 } from "./attachment-chips.ts";
 
@@ -899,16 +898,15 @@ function createComposerAttachmentAnnotation(
         shareAvailable: false,
         splitViewAvailable: false,
       };
-      if (attachment.contentType.startsWith("video/")) {
-        set(openVideoLightbox$, input, signal);
-        return;
-      }
       set(
-        openImageLightbox$,
-        {
-          ...input,
-          annotationTarget: { attachment, annotate$: annotateAttachment$ },
-        },
+        openAttachmentLightbox$,
+        attachment.contentType.startsWith("video/")
+          ? { ...input, kind: "video" }
+          : {
+              ...input,
+              kind: "image",
+              annotationTarget: { attachment, annotate$: annotateAttachment$ },
+            },
         signal,
       );
     },
