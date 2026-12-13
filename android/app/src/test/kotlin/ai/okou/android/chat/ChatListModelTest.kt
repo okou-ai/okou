@@ -6134,32 +6134,113 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
 
     @Test
     fun aDeniedReadCursorCheckClearsTheOpenHistoryAndPosition() = runTest {
-        checkCursorDenial(reconfirmed = false)
+        checkCursorDenial(retained = false) { model, service ->
+            service.detail = { throw ApiFailure.Http(404, null, null, null) }
+            assertTrue(model.performRowAction(CHAT_PERSONAL, ChatRowAction.MarkUnread))
+        }
     }
 
     @Test
     fun aLateReadCursorDenialCannotEraseAReconfirmedHistory() = runTest {
-        checkCursorDenial(reconfirmed = true)
+        checkCursorDenial(retained = true) { model, service ->
+            val held = service.holdNextDetail {
+                assertTrue(model.performRowAction(CHAT_PERSONAL, ChatRowAction.MarkUnread))
+            }
+            model.history.refresh()
+            model.history.uiState.first { it.phase == HistoryPhase.Ready }
+            held.completeExceptionally(ApiFailure.Http(404, null, null, null))
+        }
     }
 
-    private suspend fun TestScope.checkCursorDenial(reconfirmed: Boolean) {
-        val started = CompletableDeferred<Unit>()
-        val response = CompletableDeferred<ThreadDetail>()
-        var verifying = false
-        val source =
-            object : Service() {
-                    override suspend fun markUnread(threadId: String): ReadState =
-                        throw ApiFailure.Network(IOException("Response lost"))
+    @Test
+    fun aSuccessfulDetailRetrySupersedesAReadCursorDenialStartedDuringBackoff() = runTest {
+        checkCursorDenial(retained = true) { model, service ->
+            service.detail = { throw ApiFailure.Http(503, null, null, null) }
+            model.history.invalidateDetail(CHAT_PERSONAL)
+            runCurrent()
+            assertEquals(ChatReadPhase.Loading, model.history.uiState.value.detailPhase)
+            val held = service.holdNextDetail {
+                assertTrue(model.performRowAction(CHAT_PERSONAL, ChatRowAction.MarkUnread))
+            }
+            model.history.uiState.first { it.detailPhase == ChatReadPhase.Ready }
+            held.completeExceptionally(ApiFailure.Http(404, null, null, null))
+        }
+    }
 
-                    override suspend fun threadDetail(threadId: String): ThreadDetail {
-                        if (verifying && started.complete(Unit)) return response.await()
-                        return ThreadDetail(null)
-                    }
+    @Test
+    fun aNewerReadCursorCheckSupersedesAnOlderForegroundDetailDenial() = runTest {
+        checkCursorDenial(retained = true) { model, service ->
+            val held = service.holdNextDetail { model.history.invalidateDetail(CHAT_PERSONAL) }
+            assertEquals(ChatReadPhase.Loading, model.history.uiState.value.detailPhase)
+            assertTrue(model.performRowAction(CHAT_PERSONAL, ChatRowAction.MarkUnread))
+            runCurrent()
+            assertTrue(model.uiState.value.readIntents.isEmpty())
+            assertEquals(ChatReadPhase.Ready, model.history.uiState.value.detailPhase)
+            assertEquals(ThreadDetail(null), model.history.uiState.value.detail)
+            held.completeExceptionally(ApiFailure.Http(403, null, null, null))
+        }
+    }
 
-                    override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
-                        HistoryPage(emptyList(), cursor, false)
-                }
-                .apply { statusRead = { Indicators(emptyMap(), emptyMap()) } }
+    @Test
+    fun aReadCursorCheckDuringBackoffCannotHideALaterDetailDenial() = runTest {
+        checkCursorDenial(retained = false) { model, service ->
+            service.detail = { throw ApiFailure.Http(503, null, null, null) }
+            model.history.invalidateDetail(CHAT_PERSONAL)
+            runCurrent()
+            val held = service.holdNextDetail {
+                assertTrue(model.performRowAction(CHAT_PERSONAL, ChatRowAction.MarkUnread))
+            }
+            held.complete(ThreadDetail(null))
+            runCurrent()
+            assertEquals(ChatReadPhase.Loading, model.history.uiState.value.detailPhase)
+            service.detail = { throw ApiFailure.Http(403, null, null, null) }
+        }
+    }
+
+    @Test
+    fun anotherChatsDetailSuccessCannotHideTheOpenChatsDenial() = runTest {
+        checkCursorDenial(retained = false) { model, service ->
+            val held = service.holdNextDetail { model.history.invalidateDetail(CHAT_PERSONAL) }
+            assertEquals(false, model.acceptedChatIsMissing(CHAT_IN_PROJECT))
+            assertEquals(ChatReadPhase.Loading, model.history.uiState.value.detailPhase)
+            held.completeExceptionally(ApiFailure.Http(403, null, null, null))
+        }
+    }
+
+    private inner class LostReadReceipt : Service() {
+        init {
+            statusRead = { Indicators(emptyMap(), emptyMap()) }
+        }
+
+        var detail: suspend () -> ThreadDetail = { ThreadDetail(CHAT_DATE) }
+
+        suspend fun holdNextDetail(start: () -> Unit): CompletableDeferred<ThreadDetail> {
+            val started = CompletableDeferred<Unit>()
+            val held = CompletableDeferred<ThreadDetail>()
+            detail = {
+                detail = { ThreadDetail(null) }
+                started.complete(Unit)
+                held.await()
+            }
+            start()
+            started.await()
+            return held
+        }
+
+        override suspend fun markUnread(threadId: String): ReadState =
+            throw ApiFailure.Network(IOException("Response lost"))
+
+        override suspend fun threadDetail(threadId: String) = detail()
+
+        override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
+            HistoryPage(emptyList(), cursor, false)
+    }
+
+    private suspend fun TestScope.checkCursorDenial(
+        retained: Boolean,
+        exercise: suspend (ChatListModel, LostReadReceipt) -> Unit,
+    ) {
+        val source = LostReadReceipt()
         withCatchUpModel(source) { model ->
             model.refresh()
             runCurrent()
@@ -6169,30 +6250,22 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
             val position = ConversationAnchor(HISTORY_LAST_EVENT, 12f)
             model.cache.saveReadingAnchor(chat.id, position)
             model.history.open(chat)
-            model.history.uiState.first { it.phase == HistoryPhase.Ready }
-            assertEquals(position, model.history.restoreReadingAnchor(chat.id))
-            verifying = true
-            assertTrue(model.performRowAction(chat.id, ChatRowAction.MarkUnread))
-            started.await()
-            if (reconfirmed) {
-                model.history.refresh()
-                model.history.uiState.first { it.phase == HistoryPhase.Ready }
+            model.history.uiState.first {
+                it.phase == HistoryPhase.Ready && it.detailPhase == ChatReadPhase.Ready
             }
-            response.completeExceptionally(ApiFailure.Http(404, null, null, null))
+            assertEquals(position, model.history.restoreReadingAnchor(chat.id))
+            exercise(model, source)
             advanceUntilIdle()
-            assertEquals(reconfirmed, model.history.uiState.value.transcript != null)
+            assertEquals(retained, model.history.uiState.value.transcript != null)
             assertEquals(
-                if (reconfirmed) position else null,
+                if (retained) position else null,
                 model.history.restoreReadingAnchor(chat.id),
             )
             assertEquals(
-                if (reconfirmed) checkpoint else null,
+                if (retained) checkpoint else null,
                 model.cache.loadHistory(chat.id)?.checkpoint,
             )
-            assertEquals(
-                if (reconfirmed) position else null,
-                model.cache.loadReadingAnchor(chat.id),
-            )
+            assertEquals(if (retained) position else null, model.cache.loadReadingAnchor(chat.id))
         }
     }
 

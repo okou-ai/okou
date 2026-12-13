@@ -119,6 +119,7 @@ class ConversationHistoryModel(
     private var revision = 0L
     private var job: Job? = null
     private var detailJob: Job? = null
+    private var foregroundDetail: HistoryReadRequest? = null
     private var visit: ConversationReadSession? = null
     private val readQueues = mutableMapOf<String, AutomaticReadQueue>()
     // The history owner's authorization scopes each chat's last result to this workspace.
@@ -602,14 +603,50 @@ class ConversationHistoryModel(
         }
     }
 
-    // Send recovery and read receipts use the same chat endpoint as the open conversation.
-    // A superseded denial is inconclusive even for the provisional chat in the list.
+    private fun publishDetail(detail: ThreadDetail) {
+        publish(
+            mutable.value.copy(
+                detail = detail,
+                detailPhase = ChatReadPhase.Ready,
+                detailFailure = null,
+            ),
+        )
+    }
+
+    private suspend fun fetchDetail(threadId: String, request: HistoryReadRequest): ThreadDetail {
+        val detail = service.threadDetail(threadId)
+        currentCoroutineContext().ensureActive()
+        if (retired || !authorized()) throw CancellationException("Conversation owner retired")
+        cache.confirmDetailRead(threadId, request)
+        return detail
+    }
+
+    // Register each attempt separately. Another check can start during retry backoff.
+    private suspend fun readForegroundDetail(threadId: String): ThreadDetail {
+        val request = cache.beginDetailRead(threadId)
+        foregroundDetail = request
+        return try {
+            fetchDetail(threadId, request)
+        } finally {
+            if (foregroundDetail === request) foregroundDetail = null
+        }
+    }
+
     internal suspend fun readBackgroundDetail(threadId: String): ThreadDetail? {
         val request = cache.beginDetailRead(threadId)
         return try {
-            val detail = service.threadDetail(threadId)
-            currentCoroutineContext().ensureActive()
-            if (!retired && authorized()) cache.confirmDetailRead(threadId, request)
+            val detail = fetchDetail(threadId, request)
+            // The same endpoint can satisfy an older open-chat read, never a history read.
+            val pending = foregroundDetail
+            if (
+                pending != null &&
+                    pending.order < request.order &&
+                    detailJob?.isActive == true &&
+                    mutable.value.thread?.id == threadId
+            ) {
+                detailJob?.cancel()
+                publishDetail(detail)
+            }
             detail
         } catch (error: ApiFailure.Http) {
             currentCoroutineContext().ensureActive()
@@ -628,14 +665,10 @@ class ConversationHistoryModel(
         publish(mutable.value.copy(detailPhase = ChatReadPhase.Loading, detailFailure = null))
         detailJob = scope.launch {
             try {
-                val request = cache.beginDetailRead(thread.id)
                 val detail =
-                    readWithBoundedRetry({ !retired && authorized() && current(ticket) }) {
-                        service.threadDetail(thread.id)
-                    }
+                    readWithBoundedRetry({ current(ticket) }) { readForegroundDetail(thread.id) }
                 requireCurrent(ticket)
-                cache.confirmDetailRead(thread.id, request)
-                publish(mutable.value.copy(detail = detail, detailPhase = ChatReadPhase.Ready))
+                publishDetail(detail)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {

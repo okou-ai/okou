@@ -294,7 +294,10 @@ or a later sync also clears the chat. A list snapshot can omit hidden chats,
 so its omission alone does not establish deletion. A chat detail check during
 send recovery or read status reconciliation can also confirm loss of access.
 Clear the timeline and reading position on a current 403 or 404 from that
-check. Keep both through temporary failures. After removal, sync the
+check. Keep both through temporary failures. When two checks of the same
+chat details overlap, a newer success supersedes an older response, even
+if one check is a retry or runs in the background. A detail check cannot
+override a denial from the history endpoint. After removal, sync the
 entire history on the next visit.
 
 A late background result cannot undo a newer access decision, even when

@@ -235,8 +235,10 @@ reconfirm access.
 Confirmed deletion and thread-local 403/404 retire earlier requests and
 clear the timeline and reading position together. This includes chat detail
 reads when recovering accepted sends and checking ambiguous read receipts.
-A newer successful detail read supersedes older background detail checks
-for the same chat. A denial from a pending history read still applies.
+Order detail reads by the start of each request, including retries.
+A successful detail read can satisfy an older pending foreground request
+or supersede an older background denial for the same chat. A denial from
+a pending history read still applies.
 
 A successful DELETE takes effect before list readback.
 A DELETE that returns 404 or loses its response
