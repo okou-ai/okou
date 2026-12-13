@@ -466,7 +466,6 @@ class ModelAccountResetUiTest {
         }
         for (isDark in listOf(false, true)) {
             compose.runOnIdle { dark.value = isDark }
-            compose.onNodeWithText("Currently in use", useUnmergedTree = true).assertDoesNotExist()
             val email =
                 compose
                     .onNodeWithText("active@example.test", useUnmergedTree = true)

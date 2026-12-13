@@ -635,7 +635,7 @@ private fun ModelAccountRow(
     val selectionEnabled = actionsEnabled && !account.needsReconnect
     val foreground = colors.onSurface
     val showStacked = settingsDetailsStacked()
-    val selectionStyle = MaterialTheme.typography.bodyMedium
+    val supportingStyle = MaterialTheme.typography.bodyMedium
     val resetCredits = account.availableResetCredits()
     val showReset = resetCredits != null
     val rowFocus = remember { FocusRequester() }
@@ -693,7 +693,7 @@ private fun ModelAccountRow(
                         plan?.let {
                             Text(
                                 it,
-                                style = selectionStyle,
+                                style = supportingStyle,
                                 color = colors.onSurfaceVariant,
                             )
                         }
@@ -701,7 +701,7 @@ private fun ModelAccountRow(
                             Text(
                                 it,
                                 color = foreground,
-                                style = selectionStyle,
+                                style = supportingStyle,
                             )
                         }
                     }

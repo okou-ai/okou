@@ -246,13 +246,12 @@ Each provider has one `SurfaceContainerLow` card with dividers between
 accounts. Headers and details share that surface in every selection state.
 Use `OnSurface` for the email or name and `OnSurfaceVariant` for the plan.
 Place a default Material 3 radio in a 24dp trailing slot at the end of each
-header to communicate active and standby selection without repeating
-`Currently in use` or `Select` labels. Give the email or name the full text
-column. Render the supporting line below the name only when a plan or
-`Reconnect required` is present, allowing it to wrap for longer labels or
-large text; omit it otherwise so single-line headers center cleanly inside
-the 56dp minimum row. Align the header text and quota details at the same
-start inset.
+header to communicate active and standby selection without additional selection
+labels. Give the email or name the full text column. Render the supporting line
+below the name only when a plan or `Reconnect required` is present, allowing it
+to wrap for longer labels or large text; omit it otherwise so single-line
+headers center cleanly inside the 56dp minimum row. Align the header text and
+quota details at the same start inset.
 The full header owns the radio action, ripple, and keyboard focus outline.
 Tap a different header and replace its trailing radio in-place with a
 centered 20dp `Primary` progress indicator (announcing localized
@@ -704,8 +703,8 @@ installed catalog.
   selectable reconnect-required model in the model panel.
 - In light and dark themes, verify active and standby accounts share the same
   card surface from header to details. Only the confirmed account has a
-  selected radio, without redundant `Currently in use` or `Select` copy, and
-  plan-less steady rows render as cleanly centered single-line headers.
+  selected radio, steady headers show no selection copy, and plan-less steady
+  rows render as cleanly centered single-line headers.
   Verify that the header is the sole selection control, tapping a selectable
   standby header swaps its trailing radio in-place for a centered 20dp
   `Primary` progress indicator without shifting row width or height while
