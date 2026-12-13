@@ -18,6 +18,36 @@ SCRIPTS = Path(__file__).resolve().parent
 
 
 class ReleaseDiagnosticsTest(unittest.TestCase):
+    def test_retrofit_checks_payload_inside_suspend_continuation_and_direct_call(self):
+        check = runpy.run_path(str(SCRIPTS / "check-release-api.py"))["check_signatures"]
+        suspend = """
+.method public abstract a(Lc;)Ljava/lang/Object;
+    .annotation system Ldalvik/annotation/Signature;
+        value = { "(Lc<", "-", "Lr<", "Ljava/util/List<Litem;>;", ">;>;)", "Ljava/lang/Object;" }
+    .end annotation
+    .annotation runtime Lget;
+        value = "/api/items"
+    .end annotation
+.end method
+"""
+        binary = """
+.method public abstract b()Lcall;
+    .annotation system Ldalvik/annotation/Signature;
+        value = { "()", "Lcall<", "Lbody;", ">;" }
+    .end annotation
+.end method
+"""
+        check(suspend + binary, "r", "call")
+        for payload in ("Ljava/lang/Object;", "Ljava/util/List<Ljava/lang/Object;>;"):
+            with self.assertRaisesRegex(ValueError, "/api/items"):
+                check(suspend.replace("Ljava/util/List<Litem;>;", payload) + binary, "r", "call")
+        for broken in (binary.replace("Lbody;", "Ljava/lang/Object;"),
+                       binary.replace("Ldalvik/annotation/Signature;", "Lother;")):
+            with self.assertRaisesRegex(ValueError, r"b\("):
+                check(suspend + broken, "r", "call")
+        with self.assertRaisesRegex(ValueError, "No CanonicalApi methods"):
+            check("", "r", "call")
+
     def test_release_smoke_requires_app_owned_auth_surface(self):
         smoke = runpy.run_path(str(SCRIPTS / "release-smoke.py"))
 
