@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.0](https://github.com/okou-ai/okou/compare/pipe-worker-v1.3.0...pipe-worker-v1.4.0) (2026-12-13)
+
+
+### Features
+
+* separate owner tunnels from agent grants and stream node resources ([#56069](https://github.com/okou-ai/okou/issues/56069)) ([e6f5e05](https://github.com/okou-ai/okou/commit/e6f5e05318c30c060e8d73069726f1e6b0fd10b0))
+
 ## [1.3.0](https://github.com/okou-ai/okou/compare/pipe-worker-v1.2.0...pipe-worker-v1.3.0) (2026-12-13)
 
 

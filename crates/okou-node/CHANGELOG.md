@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.14.0](https://github.com/okou-ai/okou/compare/okou-node-v1.13.0...okou-node-v1.14.0) (2026-12-13)
+
+
+### Features
+
+* **remote:** forward tcp ports to hosts reachable from the device ([#56070](https://github.com/okou-ai/okou/issues/56070)) ([12ca6e1](https://github.com/okou-ai/okou/commit/12ca6e1862e76e67e1f77f9451fac0b1bcad2922))
+* separate owner tunnels from agent grants and stream node resources ([#56069](https://github.com/okou-ai/okou/issues/56069)) ([e6f5e05](https://github.com/okou-ai/okou/commit/e6f5e05318c30c060e8d73069726f1e6b0fd10b0))
+
 ## [1.13.0](https://github.com/okou-ai/okou/compare/okou-node-v1.12.0...okou-node-v1.13.0) (2026-12-13)
 
 

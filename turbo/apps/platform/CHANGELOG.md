@@ -14,6 +14,35 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1278.0](https://github.com/okou-ai/okou/compare/app-v0.1277.0...app-v0.1278.0) (2026-12-13)
+
+
+### Features
+
+* **remote:** forward tcp ports to hosts reachable from the device ([#56070](https://github.com/okou-ai/okou/issues/56070)) ([12ca6e1](https://github.com/okou-ai/okou/commit/12ca6e1862e76e67e1f77f9451fac0b1bcad2922))
+* separate owner tunnels from agent grants and stream node resources ([#56069](https://github.com/okou-ai/okou/issues/56069)) ([e6f5e05](https://github.com/okou-ai/okou/commit/e6f5e05318c30c060e8d73069726f1e6b0fd10b0))
+
+
+### Bug Fixes
+
+* **app:** hide zero output speed in the thinking indicator ([#56079](https://github.com/okou-ai/okou/issues/56079)) ([247468d](https://github.com/okou-ai/okou/commit/247468def15e322cca4206cc8e2148e35ab6b1dc))
+* **app:** request narration and script checks when converting slides to video ([#56068](https://github.com/okou-ai/okou/issues/56068)) ([0fe58e3](https://github.com/okou-ai/okou/commit/0fe58e3ed6f7092e671457fef9ec92fe8530613c))
+* **app:** restrict subscription usage fallback to weekly and five-hour resets ([#56066](https://github.com/okou-ai/okou/issues/56066)) ([31173d9](https://github.com/okou-ai/okou/commit/31173d93790584e822385d188855ec3428d6ad20))
+
+
+### Refactoring
+
+* **app:** share artifact previews and simplify attachment rendering ([#56076](https://github.com/okou-ai/okou/issues/56076)) ([3422a8c](https://github.com/okou-ai/okou/commit/3422a8c92a1c0413761ccb3eb8b73da87225fb25))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.32.0
+    * @okouai/core bumped to 8.956.0
+    * @okouai/ui bumped to 1.29.11
+
 ## [0.1277.0](https://github.com/okou-ai/okou/compare/app-v0.1276.0...app-v0.1277.0) (2026-12-13)
 
 
