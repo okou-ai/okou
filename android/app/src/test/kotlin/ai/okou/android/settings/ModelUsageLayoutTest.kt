@@ -18,16 +18,20 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -84,6 +88,35 @@ class ModelUsageLayoutTest {
         compose
             .onNodeWithText("No subscription token usage in this time range.")
             .assertIsDisplayed()
+        compose.onNodeWithText("By model").assertDoesNotExist()
+    }
+
+    @Test
+    fun emptySeriesWithPositiveTotalsShowsEmptyStateInsteadOfBarlessChart() {
+        val barless = sampleUsage().copy(models = emptyList())
+        compose.setContent {
+            OkouTheme {
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(24.dp),
+                ) {
+                    ModelUsageContent(
+                        workspaceName = "Acme",
+                        state =
+                            ModelUsageState(
+                                selectedRange = ModelUsageRange.Today,
+                                timezone = "UTC",
+                                data = SettingsRead(barless),
+                            ),
+                        onSelectRange = {},
+                    )
+                }
+            }
+        }
+        compose
+            .onNodeWithText("No subscription token usage in this time range.")
+            .assertIsDisplayed()
+        compose.onNodeWithContentDescription("Today: 125K tokens").assertDoesNotExist()
         compose.onNodeWithText("By model").assertDoesNotExist()
     }
 
@@ -153,22 +186,32 @@ class ModelUsageLayoutTest {
                 }
             }
         }
+        // Open the inline bucket detail strip for the first non-zero bucket (09:00) so stacked
+        // detail strip rows are also verified at 320dp + 200% font scale.
+        val chart = compose.onNodeWithContentDescription("Today: 125K tokens").performScrollTo()
+        chart.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+        chart.performKeyInput { pressKey(Key.DirectionRight) }
+        compose.onNodeWithText("09:00").performScrollTo().assertIsDisplayed()
+
         for (isDark in listOf(false, true)) {
             compose.runOnIdle { dark.value = isDark }
-            for (text in listOf("Total tokens", "Cache hit rate", longModel)) {
-                val layouts = mutableListOf<TextLayoutResult>()
-                compose
-                    .onNodeWithText(text, useUnmergedTree = true)
-                    .performScrollTo()
-                    .assertIsDisplayed()
-                    .performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            for (text in listOf("Total tokens", "Cache hit rate", "09:00", longModel)) {
+                val nodes = compose.onAllNodesWithText(text, useUnmergedTree = true)
+                val count = nodes.fetchSemanticsNodes().size
+                assertTrue("Expected at least one node for '$text'", count >= 1)
+                for (index in 0 until count) {
+                    val layouts = mutableListOf<TextLayoutResult>()
+                    nodes[index].performScrollTo().assertIsDisplayed().performSemanticsAction(
+                        SemanticsActions.GetTextLayoutResult,
+                    ) {
                         assertTrue(it(layouts))
                     }
-                val layout = layouts.single()
-                assertFalse(
-                    "Text '$text' overflowed (dark=$isDark, w=${layout.didOverflowWidth}, h=${layout.didOverflowHeight}, lines=${layout.lineCount}, size=${layout.size})",
-                    layout.hasVisualOverflow,
-                )
+                    val layout = layouts.single()
+                    assertFalse(
+                        "Text '$text'[$index] overflowed (dark=$isDark, w=${layout.didOverflowWidth}, h=${layout.didOverflowHeight}, lines=${layout.lineCount}, size=${layout.size})",
+                        layout.hasVisualOverflow,
+                    )
+                }
             }
         }
     }

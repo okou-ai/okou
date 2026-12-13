@@ -2,8 +2,10 @@ package ai.okou.android.settings
 
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
+import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.api.generated.UsageSubscriptionTokensBucketsItem
 import ai.okou.android.rememberReducedMotion
+import ai.okou.android.settingsDetailsStacked
 import ai.okou.android.updateFocusOutline
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
@@ -28,11 +30,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -126,6 +133,7 @@ internal fun ModelUsageChart(
         remember(xLabelLayouts) { xLabelLayouts.maxOfOrNull { it.size.height }?.toFloat() ?: 0f }
     val xLabelWidths = remember(xLabelLayouts) { xLabelLayouts.map { it.size.width.toFloat() } }
     val topSegmentPath = remember { Path() }
+    val chartFocus = remember { FocusRequester() }
     val latestSelected by rememberUpdatedState(selectedBucketIndex)
     val latestOnSelect by rememberUpdatedState(onSelectBucket)
 
@@ -159,6 +167,17 @@ internal fun ModelUsageChart(
         modifier =
             modifier
                 .fillMaxWidth()
+                .onPreviewKeyEvent { event ->
+                    if (
+                        event.type == KeyEventType.KeyDown &&
+                            event.key == Key.Escape &&
+                            latestSelected != null
+                    ) {
+                        chartFocus.requestFocus()
+                        latestOnSelect(null)
+                        true
+                    } else false
+                }
                 .then(
                     if (reducedMotion) Modifier
                     else Modifier.animateContentSize(OkouMotion.ContentSize),
@@ -169,6 +188,7 @@ internal fun ModelUsageChart(
         Box(
             Modifier.fillMaxWidth()
                 .clip(chartShape)
+                .focusRequester(chartFocus)
                 .updateFocusOutline(chartShape, colors.onSurface, keyboardOnly = true)
                 .focusable()
                 .semantics { contentDescription = chartDescription }
@@ -201,12 +221,6 @@ internal fun ModelUsageChart(
                                 latestOnSelect(firstNonZero)
                             }
                             true
-                        }
-                        Key.Escape -> {
-                            if (latestSelected != null) {
-                                latestOnSelect(null)
-                                true
-                            } else false
                         }
                         else -> false
                     }
@@ -437,7 +451,10 @@ internal fun ModelUsageChart(
                 bucket = selectedBucket,
                 series = series,
                 locale = locale,
-                onClose = { onSelectBucket(null) },
+                onClose = { restoreFocus ->
+                    if (restoreFocus) chartFocus.requestFocus()
+                    onSelectBucket(null)
+                },
             )
         }
     }
@@ -448,11 +465,12 @@ private fun BucketDetailStrip(
     bucket: UsageSubscriptionTokensBucketsItem,
     series: List<ModelUsageSeries>,
     locale: Locale,
-    onClose: () -> Unit,
+    onClose: (restoreFocus: Boolean) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val breakdown = remember(bucket, series) { buildBucketBreakdown(bucket, series) }
     val cacheRate = remember(bucket) { bucket.cacheHitRate() }
+    var closeFocused by remember { mutableStateOf(false) }
     val tokenSummary =
         stringResource(
             R.string.settings_model_usage_tokens,
@@ -499,12 +517,17 @@ private fun BucketDetailStrip(
                         color = colors.onSurfaceVariant,
                     )
                 }
-                IconButton(onClick = onClose) {
-                    Icon(
-                        painterResource(R.drawable.ic_close),
-                        contentDescription = stringResource(R.string.updates_close),
-                        tint = colors.onSurfaceVariant,
-                    )
+                WithButtonFocusOutline(colors.onSurface) {
+                    IconButton(
+                        onClick = { onClose(closeFocused) },
+                        modifier = Modifier.onFocusChanged { closeFocused = it.isFocused },
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_close),
+                            contentDescription = stringResource(R.string.updates_close),
+                            tint = colors.onSurfaceVariant,
+                        )
+                    }
                 }
             }
 
@@ -515,6 +538,7 @@ private fun BucketDetailStrip(
                 if (bucket.totalTokens <= 0.0 || breakdown.visible.isEmpty()) {
                     Text(
                         stringResource(R.string.settings_model_usage_no_bucket_usage),
+                        modifier = Modifier.fillMaxWidth(),
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                     )
@@ -550,29 +574,58 @@ private fun BucketModelBreakdownRow(
     tokens: String,
 ) {
     val colors = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Box(Modifier.size(10.dp).background(dotColor, CircleShape))
-        Text(
-            label,
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+    val stacked = settingsDetailsStacked()
+    val tokenStyle =
+        MaterialTheme.typography.bodySmall.copy(
+            fontWeight = FontWeight.Medium,
+            fontFeatureSettings = "tnum",
         )
-        Text(
-            tokens,
-            style =
-                MaterialTheme.typography.bodySmall.copy(
-                    fontWeight = FontWeight.Medium,
-                    fontFeatureSettings = "tnum",
-                ),
-            color = colors.onSurface,
-        )
+    if (stacked) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(Modifier.size(10.dp).background(dotColor, CircleShape))
+                Text(
+                    label,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurface,
+                )
+            }
+            Text(
+                tokens,
+                modifier = Modifier.fillMaxWidth().padding(start = 18.dp),
+                style = tokenStyle,
+                color = colors.onSurface,
+            )
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(Modifier.size(10.dp).background(dotColor, CircleShape))
+            Text(
+                label,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                tokens,
+                style = tokenStyle,
+                color = colors.onSurface,
+            )
+        }
     }
 }
 

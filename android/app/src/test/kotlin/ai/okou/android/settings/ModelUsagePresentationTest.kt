@@ -52,15 +52,29 @@ class ModelUsagePresentationTest {
         assertEquals(listOf(0.0, 1.0, 2.0, 3.0), tiny.ticks)
         assertEquals(3.0, tiny.max, 0.001)
 
+        // Small counts stay on whole-integer steps instead of 2.5 (which would round to 0, 3, 5,
+        // 8).
+        val small = computeNiceYAxis(7.0)
+        assertEquals(listOf(0.0, 5.0, 10.0, 15.0), small.ticks)
+        assertEquals(15.0, small.max, 0.001)
+
         val medium = computeNiceYAxis(12_400.0)
         assertEquals(listOf(0.0, 5_000.0, 10_000.0, 15_000.0), medium.ticks)
         assertEquals(15_000.0, medium.max, 0.001)
 
-        val large = computeNiceYAxis(1_200_000.0)
-        assertEquals(4, large.ticks.size)
-        assertTrue(large.max >= 1_200_000.0)
-        assertEquals(0.0, large.ticks.first(), 0.001)
-        assertEquals(large.max, large.ticks.last(), 0.001)
+        for (sample in
+            listOf(1.0, 3.0, 6.0, 7.0, 8.0, 9.0, 15.0, 24.0, 70.0, 700.0, 12_400.0, 1_200_000.0)) {
+            val axis = computeNiceYAxis(sample)
+            assertEquals(4, axis.ticks.size)
+            assertTrue("Expected max >= $sample, got ${axis.max}", axis.max >= sample)
+            assertEquals(0.0, axis.ticks.first(), 0.001)
+            assertEquals(axis.max, axis.ticks.last(), 0.001)
+            val step = axis.ticks[1] - axis.ticks[0]
+            assertEquals("Expected integer step for $sample", kotlin.math.floor(step), step, 0.0)
+            for (i in 1 until axis.ticks.size) {
+                assertEquals(step, axis.ticks[i] - axis.ticks[i - 1], 0.0)
+            }
+        }
     }
 
     @Test

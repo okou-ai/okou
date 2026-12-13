@@ -118,15 +118,32 @@ class ModelUsageUiTest {
 
     @Test
     fun chartKeyboardSelectionShowsInlineDetailStripAndModelRowHighlights() {
-        openModelUsage()
+        openModelUsage(keyboard = true)
         val chart = compose.onNodeWithContentDescription("Today: 170K tokens").performScrollTo()
         chart.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
         chart.performKeyInput { pressKey(Key.DirectionRight) }
 
         compose.waitUntilExactlyOneExists(hasText("09:00"), 5_000)
         compose.onNodeWithText("90K tokens", substring = true).assertIsDisplayed()
-        compose.onNodeWithContentDescription("Close").performClick()
+
+        // Closing the detail strip via keyboard returns focus to the chart.
+        val close = compose.onNodeWithContentDescription("Close")
+        close.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+        close.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
         compose.onNodeWithText("09:00").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Today: 170K tokens").assertIsFocused()
+
+        // Escape while focused inside the detail strip also dismisses and returns focus to the
+        // chart.
+        compose.onNodeWithContentDescription("Today: 170K tokens").performKeyInput {
+            pressKey(Key.DirectionRight)
+        }
+        compose.waitUntilExactlyOneExists(hasText("09:00"), 5_000)
+        val closeAgain = compose.onNodeWithContentDescription("Close")
+        closeAgain.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+        closeAgain.assertIsFocused().performKeyInput { pressKey(Key.Escape) }
+        compose.onNodeWithText("09:00").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Today: 170K tokens").assertIsFocused()
 
         val claudeRow = compose.onNodeWithText("Claude Sonnet 4").performScrollTo()
         claudeRow.performClick()

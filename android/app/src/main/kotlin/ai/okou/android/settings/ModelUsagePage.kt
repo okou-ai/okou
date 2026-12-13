@@ -134,20 +134,27 @@ internal fun ModelUsageContent(
                 usage.models.any { it.modelKey == key }
             }
 
+            val noBillingPeriod =
+                state.selectedRange == ModelUsageRange.BillingPeriod && usage.period == null
+            val hasUsage =
+                !noBillingPeriod &&
+                    usage.totals.totalTokens > 0.0 &&
+                    usage.buckets.isNotEmpty() &&
+                    series.isNotEmpty()
+
             SettingsGroup {
                 ModelUsageSummaryHeader(totals = usage.totals, locale = locale)
                 HorizontalDivider()
                 Box(Modifier.fillMaxWidth().padding(16.dp)) {
                     when {
-                        state.selectedRange == ModelUsageRange.BillingPeriod &&
-                            usage.period == null -> {
+                        noBillingPeriod -> {
                             Text(
                                 stringResource(R.string.settings_model_usage_empty_billing_period),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        usage.totals.totalTokens <= 0.0 || usage.buckets.isEmpty() -> {
+                        !hasUsage -> {
                             Text(
                                 stringResource(R.string.settings_model_usage_empty_range),
                                 style = MaterialTheme.typography.bodyMedium,
@@ -174,7 +181,7 @@ internal fun ModelUsageContent(
                 }
             }
 
-            if (usage.totals.totalTokens > 0.0 && series.isNotEmpty()) {
+            if (hasUsage) {
                 SettingsSection(stringResource(R.string.settings_model_usage_by_model)) {
                     SettingsGroup {
                         series.forEachIndexed { index, entry ->

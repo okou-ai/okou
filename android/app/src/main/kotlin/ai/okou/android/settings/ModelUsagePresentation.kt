@@ -129,7 +129,7 @@ internal fun computeNiceYAxis(maxValue: Double, tickCount: Int = 4): NiceYAxis {
         when {
             normalized <= 1.0 -> 1.0
             normalized <= 2.0 -> 2.0
-            normalized <= 2.5 -> 2.5
+            normalized <= 2.5 && magnitude >= 10.0 -> 2.5
             normalized <= 5.0 -> 5.0
             else -> 10.0
         }
