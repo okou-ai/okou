@@ -975,6 +975,87 @@ internal class ChatComposerReceiveContentLockTest {
         }
     }
 
+    @Test
+    fun liveMentionsStayCurrentAcrossSynchronizeAndProgrammaticEditBeforeRecomposition() {
+        val store = ComposerJournalStore(compose.activity, temporary.newFolder("journal-mentions"))
+        val service = stubService(withAttachments = true)
+        val model =
+            ChatComposerModel(
+                service,
+                store,
+                WorkspaceIdentity("https://api.example/", "u", "s", "o"),
+                { true },
+                {},
+                {},
+            )
+        val target = ComposerTarget()
+        val topic = ComposerMentionTarget.Chat("chat-topic", "Topic")
+        val initialMention = ComposerInlineMention(0, 6, topic)
+        val shiftedMention = ComposerInlineMention(1, 7, topic)
+
+        try {
+            compose.runOnIdle { model.open(target) }
+            compose.waitUntil(5_000) { model.uiState.value.journal != null }
+            compose.runOnIdle {
+                model.edit(target, "@Topic", listOf(initialMention))
+                val editor = JournalEditor(TextFieldState())
+                editor.hydrate("@Topic", null, TextRange(6))
+                val controller = ComposerTextController(editor, model, target)
+                val transform = controller.inputTransformationFor(branchShortWindow = false)
+
+                // Typing before an existing mention shifts it both before and after synchronize()
+                // even while collectAsStateWithLifecycle() still holds stale pre-edit mentions.
+                editor.state.edit {
+                    replace(0, 0, "a")
+                    selection = TextRange(1)
+                    with(transform) { transformInput() }
+                }
+                assertEquals(
+                    listOf(shiftedMention),
+                    controller.liveMentions(listOf(initialMention)),
+                )
+
+                controller.synchronize()
+                assertEquals(
+                    listOf(shiftedMention),
+                    controller.liveMentions(listOf(initialMention)),
+                )
+
+                // Breaking a mention and retyping identical text must not revive stale mentions.
+                editor.state.edit {
+                    replace(4, 4, "x")
+                    selection = TextRange(5)
+                    with(transform) { transformInput() }
+                }
+                controller.synchronize()
+                assertEquals(
+                    emptyList<ComposerInlineMention>(),
+                    controller.liveMentions(listOf(initialMention)),
+                )
+
+                editor.state.edit {
+                    replace(0, length, "@Topic")
+                    selection = TextRange(6)
+                    with(transform) { transformInput() }
+                }
+                controller.synchronize()
+                assertEquals(
+                    emptyList<ComposerInlineMention>(),
+                    controller.liveMentions(listOf(initialMention)),
+                )
+
+                // Programmatic mention insertion updates liveMentions immediately before
+                // recomposition.
+                editor.replace("@Topic ", TextRange(7))
+                model.edit(target, "@Topic ", listOf(initialMention))
+                controller.recordProgrammaticEdit("@Topic ")
+                assertEquals(listOf(initialMention), controller.liveMentions(emptyList()))
+            }
+        } finally {
+            runBlocking { store.close() }
+        }
+    }
+
     private fun stubService(withAttachments: Boolean): ChatComposerService =
         object : ChatComposerService {
             override val attachmentService: ChatAttachmentService? =
