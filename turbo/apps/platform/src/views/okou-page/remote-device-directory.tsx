@@ -5,6 +5,7 @@ import {
   ServiceDialogContent,
   ServicePolicyControl,
 } from "./remote-service-permissions.tsx";
+import { NodeResources } from "./node-resources.tsx";
 import { desktopEnabled$, desktopHref } from "../../signals/remote-desktop.ts";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
 import type { ConnectorAccountPolicyChoice } from "@okouai/api-contracts/contracts/chat-connector-access";
@@ -513,7 +514,9 @@ function DeviceActions({
           }}
         >
           {t(($) => {
-            return $.connectors.card.managePermissions;
+            return device.ownerAccess
+              ? $.remoteDevices.agentAccess
+              : $.connectors.card.managePermissions;
           })}
         </DropdownMenuItem>
         {!device.sharedWithMe && (
@@ -554,7 +557,7 @@ function DeviceActions({
         })}
       </DropdownMenuRadioGroup>
       <DropdownMenuSeparator />
-      {allowed && <ViewDesktopLink device={device} menu />}
+      <ViewDesktopLink device={device} menu />
     </>
   );
 }
@@ -601,6 +604,20 @@ function DeviceMenuTrigger({ device, row }: DeviceOptionsProps) {
   );
 }
 
+function ResourceMenuItem({ id }: { readonly id: string }) {
+  const { t } = useTranslation();
+  return (
+    <DropdownMenuItem
+      render={<Link pathname="/connectors" options={deviceLink(id)} />}
+    >
+      <Laptop aria-hidden />
+      {t(($) => {
+        return $.remoteDevices.serviceLabels.resources;
+      })}
+    </DropdownMenuItem>
+  );
+}
+
 function DeviceOptions({ device, row }: DeviceOptionsProps) {
   const { t } = useTranslation();
   const signal = useGet(pageSignal$);
@@ -627,6 +644,9 @@ function DeviceOptions({ device, row }: DeviceOptionsProps) {
           alignOffset={row ? 12 : 0}
           className={row ? "min-w-48" : undefined}
         >
+          {row && device.supportsResources && (
+            <ResourceMenuItem id={device.id} />
+          )}
           {row && (
             <DeviceActions
               pending={policy.pending}
@@ -880,7 +900,7 @@ function ViewDesktopLink({
   if (
     !desktopEnabled ||
     !desktop ||
-    !deviceAccessAllowed(device, now(), "desktop")
+    (!device.ownerAccess && !deviceAccessAllowed(device, now(), "desktop"))
   ) {
     return null;
   }
@@ -937,6 +957,7 @@ function RemoteDeviceDetails({
       </DialogHeader>
       <DialogBody className="-m-1 grid content-start gap-5 p-1">
         <div className="grid gap-4">
+          {device.supportsResources && <NodeResources id={device.id} />}
           {device.sharedWithMe ? (
             <span className="text-sm text-muted-foreground">
               {t(($) => {
@@ -949,7 +970,9 @@ function RemoteDeviceDetails({
           <div className="grid gap-1.5">
             <span className="text-sm font-medium text-foreground">
               {t(($) => {
-                return $.activity.context.access;
+                return device.ownerAccess
+                  ? $.remoteDevices.agentAccess
+                  : $.activity.context.access;
               })}
             </span>
             <RemoteDevicePolicyControl
@@ -963,7 +986,7 @@ function RemoteDeviceDetails({
               })}
             </p>
           </div>
-          {allowed && <ViewDesktopLink device={device} />}
+          <ViewDesktopLink device={device} />
           {addedHere && !allowed && (
             <div
               role="status"
@@ -1305,7 +1328,9 @@ function DeviceEntry({
             )}
           />
           {t(($) => {
-            return $.activity.context.access;
+            return device.ownerAccess
+              ? $.remoteDevices.agentAccess
+              : $.activity.context.access;
           })}{" "}
           · {summary}
         </span>

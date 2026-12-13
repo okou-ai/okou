@@ -9,8 +9,14 @@ import {
   type RemoteServiceChange,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { isNodeHostSessionId } from "./computer-use-host-auth.service";
-import { servicePermissionsEnabled$ } from "./remote-service-feature";
-import { NODE_TUNNEL_CAPABILITY } from "@okouai/api-contracts/contracts/node-tunnel";
+import {
+  nodeOwnerAccessEnabled$,
+  servicePermissionsEnabled$,
+} from "./remote-service-feature";
+import {
+  NODE_RESOURCES_CAPABILITY,
+  NODE_TUNNEL_CAPABILITY,
+} from "@okouai/api-contracts/contracts/node-tunnel";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { computerUseHosts as hosts } from "@okouai/db/runtime/computer-use-host";
 import { remoteServiceGrants as grants } from "@okouai/db/schema/remote-service-grant";
@@ -90,6 +96,12 @@ export const changeRemoteService$ = command(
     change: RemoteServiceChange,
     signal: AbortSignal,
   ) => {
+    if (
+      change.service === "resources" &&
+      !(await get(nodeOwnerAccessEnabled$))
+    ) {
+      return undefined;
+    }
     const enabled = await get(servicePermissionsEnabled$);
     signal.throwIfAborted();
     const { approval, action, timestamp, expiry, audit, ownedThread, revoked } =
@@ -114,6 +126,12 @@ export const changeRemoteService$ = command(
     if (!host) {
       return undefined;
     }
+    if (
+      change.service === "resources" &&
+      !host.capabilities.includes(NODE_RESOURCES_CAPABILITY)
+    ) {
+      return undefined;
+    }
     const desktop = Boolean(
       host.sessionId &&
       host.appVersion &&
@@ -124,6 +142,7 @@ export const changeRemoteService$ = command(
     }
     if (host.userId !== owner.userId) {
       if (
+        change.service === "resources" ||
         change.service === "desktop" ||
         !(await set(mayUseSharedHost$, owner, signal))
       ) {

@@ -63,9 +63,10 @@ function desktopDeviceOptions(
     options.push({
       device,
       connection,
-      status: deviceAccessAllowed(device, time, "fs")
-        ? "allowed"
-        : "needs-access",
+      status:
+        device.ownerAccess || deviceAccessAllowed(device, time, "fs")
+          ? "allowed"
+          : "needs-access",
     });
   }
   return options;

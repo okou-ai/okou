@@ -1,9 +1,13 @@
+import { nodeTunnelFetch } from "@okouai/core/node-tunnel/http";
 import { REMOTE_GUIDE } from "./remote-guide";
 import { randomUUID } from "node:crypto";
 import { isIPv6, type Server } from "node:net";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
-import { remoteDeviceApprovalSchema } from "@okouai/api-contracts/validators/remote-device-approval";
+import {
+  readDirectoryItem,
+  remoteDeviceApprovalSchema,
+} from "@okouai/api-contracts/validators/remote-device-approval";
 import { Command, InvalidArgumentError } from "commander";
 import { uuid } from "zod";
 import { getClientConfig, handleError } from "../lib/api/core/client-factory";
@@ -42,40 +46,42 @@ async function readDirectory() {
     remoteDevicesContract.listForRun.responses[200].parse(result.body);
   // Only connection-scoped responses can carry a grant. A draining API can
   // still return a legacy group containing one or more unrelated hosts.
-  const connections = devices.flatMap(
-    ({
-      id,
-      accessAllowed,
-      accessExpiresAt,
-      services,
-      connections,
-      managed,
-      sharedWithMe,
-    }) => {
-      const [connection] = connections;
-      if (
-        connections.length !== 1 ||
-        !connection ||
-        connection.id !== id ||
-        (connection.kind !== "desktop" && connection.kind !== "ios")
-      ) {
-        return [];
-      }
-      return [
-        {
-          id,
-          kind: connection.kind,
-          displayName: connection.displayName,
-          lastSeenAt: connection.lastSeenAt,
-          accessAllowed,
-          accessExpiresAt,
-          services,
-          ...(managed ? { managed } : {}),
-          ...(sharedWithMe ? { sharedWithMe } : {}),
-        },
-      ];
-    },
-  );
+  const connections = devices
+    .map(readDirectoryItem)
+    .flatMap(
+      ({
+        id,
+        accessAllowed,
+        accessExpiresAt,
+        services,
+        connections,
+        managed,
+        sharedWithMe,
+      }) => {
+        const [connection] = connections;
+        if (
+          connections.length !== 1 ||
+          !connection ||
+          connection.id !== id ||
+          (connection.kind !== "desktop" && connection.kind !== "ios")
+        ) {
+          return [];
+        }
+        return [
+          {
+            id,
+            kind: connection.kind,
+            displayName: connection.displayName,
+            lastSeenAt: connection.lastSeenAt,
+            accessAllowed,
+            accessExpiresAt,
+            services,
+            ...(managed ? { managed } : {}),
+            ...(sharedWithMe ? { sharedWithMe } : {}),
+          },
+        ];
+      },
+    );
   return { chatThreadId, connections };
 }
 
@@ -124,7 +130,7 @@ function displayAccess(device: ResolvedConnection) {
 
 function assertDeviceAccess(
   resolved: ResolvedConnection,
-  service: "exec" | "fs" | "forward",
+  service: "exec" | "fs" | "forward" | "resources",
 ): void {
   if (resolved.services) {
     const policy = resolved.services.find((item) => {
@@ -145,6 +151,10 @@ function assertDeviceAccess(
     }
     return;
   }
+  if (service === "resources")
+    throw new Error(
+      "This connection does not offer a resources permission. Check okou remote show.",
+    );
   const expired =
     resolved.accessExpiresAt !== null &&
     Date.parse(resolved.accessExpiresAt) <= Date.now();
@@ -300,11 +310,70 @@ export function createRemoteCommand(): Command {
           );
         }
         console.log(
-          "Use --connection-id with `okou remote exec`, `okou remote upload`, `okou remote download`, or `okou remote pipe` (Desktop/Node). Request access with `okou remote request-access`. When services are listed, add --service exec for commands and rsync transfers (also fs on managed nodes) or --service forward for pipe.",
+          "Use --connection-id with `okou remote exec`, `okou remote upload`, `okou remote download`, or `okou remote pipe` (Desktop/Node). Request access with `okou remote request-access`. When services are listed, add --service exec for commands and rsync transfers (also fs on managed nodes) or --service forward for pipe. Use okou remote resources with --service resources approval for a machine snapshot.",
         );
       }),
     );
 
+  remote
+    .command("resources")
+    .description(
+      "Read a single machine resource snapshot from an authorized Desktop or Okou Node",
+    )
+    .requiredOption(
+      "--connection-id <id>",
+      "Exact connection ID from okou remote list --json",
+    )
+    .requiredOption(
+      "--reason <reason>",
+      "Purpose of this resource check",
+      parseReason,
+    )
+    .option("--json", "Print compact JSON")
+    .action(
+      withErrorHandler(
+        async (options: {
+          readonly connectionId: string;
+          readonly reason: string;
+          readonly json?: boolean;
+        }) => {
+          const resolved = await resolveConnection(options.connectionId);
+          assertDeviceAccess(resolved, "resources");
+          assertCapability("computer-use:shell:write", "Remote resources");
+          const tunnel = await openCliTunnel({
+            connectionId: resolved.id,
+            services: ["svc:resources"],
+          });
+          try {
+            const response = await nodeTunnelFetch(
+              tunnel.session,
+              "svc:resources",
+              {
+                method: "GET",
+                path: "/v1/resources",
+                ticket: tunnel.ticket(),
+                reason: options.reason,
+                ...tunnel.thread,
+                signal: AbortSignal.timeout(15_000),
+              },
+            );
+            if (response.status !== 200)
+              throw new Error(
+                "Node resources unavailable (HTTP " + response.status + ").",
+              );
+            console.log(
+              JSON.stringify(
+                await response.json(),
+                null,
+                options.json ? undefined : 2,
+              ),
+            );
+          } finally {
+            tunnel.close("Resource snapshot complete");
+          }
+        },
+      ),
+    );
   remote
     .command("show")
     .argument("<connection-id>")
@@ -370,7 +439,7 @@ export function createRemoteCommand(): Command {
     )
     .option(
       "--service <service>",
-      "Choose exec (commands and rsync), fs (file browser), forward (any reachable TCP port) or desktop (remote desktop)",
+      "Choose exec (commands and rsync), fs (file browser), forward (any reachable TCP port), resources (device usage) or desktop (remote desktop)",
     )
     .requiredOption(
       "--reason <reason>",
@@ -410,7 +479,7 @@ export function createRemoteCommand(): Command {
           if (device.services) {
             if (!action.service) {
               throw new Error(
-                "Choose --service exec, fs, forward or desktop. Check supported services with okou remote show.",
+                "Choose --service exec, fs, forward, resources or desktop. Check supported services with okou remote show.",
               );
             }
             const policy = device.services.find((item) => {

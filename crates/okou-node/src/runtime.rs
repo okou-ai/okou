@@ -269,8 +269,11 @@ pub async fn run_node(
                         }
                         Some(AblyEvent::Message(msg)) => {
                             if msg.name.as_deref() == Some(ACCESS_REVOKED_EVENT) {
-                                tracing::warn!("Access revoked by server; terminating active pipes");
-                                node.revoke_all();
+                                if msg.data == "agents" {
+                                    node.revoke_agents();
+                                } else {
+                                    node.revoke_all();
+                                }
                             } else if msg.name.as_deref() == Some(PIPE_WAKE_EVENT) {
                                 match parse_pipe_wake_payload(&msg.data) {
                                     Ok(req) if options.shareable && !req.managed => {
@@ -355,6 +358,7 @@ pub fn supported_capabilities() -> Vec<String> {
     vec![
         NODE_TUNNEL_CAPABILITY.to_string(),
         "node.webrtc.v1".to_string(),
+        "node.resources.v1".to_string(),
     ]
 }
 

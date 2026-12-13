@@ -103,7 +103,7 @@ pub fn parse_pipe_wake_payload(data: &serde_json::Value) -> Result<PipeWakeReque
         pairs.append_pair("exp", &raw.exp.to_string());
         pairs.append_pair("sig", &raw.host_sig);
     }
-    let managed = (17..=31).contains(&raw.port);
+    let managed = (17..=127).contains(&raw.port);
     if managed && raw.web_rtc_token.is_some() {
         return Err("Managed pipes require the relay".to_string());
     }
@@ -115,14 +115,14 @@ pub fn parse_pipe_wake_payload(data: &serde_json::Value) -> Result<PipeWakeReque
         desktop: raw.desktop,
     })
 }
+type RelaySocket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>;
 pub(crate) async fn dial_relay(
     url: &str,
     timeout: Duration,
-) -> Result<tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>, String>
-{
-    let (stream, _) = tokio::time::timeout(timeout, tokio_tungstenite::connect_async(url))
+) -> Result<(RelaySocket, tokio_tungstenite::tungstenite::http::HeaderMap), String> {
+    let (stream, response) = tokio::time::timeout(timeout, tokio_tungstenite::connect_async(url))
         .await
         .map_err(|_| "Timed out connecting to the pipe relay".to_string())?
         .map_err(|err| format!("Could not connect to the pipe relay: {err}"))?;
-    Ok(stream)
+    Ok((stream, response.into_parts().0.headers))
 }

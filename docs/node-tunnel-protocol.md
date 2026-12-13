@@ -58,7 +58,8 @@ a v2-only build.
   Personal legacy hosts and Sandbox publications use port 1. Nodes advertising
   `node.team.v1` require `v5:tunnel` and a signed service mask in the port field.
   The mask is 16 plus a bit for each required service (exec 1, fs 2, forward 4,
-  desktop 8). It never describes an actual TCP destination. The ticket binds
+  desktop 8, resources 32) and bit 64 for an owner session. It never
+  describes an actual TCP destination. The ticket binds
   the same subject and mask in its `relay:<org>:<user>:<mask>` link. A Worker
   without v5 support refuses the grant during rollout.
 - The Worker sends a JSON text `{"type":"paired"}` before binary traffic.
@@ -80,6 +81,10 @@ expiry bounds the grant. Managed nodes do not offer a loopback port.
 
 Before waking a managed host, the API records the random pipe ID, organization,
 owner, caller, connection, service set and expiry, then checks access again.
+An owner session has an empty grant set. Removing an agent permission leaves
+these pipes open. Removing the device or membership still revokes them.
+Managed nodes must advertise `node.resources.v1` before the API uses the
+new owner mask. Recipients cannot subscribe to host resource data.
 A removal, departure, deletion or service revocation selects affected unexpired
 pipes. The API sends each Worker object a DELETE to `/v1/pipes/{pipeId}?exp={exp}`
 with an `X-Pipe-Revocation` HMAC over `v5:revoke:{pipeId}:{exp}`. The object
@@ -181,8 +186,11 @@ continue.
 
 ### Revocation
 
-When the node receives Ably `accessRevoked`, it closes every tunnel session
-with reason `access_revoked`.
+An Ably `accessRevoked` message with data `"agents"` closes non-owner sessions,
+including WebRTC sessions. All other payloads (including legacy null) close
+all sessions and clear pending desktop pairings. Old nodes close all sessions
+for both messages. The signed owner claim, never the client's kind, controls
+this distinction. Re-authentication cannot change it.
 
 ### Draining
 
@@ -207,6 +215,7 @@ base64url(header) "." base64url(payload) "." base64url(signature)
 | `iss`        | Always `okou-api`                                                         |
 | `aud`        | Host ID or context audience bound to one Sandbox pipe                     |
 | `sub`        | `<orgId>:<userId>`, suffixed with `:<access_exp>` for time-limited access |
+| `owner`      | Optional true for device-owner sessions. Also adds `:owner` to `sub`.     |
 | `access_exp` | Optional absolute grant deadline in Unix seconds                          |
 | `scope`      | Granted device services or the built-in context stream                    |
 | `iat`        | Issued-at, Unix seconds                                                   |
@@ -228,23 +237,25 @@ base64url(header) "." base64url(payload) "." base64url(signature)
 - A `link: "loopback"` ticket opens a session only on the loopback link. The
   node rejects it with `ticket_invalid` in both `hello` and `reauth` on
   relay and WebRTC sessions.
-- On the generic ticket route, browser sessions may request only `svc:meta` and `svc:fs`. With Remote Device
-  access approval the API issues a normal ticket. Without approval it issues a
-  `link: "loopback"` ticket for the user's own online host that reports a
-  loopback port, since only a browser on the same machine can reach that link;
-  relay pipes still require approval.
+- On the generic ticket route, browser sessions may request `svc:meta`,
+  `svc:fs` and, on capable nodes, `svc:resources`. With `nodeOwnerAccess`
+  enabled, the API verifies the Clerk session against the registered owner
+  and organization for tickets, relay wakes and screen sharing. Agent grants
+  do not affect that decision. With the switch off, legacy approvals apply
+  (including loopback-only access on eligible hosts).
 - Agent tokens (the CLI) need the `computer-use:shell:write` capability and a
   device authorized for the run, and may request device scopes.
 
 ## L4 Device Targets
 
-| Target                | Scope      | Who                      |
-| --------------------- | ---------- | ------------------------ |
-| `svc:meta`            | `svc:meta` | web, cli                 |
-| `svc:fs`              | `svc:fs`   | web, cli                 |
-| `svc:vnc`             | `svc:vnc`  | paired web session only  |
-| `svc:exec`            | `svc:exec` | cli                      |
-| `tcp://<host>:<port>` | `tcp`      | cli (`okou remote pipe`) |
+| Target                | Scope           | Who                      |
+| --------------------- | --------------- | ------------------------ |
+| `svc:resources`       | `svc:resources` | web, cli                 |
+| `svc:meta`            | `svc:meta`      | web, cli                 |
+| `svc:fs`              | `svc:fs`        | web, cli                 |
+| `svc:vnc`             | `svc:vnc`       | paired web session only  |
+| `svc:exec`            | `svc:exec`      | cli                      |
+| `tcp://<host>:<port>` | `tcp`           | cli (`okou remote pipe`) |
 
 The `forward` permission grants `tcp` access to any TCP port reachable from
 the device, including local, private network and public destinations. This also
@@ -280,7 +291,7 @@ sends FIN after the response. `tcp://` streams carry raw bytes.
 ### Paired screen sharing
 
 `POST /api/node-tunnel/desktop` accepts a web session and a single
-`connectionId`. Both loopback and relay require current Remote Device approval.
+`connectionId`. Both loopback and relay require the owner session or the legacy approval described above.
 The no-store response includes a dedicated `svc:vnc` ticket, client relay
 grant and a fresh 32-byte base64url pairing key. Only the corresponding private
 host wake carries `desktop: {ticketId, pairingKey}`. The key never appears in a
@@ -321,6 +332,27 @@ service, also on tunnel streams. `X-Okou-Reason`, `X-Okou-Thread-Id` and
 - `GET /v1/meta` → `200`
   `{"nodeId","kind","os","arch","versions":{"node":string,"desktop":string|null},"services":[...],"permissions":{"accessibility":bool,"screenRecording":bool}|null,"workspaces":[{"id":string,"path":string}]}`
 - `PUT /v1/meta/workspaces` with `{"workspaces":[{"id","path"}]}` → `204`.
+
+### `svc:resources`
+
+Nodes advertising `node.resources.v1` serve `GET /v1/resources` on this
+read-only tunnel target. A single JSON snapshot is the default. With
+`Accept: text/event-stream`, the node sends an initial JSON data event,
+then changed samples or keepalive comments every second. Disk and GPU
+readings refresh every five seconds. Readers share a machine sample.
+The node keeps no history and sampling stops when there are no readers.
+File access and legacy grants do not imply the agent's `resources` permission.
+The directory returns its action and expiry in the optional `resourcePolicy`
+field alongside `services`, keeping the service names understood by installed
+clients stable.
+
+Capacity and memory fields are bytes. The device reports upload (`tx`) and
+download (`rx`) in bytes per second across interfaces, excluding loopback.
+Idle percentages are 0–100. Node process CPU uses one core as 100%. Disk
+figures refer to the home volume. GPU and disk data
+can be missing. Per-stream `link` describes Loopback, WebRTC or Relay. When
+available, the worker returns its edge code and the host's egress country
+on the host upgrade only. Direct transports omit them.
 
 ### `svc:fs`
 

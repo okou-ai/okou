@@ -5253,6 +5253,7 @@
     "accessOff": "访问已关闭",
     "accessScope": "访问权限更改会立即对所有聊天生效。",
     "accessUntil": "至 {{time}}",
+    "agentAccess": "Agent 访问权限",
     "allowOneHour": "允许 1 小时",
     "alwaysAllowed": "始终允许",
     "approval": "远程设备访问",
@@ -5302,7 +5303,8 @@
       "desktop": "远程桌面",
       "exec": "执行命令",
       "forward": "转发任意可达的 TCP 端口",
-      "fs": "访问文件"
+      "fs": "访问文件",
+      "resources": "资源"
     },
     "shared": "已分享",
     "shareDevice": "分享电脑",
@@ -5312,6 +5314,17 @@
     "specificMembers": "指定成员",
     "title": "远程设备",
     "unavailable": "此设备不可用。",
+    "usage": {
+      "cpu": "CPU 空闲率",
+      "disk": "可用磁盘",
+      "gpu": "GPU 空闲率",
+      "load": "负载",
+      "memory": "可用内存",
+      "node": "okou-node",
+      "processCpu": "CPU {{percent}}%",
+      "traffic": "↑ {{up}}/s · ↓ {{down}}/s",
+      "unavailable": "暂时无法获取资源信息"
+    },
     "wholeOrganization": "整个组织"
   },
   "runErrors": {

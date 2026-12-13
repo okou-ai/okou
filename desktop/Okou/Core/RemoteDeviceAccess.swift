@@ -81,11 +81,16 @@ public enum ServiceAccessOption: String, CaseIterable, Sendable {
   }
 }
 
+extension ServicePolicy.Service {
+  public static let resources = Self(rawValue: "resources")
+}
+
 extension ServicePolicy {
   public var title: String {
     switch service {
     case .exec: return "Run commands"
     case .fs: return "Access files"
+    case .resources: return "View resources"
     case .forward: return "Forward any reachable TCP port"
     case .desktop: return "Remote desktop"
     default: return service.rawValue
@@ -139,6 +144,7 @@ public struct RemoteDeviceAccessState: Equatable, Sendable {
   public let displayName: String
   public let accessAllowed: Bool
   public let accessExpiresAt: Date?
+  public let ownerAccess: Bool
   public let services: [ServicePolicy]?
 
   public init(
@@ -146,8 +152,10 @@ public struct RemoteDeviceAccessState: Equatable, Sendable {
     displayName: String,
     accessAllowed: Bool,
     accessExpiresAt: Date?,
+    ownerAccess: Bool = false,
     services: [ServicePolicy]? = nil
   ) {
+    self.ownerAccess = ownerAccess
     self.services = services
     self.deviceId = deviceId
     self.displayName = displayName
@@ -173,12 +181,20 @@ public struct RemoteDeviceAccessState: Equatable, Sendable {
         item.connections.contains { $0.kind == .desktop && $0.id == hostId }
       })
     else { return nil }
+    var services = device.services
+    if let resource = device.resourcePolicy {
+      services?.append(
+        ServicePolicy(
+          service: .resources, action: .init(rawValue: resource.action.rawValue),
+          expiresAt: resource.expiresAt))
+    }
     return RemoteDeviceAccessState(
       deviceId: device.id,
       displayName: device.displayName,
       accessAllowed: device.accessAllowed,
       accessExpiresAt: device.accessExpiresAt.flatMap(Self.parseISO8601),
-      services: device.services
+      ownerAccess: device.ownerAccess == true,
+      services: services
     )
   }
 

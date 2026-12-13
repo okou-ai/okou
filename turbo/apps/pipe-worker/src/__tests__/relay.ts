@@ -205,5 +205,14 @@ export async function setupRelay(
     );
     return response.status;
   }
-  return { ticket, request, connect, pair, revoke };
+  async function upgradeHeaders(role: Role) {
+    const response = await runtime.dispatchFetch(ticket.url(role).href, {
+      headers: { Upgrade: "websocket" },
+      cf: { country: "JP", colo: "NRT" },
+    });
+    expect(response.status).toBe(101);
+    response.webSocket?.accept();
+    return response.headers;
+  }
+  return { ticket, request, connect, pair, revoke, upgradeHeaders };
 }

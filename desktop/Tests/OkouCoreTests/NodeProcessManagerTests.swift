@@ -217,6 +217,7 @@ final class NodeProcessManagerTests: XCTestCase {
       [
         NodeProcessManager.nodeTunnelCapability,
         "node.webrtc.v1",
+        "node.resources.v1",
       ])
 
     let forwarded = await executor.handlePipeWake(.object(["mode": .string("tunnel")]))

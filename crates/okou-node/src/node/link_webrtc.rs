@@ -147,7 +147,7 @@ pub(super) async fn run(
         // Keep SCTP messages at or below the interoperable 16 KiB size.
         tokio::select! {
             _ = io::copy_bidirectional_with_sizes(&mut channel, &mut bridge, 16384, 16384) => {}
-            _ = session::run(io, ctx, LinkKind::Relay) => {}
+            _ = session::run(io, ctx, LinkKind::WebRtc) => {}
         }
     };
     tokio::select! {

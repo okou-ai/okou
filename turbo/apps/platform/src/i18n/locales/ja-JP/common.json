@@ -5253,6 +5253,7 @@
     "accessOff": "アクセスなし",
     "accessScope": "アクセス権の変更はすべてのチャットにすぐに反映されます。",
     "accessUntil": "{{time}} まで",
+    "agentAccess": "エージェントの権限",
     "allowOneHour": "1 時間許可",
     "alwaysAllowed": "常に許可",
     "approval": "リモートデバイスへのアクセス",
@@ -5302,7 +5303,8 @@
       "desktop": "リモートデスクトップ",
       "exec": "コマンドの実行",
       "forward": "接続可能な任意の TCP ポートを転送",
-      "fs": "ファイルへのアクセス"
+      "fs": "ファイルへのアクセス",
+      "resources": "リソース"
     },
     "shared": "共有中",
     "shareDevice": "コンピュータを共有",
@@ -5312,6 +5314,17 @@
     "specificMembers": "指定したメンバー",
     "title": "リモートデバイス",
     "unavailable": "このデバイスは利用できません。",
+    "usage": {
+      "cpu": "CPU アイドル率",
+      "disk": "ディスク空き容量",
+      "gpu": "GPU アイドル率",
+      "load": "負荷",
+      "memory": "空きメモリ",
+      "node": "okou-node",
+      "processCpu": "CPU {{percent}}%",
+      "traffic": "↑ {{up}}/s · ↓ {{down}}/s",
+      "unavailable": "リソース情報を取得できません"
+    },
     "wholeOrganization": "組織全体"
   },
   "runErrors": {

@@ -18,3 +18,10 @@ export const remoteSharingEnabled$ = computed(async (get) => {
 export const nodeWebRtcEnabled$ = computed(async (get) => {
   return isFeatureEnabled(FeatureSwitchKey.NodeWebRtc, await get(context$));
 });
+
+export const nodeOwnerAccessEnabled$ = computed(async (get) => {
+  return isFeatureEnabled(
+    FeatureSwitchKey.NodeOwnerAccess,
+    await get(context$),
+  );
+});

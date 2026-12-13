@@ -5356,6 +5356,7 @@
     "accessOff": "Accès désactivé",
     "accessScope": "Les changements d’accès s’appliquent immédiatement à toutes les discussions.",
     "accessUntil": "jusqu’au {{time}}",
+    "agentAccess": "Autorisations de l’agent",
     "allowOneHour": "Autoriser pendant 1 heure",
     "alwaysAllowed": "Toujours autorisé",
     "approval": "Accès à un appareil distant",
@@ -5405,7 +5406,8 @@
       "desktop": "Bureau à distance",
       "exec": "Exécuter des commandes",
       "forward": "Rediriger tout port TCP accessible",
-      "fs": "Accéder aux fichiers"
+      "fs": "Accéder aux fichiers",
+      "resources": "Ressources"
     },
     "shared": "Partagé",
     "shareDevice": "Partager l’ordinateur",
@@ -5415,6 +5417,17 @@
     "specificMembers": "Membres spécifiques",
     "title": "Appareils distants",
     "unavailable": "Cet appareil est indisponible.",
+    "usage": {
+      "cpu": "CPU libre",
+      "disk": "Disque libre",
+      "gpu": "GPU libre",
+      "load": "Charge",
+      "memory": "Mémoire disponible",
+      "node": "okou-node",
+      "processCpu": "CPU {{percent}}%",
+      "traffic": "↑ {{up}}/s · ↓ {{down}}/s",
+      "unavailable": "Ressources indisponibles"
+    },
     "wholeOrganization": "Toute l’organisation"
   },
   "runErrors": {

@@ -44,6 +44,90 @@ function decodeSegment(segment: string | undefined): unknown {
 }
 
 describe("node tunnel routes", () => {
+  it("keeps owner sessions independent of denied agent services and limits them to owned devices", async () => {
+    const owner = member();
+    const desktops = createComputerUseBddApi(context);
+    const capabilities = ["node.tunnel.v2", "node.resources.v1"];
+    const { hostId: connectionId } = await desktops.startComputerUseHost(
+      owner,
+      { supportedCapabilities: capabilities },
+    );
+    const foreign = await desktops.startComputerUseHost(
+      { ...member(), orgId: owner.orgId },
+      { supportedCapabilities: capabilities },
+    );
+    await updateFeatureSwitchesForUser(context, owner, {
+      [FeatureSwitchKey.NodeOwnerAccess]: true,
+      [FeatureSwitchKey.RemoteServicePermissions]: true,
+    });
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    for (const service of ["fs", "desktop", "resources"] as const) {
+      await accept(
+        remoteDevicesApi.setServiceAccess({
+          headers,
+          params: { deviceId: connectionId },
+          body: { service, action: "deny" },
+        }),
+        [204],
+      );
+    }
+    const result = await accept(remoteDevicesApi.list({ headers }), [200]);
+    expect(result.body.devices).toContainEqual(
+      expect.objectContaining({
+        id: connectionId,
+        ownerAccess: true,
+        supportsResources: true,
+        resourcePolicy: { action: "deny", expiresAt: null },
+        services: expect.not.arrayContaining([
+          expect.objectContaining({ service: "resources" }),
+        ]),
+        accessAllowed: false,
+      }),
+    );
+    const ticket = await accept(
+      nodeTunnelApi.createTicket({
+        headers,
+        body: { connectionId, services: ["svc:resources"] },
+      }),
+      [200],
+    );
+    const claims = decodeSegment(ticket.body.ticket.split(".")[1]);
+    expect(claims).toMatchObject({
+      owner: true,
+      aud: connectionId,
+      scope: ["svc:resources"],
+    });
+    expect(claims).not.toHaveProperty("link");
+    await accept(
+      nodeTunnelApi.createTicket({
+        headers,
+        body: { connectionId, services: ["svc:fs", "svc:meta"] },
+      }),
+      [200],
+    );
+    await accept(
+      nodeTunnelApi.createPipe({ headers, body: { connectionId } }),
+      [200],
+    );
+    await accept(
+      nodeTunnelApi.openDesktop({ headers, body: { connectionId } }),
+      [200],
+    );
+    await accept(
+      nodeTunnelApi.createTicket({
+        headers,
+        body: { connectionId, services: ["svc:exec"] },
+      }),
+      [403],
+    );
+    await accept(
+      nodeTunnelApi.createTicket({
+        headers,
+        body: { connectionId: foreign.hostId, services: ["svc:resources"] },
+      }),
+      [404],
+    );
+  });
   it("issues Ed25519 node tickets, loopback-only until the device is approved, and tunnel pipes only for approved hosts", async () => {
     const desktops = createComputerUseBddApi(context);
     const owner = member();

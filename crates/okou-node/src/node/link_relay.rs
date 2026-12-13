@@ -14,24 +14,33 @@ pub async fn run_relay_tunnel(
     ctx: Arc<NodeContext>,
     cancel: CancellationToken,
 ) -> String {
-    let mut kind = LinkKind::Relay;
+    let mut managed = None;
     let dial_url = match validate_wss_or_loopback(host_url) {
         Ok(mut url) => {
             let subject = url.query_pairs().find(|(key, _)| key == "sub");
             let port = url.query_pairs().find(|(key, _)| key == "port");
             if let (Some((_, sub)), Some((_, value))) = (subject, port)
-                && let Ok(port @ 16..=31) = value.parse::<u16>()
+                && let Ok(port @ 17..=127) = value.parse::<u16>()
             {
-                kind = LinkKind::Managed(format!("relay:{sub}:{port}"));
+                managed = Some(format!("relay:{sub}:{port}"));
             }
             url.query_pairs_mut().append_pair("mode", "tunnel");
             url.to_string()
         }
         Err(err) => return err,
     };
-    let ws = tokio::select! {
+    let (ws, headers) = tokio::select! {
         ()=cancel.cancelled()=>return ctx.cancel_reason().to_string(),
         result=pair(&dial_url,None)=>match result { Ok(ws)=>ws, Err(error)=>return error },
+    };
+    let field = |key: &str, len: usize| {
+        let code = headers.get(key)?.to_str().ok()?;
+        (code.len() == len && code.bytes().all(|b| b.is_ascii_uppercase())).then(|| code.to_owned())
+    };
+    let kind = LinkKind::Relay {
+        managed,
+        colo: field("x-okou-colo", 3),
+        country: field("x-okou-country", 2),
     };
     link_ws::run_ws_link(ws, ctx, cancel, kind).await
 }
@@ -40,10 +49,15 @@ pub(super) async fn pair(
     url: &str,
     connected: Option<tokio::sync::oneshot::Sender<()>>,
 ) -> Result<
-    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
+    (
+        tokio_tungstenite::WebSocketStream<
+            tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+        >,
+        tokio_tungstenite::tungstenite::http::HeaderMap,
+    ),
     String,
 > {
-    let mut ws = dial_relay(url, CONNECT_TIMEOUT).await?;
+    let (mut ws, headers) = dial_relay(url, CONNECT_TIMEOUT).await?;
     if let Some(ready) = connected {
         let _ = ready.send(());
     }
@@ -69,7 +83,7 @@ pub(super) async fn pair(
             }
         }
     }
-    Ok(ws)
+    Ok((ws, headers))
 }
 
 /// The two links have independent lifetimes. Revocation cancels both.

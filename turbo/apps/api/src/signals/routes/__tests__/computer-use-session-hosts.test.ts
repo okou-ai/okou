@@ -742,6 +742,7 @@ describe("Native Computer Use session authentication", () => {
           supportedCapabilities: [
             "node.tunnel.v2",
             "node.team.v1",
+            "node.resources.v1",
             "node.webrtc.v1",
           ],
         },
@@ -756,6 +757,7 @@ describe("Native Computer Use session authentication", () => {
     for (const actor of [owner, recipient]) {
       await updateFeatureSwitchesForUser(context, actor, {
         [FeatureSwitchKey.RemoteSharing]: true,
+        [FeatureSwitchKey.NodeOwnerAccess]: true,
         [FeatureSwitchKey.NodeWebRtc]: true,
         [FeatureSwitchKey.RemoteServicePermissions]: true,
       });
@@ -822,6 +824,21 @@ describe("Native Computer Use session authentication", () => {
       [404],
     );
     await accept(ticket(), [403]);
+    await accept(
+      node.createTicket({
+        headers,
+        body: { connectionId, services: ["svc:resources"] },
+      }),
+      [403],
+    );
+    await accept(
+      devices.setServiceAccess({
+        headers,
+        params,
+        body: { service: "resources", action: "allow", expiresIn: "1h" },
+      }),
+      [404],
+    );
     await allow();
     expect((await accept(ticket(), [200])).body).toMatchObject({
       managed: true,
@@ -869,6 +886,32 @@ describe("Native Computer Use session authentication", () => {
       [200],
     );
     expect(ownerPipe.body.webRtcToken).toBeUndefined();
+    await accept(revoke(), [204]);
+    expect(closed).not.toContain(ownerPipe.body.pipeId);
+    const snapshot = await accept(
+      node.createTicket({
+        headers,
+        body: { connectionId, services: ["svc:resources"] },
+      }),
+      [200],
+    );
+    const snapshotPipe = await accept(
+      node.createPipe({
+        headers,
+        body: { connectionId, services: ["svc:resources"] },
+      }),
+      [200],
+    );
+    const claims: unknown = JSON.parse(
+      Buffer.from(
+        snapshot.body.ticket.split(".")[1] ?? "",
+        "base64url",
+      ).toString(),
+    );
+    expect(claims).toMatchObject({
+      owner: true,
+      link: `relay:${snapshotPipe.body.sub}:${snapshotPipe.body.port}`,
+    });
     await accept(
       devices.setSharing({ headers, params, body: { scope: "private" } }),
       [204],
@@ -926,10 +969,13 @@ describe("Native Computer Use session authentication", () => {
     expect(pending.body.error.code).toBe("REVOCATION_PENDING");
     available = true;
     await accept(remove(), [204]);
-    expect(closed.slice(-2)).toStrictEqual([
-      ownerPipe.body.pipeId,
-      ownerPipe.body.pipeId,
-    ]);
+    for (const id of [ownerPipe.body.pipeId, snapshotPipe.body.pipeId]) {
+      expect(
+        closed.filter((pipeId) => {
+          return pipeId === id;
+        }),
+      ).toHaveLength(2);
+    }
   });
 
   it("enrolls okou-node via Clerk OAuth okou:gateway:host scope, isolates per-host credentials, and prevents revoked host resurrection", async () => {

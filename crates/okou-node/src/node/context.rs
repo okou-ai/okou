@@ -62,6 +62,8 @@ pub struct NodeContext {
     state: RwLock<NodeState>,
     port: AtomicU16,
     revoke: Mutex<CancellationToken>,
+    pub(super) agent_revocations: watch::Sender<()>,
+    pub(super) resources: super::resources::Resources,
     goaway: watch::Sender<Option<String>>,
     shutdown: CancellationToken,
 }
@@ -92,6 +94,8 @@ impl NodeContext {
                 ..NodeState::default()
             }),
             port: AtomicU16::new(0),
+            agent_revocations: watch::channel(()).0,
+            resources: Default::default(),
             revoke: Mutex::new(shutdown.child_token()),
             goaway,
             shutdown,
@@ -156,7 +160,11 @@ impl NodeContext {
         }
     }
 
-    /// Closes every tunnel session (Ably `accessRevoked`).
+    /// Cancel sessions without a signed owner claim, on either transport.
+    pub fn revoke_agents(&self) {
+        self.agent_revocations.send_replace(());
+    }
+
     pub fn revoke_all(&self) {
         self.desktops.clear();
         if let Ok(mut token) = self.revoke.lock() {

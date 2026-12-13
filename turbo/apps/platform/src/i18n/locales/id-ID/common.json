@@ -5253,6 +5253,7 @@
     "accessOff": "Akses nonaktif",
     "accessScope": "Perubahan akses langsung berlaku untuk semua obrolan.",
     "accessUntil": "hingga {{time}}",
+    "agentAccess": "Izin agen",
     "allowOneHour": "Izinkan selama 1 jam",
     "alwaysAllowed": "Selalu diizinkan",
     "approval": "Akses perangkat jarak jauh",
@@ -5302,7 +5303,8 @@
       "desktop": "Desktop jarak jauh",
       "exec": "Jalankan perintah",
       "forward": "Teruskan port TCP apa pun yang dapat dijangkau",
-      "fs": "Akses file"
+      "fs": "Akses file",
+      "resources": "Sumber daya"
     },
     "shared": "Dibagikan",
     "shareDevice": "Bagikan komputer",
@@ -5312,6 +5314,17 @@
     "specificMembers": "Anggota tertentu",
     "title": "Perangkat jarak jauh",
     "unavailable": "Perangkat ini tidak tersedia.",
+    "usage": {
+      "cpu": "CPU menganggur",
+      "disk": "Disk kosong",
+      "gpu": "GPU menganggur",
+      "load": "Beban",
+      "memory": "Memori tersedia",
+      "node": "okou-node",
+      "processCpu": "CPU {{percent}}%",
+      "traffic": "↑ {{up}}/s · ↓ {{down}}/s",
+      "unavailable": "Sumber daya tidak tersedia"
+    },
     "wholeOrganization": "Seluruh organisasi"
   },
   "runErrors": {

@@ -264,7 +264,7 @@ struct DesktopView: View {
   private func serviceAccessCard(_ access: RemoteDeviceAccessState, services: [ServicePolicy]) -> some View {
     VStack(alignment: .leading, spacing: 0) {
       HStack {
-        Text("Permissions").font(.system(size: 16, weight: .semibold))
+        Text(access.ownerAccess ? "Agent permissions" : "Permissions").font(.system(size: 16, weight: .semibold))
         Spacer()
         Text(access.serviceSummary(at: model.accessNow)).foregroundStyle(muted)
       }.frame(height: 44)
@@ -313,6 +313,7 @@ struct DesktopView: View {
     switch service {
     case .exec: return "terminal"
     case .fs: return "folder"
+    case .resources: return "chart.bar"
     case .forward: return "arrow.left.arrow.right"
     case .desktop: return "desktopcomputer"
     default: return "lock"

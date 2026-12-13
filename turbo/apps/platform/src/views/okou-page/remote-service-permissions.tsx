@@ -35,6 +35,11 @@ import {
 
 export function serviceLabel(service: RemoteServicePolicy["service"]) {
   switch (service) {
+    case "resources": {
+      return i18n.t(($) => {
+        return $.remoteDevices.serviceLabels.resources;
+      });
+    }
     case "exec": {
       return i18n.t(($) => {
         return $.remoteDevices.serviceLabels.exec;
@@ -219,7 +224,9 @@ export function ServicePolicyControl({
         }
       >
         {t(($) => {
-          return $.connectors.card.managePermissions;
+          return device.ownerAccess
+            ? $.remoteDevices.agentAccess
+            : $.connectors.card.managePermissions;
         })}
       </DialogTrigger>
       <ServiceDialogContent device={device} />

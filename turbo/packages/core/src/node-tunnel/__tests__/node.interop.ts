@@ -243,6 +243,42 @@ describe("Rust node ↔ TypeScript client", () => {
     await expect(loopback(ticket(overrides))).rejects.toMatchObject({ code });
   });
 
+  it("keeps the live resource stream open across an agent revocation", async () => {
+    const signed = ticket({
+      owner: true,
+      sub: "org_1:user_1:owner",
+      scope: ["svc:resources"],
+    });
+    const owner = await loopback(signed);
+    const agent = await loopback();
+    const response = await nodeTunnelFetch(owner, "svc:resources", {
+      method: "GET",
+      path: "/v1/resources",
+      headers: { Accept: "text/event-stream" },
+      ticket: signed,
+      signal: AbortSignal.timeout(15_000),
+    });
+    const decoder = new TextDecoder();
+    let pending = "";
+    const reader = response.body.getReader();
+    const next = async () => {
+      while (!pending.includes("\n\n")) {
+        const { value, done } = await reader.read();
+        if (done) throw new Error("Resource subscription ended early");
+        pending += decoder.decode(value, { stream: true });
+      }
+      const boundary = pending.indexOf("\n\n");
+      const event = pending.slice(0, boundary);
+      pending = pending.slice(boundary + 2);
+      return event;
+    };
+    expect(await next()).toMatch(/^data: .*"cpuIdle":/);
+    node.control({ type: "agentAccessRevoked" });
+    await agent.closed;
+    expect(await next()).toMatch(/^(data: |: keepalive)/);
+    owner.close();
+  });
+
   it("rejects a forged signature", async () => {
     const forged = `${ticket().slice(0, -4)}AAAA`;
     await expect(loopback(forged)).rejects.toBeInstanceOf(NodeTunnelError);
