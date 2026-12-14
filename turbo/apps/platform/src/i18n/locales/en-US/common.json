@@ -2968,6 +2968,10 @@
           "prompt": "Create a product landing page that explains the features, compares plans, and invites visitors to start a free trial.",
           "title": "Plans and free trials"
         },
+        "culture-stickerbomb": {
+          "prompt": "Build a website for an interactive science museum where visitors can explore the exhibits and book timed-entry tickets.",
+          "title": "Museum ticket booking"
+        },
         "dot-matrix": {
           "prompt": "Build a brand studio website that introduces our services and invites potential clients to book a call.",
           "title": "Brand studio consulting"

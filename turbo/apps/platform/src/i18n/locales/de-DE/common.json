@@ -2968,6 +2968,10 @@
           "prompt": "Erstelle eine Produktseite, die Funktionen erklärt, Tarife vergleicht und zu einem kostenlosen Test einlädt.",
           "title": "Tarife und Gratis-Test"
         },
+        "culture-stickerbomb": {
+          "prompt": "Erstelle eine Website für ein interaktives Wissenschaftsmuseum, auf der Besucher die Ausstellungen entdecken und Tickets mit Zeitfenster buchen können.",
+          "title": "Museumstickets buchen"
+        },
         "dot-matrix": {
           "prompt": "Erstelle die Website eines Markenstudios mit unseren Leistungen und einem Link zum Beratungsgespräch.",
           "title": "Markenstudio-Beratung"
