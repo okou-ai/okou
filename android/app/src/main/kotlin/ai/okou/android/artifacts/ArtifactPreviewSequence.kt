@@ -434,6 +434,7 @@ internal fun ArtifactPreviewSequence(
                                 onRenewMediaAccess = { model.renewMediaAccess(id) },
                             )
                         } else if (entryIsPdf) {
+                            val id = entry.source
                             PdfViewerPage(
                                 preview = preview,
                                 model = model,
@@ -445,7 +446,7 @@ internal fun ArtifactPreviewSequence(
                                 modifier = Modifier.fillMaxSize(),
                                 active = active,
                                 animationScale = animationScale,
-                                localFile = entry.localFile,
+                                localFile = entry.localFile.takeIf { model.canUseLocalPdf(id) },
                                 pagingActions = pagingActions,
                                 focusForPaging = active && visit.hasPaging,
                                 preserveEntryFocus = { active && restoreSourceFocus },
@@ -459,6 +460,7 @@ internal fun ArtifactPreviewSequence(
                                 saveResult = export.result.takeIf { active },
                                 shareSnackbar = export.snackbar.takeIf { active },
                                 sharing = active && export.sharing,
+                                onLocalFileFailed = { model.fallbackFromLocalPdf(id) },
                                 onLockPagingChanged = { locked ->
                                     if (active) pdfPagingLocked = locked
                                 },

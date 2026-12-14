@@ -25,6 +25,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import coil3.memory.MemoryCache
 import java.io.Closeable
+import java.io.File
 import java.io.IOException
 import java.io.OutputStream
 import kotlin.time.TimeMark
@@ -32,6 +33,7 @@ import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -45,6 +47,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 
 internal const val ArtifactCatalogSearchDebounceMillis = 250L
@@ -176,6 +179,7 @@ internal constructor(
 
     private val revokedPreviews = mutableStateMapOf<String, ArtifactProblem>()
     private val replacedPreviewImages = mutableStateSetOf<String>()
+    private val failedLocalPdfs = mutableStateSetOf<String>()
 
     private data class CachedCatalog(
         val catalog: ConfirmedArtifactCatalog,
@@ -501,6 +505,7 @@ internal constructor(
         cancelPreviewReads()
         revokedPreviews.clear()
         replacedPreviewImages.clear()
+        failedLocalPdfs.clear()
         documentImages = null
         previewVisit = visit
         mutable.update { it.copy(preview = null, adjacentPreviews = emptyMap()) }
@@ -509,6 +514,29 @@ internal constructor(
     internal fun previewVisitProblem(id: String): ArtifactProblem? = revokedPreviews[id]
 
     internal fun canUseOpeningThumbnail(id: String): Boolean = id !in replacedPreviewImages
+
+    internal fun canUseLocalPdf(id: String): Boolean =
+        id !in failedLocalPdfs && id !in replacedPreviewImages
+
+    internal fun fallbackFromLocalPdf(id: String) {
+        if (!failedLocalPdfs.add(id)) return
+        val current = mutable.value.preview(id) ?: return
+        if (
+            current.content is ArtifactContent.LocalPdf ||
+                current.content is ArtifactContent.PreparedPdf ||
+                previewJobs[id]?.isActive != true
+        ) {
+            readPreview(id, refresh = true)
+        }
+    }
+
+    private fun localPreviewPdf(id: String): File? =
+        if (!canUseLocalPdf(id)) null
+        else
+            previewVisit
+                ?.entries
+                ?.firstOrNull { it.source == id && it.localFile != null }
+                ?.localFile
 
     internal fun independentThumbnailUrl(preview: ArtifactPreviewState): String? =
         service.independentThumbnailUrl(preview.info, preview.access?.url)
@@ -1657,6 +1685,16 @@ internal constructor(
                                                     },
                                             )
                                         }
+                                        val localPdf = if (pdf) localPreviewPdf(id) else null
+                                        val readableLocalPdf =
+                                            if (localPdf != null) {
+                                                val readable =
+                                                    withContext(Dispatchers.IO) {
+                                                        localPdf.isFile && localPdf.canRead()
+                                                    }
+                                                if (!readable) failedLocalPdfs.add(id)
+                                                readable && canUseLocalPdf(id)
+                                            } else false
                                         if (image && access.isRasterImage) {
                                             service.images.withFile<Unit>(
                                                 checkNotNull(access.url),
@@ -1690,7 +1728,7 @@ internal constructor(
                                                 // it leaves the pager window.
                                                 kotlinx.coroutines.awaitCancellation()
                                             }
-                                        } else if (pdf) {
+                                        } else if (pdf && !readableLocalPdf) {
                                             service.pdfs.withFile<Unit>(
                                                 checkNotNull(access.url),
                                                 access.version,
@@ -1733,6 +1771,8 @@ internal constructor(
                                             )
                                         } else if (preparePdf) {
                                             ArtifactContent.PreparedPdf
+                                        } else if (readableLocalPdf) {
+                                            ArtifactContent.LocalPdf
                                         } else {
                                             service.fileContent(resource, access)
                                         }
@@ -1754,7 +1794,8 @@ internal constructor(
                                 copy(content = content, problem = null).also {
                                     when {
                                         content is ArtifactContent.PreparedImage ||
-                                            content is ArtifactContent.PreparedPdf -> Unit
+                                            content is ArtifactContent.PreparedPdf ||
+                                            content is ArtifactContent.LocalPdf -> Unit
                                         it.hasReadableContent -> rememberPreview(it)
                                         else -> previews.remove(id)
                                     }
@@ -1843,6 +1884,7 @@ internal constructor(
                                     content.takeIf {
                                         !discardContent &&
                                             (hasReadableContent ||
+                                                content is ArtifactContent.LocalPdf ||
                                                 content is ArtifactContent.HostedPresentation ||
                                                 content is ArtifactContent.Media ||
                                                 (content as? ArtifactContent.PreparedImage)

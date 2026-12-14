@@ -13,6 +13,7 @@ import ai.okou.android.jsonResponse
 import ai.okou.android.testImageContext
 import android.net.Uri
 import androidx.lifecycle.ViewModelStore
+import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -954,6 +955,121 @@ class ArtifactPdfDetectionTest {
             }
         } finally {
             owners.clear()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun readableLocalSentPdfNeighborPromotesWithoutRemoteDownloadOrCacheCopy() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val owners = ViewModelStore()
+        val localPdf =
+            File(testImageContext().cacheDir, "sent-local-neighbor.pdf").apply {
+                writeText("%PDF-1.7 local-neighbor")
+            }
+        val pdfCacheDir = File(testImageContext().cacheDir, "pdf_cache")
+        pdfCacheDir.deleteRecursively()
+        try {
+            ChatListApiFixture().use { api ->
+                val fixture = ArtifactApiFixture(api)
+                fixture.install()
+                val remoteDownloads = AtomicInteger(0)
+                var revokePdf = false
+                val previous = api.commandResponse
+                api.commandResponse = { request ->
+                    when (request.requestUrl?.encodedPath) {
+                        "/api/web/file-url" ->
+                            if (revokePdf) {
+                                MockResponse().setResponseCode(403)
+                            } else {
+                                jsonResponse(
+                                    """{"url":"${api.server.url("/artifact-bytes/local-neighbor.pdf")}","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"${api.server.url("/artifact-bytes/local-neighbor.pdf")}","publicUrl":null,"previewImageUrl":null}""",
+                                )
+                            }
+                        "/artifact-bytes/local-neighbor.pdf" -> {
+                            remoteDownloads.incrementAndGet()
+                            MockResponse().setBody("%PDF-1.7 should-not-download")
+                        }
+                        else -> previous(request)
+                    }
+                }
+                val model = ArtifactCatalogModel(api.service.artifacts) { throw it }
+                owners.put("catalog", model)
+                model.setActive(true, showCatalog = false)
+
+                val imageEntry =
+                    ArtifactPreviewEntry(
+                        source = fixture.image.id,
+                        description = fixture.image.title,
+                        item =
+                            ArtifactItem(
+                                fixture.image.id,
+                                fixture.image.title,
+                                ArtifactKind.Image,
+                                null,
+                            ),
+                    )
+                val attachment =
+                    ChatAttachmentReference(
+                        "att-local-neighbor",
+                        "LocalNeighbor.pdf",
+                        "application/pdf",
+                        128L,
+                    )
+                val pdfId = attachment.attachmentPreviewId()
+                val pdfItem = ArtifactItem(pdfId, attachment.filename, ArtifactKind.Pdf, null)
+                val pdfEntry =
+                    ArtifactPreviewEntry(
+                        source = pdfId,
+                        description = attachment.filename,
+                        localFile = localPdf,
+                        item = pdfItem,
+                    )
+                val visit =
+                    ArtifactPreviewVisit(
+                        CHAT_PERSONAL,
+                        entries = listOf(imageEntry, pdfEntry),
+                        start = 0,
+                    )
+                model.showArtifactVisit(visit)
+                model.select(imageEntry.source, imageEntry.item)
+                model.state.first {
+                    it.preview?.id == imageEntry.source && it.preview.hasReadResult
+                }
+
+                // Neighbor stays PreparedPdf without downloading remote bytes or touching
+                // pdf_cache.
+                model.prepareNeighbors(visit, index = 0, ready = true)
+                val neighborPrepared =
+                    model.state.first {
+                        it.adjacentPreviews[pdfId]?.content is ArtifactContent.PreparedPdf
+                    }
+                assertNull(neighborPrepared.adjacentPreviews[pdfId]?.access?.save)
+                assertEquals(0, remoteDownloads.get())
+                assertTrue(pdfCacheDir.listFiles().orEmpty().isEmpty())
+
+                // Selecting promotes to LocalPdf with Save/Share access and still 0 remote
+                // downloads.
+                model.select(pdfId, pdfItem)
+                val promoted =
+                    model.state.first {
+                        it.preview?.id == pdfId && it.preview.content == ArtifactContent.LocalPdf
+                    }
+                assertNotNull(promoted.preview?.access?.save)
+                assertEquals(0, remoteDownloads.get())
+                assertTrue(pdfCacheDir.listFiles().orEmpty().isEmpty())
+
+                // Revocation on refresh still retires the local preview.
+                revokePdf = true
+                model.pause()
+                model.resume()
+                val revoked = model.state.first { it.preview?.problem == ArtifactProblem.Denied }
+                assertNull(revoked.preview?.content)
+                assertNull(revoked.preview?.access)
+            }
+        } finally {
+            owners.clear()
+            localPdf.delete()
             Dispatchers.resetMain()
         }
     }

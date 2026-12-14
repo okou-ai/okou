@@ -166,6 +166,8 @@ internal sealed interface ArtifactContent {
 
     data object PreparedPdf : ArtifactContent
 
+    data object LocalPdf : ArtifactContent
+
     data class Pdf(val source: ArtifactPdfFile, val prepared: Boolean = false) : ArtifactContent
 
     data class WebsiteCover(val image: Image?) : ArtifactContent {

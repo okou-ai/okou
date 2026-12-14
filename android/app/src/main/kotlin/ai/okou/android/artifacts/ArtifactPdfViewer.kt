@@ -342,6 +342,7 @@ internal fun PdfViewerPage(
     shareSnackbar: SnackbarHostState? = null,
     sharing: Boolean = false,
     startupLoading: Boolean? = null,
+    onLocalFileFailed: (() -> Unit)? = null,
     onLockPagingChanged: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -353,6 +354,7 @@ internal fun PdfViewerPage(
     val browserUnavailable = stringResource(R.string.browser_unavailable)
     val mailAppUnavailable = stringResource(R.string.mail_app_unavailable)
     val linkUnsupported = stringResource(R.string.artifact_pdf_link_unsupported)
+    val currentOnLocalFileFailed by rememberUpdatedState(onLocalFileFailed)
     val currentOnLockPagingChanged by rememberUpdatedState(onLockPagingChanged)
 
     val unavailable = unavailableLocal || preview?.problem.isImageUnavailable
@@ -410,6 +412,8 @@ internal fun PdfViewerPage(
         if (!readable) {
             if (usingLocal && (model != null || preview != null)) {
                 localFailed = true
+                currentOnLocalFileFailed?.invoke()
+                    ?: preview?.let { model?.fallbackFromLocalPdf(it.id) }
             } else if (preview == null && model == null) {
                 loadState = PdfDocumentLoadState.LocalUnavailable
             } else {
@@ -451,6 +455,8 @@ internal fun PdfViewerPage(
             opened?.close()
             if (usingLocal && (model != null || preview != null)) {
                 localFailed = true
+                currentOnLocalFileFailed?.invoke()
+                    ?: preview?.let { model?.fallbackFromLocalPdf(it.id) }
             } else {
                 if (pinnedSource != null && preview != null) {
                     model?.discardUnreadablePdf(preview.id, pinnedSource)
@@ -468,7 +474,8 @@ internal fun PdfViewerPage(
             activeFile == null &&
                 preview?.content != null &&
                 preview.content !is ArtifactContent.Pdf &&
-                preview.content !is ArtifactContent.PreparedPdf ->
+                preview.content !is ArtifactContent.PreparedPdf &&
+                preview.content !is ArtifactContent.LocalPdf ->
                 R.string.artifact_preview_unsupported
             activeFile == null && preview?.problem != null -> preview.problem.pdfProblemLabel()
             activeFile == null && sourceFile != null -> R.string.artifact_pdf_open_failed

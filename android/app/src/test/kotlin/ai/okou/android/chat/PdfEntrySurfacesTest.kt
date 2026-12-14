@@ -6,12 +6,15 @@ import ai.okou.android.ChatListApiFixture
 import ai.okou.android.ComposerApiFixture
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
+import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactCatalogModel
+import ai.okou.android.artifacts.ArtifactContent
 import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewEntry
 import ai.okou.android.artifacts.ArtifactPreviewVisit
+import ai.okou.android.artifacts.ArtifactProblem
 import ai.okou.android.artifacts.ChatArtifactSequence
 import ai.okou.android.artifacts.FakePdfDocumentHandle
 import ai.okou.android.artifacts.LocalPdfDocumentOpener
@@ -43,11 +46,16 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.pdf.PdfPasswordException
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -369,9 +377,12 @@ internal class PdfEntrySurfacesTest {
 
     @Test
     fun mixedArtifactSequenceRendersPdfPageAndLocksPagingWhilePasswordDialogIsOpen() {
+        val pdfCacheDir = File(compose.activity.cacheDir, "pdf_cache")
+        pdfCacheDir.deleteRecursively()
         ChatListApiFixture().use { api ->
             val fixture = ArtifactApiFixture(api)
             fixture.install()
+            val remoteDownloads = AtomicInteger(0)
             val previous = api.commandResponse
             api.commandResponse = { request ->
                 when (request.requestUrl?.encodedPath) {
@@ -379,7 +390,10 @@ internal class PdfEntrySurfacesTest {
                         jsonResponse(
                             """{"url":"${api.server.url("/artifact-bytes/sequence.pdf")}","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"${api.server.url("/artifact-bytes/sequence.pdf")}","publicUrl":null,"previewImageUrl":null}""",
                         )
-                    "/artifact-bytes/sequence.pdf" -> MockResponse().setBody("%PDF-seq")
+                    "/artifact-bytes/sequence.pdf" -> {
+                        remoteDownloads.incrementAndGet()
+                        MockResponse().setBody("%PDF-seq")
+                    }
                     else -> previous(request)
                 }
             }
@@ -452,6 +466,115 @@ internal class PdfEntrySurfacesTest {
                 compose.onNodeWithText("Unlock").performClick()
                 compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
                 assertEquals(1, visit.selectedIndex)
+                compose.waitUntil(5_000) {
+                    model.state.value.preview?.content == ArtifactContent.LocalPdf
+                }
+                assertNotNull(model.state.value.preview?.access?.save)
+                assertEquals(0, remoteDownloads.get())
+                assertTrue(pdfCacheDir.listFiles().orEmpty().isEmpty())
+            } finally {
+                owners.clear()
+            }
+        }
+    }
+
+    @Test
+    fun corruptLocalSentPdfFallsBackToRemotePdfAndRevocationRetiresPreview() {
+        ChatListApiFixture().use { api ->
+            val fixture = ArtifactApiFixture(api)
+            fixture.install()
+            val revoked = AtomicBoolean(false)
+            val remoteDownloads = AtomicInteger(0)
+            val previous = api.commandResponse
+            api.commandResponse = { request ->
+                when (request.requestUrl?.encodedPath) {
+                    "/api/web/file-url" ->
+                        if (revoked.get()) {
+                            MockResponse().setResponseCode(403)
+                        } else {
+                            jsonResponse(
+                                """{"url":"${api.server.url("/artifact-bytes/fallback.pdf")}","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"${api.server.url("/artifact-bytes/fallback.pdf")}","publicUrl":null,"previewImageUrl":null}""",
+                            )
+                        }
+                    "/artifact-bytes/fallback.pdf" -> {
+                        remoteDownloads.incrementAndGet()
+                        MockResponse().setBody("%PDF-1.7 remote-fallback")
+                    }
+                    else -> previous(request)
+                }
+            }
+            val owners = ViewModelStore()
+            val corruptLocal = temporary.newFile("corrupt.pdf").apply { writeText("not-a-pdf") }
+            val localUri = Uri.fromFile(corruptLocal)
+            val openedUris = mutableListOf<Uri>()
+            val opener = PdfDocumentOpener { _, uri, _ ->
+                openedUris.add(uri)
+                if (uri == localUri) {
+                    throw IOException("Corrupt local PDF")
+                }
+                FakePdfDocumentHandle(uri).document
+            }
+            val model = ArtifactCatalogModel(api.service.artifacts) { throw it }
+            owners.put("catalog", model)
+            model.setActive(true, showCatalog = false)
+            val pdfAttachment =
+                ChatAttachmentReference("att-corrupt-pdf", "Corrupt.pdf", "application/pdf", 128L)
+            val pdfEntry =
+                ArtifactPreviewEntry(
+                    source = pdfAttachment.attachmentPreviewId(),
+                    description = pdfAttachment.filename,
+                    localFile = corruptLocal,
+                    item =
+                        ArtifactItem(
+                            pdfAttachment.attachmentPreviewId(),
+                            pdfAttachment.filename,
+                            ArtifactKind.Pdf,
+                            null,
+                        ),
+                )
+            val visit =
+                ArtifactPreviewVisit(
+                    CHAT_PERSONAL,
+                    entries = listOf(pdfEntry),
+                    start = 0,
+                )
+            model.showArtifactVisit(visit)
+            try {
+                attachRobolectricDisplay(compose.activity)
+                compose.setContent {
+                    CompositionLocalProvider(
+                        LocalDestinationInteractive provides true,
+                        LocalPdfDocumentOpener provides opener,
+                    ) {
+                        OkouTheme {
+                            ChatArtifactSequence(
+                                model = model,
+                                visit = visit,
+                                wide = false,
+                                onBack = {},
+                            )
+                        }
+                    }
+                }
+
+                compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
+                assertEquals(1, remoteDownloads.get())
+                assertTrue(model.state.value.preview?.content is ArtifactContent.Pdf)
+                assertTrue(openedUris.any { it == localUri })
+                assertTrue(openedUris.any { it != localUri })
+
+                revoked.set(true)
+                compose.runOnIdle {
+                    model.pause()
+                    model.resume()
+                }
+                compose.waitUntilExactlyOneExists(
+                    hasText(compose.activity.getString(R.string.artifact_access_denied)),
+                    5_000,
+                )
+                assertEquals(ArtifactProblem.Denied, model.state.value.preview?.problem)
+                assertNull(model.state.value.preview?.content)
+                assertNull(model.state.value.preview?.access)
             } finally {
                 owners.clear()
             }
