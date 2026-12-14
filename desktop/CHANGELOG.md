@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.20.1](https://github.com/okou-ai/okou/compare/desktop-v1.20.0...desktop-v1.20.1) (2026-12-14)
+
+
+### Performance Improvements
+
+* speed up resource cold starts with realtime signaling and trickle ice ([#56360](https://github.com/okou-ai/okou/issues/56360)) ([24b9d13](https://github.com/okou-ai/okou/commit/24b9d132d5475258c36676377a9215ee0108bc9b))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.20.0](https://github.com/okou-ai/okou/compare/desktop-v1.19.0...desktop-v1.20.0) (2026-12-14)
 
 
