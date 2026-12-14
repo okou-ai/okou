@@ -68,6 +68,11 @@ export interface PersonalSubscriptionMutationReceipt {
   readonly disconnectedAt: Date | null;
 }
 
+export interface PersonalSubscriptionRefreshUsageCacheUpdate {
+  readonly kind: "clear-codex-auth-recovery";
+  readonly earlyRefreshRetryAfterMs?: number;
+}
+
 interface EncryptedPersonalSubscriptionSecretWrite {
   readonly name: string;
   readonly encryptedValue: string;
@@ -153,6 +158,19 @@ function encryptedSecretValuesSql(
   return sql.join(valueRows, sql`, `);
 }
 
+function refreshedSubscriptionUsageCacheSql(
+  update: PersonalSubscriptionRefreshUsageCacheUpdate | undefined,
+) {
+  if (!update) {
+    return undefined;
+  }
+  const cache = modelProviderAccounts.subscriptionUsageCache;
+  if (update.earlyRefreshRetryAfterMs !== undefined) {
+    return sql`(coalesce(${cache}, '{}'::jsonb) - ARRAY['pendingRead', 'codexAuthRetryAfterMs', 'codexRefreshRequestedAtMs']::text[]) || ${sql.param({ codexEarlyRefreshRetryAfterMs: update.earlyRefreshRetryAfterMs }, cache)}::jsonb`;
+  }
+  return sql`CASE WHEN ${cache} IS NULL THEN NULL ELSE nullif(${cache} - ARRAY['pendingRead', 'codexAuthRetryAfterMs', 'codexRefreshRequestedAtMs', 'codexEarlyRefreshRetryAfterMs']::text[], '{}'::jsonb) END`;
+}
+
 /**
  * Atomically persist refreshed personal-subscription secret rows and account
  * expiry only when the stored refresh grant still matches the ciphertext used
@@ -169,6 +187,7 @@ export const persistPersonalSubscriptionRefresh$ = command(
       readonly clearReconnectState?: boolean;
       readonly tokenExpiresAt: Date;
       readonly secretWrites: readonly PersonalSubscriptionSecretWrite[];
+      readonly subscriptionUsageCacheUpdate?: PersonalSubscriptionRefreshUsageCacheUpdate;
       readonly featureSwitchContext: FeatureSwitchContext;
     },
     signal: AbortSignal,
@@ -203,6 +222,9 @@ export const persistPersonalSubscriptionRefresh$ = command(
           .where(matchingRefreshSecretCondition(args.expectedRefreshSecret))
           .for("share", { of: modelProviderAccountSecrets }),
       );
+    const subscriptionUsageCacheSql = refreshedSubscriptionUsageCacheSql(
+      args.subscriptionUsageCacheUpdate,
+    );
     const updatedAccount = db.$with("refreshed_subscription_account").as(
       db
         .update(modelProviderAccounts)
@@ -210,6 +232,9 @@ export const persistPersonalSubscriptionRefresh$ = command(
           tokenExpiresAt: args.tokenExpiresAt,
           ...(args.clearReconnectState === true
             ? { needsReconnect: false, lastRefreshErrorCode: null }
+            : {}),
+          ...(subscriptionUsageCacheSql
+            ? { subscriptionUsageCache: subscriptionUsageCacheSql }
             : {}),
           updatedAt: nowDate(),
         })

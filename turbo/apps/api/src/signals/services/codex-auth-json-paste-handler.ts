@@ -13,13 +13,18 @@ import {
   isCodexAuthJsonShapeError,
   isCodexAuthJsonFreePlanError,
 } from "./codex-auth-json-parser";
-import { fetchCodexUsageMetadata } from "./codex-usage.service";
+import {
+  fetchCodexUsageMetadata,
+  isCodexUsageRequestError,
+} from "./codex-usage.service";
 import {
   invalidateCodexResetCreditExpiry,
   prepareCodexResetCreditExpiryRead,
 } from "./codex-reset-credit-expiry.service";
+import { codexInitialAuthRejectedCache } from "./subscription-usage-cache";
 import { logger } from "../../lib/log";
-import { settle, tapError, throwIfAbort } from "../utils";
+import { now } from "../../lib/time";
+import { settle, throwIfAbort } from "../utils";
 
 interface CodexImport {
   readonly orgId: string;
@@ -49,22 +54,24 @@ export const importCodexAuthJson$ = command(
           logContext,
           "connect",
         );
-        const usageMetadata =
-          (await tapError(
-            fetchCodexUsageMetadata(
-              {
-                accessToken: parsed.accessToken,
-                accountId: parsed.accountId,
-                idToken: parsed.idToken,
-                readResetCreditExpiry,
-              },
-              signal,
-            ),
-            () => {
-              signal.throwIfAborted();
-              return undefined;
+        const usageResult = await settle(
+          fetchCodexUsageMetadata(
+            {
+              accessToken: parsed.accessToken,
+              accountId: parsed.accountId,
+              idToken: parsed.idToken,
+              readResetCreditExpiry,
             },
-          )) ?? null;
+            signal,
+          ),
+          signal,
+        );
+        signal.throwIfAborted();
+        const usageMetadata = usageResult.ok ? usageResult.value : null;
+        const usageAuthRejected =
+          !usageResult.ok &&
+          isCodexUsageRequestError(usageResult.error) &&
+          usageResult.error.status === 401;
 
         const upserted = await set(
           upsertPersonalModelProviderAccount$,
@@ -98,7 +105,13 @@ export const importCodexAuthJson$ = command(
                     subscriptionNextResetAt:
                       usageMetadata.subscriptionNextResetAt,
                   }
-                : {}),
+                : usageAuthRejected
+                  ? {
+                      subscriptionUsageCache: codexInitialAuthRejectedCache(
+                        now(),
+                      ),
+                    }
+                  : {}),
             },
           },
           signal,

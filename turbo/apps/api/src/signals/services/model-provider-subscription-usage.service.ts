@@ -424,10 +424,15 @@ const refreshSubscription$ = command(
         !result.ok && result.error instanceof AntigravityCloudCodeForbiddenError
           ? antigravityQuotaRetryAfterMs()
           : undefined,
+      codexAuthRejected:
+        !result.ok &&
+        account.type === "codex-oauth-token" &&
+        isCodexUsageRequestError(result.error) &&
+        result.error.status === 401,
     });
     const cache = modelProviderAccounts.subscriptionUsageCache;
-    // Reset, rebinding and terminal refresh failures revoke the attempt.
-    // Same-grant token renewal leaves it intact.
+    // Reset, rebinding, Codex cron rotation, and terminal refresh failures
+    // revoke the attempt. Same-grant Antigravity token renewal leaves it intact.
     const publish = set(writeDb$)
       .update(modelProviderAccounts)
       .set(update)

@@ -15,6 +15,14 @@ export interface ModelProviderSubscriptionUsageCache {
   // credits-only Codex response) when subscriptionUsageCachedAt did not move.
   readonly metadataObservedAtMs?: number;
   readonly antigravityQuotaRetryAfterMs?: number;
+  // Automatic usage-read backoff deadline after Codex /wham/usage returns 401.
+  readonly codexAuthRetryAfterMs?: number;
+  // Marks an account whose Codex access token returned 401 before the cron
+  // expiry horizon so the hourly refresh cron reconciles its shared grant group.
+  readonly codexRefreshRequestedAtMs?: number;
+  // Loop-guard deadline after an early-refresh-only Codex rotation; suppresses
+  // further early refresh requests if the rotated token still returns 401.
+  readonly codexEarlyRefreshRetryAfterMs?: number;
   readonly accountEmail?: string | null;
   readonly workspaceName?: string | null;
   readonly planType?: string | null;

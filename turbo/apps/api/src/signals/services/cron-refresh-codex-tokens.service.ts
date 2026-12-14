@@ -6,16 +6,17 @@ import {
   refreshChatgptToken,
 } from "@okouai/connectors/auth-providers/model-providers/codex-oauth/oauth";
 import { isOAuthProviderHttpError } from "@okouai/connectors/auth-providers/oauth/error";
+import type { ModelProviderSubscriptionUsageCache } from "@okouai/db/jsonb-contracts/model-provider-account";
 import {
   modelProviderAccounts,
   modelProviderAccountSecrets,
 } from "@okouai/db/schema/model-provider-account";
 import { command } from "ccstate";
-import { and, asc, eq, inArray, isNull, lte, or } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 
 import { optionalEnv } from "../../lib/env";
 import { logger } from "../../lib/log";
-import { now, nowDate } from "../../lib/time";
+import { now } from "../../lib/time";
 import { db$ } from "../external/db";
 import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
 import { settle } from "../utils";
@@ -26,6 +27,10 @@ import {
   persistPersonalSubscriptionRefresh$,
   type PersonalSubscriptionSecretWrite,
 } from "./personal-subscription-refresh-persistence.service";
+import {
+  CODEX_EARLY_REFRESH_COOLDOWN_MS,
+  isCodexEarlyRefreshDue,
+} from "./subscription-usage-cache";
 
 const L = logger("cron-refresh-codex-tokens");
 
@@ -39,6 +44,7 @@ interface CodexRefreshAccountRow {
   readonly orgId: string;
   readonly userId: string;
   readonly tokenExpiresAt: Date | null;
+  readonly subscriptionUsageCache: ModelProviderSubscriptionUsageCache | null;
 }
 
 interface CodexRefreshGroupMember extends CodexRefreshAccountRow {
@@ -70,13 +76,24 @@ function emptyResult(): RefreshCodexTokensResult {
   };
 }
 
-function accountNeedsRefresh(
+function accountNeedsExpiryRefresh(
   account: CodexRefreshAccountRow,
   refreshBefore: Date,
 ): boolean {
   return (
     account.tokenExpiresAt === null ||
     account.tokenExpiresAt.getTime() <= refreshBefore.getTime()
+  );
+}
+
+function accountNeedsRefresh(
+  account: CodexRefreshAccountRow,
+  refreshBefore: Date,
+  nowMs: number,
+): boolean {
+  return (
+    accountNeedsExpiryRefresh(account, refreshBefore) ||
+    isCodexEarlyRefreshDue(account.subscriptionUsageCache, nowMs)
   );
 }
 
@@ -128,6 +145,7 @@ async function groupCodexAccountsByRefreshToken(
     readonly accounts: readonly CodexRefreshAccountRow[];
     readonly encryptedRefreshByAccountId: ReadonlyMap<string, string>;
     readonly refreshBefore: Date;
+    readonly nowMs: number;
   },
   signal: AbortSignal,
 ) {
@@ -137,7 +155,7 @@ async function groupCodexAccountsByRefreshToken(
 
   for (const account of args.accounts) {
     signal.throwIfAborted();
-    const isDue = accountNeedsRefresh(account, args.refreshBefore);
+    const isDue = accountNeedsRefresh(account, args.refreshBefore, args.nowMs);
     const encryptedRefreshToken = args.encryptedRefreshByAccountId.get(
       account.id,
     );
@@ -285,6 +303,7 @@ const persistCodexGroupRefresh$ = command(
       readonly members: readonly CodexRefreshGroupMember[];
       readonly tokenExpiresAt: Date;
       readonly secretWrites: readonly PersonalSubscriptionSecretWrite[];
+      readonly earlyRefreshRetryAfterMs?: number;
     },
     signal: AbortSignal,
   ): Promise<{
@@ -311,6 +330,12 @@ const persistCodexGroupRefresh$ = command(
           clearReconnectState: false,
           tokenExpiresAt: args.tokenExpiresAt,
           secretWrites: args.secretWrites,
+          subscriptionUsageCacheUpdate: {
+            kind: "clear-codex-auth-recovery",
+            ...(args.earlyRefreshRetryAfterMs !== undefined
+              ? { earlyRefreshRetryAfterMs: args.earlyRefreshRetryAfterMs }
+              : {}),
+          },
           featureSwitchContext: {},
         },
         signal,
@@ -352,6 +377,7 @@ const refreshCodexGroup$ = command(
       readonly clientId: string;
       readonly refreshToken: string;
       readonly members: readonly CodexRefreshGroupMember[];
+      readonly earlyRefreshOnly: boolean;
     },
     signal: AbortSignal,
   ): Promise<{
@@ -431,6 +457,12 @@ const refreshCodexGroup$ = command(
         members: args.members,
         tokenExpiresAt,
         secretWrites,
+        ...(args.earlyRefreshOnly
+          ? {
+              earlyRefreshRetryAfterMs:
+                startedAtMs + CODEX_EARLY_REFRESH_COOLDOWN_MS,
+            }
+          : {}),
       },
       signal,
     );
@@ -465,6 +497,7 @@ const loadConnectedCodexAccountsWithRefreshSecrets$ = command(
           or(
             isNull(modelProviderAccounts.tokenExpiresAt),
             lte(modelProviderAccounts.tokenExpiresAt, refreshBefore),
+            sql`${modelProviderAccounts.subscriptionUsageCache}->>'codexRefreshRequestedAtMs' IS NOT NULL`,
           ),
         ),
       )
@@ -482,6 +515,7 @@ const loadConnectedCodexAccountsWithRefreshSecrets$ = command(
         orgId: modelProviderAccounts.orgId,
         userId: modelProviderAccounts.userId,
         tokenExpiresAt: modelProviderAccounts.tokenExpiresAt,
+        subscriptionUsageCache: modelProviderAccounts.subscriptionUsageCache,
       })
       .from(modelProviderAccounts)
       .where(
@@ -539,9 +573,8 @@ export const refreshCodexTokens$ = command(
       return emptyResult();
     }
 
-    const refreshBefore = new Date(
-      nowDate().getTime() + CODEX_TOKEN_REFRESH_HORIZON_MS,
-    );
+    const nowMs = now();
+    const refreshBefore = new Date(nowMs + CODEX_TOKEN_REFRESH_HORIZON_MS);
     const loaded = await set(
       loadConnectedCodexAccountsWithRefreshSecrets$,
       refreshBefore,
@@ -557,6 +590,7 @@ export const refreshCodexTokens$ = command(
           accounts: loaded.accounts,
           encryptedRefreshByAccountId: loaded.encryptedRefreshByAccountId,
           refreshBefore,
+          nowMs,
         },
         signal,
       );
@@ -575,7 +609,7 @@ export const refreshCodexTokens$ = command(
     const dueGroups = [...groupsByRefreshToken.entries()].filter(
       ([, members]) => {
         return members.some((member) => {
-          return accountNeedsRefresh(member, refreshBefore);
+          return accountNeedsRefresh(member, refreshBefore, nowMs);
         });
       },
     );
@@ -586,9 +620,12 @@ export const refreshCodexTokens$ = command(
 
     for (const [refreshToken, members] of dueGroups) {
       signal.throwIfAborted();
+      const earlyRefreshOnly = !members.some((member) => {
+        return accountNeedsExpiryRefresh(member, refreshBefore);
+      });
       const outcome = await set(
         refreshCodexGroup$,
-        { clientId, refreshToken, members },
+        { clientId, refreshToken, members, earlyRefreshOnly },
         signal,
       );
       refreshed += outcome.refreshed;
