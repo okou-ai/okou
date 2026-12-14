@@ -94,6 +94,8 @@ function config(endpoint, accessKeyId = "default-key") {
     region: "auto",
     credentials: { accessKeyId, secretAccessKey: "diagnostic-secret" },
     forcePathStyle: true,
+    useDualstackEndpoint: false,
+    useFipsEndpoint: false,
     requestChecksumCalculation: "WHEN_REQUIRED",
     maxAttempts: 1,
   };
