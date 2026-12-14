@@ -11,6 +11,32 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.38.1](https://github.com/okou-ai/okou/compare/api-v3.38.0...api-v3.38.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* restore external artifact email invitations ([#56176](https://github.com/okou-ai/okou/issues/56176)) ([415a00e](https://github.com/okou-ai/okou/commit/415a00e3e237f3305e39f127cfca5b070e79b2a1))
+* show custom connector icons on oauth completion ([#55711](https://github.com/okou-ai/okou/issues/55711)) ([d195d98](https://github.com/okou-ai/okou/commit/d195d9816d30f736da0256e6c439906cc966e2a2))
+
+
+### Refactoring
+
+* **api:** retire legacy file selection capability ([#56172](https://github.com/okou-ai/okou/issues/56172)) ([50dcf76](https://github.com/okou-ai/okou/commit/50dcf761114d82eaf29d77810571686577a810c3)) [#55680](https://github.com/okou-ai/okou/issues/55680)
+* **api:** stop writing legacy workflow reward jobs ([#55721](https://github.com/okou-ai/okou/issues/55721)) ([b38b1a2](https://github.com/okou-ai/okou/commit/b38b1a229539e43e930e4beae18276887cd79cb9))
+* remove composer image model picker feature switch ([#56178](https://github.com/okou-ai/okou/issues/56178)) ([172ac45](https://github.com/okou-ai/okou/commit/172ac459bc259e5c4546952983c233860b9054cf))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.34.1
+    * @okouai/connectors bumped to 3.32.5
+    * @okouai/core bumped to 8.958.1
+    * @okouai/db bumped to 3.17.5
+    * @okouai/pi-agent-runtime bumped to 1.55.16
+
 ## [3.38.0](https://github.com/okou-ai/okou/compare/api-v3.37.2...api-v3.38.0) (2026-12-14)
 
 

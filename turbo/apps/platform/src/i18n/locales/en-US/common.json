@@ -3018,9 +3018,6 @@
       "open": "Open workflow {{title}}"
     },
     "workspace": {
-      "allowAccessPrompt": "Allow access for 1 hour to browse folders.",
-      "allowForOneHour": "Allow for 1 hour",
-      "allowingAccess": "Allowing…",
       "back": "Back",
       "browseFailed": "Couldn’t load folders.",
       "browseTimeout": "Timed out reading folders.",
@@ -5326,7 +5323,7 @@
     "shared": "Shared",
     "shareDevice": "Share computer",
     "sharedWithMe": "Shared with me",
-    "sharingHelp": "Members can authorize their own agents to run commands, access files and forward any TCP port this computer can reach. Only you can manage sharing. Members can open a local shell and view, take over or end existing terminals. Revocation blocks new access across chats. Existing WebRTC connections may stay open.",
+    "sharingHelp": "Members can view and control the desktop via VNC. Members can authorize their own agents to run commands, access files and forward any TCP port this computer can reach. Only you can manage sharing. Members can open a local shell and view, take over or end existing terminals. Revocation blocks new access across chats. Existing WebRTC connections may stay open.",
     "slow": "High latency",
     "specificMembers": "Specific members",
     "title": "Remote devices",

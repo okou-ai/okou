@@ -26,10 +26,11 @@ type UsageWindow = NonNullable<
 const PLAN_TYPE_MAX_LENGTH = 32;
 const SUBSCRIPTION_RESET_PERIOD_MAX_LENGTH = 64;
 const SUBSCRIPTION_USAGE_CACHE_TTL_MS = 5 * 60 * 1000;
+const USAGE_AUTH_RETRY_AFTER_MS = 60 * 60 * 1000;
 
 const storedSubscriptionUsageCacheSchema = object({
   metadataObservedAtMs: number().optional(),
-  antigravityQuotaRetryAfterMs: number().optional(),
+  usageRetryAfterMs: number().optional(),
   accountEmail: string().nullable().optional(),
   workspaceName: string().nullable().optional(),
   planType: string().nullable().optional(),
@@ -124,6 +125,10 @@ function freshQuota(stored: StoredSubscription, nowMs: number): boolean {
   return !windowExpired(fiveHour, nowMs) && !windowExpired(weekly, nowMs);
 }
 
+export function usageAuthRetryAfterMs(nowMs: number): number {
+  return nowMs + USAGE_AUTH_RETRY_AFTER_MS;
+}
+
 export function subscriptionUsageDue(
   stored: StoredSubscription,
   nowMs: number,
@@ -136,10 +141,7 @@ export function subscriptionUsageDue(
   if (forceRefresh) {
     return true;
   }
-  if (
-    account.type === "antigravity" &&
-    (stored.snapshot?.antigravityQuotaRetryAfterMs ?? 0) > nowMs
-  ) {
+  if ((stored.snapshot?.usageRetryAfterMs ?? 0) > nowMs) {
     return false;
   }
   return !freshQuota(stored, nowMs);
@@ -435,8 +437,8 @@ function metadataOnlyUpdate(ctx: CacheUpdateContext) {
     ...identityFields(observed.snapshot, prior, planType),
     ...reset,
     ...metadataOnlyCredits(ctx),
-    // A 200 response clears any prior Antigravity 403 cooldown.
-    antigravityQuotaRetryAfterMs: undefined,
+    // A 200 response clears any prior usage retry-after cooldown.
+    usageRetryAfterMs: undefined,
     lastAttemptId: ctx.readId,
   };
   return {
@@ -452,7 +454,7 @@ export function subscriptionCacheUpdate(args: {
   readonly readId: string;
   readonly observed?: ObservedSubscription;
   readonly nowMs: number;
-  readonly retryAfterMs?: number;
+  readonly usageRetryAfterMs?: number;
 }) {
   const { account, observed, nowMs } = args;
   const { snapshot: prior } = storedSubscription(account);
@@ -464,8 +466,7 @@ export function subscriptionCacheUpdate(args: {
       subscriptionUsageCache: {
         ...prior,
         lastAttemptId: args.readId,
-        antigravityQuotaRetryAfterMs:
-          args.retryAfterMs ?? prior?.antigravityQuotaRetryAfterMs,
+        usageRetryAfterMs: args.usageRetryAfterMs ?? prior?.usageRetryAfterMs,
       },
       subscriptionUsageCachedAt: account.subscriptionUsageCachedAt,
     };

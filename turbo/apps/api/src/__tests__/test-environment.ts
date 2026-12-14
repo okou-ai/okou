@@ -51,7 +51,6 @@ export const apiTestEnvironment = {
   STRIPE_SECRET_KEY: "sk_test_dummy_for_unit_tests",
   OKOU_PRICE_PRO: "price_bdd_pro",
   OKOU_PRICE_TEAM: "price_bdd_team",
-  ATOM_GRANT_PRICE: "price_bdd_atom_grant",
   OKOU_PRICE_CONCURRENCY: "price_bdd_concurrency",
   OKOU_PRICE_USAGE_PACK_20: "price_test_usage_pack_20",
   OKOU_PRICE_USAGE_PACK_50: "price_test_usage_pack_50",

@@ -16,8 +16,7 @@ import type {
   RemoteDeviceDirectoryItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import type { Project } from "@okouai/api-contracts/validators/projects";
-import { Button, Input, cn } from "@okouai/ui";
-import { now } from "../../lib/time.ts";
+import { Button, Input } from "@okouai/ui";
 import type {
   WorkspaceDirectoryBrowseErrorCode,
   WorkspaceDirectoryBrowseState,
@@ -32,25 +31,18 @@ import {
 } from "../../signals/projects/project-ui.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
-  composerRemoteDeviceClock$,
-  deviceAccessAllowed,
   mountRemoteDeviceDirectory$,
-  remoteDeviceAccessPending$,
   remoteDeviceDirectory$,
 } from "../../signals/remote-devices.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 
-type DeviceAccessStatus = "allowed" | "needs-access";
-
 interface DesktopDeviceOption {
   readonly device: RemoteDeviceDirectoryItem;
   readonly connection: RemoteDeviceConnection;
-  readonly status: DeviceAccessStatus;
 }
 
 function desktopDeviceOptions(
   devices: readonly RemoteDeviceDirectoryItem[],
-  time: number,
 ): readonly DesktopDeviceOption[] {
   const options: DesktopDeviceOption[] = [];
   for (const device of devices) {
@@ -63,10 +55,6 @@ function desktopDeviceOptions(
     options.push({
       device,
       connection,
-      status:
-        device.ownerAccess || deviceAccessAllowed(device, time, "fs")
-          ? "allowed"
-          : "needs-access",
     });
   }
   return options;
@@ -111,33 +99,12 @@ function activeBrowseListing(
   return browse.previous;
 }
 
-function StatusDot({ status }: { readonly status: DeviceAccessStatus }) {
-  return (
-    <span
-      className={cn(
-        "inline-block size-1.5 shrink-0 rounded-full",
-        status === "allowed" ? "bg-emerald-600" : "bg-amber-500",
-      )}
-      aria-hidden
-    />
-  );
-}
-
 function BrowseErrorText({
   code,
 }: {
   readonly code: WorkspaceDirectoryBrowseErrorCode;
 }) {
   const { t } = useTranslation();
-  if (code === "access-required") {
-    return (
-      <>
-        {t(($) => {
-          return $.chat.workspace.allowAccessPrompt;
-        })}
-      </>
-    );
-  }
   if (code === "offline") {
     return (
       <>
@@ -243,7 +210,6 @@ function DeviceListStep({
                 <span className="min-w-0 flex-1 truncate">
                   {option.device.displayName}
                 </span>
-                <StatusDot status={option.status} />
                 <ChevronRight
                   size={14}
                   className="shrink-0 text-muted-foreground"
@@ -399,20 +365,16 @@ function FolderListingBody({
 function FolderListStep({
   deviceOption,
   browse,
-  accessPending,
   onBack,
   onOpenFolder,
-  onAllowAccess,
   onRetry,
   onOpenPathInput,
   onConfirmFolder,
 }: {
   readonly deviceOption: DesktopDeviceOption;
   readonly browse: WorkspaceDirectoryBrowseState;
-  readonly accessPending: boolean;
   readonly onBack: () => void;
   readonly onOpenFolder: (path: string | null) => void;
-  readonly onAllowAccess: () => void;
   readonly onRetry: () => void;
   readonly onOpenPathInput: (initialPath: string) => void;
   readonly onConfirmFolder: (path: string) => void;
@@ -426,8 +388,6 @@ function FolderListStep({
     browse.status === "error" && browse.connectionId === connectionId
       ? browse
       : null;
-  const needsAccess =
-    deviceOption.status === "needs-access" || error?.code === "access-required";
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <div className="flex items-center gap-1">
@@ -445,70 +405,27 @@ function FolderListStep({
         <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
           {deviceOption.device.displayName}
         </span>
-        {!needsAccess && (
-          <Button
-            type="button"
-            variant="quiet"
-            size="sm"
-            onClick={() => {
-              onOpenPathInput(listing?.path ?? "");
-            }}
-          >
-            {t(($) => {
-              return $.chat.workspace.enterPath;
-            })}
-          </Button>
-        )}
+        <Button
+          type="button"
+          variant="quiet"
+          size="sm"
+          onClick={() => {
+            onOpenPathInput(listing?.path ?? "");
+          }}
+        >
+          {t(($) => {
+            return $.chat.workspace.enterPath;
+          })}
+        </Button>
       </div>
-      {needsAccess ? (
-        <div className="flex flex-col gap-2 px-1 py-2">
-          <p className="text-sm text-muted-foreground">
-            {t(($) => {
-              return $.chat.workspace.allowAccessPrompt;
-            })}
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              size="sm"
-              disabled={accessPending}
-              onClick={onAllowAccess}
-            >
-              {accessPending
-                ? t(($) => {
-                    return $.chat.workspace.allowingAccess;
-                  })
-                : t(($) => {
-                    return $.chat.workspace.allowForOneHour;
-                  })}
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                onOpenPathInput("");
-              }}
-            >
-              {t(($) => {
-                return $.chat.workspace.enterPath;
-              })}
-            </Button>
-          </div>
-          <div className="flex justify-end">
-            <CancelFolderPicker />
-          </div>
-        </div>
-      ) : (
-        <FolderListingBody
-          listing={listing}
-          loading={loading}
-          error={error}
-          onOpenFolder={onOpenFolder}
-          onRetry={onRetry}
-          onConfirmFolder={onConfirmFolder}
-        />
-      )}
+      <FolderListingBody
+        listing={listing}
+        loading={loading}
+        error={error}
+        onOpenFolder={onOpenFolder}
+        onRetry={onRetry}
+        onConfirmFolder={onConfirmFolder}
+      />
     </div>
   );
 }
@@ -698,8 +615,7 @@ function DuplicateFolderAlert({
 
 function useDeviceOptions() {
   const devices = useLastResolved(remoteDeviceDirectory$);
-  useGet(composerRemoteDeviceClock$);
-  return desktopDeviceOptions(devices ?? [], now());
+  return desktopDeviceOptions(devices ?? []);
 }
 
 export function ProjectFolderPicker() {
@@ -745,12 +661,8 @@ function ActiveFolderPickerStep({
   const setStep = useSet(projectEditorFolderBrowser.setStep$);
   const selectDevice = useSet(projectEditorFolderBrowser.selectDevice$);
   const browseDirectory = useSet(projectEditorFolderBrowser.browseDirectory$);
-  const allowAccessAndBrowse = useSet(
-    projectEditorFolderBrowser.allowAccessAndBrowse$,
-  );
   const openPathInput = useSet(projectEditorFolderBrowser.openPathInput$);
   const setPathDraft = useSet(projectEditorFolderBrowser.setPathDraft$);
-  const pendingAccessDevices = useGet(remoteDeviceAccessPending$);
   const signal = useGet(pageSignal$);
 
   if (!selectedDeviceOption || step === "devices") {
@@ -759,12 +671,7 @@ function ActiveFolderPickerStep({
         options={options}
         onSelectDevice={(option) => {
           detach(
-            selectDevice(
-              option.connection.id,
-              null,
-              option.status === "allowed",
-              signal,
-            ),
+            selectDevice(option.connection.id, null, signal),
             Reason.DomCallback,
           );
         }}
@@ -776,7 +683,6 @@ function ActiveFolderPickerStep({
       <FolderListStep
         deviceOption={selectedDeviceOption}
         browse={browse}
-        accessPending={pendingAccessDevices.has(selectedDeviceOption.device.id)}
         onBack={() => {
           setStep("devices");
         }}
@@ -785,17 +691,6 @@ function ActiveFolderPickerStep({
             browseDirectory(
               selectedDeviceOption.connection.id,
               nextPath,
-              signal,
-            ),
-            Reason.DomCallback,
-          );
-        }}
-        onAllowAccess={() => {
-          detach(
-            allowAccessAndBrowse(
-              selectedDeviceOption.device,
-              selectedDeviceOption.connection.id,
-              null,
               signal,
             ),
             Reason.DomCallback,
@@ -874,12 +769,7 @@ export function ProjectLocalFolderSection({
               return;
             }
             detach(
-              selectDevice(
-                folder.connectionId,
-                folder.path,
-                boundDevice.status === "allowed",
-                signal,
-              ),
+              selectDevice(folder.connectionId, folder.path, signal),
               Reason.DomCallback,
             );
           }}

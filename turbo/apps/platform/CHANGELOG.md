@@ -14,6 +14,34 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1282.0](https://github.com/okou-ai/okou/compare/app-v0.1281.0...app-v0.1282.0) (2026-12-14)
+
+
+### Features
+
+* split chat connectors and remote access into separate sidebars ([#56169](https://github.com/okou-ai/okou/issues/56169)) ([5c8459e](https://github.com/okou-ai/okou/commit/5c8459e4616f61a9f99ff84a95496e9e4a23b1a2))
+
+
+### Bug Fixes
+
+* restore external artifact email invitations ([#56176](https://github.com/okou-ai/okou/issues/56176)) ([415a00e](https://github.com/okou-ai/okou/commit/415a00e3e237f3305e39f127cfca5b070e79b2a1))
+* show custom connector icons on oauth completion ([#55711](https://github.com/okou-ai/okou/issues/55711)) ([d195d98](https://github.com/okou-ai/okou/commit/d195d9816d30f736da0256e6c439906cc966e2a2))
+
+
+### Refactoring
+
+* remove composer image model picker feature switch ([#56178](https://github.com/okou-ai/okou/issues/56178)) ([172ac45](https://github.com/okou-ai/okou/commit/172ac459bc259e5c4546952983c233860b9054cf))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.34.1
+    * @okouai/connectors bumped to 3.32.5
+    * @okouai/core bumped to 8.958.1
+    * @okouai/ui bumped to 1.29.16
+
 ## [0.1281.0](https://github.com/okou-ai/okou/compare/app-v0.1280.0...app-v0.1281.0) (2026-12-14)
 
 
