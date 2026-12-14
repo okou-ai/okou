@@ -161,7 +161,11 @@ describe("hosted website email visibility", () => {
               { status: 429 },
             );
           }
-          const share = { userId: `user_${randomUUID().slice(0, 8)}`, email };
+          const share = {
+            userId: `user_${randomUUID().slice(0, 8)}`,
+            email,
+            role: "viewer",
+          };
           shares.push(share);
           return HttpResponse.json({ share });
         },
