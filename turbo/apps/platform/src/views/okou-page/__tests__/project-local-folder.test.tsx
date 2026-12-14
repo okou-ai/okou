@@ -142,7 +142,9 @@ async function openComputerFolders(): Promise<HTMLElement> {
   click(await findFastControl("button", "Create Project"));
   const dialog = await screen.findByRole("dialog", { name: "Create Project" });
   click(await findFastControl("button", "Local folder (optional)", dialog));
-  click(await findFastControl("button", "Ethan's MacBook Pro", dialog));
+  click(
+    await within(dialog).findByRole("option", { name: "Ethan's MacBook Pro" }),
+  );
   return dialog;
 }
 
@@ -180,7 +182,9 @@ test("creates a local-folder Project from the sidebar dialog and omits the stand
   const dialog = await screen.findByRole("dialog", { name: "Create Project" });
 
   click(await findFastControl("button", "Local folder (optional)", dialog));
-  click(await findFastControl("button", "Ethan's MacBook Pro", dialog));
+  click(
+    await within(dialog).findByRole("option", { name: "Ethan's MacBook Pro" }),
+  );
   click(await findFastControl("button", "Enter path", dialog));
   await fill(
     within(dialog).getByLabelText("Folder path"),
@@ -208,7 +212,7 @@ test("a rejected folder binding keeps the selected path and name available for r
   const dialog = await openComputerFolders();
   click(await findFastControl("button", "dev", dialog));
   await findFastControl("button", "okou", dialog);
-  click(await findFastControl("button", "Select folder", dialog));
+  click(await findFastControl("button", "Select “dev”", dialog));
   await fill(within(dialog).getByLabelText("Project name"), "Release");
   let reject = true;
   context.mocks.api(projectsContract.create, ({ body, respond }) => {
@@ -245,7 +249,9 @@ test("reports an offline computer from the node tunnel instead of falling back t
   click(await findFastControl("button", "Create Project"));
   const dialog = await screen.findByRole("dialog", { name: "Create Project" });
   click(await findFastControl("button", "Local folder (optional)", dialog));
-  click(await findFastControl("button", "Ethan's MacBook Pro", dialog));
+  click(
+    await within(dialog).findByRole("option", { name: "Ethan's MacBook Pro" }),
+  );
 
   await expect(
     within(dialog).findByText("Computer is offline."),
@@ -266,9 +272,12 @@ test("lists a computer's folders through the node tunnel and opens a subfolder",
   await expect(
     findFastControl("button", "okou", dialog),
   ).resolves.toBeInTheDocument();
-  expect(within(dialog).getByText("~/dev")).toBeInTheDocument();
+  click(await findFastControl("button", "~", dialog));
+  await findFastControl("button", "Documents", dialog);
+  click(await findFastControl("button", "dev", dialog));
+  await findFastControl("button", "okou", dialog);
   expect(queryFastControl("button", "Documents", dialog)).toBeNull();
-  click(await findFastControl("button", "Select folder", dialog));
+  click(await findFastControl("button", "Select “dev”", dialog));
   await fill(within(dialog).getByLabelText("Project name"), "Campaign");
   click(await findFastControl("button", "Select folder", dialog));
   await findFastControl("button", "okou", dialog);
@@ -472,7 +481,9 @@ test("offers the existing project instead of creating a duplicate when selecting
   const dialog = await screen.findByRole("dialog", { name: "Create Project" });
 
   click(await findFastControl("button", "Local folder (optional)", dialog));
-  click(await findFastControl("button", "Ethan's MacBook Pro", dialog));
+  click(
+    await within(dialog).findByRole("option", { name: "Ethan's MacBook Pro" }),
+  );
   click(await findFastControl("button", "Enter path", dialog));
   await fill(
     within(dialog).getByLabelText("Folder path"),
@@ -661,7 +672,7 @@ test("searches a project by computer or path and clears it from the new chat", a
   await projectEditor(context, [local, project("Cloud notes")], {
     projectPicker: true,
   });
-  click(await findFastControl("button", "Select project"));
+  click(await findFastControl("button", "Project"));
   const menu = within(
     await screen.findByRole("dialog", { name: "Select project" }),
   );
@@ -680,9 +691,7 @@ test("searches a project by computer or path and clears it from the new chat", a
   await waitFor(() => {
     expect(location.pathname).toBe("/");
   });
-  await expect(
-    findFastControl("button", "Select project"),
-  ).resolves.toBeEnabled();
+  await expect(findFastControl("button", "Project")).resolves.toBeEnabled();
 });
 
 test("shows the existing chat's project and device folder as read-only context", async () => {
@@ -710,10 +719,16 @@ test("starts a project with a device folder from the new chat picker", async () 
   installDesktopDevice();
   mockLoopbackNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
   await projectEditor(context, [], { projectPicker: true });
-  click(await findFastControl("button", "Select project"));
+  click(await findFastControl("button", "Project"));
   click(await findFastControl("button", "New Project"));
   const dialog = await screen.findByRole("dialog", { name: "Create Project" });
   click(await findFastControl("button", "Local folder (optional)", dialog));
-  click(await findFastControl("button", "Ethan's MacBook Pro", dialog));
+  const search =
+    await within(dialog).findByPlaceholderText("Search computers…");
+  await fill(search, "missing");
+  await within(dialog).findByText("No matching devices");
+  await fill(search, "macbook");
+  await within(dialog).findByRole("option", { name: "Ethan's MacBook Pro" });
+  await userEvent.keyboard("{Enter}");
   await expect(within(dialog).findByText("Documents")).resolves.toBeVisible();
 });
