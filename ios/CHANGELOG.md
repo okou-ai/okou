@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.97.0](https://github.com/okou-ai/okou/compare/ios-v0.96.0...ios-v0.97.0) (2026-12-14)
+
+
+### Features
+
+* **ios:** support mcp form elicitation cards in conversations ([#56321](https://github.com/okou-ai/okou/issues/56321)) ([613b59f](https://github.com/okou-ai/okou/commit/613b59fc30b91d2af9f3abe8d1cae308bedbb84d))
+
 ## [0.96.0](https://github.com/okou-ai/okou/compare/ios-v0.95.1...ios-v0.96.0) (2026-12-14)
 
 

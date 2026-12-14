@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.25.1](https://github.com/okou-ai/okou/compare/cli-v11.25.0...cli-v11.25.1) (2026-12-14)
+
+
+### Refactoring
+
+* move run instructions into decision-specific cli help ([#56356](https://github.com/okou-ai/okou/issues/56356)) ([6eba6ef](https://github.com/okou-ai/okou/commit/6eba6ef9361ade8b8082a936d7da6cc8bb5b5487))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.42.0
+    * @okouai/core bumped to 8.965.0
+    * @okouai/pi-agent-runtime bumped to 1.55.25
+
 ## [11.25.0](https://github.com/okou-ai/okou/compare/cli-v11.24.0...cli-v11.25.0) (2026-12-14)
 
 
