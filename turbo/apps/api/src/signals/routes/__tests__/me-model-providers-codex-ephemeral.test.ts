@@ -491,9 +491,17 @@ describe("Codex ephemeral subscription usage routes", () => {
       registerExcluded(olderInDupGroup, "olderDup"),
       http.post(newestInDupGroup.url, async ({ request }) => {
         newestCalls += 1;
-        const body = (await request.json()) as { taskId: string };
+        const body = (await request.json()) as {
+          taskId: string;
+          workload: { argv: string[] };
+        };
         return HttpResponse.json(
-          makeEphemeralResponse(body.taskId, { usedPercent: 27 }),
+          makeEphemeralResponse(body.taskId, {
+            usedPercent: 27,
+            excludeDetails: body.workload.argv.includes(
+              "--exclude-reset-credit-details",
+            ),
+          }),
         );
       }),
     );
@@ -561,7 +569,7 @@ describe("Codex ephemeral subscription usage routes", () => {
           },
         },
       }),
-      [200],
+      [200, 201],
     );
     expect(badAccount.body.provider.subscriptionUsage).toBeNull();
 
@@ -581,7 +589,7 @@ describe("Codex ephemeral subscription usage routes", () => {
           },
         },
       }),
-      [200],
+      [200, 201],
     );
     expect(badTokenRes.body.provider.subscriptionUsage).toBeNull();
 
@@ -872,11 +880,18 @@ describe("Codex ephemeral subscription usage routes", () => {
         [200],
       );
       expect(seenHosts).toHaveLength(1);
-      // Last good cached value (50%) is preserved; second host was never tried.
-      expect(
-        listed.body.modelProviders[0]?.subscriptionUsage?.fiveHour?.usedPercent,
-      ).toBe(50);
+      // Forced refresh fails without retrying the second host.
+      expect(listed.body.modelProviders[0]?.subscriptionUsage).toBeNull();
     }
+    // Cached 50% value from the last successful refresh remains preserved for warm reads.
+    const warmAfterFailedForce = await accept(
+      member.main().list({ headers }),
+      [200],
+    );
+    expect(
+      warmAfterFailedForce.body.modelProviders[0]?.subscriptionUsage?.fiveHour
+        ?.usedPercent,
+    ).toBe(50);
 
     expect(direct.calls).toBe(0);
   });
