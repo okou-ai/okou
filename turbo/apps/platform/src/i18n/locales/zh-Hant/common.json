@@ -2043,7 +2043,6 @@
         "tabDiscover": "發現"
       },
       "find": "查詢連接器…",
-      "findConnections": "搜尋連接器或裝置",
       "title": "連接器"
     },
     "documentTitle": "聊天",
@@ -3024,6 +3023,7 @@
     "memberSettingsDescription": "選擇 Okou 可在你的所有聊天中使用的 {{connector}} 帳號。",
     "permissions": "權限",
     "permissionsDescription": "這些規則適用於你所有聊天和帳號中的此連接器。",
+    "sidebarAccounts_other": "{{count}} 個帳號",
     "totalAccounts": "{{value}} 個帳號"
   },
   "connectors": {

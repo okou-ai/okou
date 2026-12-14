@@ -29,12 +29,13 @@ const resetActiveAccountManager$ = resetSignal();
 
 /** Account management stays on the Chat and shares its composer's lifetime. */
 export function createChatConnectorAccountManagerSignals() {
-  const active$ = state(false);
+  const active$ = state<{ trigger?: HTMLElement } | null>(null);
   const resetOwner$ = resetSignal();
   const open$ = command(
     async (
       { get, set },
       target: ConnectorAccountTarget,
+      trigger: HTMLElement | undefined,
       parentSignal: AbortSignal,
     ) => {
       parentSignal.throwIfAborted();
@@ -47,7 +48,7 @@ export function createChatConnectorAccountManagerSignals() {
         () => {
           set(resetConnectorAccountDialogs$);
           set(setBuiltinConnectorScopeReviewSelection$, null);
-          set(active$, false);
+          set(active$, null);
         },
         { once: true },
       );
@@ -78,7 +79,7 @@ export function createChatConnectorAccountManagerSignals() {
         set(openCustomAccountManager$, result.body, signal);
       }
       set(subscribeBuiltinConnectorChanges$, signal);
-      set(active$, true);
+      set(active$, { trigger });
       return true;
     },
   );
@@ -93,6 +94,10 @@ export function createChatConnectorAccountManagerSignals() {
         get(connectorAccountNamePrompt$)
       ) {
         return false;
+      }
+      const trigger = get(active$)?.trigger;
+      if (trigger?.isConnected) {
+        return trigger;
       }
       return element?.isConnected ? element : false;
     }),

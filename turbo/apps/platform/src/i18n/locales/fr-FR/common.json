@@ -2084,7 +2084,6 @@
         "tabDiscover": "Découvrir"
       },
       "find": "Rechercher des connecteurs...",
-      "findConnections": "Rechercher des connecteurs ou des appareils",
       "title": "Connecteurs"
     },
     "documentTitle": "Discussion",
@@ -3105,6 +3104,9 @@
     "memberSettingsDescription": "Choisissez les comptes {{connector}} qu’Okou peut utiliser dans vos conversations.",
     "permissions": "Autorisations",
     "permissionsDescription": "Ces règles s’appliquent à ce connecteur dans toutes vos discussions et tous vos comptes.",
+    "sidebarAccounts_one": "{{count}} compte",
+    "sidebarAccounts_many": "{{count}} comptes",
+    "sidebarAccounts_other": "{{count}} comptes",
     "totalAccounts": "{{value}} comptes"
   },
   "connectors": {

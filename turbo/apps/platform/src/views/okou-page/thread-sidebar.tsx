@@ -580,12 +580,18 @@ function ThreadBrowserSessionPanel({
   );
 }
 
-function ThreadConnections({ thread }: { readonly thread: ChatPanelSignals }) {
+function ThreadConnections({
+  thread,
+  remote,
+}: {
+  readonly thread: ChatPanelSignals;
+  readonly remote: boolean;
+}) {
   const { t } = useTranslation();
   const close = useSet(thread.sidebar.close$);
   const session = useGet(authenticatedSessionKey$);
   const title = t(($) => {
-    return $.remoteDevices.connections;
+    return remote ? $.connectors.catalog.remoteAccess : $.chat.connectors.title;
   });
   return (
     <aside
@@ -593,7 +599,7 @@ function ThreadConnections({ thread }: { readonly thread: ChatPanelSignals }) {
       className="flex h-full w-full min-h-0 min-w-0 flex-col bg-card"
     >
       <ThreadSidebarHeader title={title} onClose={close} />
-      <ConnectionsPanel key={session} thread={thread} />
+      <ConnectionsPanel key={session} thread={thread} remote={remote} />
     </aside>
   );
 }
@@ -627,8 +633,15 @@ export function ThreadSidebarSlot({
         />
       );
     }
-    case "connections": {
-      return <ThreadConnections key={thread.threadId} thread={thread} />;
+    case "connectors":
+    case "remote-access": {
+      return (
+        <ThreadConnections
+          key={`${thread.threadId}:${target.type}`}
+          thread={thread}
+          remote={target.type === "remote-access"}
+        />
+      );
     }
     case "automations": {
       // Rendered by ChatThreadSidebarPane: the automations body lives in

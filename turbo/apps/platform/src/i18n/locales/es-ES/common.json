@@ -2084,7 +2084,6 @@
         "tabDiscover": "Descubrir"
       },
       "find": "Buscar conectores...",
-      "findConnections": "Buscar conectores o dispositivos",
       "title": "Conectores"
     },
     "documentTitle": "Chat",
@@ -3105,6 +3104,9 @@
     "memberSettingsDescription": "Elige qué cuentas de {{connector}} puede usar Okou en tus chats.",
     "permissions": "Permisos",
     "permissionsDescription": "Estas reglas se aplican a este conector en todos tus chats y cuentas.",
+    "sidebarAccounts_one": "{{count}} cuenta",
+    "sidebarAccounts_many": "{{count}} cuentas",
+    "sidebarAccounts_other": "{{count}} cuentas",
     "totalAccounts": "{{value}} cuentas"
   },
   "connectors": {

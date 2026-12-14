@@ -2043,7 +2043,6 @@
         "tabDiscover": "Temukan"
       },
       "find": "Cari konektor...",
-      "findConnections": "Cari konektor atau perangkat",
       "title": "Konektor"
     },
     "documentTitle": "Chat",
@@ -3024,6 +3023,7 @@
     "memberSettingsDescription": "Pilih akun {{connector}} yang dapat digunakan Okou di semua chat Anda.",
     "permissions": "Izin",
     "permissionsDescription": "Aturan ini berlaku untuk konektor ini di semua chat dan akun Anda.",
+    "sidebarAccounts_other": "{{count}} akun",
     "totalAccounts": "{{value}} akun"
   },
   "connectors": {

@@ -289,8 +289,12 @@ export const chatConnectionsSidebarEnabled$ = computed(async (get) => {
 });
 
 export const openThreadConnections$ = command(
-  ({ get, set }, thread: ChatPanelSignals) => {
-    set(openOnThread$, thread, { type: "connections" }, get(pageSignal$));
+  (
+    { get, set },
+    thread: ChatPanelSignals,
+    type: "connectors" | "remote-access",
+  ) => {
+    set(openOnThread$, thread, { type }, get(pageSignal$));
   },
 );
 

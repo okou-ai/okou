@@ -57,7 +57,7 @@ export interface ComposerConnectorSignals {
   readonly dialogsOpen$: Computed<boolean>;
   readonly openAccountManager$: Command<
     Promise<void>,
-    [ConnectorAccountTarget, AbortSignal]
+    [ConnectorAccountTarget, HTMLElement | undefined, AbortSignal]
   >;
   readonly openAddConnectorsDialog$: Command<void, []>;
   readonly openConnectorPermissions$: Command<void, [BuiltinConnectorBrief]>;
@@ -276,8 +276,13 @@ function createConnectorUiSignals(
     }
   });
   const openAccountManager$ = command(
-    async ({ set }, target: ConnectorAccountTarget, signal: AbortSignal) => {
-      if (await set(chatAccess.accountManager.open$, target, signal)) {
+    async (
+      { set },
+      target: ConnectorAccountTarget,
+      trigger: HTMLElement | undefined,
+      signal: AbortSignal,
+    ) => {
+      if (await set(chatAccess.accountManager.open$, target, trigger, signal)) {
         set(setPopoverOpen$, false);
       }
     },
