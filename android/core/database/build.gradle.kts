@@ -10,10 +10,10 @@ android {
     compileSdkMinor = 2
     buildToolsVersion = "37.0.0"
     defaultConfig { minSdk = 28 }
+    androidResources { enable = false }
     buildFeatures {
         buildConfig = false
         resValues = false
-        androidResources = false
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
