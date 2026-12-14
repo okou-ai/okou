@@ -198,33 +198,30 @@ export function ResourcePreview({
         <span className="sr-only">
           {name} · {label}
         </span>
-        {online ? (
-          <>
-            <span className="inline-flex items-center gap-1">
-              <Cpu size={14} aria-hidden />
-              <span className="sr-only">
-                {t(($) => {
-                  return $.remoteDevices.usage.cpuUsage;
-                })}
-              </span>
-              {data ? `${100 - data.cpuIdle}%` : "—"}
+        {children}
+        {online && data && (
+          <span className="inline-flex items-center gap-1">
+            <Cpu size={14} aria-hidden />
+            <span className="sr-only">
+              {t(($) => {
+                return $.remoteDevices.usage.cpuUsage;
+              })}
             </span>
-            <span className="inline-flex items-center gap-1">
-              <MemoryStick size={14} aria-hidden />
-              <span className="sr-only">
-                {t(($) => {
-                  return $.remoteDevices.usage.memoryUsage;
-                })}
-              </span>
-              {data && data.memoryTotal > 0
-                ? `${usedPercent(data.memoryAvailable, data.memoryTotal)}%`
-                : "—"}
-            </span>
-            {children}
-          </>
-        ) : (
-          label
+            {100 - data.cpuIdle}%
+          </span>
         )}
+        {online && data && data.memoryTotal > 0 && (
+          <span className="inline-flex items-center gap-1">
+            <MemoryStick size={14} aria-hidden />
+            <span className="sr-only">
+              {t(($) => {
+                return $.remoteDevices.usage.memoryUsage;
+              })}
+            </span>
+            {usedPercent(data.memoryAvailable, data.memoryTotal)}%
+          </span>
+        )}
+        {!children && (!online || !data) && label}
       </PopoverTrigger>
       <PopoverContent
         aria-label={`${name} · ${label}`}

@@ -1187,7 +1187,7 @@ function DeviceStatus({
       <NetworkQuality ms={host.ablyLatencyMs} />
     ) : null;
   return (
-    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground empty:hidden">
+    <span className="col-start-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground empty:hidden">
       {host && (
         <span className="inline-flex items-center gap-1.5">
           <span
@@ -1247,7 +1247,7 @@ function DeviceCardContent({
   const Icon = connectionIcons[paired?.kind ?? "desktop"];
   return (
     <>
-      <div className="flex h-14 items-center gap-2.5 px-5">
+      <div className="grid flex-1 grid-cols-[auto_minmax(0,1fr)] content-center items-center gap-x-2.5 gap-y-1.5 px-5 py-4">
         <Icon size={20} className="shrink-0" aria-hidden />
         <span
           className="min-w-0 flex-1 truncate text-sm font-medium"
@@ -1255,10 +1255,10 @@ function DeviceCardContent({
         >
           {device.displayName}
         </span>
-        <SharingLabel device={device} />
-      </div>
-      <div className="flex min-h-11 flex-1 flex-wrap items-center gap-x-2 gap-y-1 border-t border-border/50 py-1.5 pl-5 pr-2">
         <DeviceStatus device={device} paired={paired} />
+      </div>
+      <div className="flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 border-t border-border/50 py-1.5 pl-5 pr-2">
+        <SharingLabel device={device} />
         <div className="ml-auto flex min-w-0 items-center gap-1">
           {device.services ? (
             <ServicePermissionButton device={device} summary={row.summary} />

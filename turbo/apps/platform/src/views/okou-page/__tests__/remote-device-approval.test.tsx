@@ -1260,9 +1260,8 @@ test("owners can inspect live resources with all agent permissions denied", asyn
   await screen.findByText("88%");
   const preview = await findFastControl(
     "button",
-    /Build Mac.*Resources.*50%.*88%/,
+    /Build Mac.*Resources.*37 ms.*50%.*88%/,
   );
-  expect(within(preview).getByText("37 ms")).toBeInTheDocument();
   expect(screen.queryByText("↑ Upload")).not.toBeInTheDocument();
   await user.hover(preview);
   const details = within(
@@ -1321,7 +1320,8 @@ test("a missing resource endpoint leaves the machine online and management acces
     path: "/connectors?scope=remote-control",
   });
   const trigger = await screen.findByTitle("Resources unavailable");
-  expect(trigger).toHaveTextContent("—");
+  expect(trigger).toHaveTextContent("37 ms");
+  expect(trigger).not.toHaveTextContent(/CPU usage|Memory usage|—/);
   expect(screen.getByText("Online")).toBeInTheDocument();
   await user.click(trigger);
   await screen.findByText("Resources unavailable");
