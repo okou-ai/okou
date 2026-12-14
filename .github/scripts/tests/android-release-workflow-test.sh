@@ -455,9 +455,13 @@ assert 'continue-on-error' not in jvm_step
 assert {'build', 'build-test'} <= set(android['ci-gate-android']['needs'])
 build_step, = (step for step in build_steps if step.get('name') == 'Run source checks and lint')
 assert 'continue-on-error' not in build_step
-core_api_count_step, = (step for step in build_steps if step.get('name') == 'Check :core:api JVM test class size')
-assert core_api_count_step['run'] == 'python3 android/scripts/check-jvm-test-counts.py android/core/api/build/test-results/test'
-assert build_steps.index(build_step) < build_steps.index(core_api_count_step)
+core_count_step, = (step for step in build_steps if step.get('name') == 'Check core JVM test class size')
+assert core_count_step['run'] == (
+    'python3 android/scripts/check-jvm-test-counts.py '
+    'android/core/api/build/test-results/test '
+    'android/core/auth/build/test-results/testDebugUnitTest'
+)
+assert build_steps.index(build_step) < build_steps.index(core_count_step)
 device_steps = android['instrumentation']['steps']
 device_step, = (step for step in device_steps if step.get('name') == 'Run Debug device test shard')
 debug_artifact, = (step for job in android.values() for step in job['steps']
@@ -602,8 +606,9 @@ fi
     assert result.stdout.splitlines() == [
         'scripts/gradle.test.py',
         'scripts/generate-open-source-licenses.test.py',
-        'spotlessCheck', ':core:api:test', ':app:testDebugUnitTest', ':core:database:lintDebug',
-        ':app:lintDebug', ':app:assembleDebug', '--no-daemon',
+        'spotlessCheck', ':core:api:test', ':core:auth:testDebugUnitTest', ':app:testDebugUnitTest',
+        ':core:auth:lintDebug', ':core:database:lintDebug', ':app:lintDebug', ':app:assembleDebug',
+        '--no-daemon',
         '--exclude-task', ':app:testDebugUnitTest', '--exclude-task', ':app:assembleDebug', '--stacktrace',
     ], result.stdout
     local = subprocess.check_output(['bash', 'scripts/check.sh'], cwd=work, env=env, text=True).splitlines()
@@ -616,8 +621,8 @@ fi
         for heap in ('2304m', '3072m', '4g')
     }, local
     assert local[3:] == [
-        'spotlessCheck', ':core:api:test', ':app:testDebugUnitTest', ':core:database:lintDebug',
-        ':app:lintDebug', ':app:assembleDebug',
+        'spotlessCheck', ':core:api:test', ':core:auth:testDebugUnitTest', ':app:testDebugUnitTest',
+        ':core:auth:lintDebug', ':core:database:lintDebug', ':app:lintDebug', ':app:assembleDebug',
     ], local
     assert '--no-daemon' not in local, local
 

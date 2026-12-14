@@ -202,7 +202,8 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
             noBackupFilesDir.resolve("$name.preferences_pb")
         }
 
-    open fun createAuthentication(): Authentication = ClerkAuthentication(this)
+    open fun createAuthentication(): Authentication =
+        ClerkAuthentication(this, BuildConfig.CLERK_PUBLISHABLE_KEY)
 
     protected open fun createPushRegistrar(): AndroidPushRegistrar {
         val store =

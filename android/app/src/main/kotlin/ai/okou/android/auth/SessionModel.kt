@@ -597,11 +597,12 @@ class SessionModel(
                 val updated = authentication.state.value
                 if (!updated.session.sameSignIn(session) || taps.pending.value?.id != pending.id)
                     return@launch
+                val updatedSession = updated.session
                 if (
                     !updated.failed &&
                         updated.complete &&
-                        updated.session?.active == true &&
-                        updated.session.workspaceId == pending.workspaceId
+                        updatedSession?.active == true &&
+                        updatedSession.workspaceId == pending.workspaceId
                 ) {
                     reconcile(
                         updated,
