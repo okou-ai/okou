@@ -39,7 +39,6 @@ import {
   remoteDeviceDirectory$,
 } from "../../signals/remote-devices.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { ProjectFolderIcon, projectNameParts } from "./project-icon.tsx";
 
 export function useProjectPicker() {
   return (
@@ -147,7 +146,7 @@ function ProjectSummary({
   const { connectionId, path } = project;
   return (
     <>
-      <ProjectFolderIcon name={project.name} />
+      <Folder size={16} className="shrink-0" aria-hidden />
       <span
         className={
           !nameOnly && connectionId && path
@@ -155,7 +154,7 @@ function ProjectSummary({
             : "truncate"
         }
       >
-        {projectNameParts(project.name).text}
+        {project.name}
       </span>
       {!nameOnly && connectionId && path && (
         <>
@@ -247,11 +246,9 @@ function ProjectOptions({ picker }: { picker: ComposerProjectSignals }) {
                 />
               }
             >
-              <ProjectFolderIcon name={project.name} />
+              <Folder size={16} className="shrink-0" aria-hidden />
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="truncate">
-                  {projectNameParts(project.name).text}
-                </span>
+                <span className="truncate">{project.name}</span>
                 {displayPath && (
                   <span className="text-xs">
                     <ProjectLocation path={displayPath} device={device} />

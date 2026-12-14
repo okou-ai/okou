@@ -82,20 +82,19 @@ test("projects-044 Removing the Launch chip keeps the message and sends it outsi
   await expect(findComposerEditor()).resolves.toHaveTextContent(text);
   await confirmSent(ws, null, text);
 });
-test("projects-045 The Coffee chip and current menu option display the folder emoji separately from its name", async () => {
+test("projects-045 The composer chip and current menu option show the full Project name including its emoji", async () => {
   const coffee = project("☕ Coffee");
   await projectEditor(context, [coffee], { path: "/projects/" + coffee.id });
-  const remove = await screen.findByLabelText("Remove ☕ Coffee"),
-    chip = remove.parentElement!;
-  expect(within(chip).getByText("☕")).toBeVisible();
-  expect(within(chip).getByText("Coffee")).toBeVisible();
+  const chip = await screen.findByLabelText("Remove ☕ Coffee");
+  expect(within(chip).getByText(coffee.name)).toBeVisible();
   await clickComposerAddMenuItem("Project");
-  const selected = await screen.findByText("Coffee", {
-    selector: '[role="menuitemradio"] span.truncate',
-  });
-  const row = selected.closest('[role="menuitemradio"]')!;
-  expect(within(row as HTMLElement).getByText("☕")).toBeVisible();
-  expect(row).toHaveAttribute("aria-disabled", "true");
+  const menu = within(await screen.findByRole("menu", { name: "Project" }));
+  const selected = menu.getByText(coffee.name);
+  expect(selected).toBeVisible();
+  expect(selected.closest('[role="menuitemradio"]')).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
 });
 test("projects-046 A message entered on Home waits for its new Campaign project to be confirmed before sending", async () => {
   const gate = context.mocks.deferred<void>();
@@ -412,16 +411,19 @@ test("prompt-link-018 A file-only handoff opens a chat with the privately import
 });
 
 test("the project picker keeps the draft and sends it to the selected cloud project", async () => {
-  const campaign = project("Campaign");
+  const campaign = project("⏰ Campaign");
   const ws = await projectEditor(context, [campaign], { projectPicker: true });
   const message = "Prepare the spring campaign";
   await fill(await findComposerEditor(), message);
   click(await findFastControl("button", "Project"));
   const picker = await screen.findByRole("dialog", { name: "Select project" });
-  click(await findFastControl("button", "Campaign", picker));
+  click(await findFastControl("button", campaign.name, picker));
   await waitFor(() => {
     expect(location.pathname).toBe("/projects/" + campaign.id);
   });
-  await expect(findComposerEditor()).resolves.toHaveTextContent(message);
+  const editor = await findComposerEditor();
+  const composer = editor.closest<HTMLElement>("[data-chat-composer]")!;
+  expect(within(composer).getByText(campaign.name)).toBeVisible();
+  expect(editor).toHaveTextContent(message);
   await confirmSent(ws, campaign.id, message);
 });
