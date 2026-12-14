@@ -44,10 +44,8 @@ import {
 import { workflowAutomationColumns } from "./autonomy-budget-schema.service";
 import type { AutomationRow } from "./workflow-automation-enqueue.service";
 import { runWorkflowAutomationNow$ } from "./workflow-automation-run.service";
-import { classifyGmailHistoryReadError } from "./gmail-error";
 import {
   GmailAutomationAlreadyAdmittedError,
-  GmailAutomationBindingChangedError,
   GmailAutomationSourceChangedError,
 } from "./workflow-gmail-queue.service";
 import type { WorkflowAutomationContext } from "./workflow-automation-context.service";
@@ -152,7 +150,10 @@ const pubSubPushSchema = object({
 
 const gmailPubSubDataSchema = object({
   emailAddress: string(),
-  historyId: union([string(), number().int().nonnegative()]).transform(String),
+  historyId: union([
+    string().regex(/^\d{1,64}$/),
+    number().int().nonnegative(),
+  ]).transform(String),
 });
 
 interface GmailHistoryMessageEvent {
@@ -180,7 +181,7 @@ type GmailHistoryResult =
       readonly messagesAdded: readonly GmailHistoryMessageEvent[];
       readonly labelsAdded: readonly GmailHistoryMessageEvent[];
     }
-  | ReturnType<typeof classifyGmailHistoryReadError>;
+  | { readonly kind: "error"; readonly status: number };
 
 const renewGmailPhysicalScopes$ = command(
   async (
@@ -237,7 +238,7 @@ async function listGmailHistory(
     signal.throwIfAborted();
 
     if (result.kind !== "ok") {
-      return classifyGmailHistoryReadError(result.status, result.message);
+      return { kind: "error", status: result.status };
     }
 
     for (const history of result.value.history ?? []) {
@@ -486,10 +487,6 @@ function decodePubSubPush(rawBody: string):
   };
 }
 
-type GmailPubSubPushResult =
-  | GooglePubSubResult
-  | { readonly kind: "retryable_error"; readonly message: string };
-
 type DecodedGmailPubSubPush = Extract<
   ReturnType<typeof decodePubSubPush>,
   { readonly kind: "ok" }
@@ -506,15 +503,10 @@ type GmailLabelEventAutomationRow = GmailEventAutomationRow & {
   readonly config: GmailLabelAppliedEventConfig;
 };
 
-type GmailDispatchStateResult =
-  | {
-      readonly kind: "ok";
-      readonly dispatched: number;
-      readonly duplicates: number;
-      readonly needsRewatch?: boolean;
-    }
-  | { readonly kind: "run_error"; readonly message: string }
-  | { readonly kind: "retryable_error"; readonly message: string };
+interface GmailDispatchStateResult {
+  readonly dispatched: number;
+  readonly duplicates: number;
+}
 
 const loadGmailWatchStates$ = command(
   async (
@@ -849,7 +841,7 @@ const dispatchGmailNewMessageHistoryEvent$ = command(
     );
     signal.throwIfAborted();
     if (!message || !messageIsInbound(message)) {
-      return { kind: "ok", dispatched: 0, duplicates: 0 };
+      return { dispatched: 0, duplicates: 0 };
     }
 
     let dispatched = 0;
@@ -885,17 +877,11 @@ const dispatchGmailNewMessageHistoryEvent$ = command(
         signal,
       );
       signal.throwIfAborted();
-      if (typeof result !== "string") {
-        return {
-          kind: "run_error",
-          message: "Failed to start Gmail event workflow run",
-        };
-      }
       dispatched += result === "dispatched" ? 1 : 0;
       duplicates += result === "duplicate" ? 1 : 0;
     }
 
-    return { kind: "ok", dispatched, duplicates };
+    return { dispatched, duplicates };
   },
 );
 
@@ -919,7 +905,7 @@ const dispatchGmailLabelAppliedHistoryEvent$ = command(
       isGmailLabelAppliedAutomation,
     );
     if (labelAutomations.length === 0 || args.event.labelIds.length === 0) {
-      return { kind: "ok", dispatched: 0, duplicates: 0 };
+      return { dispatched: 0, duplicates: 0 };
     }
 
     const matchingAutomations: {
@@ -951,7 +937,7 @@ const dispatchGmailLabelAppliedHistoryEvent$ = command(
       }
     }
     if (matchingAutomations.length === 0) {
-      return { kind: "ok", dispatched: 0, duplicates: 0 };
+      return { dispatched: 0, duplicates: 0 };
     }
 
     const messageStartedAt = now();
@@ -965,7 +951,7 @@ const dispatchGmailLabelAppliedHistoryEvent$ = command(
     );
     const messageFinishedAt = now();
     if (!message) {
-      return { kind: "ok", dispatched: 0, duplicates: 0 };
+      return { dispatched: 0, duplicates: 0 };
     }
 
     let dispatched = 0;
@@ -992,17 +978,11 @@ const dispatchGmailLabelAppliedHistoryEvent$ = command(
         signal,
       );
       signal.throwIfAborted();
-      if (typeof result !== "string") {
-        return {
-          kind: "run_error",
-          message: "Failed to start Gmail event workflow run",
-        };
-      }
       dispatched += result === "dispatched" ? 1 : 0;
       duplicates += result === "duplicate" ? 1 : 0;
     }
 
-    return { kind: "ok", dispatched, duplicates };
+    return { dispatched, duplicates };
   },
 );
 
@@ -1045,9 +1025,6 @@ const dispatchGmailHistoryEvents$ = command(
         },
         signal,
       );
-      if (result.kind !== "ok") {
-        return result;
-      }
       dispatched += result.dispatched;
       duplicates += result.duplicates;
     }
@@ -1068,14 +1045,11 @@ const dispatchGmailHistoryEvents$ = command(
         },
         signal,
       );
-      if (result.kind !== "ok") {
-        return result;
-      }
       dispatched += result.dispatched;
       duplicates += result.duplicates;
     }
 
-    return { kind: "ok", dispatched, duplicates };
+    return { dispatched, duplicates };
   },
 );
 
@@ -1105,7 +1079,6 @@ const dispatchGmailWatchState$ = command(
     { set },
     args: {
       readonly state: GmailWatchStateRow;
-      readonly access: GmailAccess | null;
       readonly decoded: DecodedGmailPubSubPush;
       readonly sourceTiming: AutomationEventSourceTiming;
       readonly apiStartTime: number;
@@ -1113,10 +1086,27 @@ const dispatchGmailWatchState$ = command(
     signal: AbortSignal,
   ): Promise<GmailDispatchStateResult> => {
     const db = set(writeDb$);
-    const access = args.access;
+    const access = await set(loadGmailDispatchAccess$, args.state, signal);
     if (!access) {
-      return { kind: "ok", dispatched: 0, duplicates: 0 };
+      return { dispatched: 0, duplicates: 0 };
     }
+
+    // Consume the notification before doing fallible work. This attempt reads
+    // from the previous cursor, but a later push must not replay a failed batch.
+    await db
+      .update(gmailWatchStates)
+      .set({
+        lastHistoryId: args.decoded.historyId,
+        needsRewatch: false,
+        updatedAt: nowDate(),
+      })
+      .where(
+        and(
+          eq(gmailWatchStates.id, args.state.id),
+          sql`${gmailWatchStates.lastHistoryId}::numeric < ${args.decoded.historyId}::numeric`,
+        ),
+      );
+    signal.throwIfAborted();
 
     const history = await args.sourceTiming.measure(
       "api_dispatch_pre_create_agent_automation_event_load_external_events",
@@ -1131,24 +1121,25 @@ const dispatchGmailWatchState$ = command(
       },
     );
     signal.throwIfAborted();
-    if (history.kind === "stale_cursor") {
-      return { kind: "ok", dispatched: 0, duplicates: 0, needsRewatch: true };
-    }
-    if (history.kind === "retryable_error") {
-      // Pub/Sub owns redelivery. Keep the cursor until every history page and
-      // its events have been processed; request logs retain the HTTP 503.
-      return {
-        kind: "retryable_error",
-        message:
-          "Gmail history is temporarily unavailable; retry this notification",
-      };
-    }
-    if (history.kind === "gmail_error") {
+    if (history.kind === "error") {
+      if (history.status === 404) {
+        await set(
+          ensureGmailWatchForUser$,
+          {
+            orgId: args.state.orgId,
+            userId: args.state.userId,
+            connectorId: args.state.connectorId,
+            forceRefresh: true,
+          },
+          signal,
+        );
+        return { dispatched: 0, duplicates: 0 };
+      }
       log.warn("Gmail history lookup failed", {
         watchStateId: args.state.id,
         status: history.status,
       });
-      return { kind: "ok", dispatched: 0, duplicates: 0 };
+      return { dispatched: 0, duplicates: 0 };
     }
 
     const automations = await args.sourceTiming.measure(
@@ -1158,7 +1149,7 @@ const dispatchGmailWatchState$ = command(
       },
     );
     signal.throwIfAborted();
-    const result = await set(
+    return await set(
       dispatchGmailHistoryEvents$,
       {
         state: args.state,
@@ -1171,21 +1162,6 @@ const dispatchGmailWatchState$ = command(
       },
       signal,
     );
-    if (result.kind !== "ok") {
-      return result;
-    }
-
-    await db
-      .update(gmailWatchStates)
-      .set({
-        lastHistoryId: args.decoded.historyId,
-        needsRewatch: false,
-        updatedAt: nowDate(),
-      })
-      .where(eq(gmailWatchStates.id, args.state.id));
-    signal.throwIfAborted();
-
-    return result;
   },
 );
 
@@ -1203,9 +1179,7 @@ const startGmailWorkflowRun$ = command(
       readonly apiStartTime: number;
     },
     signal: AbortSignal,
-  ): Promise<
-    "dispatched" | "duplicate" | "skipped" | { readonly kind: "run_error" }
-  > => {
+  ): Promise<"dispatched" | "duplicate" | "skipped"> => {
     const runInput = await args.timing.measure(
       "api_dispatch_pre_create_agent_automation_event_build_run_input",
       () => {
@@ -1267,37 +1241,9 @@ const startGmailWorkflowRun$ = command(
       if (started.error instanceof GmailAutomationAlreadyAdmittedError) {
         return "duplicate";
       }
-      if (started.error instanceof GmailAutomationBindingChangedError) {
-        // Pub/Sub retries from the unchanged watch history cursor.
-        return { kind: "run_error" };
-      }
       throw started.error;
     }
     return "dispatched";
-  },
-);
-
-const repairRequestedGmailWatch$ = command(
-  async (
-    { set },
-    args: {
-      readonly state: GmailWatchStateRow;
-      readonly needsRewatch: boolean;
-    },
-    signal: AbortSignal,
-  ) => {
-    if (args.needsRewatch) {
-      await set(
-        ensureGmailWatchForUser$,
-        {
-          orgId: args.state.orgId,
-          userId: args.state.userId,
-          connectorId: args.state.connectorId,
-          forceRefresh: true,
-        },
-        signal,
-      );
-    }
   },
 );
 
@@ -1310,7 +1256,7 @@ export const dispatchGmailPubSubPush$ = command(
       readonly apiStartTime: number;
     },
     signal: AbortSignal,
-  ): Promise<GmailPubSubPushResult> => {
+  ): Promise<GooglePubSubResult> => {
     const auth = await verifyGooglePubSubPush(
       "gmail",
       args.authorization,
@@ -1349,28 +1295,30 @@ export const dispatchGmailPubSubPush$ = command(
     let duplicates = 0;
 
     for (const state of states) {
-      const access = await set(loadGmailDispatchAccess$, state, signal);
-      const result = await set(
-        dispatchGmailWatchState$,
-        {
-          state,
-          access,
-          decoded,
-          sourceTiming: sourceTiming.fork(),
-          apiStartTime: args.apiStartTime,
-        },
+      const result = await settle(
+        set(
+          dispatchGmailWatchState$,
+          {
+            state,
+            decoded,
+            sourceTiming: sourceTiming.fork(),
+            apiStartTime: args.apiStartTime,
+          },
+          signal,
+        ),
         signal,
       );
-      if (result.kind !== "ok") {
-        return result;
+      if (!result.ok) {
+        // A failed watch must not cause Pub/Sub to redeliver every watch.
+        log.warn("Gmail push dropped for watch", {
+          watchStateId: state.id,
+          errorName:
+            result.error instanceof Error ? result.error.name : "unknown",
+        });
+        continue;
       }
-      await set(
-        repairRequestedGmailWatch$,
-        { state, needsRewatch: result.needsRewatch === true },
-        signal,
-      );
-      dispatched += result.dispatched;
-      duplicates += result.duplicates;
+      dispatched += result.value.dispatched;
+      duplicates += result.value.duplicates;
     }
 
     return {
