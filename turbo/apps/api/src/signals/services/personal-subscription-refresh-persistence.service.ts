@@ -68,11 +68,6 @@ export interface PersonalSubscriptionMutationReceipt {
   readonly disconnectedAt: Date | null;
 }
 
-export interface PersonalSubscriptionRefreshUsageCacheUpdate {
-  readonly kind: "clear-codex-auth-recovery";
-  readonly earlyRefreshRetryAfterMs?: number;
-}
-
 interface EncryptedPersonalSubscriptionSecretWrite {
   readonly name: string;
   readonly encryptedValue: string;
@@ -158,17 +153,9 @@ function encryptedSecretValuesSql(
   return sql.join(valueRows, sql`, `);
 }
 
-function refreshedSubscriptionUsageCacheSql(
-  update: PersonalSubscriptionRefreshUsageCacheUpdate | undefined,
-) {
-  if (!update) {
-    return undefined;
-  }
+function clearedUsageReadStateSql() {
   const cache = modelProviderAccounts.subscriptionUsageCache;
-  if (update.earlyRefreshRetryAfterMs !== undefined) {
-    return sql`(coalesce(${cache}, '{}'::jsonb) - ARRAY['pendingRead', 'codexAuthRetryAfterMs', 'codexRefreshRequestedAtMs']::text[]) || ${sql.param({ codexEarlyRefreshRetryAfterMs: update.earlyRefreshRetryAfterMs }, cache)}::jsonb`;
-  }
-  return sql`CASE WHEN ${cache} IS NULL THEN NULL ELSE nullif(${cache} - ARRAY['pendingRead', 'codexAuthRetryAfterMs', 'codexRefreshRequestedAtMs', 'codexEarlyRefreshRetryAfterMs']::text[], '{}'::jsonb) END`;
+  return sql`CASE WHEN ${cache} IS NULL THEN NULL ELSE nullif(${cache} - ARRAY['pendingRead', 'usageRetryAfterMs']::text[], '{}'::jsonb) END`;
 }
 
 /**
@@ -187,7 +174,9 @@ export const persistPersonalSubscriptionRefresh$ = command(
       readonly clearReconnectState?: boolean;
       readonly tokenExpiresAt: Date;
       readonly secretWrites: readonly PersonalSubscriptionSecretWrite[];
-      readonly subscriptionUsageCacheUpdate?: PersonalSubscriptionRefreshUsageCacheUpdate;
+      // Strips in-flight pendingRead and usageRetryAfterMs atomically on
+      // rotation; omitted by Antigravity whose renewal runs inside a read.
+      readonly clearUsageReadState?: boolean;
       readonly featureSwitchContext: FeatureSwitchContext;
     },
     signal: AbortSignal,
@@ -222,9 +211,6 @@ export const persistPersonalSubscriptionRefresh$ = command(
           .where(matchingRefreshSecretCondition(args.expectedRefreshSecret))
           .for("share", { of: modelProviderAccountSecrets }),
       );
-    const subscriptionUsageCacheSql = refreshedSubscriptionUsageCacheSql(
-      args.subscriptionUsageCacheUpdate,
-    );
     const updatedAccount = db.$with("refreshed_subscription_account").as(
       db
         .update(modelProviderAccounts)
@@ -233,8 +219,8 @@ export const persistPersonalSubscriptionRefresh$ = command(
           ...(args.clearReconnectState === true
             ? { needsReconnect: false, lastRefreshErrorCode: null }
             : {}),
-          ...(subscriptionUsageCacheSql
-            ? { subscriptionUsageCache: subscriptionUsageCacheSql }
+          ...(args.clearUsageReadState === true
+            ? { subscriptionUsageCache: clearedUsageReadStateSql() }
             : {}),
           updatedAt: nowDate(),
         })

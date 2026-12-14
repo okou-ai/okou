@@ -21,7 +21,7 @@ import {
   invalidateCodexResetCreditExpiry,
   prepareCodexResetCreditExpiryRead,
 } from "./codex-reset-credit-expiry.service";
-import { codexInitialAuthRejectedCache } from "./subscription-usage-cache";
+import { usageAuthRetryAfterMs } from "./subscription-usage-cache";
 import { logger } from "../../lib/log";
 import { now } from "../../lib/time";
 import { settle, throwIfAbort } from "../utils";
@@ -94,7 +94,7 @@ export const importCodexAuthJson$ = command(
               accountEmail:
                 usageMetadata?.accountEmail ??
                 extractCodexAccountEmailFromIdToken(parsed.idToken),
-              tokenExpiresAt: parsed.tokenExpiresAt,
+              tokenExpiresAt: usageAuthRejected ? null : parsed.tokenExpiresAt,
               workspaceName:
                 usageMetadata?.workspaceName ?? parsed.workspaceName,
               planType: usageMetadata?.planType ?? parsed.planType,
@@ -107,8 +107,9 @@ export const importCodexAuthJson$ = command(
                   }
                 : usageAuthRejected
                   ? {
-                      subscriptionUsageCache:
-                        codexInitialAuthRejectedCache(now()),
+                      subscriptionUsageCache: {
+                        usageRetryAfterMs: usageAuthRetryAfterMs(now()),
+                      },
                     }
                   : {}),
             },

@@ -2394,9 +2394,18 @@ describe("DB-backed subscription usage cache", () => {
     );
     expect(cron.body.refreshed).toBe(1);
 
-    // Now let the stale read complete with 401; its revoked claim must not poison cache.
+    // Now let the stale read complete with 401; its revoked claim must not poison cache or tokenExpiresAt.
     releaseStale.resolve();
     await inFlightRead;
+
+    // Next cron run stays a no-op: the stale 401 did not overwrite the rotated 10-day tokenExpiresAt.
+    const postStaleCron = await accept(
+      isolated(cronRefreshCodexTokensContract).refresh({
+        headers: { authorization: "Bearer usage-cache-cron-secret" },
+      }),
+      [200],
+    );
+    expect(postStaleCron.body.checked).toBe(0);
 
     // An immediate automatic list read (without advancing 60 minutes) must use the new token.
     const fresh = await accept(
