@@ -1474,12 +1474,16 @@ function signPresignedGetUrl(
 
 // The Node SDK merges both default profile files even with explicit R2 keys.
 // Check their presence once per environment and leave parsing to the SDK.
-function hasDefaultAwsProfile() {
+function needsDefaultAwsProfileLookup() {
   if (currentRequestRuntime()) {
     return false;
   }
-  const home = optionalEnv("HOME") ?? optionalEnv("USERPROFILE") ?? homedir();
-  const directory = join(home, ".aws");
+  const home = optionalEnv("HOME") ?? optionalEnv("USERPROFILE");
+  // The SDK resolves HOMEDRIVE + HOMEPATH before consulting os.homedir().
+  if (!home && optionalEnv("HOMEPATH")) {
+    return true;
+  }
+  const directory = join(home ?? homedir(), ".aws");
   return (
     existsSync(join(directory, "config")) ||
     existsSync(join(directory, "credentials"))
@@ -1508,7 +1512,7 @@ const contentBundleSigning = envSingleton(() => {
     optionalEnv("AWS_SHARED_CREDENTIALS_FILE") ||
     optionalEnv("AWS_USE_FIPS_ENDPOINT") === "true" ||
     optionalEnv("AWS_USE_DUALSTACK_ENDPOINT") === "true" ||
-    hasDefaultAwsProfile();
+    needsDefaultAwsProfileLookup();
   const config = {
     ...s3Settings(),
     endpoint: internalS3Endpoint(),

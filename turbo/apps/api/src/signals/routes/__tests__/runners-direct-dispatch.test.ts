@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, parse } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import {
@@ -608,10 +608,10 @@ function acceptedResponse(dispatch: CapturedDispatch): Response {
 }
 
 describe("Direct Runner dispatch", () => {
-  it(
-    "runners-direct-dispatch-007 persists preparation failure and releases admission before another Run",
+  it.each(["HOME", "HOMEPATH"])(
+    "runners-direct-dispatch-007 persists signing failure with a profile under %s and releases admission before another Run",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
+    async (source) => {
       // The default profile can select SDK signing without an explicit AWS_PROFILE.
       const home = await mkdtemp(join(tmpdir(), "bundle-signing-"));
       onTestFinished(() => {
@@ -623,6 +623,13 @@ describe("Direct Runner dispatch", () => {
         "[default]\nresponse_checksum_validation = when_required\n",
       );
       mockR2BundleSigning(home);
+      if (source === "HOMEPATH") {
+        const { root } = parse(home);
+        mockOptionalEnv("HOME", undefined);
+        mockOptionalEnv("USERPROFILE", undefined);
+        mockOptionalEnv("HOMEDRIVE", root);
+        mockOptionalEnv("HOMEPATH", home.slice(root.length));
+      }
       const setup = await setupDispatchWorkspace();
       await setup.registry.registerRunner({ heartbeatGeneration: 2 });
 
