@@ -382,6 +382,8 @@ async fn ably_tunnel_wake_sessions_close_as_revoked_or_shutdown() {
         })),
         ..Default::default()
     };
+    let config_path = temp_home.path().join("node.json");
+    let live_config = config_path.clone();
     let stop_node = shutdown.clone();
     let ws_task = tokio::spawn(async move {
         let (tcp, _) = ws_listener.accept().await.unwrap();
@@ -444,6 +446,12 @@ async fn ably_tunnel_wake_sessions_close_as_revoked_or_shutdown() {
                 revoked_reason = closed_rx.recv().await;
                 send_channel_message(&mut ws, &channel_for_ws, tunnel_wake("b")).await;
                 up_rx.recv().await.unwrap();
+                assert!(
+                    okou_node::instance::status(&live_config)
+                        .unwrap()
+                        .unwrap()
+                        .connected
+                );
                 stop_node.cancel();
             } else if msg.action == action::CLOSE {
                 break;
@@ -504,6 +512,7 @@ async fn ably_tunnel_wake_sessions_close_as_revoked_or_shutdown() {
         Duration::from_secs(15),
         run_node(
             NodeRuntimeOptions {
+                config_path: config_path.clone(),
                 api_url: api_server.base_url(),
                 token_manager: Arc::new(
                     TokenManager::static_token("okou_gw_test".to_string()).unwrap(),
@@ -523,6 +532,7 @@ async fn ably_tunnel_wake_sessions_close_as_revoked_or_shutdown() {
     .expect("node should stop once the second tunnel is up");
     assert!(run_res.is_ok(), "unexpected error: {run_res:?}");
 
+    assert!(okou_node::instance::status(&config_path).unwrap().is_none());
     let (revoked_reason, mut closed_rx) = ws_task.await.unwrap();
     assert_eq!(revoked_reason.as_deref(), Some("access_revoked"));
     let stopped_reason = tokio::time::timeout(Duration::from_secs(5), closed_rx.recv())

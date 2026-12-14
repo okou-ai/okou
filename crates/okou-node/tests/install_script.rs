@@ -759,11 +759,11 @@ fn upgrade_reuses_the_enrolled_host_and_installed_service() {
     fs::create_dir_all(service.parent().unwrap()).unwrap();
     fs::write(&service, "previous service").unwrap();
 
-    let run = |command| {
+    let run = |command: &str| {
         let output = Command::new(env!("CARGO_BIN_EXE_okou-node"))
             .env_clear()
             .env("HOME", home.path())
-            .arg(command)
+            .args(command.split_whitespace())
             .output()
             .unwrap();
         assert!(output.status.success(), "{output:?}");
@@ -776,7 +776,7 @@ fn upgrade_reuses_the_enrolled_host_and_installed_service() {
             .lines()
             .any(|line| line.starts_with("Enrolled:") && line.ends_with("yes"))
     );
-    run("install");
+    run("install --no-start");
     assert!(fs::read_to_string(&service).unwrap().contains("okou-node"));
     run("uninstall");
     assert!(!service.exists());
@@ -796,11 +796,11 @@ fn upgrade_stops_when_the_previous_service_cannot_be_inspected() {
     fs::create_dir_all(service.parent().unwrap()).unwrap();
     std::os::unix::fs::symlink(&service, &service).unwrap();
 
-    for command in ["install", "status", "uninstall"] {
+    for command in ["install --no-start", "status", "uninstall"] {
         let output = Command::new(env!("CARGO_BIN_EXE_okou-node"))
             .env_clear()
             .env("HOME", home.path())
-            .arg(command)
+            .args(command.split_whitespace())
             .output()
             .unwrap();
         assert!(!output.status.success(), "{command}: {output:?}");

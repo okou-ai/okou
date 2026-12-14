@@ -11,6 +11,8 @@ use okou_node::config::{
     NODE_OAUTH_SCOPE, NODE_VERSION, NodeConfig, config_path, home_dir, os_version_string,
     raise_open_file_limit,
 };
+use okou_node::instance::{self, Identity, Instance};
+use okou_node::manager;
 use okou_node::runtime::{NodeRuntimeOptions, run_node_service, supported_capabilities};
 use okou_node::service::{
     InstallOptions, install_user_service, service_file, uninstall_user_service,
@@ -106,8 +108,11 @@ enum Command {
         #[arg(long, hide = true)]
         dev_ticket_keys: Option<PathBuf>,
     },
-    /// Install a user background service (systemd on Linux, launchd on macOS)
+    /// Install and start a user background service, then verify the connection
     Install {
+        /// Write the service definition without enabling or starting it
+        #[arg(long)]
+        no_start: bool,
         /// Optional friendly name shown for this host in Okou
         #[arg(long)]
         name: Option<String>,
@@ -234,7 +239,7 @@ async fn dispatch(command: Command) -> Result<(), String> {
             )
             .await
         }
-        Command::Install { name } => run_install(name),
+        Command::Install { name, no_start } => run_install(name, no_start).await,
         Command::Uninstall => run_uninstall(),
         Command::Status => run_status(),
         Command::Logout => run_logout().await,
@@ -337,7 +342,7 @@ async fn run_login(
                     path.display()
                 );
                 println!(
-                    "Run `okou-node run` to start in the foreground, or `okou-node install` to configure a background service."
+                    "Run `okou-node run` to start in the foreground, or `okou-node install` to install and start a background service."
                 );
                 return Ok(());
             }
@@ -379,6 +384,7 @@ async fn run_foreground(
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     run_node_service(
         NodeRuntimeOptions {
+            config_path: path,
             shareable,
             api_url,
             token_manager,
@@ -418,34 +424,116 @@ async fn wait_for_shutdown_signal() {
     }
 }
 
-fn run_install(name: Option<String>) -> Result<(), String> {
+fn service_status(path: &std::path::Path, expected: &Identity) -> Result<Option<bool>, String> {
+    let Some(state) = instance::status(path).map_err(|e| e.to_string())? else {
+        return Ok(None);
+    };
+    if state.instance == Instance::Foreground {
+        return Err("A foreground node is running. Stop it before installing the service.".into());
+    }
+    if &state.identity != expected {
+        return Err("A service is running with a different enrollment or name. Stop the old service before reinstalling. Check `okou-node status`.".into());
+    }
+    Ok(Some(state.connected))
+}
+
+async fn run_install(name: Option<String>, no_start: bool) -> Result<(), String> {
     let home = home_dir().map_err(|err| err.to_string())?;
+    let path = config_path().map_err(|e| e.to_string())?;
+    let expected = if no_start {
+        None
+    } else {
+        // A user service does not inherit shell-only configuration overrides.
+        if path != home.join(".config/okou/node.json")
+            && path != home.join(".config/okou/gateway.json")
+        {
+            return Err("Custom config path: use `okou-node run` or `install --no-start` and configure the service environment.".into());
+        }
+        let config = NodeConfig::load_or_default(&path).map_err(|e| e.to_string())?;
+        let credential = config
+            .host_credential
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or(
+                "Run `okou-node login` first. Use `install --no-start` for configuration only.",
+            )?;
+        let identity = Identity::new(
+            &config.api_url,
+            &config.installation_id,
+            credential,
+            config.resolved_host_name(name.as_deref()),
+        );
+        service_status(&path, &identity)?;
+        println!("✓ Device enrolled: {}", identity.name);
+        #[cfg(not(target_os = "macos"))]
+        manager::preflight()?;
+        Some(identity)
+    };
     let executable = std::env::current_exe()
         .map_err(|err| format!("Failed to locate okou-node binary: {err}"))?;
-    let service = install_user_service(
+    let service = service_file(&home).map_err(|e| e.to_string())?;
+    #[cfg(target_os = "macos")]
+    let session = okou_node::service::LaunchdSession::current(service.name)
+        .map_err(|err| format!("Cannot select the launchd session: {err}"))?;
+    install_user_service(
+        &service,
+        #[cfg(target_os = "macos")]
         &home,
         &InstallOptions {
             executable,
             host_name: name,
         },
+        #[cfg(target_os = "macos")]
+        session,
     )
     .map_err(|err| err.to_string())?;
 
-    println!("Installed service definition at {}", service.path.display());
-    #[cfg(target_os = "macos")]
-    {
-        println!("Start it with:");
-        println!("  launchctl load -w {}", service.path.display());
+    let Some(expected) = expected else {
+        println!("Installed service definition at {}", service.path.display());
+        return Ok(());
+    };
+    println!("✓ Background service installed");
+    manager::start(
+        &service,
+        #[cfg(target_os = "macos")]
+        session,
+    )
+    .map_err(|e| {
+        format!(
+            "Could not start the user service: {e}. Check `{}`.",
+            manager::logs(&service)
+        )
+    })?;
+    manager::persistence_hint();
+
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut reported_running = false;
+    loop {
+        let state = service_status(&path, &expected)?;
+        if let Some(connected) = state {
+            if !reported_running {
+                println!("✓ Background service running");
+                reported_running = true;
+            }
+            if connected {
+                println!("✓ Connected to Okou");
+                return Ok(());
+            }
+        }
+        if Instant::now() >= deadline {
+            let reason = if state.is_some() {
+                "Service running but not connected"
+            } else {
+                "Service did not report running"
+            };
+            return Err(format!(
+                "{reason} after 30s. Check `okou-node status` and `{}`.",
+                manager::logs(&service)
+            ));
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
     }
-    #[cfg(not(target_os = "macos"))]
-    {
-        println!("Enable and start it with:");
-        println!("  systemctl --user daemon-reload");
-        println!("  systemctl --user enable --now {}", service.name);
-        println!("Optional (keep running after logout on headless servers):");
-        println!("  loginctl enable-linger \"$USER\"");
-    }
-    Ok(())
 }
 
 fn run_uninstall() -> Result<(), String> {
@@ -476,18 +564,22 @@ fn run_status() -> Result<(), String> {
     );
     println!("Config file:     {}", path.display());
     println!("API URL:         {}", cfg.api_url);
-    println!("Host name:       {}", cfg.resolved_host_name(None));
+    let state = instance::status(&path).map_err(|e| e.to_string())?;
+    let credential = cfg.resolved_credential();
+    let active = state.as_ref().filter(|s| {
+        credential.as_deref().is_some_and(|token| {
+            s.identity.enrollment == Identity::enrollment(&cfg.api_url, &cfg.installation_id, token)
+        })
+    });
+    let name = active.map_or_else(|| cfg.resolved_host_name(None), |s| s.identity.name.clone());
+    println!("Host name:       {name}");
     println!("Installation ID: {}", cfg.installation_id);
     if let Some(ref host_id) = cfg.host_id {
         println!("Host ID:         {host_id}");
     }
     println!(
         "Enrolled:        {}",
-        if cfg.resolved_credential().is_some() {
-            "yes"
-        } else {
-            "no"
-        }
+        if credential.is_some() { "yes" } else { "no" }
     );
     println!(
         "Service file:    {} ({})",
@@ -496,6 +588,25 @@ fn run_status() -> Result<(), String> {
             "installed"
         } else {
             "not installed"
+        }
+    );
+    if state.is_some() && active.is_none() {
+        println!("Running:         different enrollment (stop the old node and reinstall)");
+        println!("Connected:       no");
+        return Ok(());
+    }
+    let mode = match active.map(|s| s.instance) {
+        Some(Instance::Foreground) => "foreground",
+        Some(Instance::Service) => "background service",
+        None => "not detected",
+    };
+    println!("Running:         {mode}");
+    println!(
+        "Connected:       {}",
+        if active.is_some_and(|s| s.connected) {
+            "yes"
+        } else {
+            "no"
         }
     );
     Ok(())
