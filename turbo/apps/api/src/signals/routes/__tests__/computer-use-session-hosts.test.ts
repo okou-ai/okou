@@ -1242,7 +1242,6 @@ describe("Native Computer Use session authentication", () => {
     for (const actor of [owner, recipient]) {
       await updateFeatureSwitchesForUser(context, actor, {
         [FeatureSwitchKey.WebTerminal]: true,
-        [FeatureSwitchKey.NativeDesktop]: true,
       });
     }
     const list = async () => {

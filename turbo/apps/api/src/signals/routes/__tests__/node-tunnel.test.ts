@@ -220,7 +220,7 @@ describe("node tunnel routes", () => {
       [404],
     );
   });
-  it("negotiates native capture only for an opted-in owner, host and viewer", async () => {
+  it("defaults to native capture for owners with a compatible viewer and consenting host", async () => {
     const owner = member();
     const desktops = createComputerUseBddApi(context);
     const { hostId } = await desktops.startComputerUseHost(owner, {
@@ -244,12 +244,6 @@ describe("node tunnel routes", () => {
         claims: decodeSegment(body.authorization.ticket.split(".")[1]),
       };
     };
-    await expect(open(hostId, true)).resolves.toMatchObject({
-      claims: { scope: ["svc:vnc"] },
-    });
-    await updateFeatureSwitchesForUser(context, owner, {
-      [FeatureSwitchKey.NativeDesktop]: true,
-    });
     await expect(open(legacy.hostId, true)).resolves.toMatchObject({
       claims: { scope: ["svc:vnc"] },
     });
@@ -259,6 +253,12 @@ describe("node tunnel routes", () => {
     await expect(open(hostId, true)).resolves.toMatchObject({
       screen: "native",
       claims: { owner: true, aud: hostId, scope: ["svc:screen"] },
+    });
+    await updateFeatureSwitchesForUser(context, owner, {
+      [FeatureSwitchKey.NativeDesktop]: false,
+    });
+    await expect(open(hostId, true)).resolves.toMatchObject({
+      claims: { scope: ["svc:vnc"] },
     });
   });
 

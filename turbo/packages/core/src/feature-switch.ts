@@ -88,7 +88,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ethan@okou.ai",
     description:
       "Stream your own computer’s desktop directly when enabled on the host.",
-    enabled: false,
+    enabled: true,
   },
   [FeatureSwitchKey.WebTerminal]: {
     maintainer: "ethan@okou.ai",

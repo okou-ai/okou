@@ -9,10 +9,9 @@ PWA, MCP, filesystem sharing, or plugin runtime.
 
 In the signed Mac app, go online and turn on **Settings → Permissions →
 Allow native remote desktop** for this host. Both Screen Recording and
-Accessibility must be granted to Okou. With the `nativeDesktop` Lab switch
-enabled for your account, opening your own desktop streams the main display
-through ScreenCaptureKit without enabling macOS Screen Sharing. The bundled
-`okou-screen` helper uses VideoToolbox H.264 or JPEG and CGEvent input.
+Accessibility must be granted to Okou. Opening your own desktop streams
+the main display through ScreenCaptureKit without enabling macOS Screen Sharing.
+The bundled `okou-screen` helper uses VideoToolbox H.264 or JPEG and CGEvent input.
 Switch off the setting to end native access. Shared members still use VNC.
 
 ## Development
