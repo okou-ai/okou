@@ -13,6 +13,11 @@ interface BareUrlMatchOptions {
 const BARE_URL_EXTENSION = "okou-bare-url";
 const BARE_URL_PREFIX = /^(?:[hH][tT][tT][pP][sS]?|[fF][tT][pP]):\/\/|^www\./u;
 const BARE_URL_START = /(?:[hH][tT][tT][pP][sS]?|[fF][tT][pP]):\/\/|www\./u;
+// Mirrors Marked's GFM email autolink rule so addresses starting with `www.`
+// (e.g. `www.support@example.com`) stay intact instead of splitting into
+// literal `w` plus `mailto:ww....`.
+const GFM_EMAIL_AUTOLINK =
+  /^[A-Za-z0-9._+-]+@[a-zA-Z0-9-_]+(?:\.[a-zA-Z0-9-_]*[a-zA-Z0-9])+(?![-_])/u;
 const CJK_LETTER =
   /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]$/u;
 const URI_STRUCTURAL_DELIMITER = /^[/?=&#+:([{_-]$/u;
@@ -498,10 +503,34 @@ export function createBareUrlExtension(
   return {
     tokenizer: {
       url(source) {
-        if (BARE_URL_PREFIX.test(source)) {
-          return undefined;
+        if (!BARE_URL_PREFIX.test(source)) {
+          return false;
         }
-        return false;
+        if (
+          this.lexer.options.gfm &&
+          !this.lexer.options.pedantic &&
+          !this.lexer.state.inLink &&
+          !this.lexer.state.inRawBlock &&
+          source.startsWith("www.")
+        ) {
+          const emailMatch = GFM_EMAIL_AUTOLINK.exec(source);
+          if (emailMatch) {
+            return {
+              type: "link",
+              raw: emailMatch[0],
+              text: emailMatch[0],
+              href: `mailto:${emailMatch[0]}`,
+              tokens: [
+                {
+                  type: "text",
+                  raw: emailMatch[0],
+                  text: emailMatch[0],
+                },
+              ],
+            };
+          }
+        }
+        return undefined;
       },
     },
     extensions: [
@@ -514,6 +543,7 @@ export function createBareUrlExtension(
         tokenizer(source, tokens): Tokens.Link | undefined {
           if (
             !this.lexer.options.gfm ||
+            this.lexer.options.pedantic ||
             this.lexer.state.inLink ||
             this.lexer.state.inRawBlock
           ) {
