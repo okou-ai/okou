@@ -1,17 +1,21 @@
-"""Restore or publish the shared Android dependency archive on Linux CI.
+"""Restore or publish content-addressed Android dependency archives on Linux CI.
 
 Run restore or publish at the checkout root with Python 3.11+, AWS CLI, GNU
 tar and zstd. The workflow supplies R2_ACCOUNT_ID, R2_BUCKET_NAME, step-only
 AWS credentials, RUNNER_OS, RUNNER_ARCH and the GRADLE_INPUTS fingerprint.
-GRADLE_USER_HOME defaults to ~/.gradle. Restore writes the refresh condition
-and restore-time inputs fingerprint to GITHUB_OUTPUT for a missing, stale or
-corrupt seed. Publish takes those REFRESH and GRADLE_INPUTS values on main
-shard 0 and signals published=true only after upload. Both commands log safe
-numeric phase timings without URLs, keys or credentials. Configuration errors
-fail the step. Cache misses and transport failures leave Gradle free to
-resolve dependencies online.
+GRADLE_USER_HOME defaults to ~/.gradle. Archives are stored immutably by
+content SHA-256 under android-gradle-dependencies/v2/<os>-<arch>/<wrapper>/
+and expired by a 14-day R2 Object Lifecycle Rule. Restore writes refresh=true
+and the restore-time inputs fingerprint to GITHUB_OUTPUT for a missing,
+corrupt, incompatible or aging (>=7d) seed. Publish takes that GRADLE_INPUTS
+value on main shard 0 and signals published=true only after upload. Both
+commands log safe numeric phase timings without URLs, keys or credentials.
+Configuration errors fail the step. Cache misses and transport failures leave
+Gradle free to resolve dependencies online.
 """
 
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 import hashlib
 import json
 import os
@@ -30,6 +34,8 @@ MODULES = Path("caches/modules-2")
 DISTS = Path("wrapper/dists")
 MAX_ARCHIVE = 1024**3
 MAX_EXPANDED = 2 * MAX_ARCHIVE
+MAX_SEED_AGE = timedelta(days=7)
+SHA256_PATTERN = re.compile(r"[a-f0-9]{64}")
 INPUTS_PATTERN = re.compile(r"[A-Za-z0-9._-]{1,128}")
 HELPER_MS_PATTERN = re.compile(r"[0-9]{1,7}")
 METRIC_ORDER = (
@@ -62,6 +68,36 @@ def validate_inputs(inputs):
         raise ValueError("invalid inputs fingerprint")
 
 
+def validate_checksum(checksum):
+    if not SHA256_PATTERN.fullmatch(checksum):
+        raise ValueError("invalid checksum")
+
+
+def parse_last_modified(value):
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text:
+        return None
+    try:
+        modified = datetime.fromisoformat(text)
+    except ValueError:
+        try:
+            modified = parsedate_to_datetime(text)
+        except (TypeError, ValueError):
+            return None
+    if modified is None or modified.tzinfo is None:
+        return None
+    return modified.astimezone(timezone.utc)
+
+
+def seed_needs_age_refresh(result):
+    modified = parse_last_modified(result.get("LastModified"))
+    if modified is None:
+        return True
+    return datetime.now(timezone.utc) - modified >= MAX_SEED_AGE
+
+
 def format_metrics(metrics, start, helper_ms=None):
     ordered = {}
     if helper_ms is not None:
@@ -78,11 +114,12 @@ def digest(path):
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
-def transfer(operation, *args):
+def transfer(operation, archive_sha256, *args):
+    validate_checksum(archive_sha256)
     account = os.environ["R2_ACCOUNT_ID"]
     wrapper = digest(Path("android/gradle/wrapper/gradle-wrapper.properties"))
     platform = f"{os.environ['RUNNER_OS']}-{os.environ['RUNNER_ARCH']}"
-    key = f"android-gradle-dependencies/v1/{platform}/{wrapper}/dependencies.tar.zst"
+    key = f"android-gradle-dependencies/v2/{platform}/{wrapper}/{archive_sha256}.tar.zst"
     result = subprocess.run(
         ["aws", "s3api", operation, "--region", "auto", "--output", "json",
          "--endpoint-url", f"https://{account}.r2.cloudflarestorage.com",
@@ -100,7 +137,7 @@ def transfer(operation, *args):
 
 
 def read_archive(archive, stage=None):
-    # Apply the same checks before replacing a working seed and on restore.
+    # Apply the same checks before publishing a seed and on restore.
     # Only readers need a copy of the expanded files on disk.
     remaining = MAX_EXPANDED
     contents = set()
@@ -154,12 +191,10 @@ def unpack(archive, stage):
     return files
 
 
-def refresh_if(etag, inputs):
-    if etag != "missing" and not re.fullmatch('"[a-f0-9]{32}"', etag):
-        raise ValueError("invalid entity tag")
+def request_refresh(inputs):
     validate_inputs(inputs)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-        print(f"refresh={etag}", file=output)
+        print("refresh=true", file=output)
         print(f"inputs={inputs}", file=output)
 
 
@@ -175,23 +210,27 @@ def restore(archive, inputs, metrics, start, helper_ms):
     for root in (HOME / MODULES, HOME / DISTS):
         if root.exists() and any(root.iterdir()):
             raise ValueError("occupied cache directory")
-    expected = CHECKSUM.read_text().strip() if CHECKSUM.is_file() else None
-    if not expected and not is_writer():
+    try:
+        expected = CHECKSUM.read_text(encoding="ascii").strip() if CHECKSUM.is_file() else ""
+    except UnicodeDecodeError:
+        request_refresh(inputs)
+        raise ValueError("invalid checksum") from None
+    if not expected:
+        if is_writer():
+            request_refresh(inputs)
         print(f"Android dependencies: no trusted checksum ({format_metrics(metrics, start, helper_ms)})")
         return
-    # Without a checksum the writer needs only the ETag for a conditional refresh.
+    if not SHA256_PATTERN.fullmatch(expected):
+        request_refresh(inputs)
+        raise ValueError("invalid checksum")
     phase = time.monotonic()
     try:
-        result = transfer("get-object", "--range", f"bytes=0-{MAX_ARCHIVE if expected else 0}", archive)
+        result = transfer("get-object", expected, "--range", f"bytes=0-{MAX_ARCHIVE}", archive)
     finally:
         metrics["transfer_ms"] = elapsed_ms(phase)
     if result is None:
-        refresh_if("missing", inputs)
+        request_refresh(inputs)
         print(f"Android dependencies: no R2 seed ({format_metrics(metrics, start, helper_ms)})")
-        return
-    if not expected:
-        refresh_if(result["ETag"], inputs)
-        print(f"Android dependencies: no trusted checksum ({format_metrics(metrics, start, helper_ms)})")
         return
     try:
         size = archive.stat().st_size
@@ -211,11 +250,14 @@ def restore(archive, inputs, metrics, start, helper_ms):
         finally:
             metrics["extract_ms"] = elapsed_ms(phase)
     except (ValueError, tarfile.TarError):
-        refresh_if(result["ETag"], inputs)
+        request_refresh(inputs)
         raise
     if result.get("Metadata", {}).get("inputs") != inputs:
-        refresh_if(result["ETag"], inputs)
+        request_refresh(inputs)
         print(f"Android dependencies: compatible R2 hit ({format_metrics(metrics, start, helper_ms)})")
+    elif seed_needs_age_refresh(result):
+        request_refresh(inputs)
+        print(f"Android dependencies: aging R2 hit ({format_metrics(metrics, start, helper_ms)})")
     else:
         print(f"Android dependencies: exact R2 hit ({format_metrics(metrics, start, helper_ms)})")
 
@@ -224,8 +266,6 @@ def publish(archive, inputs, metrics, start, helper_ms=None):
     if not is_writer():
         raise ValueError("unauthorized publisher")
     validate_inputs(inputs)
-    previous = os.environ["REFRESH"]
-    condition = ("--if-none-match", "*") if previous == "missing" else ("--if-match", previous)
     roots = [DISTS, MODULES / "files-2.1", *[p.relative_to(HOME) for p in (HOME / MODULES).glob("metadata-*")]]
     if len(roots) < 3 or not all((HOME / p).is_dir() for p in roots):
         raise ValueError("incomplete cache")
@@ -254,7 +294,7 @@ def publish(archive, inputs, metrics, start, helper_ms=None):
         metrics["sha256_ms"] = elapsed_ms(phase)
     phase = time.monotonic()
     try:
-        transfer("put-object", *condition, "--body", archive, "--metadata", f"inputs={inputs}")
+        transfer("put-object", checksum, "--body", archive, "--metadata", f"inputs={inputs}")
     finally:
         metrics["upload_ms"] = elapsed_ms(phase)
     CHECKSUM.write_text(checksum + "\n", encoding="ascii")

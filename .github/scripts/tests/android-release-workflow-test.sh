@@ -125,6 +125,7 @@ for consumer in (android['build-test'], android['build'], android['instrumentati
     assert not reader.get('continue-on-error', False)
     checksums.append((checksum['uses'], checksum['with'], reader['env']['GRADLE_INPUTS']))
     assert checksum['with']['path'] == '~/.gradle/android-r2.sha256'
+    assert checksum['with']['restore-keys'].startswith('android-gradle-r2-v2-')
     assert 'gradle-wrapper.properties' in checksum['with']['restore-keys']
     assert checksum['with']['key'].startswith(checksum['with']['restore-keys'])
     if consumer is job or consumer is manual_job:
@@ -164,9 +165,9 @@ for consumer in (android['build-test'], android['build'], android['instrumentati
         assert not writer.get('continue-on-error', False)
         assert save['continue-on-error']
         assert credentials.items() <= writer['env'].items()
+        assert "steps.gradle-r2.outputs.refresh == 'true'" in writer['if']
         assert writer['env']['GRADLE_INPUTS'] == '${{ steps.gradle-r2.outputs.inputs }}'
         assert 'hashFiles' not in writer['env']['GRADLE_INPUTS']
-        assert writer['env']['REFRESH'] == '${{ steps.gradle-r2.outputs.refresh }}'
         assert "steps.publish-gradle.outputs.published == 'true'" in save['if']
         assert save['with']['path'] == checksum['with']['path']
         assert save['with']['key'] == '${{ steps.gradle-checksum.outputs.cache-primary-key }}'

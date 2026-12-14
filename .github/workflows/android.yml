@@ -92,8 +92,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.gradle/android-r2.sha256
-          key: android-gradle-r2-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties') }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: android-gradle-r2-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties') }}-
+          key: android-gradle-r2-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: android-gradle-r2-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties') }}-
       - &restore-android-r2
         name: Restore Android dependencies from R2
         id: gradle-r2
@@ -279,16 +279,15 @@ jobs:
 
       - name: Refresh Android dependencies in R2
         id: publish-gradle
-        if: matrix.shard == 0 && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.gradle-r2.outputs.refresh != ''
+        if: matrix.shard == 0 && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.gradle-r2.outputs.refresh == 'true'
         env:
           R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
           R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           GRADLE_INPUTS: ${{ steps.gradle-r2.outputs.inputs }}
-          REFRESH: ${{ steps.gradle-r2.outputs.refresh }}
         run: python3 -I android/scripts/gradle-cache.py publish
-      - name: Save the checksum for the winning R2 upload
+      - name: Save the checksum for the published R2 seed
         if: matrix.shard == 0 && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.publish-gradle.outputs.published == 'true'
         continue-on-error: true
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
