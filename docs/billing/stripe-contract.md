@@ -49,14 +49,14 @@ When configured, the catalog supplies display amounts without a per-user draft, 
 
 API deployments read the grant Price IDs and `OKOU_REWARD_CATALOG_PRODUCT_ID` from GitHub Actions variables. Set live Price IDs in the `production` environment. An unconfigured grant Price grants no entitlement.
 
-1. Apply the App database migration and deploy the App receiver and status readers. Register the environment-specific Prices and subscribe the App webhook endpoint to the invoice events above. Keep the historical grant Price and the ordinary subscription events enabled.
-2. Deploy the issuer with its original reader available. Configure dedicated grant Prices and the credit discount restricted to the intended product. A grant invoice must have a zero total and zero amount due before finalization and payment. Enable new issuance only after App recognizes those Prices. A persisted operation keeps its chosen format across retries and flag changes.
-3. Keep existing subscription IDs, coupon/code quotas and credit lots. Continue pending redemptions in their stored format, including legacy bundled invoices. Existing accepted plans expire on their recorded end dates. The App migration seeds receipts from standalone wallet invoices and member bonus lots. It also preserves standalone entitlement invoice references so a replay can match the original workspace, source and field after a later plan change. Historical task aliases prevent the same task settling once through each format.
-4. Remove the historical readers after old producers and unacknowledged invoice IDs are reconciled. Historical settlement and progress callback queues have their own acknowledgements. Compare both before removing a callback. Catalog-backed rewards create invoices only after task completion. Activate the same immutable catalog Product in App, Atom and Marketing after their readers are deployed. Keep historical callbacks and previously bound invoices until their own work is reconciled; catalog activation does not authorize deleting financial audit records.
+1. Apply the App database migration and deploy the App receiver and status readers. Register the environment-specific Prices and subscribe the App webhook endpoint to the invoice events above. Keep the ordinary subscription events enabled.
+2. Configure dedicated grant Prices and the credit discount restricted to the intended product. A grant invoice must have a zero total and zero amount due before finalization and payment. Enable new issuance only after App recognizes those Prices. Issuers always use registered Prices and retain each operation's original invoice identity across retries.
+3. Keep existing subscription IDs, coupon/code quotas and credit lots. Existing accepted plans expire on their recorded end dates. The App migration seeds receipts from standalone wallet invoices and member bonus lots. It also preserves standalone entitlement invoice references so a replay can match the original workspace, source and field after a later plan change. Historical task aliases prevent the same task settling once through each format.
+4. Deploy the Marketing release that removes settlement and notification callbacks and the Atom release that removes legacy invoice issuance before deploying the App release that retires those receivers. The App API rollback floor is recorded by `.github/rollback-floors/stripe-only-external-rewards`. Catalog-backed rewards create invoices only after task completion. Activate the same immutable catalog Product in App, Atom and Marketing after their readers are deployed. Keep financial audit records and historical completion identities for deduplication.
 
 ## Contract fixtures
 
-The App contract check reads these examples. Event tests additionally exercise signed webhook delivery, wallet writes, subscription protection, historical formats and reordered deliveries.
+The App contract check reads these examples. Event tests additionally exercise signed webhook delivery, wallet writes, subscription protection and reordered deliveries.
 
 ```json invoice-contract-fixtures
 {
@@ -150,39 +150,5 @@ The App contract check reads these examples. Event tests additionally exercise s
       "expected": null
     }
   ]
-}
-```
-
-## Historical plan invoice fixtures
-
-These examples preserve the wire fields of a seven-day grant and a redemption that included 20,000 member credits. The Price ID is the historical Price configured in the App test environment. The compatibility tests supply the workspace's customer and replace the sample recipient and tier. They send the original metadata fields and line period through the billing webhook and verify the stored subscription status through the billing API.
-
-```json historical-plan-invoice-fixtures
-{
-  "subscriptionStatus": "atom_grant",
-  "line": {
-    "price": { "id": "price_bdd_atom_grant" },
-    "quantity": 1,
-    "period": { "start": 1780315200, "end": 1780920000 }
-  },
-  "planMetadata": {
-    "purpose": "atom_grant",
-    "orgId": "org_contract",
-    "tier": "pro",
-    "duration": "7d",
-    "atomGrantExpiresAt": "2026-06-08T12:00:00.000Z"
-  },
-  "bundledMetadata": {
-    "purpose": "atom_grant",
-    "source": "atom_redeem_code",
-    "planVersion": "usagePack",
-    "orgId": "org_contract",
-    "userId": "user_contract",
-    "tier": "team",
-    "duration": "7d",
-    "atomGrantExpiresAt": "2026-06-08T12:00:00.000Z",
-    "creditsAmount": "20000",
-    "creditsExpiresAt": "2026-06-08T12:00:00.000Z"
-  }
 }
 ```

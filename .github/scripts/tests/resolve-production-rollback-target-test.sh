@@ -659,6 +659,9 @@ case "${1:-}" in
       "6666666666666666666666666666666666666666")
         [ "${MOCK_STRIPE_PORTAL_FLOOR_VALID:-1}" = "1" ]
         ;;
+      "ab56ab56ab56ab56ab56ab56ab56ab56ab56ab56")
+        [ "${MOCK_STRIPE_REWARDS_FLOOR_VALID:-1}" = "1" ]
+        ;;
       "7777777777777777777777777777777777777777")
         [ "${MOCK_CHAT_EVENT_SCHEMA_HEADER_FLOOR_VALID:-1}" = "1" ]
         ;;
@@ -869,6 +872,9 @@ case "${1:-}" in
         ;;
       *stripe-portal-purpose-only*)
         printf '%s\n' "${MOCK_STRIPE_PORTAL_COMMIT-6666666666666666666666666666666666666666}"
+        ;;
+      *stripe-only-external-rewards*)
+        printf '%s\n' "${MOCK_STRIPE_REWARDS_COMMIT-ab56ab56ab56ab56ab56ab56ab56ab56ab56ab56}"
         ;;
       *chat-event-schema-header-retired*)
         printf '%s\n' '7777777777777777777777777777777777777777'
@@ -1704,6 +1710,7 @@ grep -Fxq "git merge-base --is-ancestor fd5104417a0cf41116ce9cb9c1aeb2fa3b5e14da
 grep -Fxq "git merge-base --is-ancestor 45b537a596a153a91b76c3bc7223187840f52775 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the video generation retirement floor"
 grep -Fxq "git merge-base --is-ancestor 5555555555555555555555555555555555555555 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the chat thread snapshot JSONB drop floor"
 grep -Fxq "git merge-base --is-ancestor 6666666666666666666666666666666666666666 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the Stripe Portal purpose-only floor"
+grep -Fxq "git merge-base --is-ancestor ab56ab56ab56ab56ab56ab56ab56ab56ab56ab56 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the Stripe-only external reward floor"
 grep -Fxq "git merge-base --is-ancestor 8888888888888888888888888888888888888888 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the retired preference column drop floor"
 grep -Fxq "git merge-base --is-ancestor 1212121212121212121212121212121212121212 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the retired integration agent table drop floor"
 grep -Fxq "git merge-base --is-ancestor eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the video model column drop floor"
@@ -1874,6 +1881,12 @@ queue_rejection "Rollback target predates the video generation retirement" \
 queue_rejection "Rollback target predates the Stripe Portal purpose-only cutover" \
   '^(curl|ssh|git (show|rev-list)) ' '' '' \
   MOCK_STRIPE_PORTAL_FLOOR_VALID=0
+queue_rejection "Rollback target predates the Stripe-only external reward cutover" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_STRIPE_REWARDS_FLOOR_VALID=0
+queue_rejection "Cannot resolve the merged Stripe-only external reward cutover" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_STRIPE_REWARDS_COMMIT=
 queue_rejection "Rollback target predates the Chat Event schema header retirement" \
   '^(curl|ssh|git (show|rev-list)) ' '' '' \
   MOCK_CHAT_EVENT_SCHEMA_HEADER_FLOOR_VALID=0

@@ -124,22 +124,14 @@ export type InvoiceLineInput = InvoiceInput["lines"]["data"][number];
 
 export type GrantTier = "pro" | "team";
 
-export interface BundledMemberCredits {
-  readonly userId: string;
-  readonly credits: number;
-  readonly expiresAt: Date;
-}
-
 export interface PlanGrantInvoiceDetails {
   readonly kind: "plan";
-  readonly legacy?: true;
   readonly orgId: string;
   readonly tier: GrantTier;
   readonly grantExpiresAt: Date | null;
   readonly creditExpiresAt: Date;
   readonly customerId: string | null;
   readonly credits: number;
-  readonly memberUsagePack: BundledMemberCredits | null;
 }
 
 export interface OrgGrantInvoiceDetails {
@@ -270,7 +262,6 @@ function planGrant(
     creditExpiresAt: end,
     customerId,
     credits: 0,
-    memberUsagePack: null,
   };
 }
 function creditGrant(
