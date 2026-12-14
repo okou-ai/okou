@@ -1,0 +1,172 @@
+import ChatDomain
+import Foundation
+import XCTest
+
+@testable import ChatData
+
+final class ChatElicitationTests: XCTestCase {
+  private let web = URL(string: "https://app.okou.ai")!
+  private let thread = "1ace01e5-e7b7-4de8-b247-fcba06fd156a"
+  private let id = "6764bb82-5a4a-4905-b51a-77ca01626c9b"
+
+  private func link(_ schema: String) -> String {
+    let json = """
+      {"v":1,"source":"Example","title":" Review  this ","message":"Choose","requestedSchema":\(schema)}
+      """
+    let encoded = Data(json.utf8).base64EncodedString()
+      .replacingOccurrences(of: "+", with: "-")
+      .replacingOccurrences(of: "/", with: "_")
+      .replacingOccurrences(of: "=", with: "")
+    return "\(web)/elicitation/\(id)?payload=\(encoded)&threadId=\(thread)"
+  }
+
+  private func request(_ schema: String) throws -> ChatElicitation {
+    try XCTUnwrap(ChatElicitation(value: link(schema), webURL: web, threadID: thread))
+  }
+
+  private func response(_ message: String) throws -> [String: MessageJSON] {
+    let json = try XCTUnwrap(message.components(separatedBy: "```json\n").last)
+    return try JSONDecoder().decode([String: MessageJSON].self, from: Data(json.dropLast(4).utf8))
+  }
+
+  func testOnlyTrustedBoundedCurrentThreadLinksAreAccepted() throws {
+    let valid = link(#"{"type":"object","properties":{}}"#)
+    XCTAssertEqual(
+      ChatElicitation(value: valid, webURL: web, threadID: thread.uppercased())?.requestID, id)
+    for bad in [
+      valid.replacingOccurrences(of: "app.okou.ai", with: "app.okou.ai.evil.test"),
+      valid.replacingOccurrences(of: "app.okou.ai", with: "user@app.okou.ai"),
+      valid.replacingOccurrences(of: "app.okou.ai", with: "app.okou.ai:8443"),
+      valid.replacingOccurrences(of: "https:", with: "http:"),
+      valid.replacingOccurrences(of: thread, with: id),
+      valid.replacingOccurrences(of: id, with: "bad-id"),
+      valid.replacingOccurrences(of: id, with: id + "/extra"),
+      valid.replacingOccurrences(of: "&threadId", with: "=&threadId"),
+      valid.replacingOccurrences(of: "payload=", with: "payload=%FF"),
+      valid + "&threadId=\(thread)", valid + "&payload=AA", valid + "#fragment", valid + "\n",
+      link(String(repeating: " ", count: 6200) + #"{"type":"object","properties":{}}"#)
+    ] {
+      XCTAssertNil(ChatElicitation(value: bad, webURL: web, threadID: thread))
+    }
+  }
+
+  func testRejectsMalformedAndUnsupportedFields() {
+    for field in [
+      #"{"type":"string","format":"password"}"#,
+      #"{"type":"string","enum":["a","a"]}"#,
+      #"{"type":"string","enum":["a","b"],"enumNames":["A"]}"#,
+      #"{"type":"string","oneOf":[{"const":"x","title":" "}]}"#,
+      #"{"type":"string","enum":["a"],"default":"b"}"#,
+      #"{"type":"integer","default":1.5}"#,
+      #"{"type":"number","minimum":12,"maximum":2}"#,
+      #"{"type":"boolean","default":1}"#,
+      #"{"type":"string","maxLength":2001}"#,
+      #"{"type":"array","items":{"type":"string","enum":["x"]},"uniqueItems":false}"#,
+      #"{"type":"array","items":{"type":"string","enum":["x"]},"default":["x","x"]}"#
+    ] {
+      let schema = #"{"type":"object","properties":{"test":\#(field)}}"#
+      XCTAssertNil(ChatElicitation(value: link(schema), webURL: web, threadID: thread), field)
+    }
+    let many = (1...17).map { #""k\#($0)":{"type":"boolean"}"# }.joined(separator: ",")
+    for schema in [
+      #"{"type":"object","properties":{},"required":["missing"]}"#,
+      #"{"type":"object","properties":{"constructor":{"type":"boolean"}}}"#,
+      #"{"type":"object","properties":{}, }"#,
+      #"{"type":"object","properties":{"answer":{"type":"string","type":"boolean"}}}"#,
+      #"{"type":"object","properties":{"answer":{"type":"string","enum":["a",]}}}"#,
+      #"{"type":"object","properties":{\#(many)}}"#,
+      #"{"type":"object","properties":{},"other":true}"#
+    ] {
+      XCTAssertNil(ChatElicitation(value: link(schema), webURL: web, threadID: thread))
+    }
+  }
+
+  func testNegativeProviderOptionSubmitsOriginalValueAndLabeledSummary() throws {
+    let form = try request(
+      """
+      {"type":"object","required":["answer"],"properties":{"answer":{
+        "type":"string","title":"Decision","oneOf":[
+          {"const":"once","title":"Just once"},{"const":"Deny#1","title":"Do  not allow"}],
+        "default":"once"}}}
+      """)
+    XCTAssertEqual(form.initialValues["answer"], .string("once"))
+    XCTAssertThrowsError(try form.response(.accept, values: ["answer": .string("deny")]))
+    let message = try form.response(.accept, values: ["answer": .string("Deny#1")])
+    XCTAssertTrue(message.hasPrefix(#"Submitted response for "Review this": Do not allow."#))
+    XCTAssertEqual(
+      try response(message),
+      [
+        "elicitationId": .string(id), "action": .string("accept"),
+        "content": .object(["answer": .string("Deny#1")])
+      ])
+    for action in [ChatElicitation.Action.decline, .cancel] {
+      XCTAssertEqual(
+        try response(form.response(action, values: [:])),
+        ["elicitationId": .string(id), "action": .string(action.rawValue)])
+    }
+  }
+
+  func testConfirmationIncludesEmptyContent() throws {
+    let form = try request(#"{"type":"object","properties":{}}"#)
+    XCTAssertEqual(try response(form.response(.accept, values: [:]))["content"], .object([:]))
+  }
+
+  func testMixedFormPreservesOrderTypesAndOptionalOmissions() throws {
+    let form = try request(
+      #"""
+      {"type":"object","properties":{
+        "plan":{"type":"string","enum":["a","b"],"enumNames":["Alpha","Beta"],"default":"b"},
+        "on":{"type":"boolean"},"optional":{"type":"boolean"},
+        "num":{"type":"integer","minimum":1,"maximum":3,"default":2},
+        "tag\u0073":{"type":"array","minItems":1,"maxItems":1,
+          "items":{"anyOf":[{"const":"x","title":"X"},{"const":"y","title":"Y"}]}},
+        "note":{"type":"string","minLength":2,"maxLength":2}},
+        "required":["on","num","tags","note"]}
+      """#)
+    XCTAssertEqual(form.fields.map(\.id), ["plan", "on", "optional", "num", "tags", "note"])
+    var values = form.initialValues
+    XCTAssertEqual(values["num"], .string("2"))
+    XCTAssertEqual(form.validate(values).issues, ["tags": .tooFew(1), "note": .required])
+    values["num"] = .string("1.5")
+    values["tags"] = .array([.string("x"), .string("y")])
+    values["note"] = .string("😊")
+    XCTAssertEqual(
+      form.validate(values).issues, ["num": .integer, "tags": .tooMany(1), "note": .tooShort(2)])
+    values["num"] = .string("4")
+    XCTAssertEqual(form.validate(values).issues["num"], .maximum(3))
+    values["num"] = .string(" 3 ")
+    values["tags"] = .array([.string("x")])
+    values["note"] = .string("😊a")
+    let message = try form.response(.accept, values: values)
+    XCTAssertTrue(message.contains("plan: Beta; on: false; num: 3; tags: X; note: 😊a"))
+    XCTAssertEqual(
+      try response(message)["content"],
+      .object([
+        "plan": .string("b"), "on": .bool(false), "num": .number(3),
+        "tags": .array([.string("x")]), "note": .string("😊a")
+      ]))
+  }
+
+  func testStringFormatsAndExplicitEmptyValues() throws {
+    for (format, valid, invalid) in [
+      ("date", "2024-02-29", "2025-02-29"),
+      ("date-time", "2026-01-01T15:00:00+08:00", "2026-01-01T15:00:00"),
+      ("uri", "mailto:test@example.org", "example.org"),
+      ("email", "a@example.org", "a@@example.org")
+    ] {
+      let form = try request(
+        #"{"type":"object","properties":{"v":{"type":"string","format":"\#(format)"}}}"#)
+      XCTAssertNoThrow(try form.response(.accept, values: ["v": .string(valid)]))
+      XCTAssertThrowsError(try form.response(.accept, values: ["v": .string(invalid)]))
+    }
+    let form = try request(
+      """
+      {"type":"object","properties":{
+        "t":{"type":"string","minLength":0},
+        "a":{"type":"array","items":{"type":"string","enum":["a"]},"minItems":0}},
+        "required":["t","a"]}
+      """)
+    let values: [String: MessageJSON] = ["t": .string(""), "a": .array([])]
+    XCTAssertEqual(try response(form.response(.accept, values: values))["content"], .object(values))
+  }
+}

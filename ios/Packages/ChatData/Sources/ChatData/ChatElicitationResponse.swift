@@ -1,0 +1,203 @@
+import ChatDomain
+import Foundation
+
+extension ChatElicitation {
+  public enum Action: String, Sendable {
+    case accept, decline, cancel
+  }
+
+  public enum Issue: Error, Equatable, Sendable {
+    case required, invalid, integer, number
+    case format(Format)
+    case minimum(Double)
+    case maximum(Double)
+    case tooShort(Int)
+    case tooLong(Int)
+    case tooFew(Int)
+    case tooMany(Int)
+  }
+
+  public struct Validation: Sendable {
+    public let issues: [String: Issue]
+    fileprivate let content: [String: MessageJSON]
+  }
+
+  public func validate(_ values: [String: MessageJSON]) -> Validation {
+    var issues: [String: Issue] = [:]
+    var content: [String: MessageJSON] = [:]
+    for field in fields {
+      do {
+        content[field.id] = try field.validate(values[field.id])
+      } catch {
+        issues[field.id] = error
+      }
+    }
+    return Validation(issues: issues, content: content)
+  }
+
+  /// Only explicit submission includes content, even if a provider's selected value is "deny".
+  public func response(_ action: Action, values: [String: MessageJSON]) throws -> String {
+    let subject = (title ?? source ?? "form request").formSummary
+    var wire: [String: MessageJSON] = [
+      "elicitationId": .string(requestID), "action": .string(action.rawValue)
+    ]
+    let summary: String
+    switch action {
+    case .accept:
+      let result = validate(values)
+      guard result.issues.isEmpty, Set(values.keys).isSubset(of: fields.map(\.id)) else {
+        throw Issue.invalid
+      }
+      wire["content"] = .object(result.content)
+      let details = fields.compactMap { field -> String? in
+        guard let value = result.content[field.id] else { return nil }
+        let display = field.display(value).formSummary
+        return result.content.count == 1 ? display : "\(field.title.formSummary): \(display)"
+      }
+      let suffix = details.isEmpty ? "" : ": " + details.joined(separator: "; ")
+      summary = "Submitted response for \"\(subject)\"\(suffix)."
+    case .decline: summary = "Declined \"\(subject)\"."
+    case .cancel: summary = "Canceled \"\(subject)\"."
+    }
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.withoutEscapingSlashes, .sortedKeys]
+    guard let json = String(data: try encoder.encode(wire), encoding: .utf8) else {
+      throw Issue.invalid
+    }
+    return "\(summary)\n\n```json\n\(json)\n```"
+  }
+}
+
+extension ChatElicitation.Field {
+  fileprivate func validate(_ input: MessageJSON?) throws(ChatElicitation.Issue) -> MessageJSON? {
+    guard let input else {
+      if required { throw .required }
+      return nil
+    }
+    switch (kind, input) {
+    case (.boolean, .bool): return input
+    case (.single(let options), .string(let value)):
+      if !required && value.isEmpty { return nil }
+      guard options.contains(where: { $0.value == value }) else { throw .invalid }
+    case (.multiple(let options, let minimum, let maximum), .array(let items)):
+      if !required && items.isEmpty { return nil }
+      let selected = Set(items.compactMap(\.string))
+      guard selected.count == items.count, selected.isSubset(of: options.map(\.value)) else {
+        throw .invalid
+      }
+      let lower = minimum ?? (required ? 1 : 0)
+      if items.count < lower { throw .tooFew(lower) }
+      if items.count > maximum { throw .tooMany(maximum) }
+    case (.text(let minimum, let maximum, let format), .string(let text)):
+      if !required && text.isEmpty { return nil }
+      if required && minimum == nil && text.formTrimmed.isEmpty { throw .required }
+      let length = text.unicodeScalars.count
+      if let minimum, length < minimum { throw .tooShort(minimum) }
+      if length > maximum { throw .tooLong(maximum) }
+      if let format, !format.accepts(text) { throw .format(format) }
+    case (.number(let integer, let lower, let upper), .string(let raw)):
+      return try validateNumber(raw.formTrimmed, integer: integer, lower: lower, upper: upper)
+    default: throw .invalid
+    }
+    return input
+  }
+
+  private func validateNumber(_ text: String, integer: Bool, lower: Double?, upper: Double?)
+    throws(ChatElicitation.Issue) -> MessageJSON?
+  {
+    if text.isEmpty {
+      if required { throw .required }
+      return nil
+    }
+    guard let number = text.formNumber, number.isFinite,
+      let decimal = Decimal(string: number.formString, locale: Locale(identifier: "en_US_POSIX"))
+    else { throw .number }
+    if integer && number.rounded() != number { throw .integer }
+    if let lower, number < lower { throw .minimum(lower) }
+    if let upper, number > upper { throw .maximum(upper) }
+    return .number(decimal)
+  }
+
+  fileprivate func display(_ input: MessageJSON) -> String {
+    switch (kind, input) {
+    case (.single(let options), .string(let value)):
+      return options.first { $0.value == value }?.label ?? value
+    case (.multiple(let options, _, _), .array(let items)):
+      return items.compactMap { item in options.first { $0.value == item.string }?.label }
+        .joined(separator: ", ")
+    case (_, .bool(let flag)): return String(flag)
+    case (_, .number(let number)): return String(describing: number)
+    default: return input.string ?? ""
+    }
+  }
+}
+
+extension ChatElicitation.Format {
+  fileprivate func accepts(_ text: String) -> Bool {
+    switch self {
+    case .email:
+      return text.wholeMatch(
+        of:
+          #/(?:[A-Za-z0-9_'+-]+\.)*[A-Za-z0-9_'+-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9-]*\.)+[A-Za-z]{2,}/#
+      ) != nil
+    case .uri:
+      guard let url = URL(string: text.formTrimmed), let scheme = url.scheme?.lowercased() else {
+        return false
+      }
+      return !["http", "https", "ftp", "ws", "wss"].contains(scheme) || url.host?.isEmpty == false
+    case .date: return text.isFormDate
+    case .dateTime:
+      guard
+        let match = text.wholeMatch(
+          of:
+            #/([0-9]{4}-[0-9]{2}-[0-9]{2})T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\.[0-9]+)?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])/#
+        )
+      else { return false }
+      return String(match.1).isFormDate
+    }
+  }
+}
+
+extension String {
+  fileprivate var isFormDate: Bool {
+    guard let match = wholeMatch(of: #/([0-9]{4})-([0-9]{2})-([0-9]{2})/#),
+      let year = Int(match.1), let month = Int(match.2), let day = Int(match.3)
+    else { return false }
+    return DateComponents(year: year, month: month, day: day).isValidDate(
+      in: Calendar(identifier: .iso8601))
+  }
+
+  fileprivate var formSummary: String {
+    split(whereSeparator: { $0.isWhitespace || $0 == "\u{FEFF}" }).joined(separator: " ")
+  }
+
+  fileprivate var formNumber: Double? {
+    if wholeMatch(of: #/[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?/#) != nil {
+      return Double(self)
+    }
+    let radix: Int
+    switch prefix(2).lowercased() {
+    case "0x": radix = 16
+    case "0o": radix = 8
+    case "0b": radix = 2
+    default: return nil
+    }
+    guard count > 2 else { return nil }
+    var value = 0.0
+    for character in dropFirst(2) {
+      guard character.isASCII, let digit = character.hexDigitValue, digit < radix else {
+        return nil
+      }
+      value = value * Double(radix) + Double(digit)
+    }
+    return value
+  }
+}
+
+extension Double {
+  var formString: String {
+    if self == 0 { return "0" }
+    let raw = String(self)
+    return raw.hasSuffix(".0") ? String(raw.dropLast(2)) : raw
+  }
+}

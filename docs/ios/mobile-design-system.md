@@ -1142,6 +1142,9 @@ Quick Look covers of a generated deck and document.
 `ChatCardsGallery`, which renders all native chat approval, action, and ZIP artifact
 cards with their Scheme A detail sheets against an isolated `.chat-cards.invalid` fixture;
 in Debug and Staging builds, `--chat-cards` opens this gallery directly without signing in.
+The MCP examples cover confirmation, a short inline choice, a longer choice and a
+mixed form. The last two open the shared approval sheet. Closing it keeps the draft
+without sending a response.
 **Components ▸ Content** also includes standalone `ChatCardSummary` and `OkouApprovalSheet`
 specimens.
 
