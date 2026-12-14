@@ -2049,12 +2049,30 @@ describe("DB-backed subscription usage cache", () => {
     await firstProvider();
     expect(usageCalls).toBe(baselineCalls + 1);
 
-    // 2. Explicit refresh=true still probes upstream and extends the 60-minute backoff on another 401.
+    // 2. Explicit refresh=true and single-account detail probes still hit upstream and extend the 60-minute backoff on another 401.
     await firstSubscription(true);
     expect(usageCalls).toBe(baselineCalls + 2);
     mockNow(start + CACHE_TTL_MS + 61 * 60 * 1000);
     await firstProvider();
     expect(usageCalls).toBe(baselineCalls + 2);
+
+    mockNow(start + CACHE_TTL_MS + 62 * 60 * 1000);
+    const detailProbe = await accept(
+      app()(personalSubscriptionsContract).get({
+        headers,
+        params: { id: providerId },
+      }),
+      [200],
+    );
+    expect(detailProbe.body).toMatchObject({
+      id: providerId,
+      needsReconnect: false,
+      subscriptionUsage: null,
+    });
+    expect(usageCalls).toBe(baselineCalls + 3);
+    mockNow(start + CACHE_TTL_MS + 120 * 60 * 1000);
+    await firstProvider();
+    expect(usageCalls).toBe(baselineCalls + 3);
 
     // 3. Any 200 response (including metadata-only) clears the 401 backoff immediately.
     mode = "metadata_only";
@@ -2062,7 +2080,7 @@ describe("DB-backed subscription usage cache", () => {
       id: providerId,
       subscriptionResetCredits: 1,
     });
-    expect(usageCalls).toBe(baselineCalls + 3);
+    expect(usageCalls).toBe(baselineCalls + 4);
 
     mode = "quota";
     usedPercent = 35;
@@ -2070,15 +2088,15 @@ describe("DB-backed subscription usage cache", () => {
       id: providerId,
       subscriptionUsage: { fiveHour: { usedPercent: 35 } },
     });
-    expect(usageCalls).toBe(baselineCalls + 4);
+    expect(usageCalls).toBe(baselineCalls + 5);
 
     // 4. Reconnect clears an active 401 backoff immediately.
     mockNow(start + 3 * HOUR_MS);
     mode = "401";
     await firstProvider();
-    expect(usageCalls).toBe(baselineCalls + 5);
+    expect(usageCalls).toBe(baselineCalls + 6);
     await firstProvider();
-    expect(usageCalls).toBe(baselineCalls + 5);
+    expect(usageCalls).toBe(baselineCalls + 6);
 
     mode = "quota";
     usedPercent = 45;

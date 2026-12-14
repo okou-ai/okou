@@ -875,7 +875,7 @@ describe("GET /api/cron/refresh-codex-tokens", () => {
     expect(refreshAttempts).toBe(2);
   });
 
-  it("still runs a scheduled expiry refresh during an active 24-hour early-refresh guard", async () => {
+  it("still runs a scheduled expiry refresh during an active 24-hour early-refresh guard and clears prior auth backoff and guard", async () => {
     mockEnv("CRON_SECRET", "codex-cron-secret");
     mockOptionalEnv("CODEX_OAUTH_CLIENT_ID", "codex-client-id");
     mockNow(BASE_TIME);
@@ -884,6 +884,8 @@ describe("GET /api/cron/refresh-codex-tokens", () => {
 
     const refreshToken1 = `rt_guard_expiry_1_${randomUUID()}`;
     const refreshToken2 = `rt_guard_expiry_2_${randomUUID()}`;
+    const refreshToken3 = `rt_guard_expiry_3_${randomUUID()}`;
+    const refreshToken4 = `rt_guard_expiry_4_${randomUUID()}`;
     const accountId = `acct_guard_expiry_${randomUUID()}`;
     const member = {
       orgId: `org_guard_expiry_${randomUUID()}`,
@@ -902,6 +904,10 @@ describe("GET /api/cron/refresh-codex-tokens", () => {
       exp: Math.floor((BASE_TIME + 10 * DAY_MS) / 1000),
       jti: "at_guard_exp_3",
     });
+    const postExpiryEarlyToken = encodeJwt({
+      exp: Math.floor((BASE_TIME + 12 * DAY_MS) / 1000),
+      jti: "at_guard_exp_4",
+    });
 
     await connectCodexMember(app, {
       ...member,
@@ -912,9 +918,11 @@ describe("GET /api/cron/refresh-codex-tokens", () => {
       expSeconds: Math.floor((BASE_TIME + 7 * DAY_MS) / 1000),
     });
 
+    const seenUsageTokens: string[] = [];
     const refreshCalls: string[] = [];
     server.use(
-      http.get(CODEX_USAGE_URL, () => {
+      http.get(CODEX_USAGE_URL, ({ request }) => {
+        seenUsageTokens.push(request.headers.get("authorization") ?? "");
         return HttpResponse.json({ detail: "revoked" }, { status: 401 });
       }),
       http.post(CODEX_REFRESH_URL, async ({ request }) => {
@@ -927,14 +935,20 @@ describe("GET /api/cron/refresh-codex-tokens", () => {
             refresh_token: refreshToken2,
           });
         }
+        if (token === refreshToken2) {
+          return HttpResponse.json({
+            access_token: expiryRefreshedToken,
+            refresh_token: refreshToken3,
+          });
+        }
         return HttpResponse.json({
-          access_token: expiryRefreshedToken,
-          refresh_token: `rt_guard_expiry_3_${randomUUID()}`,
+          access_token: postExpiryEarlyToken,
+          refresh_token: refreshToken4,
         });
       }),
     );
 
-    // Trigger early refresh -> arms 24h guard at t + 1h.
+    // Trigger early refresh -> arms 24h guard at t + 1h (until t + 25h).
     await listCodexProviders(app, member);
     mockNow(BASE_TIME + HOUR_MS);
     const earlyRun = await accept(
@@ -956,6 +970,10 @@ describe("GET /api/cron/refresh-codex-tokens", () => {
     );
     expect(suppressedRun.body.refreshed).toBe(0);
 
+    // At t + 6h30m, arm a fresh 60-minute auth backoff (until t + 7h30m) while the 24h guard is still active.
+    mockNow(BASE_TIME + 6 * HOUR_MS + 30 * 60_000);
+    await listCodexProviders(app, member);
+
     // At t + 7h (exp is 23h away <= 24h), normal expiry refresh still runs despite the 24h guard.
     mockNow(BASE_TIME + 7 * HOUR_MS);
     const expiryRun = await accept(
@@ -966,5 +984,287 @@ describe("GET /api/cron/refresh-codex-tokens", () => {
     );
     expect(expiryRun.body.refreshed).toBe(1);
     expect(refreshCalls).toStrictEqual([refreshToken1, refreshToken2]);
+
+    // Normal expiry refresh cleared both the active 60m auth backoff and the 24h early-refresh guard:
+    // an immediate automatic read probes with the rotated token, and its 401 re-arms early refresh right away.
+    mockNow(BASE_TIME + 7 * HOUR_MS + 10_000);
+    await listCodexProviders(app, member);
+    expect(seenUsageTokens).toStrictEqual([
+      `Bearer ${initialToken}`,
+      `Bearer ${shortLivedRotatedToken}`,
+      `Bearer ${shortLivedRotatedToken}`,
+      `Bearer ${expiryRefreshedToken}`,
+    ]);
+
+    mockNow(BASE_TIME + 8 * HOUR_MS);
+    const postExpiryEarlyRun = await accept(
+      cronClient.refresh({
+        headers: { authorization: "Bearer codex-cron-secret" },
+      }),
+      [200],
+    );
+    expect(postExpiryEarlyRun.body.refreshed).toBe(1);
+    expect(refreshCalls).toStrictEqual([
+      refreshToken1,
+      refreshToken2,
+      refreshToken3,
+    ]);
+  });
+
+  it("marks an early-invalidated account for reconnect when its stored refresh token is blank", async () => {
+    mockEnv("CRON_SECRET", "codex-cron-secret");
+    mockOptionalEnv("CODEX_OAUTH_CLIENT_ID", "codex-client-id");
+    mockNow(BASE_TIME);
+    const app = await setupApp({ context, routes, isolatePg: true });
+    const cronClient = app(cronRefreshCodexTokensContract);
+
+    const accountId = `acct_blank_rt_${randomUUID()}`;
+    const member = {
+      orgId: `org_blank_rt_${randomUUID()}`,
+      userId: `user_blank_rt_${randomUUID()}`,
+    };
+    const exp7Days = Math.floor((BASE_TIME + 7 * DAY_MS) / 1000);
+    const revokedAccessToken = encodeJwt({
+      exp: exp7Days,
+      jti: "at_blank_rt",
+    });
+
+    await connectCodexMember(app, {
+      ...member,
+      accountId,
+      email: "blank-rt@example.test",
+      accessToken: revokedAccessToken,
+      refreshToken: "   ",
+      expSeconds: exp7Days,
+    });
+
+    let refreshAttempts = 0;
+    server.use(
+      http.get(CODEX_USAGE_URL, () => {
+        return HttpResponse.json({ detail: "revoked" }, { status: 401 });
+      }),
+      http.post(CODEX_REFRESH_URL, () => {
+        refreshAttempts += 1;
+        return HttpResponse.json({ error: "unexpected" }, { status: 500 });
+      }),
+    );
+
+    // Observe 401 while token expiry is 7 days away to arm early refresh.
+    await listCodexProviders(app, member);
+
+    mockNow(BASE_TIME + HOUR_MS);
+    const cronRun = await accept(
+      cronClient.refresh({
+        headers: { authorization: "Bearer codex-cron-secret" },
+      }),
+      [200],
+    );
+    expect(cronRun.body).toStrictEqual({
+      checked: 1,
+      groups: 0,
+      refreshed: 0,
+      updatedAccounts: 0,
+      reconnectMarked: 1,
+      failedGroups: 0,
+    });
+    expect(refreshAttempts).toBe(0);
+
+    const [listed] = await listCodexProviders(app, member);
+    expect(listed).toMatchObject({
+      needsReconnect: true,
+      lastRefreshErrorCode: null,
+    });
+
+    mockNow(BASE_TIME + 2 * HOUR_MS);
+    const settledRun = await accept(
+      cronClient.refresh({
+        headers: { authorization: "Bearer codex-cron-secret" },
+      }),
+      [200],
+    );
+    expect(settledRun.body.checked).toBe(0);
+    expect(refreshAttempts).toBe(0);
+  });
+
+  it("clears the 60-second reset-credit expiry 401 cooldown immediately after cron rotates the access token", async () => {
+    mockEnv("CRON_SECRET", "codex-cron-secret");
+    mockOptionalEnv("CODEX_OAUTH_CLIENT_ID", "codex-client-id");
+    mockNow(BASE_TIME);
+    const app = await setupApp({ context, routes, isolatePg: true });
+    const cronClient = app(cronRefreshCodexTokensContract);
+
+    const accountId = `acct_expiry_cron_rot_${randomUUID()}`;
+    const member = {
+      orgId: `org_expiry_cron_rot_${randomUUID()}`,
+      userId: `user_expiry_cron_rot_${randomUUID()}`,
+    };
+    const exp7Days = Math.floor((BASE_TIME + 7 * DAY_MS) / 1000);
+    const oldAccessToken = encodeJwt({
+      exp: exp7Days,
+      jti: "at_expiry_cron_old",
+    });
+    const newAccessToken = encodeJwt({
+      exp: Math.floor((BASE_TIME + 10 * DAY_MS) / 1000),
+      jti: "at_expiry_cron_new",
+    });
+    const refreshToken1 = `rt_expiry_cron_1_${randomUUID()}`;
+    const refreshToken2 = `rt_expiry_cron_2_${randomUUID()}`;
+    const initialExpiry = new Date(BASE_TIME + 4 * HOUR_MS).toISOString();
+    const recoveredExpiry = new Date(BASE_TIME + 8 * HOUR_MS).toISOString();
+
+    let oldUsageMode: "quota" | "metadata_only" | "401" = "quota";
+    let rejectOldResetCredits = false;
+    const usageTokens: string[] = [];
+    const resetCreditTokens: string[] = [];
+
+    server.use(
+      http.get(CODEX_USAGE_URL, ({ request }) => {
+        const auth = request.headers.get("authorization") ?? "";
+        usageTokens.push(auth);
+        if (auth === `Bearer ${oldAccessToken}` && oldUsageMode === "401") {
+          return HttpResponse.json({ detail: "revoked" }, { status: 401 });
+        }
+        if (
+          auth === `Bearer ${oldAccessToken}` &&
+          oldUsageMode === "metadata_only"
+        ) {
+          return HttpResponse.json({
+            plan_type: "pro",
+            rate_limit_reset_credits: { available_count: 2 },
+          });
+        }
+        if (auth === `Bearer ${newAccessToken}`) {
+          return HttpResponse.json({
+            plan_type: "pro",
+            rate_limit: {
+              primary_window: {
+                used_percent: 25,
+                limit_window_seconds: 18_000,
+                reset_at: Math.floor((now() + 3 * HOUR_MS) / 1000),
+              },
+            },
+            rate_limit_reset_credits: { available_count: 3 },
+          });
+        }
+        return HttpResponse.json({
+          plan_type: "pro",
+          rate_limit: {
+            primary_window: {
+              used_percent: 10,
+              limit_window_seconds: 18_000,
+              reset_at: Math.floor((now() + 3 * HOUR_MS) / 1000),
+            },
+          },
+          rate_limit_reset_credits: { available_count: 2 },
+        });
+      }),
+      http.get(CODEX_RESET_CREDITS_URL, ({ request }) => {
+        const auth = request.headers.get("authorization") ?? "";
+        resetCreditTokens.push(auth);
+        if (auth === `Bearer ${oldAccessToken}` && rejectOldResetCredits) {
+          return HttpResponse.json({ detail: "unauthorized" }, { status: 401 });
+        }
+        if (auth === `Bearer ${newAccessToken}`) {
+          return HttpResponse.json({
+            credits: [{ status: "available", expires_at: recoveredExpiry }],
+          });
+        }
+        return HttpResponse.json({
+          credits: [{ status: "available", expires_at: initialExpiry }],
+        });
+      }),
+      http.post(CODEX_REFRESH_URL, async ({ request }) => {
+        const body = (await request.json()) as { refresh_token?: unknown };
+        expect(body.refresh_token).toBe(refreshToken1);
+        return HttpResponse.json({
+          access_token: newAccessToken,
+          refresh_token: refreshToken2,
+        });
+      }),
+    );
+
+    await connectCodexMember(app, {
+      ...member,
+      accountId,
+      email: "expiry-cron-rot@example.test",
+      accessToken: oldAccessToken,
+      refreshToken: refreshToken1,
+      expSeconds: exp7Days,
+    });
+    const [initial] = await listCodexProviders(app, member);
+    expect(initial).toMatchObject({
+      subscriptionUsage: { fiveHour: { usedPercent: 10 } },
+      subscriptionResetCredits: 2,
+      subscriptionResetCreditsNextExpiresAt: initialExpiry,
+    });
+
+    // After the 5-minute TTL expires, reset-credit details returns 401 and arms its 60-second cooldown
+    // without refreshing quota freshness (metadata-only usage response).
+    mockNow(BASE_TIME + 10 * 60_000);
+    oldUsageMode = "metadata_only";
+    rejectOldResetCredits = true;
+    usageTokens.length = 0;
+    resetCreditTokens.length = 0;
+
+    const [expiryRejected] = await listCodexProviders(app, member);
+    expect(expiryRejected).toMatchObject({
+      needsReconnect: false,
+      subscriptionResetCredits: 2,
+      subscriptionResetCreditsNextExpiresAt: null,
+    });
+    expect(usageTokens).toStrictEqual([`Bearer ${oldAccessToken}`]);
+    expect(resetCreditTokens).toStrictEqual([`Bearer ${oldAccessToken}`]);
+
+    // Within 60s on the same credential, automatic list hits /wham/usage 401 (arming 60m usage backoff
+    // and early refresh), while /wham/rate-limit-reset-credits stays suppressed by its 60-second cooldown.
+    mockNow(BASE_TIME + 10 * 60_000 + 5000);
+    oldUsageMode = "401";
+    const [usageRejected] = await listCodexProviders(app, member);
+    expect(usageRejected).toMatchObject({
+      needsReconnect: false,
+      subscriptionUsage: null,
+      subscriptionResetCreditsNextExpiresAt: null,
+    });
+    expect(usageTokens).toStrictEqual([
+      `Bearer ${oldAccessToken}`,
+      `Bearer ${oldAccessToken}`,
+    ]);
+    expect(resetCreditTokens).toStrictEqual([`Bearer ${oldAccessToken}`]);
+
+    // Cron rotates the token without reconnect while both cooldowns are still active.
+    mockNow(BASE_TIME + 10 * 60_000 + 10_000);
+    const rotated = await accept(
+      cronClient.refresh({
+        headers: { authorization: "Bearer codex-cron-secret" },
+      }),
+      [200],
+    );
+    expect(rotated.body).toStrictEqual({
+      checked: 1,
+      groups: 1,
+      refreshed: 1,
+      updatedAccounts: 1,
+      reconnectMarked: 0,
+      failedGroups: 0,
+    });
+
+    // Still within 60s of the 401, an automatic list read immediately recovers both usage and reset-credit expiry.
+    mockNow(BASE_TIME + 10 * 60_000 + 15_000);
+    const [recovered] = await listCodexProviders(app, member);
+    expect(recovered).toMatchObject({
+      needsReconnect: false,
+      subscriptionUsage: { fiveHour: { usedPercent: 25 } },
+      subscriptionResetCredits: 3,
+      subscriptionResetCreditsNextExpiresAt: recoveredExpiry,
+    });
+    expect(usageTokens).toStrictEqual([
+      `Bearer ${oldAccessToken}`,
+      `Bearer ${oldAccessToken}`,
+      `Bearer ${newAccessToken}`,
+    ]);
+    expect(resetCreditTokens).toStrictEqual([
+      `Bearer ${oldAccessToken}`,
+      `Bearer ${newAccessToken}`,
+    ]);
   });
 });
