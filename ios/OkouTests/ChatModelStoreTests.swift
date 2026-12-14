@@ -39,6 +39,7 @@ final class ChatModelCommandTests: XCTestCase {
         case "/api/indicators" where request.httpMethod == "GET":
           return ChatHTTPResponse(body: "{\"threads\":{}}")
         case "/api/chat/events" where request.httpMethod == "POST":
+          try requireChatEventTarget(request, threadID: ModelHTTPFixtures.threadID)
           sends.withLock { $0.append(chatRequestBody(request)) }
           return ChatHTTPResponse(body: "{\"threadId\":\"\(ModelHTTPFixtures.threadID)\"}")
         case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/event-snapshot"
