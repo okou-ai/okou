@@ -31,6 +31,8 @@ import { logger } from "../../lib/log";
 import { now } from "../../lib/time";
 import { settle, throwIfAbort } from "../utils";
 
+const L = logger("api:personal-model-providers");
+
 interface CodexImport {
   readonly orgId: string;
   readonly userId: string;
@@ -106,7 +108,12 @@ const importCodexEphemeral$ = command(
     );
     signal.throwIfAborted();
     if (!refreshed.ok) {
-      throwIfAbort(refreshed.error);
+      L.warn("failed to refresh codex subscription usage after bind", {
+        error: refreshed.error,
+        orgId: input.orgId,
+        userId: input.userId,
+        modelProviderAccountId: upserted.provider.id,
+      });
     }
     const refreshedProvider = refreshed.ok
       ? refreshed.value.modelProviders[0]
@@ -197,7 +204,6 @@ const importCodexDirect$ = command(
 // Paste and device sign-in store the four derived secrets, never the raw auth.json.
 export const importCodexAuthJson$ = command(
   async ({ set }, args: CodexImport, signal: AbortSignal) => {
-    const log = logger("api:personal-model-providers");
     const logContext = { orgId: args.orgId, userId: args.userId };
 
     const pasteResult = await settle(
@@ -231,17 +237,14 @@ export const importCodexAuthJson$ = command(
     const { error } = pasteResult;
     throwIfAbort(error);
     if (isCodexAuthJsonFreePlanError(error)) {
-      log.debug(
-        "rejected personal codex auth_json paste: free plan",
-        logContext,
-      );
+      L.debug("rejected personal codex auth_json paste: free plan", logContext);
       return createErrorResponse(
         "CODEX_FREE_PLAN_REJECTED",
         "ChatGPT free plan is not supported — upgrade to Plus or higher.",
       );
     }
     if (isCodexAuthJsonShapeError(error)) {
-      log.warn("rejected personal codex auth_json paste: shape", {
+      L.warn("rejected personal codex auth_json paste: shape", {
         ...logContext,
         errorMessage: error.message,
       });

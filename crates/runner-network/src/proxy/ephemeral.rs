@@ -87,7 +87,7 @@ pub struct EphemeralEgressObservation {
     pub method: String,
     pub path: String,
     pub status: Option<u16>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub retry_after_seconds: Option<u32>,
 }
 

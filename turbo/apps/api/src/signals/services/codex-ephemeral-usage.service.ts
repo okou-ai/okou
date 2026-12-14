@@ -41,6 +41,7 @@ import type {
   SubscriptionUsageMetadata,
   SubscriptionUsageWindowMetadata,
 } from "./model-provider-subscription-usage.types";
+import { runSubscriptionQuery$ } from "./personal-subscription-refresh-persistence.service";
 import {
   isOfficialRunnerGroup,
   runnerReuseStateFreshAfter,
@@ -311,7 +312,7 @@ function buildEphemeralTaskRequest(args: {
 /** Select healthy official Runner hosts for ephemeral Codex usage tasks.
  * Intentionally ignores ordinary-Run capacity columns because ephemeral tasks
  * use a dedicated host budget and run outside Run admission. */
-const selectOfficialEphemeralRunnerTargets$ = command(
+export const selectOfficialEphemeralRunnerTargets$ = command(
   async (
     { get },
     signal: AbortSignal,
@@ -320,7 +321,7 @@ const selectOfficialEphemeralRunnerTargets$ = command(
     if (!runnerGroup || !isOfficialRunnerGroup(runnerGroup)) {
       return [];
     }
-    const rows = await get(db$)
+    const query = get(db$)
       .selectDistinctOn([runnerState.runnerHostname], {
         hostname: runnerState.runnerHostname,
         runnerId: runnerState.runnerId,
@@ -342,12 +343,12 @@ const selectOfficialEphemeralRunnerTargets$ = command(
         asc(runnerState.runnerId),
       )
       .limit(MAX_CANDIDATE_HOSTS);
+    const rows = await get(runSubscriptionQuery$)(query, signal);
     signal.throwIfAborted();
-    const targets = rows.flatMap((row) => {
+    return rows.flatMap((row) => {
       const target = resolveRunnerControlTarget(row);
       return target ? [target] : [];
     });
-    return shuffleTargets(targets);
   },
 );
 
@@ -668,6 +669,7 @@ export const readCodexEphemeralUsage$ = command(
       readonly accountId: string;
       readonly idToken?: string | null;
       readonly expiry: CodexEphemeralExpiry;
+      readonly runnerTargets?: readonly RunnerControlTarget[];
       readonly metrics?: CodexEphemeralUsageMetrics;
     },
     signal: AbortSignal,
@@ -680,12 +682,15 @@ export const readCodexEphemeralUsage$ = command(
       throw new Error("Codex accessToken is invalid for ephemeral usage task");
     }
 
-    const targets = await set(selectOfficialEphemeralRunnerTargets$, signal);
-    if (targets.length === 0) {
+    const candidateTargets =
+      args.runnerTargets ??
+      (await set(selectOfficialEphemeralRunnerTargets$, signal));
+    if (candidateTargets.length === 0) {
       throw new Error(
         "No healthy official runner available for ephemeral Codex usage task",
       );
     }
+    const targets = shuffleTargets(candidateTargets);
 
     const secret = env("OFFICIAL_RUNNER_SECRET");
     const { excludeDetails } = args.expiry.beforeDispatch({

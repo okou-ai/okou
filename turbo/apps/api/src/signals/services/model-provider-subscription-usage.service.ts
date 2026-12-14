@@ -29,12 +29,14 @@ import {
 } from "./codex-reset-credit-expiry.service";
 import {
   readCodexEphemeralUsage$,
+  selectOfficialEphemeralRunnerTargets$,
   type CodexEphemeralUsageMetrics,
 } from "./codex-ephemeral-usage.service";
 import { logger } from "../../lib/log";
 import { now, nowDateSql, timestampWithoutTimeZone } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
+import type { RunnerControlTarget } from "../external/runner-control";
 import { notFound } from "../../lib/error";
 import { joinAll, settle, settleIncludingAbort } from "../utils";
 import { resolveCurrentPersonalSubscriptionBundleForApi$ } from "./agent-webhook-firewall-auth.service";
@@ -131,6 +133,7 @@ export function buildUsageCacheSnapshot(
 interface RefreshProviderArgs {
   readonly credentials: PersonalSubscriptionAccountCiphertexts;
   readonly featureSwitchContext: FeatureSwitchContext;
+  readonly codexRunnerTargets?: readonly RunnerControlTarget[];
   readonly metrics?: CodexEphemeralUsageMetrics;
 }
 
@@ -241,6 +244,7 @@ const readProviderUsage$ = command(
             accountId,
             idToken: bundle.values.get("CHATGPT_ID_TOKEN"),
             expiry,
+            runnerTargets: args.codexRunnerTargets,
             metrics: args.metrics,
           },
           signal,
@@ -378,34 +382,38 @@ const startSubscriptionReads$ = command(
     const { request, candidates, pendingRead } = args;
     const cache = modelProviderAccounts.subscriptionUsageCache;
     const cachedAt = modelProviderAccounts.subscriptionUsageCachedAt;
+    const run = get(runSubscriptionQuery$);
     // Compare the exact state used to decide freshness, including an
     // in-progress read on an account without a successful quota observation.
-    const started = await set(writeDb$)
-      .update(modelProviderAccounts)
-      .set({
-        subscriptionUsageCache: sql`coalesce(${cache}, '{}'::jsonb) || ${sql.param({ pendingRead }, cache)}::jsonb`,
-      })
-      .where(
-        and(
-          connectedPersonalAccounts(request),
-          eq(modelProviderAccounts.needsReconnect, false),
-          or(
-            ...candidates.map((account) => {
-              return and(
-                eq(modelProviderAccounts.id, account.id),
-                eq(modelProviderAccounts.type, account.type),
-                account.subscriptionUsageCache
-                  ? eq(cache, account.subscriptionUsageCache)
-                  : isNull(cache),
-                account.subscriptionUsageCachedAt
-                  ? eq(cachedAt, account.subscriptionUsageCachedAt)
-                  : isNull(cachedAt),
-              );
-            }),
+    const started = await run(
+      set(writeDb$)
+        .update(modelProviderAccounts)
+        .set({
+          subscriptionUsageCache: sql`coalesce(${cache}, '{}'::jsonb) || ${sql.param({ pendingRead }, cache)}::jsonb`,
+        })
+        .where(
+          and(
+            connectedPersonalAccounts(request),
+            eq(modelProviderAccounts.needsReconnect, false),
+            or(
+              ...candidates.map((account) => {
+                return and(
+                  eq(modelProviderAccounts.id, account.id),
+                  eq(modelProviderAccounts.type, account.type),
+                  account.subscriptionUsageCache
+                    ? eq(cache, account.subscriptionUsageCache)
+                    : isNull(cache),
+                  account.subscriptionUsageCachedAt
+                    ? eq(cachedAt, account.subscriptionUsageCachedAt)
+                    : isNull(cachedAt),
+                );
+              }),
+            ),
           ),
-        ),
-      )
-      .returning({ id: modelProviderAccounts.id });
+        )
+        .returning({ id: modelProviderAccounts.id }),
+      signal,
+    );
     signal.throwIfAborted();
     if (!started.length) {
       return null;
@@ -418,11 +426,14 @@ const startSubscriptionReads$ = command(
         return id;
       }),
     });
-    const rows = await get(db$)
-      .select(plan.columns)
-      .from(plan.from)
-      .leftJoin(plan.join.table, plan.join.on)
-      .where(plan.where);
+    const rows = await run(
+      get(db$)
+        .select(plan.columns)
+        .from(plan.from)
+        .leftJoin(plan.join.table, plan.join.on)
+        .where(plan.where),
+      signal,
+    );
     signal.throwIfAborted();
     const featureSwitchContext =
       args.featureSwitchContext ??
@@ -560,12 +571,19 @@ const refreshCandidateBatch$ = command(
       readonly candidates: readonly AccountRow[];
       readonly startedAtMs: number;
       readonly featureSwitchContext: FeatureSwitchContext;
+      readonly codexRunnerTargets?: readonly RunnerControlTarget[];
       readonly metrics: CodexEphemeralUsageMetrics;
     },
     signal: AbortSignal,
   ): Promise<AccountRow | undefined> => {
-    const { request, candidates, startedAtMs, featureSwitchContext, metrics } =
-      args;
+    const {
+      request,
+      candidates,
+      startedAtMs,
+      featureSwitchContext,
+      codexRunnerTargets,
+      metrics,
+    } = args;
     const pendingRead: PendingRead = {
       id: randomUUID(),
       startedAtMs,
@@ -594,6 +612,7 @@ const refreshCandidateBatch$ = command(
             pendingRead,
             credentials,
             featureSwitchContext: started.featureSwitchContext,
+            codexRunnerTargets,
             metrics,
           },
           signal,
@@ -616,11 +635,18 @@ const refreshCandidatesBounded$ = command(
       readonly request: SubscriptionRequest;
       readonly candidates: readonly AccountRow[];
       readonly featureSwitchContext: FeatureSwitchContext;
+      readonly codexRunnerTargets?: readonly RunnerControlTarget[];
       readonly metrics: CodexEphemeralUsageMetrics;
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    const { request, candidates, featureSwitchContext, metrics } = args;
+    const {
+      request,
+      candidates,
+      featureSwitchContext,
+      codexRunnerTargets,
+      metrics,
+    } = args;
     let nextIndex = 0;
     const worker = async (): Promise<void> => {
       while (nextIndex < candidates.length) {
@@ -660,6 +686,7 @@ const refreshCandidatesBounded$ = command(
             pendingRead,
             credentials,
             featureSwitchContext: started.featureSwitchContext,
+            codexRunnerTargets,
             metrics,
           },
           signal,
@@ -719,6 +746,10 @@ const refreshDueSubscriptions$ = command(
           ? "ephemeral"
           : "direct";
       }
+      const codexRunnerTargets =
+        codexMode === "ephemeral"
+          ? await set(selectOfficialEphemeralRunnerTargets$, signal)
+          : undefined;
 
       if (
         candidates.length <= MAX_CONCURRENT_LIST_MISSES ||
@@ -726,13 +757,26 @@ const refreshDueSubscriptions$ = command(
       ) {
         detail = await set(
           refreshCandidateBatch$,
-          { request, candidates, startedAtMs, featureSwitchContext, metrics },
+          {
+            request,
+            candidates,
+            startedAtMs,
+            featureSwitchContext,
+            codexRunnerTargets,
+            metrics,
+          },
           signal,
         );
       } else {
         await set(
           refreshCandidatesBounded$,
-          { request, candidates, featureSwitchContext, metrics },
+          {
+            request,
+            candidates,
+            featureSwitchContext,
+            codexRunnerTargets,
+            metrics,
+          },
           signal,
         );
       }
