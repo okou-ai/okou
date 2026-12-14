@@ -5,8 +5,15 @@ import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.jsonResponse
+import android.content.Context
+import android.graphics.Bitmap
 import androidx.lifecycle.ViewModelStore
+import androidx.test.core.app.ApplicationProvider
+import coil3.asImage
+import coil3.imageLoader
+import coil3.memory.MemoryCache
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -27,6 +34,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
+import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
@@ -1810,6 +1818,311 @@ class ArtifactCatalogKeyedObservationTest {
                             it?.content is ArtifactContent.Text && it.problem == null
                         }
                     assertEquals("Personal File", directLoaded?.info?.item?.title)
+                    model.setActive(false)
+                }
+            } finally {
+                owners.clear()
+                Dispatchers.resetMain()
+            }
+        }
+
+    @Test
+    fun outlivingSaveRevocationUpdatesInactiveMountedImageWithoutResurrectingBitmap() =
+        runTest(timeout = 15.seconds) {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val owners = ViewModelStore()
+            val releaseMountedSave = CountDownLatch(1)
+            val releaseCachedSave = CountDownLatch(1)
+            try {
+                val pngBytes =
+                    ByteArrayOutputStream()
+                        .also {
+                            Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+                                .compress(Bitmap.CompressFormat.PNG, 100, it)
+                        }
+                        .toByteArray()
+                val decoded = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+                val memoryCache =
+                    ApplicationProvider.getApplicationContext<Context>().imageLoader.memoryCache
+                val mountedSaveStarted = CountDownLatch(1)
+                val cachedSaveStarted = CountDownLatch(1)
+                var revokeMountedSave = false
+                var revokeCachedSave = false
+                ChatListApiFixture().use { api ->
+                    api.commandResponse = { request ->
+                        val url = checkNotNull(request.requestUrl)
+                        when {
+                            url.encodedPath == "/api/web/file-url" &&
+                                url.queryParameter("file_id") == "upload-mounted" ->
+                                if (revokeMountedSave) {
+                                    mountedSaveStarted.countDown()
+                                    check(releaseMountedSave.await(8, TimeUnit.SECONDS))
+                                    MockResponse().setResponseCode(403)
+                                } else {
+                                    val download =
+                                        api.server.url("/downloads/upload-mounted.png").toString()
+                                    jsonResponse(
+                                        """{"url":"$download","expiresAt":"2027-01-01T00:00:00.000Z","downloadUrl":"$download","publicUrl":null,"previewImageUrl":null}""",
+                                    )
+                                }
+                            url.encodedPath == "/api/web/file-url" &&
+                                url.queryParameter("file_id") == "upload-cached" ->
+                                if (revokeCachedSave) {
+                                    cachedSaveStarted.countDown()
+                                    check(releaseCachedSave.await(8, TimeUnit.SECONDS))
+                                    MockResponse().setResponseCode(404)
+                                } else {
+                                    val download =
+                                        api.server.url("/downloads/upload-cached.png").toString()
+                                    jsonResponse(
+                                        """{"url":"$download","expiresAt":"2027-01-01T00:00:00.000Z","downloadUrl":"$download","publicUrl":null,"previewImageUrl":null}""",
+                                    )
+                                }
+                            url.encodedPath.startsWith("/downloads/") ->
+                                MockResponse()
+                                    .setHeader("Content-Type", "image/png")
+                                    .setBody(Buffer().write(pngBytes))
+                            else -> null
+                        }
+                    }
+
+                    val model =
+                        ArtifactCatalogModel(api.service.artifacts) {
+                            throw AssertionError("Unexpected session failure", it)
+                        }
+                    owners.put("catalog", model)
+                    model.setActive(true, showCatalog = false)
+
+                    // 1. Inactive preview retained in `mountedPreviews` whose outliving save hits
+                    // ChatAttachmentAccessLost transitions to Denied with content == null (never
+                    // dropping to null and never resurrecting its Coil-cached bitmap).
+                    val mountedId =
+                        ChatAttachmentReference("upload-mounted", "mounted.png", "image/png")
+                            .attachmentPreviewId()
+                    model.select(mountedId, sourceChatId = CHAT_PERSONAL)
+                    val loadedMounted =
+                        model.observePreview(mountedId).first {
+                            it?.content is ArtifactContent.OriginalImage && it.access?.save != null
+                        }
+                    val mountedKey = MemoryCache.Key("test-revoked-mounted")
+                    memoryCache?.set(mountedKey, MemoryCache.Value(decoded.asImage()))
+                    model.retainDecodedImage(
+                        mountedId,
+                        loadedMounted?.content as ArtifactContent.OriginalImage,
+                        decoded,
+                        mountedKey,
+                    )
+
+                    val mountedStates = mutableListOf<ArtifactPreviewState?>()
+                    val mountedCollector =
+                        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                            model.observePreview(mountedId).collect { mountedStates += it }
+                        }
+                    try {
+                        revokeMountedSave = true
+                        model.save(mountedId) { ByteArrayOutputStream() }
+                        runCurrent()
+                        check(mountedSaveStarted.await(8, TimeUnit.SECONDS))
+
+                        model.select(null)
+                        runCurrent()
+                        releaseMountedSave.countDown()
+                        model.saveResult.first {
+                            it == (mountedId to ArtifactSaveResult.Denied)
+                        }
+                        runCurrent()
+
+                        val revokedMounted = mountedStates.last()
+                        assertNotNull(revokedMounted)
+                        assertEquals(ArtifactProblem.Denied, revokedMounted?.problem)
+                        assertNull(revokedMounted?.content)
+                        assertNull(revokedMounted?.access)
+                    } finally {
+                        mountedCollector.cancel()
+                    }
+
+                    // 2. Inactive preview backed only by `previews` (subscribed after deactivation)
+                    // whose outliving save hits 404 ChatAttachmentAccessLost transitions to Missing
+                    // with content == null without resurrecting its Coil-cached bitmap.
+                    val cachedId =
+                        ChatAttachmentReference("upload-cached", "cached.png", "image/png")
+                            .attachmentPreviewId()
+                    model.select(cachedId, sourceChatId = CHAT_PERSONAL)
+                    val loadedCached =
+                        model.observePreview(cachedId).first {
+                            it?.content is ArtifactContent.OriginalImage && it.access?.save != null
+                        }
+                    val cachedKey = MemoryCache.Key("test-revoked-cached")
+                    memoryCache?.set(cachedKey, MemoryCache.Value(decoded.asImage()))
+                    model.retainDecodedImage(
+                        cachedId,
+                        loadedCached?.content as ArtifactContent.OriginalImage,
+                        decoded,
+                        cachedKey,
+                    )
+
+                    revokeCachedSave = true
+                    model.save(cachedId) { ByteArrayOutputStream() }
+                    runCurrent()
+                    check(cachedSaveStarted.await(8, TimeUnit.SECONDS))
+
+                    // Deactivate while unmounted so only `previews[cachedId]` holds the record.
+                    model.select(null)
+                    runCurrent()
+
+                    val cachedStates = mutableListOf<ArtifactPreviewState?>()
+                    val cachedCollector =
+                        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                            model.observePreview(cachedId).collect { cachedStates += it }
+                        }
+                    try {
+                        runCurrent()
+                        assertTrue(cachedStates.last()?.content is ArtifactContent.Image)
+
+                        releaseCachedSave.countDown()
+                        model.saveResult.first {
+                            it == (cachedId to ArtifactSaveResult.Denied)
+                        }
+                        runCurrent()
+
+                        val revokedCached = cachedStates.last()
+                        assertNotNull(revokedCached)
+                        assertEquals(ArtifactProblem.Missing, revokedCached?.problem)
+                        assertNull(revokedCached?.content)
+                        assertNull(revokedCached?.access)
+                    } finally {
+                        cachedCollector.cancel()
+                    }
+
+                    model.setActive(false)
+                }
+            } finally {
+                releaseMountedSave.countDown()
+                releaseCachedSave.countDown()
+                owners.clear()
+                Dispatchers.resetMain()
+            }
+        }
+
+    @Test
+    fun postInfoUnavailableChatFailsClosedBeforeContentAndEvictsLinkEditor() =
+        runTest(timeout = 15.seconds) {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val owners = ViewModelStore()
+            try {
+                val bytesRequests = CopyOnWriteArrayList<String>()
+                val coverRequests = CopyOnWriteArrayList<String>()
+                ChatListApiFixture().use { api ->
+                    api.commandResponse = { request ->
+                        val url = checkNotNull(request.requestUrl)
+                        when {
+                            url.encodedPath == "/api/artifacts/catalog" ->
+                                jsonResponse(singleCatalog("art-hidden-file"))
+                            url.encodedPath == "/api/artifacts/catalog/art-hidden-file" ->
+                                jsonResponse(
+                                    fileDetail(
+                                        id = "art-hidden-file",
+                                        title = "Hidden File",
+                                        sourceChatId = CHAT_PERSONAL,
+                                        fileUrl =
+                                            api.server
+                                                .url("/artifact-bytes/art-hidden-file")
+                                                .toString(),
+                                    ),
+                                )
+                            url.encodedPath == "/api/artifacts/catalog/art-hidden-site" ->
+                                jsonResponse(
+                                    """{"id":"art-hidden-site","title":"Hidden Site","kind":"hosted-site","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":{"url":"${api.server.url("/site-cover/secret.png")}"},"sourceChatThreadId":"$CHAT_PERSONAL","site":{"id":"art-hidden-site","slug":"secret-site","publicSlug":"secret-site","url":"https://secret-site.okou.app/","deploymentVersion":1,"entrypoint":"index.html","spaFallback":false}}""",
+                                )
+                            url.encodedPath == "/api/host/sites/secret-site/url" ->
+                                jsonResponse(
+                                    """{"siteId":"art-hidden-site","artifactId":"art-hidden-site","publicSlug":"secret-site","url":"https://secret-site.okou.app/","isActive":true,"effectiveUrl":"https://secret-site.okou.app/"}""",
+                                )
+                            url.encodedPath == "/api/artifacts/art-hidden-site/visibility" ->
+                                jsonResponse(
+                                    """{"artifactId":"art-hidden-site","kind":"hosted-site","visibility":"public","audienceRole":"viewer","ownerUrl":"https://secret-site.okou.app/","shareUrl":"https://secret-site.okou.app/","shortUrl":"https://secret-site.okou.app/","organization":{"id":"org","name":"Launch team"}}""",
+                                )
+                            url.encodedPath.startsWith("/artifact-bytes/") -> {
+                                bytesRequests += url.encodedPath
+                                MockResponse().setBody("Sensitive body")
+                            }
+                            url.encodedPath.startsWith("/site-cover/") -> {
+                                coverRequests += url.encodedPath
+                                MockResponse().setResponseCode(404)
+                            }
+                            else -> null
+                        }
+                    }
+
+                    val unavailable = MutableStateFlow(setOf(CHAT_PERSONAL))
+                    val model =
+                        ArtifactCatalogModel(
+                            api.service.artifacts,
+                            unavailableThreads = unavailable,
+                        ) {
+                            throw AssertionError("Unexpected session failure", it)
+                        }
+                    owners.put("catalog", model)
+
+                    // Open from Workspace Hub (`sourceChatId == null`) while CHAT_PERSONAL is
+                    // already unavailable.
+                    model.setActive(true, ArtifactQuery(ArtifactFilter.All))
+                    model.observeCatalog(ArtifactQuery(ArtifactFilter.All)).first {
+                        it.page != null && it.reading == null
+                    }
+
+                    model.select("art-hidden-file")
+                    val hiddenFile =
+                        model.observePreview("art-hidden-file").first {
+                            it?.problem == ArtifactProblem.Missing
+                        }
+                    assertNull(hiddenFile?.content)
+                    assertTrue(bytesRequests.isEmpty())
+
+                    // Pre-cache a link editor for the hosted site, then select it without a local
+                    // sourceChatId: it must fail closed before fetching cover bytes and evict the
+                    // link editor.
+                    val siteSource =
+                        ArtifactLinkSource.Website(
+                            "https://secret-site.okou.app/".toHttpUrl(),
+                            "art-hidden-site",
+                            1,
+                            artifactId = "art-hidden-site",
+                        )
+                    val siteEditor = model.linkEditor(siteSource)
+                    siteEditor.refresh()
+                    siteEditor.state.first { it.phase == ArtifactLinkPhase.Ready }
+
+                    model.select("art-hidden-site")
+                    val hiddenSite =
+                        model.observePreview("art-hidden-site").first {
+                            it?.problem == ArtifactProblem.Missing
+                        }
+                    assertNull(hiddenSite?.content)
+                    assertTrue(coverRequests.isEmpty())
+                    assertEquals(ArtifactLinkPhase.Idle, siteEditor.state.value.phase)
+                    assertNull(siteEditor.state.value.usable)
+                    assertNotSame(siteEditor, model.linkEditor(siteSource))
+
+                    // Recovering the chat automatically reloads the selected preview and allows
+                    // reopening the file preview.
+                    unavailable.value = emptySet()
+                    val recoveredSite =
+                        model.observePreview("art-hidden-site").first {
+                            it?.content is ArtifactContent.WebsiteCover && it.problem == null
+                        }
+                    assertEquals("Hidden Site", recoveredSite?.info?.item?.title)
+
+                    model.select("art-hidden-file")
+                    val recoveredFile =
+                        model.observePreview("art-hidden-file").first {
+                            it?.content is ArtifactContent.Text && it.problem == null
+                        }
+                    assertEquals(
+                        "Sensitive body",
+                        (recoveredFile?.content as? ArtifactContent.Text)?.rendered?.text,
+                    )
+                    assertEquals(listOf("/artifact-bytes/art-hidden-file"), bytesRequests)
                     model.setActive(false)
                 }
             } finally {

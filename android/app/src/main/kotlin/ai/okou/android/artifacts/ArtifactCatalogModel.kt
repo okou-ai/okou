@@ -526,6 +526,7 @@ internal constructor(
             if (!stillBlocked) {
                 val canRetain = active && previewVisit?.edge != ArtifactPreviewEdge.Denied
                 if (canRetain) {
+                    mountedPreviews.remove(selectedId)
                     activePreviews[selectedId] =
                         PreviewRecord(
                             state = ArtifactPreviewState(selectedId, null),
@@ -547,14 +548,40 @@ internal constructor(
         threadId: String,
         state: ArtifactPreviewState? = null,
     ) {
+        val existing =
+            activePreviews[id]?.state ?: mountedPreviews[id]?.state ?: previews.peekKey(id)?.state
+        val mediaState =
+            when {
+                state?.isFullScreenMedia == true -> state
+                existing?.isFullScreenMedia == true -> existing
+                else -> null
+            }
         evictPreviewLinkEditors(id, state)
         previewJobs.remove(id)?.cancel()
         activePreviews.remove(id)
-        previews.remove(id)
-        mountedPreviews.remove(id)
+        if (mediaState != null) {
+            forgetImage(mediaState)
+        } else {
+            previews.remove(id)
+            mountedPreviews.remove(id)
+        }
+        invalidateDocumentImages(setOf(id))
         if (id != selectedPreviewId) adjacentPreviewIds.remove(id)
         evictedChatPreviews.getOrPut(threadId) { mutableSetOf() }.add(id)
         syncPreview(id)
+    }
+
+    private fun failClosedIfUnavailable(id: String, info: ArtifactInfo): Boolean {
+        val resolvedChatId = info.sourceChatId ?: return false
+        if (resolvedChatId !in historyUnavailableThreads) return false
+        failClosedPreview(
+            id = id,
+            threadId = resolvedChatId,
+            state =
+                activePreviews[id]?.state?.copy(info = info)
+                    ?: ArtifactPreviewState(id, info.item, info = info),
+        )
+        return true
     }
 
     private fun updateCatalog(
@@ -1216,7 +1243,7 @@ internal constructor(
 
     private fun evictRecentPreview(id: String) {
         val removed = previews.remove(id) ?: return
-        if (previewObservers.isMounted(id)) {
+        if (id !in activePreviews && previewObservers.isMounted(id)) {
             mountedPreviews.putIfAbsent(id, removed)
         }
     }
@@ -1467,21 +1494,28 @@ internal constructor(
         saveDenied: Boolean = false,
         lostAccess: ArtifactProblem? = null,
     ) {
+        val previousMounted = mountedPreviews[id]
+        val previousCached = previews.peekKey(id)
         if (lostAccess != null) {
             evictPreviewLinkEditors(id)
             revokeChatImage(id, lostAccess)
             previewJobs.remove(id)?.cancel()
         } else {
-            previews[id]?.let { previews[id] = it.copy(state = it.state.withoutSave()) }
+            previousCached?.let { previews[id] = it.copy(state = it.state.withoutSave()) }
         }
         fun transformRecord(record: PreviewRecord): PreviewRecord =
             if (lostAccess == null) record.copy(state = record.state.withoutSave())
             else
-                record.copy(
+                PreviewRecord(
                     state = ArtifactPreviewState(id, record.state.item, problem = lostAccess),
+                    sourceChatId = record.effectiveChatId,
                 )
         activePreviews[id]?.let { activePreviews[id] = transformRecord(it) }
-        mountedPreviews[id]?.let { mountedPreviews[id] = transformRecord(it) }
+        val inactiveTarget =
+            if (lostAccess != null) previousMounted ?: previousCached else previousMounted
+        if (id !in activePreviews && inactiveTarget != null && previewObservers.isMounted(id)) {
+            mountedPreviews[id] = transformRecord(inactiveTarget)
+        }
         if (saveDenied) {
             mutableSaveResult.value = id to ArtifactSaveResult.Denied
         }
@@ -2049,6 +2083,7 @@ internal constructor(
         if (id.startsWith(ExternalImagePreviewPrefix)) return null
         return try {
             val details = service.info(id)
+            if (failClosedIfUnavailable(id, details)) return null
             val resource = details.resource as? ArtifactResource.File ?: return null
             val access = details.resolvedAccess ?: service.fileAccess(resource, details.item)
             val freshUrl = access.url ?: return null
@@ -2161,6 +2196,9 @@ internal constructor(
                             detailAuthorized = false
                             fileAccessAuthorized = false
                             val details = service.info(id)
+                            if (failClosedIfUnavailable(id, details)) {
+                                return@retryArtifactOperation
+                            }
                             val site = details.resource as? ArtifactResource.Site
                             val info =
                                 if (
@@ -2187,6 +2225,9 @@ internal constructor(
                                         browserUrl = signedBrowserUrl,
                                     )
                                 } else details
+                            if (failClosedIfUnavailable(id, info)) {
+                                return@retryArtifactOperation
+                            }
                             detailAuthorized = !unverifiedFileUrl
                             updatePreview(id) {
                                 val previousFile = this.info?.mediaFileId
