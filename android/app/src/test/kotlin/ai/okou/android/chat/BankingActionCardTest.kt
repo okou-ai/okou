@@ -339,8 +339,8 @@ abstract class BankingActionCardFixture {
         clock: Clock = Clock.System,
         lifecycleOwner: LifecycleOwner = compose.activity,
         history: StateFlow<ConversationUiState>? = null,
-        unavailable: () -> Unit = {},
         onModel: (BankingActionModel) -> Unit = {},
+        unavailable: () -> Unit = {},
     ) {
         val owner =
             object : ViewModelStoreOwner {
@@ -995,10 +995,11 @@ class BankingActionCardTest : BankingActionCardFixture() {
                 api.readStatus = 400
                 compose.runOnIdle { assertTrue(changes.tryEmit(Unit)) }
                 compose.waitUntil(5_000) {
-                    val state = model?.state?.value
-                    state != null && !state.reading && state.failed
+                    compose.runOnIdle {
+                        val state = model?.state?.value
+                        state != null && !state.reading && state.failed
+                    }
                 }
-                compose.waitForIdle()
                 val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
                 compose
                     .onNode(
