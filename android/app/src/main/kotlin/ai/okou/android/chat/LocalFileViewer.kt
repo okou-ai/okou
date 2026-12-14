@@ -221,10 +221,7 @@ internal fun LocalFileViewer(
                     readableFile?.let {
                         {
                             if (
-                                sharingKey == null &&
-                                    !writing &&
-                                    pickerKey == null &&
-                                    canAccess()
+                                sharingKey == null && !writing && pickerKey == null && canAccess()
                             ) {
                                 pickerKey = accessKey
                                 result = null
@@ -246,10 +243,7 @@ internal fun LocalFileViewer(
                     readableFile?.let { targetFile ->
                         {
                             if (
-                                sharingKey == null &&
-                                    !writing &&
-                                    pickerKey == null &&
-                                    canAccess()
+                                sharingKey == null && !writing && pickerKey == null && canAccess()
                             ) {
                                 val shareKey = accessKey
                                 sharingKey = shareKey

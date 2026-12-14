@@ -165,7 +165,9 @@ internal class LocalFileViewerTest {
             ) { _, _ ->
                 compose.onNodeWithContentDescription("demo.mp4").performClick()
                 compose.waitUntilExactlyOneExists(hasTestTag("artifact_video_controls"), 5_000)
-                compose.onNodeWithTag("artifact_video_play_overlay").assertIsDisplayed()
+                compose
+                    .onNodeWithTag("artifact_video_play_overlay", useUnmergedTree = true)
+                    .assertIsDisplayed()
                 compose.onNodeWithText("Open with").assertDoesNotExist()
                 assertEquals(0, players.created.size)
 
@@ -378,7 +380,6 @@ internal class LocalFileViewerTest {
                 }
             },
         ) { _, _ ->
-
             compose.onNodeWithContentDescription("huge.log").performClick()
             compose.waitUntilExactlyOneExists(hasText("Open with"), 5_000)
             compose.onNodeWithText("Save").assertIsDisplayed()
