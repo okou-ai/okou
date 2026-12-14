@@ -134,6 +134,43 @@ Use accessible previous and next actions where available and arrow
 keys from the pager region. Focused editing or horizontal content
 retains its own keys.
 
+### Markdown documents
+
+Open Markdown files from the catalog, conversation resources, search and
+message cards in the same selectable reader. Use the conversation renderer
+for headings, lists, quotes, rules, inline HTML, math and native tables.
+Keep document links inline. Never turn them into message cards or approval
+controls. Open web links in Custom Tabs with a Snackbar on failure. Keep
+authorized chat and artifact destinations in the app.
+
+Use the conversation code card with highlighting, Copy and a 12-line
+preview. Full Code replaces the document in its current pane, with the
+same expand and collapse controls on wide screens. Keep horizontal drags
+inside overflowing tables and code, even at either end. Swiping elsewhere
+can still change pages. Mermaid diagrams toggle source and open the
+zoomable diagram viewer on tap. Preserve each diagram's source visibility
+on return and reuse cached diagram bitmaps on the first layout so the
+content below stays in place.
+
+Keep each document's reading position when paging away and back, even at
+the end of a long file. Preserve expanded diagrams and the reading position
+when a document leaves the neighboring pages and loads again. Show local
+times on the first layout so they do not move the opener after Back.
+
+Browse inline images and videos together in document order, excluding
+media with an active outer link. Full Code, Mermaid diagrams, inline media
+galleries and linked artifacts open in a single terminal overlay level without
+nesting deeper or leaving for another conversation from inside the overlay;
+following another artifact link inside that overlay replaces the overlay in
+place rather than stacking deeper, while long code renders inline in full. Back
+from a reader, viewer or linked destination restores the opening document page,
+scroll position and keyboard focus at the opener. When a paragraph or table
+cell contains several links, focus returns to the exact link that opened the
+destination. If a linked chat, message or run is unavailable, return to the
+opening document, restore focus at the opener and report the failure in its
+Snackbar. If the opening document changes or becomes unavailable, close the
+overlay and show the updated state.
+
 ### Loading neighboring results
 
 Prioritize the current item. Prepare the immediately adjacent items'
@@ -507,6 +544,21 @@ cancelling system UI restores item, zoom, scroll and focus.
 - Open an artifact from Resources, open an image from its document and return
   through both pages. Check that each exit preserves the visible content, and
   that Back restores reading position and the opening control.
+- Expand the source of a Mermaid diagram, follow a file link below it and
+  go back. Repeat with a chat link at the end of the document. Verify the
+  source is still visible and each link returns to its screen position.
+- Scroll all the way to the bottom below an expanded Mermaid diagram,
+  including the padding after the last line. Swipe two pages away and back.
+  Verify the last line stays in place and the source stays open. Repeat
+  with a table and long code on a trip to the adjacent file.
+- Follow a file link below a paragraph of local times at the end of a
+  document. Go back and verify the times and link keep their positions.
+- Follow a file link, then follow a second file link inside it. Press Back
+  and verify the second file replaces the single overlay and Back returns
+  directly to the opening document with focus restored on its opener link.
+- Open a linked file or viewer from a document, replace or revoke the
+  opening document, and verify the overlay closes to show the updated
+  document state.
 - Open a published website from its preview in the system browser. Fail
   the launch and verify the preview Snackbar appears while the existing
   preview content and action stay available.

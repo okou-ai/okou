@@ -78,14 +78,19 @@ internal fun rememberMarkdownTimeFormat(): MarkdownTimeFormat {
             context.unregisterReceiver(receiver)
         }
     }
-    return remember(context, locale, revision) {
-        val skeleton = if (DateFormat.is24HourFormat(context)) "yMMMdHmsz" else "yMMMdhmsz"
-        MarkdownTimeFormat(
-            locale,
-            TimeZone.getDefault().id,
-            DateFormat.getBestDateTimePattern(locale, skeleton),
-        )
-    }
+    return remember(context, locale, revision) { markdownTimeFormat(context, locale) }
+}
+
+internal fun markdownTimeFormat(
+    context: Context,
+    locale: Locale = context.resources.configuration.locales[0],
+): MarkdownTimeFormat {
+    val skeleton = if (DateFormat.is24HourFormat(context)) "yMMMdHmsz" else "yMMMdhmsz"
+    return MarkdownTimeFormat(
+        locale,
+        TimeZone.getDefault().id,
+        DateFormat.getBestDateTimePattern(locale, skeleton),
+    )
 }
 
 internal fun SimpleDateFormat.formatMarkdownTime(epochMillis: Long): String =

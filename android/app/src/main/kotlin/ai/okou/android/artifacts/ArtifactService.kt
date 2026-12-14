@@ -27,12 +27,12 @@ import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.TrustedPlatformUrls
 import ai.okou.android.chat.chatTime
+import ai.okou.android.chat.markdownTimeFormat
 import ai.okou.android.workflows.workflowDisplayTitle
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.webkit.MimeTypeMap
-import androidx.compose.ui.text.AnnotatedString
 import coil3.memory.MemoryCache
 import java.io.File
 import java.io.OutputStream
@@ -152,7 +152,7 @@ internal sealed interface ArtifactResource {
 }
 
 internal sealed interface ArtifactContent {
-    data class Text(val rendered: AnnotatedString, val markdown: ArtifactMarkdownDocument? = null) :
+    data class Text(val text: String, val markdown: ArtifactMarkdownDocument? = null) :
         ArtifactContent
 
     data class Image(val bitmap: Bitmap, val memoryKey: MemoryCache.Key? = null) : ArtifactContent
@@ -233,11 +233,11 @@ internal constructor(
     private val api: ApiClient,
     private val transfers: SignedTransferClient,
     private val apiOrigin: String,
-    imageContext: () -> Context,
+    private val context: () -> Context,
 ) {
     internal val links = ArtifactLinkAccess(api)
-    internal val images = ArtifactImageFiles(imageContext, transfers)
-    internal val pdfs = ArtifactPdfFiles(imageContext, transfers)
+    internal val images = ArtifactImageFiles(context, transfers)
+    internal val pdfs = ArtifactPdfFiles(context, transfers)
     // Only visuals uploaded in this session may render before server authorization confirms access.
     private val sessionUploadedVisuals = linkedMapOf<String, String>()
 
@@ -632,9 +632,11 @@ internal constructor(
                 val markdown = type == "text/markdown" || extension in setOf("md", "markdown")
                 val document =
                     if (markdown)
-                        withContext(Dispatchers.Default) { ArtifactMarkdownDocument.parse(text) }
+                        withContext(Dispatchers.Default) {
+                            ArtifactMarkdownDocument(text) { markdownTimeFormat(context()) }
+                        }
                     else null
-                ArtifactContent.Text(document?.text ?: AnnotatedString(text), document)
+                ArtifactContent.Text(text, document)
             }
             else -> thumbnail(file.cover, 1440)?.image ?: ArtifactContent.Unsupported
         }

@@ -12,7 +12,6 @@ import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.api.boundedRetryDelayMillis
 import ai.okou.android.api.finiteReadRetryDelays
 import ai.okou.android.api.retryAfter
-import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationTextAction
 import ai.okou.android.openInSystemBrowser
@@ -22,6 +21,7 @@ import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.state.rememberArtifactBrowserFocusReturn
 import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
+import ai.okou.android.state.rememberArtifactPageHolder
 import ai.okou.android.state.rememberArtifactWebScroll
 import ai.okou.android.workspaceSearchFocusOutline
 import android.annotation.SuppressLint
@@ -39,6 +39,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,6 +69,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -133,7 +135,7 @@ internal fun ArtifactPreview(
     active: Boolean = true,
     paging: Boolean = false,
     localFile: File? = null,
-    documentActions: ChatArtifactActions? = null,
+    documentActions: ArtifactDocumentActions? = null,
     startupLoading: Boolean? = null,
     mediaState: ArtifactPreviewMediaState? = null,
     onRenewMediaAccess: (suspend () -> HttpUrl?)? = null,
@@ -182,7 +184,16 @@ internal fun ArtifactPreview(
         if (preview?.content != null || preview?.problem != null || atTop)
             Modifier.verticalScroll(position)
         else Modifier
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    Box(
+        modifier
+            .fillMaxSize()
+            .focusProperties {
+                canFocus = false
+                if (!focusActive) onEnter = { cancelFocusChange() }
+            }
+            .focusGroup(),
+        contentAlignment = Alignment.TopCenter,
+    ) {
         Column(
             Modifier.widthIn(max = 768.dp)
                 .fillMaxWidth()
@@ -213,10 +224,12 @@ internal fun ArtifactPreview(
                                             .workspaceSearchFocusOutline(
                                                 MaterialTheme.shapes.extraSmall,
                                             )
-                                            .focusProperties { canFocus = active }
+                                            .focusProperties { canFocus = focusActive }
                                             .focusable()
                                     else if (documentActions != null)
-                                        Modifier.focusRequester(titleFocus).focusable()
+                                        Modifier.focusRequester(titleFocus)
+                                            .focusProperties { canFocus = focusActive }
+                                            .focusable()
                                     else Modifier,
                                 ),
                             style = MaterialTheme.typography.titleLarge,
@@ -290,9 +303,17 @@ internal fun ArtifactPreview(
                     paging,
                     localFile,
                     documentActions?.copy(
-                        restoreReply = {
-                            if (titleFocus.requestFocus()) documentActions.restored()
-                        },
+                        media =
+                            documentActions.media.copy(
+                                restoreReply = {
+                                    if (titleFocus.requestFocus()) {
+                                        documentActions.media.restored()
+                                        documentActions.code.returning?.let(
+                                            documentActions.code.restored,
+                                        )
+                                    }
+                                },
+                            ),
                     ),
                     startupLoading,
                     mediaState,
@@ -449,7 +470,7 @@ private fun PreviewContent(
     active: Boolean,
     paging: Boolean,
     localFile: File?,
-    documentActions: ChatArtifactActions?,
+    documentActions: ArtifactDocumentActions?,
     startupLoading: Boolean?,
     mediaState: ArtifactPreviewMediaState?,
     onRenewMediaAccess: (suspend () -> HttpUrl?)?,
@@ -469,6 +490,9 @@ private fun PreviewContent(
     val interactiveActive = active && LocalDestinationInteractive.current
     val surface = Modifier.fillMaxWidth().testTag("artifact_preview_surface")
     val colors = MaterialTheme.colorScheme
+    // A page can briefly show a placeholder while leaving or reentering the pager's
+    // prepared range. Keep block state until the document itself is composed again.
+    val documentState = rememberArtifactPageHolder()
     when {
         content is ArtifactContent.WebsiteCover -> {
             val cover = content.bitmap ?: return
@@ -486,9 +510,15 @@ private fun PreviewContent(
             SelectionContainer(surface) {
                 val style = MaterialTheme.typography.bodyLarge
                 val markup = content.markdown
-                if (markup != null && documentActions != null)
-                    markup.Content(style, documentActions)
-                else Text(content.rendered, Modifier.fillMaxWidth(), style = style)
+                if (markup != null) {
+                    documentState.SaveableStateProvider("markdown") {
+                        CompositionLocalProvider(
+                            LocalDestinationInteractive provides interactiveActive,
+                        ) {
+                            markup.Content(style, documentActions)
+                        }
+                    }
+                } else Text(content.text, Modifier.fillMaxWidth(), style = style)
             }
         hosted -> {
             Surface(

@@ -390,7 +390,7 @@ class ArtifactCatalogKeyedObservationTest {
                         assertNull(previewB.last()?.problem)
                         assertEquals(
                             "Body art-b",
-                            (previewB.last()?.content as? ArtifactContent.Text)?.rendered?.text,
+                            (previewB.last()?.content as? ArtifactContent.Text)?.text,
                         )
 
                         // An active loading preview in Chat B (info == null) must NOT be killed
@@ -408,7 +408,7 @@ class ArtifactCatalogKeyedObservationTest {
                             }
                         assertEquals(
                             "Body art-b-loading",
-                            (loaded?.content as? ArtifactContent.Text)?.rendered?.text,
+                            (loaded?.content as? ArtifactContent.Text)?.text,
                         )
 
                         // An active loaded preview in Chat B with unknown sourceChatId must stay
@@ -425,7 +425,6 @@ class ArtifactCatalogKeyedObservationTest {
                             "Body art-b-unknown",
                             (model.observePreview("art-b-unknown").value?.content
                                     as? ArtifactContent.Text)
-                                ?.rendered
                                 ?.text,
                         )
 
@@ -1288,7 +1287,7 @@ class ArtifactCatalogKeyedObservationTest {
                         // 3. Clearing a borrowing child model does not clear the shared link
                         // cache, while clearing the owning model clears it.
                         val child =
-                            model.documentImageModel(
+                            model.documentOverlayModel(
                                 ArtifactPreviewVisit(
                                     threadId = CHAT_IN_PROJECT,
                                     entries =
@@ -2121,7 +2120,7 @@ class ArtifactCatalogKeyedObservationTest {
                         }
                     assertEquals(
                         "Sensitive body",
-                        (recoveredFile?.content as? ArtifactContent.Text)?.rendered?.text,
+                        (recoveredFile?.content as? ArtifactContent.Text)?.text,
                     )
                     assertEquals(listOf("/artifact-bytes/art-hidden-file"), bytesRequests)
                     model.setActive(false)

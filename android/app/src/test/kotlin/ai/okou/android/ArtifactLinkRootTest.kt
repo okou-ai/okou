@@ -74,7 +74,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         }
 
         openArtifact(fixture, fixture.checklist.title)
-        awaitText(fixture.checklistBody, partial = true)
+        fixture.checklistBody.lines().forEach { awaitText(it.substringAfter(". ")) }
         try {
             compose.waitUntil(5_000) { reads == listOf(fixture.checklist.id) }
             compose.onNodeWithContentDescription("More actions").performClick()
@@ -668,7 +668,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
 
         try {
             openArtifact(fixture, fixture.checklist.title)
-            awaitText(fixture.checklistBody, partial = true)
+            fixture.checklistBody.lines().forEach { awaitText(it.substringAfter(". ")) }
             compose.waitUntil(5_000) { reads.get() == 1 }
             compose.waitForIdle()
 

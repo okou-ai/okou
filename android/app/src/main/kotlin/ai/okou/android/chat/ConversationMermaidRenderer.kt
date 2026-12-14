@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import android.content.Context
 import android.graphics.Bitmap
 import android.util.LruCache
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
@@ -47,6 +48,9 @@ internal data class MermaidRenderRequest(
 )
 
 internal data class MermaidRenderResult(val bitmap: Bitmap?)
+
+internal val LocalConversationMermaidRenderer =
+    compositionLocalOf<ConversationMermaidRenderer?> { null }
 
 internal class ConversationMermaidRenderer(context: Context) {
     private val rendering = Mutex()

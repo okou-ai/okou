@@ -165,6 +165,7 @@ internal fun ConversationInlineImage(
                 outer != null && links != null -> {
                     { links.open(outer, focusKey) }
                 }
+                !artifacts.canOpenInlineMedia -> null
                 isVideo -> {
                     {
                         (artifacts.openInlineVideo ?: artifacts.openInlineImage ?: artifacts.open)(
@@ -241,6 +242,8 @@ internal fun ConversationInlineImage(
             }
         }
         val focusOutline = find?.target?.highlighted == true || (focused && keyboardMode)
+        val interactive = LocalDestinationInteractive.current
+        val latestInteractive by rememberUpdatedState(interactive)
         val visibility = state?.visibility ?: Modifier
         val activation =
             if (action != null)
@@ -250,7 +253,7 @@ internal fun ConversationInlineImage(
                     role = if (opensLink) null else Role.Button,
                     onClickLabel =
                         actionLabel.takeIf { opensLink || showFallbackAction || isVideo },
-                    onClick = action,
+                    onClick = { if (latestInteractive) action() },
                 )
             else if (find != null) Modifier.focusable() else Modifier
         Box(
@@ -262,7 +265,7 @@ internal fun ConversationInlineImage(
                     else Modifier,
                 )
                 .then(if (find != null) Modifier.testTag("conversation_find_hit") else Modifier)
-                .focusProperties { canFocus = true }
+                .focusProperties { canFocus = interactive }
                 .focusRequester(focus)
                 .onFocusChanged { focused = it.isFocused }
                 .drawBehind {

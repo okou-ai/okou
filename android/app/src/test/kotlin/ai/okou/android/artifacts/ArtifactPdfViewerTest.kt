@@ -784,10 +784,7 @@ internal class ArtifactPdfViewerTest {
                 ArtifactPreviewState(
                     id = item.id,
                     item = item,
-                    content =
-                        ArtifactContent.Text(
-                            androidx.compose.ui.text.AnnotatedString("Not a PDF"),
-                        ),
+                    content = ArtifactContent.Text("Not a PDF"),
                 )
         }
         compose.waitUntilExactlyOneExists(

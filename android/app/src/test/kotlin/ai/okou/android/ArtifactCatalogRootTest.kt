@@ -2654,7 +2654,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
             closeArtifactActions()
 
             compose.onNodeWithText(fixture.checklist.title).performClick()
-            awaitText(fixture.checklistBody, partial = true)
+            fixture.checklistBody.lines().forEach { awaitText(it.substringAfter(". ")) }
             awaitFileAction("Save file")
             compose.onNodeWithText("Save file").assertIsNotEnabled()
         } finally {
