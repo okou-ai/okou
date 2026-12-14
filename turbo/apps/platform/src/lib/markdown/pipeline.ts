@@ -21,6 +21,7 @@ import {
   MARKDOWN_MERMAID_FENCE_ATTRIBUTE,
   rehypeMermaid,
 } from "../rehype-mermaid.ts";
+import type { HtmlPreviewBlock } from "./html-preview.ts";
 import { createBareUrlExtension } from "./bare-url.ts";
 import { findHexRgbColors } from "./hex-rgb-color.ts";
 import { createCjkEmphasisExtension } from "./cjk-emphasis.ts";
@@ -42,7 +43,8 @@ declare module "hast" {
     /** Set by `rehypeMermaid`: the diagram a placeholder stands for. */
     mermaid?: { code: string };
     /** Only closed, explicitly enabled html-preview fences create this marker. */
-    htmlPreview?: { html: string };
+    htmlPreview?: HtmlPreviewBlock;
+    htmlPreviewPending?: true;
     /** The viewing Chat for a table's cloud export. */
     tableExportThreadId?: string;
   }
@@ -77,7 +79,7 @@ interface MarkdownParseOptions {
    * code blocks.
    */
   readonly mermaid?: boolean;
-  readonly htmlPreview?: boolean;
+  readonly htmlPreview?: HtmlPreviewBlock["surface"] | "pending" | false;
   /**
    * Cards already registered for this document, keyed by slot URL. A paragraph
    * consisting of a single link whose href resolves here becomes the card; a
@@ -197,7 +199,7 @@ function createMarkedRenderer(
     if (
       options.htmlPreview &&
       token.lang?.trim() === "html-preview" &&
-      isClosedFence(token.raw)
+      (options.htmlPreview === "pending" || isClosedFence(token.raw))
     ) {
       // A per-parse opaque slot prevents authored HTML from forging a block.
       const slot = crypto.randomUUID();
@@ -765,8 +767,14 @@ export function parseMarkdownTree(
     const slot = node.properties.dataOkouHtmlPreview;
     delete node.properties.dataOkouHtmlPreview;
     const html = typeof slot === "string" ? htmlBlocks.get(slot) : undefined;
-    if (html !== undefined) {
-      node.data = { ...node.data, htmlPreview: { html } };
+    if (html !== undefined && options.htmlPreview) {
+      node.data =
+        options.htmlPreview === "pending"
+          ? { ...node.data, htmlPreviewPending: true }
+          : {
+              ...node.data,
+              htmlPreview: { html, surface: options.htmlPreview },
+            };
       node.children = [];
     }
   });

@@ -5,6 +5,7 @@ import type { Root } from "hast";
 import { visit } from "unist-util-visit";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
+import { embedMarkdownHtmlPreviews } from "../markdown-html-preview.ts";
 import { parseMarkdownTree } from "../../lib/markdown/pipeline.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import {
@@ -83,7 +84,8 @@ export function createSharedThreadRichContentSignals(
       return (
         message.content.includes("[^") ||
         (message.role === "assistant" &&
-          startsWithWorkflowRecap(message.content))
+          (startsWithWorkflowRecap(message.content) ||
+            message.content.includes("html-preview")))
       );
     })
       ? await get(featureSwitches$)
@@ -104,12 +106,20 @@ export function createSharedThreadRichContentSignals(
     });
     const trees = new Map<number, Root>();
     for (const message of messages) {
+      const preview =
+        message.role === "assistant" &&
+        features?.[FeatureSwitchKey.MarkdownHtmlPreview] === true &&
+        message.content.includes("html-preview");
       const tree = parseMarkdownTree(message.content, {
+        htmlPreview: preview && "chat",
         workflowRecap: message.role === "assistant" ? recapView : undefined,
         math: true,
         mermaid: true,
         footnotes: features?.[FeatureSwitchKey.MarkdownFootnotes],
       });
+      if (preview) {
+        embedMarkdownHtmlPreviews(tree, location.href);
+      }
       embedMermaidSignals(tree, diagrams.register);
       embedHostedSiteCards(tree);
       embedImageLoadSignals(tree, resolveImageLoad);

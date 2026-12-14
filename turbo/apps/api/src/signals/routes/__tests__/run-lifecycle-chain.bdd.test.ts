@@ -1057,6 +1057,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
       expect(prompt).toContain(
         "Keep Markdown as the source of truth and let the user export DOCX or PDF from the artifact actions when they need those formats.",
       );
+      expect(prompt.includes("Inline visuals in web chat:")).toBe(htmlEnabled);
       if (htmlEnabled) {
         expect(prompt).toContain(
           "Markdown reports support closed `html-preview` fenced blocks",

@@ -3,6 +3,7 @@ import { visit } from "unist-util-visit";
 import type { Root } from "hast";
 
 import {
+  type HtmlPreviewBlock,
   createHtmlPreviewTemplate,
   htmlPreviewImageData,
   htmlPreviewWithBridge,
@@ -11,7 +12,7 @@ import { createAttachmentResourceUrl$ } from "./attachment-resource-url.ts";
 import { createDeferredPromise, isNonArrayRecord, onRef } from "./utils.ts";
 
 export interface MarkdownHtmlPreviewSignals {
-  readonly html: string;
+  readonly block: HtmlPreviewBlock;
   readonly ready$: Computed<Promise<boolean>>;
   readonly frameRef$: Command<
     (() => void) | undefined,
@@ -26,12 +27,12 @@ declare module "hast" {
 }
 
 function createMarkdownHtmlPreviewSignals(
-  html: string,
+  block: HtmlPreviewBlock,
   baseUrl: string,
 ): MarkdownHtmlPreviewSignals {
   const documentUrl = new URL(baseUrl, location.href).href;
   const template$ = computed(() => {
-    return createHtmlPreviewTemplate(html, documentUrl);
+    return createHtmlPreviewTemplate(block, documentUrl);
   });
   const resources$ = computed((get) => {
     return get(template$).images.map((url) => {
@@ -64,7 +65,7 @@ function createMarkdownHtmlPreviewSignals(
         signal.throwIfAborted();
       }
       const prepared = createHtmlPreviewTemplate(
-        html,
+        block,
         documentUrl,
         replacements,
       );
@@ -144,14 +145,14 @@ function createMarkdownHtmlPreviewSignals(
       signal.throwIfAborted();
     }),
   );
-  return { html, ready$, frameRef$ };
+  return { block, ready$, frameRef$ };
 }
 
 export function embedMarkdownHtmlPreviews(tree: Root, baseUrl: string): void {
   visit(tree, "element", (node) => {
     if (node.data?.htmlPreview) {
       node.data.htmlPreviewSignals = createMarkdownHtmlPreviewSignals(
-        node.data.htmlPreview.html,
+        node.data.htmlPreview,
         baseUrl,
       );
     }

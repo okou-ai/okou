@@ -1,7 +1,7 @@
 import { chatThreadPdfFilenameContract } from "@okouai/api-contracts/client/chat-thread-pdf-filename";
 import { command } from "ccstate";
 import type { Root } from "hast";
-import { visit } from "unist-util-visit";
+import { markdownImageSources } from "../../lib/message-pdf/assets.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 import { artifactDownloadType } from "../../lib/artifact-download-type.ts";
@@ -82,11 +82,11 @@ const generatePdfContent$ = command(
   ): Promise<Blob> => {
     const imageSources = new Set<string>();
     for (const tree of input.trees) {
-      visit(tree, "element", (node) => {
-        if (node.tagName === "img" && typeof node.properties.src === "string") {
-          imageSources.add(node.properties.src);
+      for (const source of markdownImageSources(tree, location.href)) {
+        if (!source.startsWith("data:")) {
+          imageSources.add(source);
         }
-      });
+      }
     }
     const imageUrls = new Map<string, string>();
     const fileCards = new Map<string, string>();
@@ -106,13 +106,16 @@ const generatePdfContent$ = command(
     const sources = input.contents.map((content) => {
       return eventBodyPlan(content).treeSource;
     });
-    const footnotes = (await get(featureSwitches$))[
-      FeatureSwitchKey.MarkdownFootnotes
-    ];
+    const features = await get(featureSwitches$);
     signal.throwIfAborted();
     return await generateMessagePdfBlob(
       sources,
-      { imageUrls, fileCards, footnotes },
+      {
+        imageUrls,
+        fileCards,
+        footnotes: features[FeatureSwitchKey.MarkdownFootnotes],
+        htmlPreview: features[FeatureSwitchKey.MarkdownHtmlPreview] && "chat",
+      },
       signal,
     );
   },

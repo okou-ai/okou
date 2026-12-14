@@ -20,7 +20,7 @@ export function MarkdownHtmlPreview({
           })}
         </p>
         <MarkdownCodeBlock>
-          <code>{signals.html}</code>
+          <code>{signals.block.html}</code>
         </MarkdownCodeBlock>
       </div>
     );
@@ -38,7 +38,11 @@ export function MarkdownHtmlPreview({
         title={t(($) => {
           return $.shared.htmlPreview.label;
         })}
-        sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
+        sandbox={
+          signals.block.surface === "chat"
+            ? "allow-scripts"
+            : "allow-scripts allow-popups allow-popups-to-escape-sandbox"
+        }
         referrerPolicy="no-referrer"
         className="block w-full border-0"
       />

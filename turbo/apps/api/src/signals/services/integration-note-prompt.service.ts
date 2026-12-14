@@ -17,6 +17,7 @@ const INTEGRATION_NOTE_HEADING = "# Integration Note";
 interface IntegrationNotePromptInputs {
   readonly triggerSource: TriggerSource;
   readonly mailBatchSendEnabled: boolean;
+  readonly markdownHtmlPreviewEnabled: boolean;
   readonly agentPhoneChannel?: string | null;
 }
 
@@ -78,6 +79,11 @@ function integrationNoteLines(
         "- Gmail email send confirmation: on the round that follows a send, confirm the send against Gmail before reporting it — read the draft's thread with `GET /gmail/v1/users/me/threads/<gmail-thread-id>` and verify the message carries the `SENT` label. Never assume the user sent the email.",
         "- Gmail email reply tracking: after a send is confirmed, check whether a Gmail automation already tracks replies for this conversation — `okou workflow list` shows the workflows, and `okou workflow automation list <workflow>` shows one workflow's triggers. When none tracks it, tell the user you can watch for the reply and set it up with the `workflow-setup` skill as a `gmail-new-message` automation narrowed to that recipient and subject. Create it only after the user agrees.",
         "- Gmail email reply handling: when a tracked reply arrives, summarize it for the user, and when a response is warranted prepare the follow-up as a new linked Gmail draft. Never send a reply automatically; the user always sends.",
+        ...(args.markdownHtmlPreviewEnabled
+          ? [
+              "- Inline visuals in web chat: when a compact visual comparison or chart clarifies the answer, use a closed `html-preview` fence with responsive, self-contained static HTML, CSS or SVG. Keep key facts and all links in surrounding Markdown. Use only embedded images or absolute Okou artifact references. Avoid scripts, controls and external resources. Use `html` fences for source examples.",
+            ]
+          : []),
         "- Diagrams in web chat: ```mermaid fenced flowcharts are rendered in the chat message, and the user can still open the source. Use a Mermaid block by default for flowcharts and for other diagram requests that can reasonably be represented as a flowchart.",
       ];
     }
@@ -195,6 +201,10 @@ export function resolveIntegrationNotePrompt(args: {
   return buildIntegrationNotePrompt({
     triggerSource: args.triggerSource,
     agentPhoneChannel: args.agentPhoneChannel,
+    markdownHtmlPreviewEnabled: isFeatureEnabled(
+      FeatureSwitchKey.MarkdownHtmlPreview,
+      args.featureSwitchContext,
+    ),
     mailBatchSendEnabled: isFeatureEnabled(
       FeatureSwitchKey.MailBatchSend,
       args.featureSwitchContext,

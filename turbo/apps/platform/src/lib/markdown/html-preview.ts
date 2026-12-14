@@ -1,9 +1,16 @@
+import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
 import DOMPurify from "dompurify";
 import { generate, ident, parse, walk } from "css-tree";
 
+import { authenticatedWebFile } from "../message-url.ts";
 import { fetchResource } from "../resource-fetch.ts";
 import { createDeferredPromise } from "../../signals/utils.ts";
 import { htmlPreviewBridge } from "./html-preview-bridge.ts";
+
+export interface HtmlPreviewBlock {
+  readonly html: string;
+  readonly surface: "chat" | "report";
+}
 
 interface HtmlPreviewTemplate {
   readonly html: string;
@@ -15,13 +22,25 @@ const IMAGE_MIME = /^image\/(?:png|jpeg|gif|webp|avif|svg\+xml)(?:;|$)/iu;
 const IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 
 /** Network access and executable content belong to the host, never the block. */
-function imageReference(value: string, baseUrl: string): string {
+function imageReference(
+  value: string,
+  baseUrl: string,
+  surface: HtmlPreviewBlock["surface"],
+): string {
   if (IMAGE_DATA_URL.test(value)) {
     return value;
   }
   const url = new URL(value, new URL(baseUrl, location.href));
   if (!/^https?:$/u.test(url.protocol) || url.username || url.password) {
     throw new Error("HTML preview contains an unsupported image URL");
+  }
+  // The parent fetches these bytes before the frame CSP applies.
+  if (
+    surface === "chat" &&
+    !parseArtifactReference(url.href, location.origin) &&
+    !authenticatedWebFile(url.href)
+  ) {
+    throw new Error("Chat HTML images must be managed or embedded");
   }
   return url.href;
 }
@@ -69,13 +88,22 @@ function rewriteCss(
   return generate(ast);
 }
 
-function rewriteLink(element: Element, baseUrl: string): void {
+function rewriteLink(
+  element: Element,
+  baseUrl: string,
+  surface: HtmlPreviewBlock["surface"],
+): void {
   if (element.localName !== "a" && element.localName !== "area") {
     return;
   }
   const href =
     element.getAttribute("href") ?? element.getAttribute("xlink:href");
   element.removeAttribute("xlink:href");
+  if (surface === "chat") {
+    element.removeAttribute("href");
+    element.removeAttribute("target");
+    return;
+  }
   if (!href || href.startsWith("#")) {
     if (href) {
       element.setAttribute("href", href);
@@ -126,11 +154,11 @@ function rewriteImages(
 
 /** Called outside React render, once for each document's source revision. */
 export function createHtmlPreviewTemplate(
-  source: string,
+  block: HtmlPreviewBlock,
   baseUrl: string,
   replacements: ReadonlyMap<string, string> = new Map(),
 ): HtmlPreviewTemplate {
-  const clean = DOMPurify.sanitize(source, {
+  const clean = DOMPurify.sanitize(block.html, {
     FORCE_BODY: true,
     USE_PROFILES: { html: true, svg: true, svgFilters: true },
     ADD_TAGS: ["style"],
@@ -171,7 +199,7 @@ export function createHtmlPreviewTemplate(
   }
   const images = new Set<string>();
   const image = (value: string): string => {
-    const reference = imageReference(value, baseUrl);
+    const reference = imageReference(value, baseUrl, block.surface);
     images.add(reference);
     return replacements.get(reference) ?? reference;
   };
@@ -183,7 +211,7 @@ export function createHtmlPreviewTemplate(
       }
     }
     rewriteImages(element, image);
-    rewriteLink(element, baseUrl);
+    rewriteLink(element, baseUrl, block.surface);
     const style = element.getAttribute("style");
     if (style) {
       element.setAttribute("style", rewriteCss(style, true, image));

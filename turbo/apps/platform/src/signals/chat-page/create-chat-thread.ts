@@ -69,6 +69,7 @@ import {
   markdownCardKey,
   parseMarkdownTree,
 } from "../../lib/markdown/pipeline.ts";
+import { embedMarkdownHtmlPreviews } from "../markdown-html-preview.ts";
 import { createPlainMarkdownTree } from "../../lib/markdown/plain-markdown.ts";
 import type { ModelProviderSelection } from "../../views/okou-page/components/model-provider-picker.tsx";
 import { featureSwitches$ } from "../external/feature-switch.ts";
@@ -982,6 +983,7 @@ interface EventBodyIdentity {
   readonly requireUrlTerminator: boolean;
   readonly mailDraftBatchEnabled: boolean;
   readonly footnotesEnabled: boolean;
+  readonly htmlPreview: "pending" | "chat" | false;
 }
 
 interface EventTree extends EventBodyIdentity {
@@ -1003,7 +1005,8 @@ function sameEventBody(entry: EventTree | undefined, body: EventBodyIdentity) {
     entry.workflowRecap === body.workflowRecap &&
     entry.requireUrlTerminator === body.requireUrlTerminator &&
     entry.mailDraftBatchEnabled === body.mailDraftBatchEnabled &&
-    entry.footnotesEnabled === body.footnotesEnabled
+    entry.footnotesEnabled === body.footnotesEnabled &&
+    entry.htmlPreview === body.htmlPreview
   );
 }
 
@@ -1034,9 +1037,13 @@ function createEventTreeParser(registries: EventTreeRegistries) {
         math: true,
         mermaid: true,
         footnotes: plan.body.footnotesEnabled,
+        htmlPreview: plan.body.htmlPreview,
         cards,
         tableExportThreadId: chatActionContext.threadId,
       });
+      if (plan.body.htmlPreview === "chat") {
+        embedMarkdownHtmlPreviews(tree, location.href);
+      }
       const diagramCodes: string[] = [];
       embedMermaidSignals(tree, (code) => {
         diagramCodes.push(code);
@@ -1074,7 +1081,8 @@ function needsTreeFeatures(event: ChatEvent): boolean {
     !(
       content.includes("/mail/drafts/batch") ||
       content.includes("[^") ||
-      (event.eventType === "output.message" && startsWithWorkflowRecap(content))
+      (event.eventType === "output.message" &&
+        (content.includes("html-preview") || startsWithWorkflowRecap(content)))
     )
   ) {
     return false;
@@ -1099,16 +1107,22 @@ function planEventTreeUpdates(
       continue;
     }
     const eventId = event.id;
+    const streaming = isTransientOutputMessage(event);
     const body: EventBodyIdentity = {
       content,
       workflowRecap:
         event.eventType === "output.message" && startsWithWorkflowRecap(content)
           ? recapView
           : undefined,
-      requireUrlTerminator: isTransientOutputMessage(event),
+      requireUrlTerminator: streaming,
       mailDraftBatchEnabled:
         features?.[FeatureSwitchKey.MailBatchSend] === true &&
         content.includes("/mail/drafts/batch"),
+      htmlPreview:
+        features?.[FeatureSwitchKey.MarkdownHtmlPreview] === true &&
+        event.eventType === "output.message" &&
+        content.includes("html-preview") &&
+        (streaming ? "pending" : "chat"),
       footnotesEnabled:
         features?.[FeatureSwitchKey.MarkdownFootnotes] === true &&
         content.includes("[^"),

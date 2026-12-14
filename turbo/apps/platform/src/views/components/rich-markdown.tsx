@@ -905,6 +905,16 @@ function MarkdownDivRenderer(props: MarkdownDivProps) {
   if (data?.mermaidSignals) {
     return <MermaidDiagramView signals={data.mermaidSignals} />;
   }
+  if (data?.htmlPreviewPending) {
+    return (
+      <div
+        data-markdown-ui
+        data-html-preview-status="pending"
+        aria-busy="true"
+        className="my-4 h-24 animate-pulse rounded bg-muted/60"
+      />
+    );
+  }
   if (data?.htmlPreviewSignals) {
     return <MarkdownHtmlPreview signals={data.htmlPreviewSignals} />;
   }
