@@ -80,8 +80,9 @@ for output, suffix in [('android_version', 'version'), ('android_tag', 'tag_name
 assert 'publish-android' in jobs['update-rollback-dashboard']['needs']
 
 # Execute the shared release action and Android's aggregate gate as Actions does.
-android = json.loads(subprocess.check_output(
-    ['yq', '-o=json', 'explode(.)', str(root / '.github/workflows/android.yml')], text=True))['jobs']
+android_workflow = json.loads(subprocess.check_output(
+    ['yq', '-o=json', 'explode(.)', str(root / '.github/workflows/android.yml')], text=True))
+android = android_workflow['jobs']
 smoke, = (step for step in android['release-smoke']['steps'] if step.get('id') == 'release-smoke')
 assert smoke['env']['SENTRY_DSN_ANDROID'] == publisher['env']['SENTRY_DSN_ANDROID']
 screenshots = json.loads(subprocess.check_output(
@@ -158,9 +159,10 @@ with tempfile.TemporaryDirectory() as temp:
     scripts = work / 'scripts'
     scripts.mkdir()
     shutil.copyfile(root / 'android/scripts/check.sh', scripts / 'check.sh')
+    shutil.copyfile(root / 'android/scripts/gradle.sh', scripts / 'gradle.sh')
     python = work / 'python3'
     python.write_text('''#!/usr/bin/env bash
-if [[ "$1" == scripts/generate-open-source-licenses.test.py ]]; then
+if [[ "$1" == scripts/gradle.test.py || "$1" == scripts/generate-open-source-licenses.test.py ]]; then
     printf '%s\\n' "$1"
 fi
 ''')
@@ -169,29 +171,45 @@ fi
     gradlew.write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$@"\nexit "${GRADLE_EXIT:-0}"\n')
     gradlew.chmod(0o755)
     env = dict(os.environ, PATH=str(work) + os.pathsep + os.environ['PATH'], SHARD_COUNT='3')
+    for key in ('GRADLE_OPTS', 'JAVA_OPTS', 'OKOU_ANDROID_GRADLE_HEAP'):
+        env.pop(key, None)
+    android_env = {
+        key: str(value).lower() if isinstance(value, bool) else str(value)
+        for key, value in android_workflow['env'].items()
+    }
     for shard in range(3):
         args = ['--no-daemon', '-Pokou.debugUnitTestForks=2',
                 f'-Pokou.debugUnitTestShardIndex={shard}', '-Pokou.debugUnitTestShardCount=3']
         result = subprocess.run(['bash', '-c', jvm_step['run']], cwd=work,
-                                env=env | {'SHARD_INDEX': str(shard), 'GRADLE_EXIT': '7'},
+                                env=env | android_env | {'SHARD_INDEX': str(shard), 'GRADLE_EXIT': '7'},
                                 text=True, capture_output=True)
         assert result.returncode == 7, result.stderr
         assert result.stdout.splitlines() == [':app:testDebugUnitTest', *args], result.stdout
-    result = subprocess.run(['bash', '-c', build_step['run']], cwd=work, env=env | {'GRADLE_EXIT': '7'},
+    result = subprocess.run(['bash', '-c', build_step['run']], cwd=work,
+                            env=env | android_env | {'GRADLE_EXIT': '7'},
                             text=True, capture_output=True)
     assert result.returncode == 7, result.stderr
     assert result.stdout.splitlines() == [
+        'scripts/gradle.test.py',
         'scripts/generate-open-source-licenses.test.py',
         'spotlessCheck', ':app:testDebugUnitTest', ':app:lintDebug',
         ':app:assembleDebug', '--no-daemon',
         '--exclude-task', ':app:testDebugUnitTest', '--stacktrace',
     ], result.stdout
-    local = subprocess.check_output(['bash', 'scripts/check.sh'], cwd=work, env=env, text=True)
-    assert local.splitlines() == [
+    local = subprocess.check_output(['bash', 'scripts/check.sh'], cwd=work, env=env, text=True).splitlines()
+    assert local[:2] == [
+        'scripts/gradle.test.py',
         'scripts/generate-open-source-licenses.test.py',
-        'spotlessCheck', ':app:testDebugUnitTest', ':app:lintDebug',
-        ':app:assembleDebug', '--no-daemon',
     ], local
+    assert local[2] in {
+        f'-Dorg.gradle.jvmargs=-Xmx{heap} -Dfile.encoding=UTF-8'
+        for heap in ('2304m', '3072m', '4g')
+    }, local
+    assert local[3:] == [
+        'spotlessCheck', ':app:testDebugUnitTest', ':app:lintDebug',
+        ':app:assembleDebug',
+    ], local
+    assert '--no-daemon' not in local, local
 
 with tempfile.TemporaryDirectory() as temp:
     work = Path(temp)

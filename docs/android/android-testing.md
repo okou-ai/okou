@@ -92,6 +92,23 @@ slowest case or class, confirm the same coverage, and compare the slowest shard'
 job time with build and device setup time in view. See the
 [Android CI report locations](../../android/README.md#debug-device-integration-tests).
 
+### Local Sandbox Verification
+
+In memory-constrained local sandboxes (~4 GiB RAM, no swap), scope iterative
+verification to the affected surface: formatting (`spotlessCheck` / `spotlessApply`),
+relevant script or policy tests, targeted JVM tests (`:app:testDebugUnitTest --tests ...`),
+or `:app:lintDebug`. Invoke Gradle through `bash android/scripts/gradle.sh` so the
+daemon heap adapts to available host/cgroup memory and warm runs reuse the local
+Gradle daemon instead of paying a cold JVM/classpath startup on every command.
+
+A `--tests` filter runs only after Gradle compiles `:app`'s complete Debug main
+and unit-test source sets. It shortens test execution, not Kotlin compilation
+memory or cold build time. Stop the idle Gradle daemon
+(`bash android/scripts/gradle.sh --stop`) before switching to unrelated
+memory-heavy toolchains (such as Rust or TypeScript checks) in the same sandbox.
+A narrower local check does not replace full verification or required CI
+(`ci-gate-android`); report only the checks actually run.
+
 ## Saved-State Boundaries
 
 Exercise the actual Activity save path. Debug saves use the shared
