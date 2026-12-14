@@ -809,7 +809,8 @@ private fun Modifier.inactiveVerticalScrollOffset(scroll: ScrollState): Modifier
         val placeable =
             measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
         val height = constraints.constrainHeight(placeable.height)
-        layout(placeable.width, height) { placeable.placeRelative(0, -scroll.value) }
+        val offset = scroll.value.coerceIn(0, (placeable.height - height).coerceAtLeast(0))
+        layout(placeable.width, height) { placeable.placeRelative(0, -offset) }
     }
 
 @Composable
@@ -856,51 +857,32 @@ private fun <P : Any> SettingsSheetBodyViewport(
         val activeOutsideAnchor = outsideAnchor.takeIf { active }
         val activeLastNotice = lastMeasuredNotice.takeIf { active }
         val activeScrolledActions = scrolledActions.takeIf { active }
+        val scrollActionsWithBody = scrolledActions != null
         val entryCenterCompact = pageCenterCompactContent(entryPage)
-        if (activeScrolledActions != null) {
-            Column(
-                viewport
-                    .then(if (fullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
-                    .then(bodyScroll),
-                verticalArrangement = Arrangement.spacedBy(actionGap),
-            ) {
-                BoxWithConstraints(
-                    Modifier.fillMaxWidth().trackSettingsSheetBodyBottom(activeOutsideAnchor),
-                    propagateMinConstraints = true,
-                ) {
-                    SettingsSheetFeedbackBody(
-                        contentKey = entryKey,
-                        feedback = activeFeedback,
-                        modifier = Modifier,
-                        availableWidth = maxWidth,
-                        availableHeight = maxHeight,
-                        fullScreen = fullScreen,
-                        centerCompactContent = entryCenterCompact,
-                        scrollTogether = true,
-                        lastMeasuredNotice = activeLastNotice,
-                        content = { content(entryPage) },
-                    )
-                }
-                activeScrolledActions()
-            }
-        } else {
+        Column(
+            viewport
+                .then(if (scrollActionsWithBody && fullScreen) Modifier.fillMaxSize() else Modifier)
+                .then(if (scrollActionsWithBody) bodyScroll else Modifier),
+            verticalArrangement = Arrangement.spacedBy(actionGap),
+        ) {
             BoxWithConstraints(
-                viewport.trackSettingsSheetBodyBottom(activeOutsideAnchor),
+                Modifier.fillMaxWidth().trackSettingsSheetBodyBottom(activeOutsideAnchor),
                 propagateMinConstraints = true,
             ) {
                 SettingsSheetFeedbackBody(
                     contentKey = entryKey,
                     feedback = activeFeedback,
-                    modifier = bodyScroll,
+                    modifier = if (scrollActionsWithBody) Modifier else bodyScroll,
                     availableWidth = maxWidth,
                     availableHeight = maxHeight,
                     fullScreen = fullScreen,
                     centerCompactContent = entryCenterCompact,
-                    scrollTogether = scrollTogether,
+                    scrollTogether = scrollActionsWithBody || scrollTogether,
                     lastMeasuredNotice = activeLastNotice,
                     content = { content(entryPage) },
                 )
             }
+            activeScrolledActions?.invoke()
         }
     }
     if (pageFrame == null) render(page, true, modifier)

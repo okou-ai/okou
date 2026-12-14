@@ -641,11 +641,12 @@ pane's pixels can obscure the newly selected destination.
 
 Within a `SettingsSheet`, a child level and its parent use
 `WorkspacePageMotion.Compact`. Supply the actual hierarchy as `pageDepth`. A
-depth increase pushes the source 20dp toward start and brings the destination in from 20dp toward end. A depth decrease reverses
-those directions. At 1×, run the horizontal shared-axis transition over
-200ms (Short4) with standard translation easing `(0.2, 0, 0, 1)`, 72ms of
-accelerating fade-out, and 128ms of decelerating fade-in. Mirror in RTL and
-reverse an interrupted return from the current progress.
+depth increase pushes the source 20dp toward start and brings the destination
+in from 20dp toward end. A depth decrease reverses those directions. At 1×, run
+the horizontal shared-axis transition over 200ms (Short4) with standard
+translation easing `(0.2, 0, 0, 1)`, 72ms of accelerating fade-out, and 128ms of
+decelerating fade-in. Mirror in RTL and reverse an interrupted return from the
+current progress.
 
 Only the active level receives touch, keyboard focus, accessibility actions,
 and Snackbar feedback during the transition. Keep the footer with that

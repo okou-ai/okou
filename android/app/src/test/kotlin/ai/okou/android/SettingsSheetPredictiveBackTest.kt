@@ -19,6 +19,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -37,6 +38,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -57,7 +59,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -90,6 +91,7 @@ class SettingsSheetPredictiveBackTest {
     private var parentEffects = 0
     private val lifecycles = mutableMapOf<Int, Lifecycle>()
     private val interactiveStates = mutableMapOf<Int, Boolean>()
+    private val mountCounts = mutableMapOf<Int, Int>()
 
     @Test
     fun phoneGestureMovesOnlyTheBodyAndCancelsWithoutLosingScrollOrFocus() {
@@ -449,7 +451,40 @@ class SettingsSheetPredictiveBackTest {
             button.performTouchInput { up() }
             compose.waitForIdle()
             assertEquals(clicksBefore + 1, parentClicks)
-            assertFalse(compose.runOnIdle { depth == 0 })
+            assertEquals(1, compose.runOnIdle { depth })
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w600dp-h170dp")
+    fun shortWindowWithScrolledActionsKeepsLivePageMountedAcrossTransitions() {
+        depth = 1
+        render(longChild = true, pinnedActions = true)
+        assertEquals(1, mountCounts[1])
+        assertEquals(null, mountCounts[0])
+        compose.onNodeWithText("Footer").assertIsNotDisplayed()
+        compose.onNodeWithText("Footer").performScrollTo()
+        compose.onNodeWithText("Footer").assertIsDisplayed()
+        assertTrue(compose.runOnIdle { childScroll.value > 0 })
+
+        compose.mainClock.autoAdvance = false
+        try {
+            val back = startBack()
+            progress(back, 0.85f)
+            assertEquals(1, mountCounts[0])
+            assertEquals(1, mountCounts[1])
+
+            compose.runOnIdle { back.onBackPressed() }
+            awaitPage(0)
+            assertEquals(1, mountCounts[0])
+            assertEquals(1, mountCounts[1])
+
+            compose.mainClock.advanceTimeBy(240)
+            compose.waitForIdle()
+            assertEquals(1, mountCounts[0])
+            assertEquals(1, mountCounts[1])
         } finally {
             compose.mainClock.autoAdvance = true
         }
@@ -524,6 +559,10 @@ class SettingsSheetPredictiveBackTest {
                         ) { entryPage ->
                             val interactive = LocalDestinationInteractive.current
                             val lifecycle = LocalLifecycleOwner.current.lifecycle
+                            DisposableEffect(entryPage) {
+                                mountCounts[entryPage] = (mountCounts[entryPage] ?: 0) + 1
+                                onDispose {}
+                            }
                             SideEffect {
                                 interactiveStates[entryPage] = interactive
                                 lifecycles[entryPage] = lifecycle
