@@ -17,6 +17,13 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.957.2](https://github.com/okou-ai/okou/compare/core-v8.957.1...core-v8.957.2) (2026-12-14)
+
+
+### Refactoring
+
+* remove the node webrtc feature switch ([#56147](https://github.com/okou-ai/okou/issues/56147)) ([fde1216](https://github.com/okou-ai/okou/commit/fde1216a2b93f4b3d1233e82f760ed07a4ab1679))
+
 ## [8.957.1](https://github.com/okou-ai/okou/compare/core-v8.957.0...core-v8.957.1) (2026-12-13)
 
 

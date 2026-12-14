@@ -11,6 +11,28 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.37.2](https://github.com/okou-ai/okou/compare/api-v3.37.1...api-v3.37.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* **api:** restore one-hour computer approvals for installed ios clients ([#56148](https://github.com/okou-ai/okou/issues/56148)) ([e3a0eff](https://github.com/okou-ai/okou/commit/e3a0eff90fdda571a756eb80f4ecc669a42736b2))
+
+
+### Refactoring
+
+* **api:** unify message selection for live and archived shares ([#56129](https://github.com/okou-ai/okou/issues/56129)) ([7e687dd](https://github.com/okou-ai/okou/commit/7e687dd5f499f17f760a20195c4cda6a277467c7))
+* remove the node webrtc feature switch ([#56147](https://github.com/okou-ai/okou/issues/56147)) ([fde1216](https://github.com/okou-ai/okou/commit/fde1216a2b93f4b3d1233e82f760ed07a4ab1679))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.957.2
+    * @okouai/db bumped to 3.17.3
+    * @okouai/pi-agent-runtime bumped to 1.55.14
+
 ## [3.37.1](https://github.com/okou-ai/okou/compare/api-v3.37.0...api-v3.37.1) (2026-12-13)
 
 
