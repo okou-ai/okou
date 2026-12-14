@@ -1194,7 +1194,7 @@ function DeviceStatus({
   const lastSeen = host?.lastSeenAt ?? paired?.lastSeenAt;
   if (sidebar && online) {
     return (
-      <span className="col-start-1 row-start-1 size-2 translate-x-3.5 translate-y-3.5 rounded-full bg-emerald-500 ring-2 ring-background">
+      <span className="col-start-1 row-start-1 size-2 place-self-end rounded-full bg-emerald-500 ring-2 ring-background">
         <span className="sr-only">
           {t(($) => {
             return $.remoteDevices.online;
@@ -1238,6 +1238,7 @@ function DeviceStatus({
 }
 
 export function DeviceIdentity({
+  listRow = false,
   device,
   paired,
   className,
@@ -1245,20 +1246,25 @@ export function DeviceIdentity({
   readonly device: RemoteDeviceDirectoryItem;
   readonly paired: RemoteDeviceConnection | undefined;
   readonly className?: string;
+  readonly listRow?: boolean;
 }) {
   const Icon = connectionIcons[paired?.kind ?? "desktop"];
   return (
     <div
       className={cn(
         "grid grid-cols-[auto_minmax(0,1fr)] content-center items-center gap-x-2.5 gap-y-1.5",
+        listRow && "gap-x-3",
         className,
       )}
     >
-      <Icon
-        size={20}
-        className="col-start-1 row-start-1 shrink-0"
-        aria-hidden
-      />
+      <span
+        className={cn(
+          "col-start-1 row-start-1 flex items-center justify-center",
+          listRow && "size-8 rounded-lg bg-nested-fill text-muted-foreground",
+        )}
+      >
+        <Icon size={listRow ? 16 : 20} aria-hidden />
+      </span>
       <div className="flex min-w-0 items-center gap-2.5">
         <span
           className="min-w-0 flex-1 truncate text-sm font-medium"
@@ -1289,7 +1295,10 @@ function DeviceCardContent({
     <DeviceIdentity
       device={device}
       paired={paired}
-      className="min-w-0 flex-1 px-4 py-3"
+      listRow={sidebar}
+      className={
+        sidebar ? "min-w-0 flex-1 py-3 pl-3" : "min-w-0 flex-1 px-4 py-3"
+      }
     />
   );
   const params = deviceLink(undefined, search).searchParams;
@@ -1304,7 +1313,7 @@ function DeviceCardContent({
           pathname="/connectors"
           options={{ searchParams: params }}
           aria-current={paired.id === selected ? "true" : undefined}
-          className="flex min-w-0 flex-1 items-center rounded-xl hover:bg-state-hover aria-current:bg-state-selected"
+          className="flex min-w-0 flex-1 items-center rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
         >
           {identity}
         </Link>
@@ -1313,8 +1322,8 @@ function DeviceCardContent({
       )}
       <div
         className={cn(
-          "flex min-h-11 items-center justify-end gap-1 py-1.5 pr-2",
-          !sidebar && "border-t border-border/50 pl-5",
+          "flex items-center justify-end gap-1",
+          !sidebar && "min-h-11 border-t border-border/50 py-1.5 pr-2 pl-5",
         )}
       >
         {device.services ? (
@@ -1386,11 +1395,11 @@ function DeviceEntry({
         });
   return (
     <div
-      className={surfaceVariants({
-        className: sidebar
-          ? "flex min-w-0 items-center"
-          : "flex min-w-0 flex-col",
-      })}
+      className={
+        sidebar
+          ? "flex min-w-0 items-center gap-3 rounded-xl pr-3 text-foreground transition-colors hover:bg-state-hover has-[a[aria-current=true]]:bg-state-selected"
+          : surfaceVariants({ className: "flex min-w-0 flex-col" })
+      }
     >
       <DeviceOptions device={device} row={{ allowed, summary }} />
     </div>
@@ -1471,12 +1480,22 @@ export function RemoteDeviceDirectory() {
           ref={hasDesktop ? monitor : undefined}
           className={
             sidebar
-              ? "grid min-w-0 grid-cols-1 gap-1"
+              ? surfaceVariants({ className: "min-w-0 overflow-hidden p-2" })
               : "grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-3"
           }
         >
-          {visible.map((device) => {
-            return <DeviceEntry key={device.id} device={device} time={time} />;
+          {visible.map((device, index) => {
+            const entry = (
+              <DeviceEntry key={device.id} device={device} time={time} />
+            );
+            return sidebar ? (
+              <div key={device.id}>
+                {index > 0 && <div className="mx-3 h-px bg-divider/50" />}
+                {entry}
+              </div>
+            ) : (
+              entry
+            );
           })}
         </div>
       ) : (
