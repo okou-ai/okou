@@ -3291,8 +3291,8 @@ describe("AgentPhone run reactions and group addressing", () => {
       const prompt = execution.appendSystemPrompt ?? "";
       expect(prompt).toContain(`Group ID: ${groupId}`);
       expect(prompt).toContain(`okou imessage message send --to ${groupId}`);
-      expect(prompt).toContain("okou imessage group list --help");
-      expect(prompt).toContain("okou imessage group history --help");
+      expect(prompt).toContain("okou <channel> --help");
+      expect(prompt).toContain("slack, imessage");
 
       // The sender's Clerk profile names them, and their membership answers
       // the Run token's workspace check after the peer signed in.

@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="chat_connector_service">o conector</string>
     <string name="chat_connector_member_approval">Aprovar conta do conector</string>
     <string name="chat_connector_member_scope">A aprovação se aplica a esta conta em todos os chats deste espaço de trabalho.</string>
     <string name="chat_connector_review_permissions">Revisar permissões do conector</string>

@@ -6,7 +6,7 @@ use std::net::IpAddr;
 use crate::node::frame::ClientInfo;
 use crate::node::registry::{self, Target, parse_target};
 use crate::node::session::{LinkKind, PROTOCOL_VERSION};
-use crate::node::ticket::{SCOPE_SCREEN, SCOPE_TCP, SCOPE_TERMINAL, SCOPE_VNC, TicketClaims};
+use crate::node::ticket::{SCOPE_SCREEN, SCOPE_TCP, SCOPE_TERMINAL, TicketClaims};
 
 /// Lowest relay port reserved for per-member managed links (`relay:{sub}:{port}`).
 const MANAGED_PORT_MIN: u16 = 17;
@@ -133,11 +133,12 @@ pub(super) fn authorize_device_target(
     {
         return Err("A dedicated terminal ticket is required".into());
     }
-    if scope == SCOPE_SCREEN && (!claims.owner || claims.delegated()) {
-        return Err("Native screen capture requires an owner session".into());
-    }
-    if matches!(scope, SCOPE_VNC | SCOPE_SCREEN)
-        && (client.kind != "web" || claims.loopback_only || claims.scope.len() != 1)
+    if scope == SCOPE_SCREEN
+        && (!claims.owner
+            || claims.delegated()
+            || client.kind != "web"
+            || claims.loopback_only
+            || claims.scope.len() != 1)
     {
         return Err("Remote desktop requires a dedicated browser ticket".into());
     }
@@ -384,7 +385,7 @@ mod tests {
     }
 
     #[test]
-    fn native_screen_requires_a_dedicated_owner_web_ticket() {
+    fn screen_requires_a_dedicated_interactive_web_ticket() {
         let screen = Target::Service(SCOPE_SCREEN);
         let owner = claims(true, SUB, &[SCOPE_SCREEN], false, None);
         let web = client("web");
@@ -392,7 +393,6 @@ mod tests {
         assert!(authorize_device_target(screen, &owner, &client("cli")).is_err());
         for denied in [
             claims(false, SUB, &[SCOPE_SCREEN], false, None),
-            claims(true, SUB, &[SCOPE_VNC], false, None),
             claims(true, SUB, &[SCOPE_SCREEN, SCOPE_FS], false, None),
             claims(true, SUB, &[SCOPE_SCREEN], false, Some(DELEGATED_BINDING)),
         ] {
@@ -1049,46 +1049,6 @@ mod tests {
                 managed_link: None,
                 scope: &[SCOPE_TERMINAL, SCOPE_META],
                 raw_target: "svc:terminal",
-                draining: false,
-                now: 1500,
-                expected_code: Some("policy_denied"),
-            },
-            // svc:vnc dedicated web ticket rules.
-            Case {
-                name: "vnc allowed for web dedicated ticket",
-                link: LinkVariant::WebRtcUnmanaged,
-                client_kind: "web",
-                owner: true,
-                loopback_only: false,
-                managed_link: None,
-                scope: &[SCOPE_VNC],
-                raw_target: "svc:vnc",
-                draining: false,
-                now: 1500,
-                expected_code: None,
-            },
-            Case {
-                name: "vnc denied for cli client",
-                link: LinkVariant::WebRtcUnmanaged,
-                client_kind: "cli",
-                owner: true,
-                loopback_only: false,
-                managed_link: None,
-                scope: &[SCOPE_VNC],
-                raw_target: "svc:vnc",
-                draining: false,
-                now: 1500,
-                expected_code: Some("policy_denied"),
-            },
-            Case {
-                name: "vnc denied for multi-scope ticket",
-                link: LinkVariant::RelayUnmanaged,
-                client_kind: "web",
-                owner: true,
-                loopback_only: false,
-                managed_link: None,
-                scope: &[SCOPE_VNC, SCOPE_META],
-                raw_target: "svc:vnc",
                 draining: false,
                 now: 1500,
                 expected_code: Some("policy_denied"),

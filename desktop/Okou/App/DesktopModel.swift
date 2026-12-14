@@ -464,12 +464,6 @@ final class DesktopModel: ObservableObject {
   func stopShellSessions() {
     perform { await self.executor.terminateActivePipes() }
   }
-  func refreshNativeScreen() {
-    Task {
-      await executor.node.refreshNativeScreen()
-      await host.refreshAdvertisement()
-    }
-  }
   func setKeepAwake(_ enabled: Bool) {
     do {
       try preferences.set("keepAwakeEnabled", .bool(enabled))

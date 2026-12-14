@@ -81,8 +81,7 @@ const IMAGE_MODEL_CONNECTOR_SNIPPET =
 
 const RESTRICTED_CONTENT_HEADING = "# Restricted Explicit Content";
 
-const BROWSER_ENABLED_PROMPT_SNIPPET =
-  "`okou browser use` creates, reuses, or resumes this chat's managed Browser";
+const BROWSER_ENABLED_PROMPT_SNIPPET = "okou browser --help";
 
 const BROWSER_DISABLED_PROMPT_SNIPPET =
   "Okou Browser is currently off for this chat thread.";

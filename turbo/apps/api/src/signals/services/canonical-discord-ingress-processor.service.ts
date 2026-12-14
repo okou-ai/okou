@@ -68,7 +68,7 @@ import {
   type DiscordChatEventContext,
   prepareChatEvent,
 } from "./chat-event.service";
-import { chatQueueWaitNotice } from "./chat-queue-wait-notice";
+import { chatQueueWaitNotice$ } from "./chat-queue-wait-notice";
 import {
   pickEnqueuedChatThread$,
   enqueuedChatQueueWaitReason$,
@@ -1270,18 +1270,25 @@ const sendIngressQueueWaitNotice$ = command(
   async (
     { set },
     args: Omit<DiscordIngressNotice, "content"> & {
+      readonly userId: string;
       readonly orgId: string;
       readonly chatThreadId: string;
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    const { orgId, chatThreadId, ...target } = args;
+    const { orgId, chatThreadId, userId, ...target } = args;
     const pick = await set(
       enqueuedChatQueueWaitReason$,
       { orgId, chatThreadId, eventId: target.ingressId },
       signal,
     );
-    const content = chatQueueWaitNotice(pick.reason);
+    const content = await set(
+      chatQueueWaitNotice$,
+      pick.reason,
+      orgId,
+      userId,
+      signal,
+    );
     if (content) {
       await set(sendDiscordIngressNotice$, { ...target, content }, signal);
     }
@@ -1403,6 +1410,7 @@ export const processCanonicalDiscordIngress$ = command(
               connectionId: ingress.connectionId,
               channelId: ingress.destinationChannelId,
               orgId: ingress.orgId,
+              userId: ingress.userId,
               chatThreadId: ingress.chatThreadId,
             },
             signal,

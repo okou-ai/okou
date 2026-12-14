@@ -57,6 +57,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -335,8 +336,7 @@ class BareUrlMarkdownLayoutTest {
         val retired =
             "https://app.okou.ai/connectors/accounts/11111111-1111-4111-8111-111111111111/select"
         val crossChat = "/connectors/github/connect?threadId=$otherThreadId&callbackPrompt=Continue"
-        val validAction =
-            "https://app.okou.ai/connectors/_example/connect?threadId=$threadId&callbackPrompt=Continue"
+        val validAction = "https://app.okou.ai/browsers/$threadId"
         val source = "Before\n\n$retired\n\n$crossChat\n\n$validAction"
         val opened = mutableListOf<ConversationLink>()
         compose.setContent {
@@ -371,10 +371,11 @@ class BareUrlMarkdownLayoutTest {
         compose.onAllNodesWithTag("conversation_unavailable_action_card").assertCountEquals(2)
         compose.onAllNodes(hasText("Action unavailable")).assertCountEquals(2)
         compose
-            .onNode(hasText("Continue authorization") and hasClickAction())
+            .onNode(hasTestTag("browser-session-card") and hasClickAction())
             .performScrollTo()
             .performClick()
-        assertEquals(validAction, (opened.single() as ConversationLink.Web).url.toString())
+        assertTrue(opened.isEmpty())
+        assertEquals(validAction, shadowOf(compose.activity).nextStartedActivity.dataString)
     }
 
     @Test

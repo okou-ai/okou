@@ -1,3 +1,4 @@
+import { computersEnabled$ } from "../../signals/computers.ts";
 import { NodeActions } from "./remote-node-actions.tsx";
 import { nodeSidebarEnabled$ } from "../../signals/remote-node.ts";
 import {
@@ -430,7 +431,17 @@ export function useComposerDevices() {
   return { mount, load, devices, time, allowed, expiry };
 }
 
-export function ComposerRemoteDevicesMenu({
+export function ComposerRemoteDevicesMenu(
+  props: Parameters<typeof LegacyDeviceMenu>[0],
+) {
+  const computers = useLastResolved(computersEnabled$);
+  return computers ? (
+    <ChatConnectorMenu {...props} footer={null} />
+  ) : (
+    <LegacyDeviceMenu {...props} />
+  );
+}
+function LegacyDeviceMenu({
   signals,
   onOpenAddDialog,
 }: {

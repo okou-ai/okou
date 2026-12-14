@@ -213,6 +213,17 @@ private struct MessageRenderUnitView: View {
         BrowserUserActionCard(
           store: approvals.browserUserAction(action), loadsState: message.loadsActions)
       }
+    case .elicitation(let form):
+      if message.actionContext?.isStreaming == true {
+        ChatCardSummary(
+          title: String(localized: "Loading request…"), icon: "file-text",
+          subtitle: nil, status: nil, showsDisclosure: false)
+      } else if let form, let store = message.approvals?.elicitation(form) {
+        ElicitationCard(store: store, loadsState: message.loadsActions)
+          .id(ObjectIdentifier(store))
+      } else {
+        ElicitationUnavailableCard()
+      }
     case .bankingAction(let action):
       if let approvals = message.approvals {
         BankingActionCard(store: approvals.banking(action), loadsState: message.loadsActions)

@@ -1,3 +1,5 @@
+import { computersEnabled$ } from "../../signals/computers.ts";
+import { queueData$ } from "../../signals/queue-page/queue-signals.ts";
 import { ThinkingUsageRow } from "./agent-context.tsx";
 import {
   chatRunReferenceHash,
@@ -3601,6 +3603,39 @@ interface ServerThinkingLabel {
   readonly messages: readonly ThinkingMessage[];
 }
 
+function ComputerQueueLabel() {
+  const { t } = useTranslation();
+  const usage = useLastResolved(queueData$)?.concurrency;
+  const openQueueDrawer = useSet(openQueueDrawer$);
+  const full = usage && usage.limit > 0 && usage.available === 0;
+  return (
+    <p
+      className={cn(
+        CHAT_THREAD_RESPONSE_SUPPORTING_TEXT_CLASS,
+        "flex min-w-0 items-center gap-1",
+      )}
+    >
+      <ShimmerText as="span" className="flex-initial">
+        {t(($) => {
+          return full ? $.computers.busy : $.computers.waiting;
+        })}
+      </ShimmerText>
+      <span aria-hidden>·</span>
+      <button
+        type="button"
+        onClick={() => {
+          openQueueDrawer();
+        }}
+        className="shrink-0 underline underline-offset-2"
+      >
+        {t(($) => {
+          return $.computers.members;
+        })}
+      </button>
+    </p>
+  );
+}
+
 function ThinkingLabel({
   isQueued,
   thinkingLabel,
@@ -3612,9 +3647,13 @@ function ThinkingLabel({
 }) {
   const { t } = useTranslation();
   const openQueueDrawer = useSet(openQueueDrawer$);
+  const computers = useLastResolved(computersEnabled$);
 
   // The server holds input without a run. The queue drawer shows the org's
   // slot usage by member and how to add slots.
+  if (isQueued && computers) {
+    return <ComputerQueueLabel />;
+  }
   if (isQueued) {
     const waitingIn = t(($) => {
       return $.chat.run.waitingIn;

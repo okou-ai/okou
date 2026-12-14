@@ -143,4 +143,5 @@
     <string name="connector_access_allow_hour">Autoriser pendant 1\u00A0h</string>
     <string name="connector_access_allow_day">Autoriser pendant 24\u00A0h</string>
     <string name="connector_access_allow_week">Autoriser pendant 7\u00A0jours</string>
+    <string name="connector_field_configured">Configuré</string>
 </resources>

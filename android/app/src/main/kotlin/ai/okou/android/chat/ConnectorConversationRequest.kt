@@ -9,7 +9,10 @@ internal data class ConnectorConversationRequest(
 internal sealed interface ConnectorConversationAction {
     data class Authorize(val slug: String, val connectionId: String?) : ConnectorConversationAction
 
-    data class Browser(val reconnect: Boolean) : ConnectorConversationAction
+    data class CustomConnect(val slug: String) : ConnectorConversationAction
+
+    data class CustomReconnect(val customConnectorId: String, val connectionId: String) :
+        ConnectorConversationAction
 
     data class MemberApproval(
         val connector: String,

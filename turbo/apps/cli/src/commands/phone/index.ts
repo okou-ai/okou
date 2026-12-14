@@ -16,6 +16,9 @@ export const phoneCommand = new Command()
   .addHelpText(
     "after",
     `
+Notes:
+  - For SMS to the connected user see okou phone message --help. For a shared iMessage group see okou imessage --help.
+
 Examples:
   Send a message:   okou phone message -t "Hello!"
   Add a reaction:   okou phone reaction <message-id> --emoji like

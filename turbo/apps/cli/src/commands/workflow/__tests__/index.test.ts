@@ -195,6 +195,7 @@ test("renders workspace examples and nested help", async () => {
 
   for (const [name, expected] of [
     ["copy", "workflow copy"],
+    ["delete", "okou workflow automation disable"],
     ["create", "/home/user/.agents/skills"],
     ["edit", "/home/user/.agents/skills"],
   ] as const) {

@@ -1,3 +1,4 @@
+import { computersEnabled$ } from "../../../../signals/computers.ts";
 // TODO(#8609): split large components to comply with max-lines-per-function (128)
 // oxlint-disable max-lines-per-function
 import { AppliedDiscountRows } from "./billing-discount-rows.tsx";
@@ -762,10 +763,11 @@ function cancellationNoticeText(
 function slotCountLabel(
   count: number,
   numberFormat: Intl.NumberFormat,
+  computers = false,
 ): string {
   return i18n.t(
     ($) => {
-      return $.billing.concurrency.slot;
+      return computers ? $.computers.quantity : $.billing.concurrency.slot;
     },
     { count, value: numberFormat.format(count) },
   );
@@ -944,6 +946,7 @@ function ConcurrencySubscriptionRow({
 }) {
   const dateFormat = useGet(monthDayYearFormat$);
   const numberFormat = useGet(numberFormat$);
+  const computers = useLastResolved(computersEnabled$);
   const restoreAvailable =
     canceled ||
     (subscription.scheduledQuantity !== null &&
@@ -969,7 +972,7 @@ function ConcurrencySubscriptionRow({
           })}
         </p>
         <p className="text-sm font-medium text-foreground">
-          {slotCountLabel(subscription.quantity, numberFormat)}
+          {slotCountLabel(subscription.quantity, numberFormat, computers)}
         </p>
         <p
           className={`text-[13px] mt-0.5 ${
@@ -997,6 +1000,7 @@ function ConcurrencySubscriptionRow({
                 quantity: slotCountLabel(
                   subscription.scheduledQuantity,
                   numberFormat,
+                  computers,
                 ),
                 date: dateFormat.format(
                   new Date(subscription.scheduledChangeAt),
@@ -1041,18 +1045,18 @@ interface ConcurrencyConfirmCopy {
 }
 
 function concurrencyConfirmCopy(
+  computers: boolean,
   action: "change" | "restore",
   changeMode: ConcurrencyChangeMode,
-  reviewing: boolean,
-  scheduled: boolean,
+  preview: ConcurrencySubscriptionChangePreviewResponse | null,
   currentQuantityLabel: string,
 ): ConcurrencyConfirmCopy {
-  if (reviewing) {
+  if (preview !== null) {
     return {
       title: i18n.t(($) => {
         return $.billing.concurrency.reviewTitle;
       }),
-      ...(scheduled
+      ...(preview.effectiveAt !== undefined
         ? {
             description: i18n.t(($) => {
               return $.billing.concurrency.scheduledReviewDescription;
@@ -1086,7 +1090,7 @@ function concurrencyConfirmCopy(
   }
   return {
     title: i18n.t(($) => {
-      return $.billing.concurrency.changeTitle;
+      return computers ? $.computers.manage : $.billing.concurrency.changeTitle;
     }),
     description: i18n.t(($) => {
       return $.billing.concurrency.changeQuantityOptionDescription;
@@ -1333,6 +1337,7 @@ function ConcurrencyConfirmDialogContent({
   >;
   readonly onClose: () => void;
 }) {
+  const computers = useLastResolved(computersEnabled$);
   const pageSignal = useGet(pageSignal$);
   const status = useLastResolved(billingStatusAsync$);
   const setChangeMode = useSet(setConcurrencyChangeMode$);
@@ -1367,11 +1372,11 @@ function ConcurrencyConfirmDialogContent({
     dialog.canReduce,
   );
   const copy = concurrencyConfirmCopy(
+    computers === true,
     action,
     changeMode,
-    reviewing,
-    preview?.effectiveAt !== undefined,
-    slotCountLabel(dialog.currentQuantity, numberFormat),
+    preview,
+    slotCountLabel(dialog.currentQuantity, numberFormat, computers),
   );
 
   const handleConfirm = () => {
@@ -1505,6 +1510,7 @@ function ConcurrencyPurchaseReviewDialogContent({
   >;
   readonly onClose: () => void;
 }) {
+  const computers = useLastResolved(computersEnabled$);
   const pageSignal = useGet(pageSignal$);
   const [checkoutLoadable, checkout] = useLoadableSet(
     startConcurrencyCheckout$,
@@ -1555,7 +1561,9 @@ function ConcurrencyPurchaseReviewDialogContent({
                   return $.billing.concurrency.payAndAddSlots;
                 })
               : i18n.t(($) => {
-                  return $.billing.concurrency.addSlots;
+                  return computers
+                    ? $.computers.increase
+                    : $.billing.concurrency.addSlots;
                 })}
         </Button>
       </DialogFooter>
@@ -1592,6 +1600,7 @@ function ConcurrencyPurchaseDialog({
 }: {
   readonly reviewAvailable: boolean;
 }) {
+  const computers = useLastResolved(computersEnabled$);
   const pageSignal = useGet(pageSignal$);
   const status = useLastResolved(billingStatusAsync$);
   const open = useGet(concurrencyPurchaseDialogOpen$);
@@ -1637,7 +1646,9 @@ function ConcurrencyPurchaseDialog({
             { amount: monthlyPrice },
           )
         : i18n.t(($) => {
-            return $.billing.concurrency.buyButton;
+            return computers
+              ? $.computers.increase
+              : $.billing.concurrency.buyButton;
           });
 
   return (
@@ -1651,7 +1662,9 @@ function ConcurrencyPurchaseDialog({
         <DialogHeader>
           <DialogTitle>
             {i18n.t(($) => {
-              return $.billing.concurrency.buyTitle;
+              return computers
+                ? $.computers.increase
+                : $.billing.concurrency.buyTitle;
             })}
           </DialogTitle>
         </DialogHeader>
@@ -1726,6 +1739,7 @@ function ConcurrencyBillingSection({
 }: {
   status: BillingStatusResponse | null;
 }) {
+  const computers = useLastResolved(computersEnabled$);
   const openPurchaseDialog = useSet(openConcurrencyPurchaseDialog$);
   const openConfirmDialog = useSet(openConcurrencyConfirmDialog$);
   const openRestorePlan = useSet(openRestoreDialog$);
@@ -1748,7 +1762,7 @@ function ConcurrencyBillingSection({
     <section className="flex flex-col gap-3">
       <h3 className="text-sm font-medium text-foreground">
         {i18n.t(($) => {
-          return $.billing.concurrency.title;
+          return computers ? $.computers.okou : $.billing.concurrency.title;
         })}
       </h3>
       <div className="overflow-hidden rounded-xl bg-card border border-surface-border">
@@ -1756,7 +1770,9 @@ function ConcurrencyBillingSection({
           <p className="text-2xl font-medium tracking-tight text-foreground tabular-nums">
             {i18n.t(
               ($) => {
-                return $.billing.concurrency.concurrentRun;
+                return computers
+                  ? $.computers.quantity
+                  : $.billing.concurrency.concurrentRun;
               },
               {
                 count: concurrencyLimit,
@@ -1789,12 +1805,16 @@ function ConcurrencyBillingSection({
           <div className="px-5 py-4">
             <p className="text-sm font-medium text-foreground">
               {i18n.t(($) => {
-                return $.billing.concurrency.emptyTitle;
+                return computers
+                  ? $.computers.limit
+                  : $.billing.concurrency.emptyTitle;
               })}
             </p>
             <p className="text-[13px] text-muted-foreground mt-0.5">
               {i18n.t(($) => {
-                return $.billing.concurrency.emptyDescription;
+                return computers
+                  ? $.computers.purchase
+                  : $.billing.concurrency.emptyDescription;
               })}
             </p>
           </div>
@@ -1829,7 +1849,9 @@ function ConcurrencyBillingSection({
                 onClick={openPurchaseDialog}
               >
                 {i18n.t(($) => {
-                  return $.billing.concurrency.buyButton;
+                  return computers
+                    ? $.computers.increase
+                    : $.billing.concurrency.buyButton;
                 })}
               </Button>
             </div>

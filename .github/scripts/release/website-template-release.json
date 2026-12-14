@@ -78,6 +78,11 @@
       "slug": "restaurant-roundel",
       "resourceId": "template:restaurant-roundel",
       "storageId": "f9174a2d-48a2-5535-93c1-bca74a40f843"
+    },
+    {
+      "slug": "saas-glassline",
+      "resourceId": "template:saas-glassline",
+      "storageId": "1784f746-fe48-5534-a7ea-ffb60a942585"
     }
   ]
 }

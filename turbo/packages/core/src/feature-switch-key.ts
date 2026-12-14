@@ -49,8 +49,8 @@ export enum FeatureSwitchKey {
   CloudBrowserPanel = "cloudBrowserPanel",
   ToolsSettingsCards = "toolsSettingsCards",
   UsageSubscriptionTokens = "usageSubscriptionTokens",
+  Computers = "computers",
   RemoteNodeSidebar = "remoteNodeSidebar",
-  NativeDesktop = "nativeDesktop",
   WebTerminal = "webTerminal",
   RunEstimate = "runEstimate",
 }

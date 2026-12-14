@@ -8,6 +8,15 @@ import { listCommand } from "./list";
 export const mailCommand = new Command()
   .name("mail")
   .description("Review linked email drafts")
+  .addHelpText(
+    "after",
+    `
+Web chat delivery:
+  - Web email is draft-only. The user sends after review. Never call provider send endpoints.
+  - Use the sender requested or selected in the thread. Check okou mail list if unclear. If Gmail and Outlook are both available and the sender is ambiguous, ask which to use.
+  - Before creating or revising a provider draft read okou mail link --help. Update an existing draft in place and reuse its review link.
+  - When the Run offers batch review, prepare all drafts before linking. Use the advertised batch command for one review card instead of separate links.`,
+  )
   .addCommand(listCommand)
   .addCommand(connectCommand)
   .addCommand(linkCommand)

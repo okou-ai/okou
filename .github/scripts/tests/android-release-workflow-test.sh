@@ -126,6 +126,7 @@ for consumer in (android['build-test'], android['build'], android['instrumentati
     assert not reader.get('continue-on-error', False)
     checksums.append((checksum['uses'], checksum['with'], reader['env']['GRADLE_INPUTS']))
     assert checksum['with']['path'] == '~/.gradle/android-r2.sha256'
+    assert checksum['with']['restore-keys'].startswith('android-gradle-r2-v2-')
     assert 'gradle-wrapper.properties' in checksum['with']['restore-keys']
     assert checksum['with']['key'].startswith(checksum['with']['restore-keys'])
     if consumer is job or consumer is manual_job:
@@ -167,9 +168,9 @@ for consumer in (android['build-test'], android['build'], android['instrumentati
         assert not writer.get('continue-on-error', False)
         assert save['continue-on-error']
         assert credentials.items() <= writer['env'].items()
+        assert "steps.gradle-r2.outputs.refresh == 'true'" in writer['if']
         assert writer['env']['GRADLE_INPUTS'] == '${{ steps.gradle-r2.outputs.inputs }}'
         assert 'hashFiles' not in writer['env']['GRADLE_INPUTS']
-        assert writer['env']['REFRESH'] == '${{ steps.gradle-r2.outputs.refresh }}'
         assert "steps.publish-gradle.outputs.published == 'true'" in save['if']
         assert save['with']['path'] == checksum['with']['path']
         assert save['with']['key'] == '${{ steps.gradle-checksum.outputs.cache-primary-key }}'
@@ -452,13 +453,26 @@ jvm_step, = (step for step in jvm_steps if step.get('name') == 'Run Debug JVM te
 assert all(step.get('name') != shallow['name'] for step in jvm_steps)
 assert 'continue-on-error' not in jvm_step
 assert {'build', 'build-test'} <= set(android['ci-gate-android']['needs'])
-build_step, = (step for step in build_steps if step.get('name') == 'Run source checks, lint, and build the Debug APK')
+build_step, = (step for step in build_steps if step.get('name') == 'Run source checks and lint')
 assert 'continue-on-error' not in build_step
-debug_artifact, = (step for step in build_steps if step.get('with', {}).get('name', '').startswith('okou-android-debug-'))
+device_steps = android['instrumentation']['steps']
+device_step, = (step for step in device_steps if step.get('name') == 'Run Debug device test shard')
+debug_artifact, = (step for job in android.values() for step in job['steps']
+                   if step.get('with', {}).get('name', '').startswith('okou-android-debug-'))
+assert device_steps.index(debug_artifact) > device_steps.index(device_step)
+assert not device_step.get('continue-on-error') and not debug_artifact.get('continue-on-error')
+assert debug_artifact['uses'].startswith('actions/upload-artifact@')
+assert debug_artifact['if'] == (
+    "matrix.shard == 2 && !cancelled() && "
+    "(success() || hashFiles('android/app/build/outputs/apk/debug/output-metadata.json') != '')"
+)
+assert debug_artifact['with']['name'] == 'okou-android-debug-${{ github.sha }}'
+assert debug_artifact['with']['path'] == 'android/app/build/outputs/apk/debug/app-debug.apk'
+assert debug_artifact['with']['if-no-files-found'] == 'error'
+assert debug_artifact['with']['overwrite'] is True
 assert debug_artifact['with']['retention-days'] == 1
-assert not any(step.get('with', {}).get('name', '').startswith('okou-android-debug-') for step in jvm_steps)
 native_results, = (
-    step['with'] for step in android['instrumentation']['steps']
+    step['with'] for step in device_steps
     if step.get('with', {}).get('name', '').startswith('android-native-results-')
 )
 assert native_results['retention-days'] == 1
@@ -535,6 +549,9 @@ with tempfile.TemporaryDirectory() as temp:
     scripts.mkdir()
     shutil.copyfile(root / 'android/scripts/check.sh', scripts / 'check.sh')
     shutil.copyfile(root / 'android/scripts/gradle.sh', scripts / 'gradle.sh')
+    shutil.copyfile(root / 'android/scripts/run-native-tests.py', scripts / 'run-native-tests.py')
+    (work / 'platform-tools').mkdir()
+    (work / 'platform-tools/adb').symlink_to('/bin/true')
     python = work / 'python3'
     python.write_text('''#!/usr/bin/env bash
 if [[ "$1" == scripts/gradle.test.py || "$1" == scripts/generate-open-source-licenses.test.py ]]; then
@@ -545,7 +562,7 @@ fi
     gradlew = work / 'gradlew'
     gradlew.write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$@"\nexit "${GRADLE_EXIT:-0}"\n')
     gradlew.chmod(0o755)
-    env = dict(os.environ, PATH=str(work) + os.pathsep + os.environ['PATH'], SHARD_COUNT='3')
+    env = dict(os.environ, SHARD_COUNT='3')
     for key in ('GRADLE_OPTS', 'JAVA_OPTS', 'OKOU_ANDROID_GRADLE_HEAP'):
         env.pop(key, None)
     android_env = {
@@ -555,11 +572,26 @@ fi
     for shard in range(3):
         args = ['--no-daemon', '-Pokou.debugUnitTestForks=2',
                 f'-Pokou.debugUnitTestShardIndex={shard}', '-Pokou.debugUnitTestShardCount=3']
-        result = subprocess.run(['bash', '-c', jvm_step['run']], cwd=work,
-                                env=env | android_env | {'SHARD_INDEX': str(shard), 'GRADLE_EXIT': '7'},
+        shard_env = env | android_env | {'SHARD_INDEX': str(shard), 'GRADLE_EXIT': '7', 'ANDROID_HOME': str(work)}
+        result = subprocess.run(['bash', '-c', jvm_step['run']], cwd=work, env=shard_env,
                                 text=True, capture_output=True)
         assert result.returncode == 7, result.stderr
         assert result.stdout.splitlines() == [':app:testDebugUnitTest', *args], result.stdout
+        # The device wrapper and tee must preserve Gradle failures on every shard.
+        result = subprocess.run(['bash', '-c', device_step['run']], cwd=work, env=shard_env,
+                                text=True, capture_output=True)
+        assert result.returncode == 7, result.stderr
+        assert (work / 'build/reports/instrumentation/gradle.log').read_text() == result.stdout
+        assert (work / 'build/reports/instrumentation/logcat/adb.log').is_file()
+        assembly = [':app:assembleDebug'] if shard == 2 else []
+        assert result.stdout.splitlines() == [
+            *assembly, ':app:pixel2Api35DebugAndroidTest', '--no-daemon',
+            f'-Pandroid.testInstrumentationRunnerArguments.shardIndex={shard}',
+            '-Pandroid.testInstrumentationRunnerArguments.numShards=3',
+            '-Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect',
+            '--stacktrace', '--console=plain',
+        ], result.stdout
+    env['PATH'] = str(work) + os.pathsep + env['PATH']
     result = subprocess.run(['bash', '-c', build_step['run']], cwd=work,
                             env=env | android_env | {'GRADLE_EXIT': '7'},
                             text=True, capture_output=True)
@@ -569,7 +601,7 @@ fi
         'scripts/generate-open-source-licenses.test.py',
         'spotlessCheck', ':app:testDebugUnitTest', ':core:database:lintDebug', ':app:lintDebug',
         ':app:assembleDebug', '--no-daemon',
-        '--exclude-task', ':app:testDebugUnitTest', '--stacktrace',
+        '--exclude-task', ':app:testDebugUnitTest', '--exclude-task', ':app:assembleDebug', '--stacktrace',
     ], result.stdout
     local = subprocess.check_output(['bash', 'scripts/check.sh'], cwd=work, env=env, text=True).splitlines()
     assert local[:2] == [

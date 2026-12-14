@@ -58,7 +58,7 @@ import {
 } from "./canonical-slack-thread-status.service";
 import { createChatEventSourcePart } from "./chat-event-annotation.service";
 import { resolveEnqueuedChatInputModel$ } from "./chat-input-model.service";
-import { chatQueueWaitNotice } from "./chat-queue-wait-notice";
+import { chatQueueWaitNotice$ } from "./chat-queue-wait-notice";
 import type { ChatQueueWaitReason } from "./chat-queue-wait-reason";
 import {
   pickEnqueuedChatThread$,
@@ -466,7 +466,13 @@ const settleCanonicalSlackStatusAfterPick$ = command(
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    const notice = chatQueueWaitNotice(args.reason);
+    const notice = await set(
+      chatQueueWaitNotice$,
+      args.reason,
+      args.ingress.orgId,
+      args.ingress.userId,
+      signal,
+    );
     if (notice) {
       await postCanonicalSlackWaitNotice(args.ingress, args.ingressId, notice);
       signal.throwIfAborted();

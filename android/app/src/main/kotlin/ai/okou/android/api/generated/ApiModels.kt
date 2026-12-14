@@ -26,6 +26,361 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.encodeToJsonElement
 
 @Serializable
+enum class CustomConnectorAuthMode {
+    @SerialName("none") NONE,
+    @SerialName("manual") MANUAL,
+    @SerialName("oauth") OAUTH,
+    @SerialName("automatic") AUTOMATIC,
+}
+
+@Serializable
+enum class CustomConnectorFieldKind {
+    @SerialName("secret") SECRET,
+    @SerialName("variable") VARIABLE,
+}
+
+@Serializable
+data class CustomConnectorField(
+    val `key`: String,
+    val `label`: String,
+    val `kind`: CustomConnectorFieldKind,
+    val `required`: Boolean,
+    val `description`: String? = null,
+)
+
+@Serializable
+enum class CustomConnectorOauthConfigProviderAdapter {
+    @SerialName("standard") STANDARD,
+    @SerialName("feishu") FEISHU,
+}
+
+@Serializable
+data class CustomConnectorOauthConfig(
+    val `providerAdapter`: CustomConnectorOauthConfigProviderAdapter,
+)
+
+@Serializable
+data class CustomConnector(
+    val `id`: String,
+    val `slug`: String,
+    val `displayName`: String,
+    val `iconDataUrl`: String? = null,
+    val `authMode`: CustomConnectorAuthMode,
+    val `fields`: List<CustomConnectorField>,
+    val `oauthConfig`: CustomConnectorOauthConfig? = null,
+    val `connected`: Boolean? = null,
+    val `connectedAccountId`: String? = null,
+    val `missingRequiredFields`: List<String>? = null,
+    val `configuredFieldKeys`: List<String>? = null,
+)
+
+@Serializable
+data class CustomConnectors(
+    val `connectors`: List<CustomConnector>,
+)
+
+@Serializable(with = CustomConnectorOauthStartRequestAccountSerializer::class)
+sealed interface CustomConnectorOauthStartRequestAccount
+
+@Serializable
+enum class CustomConnectorOauthStartRequestAccountVariant1Intent {
+    @SerialName("add") ADD,
+}
+
+@Serializable
+data class CustomConnectorOauthStartRequestAccountVariant1(
+    val `intent`: CustomConnectorOauthStartRequestAccountVariant1Intent,
+    val `displayName`: String? = null,
+) : CustomConnectorOauthStartRequestAccount
+
+@Serializable
+enum class CustomConnectorOauthStartRequestAccountVariant2Intent {
+    @SerialName("reconnect") RECONNECT,
+}
+
+@Serializable
+data class CustomConnectorOauthStartRequestAccountVariant2(
+    val `intent`: CustomConnectorOauthStartRequestAccountVariant2Intent,
+    val `connectionId`: String,
+) : CustomConnectorOauthStartRequestAccount
+
+object CustomConnectorOauthStartRequestAccountSerializer :
+    KSerializer<CustomConnectorOauthStartRequestAccount> {
+    override val descriptor =
+        buildClassSerialDescriptor(
+            "ai.okou.android.api.generated.CustomConnectorOauthStartRequestAccount",
+        )
+
+    override fun deserialize(decoder: Decoder): CustomConnectorOauthStartRequestAccount {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException(
+                    "Expected JSON object for CustomConnectorOauthStartRequestAccount",
+                )
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException(
+                    "Expected object for CustomConnectorOauthStartRequestAccount",
+                )
+        val matches =
+            listOf(
+                (value["intent"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("add")
+                } == true,
+                (value["intent"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("reconnect")
+                } == true,
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException(
+                "Unknown or ambiguous CustomConnectorOauthStartRequestAccount variant",
+            )
+        return when (matches.indexOf(true)) {
+            0 ->
+                input.json.decodeFromJsonElement(
+                    CustomConnectorOauthStartRequestAccountVariant1.serializer(),
+                    value,
+                )
+            1 ->
+                input.json.decodeFromJsonElement(
+                    CustomConnectorOauthStartRequestAccountVariant2.serializer(),
+                    value,
+                )
+            else ->
+                throw SerializationException(
+                    "Unknown CustomConnectorOauthStartRequestAccount variant",
+                )
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: CustomConnectorOauthStartRequestAccount) {
+        when (value) {
+            is CustomConnectorOauthStartRequestAccountVariant1 ->
+                encoder.encodeSerializableValue(
+                    CustomConnectorOauthStartRequestAccountVariant1.serializer(),
+                    value,
+                )
+            is CustomConnectorOauthStartRequestAccountVariant2 ->
+                encoder.encodeSerializableValue(
+                    CustomConnectorOauthStartRequestAccountVariant2.serializer(),
+                    value,
+                )
+        }
+    }
+}
+
+@Serializable
+data class CustomConnectorOauthStartRequest(
+    val `account`: CustomConnectorOauthStartRequestAccount,
+)
+
+@Serializable(with = CustomConnectorOauthStartSerializer::class)
+sealed interface CustomConnectorOauthStart
+
+@Serializable
+enum class CustomConnectorOauthStartVariant1Result {
+    @SerialName("authorization") AUTHORIZATION,
+}
+
+@Serializable
+data class CustomConnectorOauthStartVariant1(
+    val `result`: CustomConnectorOauthStartVariant1Result,
+    val `authorizationUrl`: String,
+    val `connectionId`: String? = null,
+    val `oauthAttemptId`: String,
+) : CustomConnectorOauthStart
+
+@Serializable
+enum class CustomConnectorOauthStartVariant2Result {
+    @SerialName("connected") CONNECTED,
+}
+
+@Serializable
+data class CustomConnectorOauthStartVariant2(
+    val `result`: CustomConnectorOauthStartVariant2Result,
+    val `connector`: CustomConnector,
+    val `connectionId`: String,
+) : CustomConnectorOauthStart
+
+object CustomConnectorOauthStartSerializer : KSerializer<CustomConnectorOauthStart> {
+    override val descriptor =
+        buildClassSerialDescriptor("ai.okou.android.api.generated.CustomConnectorOauthStart")
+
+    override fun deserialize(decoder: Decoder): CustomConnectorOauthStart {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException(
+                    "Expected JSON object for CustomConnectorOauthStart",
+                )
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException("Expected object for CustomConnectorOauthStart")
+        val matches =
+            listOf(
+                (value["result"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("authorization")
+                } == true,
+                (value["result"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("connected")
+                } == true,
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException("Unknown or ambiguous CustomConnectorOauthStart variant")
+        return when (matches.indexOf(true)) {
+            0 ->
+                input.json.decodeFromJsonElement(
+                    CustomConnectorOauthStartVariant1.serializer(),
+                    value,
+                )
+            1 ->
+                input.json.decodeFromJsonElement(
+                    CustomConnectorOauthStartVariant2.serializer(),
+                    value,
+                )
+            else -> throw SerializationException("Unknown CustomConnectorOauthStart variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: CustomConnectorOauthStart) {
+        when (value) {
+            is CustomConnectorOauthStartVariant1 ->
+                encoder.encodeSerializableValue(
+                    CustomConnectorOauthStartVariant1.serializer(),
+                    value,
+                )
+            is CustomConnectorOauthStartVariant2 ->
+                encoder.encodeSerializableValue(
+                    CustomConnectorOauthStartVariant2.serializer(),
+                    value,
+                )
+        }
+    }
+}
+
+@Serializable
+enum class CustomConnectorValuesRequestValuesItemKind {
+    @SerialName("secret") SECRET,
+    @SerialName("variable") VARIABLE,
+}
+
+@Serializable
+data class CustomConnectorValuesRequestValuesItem(
+    val `key`: String,
+    val `kind`: CustomConnectorValuesRequestValuesItemKind,
+    val `value`: String,
+)
+
+@Serializable(with = CustomConnectorValuesRequestAccountSerializer::class)
+sealed interface CustomConnectorValuesRequestAccount
+
+@Serializable
+enum class CustomConnectorValuesRequestAccountVariant1Intent {
+    @SerialName("add") ADD,
+}
+
+@Serializable
+data class CustomConnectorValuesRequestAccountVariant1(
+    val `intent`: CustomConnectorValuesRequestAccountVariant1Intent,
+    val `displayName`: String? = null,
+) : CustomConnectorValuesRequestAccount
+
+@Serializable
+enum class CustomConnectorValuesRequestAccountVariant2Intent {
+    @SerialName("reconnect") RECONNECT,
+}
+
+@Serializable
+data class CustomConnectorValuesRequestAccountVariant2(
+    val `intent`: CustomConnectorValuesRequestAccountVariant2Intent,
+    val `connectionId`: String,
+) : CustomConnectorValuesRequestAccount
+
+object CustomConnectorValuesRequestAccountSerializer :
+    KSerializer<CustomConnectorValuesRequestAccount> {
+    override val descriptor =
+        buildClassSerialDescriptor(
+            "ai.okou.android.api.generated.CustomConnectorValuesRequestAccount",
+        )
+
+    override fun deserialize(decoder: Decoder): CustomConnectorValuesRequestAccount {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException(
+                    "Expected JSON object for CustomConnectorValuesRequestAccount",
+                )
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException(
+                    "Expected object for CustomConnectorValuesRequestAccount",
+                )
+        val matches =
+            listOf(
+                (value["intent"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("add")
+                } == true,
+                (value["intent"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("reconnect")
+                } == true,
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException(
+                "Unknown or ambiguous CustomConnectorValuesRequestAccount variant",
+            )
+        return when (matches.indexOf(true)) {
+            0 ->
+                input.json.decodeFromJsonElement(
+                    CustomConnectorValuesRequestAccountVariant1.serializer(),
+                    value,
+                )
+            1 ->
+                input.json.decodeFromJsonElement(
+                    CustomConnectorValuesRequestAccountVariant2.serializer(),
+                    value,
+                )
+            else ->
+                throw SerializationException("Unknown CustomConnectorValuesRequestAccount variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: CustomConnectorValuesRequestAccount) {
+        when (value) {
+            is CustomConnectorValuesRequestAccountVariant1 ->
+                encoder.encodeSerializableValue(
+                    CustomConnectorValuesRequestAccountVariant1.serializer(),
+                    value,
+                )
+            is CustomConnectorValuesRequestAccountVariant2 ->
+                encoder.encodeSerializableValue(
+                    CustomConnectorValuesRequestAccountVariant2.serializer(),
+                    value,
+                )
+        }
+    }
+}
+
+@Serializable
+data class CustomConnectorValuesRequest(
+    val `values`: List<CustomConnectorValuesRequestValuesItem>,
+    val `account`: CustomConnectorValuesRequestAccount,
+)
+
+@Serializable
+data class CustomConnectorValues(
+    val `id`: String,
+    val `slug`: String,
+    val `displayName`: String,
+    val `iconDataUrl`: String? = null,
+    val `authMode`: CustomConnectorAuthMode,
+    val `fields`: List<CustomConnectorField>,
+    val `oauthConfig`: CustomConnectorOauthConfig? = null,
+    val `connected`: Boolean? = null,
+    val `connectedAccountId`: String? = null,
+    val `missingRequiredFields`: List<String>? = null,
+    val `configuredFieldKeys`: List<String>? = null,
+    val `connectionId`: String,
+)
+
+@Serializable
 enum class BrowserUserActionResponseState {
     @SerialName("pending") PENDING,
     @SerialName("applying") APPLYING,

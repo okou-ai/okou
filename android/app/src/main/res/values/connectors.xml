@@ -139,4 +139,5 @@
     <string name="connector_device_denied">The provider denied authorization.</string>
     <string name="connector_device_expired">The device code expired. Start authorization again.</string>
     <string name="connector_device_failed">Couldn’t complete device authorization.</string>
+    <string name="connector_field_configured">Configured</string>
 </resources>

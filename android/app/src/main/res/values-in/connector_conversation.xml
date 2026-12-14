@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="chat_connector_service">konektor</string>
     <string name="chat_connector_member_approval">Setujui akun konektor</string>
     <string name="chat_connector_member_scope">Persetujuan berlaku untuk akun ini di semua chat dalam ruang kerja ini.</string>
     <string name="chat_connector_review_permissions">Tinjau izin konektor</string>

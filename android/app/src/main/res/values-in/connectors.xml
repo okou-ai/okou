@@ -135,4 +135,5 @@
     <string name="connector_access_allow_hour">Izinkan selama 1 jam</string>
     <string name="connector_access_allow_day">Izinkan selama 24 jam</string>
     <string name="connector_access_allow_week">Izinkan selama 7 hari</string>
+    <string name="connector_field_configured">Terkonfigurasi</string>
 </resources>

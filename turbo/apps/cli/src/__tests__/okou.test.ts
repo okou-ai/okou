@@ -1,3 +1,4 @@
+import { commandHelp } from "../commands/__tests__/helpers/command-help";
 import { Command } from "commander";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -292,6 +293,39 @@ describe("Okou CLI lazy command loading", () => {
       expect(helpOutput).toContain(`Usage: okou ${expectedName}`);
     },
   );
+
+  it.each([
+    ["slack", "message history"],
+    ["imessage", "group list"],
+    ["feishu", "message send"],
+    ["lark", "chat list"],
+    ["teams", "message send"],
+    ["telegram", "message send"],
+    ["phone", "message"],
+    ["discord", "message history"],
+    ["whatsapp", "message send"],
+    ["wechat", "channel list"],
+  ])("routes %s help to an available action", async (channel, action) => {
+    vi.stubEnv(
+      "OKOU_TOKEN",
+      buildOkouToken([
+        `${channel}:write`,
+        "phone:write",
+        "lark:read",
+        "wechat:read",
+        "discord:read",
+        "slack:read",
+      ]),
+    );
+    const root = new Command("okou");
+    await registerRequestedCommand(root, ["node", "okou", channel, "--help"]);
+    expect(commandHelp(root, channel)).toContain(
+      `okou ${channel} ${action} --help`,
+    );
+    expect(commandHelp(root, channel, ...action.split(" "))).toContain(
+      `Usage: okou ${channel} ${action}`,
+    );
+  });
 
   it("should reject help for an unknown command", async () => {
     const argv = ["node", "okou", "help", "not-a-command"];

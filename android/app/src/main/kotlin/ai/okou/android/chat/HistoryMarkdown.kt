@@ -769,8 +769,6 @@ private fun HistoryMarkdownContent(
                             ConnectorConversationCard(
                                 insert.block,
                                 imageScope.messageBlock,
-                                "$focusPrefix/${insert.start}",
-                                links,
                                 Modifier.conversationFrame(),
                             )
                         is ConversationActionBlock.WorkspaceAction ->

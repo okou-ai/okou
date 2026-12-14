@@ -5,7 +5,10 @@ import { runWssContract } from "@okouai/api-contracts/contracts/run-wss";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
-import { pathParamsOf } from "../context/request";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
+import { pathParamsOf, queryOf } from "../context/request";
 import {
   agentRunQueueStatus,
   organizationTier,
@@ -19,6 +22,8 @@ const runReadAuth = {
   requiredCapability: "agent-run:read",
 } as const;
 
+const queueQuery$ = queryOf(runsQueueContract.getQueue);
+const queueFeatures$ = createUserFeatureSwitchContext(organizationAuthContext$);
 const getRunQueueInner$ = computed(async (get) => {
   const auth = get(organizationAuthContext$);
   const orgTier = await get(organizationTier(auth.orgId));
@@ -27,6 +32,10 @@ const getRunQueueInner$ = computed(async (get) => {
       userId: auth.userId,
       orgId: auth.orgId,
       orgTier,
+      computers:
+        auth.tokenType === "session" &&
+        get(queueQuery$).computers === "1" &&
+        isFeatureEnabled(FeatureSwitchKey.Computers, await get(queueFeatures$)),
     }),
   );
   return { status: 200 as const, body: queue };
