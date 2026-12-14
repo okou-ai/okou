@@ -33,7 +33,6 @@ if args[2] == "get-object":
     end = int(option("--range").removeprefix("bytes=0-"))
     data = blob.read_bytes()[:end + 1]
     pathlib.Path(args[-1]).write_bytes(data)
-    pathlib.Path("download-size").write_text(str(len(data)))
     print(meta.read_text())
 elif args[2] == "put-object":
     blob.parent.mkdir(parents=True, exist_ok=True)
@@ -190,6 +189,7 @@ class CacheTest(unittest.TestCase):
 
         for label, last_modified in [
             ("fresh-iso", (now - timedelta(days=6, hours=23)).isoformat()),
+            ("fresh-iso-z", (now - timedelta(days=3)).strftime("%Y-%m-%dT%H:%M:%SZ")),
             ("fresh-rfc1123", format_datetime(now - timedelta(days=1), usegmt=True)),
         ]:
             with self.subTest(case=label):
@@ -341,7 +341,8 @@ class CacheTest(unittest.TestCase):
         self.assertFalse(self.invoke("restore", self.root / "cold", DENY="1"))
         for settings in (dict(GITHUB_EVENT_NAME="pull_request"), dict(SHARD_INDEX="1"),
                          dict(GITHUB_REF="refs/heads/feature"), dict(DENY="1")):
-            self.invoke("publish", self.home, **settings)
+            self.assertFalse(self.invoke("publish", self.home, **settings))
+        self.assertFalse((self.root / "store").exists())
         self.assertEqual(self.invoke("restore", self.root / "reader"), "true")
 
     def test_missing_or_malformed_checksum_and_occupied_gradle_home(self):
