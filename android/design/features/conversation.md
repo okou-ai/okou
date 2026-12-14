@@ -539,13 +539,15 @@ for queue. For active work, use an opaque `Primary` four-petal Okou mark
 (`okou_logomark` outer contour, 7.62dp outer radius inside the 16 × 16dp slot)
 with a hollow tilted oval cutout (24.59° clockwise from vertical) running a
 two-beat 1.6s cycle (800ms per beat): each beat rotates the outer contour 90°
-clockwise using `0.35 · easeInOutCubic(u) + 0.65 · easeInOutQuint(u)` for a
-seamless 180° wrap while linearly morphing the inner oval semi-axes between
-`0.475R × 0.320R` and `0.320R × 0.475R` through a pure circle (`0.3975R`) at
-mid-beat. Maintain at least 3:1 contrast against the page background. Pause
-animation outside the foreground and viewport; reduced motion shows the static
-upright mark (`0°` rotation, `0.475R × 0.320R` oval cutout at 24.59°) at full
-`Primary` opacity.
+clockwise using `e = 0.35 · easeInOutCubic(u) + 0.65 · easeInOutQuint(u)` for a
+seamless 180° wrap while holding the inner minor semi-axis fixed at `0.320R`
+and linearly contracting the major semi-axis from `0.475R` to a short-axis
+pure circle (`0.320R`) at mid-beat (`e = 0.5`) and back to `0.475R` along the
+same 24.59° axis without swapping orientation
+(`0.320R + (0.475R - 0.320R) · |2e - 1|`). Maintain at least 3:1 contrast
+against the page background. Pause animation outside the foreground and
+viewport; reduced motion shows the static upright mark (`0°` rotation,
+`0.475R × 0.320R` oval cutout at 24.59°) at full `Primary` opacity.
 
 At the end of a full transcript, keep 24dp from the last visible activity,
 stopped status, failure card border, reply action glyphs, or completion
