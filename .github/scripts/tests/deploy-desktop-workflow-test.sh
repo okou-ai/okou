@@ -485,25 +485,44 @@ publication = publish.fetch("steps").find { |step| step["name"] == "Publish Desk
 raise "R2 publication must retain the verified release identity" unless publication.fetch("env").fetch("PUBLICATION_SHA") == '${{ steps.source.outputs.sha }}'
 raise "R2 publication must use the static bucket" unless publication.fetch("env").fetch("R2_BUCKET_NAME") == '${{ vars.R2_STATIC_BUCKET_NAME }}'
 Dir.mktmpdir("desktop-cdn") do |dir|
-  FileUtils.mkdir_p("#{dir}/.github/scripts/release")
-  File.write("#{dir}/.github/scripts/release/publish-desktop-manifest-r2.sh", 'echo "$6" > published')
+  manifest = "#{dir}/desktop-updates/okou/manifest.json"
+  FileUtils.mkdir_p(File.dirname(manifest))
+  previous = JSON.generate(schemaVersion: 1, product: "okou", channels: {stable: {latest: "0.54.5"}}, releases: {})
+  File.write(manifest, previous)
   FileUtils.mkdir_p("#{dir}/desktop-assets")
   base = "Okou-darwin-arm64-0.54.6"
   %w[zip dmg].each { |ext| File.write("#{dir}/desktop-assets/#{base}.#{ext}", ext) }
   File.write("#{dir}/aws", <<~'SH')
     #!/usr/bin/env bash
     set -eu
-    [[ "$2" == put-object && "$*" == *"--if-none-match *"* ]] || exit 1
-    while [[ "$1" != --key ]]; do shift; done
-    mkdir -p "$(dirname "$2")"
-    cp "$4" "$2"
+    operation=$2
+    shift 2
+    while (( $# )); do
+      case "$1" in
+        --key) key=$2; shift 2 ;;
+        --body) body=$2; shift 2 ;;
+        --if-none-match) exclusive=$2; shift 2 ;;
+        --no-cli-pager) shift ;;
+        --*) shift 2 ;;
+        *) destination=$1; shift ;;
+      esac
+    done
+    object="$RUNNER_TEMP/$key"
+    case "$operation" in
+      get-object) cp "$object" "$destination"; echo '{"ETag":"test"}' ;;
+      put-object)
+        if [[ "${exclusive:-}" == '*' && -e "$object" ]]; then exit 1; fi
+        mkdir -p "$(dirname "$object")"
+        cp "$body" "$object" ;;
+      *) exit 1 ;;
+    esac
   SH
   File.write("#{dir}/curl", <<~'SH')
     #!/usr/bin/env bash
     set -eu
     while [[ "$1" != -o ]]; do shift; done
     url="${!#}"
-    cp "${url#https://static.okou.io/}" "$2"
+    cp "$RUNNER_TEMP/${url#https://static.okou.io/}" "$2"
     if [[ "$url" == *.dmg ]]; then
       if [[ "$MODE" == redirect ]]; then echo 302; exit; fi
       if [[ "$MODE" == corrupt ]]; then echo bad > "$2"; fi
@@ -511,15 +530,25 @@ Dir.mktmpdir("desktop-cdn") do |dir|
     echo 200
   SH
   File.chmod(0755, "#{dir}/aws", "#{dir}/curl")
-  %w[redirect corrupt success].each do |mode|
+  dmg = "#{dir}/desktop-updates/okou/releases/#{base}.dmg"
+  %w[redirect corrupt conflict success].each do |mode|
+    File.write(dmg, "other release") if mode == "conflict"
     env = {"PATH" => "#{dir}:#{ENV.fetch('PATH')}", "RUNNER_TEMP" => dir, "MODE" => mode,
+      "AWS_ACCESS_KEY_ID" => "test", "AWS_SECRET_ACCESS_KEY" => "test",
       "R2_ACCOUNT_ID" => "test", "R2_BUCKET_NAME" => "test", "PUBLICATION_SHA" => "a" * 40, "DESKTOP_VERSION" => "0.54.6"}
-    output, status = Open3.capture2e(env, "bash", "-c", publication.fetch("run"), chdir: dir)
+    output, status = Open3.capture2e(env, "bash", "-c", publication.fetch("run"), chdir: root)
     if mode == "success"
       raise "Desktop publication failed: #{output}" unless status.success?
-      raise "wrong Sparkle URL" unless File.read("#{dir}/published").strip == "https://static.okou.io/desktop-updates/okou/releases/#{base}.zip"
-    elsif status.success? || File.exist?("#{dir}/published")
+      published = JSON.parse(File.read(manifest))
+      raise "wrong stable version" unless published.dig("channels", "stable", "latest") == "0.54.6"
+      url = published.dig("releases", "0.54.6", "platforms", "darwin", "arm64", "url")
+      raise "wrong Sparkle URL" unless url == "https://static.okou.io/desktop-updates/okou/releases/#{base}.zip"
+    elsif status.success? || File.read(manifest) != previous
       raise "published before verifying the CDN pair: #{mode}"
+    end
+    if mode == "conflict"
+      raise "overwrote immutable DMG" unless File.read(dmg) == "other release"
+      File.write(dmg, "dmg")
     end
   end
 end
