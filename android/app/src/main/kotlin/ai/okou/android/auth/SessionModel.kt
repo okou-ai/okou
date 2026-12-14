@@ -1943,7 +1943,9 @@ class SessionModel(
         )
 
     private fun sessionSetup(session: NativeSession): SessionWorkspaceSetupState? =
-        workspaceSetup?.takeIf { it.sessionKey == (session.userId to session.sessionId) }
+        workspaceSetup?.takeIf {
+            it.sessionKey == (session.userId to session.sessionId)
+        }
 
     private fun requireSessionSetup(session: NativeSession): SessionWorkspaceSetupState {
         val key = session.userId to session.sessionId
