@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { HttpResponse } from "msw";
 import { test, expect } from "vitest";
@@ -75,6 +76,16 @@ test("chat-attachment-composer-001 pasted notes and dropped PDF are independentl
   ).resolves.toBeVisible();
 });
 
+async function setupFolderTransfer(enabled: boolean) {
+  mockAttachmentChat(context, {});
+  await setupPage({
+    context,
+    path: "/chats/" + ATTACHMENT_THREAD_ID,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.ComposerSkipFolders]: enabled },
+  });
+}
+
 function folderTransfer() {
   const data = new DataTransfer();
   for (const name of ["Photos", "Reports.txt"]) {
@@ -95,7 +106,7 @@ function folderTransfer() {
 const folderWarning = "Folder uploads aren’t supported. Upload files instead.";
 
 test("pasting folders warns once and leaves the draft unchanged", async () => {
-  await conversation(context, {});
+  await setupFolderTransfer(true);
   const editor = await findComposerEditor();
   await fill(editor, "Keep this draft");
   const data = folderTransfer();
@@ -109,7 +120,7 @@ test("pasting folders warns once and leaves the draft unchanged", async () => {
 test.each(["paste", "drop"])(
   "%s skips folders but uploads an empty extensionless file",
   async (action) => {
-    await conversation(context, {});
+    await setupFolderTransfer(true);
     const editor = await findComposerEditor();
     editor.focus();
     const prepared: string[] = [];
@@ -140,6 +151,24 @@ test.each(["paste", "drop"])(
     expect(prepared).toStrictEqual(["README"]);
   },
 );
+
+test("with folder detection off, the composer uploads the browser-provided file", async () => {
+  await setupFolderTransfer(false);
+  const editor = await findComposerEditor();
+  const data = folderTransfer();
+  data.items.remove(1);
+  context.mocks.upload.success({
+    id: crypto.randomUUID(),
+    filename: "Photos",
+    contentType: "application/octet-stream",
+    size: 11,
+    url: "https://cdn.okou.io/artifacts/field/files/Photos",
+  });
+  fireEvent.paste(editor, { clipboardData: data });
+  await expect(
+    findFastControl("button", "Remove Photos"),
+  ).resolves.toBeInTheDocument();
+});
 
 function markedDraft(filename: string, note: string) {
   const image = draftAttachment(filename, {
