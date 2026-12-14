@@ -131,15 +131,14 @@ function FullWidthAccessSelect({
   readonly pending: boolean;
   readonly onChange: (choice: ConnectorAccountPolicyChoice) => void;
 }) {
-  const items = [
-    ...options.map(([value, label]) => {
-      return { value, label };
-    }),
-    { value: "deny" as const, label: deny },
-  ];
   return (
     <Select
-      items={items}
+      items={[
+        ...options.map(([value, label]) => {
+          return { value, label };
+        }),
+        { value: "deny" as const, label: deny },
+      ]}
       value={selectedValue}
       disabled={pending}
       onValueChange={(value) => {
@@ -202,19 +201,16 @@ export function AccessPolicyDropdown({
   const status = policy.enabled ? allow : deny;
   const nowMs = now();
   const duration = policy.expiresAt
-    ? formatExpiry
-      ? formatExpiry(policy.expiresAt, nowMs)
-      : permissionGrantExpiryText(policy.expiresAt, nowMs)
+    ? (formatExpiry ?? permissionGrantExpiryText)(policy.expiresAt, nowMs)
     : policy.enabled
       ? t(($) => {
           return $.connectors.permissions.always;
         })
       : null;
-  const visibleDuration = policy.expiresAt
-    ? formatExpiry
-      ? formatExpiry(policy.expiresAt, nowMs)
-      : permissionGrantExpiryText(policy.expiresAt, nowMs, durationUnits)
-    : duration;
+  const visibleDuration =
+    policy.expiresAt && !formatExpiry
+      ? permissionGrantExpiryText(policy.expiresAt, nowMs, durationUnits)
+      : duration;
   const ariaLabel = [accessLabel, status, duration].filter(Boolean).join(", ");
   const selectedValue: ConnectorAccountPolicyChoice | null = !policy.enabled
     ? "deny"

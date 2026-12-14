@@ -49,7 +49,7 @@ import { CustomConnectorIconField } from "./custom-connector-icon-field.tsx";
 
 type CreateField = Exclude<
   keyof CustomConnectorCreateForm,
-  "authMethodTypes" | "kind"
+  "authMethodType" | "kind"
 >;
 
 interface CreateFormFieldProps {
@@ -57,27 +57,26 @@ interface CreateFormFieldProps {
   readonly setField: (field: CreateField, value: string) => void;
 }
 
-function parsePrefixLines(raw: string): string[] {
+function splitNonEmpty(raw: string, pattern: string | RegExp): string[] {
   return raw
-    .split("\n")
-    .map((line) => {
-      return line.trim();
+    .split(pattern)
+    .map((entry) => {
+      return entry.trim();
     })
-    .filter((line) => {
-      return line.length > 0;
+    .filter((entry) => {
+      return entry.length > 0;
     });
 }
 
-function parseScopes(raw: string): string[] {
-  return raw
-    .split(/\s+/u)
-    .map((scope) => {
-      return scope.trim();
-    })
-    .filter((scope) => {
-      return scope.length > 0;
-    });
-}
+const AUTH_MODE_BY_METHOD_TYPE = {
+  none: "none",
+  automatic: "automatic",
+  oauth2: "oauth",
+  api: "manual",
+} as const satisfies Record<
+  CustomConnectorAuthMethodType,
+  CustomConnectorResponse["authMode"]
+>;
 
 const OAUTH_AUTHORIZATION_PARAM_FIELDS = [
   {
@@ -110,6 +109,7 @@ function ConnectorField({
   hint,
   placeholder,
   type,
+  multiline = false,
 }: CreateFormFieldProps & {
   readonly id: string;
   readonly field: CreateField;
@@ -117,6 +117,7 @@ function ConnectorField({
   readonly hint?: ReactNode;
   readonly placeholder?: string;
   readonly type?: string;
+  readonly multiline?: boolean;
 }) {
   return (
     <div className="flex flex-col gap-2">
@@ -126,32 +127,86 @@ function ConnectorField({
           <span className="text-muted-foreground font-normal ml-1">{hint}</span>
         )}
       </label>
-      <Input
-        id={id}
-        type={type}
-        value={form[field]}
-        onChange={(event) => {
-          setField(field, event.target.value);
-        }}
-        placeholder={placeholder}
-      />
+      {multiline ? (
+        <Textarea
+          id={id}
+          value={form[field]}
+          onChange={(event) => {
+            setField(field, event.target.value);
+          }}
+          placeholder={placeholder}
+          rows={3}
+          className="min-h-[72px] resize-y font-mono"
+        />
+      ) : (
+        <Input
+          id={id}
+          type={type}
+          value={form[field]}
+          onChange={(event) => {
+            setField(field, event.target.value);
+          }}
+          placeholder={placeholder}
+        />
+      )}
     </div>
   );
 }
 
-function ConnectorNameField({ form, setField }: CreateFormFieldProps) {
-  const { t } = useTranslation();
+function ConnectorSelectField<Value extends string>({
+  id,
+  label,
+  ariaLabel,
+  items,
+  value,
+  placeholder,
+  variant,
+  onSelect,
+}: {
+  readonly id?: string;
+  readonly label: string;
+  readonly ariaLabel?: string;
+  readonly items: readonly { readonly value: Value; readonly label: string }[];
+  readonly value: Value | null;
+  readonly placeholder?: string;
+  readonly variant?: "neutral";
+  readonly onSelect: (value: Value) => void;
+}) {
   return (
-    <ConnectorField
-      id="cc-display-name"
-      field="displayName"
-      form={form}
-      setField={setField}
-      label={t(($) => {
-        return $.connectors.custom.create.displayName;
-      })}
-      placeholder="Acme API"
-    />
+    <div className="flex flex-col gap-2">
+      <label htmlFor={id} className="text-sm font-medium text-foreground">
+        {label}
+      </label>
+      <Select
+        items={items}
+        value={value}
+        onValueChange={(next, details) => {
+          if (
+            next === null ||
+            !items.some((item) => {
+              return item.value === next;
+            })
+          ) {
+            details.cancel();
+            return;
+          }
+          onSelect(next);
+        }}
+      >
+        <SelectTrigger id={id} aria-label={ariaLabel} variant={variant}>
+          <SelectValue placeholder={placeholder} />
+        </SelectTrigger>
+        <SelectContent>
+          {items.map((item) => {
+            return (
+              <SelectItem key={item.value} value={item.value}>
+                {item.label}
+              </SelectItem>
+            );
+          })}
+        </SelectContent>
+      </Select>
+    </div>
   );
 }
 
@@ -167,15 +222,18 @@ function BaseFields({
   readonly setKind: (kind: CustomConnectorResponse["kind"]) => void;
 }) {
   const { t } = useTranslation();
+  const connectorTypeLabel = t(($) => {
+    return $.connectors.custom.create.connectorType;
+  });
   const kindItems = [
     {
-      value: "http",
+      value: "http" as const,
       label: t(($) => {
         return $.connectors.custom.create.httpType;
       }),
     },
     {
-      value: "mcp",
+      value: "mcp" as const,
       label: t(($) => {
         return $.connectors.custom.mcpStreamableHttp;
       }),
@@ -184,71 +242,34 @@ function BaseFields({
   return (
     <>
       {!editing && (
-        <div className="flex flex-col gap-2">
-          <label className="text-sm font-medium text-foreground">
-            {t(($) => {
-              return $.connectors.custom.create.connectorType;
-            })}
-          </label>
-          <Select
-            items={kindItems}
-            value={form.kind}
-            onValueChange={(value, details) => {
-              if (value !== "http" && value !== "mcp") {
-                details.cancel();
-                return;
-              }
-              if (value !== form.kind) {
-                setKind(value);
-              }
-            }}
-          >
-            <SelectTrigger
-              aria-label={t(($) => {
-                return $.connectors.custom.create.connectorType;
-              })}
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {kindItems.map((item) => {
-                return (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                );
-              })}
-            </SelectContent>
-          </Select>
-        </div>
+        <ConnectorSelectField
+          label={connectorTypeLabel}
+          ariaLabel={connectorTypeLabel}
+          items={kindItems}
+          value={form.kind}
+          onSelect={(value) => {
+            if (value !== form.kind) {
+              setKind(value);
+            }
+          }}
+        />
       )}
       {identityField}
       {form.kind === "http" ? (
-        <div className="flex flex-col gap-2">
-          <label
-            htmlFor="cc-prefixes"
-            className="text-sm font-medium text-foreground"
-          >
-            {t(($) => {
-              return $.connectors.custom.create.prefixes;
-            })}
-            <span className="text-muted-foreground font-normal ml-1">
-              {t(($) => {
-                return $.connectors.custom.create.prefixesHint;
-              })}
-            </span>
-          </label>
-          <Textarea
-            id="cc-prefixes"
-            value={form.prefixesRaw}
-            onChange={(event) => {
-              setField("prefixesRaw", event.target.value);
-            }}
-            placeholder="https://api.acme.com/v1/"
-            rows={3}
-            className="min-h-[72px] resize-y font-mono"
-          />
-        </div>
+        <ConnectorField
+          id="cc-prefixes"
+          field="prefixesRaw"
+          form={form}
+          setField={setField}
+          label={t(($) => {
+            return $.connectors.custom.create.prefixes;
+          })}
+          hint={t(($) => {
+            return $.connectors.custom.create.prefixesHint;
+          })}
+          placeholder="https://api.acme.com/v1/"
+          multiline
+        />
       ) : (
         <ConnectorField
           id="cc-mcp-endpoint"
@@ -425,12 +446,12 @@ function OAuth2AdvancedFields({ form, setField }: CreateFormFieldProps) {
   const { t } = useTranslation();
   const pkceItems = [
     {
-      value: "none",
+      value: "none" as const,
       label: t(($) => {
         return $.connectors.custom.create.none;
       }),
     },
-    { value: "S256", label: "S256" },
+    { value: "S256" as const, label: "S256" },
   ];
   return (
     <details className="group">
@@ -446,33 +467,15 @@ function OAuth2AdvancedFields({ form, setField }: CreateFormFieldProps) {
         </span>
       </summary>
       <div className="mt-2 flex flex-col gap-4">
-        <div className="flex flex-col gap-2">
-          <label className="text-sm font-medium text-foreground">PKCE</label>
-          <Select
-            items={pkceItems}
-            value={form.oauthPkceMethod}
-            onValueChange={(value, details) => {
-              if (value !== "none" && value !== "S256") {
-                details.cancel();
-                return;
-              }
-              setField("oauthPkceMethod", value);
-            }}
-          >
-            <SelectTrigger aria-label="PKCE">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {pkceItems.map((item) => {
-                return (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                );
-              })}
-            </SelectContent>
-          </Select>
-        </div>
+        <ConnectorSelectField
+          label="PKCE"
+          ariaLabel="PKCE"
+          items={pkceItems}
+          value={form.oauthPkceMethod}
+          onSelect={(value) => {
+            setField("oauthPkceMethod", value);
+          }}
+        />
         <div className="flex flex-col gap-2">
           <div>
             <p className="text-sm font-medium text-foreground">
@@ -530,10 +533,39 @@ function OAuth2AdvancedFields({ form, setField }: CreateFormFieldProps) {
   );
 }
 
-function OAuth2EndpointFields({ form, setField }: CreateFormFieldProps) {
+function OAuth2AuthenticationFields({
+  form,
+  setField,
+  editing,
+}: CreateFormFieldProps & {
+  readonly editing: boolean;
+}) {
   const { t } = useTranslation();
+  const tokenEndpointAuthLabel = t(($) => {
+    return $.connectors.custom.create.tokenEndpointAuthentication;
+  });
+  const authenticationItems = [
+    {
+      value: "client_secret_post" as const,
+      label: t(($) => {
+        return $.connectors.custom.create.secretInRequestBody;
+      }),
+    },
+    {
+      value: "client_secret_basic" as const,
+      label: t(($) => {
+        return $.connectors.custom.create.httpBasicAuthentication;
+      }),
+    },
+  ];
+
   return (
-    <>
+    <div className="flex flex-col gap-4">
+      <p className="text-xs text-muted-foreground">
+        {t(($) => {
+          return $.connectors.custom.create.oauthDescription;
+        })}
+      </p>
       <ConnectorField
         id="cc-oauth-authorization-url"
         field="oauthAuthorizationUrl"
@@ -554,115 +586,30 @@ function OAuth2EndpointFields({ form, setField }: CreateFormFieldProps) {
         })}
         placeholder="https://provider.example.com/oauth/token"
       />
-    </>
-  );
-}
-
-function OAuth2ClientAuthenticationField({
-  form,
-  setField,
-}: CreateFormFieldProps) {
-  const { t } = useTranslation();
-  const authenticationItems = [
-    {
-      value: "client_secret_post",
-      label: t(($) => {
-        return $.connectors.custom.create.secretInRequestBody;
-      }),
-    },
-    {
-      value: "client_secret_basic",
-      label: t(($) => {
-        return $.connectors.custom.create.httpBasicAuthentication;
-      }),
-    },
-  ];
-  return (
-    <div className="flex flex-col gap-2">
-      <label className="text-sm font-medium text-foreground">
-        {t(($) => {
-          return $.connectors.custom.create.tokenEndpointAuthentication;
+      <OAuth2ClientFields form={form} setField={setField} editing={editing} />
+      <ConnectorField
+        id="cc-oauth-scopes"
+        field="oauthScopesRaw"
+        form={form}
+        setField={setField}
+        label={t(($) => {
+          return $.connectors.custom.create.scopes;
         })}
-      </label>
-      <Select
+        hint={t(($) => {
+          return $.connectors.custom.create.scopesHint;
+        })}
+        placeholder={"read\nwrite"}
+        multiline
+      />
+      <ConnectorSelectField
+        label={tokenEndpointAuthLabel}
+        ariaLabel={tokenEndpointAuthLabel}
         items={authenticationItems}
         value={form.oauthClientAuthentication}
-        onValueChange={(value, details) => {
-          if (
-            value !== "client_secret_post" &&
-            value !== "client_secret_basic"
-          ) {
-            details.cancel();
-            return;
-          }
+        onSelect={(value) => {
           setField("oauthClientAuthentication", value);
         }}
-      >
-        <SelectTrigger
-          aria-label={t(($) => {
-            return $.connectors.custom.create.tokenEndpointAuthentication;
-          })}
-        >
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {authenticationItems.map((item) => {
-            return (
-              <SelectItem key={item.value} value={item.value}>
-                {item.label}
-              </SelectItem>
-            );
-          })}
-        </SelectContent>
-      </Select>
-    </div>
-  );
-}
-
-function OAuth2AuthenticationFields({
-  form,
-  setField,
-  editing,
-}: CreateFormFieldProps & {
-  readonly editing: boolean;
-}) {
-  const { t } = useTranslation();
-
-  return (
-    <div className="flex flex-col gap-4">
-      <p className="text-xs text-muted-foreground">
-        {t(($) => {
-          return $.connectors.custom.create.oauthDescription;
-        })}
-      </p>
-      <OAuth2EndpointFields form={form} setField={setField} />
-      <OAuth2ClientFields form={form} setField={setField} editing={editing} />
-      <div className="flex flex-col gap-2">
-        <label
-          htmlFor="cc-oauth-scopes"
-          className="text-sm font-medium text-foreground"
-        >
-          {t(($) => {
-            return $.connectors.custom.create.scopes;
-          })}
-          <span className="text-muted-foreground font-normal ml-1">
-            {t(($) => {
-              return $.connectors.custom.create.scopesHint;
-            })}
-          </span>
-        </label>
-        <Textarea
-          id="cc-oauth-scopes"
-          value={form.oauthScopesRaw}
-          onChange={(event) => {
-            setField("oauthScopesRaw", event.target.value);
-          }}
-          placeholder={"read\nwrite"}
-          rows={3}
-          className="min-h-[72px] resize-y font-mono"
-        />
-      </div>
-      <OAuth2ClientAuthenticationField form={form} setField={setField} />
+      />
       <OAuth2RedirectUrlField />
       <OAuth2AdvancedFields form={form} setField={setField} />
       {editing && (
@@ -712,11 +659,7 @@ function manualDefinitionFromForm(
   form: CustomConnectorCreateForm,
   connector?: CustomConnectorResponse,
 ): CustomConnectorDefinitionParts {
-  const preserveAdvancedDefinition =
-    connector !== undefined &&
-    connector.authMode === "manual" &&
-    !connectorHasSimpleApiDefinition(connector);
-  if (preserveAdvancedDefinition) {
+  if (connector && connectorHasAdvancedApiDefinition(connector)) {
     return {
       fields: connector.fields,
       headerInjections: connector.headerInjections,
@@ -803,7 +746,7 @@ function oauthConfigFromForm(
     tokenUrl: form.oauthTokenUrl.trim(),
     tokenEndpointAuthMethod: form.oauthClientAuthentication,
     pkceMethod: form.oauthPkceMethod,
-    scopes: parseScopes(form.oauthScopesRaw),
+    scopes: splitNonEmpty(form.oauthScopesRaw, /\s+/u),
     authorizationParams: oauthAuthorizationParamsFromForm(form, connector),
     ...(form.oauthClientSecret.trim().length > 0
       ? { clientSecret: form.oauthClientSecret }
@@ -818,32 +761,20 @@ interface CustomConnectorSharedDefinition extends CustomConnectorDefinitionParts
   readonly oauthConfig?: NonNullable<UpdateCustomConnectorBody["oauthConfig"]>;
 }
 
-function noAuthDefinitionFromConnector(
-  connector?: CustomConnectorResponse,
-): CustomConnectorDefinitionParts {
-  return connector?.authMode === "none"
-    ? {
-        fields: connector.fields,
-        headerInjections: [],
-        queryInjections: [],
-      }
-    : { fields: [], headerInjections: [], queryInjections: [] };
-}
-
 function sharedDefinitionFromForm(
   form: CustomConnectorCreateForm,
   connector?: CustomConnectorResponse,
 ): CustomConnectorSharedDefinition {
-  const authMode = form.authMethodTypes.includes("none")
-    ? ("none" as const)
-    : form.authMethodTypes.includes("automatic")
-      ? ("automatic" as const)
-      : form.authMethodTypes.includes("oauth2")
-        ? ("oauth" as const)
-        : ("manual" as const);
-  const definition =
+  const authMode = form.authMethodType
+    ? AUTH_MODE_BY_METHOD_TYPE[form.authMethodType]
+    : ("manual" as const);
+  const definition: CustomConnectorDefinitionParts =
     authMode === "none"
-      ? noAuthDefinitionFromConnector(connector)
+      ? {
+          fields: connector?.authMode === "none" ? connector.fields : [],
+          headerInjections: [],
+          queryInjections: [],
+        }
       : authMode === "automatic"
         ? { fields: [], headerInjections: [], queryInjections: [] }
         : authMode === "manual"
@@ -862,22 +793,30 @@ function sharedDefinitionFromForm(
   };
 }
 
+function buildConnectorBody(
+  form: CustomConnectorCreateForm,
+  connector?: CustomConnectorResponse,
+): UpdateCustomConnectorBody {
+  const shared = sharedDefinitionFromForm(form, connector);
+  const kind = connector?.kind ?? form.kind;
+  return kind === "mcp"
+    ? {
+        ...shared,
+        kind: "mcp",
+        endpoint: form.mcpEndpoint.trim(),
+        transport: "streamable-http",
+      }
+    : {
+        ...shared,
+        prefixTemplates: splitNonEmpty(form.prefixesRaw, "\n"),
+      };
+}
+
 function buildCreateBody(
   form: CustomConnectorCreateForm,
 ): CreateCustomConnectorBody {
-  const shared = sharedDefinitionFromForm(form);
-  if (form.kind === "mcp") {
-    return {
-      ...shared,
-      kind: "mcp",
-      endpoint: form.mcpEndpoint.trim(),
-      transport: "streamable-http",
-      storageVersion: 1,
-    };
-  }
   return {
-    ...shared,
-    prefixTemplates: parsePrefixLines(form.prefixesRaw),
+    ...buildConnectorBody(form),
     storageVersion: 1,
   };
 }
@@ -904,31 +843,10 @@ function credentialFieldContract(
     });
 }
 
-function updateChangesCredentialContract(
-  connector: CustomConnectorResponse,
-  body: UpdateCustomConnectorBody,
+function oauthConfigChanged(
+  current: CustomConnectorResponse["oauthConfig"],
+  next: UpdateCustomConnectorBody["oauthConfig"],
 ): boolean {
-  const currentAuthMode = connector.authMode;
-  const nextAuthMode = body.authMode ?? "manual";
-  if (
-    currentAuthMode !== nextAuthMode ||
-    JSON.stringify(credentialFieldContract(connector.fields)) !==
-      JSON.stringify(credentialFieldContract(body.fields))
-  ) {
-    return true;
-  }
-  if (
-    nextAuthMode === "automatic" &&
-    connector.kind === "mcp" &&
-    body.kind === "mcp"
-  ) {
-    return connector.endpoint !== body.endpoint;
-  }
-  if (nextAuthMode !== "oauth") {
-    return false;
-  }
-  const current = connector.oauthConfig;
-  const next = body.oauthConfig;
   return (
     !current ||
     !next ||
@@ -945,23 +863,36 @@ function updateChangesCredentialContract(
   );
 }
 
+function updateChangesCredentialContract(
+  connector: CustomConnectorResponse,
+  body: UpdateCustomConnectorBody,
+): boolean {
+  const nextAuthMode = body.authMode ?? "manual";
+  if (
+    connector.authMode !== nextAuthMode ||
+    JSON.stringify(credentialFieldContract(connector.fields)) !==
+      JSON.stringify(credentialFieldContract(body.fields))
+  ) {
+    return true;
+  }
+  if (
+    nextAuthMode === "automatic" &&
+    connector.kind === "mcp" &&
+    body.kind === "mcp"
+  ) {
+    return connector.endpoint !== body.endpoint;
+  }
+  return (
+    nextAuthMode === "oauth" &&
+    oauthConfigChanged(connector.oauthConfig, body.oauthConfig)
+  );
+}
+
 function buildUpdateBody(
   form: CustomConnectorCreateForm,
   connector: CustomConnectorResponse,
 ): UpdateCustomConnectorBody {
-  const shared = sharedDefinitionFromForm(form, connector);
-  const body: UpdateCustomConnectorBody =
-    connector.kind === "mcp"
-      ? {
-          ...shared,
-          kind: "mcp",
-          endpoint: form.mcpEndpoint.trim(),
-          transport: "streamable-http",
-        }
-      : {
-          ...shared,
-          prefixTemplates: parsePrefixLines(form.prefixesRaw),
-        };
+  const body = buildConnectorBody(form, connector);
   return {
     ...body,
     storageVersion: updateChangesCredentialContract(connector, body)
@@ -977,33 +908,10 @@ function updateDisconnectsOAuthConnections(
   if (connector.authMode !== "oauth") {
     return false;
   }
-  if (body.authMode !== "oauth" || !body.oauthConfig) {
-    return true;
-  }
-  const existing = connector.oauthConfig;
   return (
-    body.oauthConfig.clientSecret !== undefined ||
-    !existing ||
-    existing.clientId !== body.oauthConfig.clientId ||
-    existing.authorizationUrl !== body.oauthConfig.authorizationUrl ||
-    existing.tokenUrl !== body.oauthConfig.tokenUrl ||
-    existing.tokenEndpointAuthMethod !==
-      body.oauthConfig.tokenEndpointAuthMethod ||
-    existing.pkceMethod !== body.oauthConfig.pkceMethod ||
-    existing.scopes.join("\n") !== body.oauthConfig.scopes.join("\n") ||
-    JSON.stringify(existing.authorizationParams) !==
-      JSON.stringify(body.oauthConfig.authorizationParams)
+    body.authMode !== "oauth" ||
+    oauthConfigChanged(connector.oauthConfig, body.oauthConfig)
   );
-}
-
-function oauthCredentialsCanSubmit(
-  form: CustomConnectorCreateForm,
-  connector?: CustomConnectorResponse,
-): boolean {
-  const credentialsRequired = !connector?.oauthConfig;
-  const hasClientId = form.oauthClientId.trim().length > 0;
-  const hasClientSecret = form.oauthClientSecret.trim().length > 0;
-  return hasClientId && (!credentialsRequired || hasClientSecret);
 }
 
 function formCanSubmit(
@@ -1014,42 +922,32 @@ function formCanSubmit(
   if (
     form.displayName.trim().length === 0 ||
     (connectorKind === "http"
-      ? parsePrefixLines(form.prefixesRaw).length === 0
-      : form.mcpEndpoint.trim().length === 0)
+      ? splitNonEmpty(form.prefixesRaw, "\n").length === 0
+      : form.mcpEndpoint.trim().length === 0) ||
+    form.authMethodType === null
   ) {
     return false;
   }
-  if (form.authMethodTypes.length === 0) {
-    return false;
-  }
-  if (form.authMethodTypes.includes("none")) {
+  if (form.authMethodType === "none") {
     return true;
   }
-  if (form.authMethodTypes.includes("automatic")) {
+  if (form.authMethodType === "automatic") {
     return connectorKind === "mcp";
   }
-  const advancedApiDefinition =
-    connector !== undefined &&
-    connector.authMode === "manual" &&
-    !connectorHasSimpleApiDefinition(connector);
-  if (
-    form.authMethodTypes.includes("api") &&
-    !advancedApiDefinition &&
-    (form.headerName.trim().length === 0 ||
-      !form.headerTemplate.includes("{{secret}}"))
-  ) {
-    return false;
+  if (form.authMethodType === "api") {
+    return (
+      connectorHasAdvancedApiDefinition(connector) ||
+      (form.headerName.trim().length > 0 &&
+        form.headerTemplate.includes("{{secret}}"))
+    );
   }
-  if (!form.authMethodTypes.includes("oauth2")) {
-    return true;
-  }
-  if (
-    form.oauthAuthorizationUrl.trim().length === 0 ||
-    form.oauthTokenUrl.trim().length === 0
-  ) {
-    return false;
-  }
-  return oauthCredentialsCanSubmit(form, connector);
+  return (
+    form.oauthAuthorizationUrl.trim().length > 0 &&
+    form.oauthTokenUrl.trim().length > 0 &&
+    form.oauthClientId.trim().length > 0 &&
+    (Boolean(connector?.oauthConfig) ||
+      form.oauthClientSecret.trim().length > 0)
+  );
 }
 
 interface AuthenticationFieldsProps extends CreateFormFieldProps {
@@ -1098,52 +996,27 @@ function AuthenticationFields({
   ];
   return (
     <>
-      <div className="flex flex-col gap-2">
-        <label
-          htmlFor="cc-authentication"
-          className="text-sm font-medium text-foreground"
-        >
-          {t(($) => {
-            return $.connectors.custom.create.authentication;
-          })}
-        </label>
-        <Select
-          items={items}
-          value={form.authMethodTypes[0] ?? null}
-          onValueChange={(value, details) => {
-            if (value === null) {
-              details.cancel();
-              return;
-            }
-            selectAuthMethod(value);
-          }}
-        >
-          <SelectTrigger id="cc-authentication" variant="neutral">
-            <SelectValue
-              placeholder={t(($) => {
-                return $.connectors.custom.create.selectAuthentication;
-              })}
-            />
-          </SelectTrigger>
-          <SelectContent>
-            {items.map((item) => {
-              return (
-                <SelectItem key={item.value} value={item.value}>
-                  {item.label}
-                </SelectItem>
-              );
-            })}
-          </SelectContent>
-        </Select>
-      </div>
-      {form.authMethodTypes.includes("api") && (
+      <ConnectorSelectField
+        id="cc-authentication"
+        label={t(($) => {
+          return $.connectors.custom.create.authentication;
+        })}
+        items={items}
+        value={form.authMethodType}
+        placeholder={t(($) => {
+          return $.connectors.custom.create.selectAuthentication;
+        })}
+        variant="neutral"
+        onSelect={selectAuthMethod}
+      />
+      {form.authMethodType === "api" && (
         <ApiAuthenticationFields
           form={form}
           setField={setField}
           editable={!advancedApiDefinition}
         />
       )}
-      {form.authMethodTypes.includes("automatic") && (
+      {form.authMethodType === "automatic" && (
         <p className="text-xs text-muted-foreground">
           <span>
             {t(($) => {
@@ -1157,7 +1030,7 @@ function AuthenticationFields({
           </span>
         </p>
       )}
-      {form.authMethodTypes.includes("oauth2") && (
+      {form.authMethodType === "oauth2" && (
         <OAuth2AuthenticationFields
           form={form}
           setField={setField}
@@ -1168,31 +1041,53 @@ function AuthenticationFields({
   );
 }
 
-function CustomConnectorForm({
+function CustomConnectorFormBody({
+  connector,
   form,
-  setField,
-  setKind,
-  editing,
-  advancedApiDefinition,
-  selectAuthMethod,
   submitting,
   canSubmit,
+  onClose,
   onSubmit,
-  onCancel,
-  iconField,
-}: AuthenticationFieldsProps & {
-  readonly iconField: ReactNode;
-  readonly setKind: (kind: CustomConnectorResponse["kind"]) => void;
+}: {
+  readonly connector?: CustomConnectorResponse;
+  readonly form: CustomConnectorCreateForm;
   readonly submitting: boolean;
   readonly canSubmit: boolean;
+  readonly onClose: () => void;
   readonly onSubmit: (event: FormEvent<HTMLFormElement>) => void;
-  readonly onCancel: () => void;
 }) {
   const { t } = useTranslation();
+  const setField = useSet(setCustomConnectorCreateField$);
+  const setKind = useSet(setCustomConnectorCreateKind$);
+  const selectAuthMethod = useSet(selectCustomConnectorAuthMethod$);
+  const [iconLoadable, selectIcon] = useLoadableSet(selectCustomConnectorIcon$);
+  const signal = useGet(pageSignal$);
+  const editing = connector !== undefined;
+
   return (
     <form className="flex flex-col gap-4" onSubmit={onSubmit}>
       <BaseFields
-        identityField={iconField}
+        identityField={
+          <CustomConnectorIconField
+            disabled={submitting}
+            pending={iconLoadable.state === "loading"}
+            error={iconLoadable.state === "hasData" ? iconLoadable.data : null}
+            onSelect={(file) => {
+              detach(selectIcon(file, signal), Reason.DomCallback);
+            }}
+          >
+            <ConnectorField
+              id="cc-display-name"
+              field="displayName"
+              form={form}
+              setField={setField}
+              label={t(($) => {
+                return $.connectors.custom.create.displayName;
+              })}
+              placeholder="Acme API"
+            />
+          </CustomConnectorIconField>
+        }
         form={form}
         setField={setField}
         setKind={setKind}
@@ -1202,21 +1097,24 @@ function CustomConnectorForm({
         form={form}
         setField={setField}
         editing={editing}
-        advancedApiDefinition={advancedApiDefinition}
+        advancedApiDefinition={connectorHasAdvancedApiDefinition(connector)}
         selectAuthMethod={selectAuthMethod}
       />
       <DialogFooter>
         <Button
           type="button"
           variant="outline"
-          onClick={onCancel}
+          onClick={onClose}
           disabled={submitting}
         >
           {t(($) => {
             return $.connectors.actions.cancel;
           })}
         </Button>
-        <Button type="submit" disabled={!canSubmit}>
+        <Button
+          type="submit"
+          disabled={!canSubmit || iconLoadable.state === "loading"}
+        >
           {submitting
             ? t(($) => {
                 return editing
@@ -1234,25 +1132,6 @@ function CustomConnectorForm({
   );
 }
 
-function CustomConnectorDialogTitle({
-  editing,
-}: {
-  readonly editing: boolean;
-}) {
-  const { t } = useTranslation();
-  return (
-    <DialogTitle>
-      {editing
-        ? t(($) => {
-            return $.connectors.custom.edit.title;
-          })
-        : t(($) => {
-            return $.connectors.custom.create.title;
-          })}
-    </DialogTitle>
-  );
-}
-
 export function CustomConnectorCreateDialog({
   connector,
 }: {
@@ -1260,9 +1139,6 @@ export function CustomConnectorCreateDialog({
 }) {
   const { t } = useTranslation();
   const form = useGet(customConnectorCreateForm$);
-  const setField = useSet(setCustomConnectorCreateField$);
-  const setKind = useSet(setCustomConnectorCreateKind$);
-  const selectAuthMethod = useSet(selectCustomConnectorAuthMethod$);
   const openEditConfirmation = useSet(
     openCustomConnectorEditConfirmationDialog$,
   );
@@ -1276,8 +1152,6 @@ export function CustomConnectorCreateDialog({
   const [updateLoadable, updateConnector] = useLoadableSet(
     updateCustomConnector$,
   );
-  const [iconLoadable, selectIcon] = useLoadableSet(selectCustomConnectorIcon$);
-  const iconPending = iconLoadable.state === "loading";
   const signal = useGet(pageSignal$);
   const pendingUpdate = useGet(customConnectorEditConfirmation$);
 
@@ -1285,28 +1159,15 @@ export function CustomConnectorCreateDialog({
   const submitting = editing
     ? updateLoadable.state === "loading"
     : createLoadable.state === "loading";
-  const canSubmit =
-    !submitting && !iconPending && formCanSubmit(form, connector);
-  const advancedApiDefinition = connectorHasAdvancedApiDefinition(connector);
-
-  const close = () => {
-    closeDialog();
-  };
+  const canSubmit = !submitting && formCanSubmit(form, connector);
 
   const saveUpdate = (body: UpdateCustomConnectorBody) => {
-    if (!connector) {
-      return;
+    if (connector) {
+      detach(
+        updateConnector({ id: connector.id, body }, signal),
+        Reason.DomCallback,
+      );
     }
-    detach(
-      updateConnector(
-        {
-          id: connector.id,
-          body,
-        },
-        signal,
-      ),
-      Reason.DomCallback,
-    );
   };
 
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -1331,7 +1192,7 @@ export function CustomConnectorCreateDialog({
       <Dialog
         open
         onOpenChange={(open) => {
-          return !open && close();
+          return !open && closeDialog();
         }}
       >
         <DialogContent
@@ -1343,33 +1204,23 @@ export function CustomConnectorCreateDialog({
           })}
         >
           <DialogHeader>
-            <CustomConnectorDialogTitle editing={editing} />
+            <DialogTitle>
+              {editing
+                ? t(($) => {
+                    return $.connectors.custom.edit.title;
+                  })
+                : t(($) => {
+                    return $.connectors.custom.create.title;
+                  })}
+            </DialogTitle>
           </DialogHeader>
-          <CustomConnectorForm
-            iconField={
-              <CustomConnectorIconField
-                disabled={submitting}
-                pending={iconPending}
-                error={
-                  iconLoadable.state === "hasData" ? iconLoadable.data : null
-                }
-                onSelect={(file) => {
-                  detach(selectIcon(file, signal), Reason.DomCallback);
-                }}
-              >
-                <ConnectorNameField form={form} setField={setField} />
-              </CustomConnectorIconField>
-            }
+          <CustomConnectorFormBody
+            connector={connector}
             form={form}
-            setField={setField}
-            setKind={setKind}
-            editing={editing}
-            advancedApiDefinition={advancedApiDefinition}
-            selectAuthMethod={selectAuthMethod}
             submitting={submitting}
             canSubmit={canSubmit}
+            onClose={closeDialog}
             onSubmit={onSubmit}
-            onCancel={close}
           />
         </DialogContent>
       </Dialog>

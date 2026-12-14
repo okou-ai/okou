@@ -152,31 +152,6 @@ function DirectorySkeleton() {
   );
 }
 
-function DirectoryNoResults({
-  query,
-  action,
-}: {
-  readonly query: string;
-  readonly action?: React.ReactNode;
-}) {
-  const { t } = useTranslation();
-  return (
-    <DirectoryEmptyState
-      icon={<Search size={24} aria-hidden="true" />}
-      title={t(
-        ($) => {
-          return $.chat.connectors.directory.noResultsTitle;
-        },
-        { query },
-      )}
-      body={t(($) => {
-        return $.chat.connectors.directory.noResultsBody;
-      })}
-      action={action}
-    />
-  );
-}
-
 function CustomConnectorDirectoryCard({
   connector,
   hasAccounts,
@@ -407,18 +382,25 @@ function DirectoryDiscoverPanel({
   const { t } = useTranslation();
   if (model.discover.length === 0 && model.matchedConnected.length === 0) {
     return (
-      <>
-        <DirectoryNoResults
-          query={search}
-          action={
-            <Button type="button" variant="outline" onClick={onCreateCustom}>
-              {t(($) => {
-                return $.chat.connectors.directory.createCustom;
-              })}
-            </Button>
-          }
-        />
-      </>
+      <DirectoryEmptyState
+        icon={<Search size={24} aria-hidden="true" />}
+        title={t(
+          ($) => {
+            return $.chat.connectors.directory.noResultsTitle;
+          },
+          { query: search },
+        )}
+        body={t(($) => {
+          return $.chat.connectors.directory.noResultsBody;
+        })}
+        action={
+          <Button type="button" variant="outline" onClick={onCreateCustom}>
+            {t(($) => {
+              return $.chat.connectors.directory.createCustom;
+            })}
+          </Button>
+        }
+      />
     );
   }
   // A query or a chosen category is already a filter: show what matched as one
@@ -522,31 +504,28 @@ function DirectoryCustomPanel({
       />
     );
   }
-  const renderCard = (connector: CustomConnectorResponse) => {
-    return (
-      <CustomConnectorDirectoryCard
-        connecting={connecting}
-        key={connector.id}
-        connector={connector}
-        hasAccounts={connectedTargets?.has(`custom:${connector.id}`) === true}
-        onConnect={() => {
-          onConnectCustom(connector);
-        }}
-      />
-    );
-  };
   return (
-    <>
-      {connectors.length > 0 && (
-        <DirectorySection
-          title={t(($) => {
-            return $.chat.connectors.directory.tabCustom;
-          })}
-        >
-          {connectors.map(renderCard)}
-        </DirectorySection>
-      )}
-    </>
+    <DirectorySection
+      title={t(($) => {
+        return $.chat.connectors.directory.tabCustom;
+      })}
+    >
+      {connectors.map((connector) => {
+        return (
+          <CustomConnectorDirectoryCard
+            connecting={connecting}
+            key={connector.id}
+            connector={connector}
+            hasAccounts={
+              connectedTargets?.has(`custom:${connector.id}`) === true
+            }
+            onConnect={() => {
+              onConnectCustom(connector);
+            }}
+          />
+        );
+      })}
+    </DirectorySection>
   );
 }
 
@@ -637,73 +616,6 @@ function DirectoryToolbar({
   );
 }
 
-function DirectoryBody({
-  tab,
-  loading,
-  accountStatus,
-  customStatus,
-  connectedTargets,
-  model,
-  renderCard,
-  search,
-  category,
-  onUpdateState,
-  onConnectCustom,
-  connecting,
-}: {
-  readonly tab: ConnectorDirectoryTab;
-  readonly loading: boolean;
-  readonly accountStatus: React.ReactNode;
-  readonly customStatus: React.ReactNode;
-  readonly connectedTargets: ReadonlySet<string> | undefined;
-  readonly model: ConnectorDirectoryModel;
-  readonly renderCard: RenderConnectorCard;
-  readonly search: string;
-  readonly category: string | null;
-  readonly onUpdateState: UpdateDirectoryState;
-  readonly connecting: boolean;
-  readonly onConnectCustom: (connector: CustomConnectorResponse) => void;
-}) {
-  if (loading) {
-    return <DirectorySkeleton />;
-  }
-  if (tab === "discover") {
-    if (accountStatus) {
-      return accountStatus;
-    }
-    return (
-      <DirectoryDiscoverPanel
-        model={model}
-        renderCard={renderCard}
-        search={search}
-        category={category}
-        onSelectCategory={(next) => {
-          onUpdateState({ directoryCategory: next });
-        }}
-        onCreateCustom={() => {
-          onUpdateState({ directoryTab: "custom" });
-        }}
-      />
-    );
-  }
-  if (customStatus) {
-    return customStatus;
-  }
-  return (
-    <>
-      {accountStatus}
-      {(!accountStatus || model.custom.length > 0) && (
-        <DirectoryCustomPanel
-          connecting={connecting}
-          connectors={model.custom}
-          connectedTargets={connectedTargets}
-          onConnectCustom={onConnectCustom}
-        />
-      )}
-    </>
-  );
-}
-
 function DirectoryBrowseView({
   tab,
   search,
@@ -742,9 +654,7 @@ function DirectoryBrowseView({
           onUpdateState({ directoryTab: next });
         }}
         onSearchChange={(next) => {
-          onUpdateState({
-            addDialogSearch: next,
-          });
+          onUpdateState({ addDialogSearch: next });
         }}
       />
       {tab === "discover" && (
@@ -753,9 +663,7 @@ function DirectoryBrowseView({
           categoryCounts={categoryCounts}
           selected={category}
           onSelect={(next) => {
-            onUpdateState({
-              directoryCategory: next,
-            });
+            onUpdateState({ directoryCategory: next });
           }}
         />
       )}
@@ -765,86 +673,40 @@ function DirectoryBrowseView({
           SCROLL_EDGE_FADE,
         )}
       >
-        <DirectoryBody
-          connecting={connecting}
-          tab={tab}
-          loading={loading}
-          accountStatus={accountStatus}
-          customStatus={customStatus}
-          connectedTargets={connectedTargets}
-          model={model}
-          renderCard={renderCard}
-          search={search}
-          category={category}
-          onUpdateState={onUpdateState}
-          onConnectCustom={onConnectCustom}
-        />
+        {loading ? (
+          <DirectorySkeleton />
+        ) : tab === "discover" ? (
+          (accountStatus ?? (
+            <DirectoryDiscoverPanel
+              model={model}
+              renderCard={renderCard}
+              search={search}
+              category={category}
+              onSelectCategory={(next) => {
+                onUpdateState({ directoryCategory: next });
+              }}
+              onCreateCustom={() => {
+                onUpdateState({ directoryTab: "custom" });
+              }}
+            />
+          ))
+        ) : (
+          (customStatus ?? (
+            <>
+              {accountStatus}
+              {(!accountStatus || model.custom.length > 0) && (
+                <DirectoryCustomPanel
+                  connecting={connecting}
+                  connectors={model.custom}
+                  connectedTargets={connectedTargets}
+                  onConnectCustom={onConnectCustom}
+                />
+              )}
+            </>
+          ))
+        )}
       </div>
     </>
-  );
-}
-
-function DirectoryConnectorCardSlot({
-  connector,
-  connected,
-  busy,
-  blocked,
-  connect,
-  onOpenDetail,
-}: {
-  readonly connector: PlatformConnectorCatalogStatusItem;
-  readonly connected: boolean;
-  readonly busy: boolean;
-  readonly blocked: boolean;
-  readonly connect: ConnectorConnectHandlers;
-  readonly onOpenDetail: () => void;
-}) {
-  return (
-    <ConnectorCard
-      variant="directory"
-      connector={connector}
-      busy={busy}
-      blocked={blocked}
-      connected={connected}
-      connect={connect}
-      onOpenDetail={onOpenDetail}
-    />
-  );
-}
-
-function DirectoryDetailSlot({
-  connector,
-  hasAccounts,
-  model,
-  connecting,
-  connectHandlers,
-  onConfigurePermissions,
-  onUpdateState,
-}: {
-  readonly connector: PlatformConnectorCatalogStatusItem;
-  readonly hasAccounts: boolean;
-  readonly model: ConnectorDirectoryModel;
-  readonly connecting: boolean;
-  readonly connectHandlers: (
-    connector: PlatformConnectorCatalogStatusItem,
-  ) => ConnectorConnectHandlers;
-  readonly onConfigurePermissions: (connectorSlug: ConnectorSlug) => void;
-  readonly onUpdateState: UpdateDirectoryState;
-}) {
-  return (
-    <ConnectorDetailPanel
-      connector={connector}
-      hasAccounts={hasAccounts}
-      categoryLabel={model.categoryLabelOf(connector.category)}
-      busy={connecting}
-      connect={connectHandlers(connector)}
-      onConfigurePermissions={() => {
-        onConfigurePermissions(connector.slug);
-      }}
-      onBack={() => {
-        onUpdateState({ directoryDetailSlug: null });
-      }}
-    />
   );
 }
 
@@ -936,16 +798,13 @@ export function ConnectorDirectoryDialog({
       />
     );
 
-  const search = state.addDialogSearch;
-  const tab = state.directoryTab;
-  const category = state.directoryCategory;
   const model = buildConnectorDirectoryModel({
     connectors,
     customConnectors,
     connectedTargets,
     chipCatalog,
-    search,
-    category,
+    search: state.addDialogSearch,
+    category: state.directoryCategory,
     otherCategoryLabel: t(($) => {
       return $.chat.connectors.directory.otherCategory;
     }),
@@ -960,8 +819,9 @@ export function ConnectorDirectoryDialog({
 
   const renderCard: RenderConnectorCard = (connector, isConnected) => {
     return (
-      <DirectoryConnectorCardSlot
+      <ConnectorCard
         key={connector.slug}
+        variant="directory"
         connector={connector}
         connected={isConnected}
         busy={isConnectorConnecting(connector.slug)}
@@ -984,23 +844,27 @@ export function ConnectorDirectoryDialog({
         aria-describedby={undefined}
       >
         {detailConnector ? (
-          <DirectoryDetailSlot
+          <ConnectorDetailPanel
             connector={detailConnector}
             hasAccounts={
               connectedTargets?.has(`builtin:${detailConnector.slug}`) === true
             }
-            model={model}
-            connecting={isConnectorConnecting(detailConnector.slug)}
-            connectHandlers={connectHandlers}
-            onConfigurePermissions={onConfigurePermissions}
-            onUpdateState={onUpdateState}
+            categoryLabel={model.categoryLabelOf(detailConnector.category)}
+            busy={isConnectorConnecting(detailConnector.slug)}
+            connect={connectHandlers(detailConnector)}
+            onConfigurePermissions={() => {
+              onConfigurePermissions(detailConnector.slug);
+            }}
+            onBack={() => {
+              onUpdateState({ directoryDetailSlug: null });
+            }}
           />
         ) : (
           <DirectoryBrowseView
             connecting={connecting}
-            tab={tab}
-            search={search}
-            category={category}
+            tab={state.directoryTab}
+            search={state.addDialogSearch}
+            category={state.directoryCategory}
             categoryCounts={categoryCounts}
             loading={loading}
             accountStatus={accountStatus}

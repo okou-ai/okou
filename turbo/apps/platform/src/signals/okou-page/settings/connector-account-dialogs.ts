@@ -98,57 +98,69 @@ export function defaultCustomConnectorAccountOptions(
     : null;
 }
 
-interface BuiltinAccountConnectDialog {
-  readonly connector: PlatformConnectorCatalogStatusItem;
-  readonly mode: ConnectorAccountConnectMode;
+export function accountMutationIntent(
+  mode: ConnectorAccountConnectMode,
+): PlatformConnectorAccountMutationIntent {
+  return mode.kind === "add"
+    ? { intent: "add" }
+    : { intent: "reconnect", connectionId: mode.connectionId };
 }
 
-interface CustomAccountConnectDialog {
-  readonly connector: CustomConnectorResponse;
-  readonly mode: ConnectorAccountConnectMode;
-}
+type AccountManagerState =
+  | {
+      readonly kind: "builtin";
+      readonly connector: PlatformConnectorCatalogStatusItem;
+    }
+  | { readonly kind: "custom"; readonly connector: CustomConnectorResponse };
 
-const internalBuiltinAccountManager$ =
-  state<PlatformConnectorCatalogStatusItem | null>(null);
-const internalBuiltinAccountConnectDialog$ =
-  state<BuiltinAccountConnectDialog | null>(null);
-const internalCustomAccountManager$ = state<CustomConnectorResponse | null>(
+type AccountConnectDialogState = AccountManagerState & {
+  readonly mode: ConnectorAccountConnectMode;
+};
+
+const internalAccountManager$ = state<AccountManagerState | null>(null);
+const internalAccountConnectDialog$ = state<AccountConnectDialogState | null>(
   null,
 );
-const internalCustomAccountConnectDialog$ =
-  state<CustomAccountConnectDialog | null>(null);
 
 export const builtinAccountManager$ = computed((get) => {
-  return get(internalBuiltinAccountManager$);
+  const manager = get(internalAccountManager$);
+  return manager?.kind === "builtin" ? manager.connector : null;
 });
 
 export const builtinAccountConnectDialog$ = computed((get) => {
-  return get(internalBuiltinAccountConnectDialog$);
+  const dialog = get(internalAccountConnectDialog$);
+  return dialog?.kind === "builtin"
+    ? { connector: dialog.connector, mode: dialog.mode }
+    : null;
 });
 
 export const customAccountManager$ = computed((get) => {
-  return get(internalCustomAccountManager$);
+  const manager = get(internalAccountManager$);
+  return manager?.kind === "custom" ? manager.connector : null;
 });
+
+export const customAccountConnectDialog$ = computed((get) => {
+  const dialog = get(internalAccountConnectDialog$);
+  return dialog?.kind === "custom"
+    ? { connector: dialog.connector, mode: dialog.mode }
+    : null;
+});
+
+function accountManagerTarget(
+  manager: AccountManagerState,
+): ConnectorAccountTarget {
+  return manager.kind === "builtin"
+    ? { kind: "builtin", connectorSlug: manager.connector.slug }
+    : { kind: "custom", customConnectorId: manager.connector.id };
+}
 
 export const managedConnectorAccountAccessSettings$ = computed((get) => {
-  const builtin = get(internalBuiltinAccountManager$);
-  const custom = get(internalCustomAccountManager$);
-  const target: ConnectorAccountTarget | null = builtin
-    ? { kind: "builtin", connectorSlug: builtin.slug }
-    : custom
-      ? { kind: "custom", customConnectorId: custom.id }
-      : null;
-  return target ? createConnectorAccountAccessSettingsSignals(target) : null;
+  const manager = get(internalAccountManager$);
+  return manager
+    ? createConnectorAccountAccessSettingsSignals(accountManagerTarget(manager))
+    : null;
 });
 
-const openManagedAccountAccessSettings$ = command(
-  ({ get, set }, signal: AbortSignal) => {
-    const settings = get(managedConnectorAccountAccessSettings$);
-    if (settings) {
-      set(settings.open$, signal);
-    }
-  },
-);
 const closeManagedAccountAccessSettings$ = command(({ get, set }) => {
   const settings = get(managedConnectorAccountAccessSettings$);
   if (settings) {
@@ -156,8 +168,41 @@ const closeManagedAccountAccessSettings$ = command(({ get, set }) => {
   }
 });
 
-export const customAccountConnectDialog$ = computed((get) => {
-  return get(internalCustomAccountConnectDialog$);
+const openAccountManager$ = command(
+  ({ get, set }, manager: AccountManagerState, signal: AbortSignal) => {
+    set(closeManagedAccountAccessSettings$);
+    set(internalAccountManager$, manager);
+    set(internalAccountConnectDialog$, null);
+    set(
+      settingsConnectorAccounts.setTarget$,
+      accountManagerTarget(manager),
+      signal,
+    );
+    const settings = get(managedConnectorAccountAccessSettings$);
+    if (settings) {
+      set(settings.open$, signal);
+    }
+  },
+);
+
+const closeAccountManager$ = command(({ set }) => {
+  set(closeManagedAccountAccessSettings$);
+  set(internalAccountManager$, null);
+  set(settingsConnectorAccounts.clearTarget$);
+});
+
+const openAccountConnectDialog$ = command(
+  ({ set }, dialog: AccountConnectDialogState) => {
+    set(closeAccountManager$);
+    if (dialog.kind === "builtin") {
+      set(resetBuiltinManualGrantForm$, dialog.connector.slug);
+    }
+    set(internalAccountConnectDialog$, dialog);
+  },
+);
+
+const closeAccountConnectDialog$ = command(({ set }) => {
+  set(internalAccountConnectDialog$, null);
 });
 
 export const openBuiltinAccountManager$ = command(
@@ -166,25 +211,11 @@ export const openBuiltinAccountManager$ = command(
     connector: PlatformConnectorCatalogStatusItem,
     signal: AbortSignal,
   ) => {
-    set(internalBuiltinAccountManager$, connector);
-    set(internalBuiltinAccountConnectDialog$, null);
-    set(
-      settingsConnectorAccounts.setTarget$,
-      {
-        kind: "builtin",
-        connectorSlug: connector.slug,
-      },
-      signal,
-    );
-    set(openManagedAccountAccessSettings$, signal);
+    set(openAccountManager$, { kind: "builtin", connector }, signal);
   },
 );
 
-export const closeBuiltinAccountManager$ = command(({ set }) => {
-  set(closeManagedAccountAccessSettings$);
-  set(internalBuiltinAccountManager$, null);
-  set(settingsConnectorAccounts.clearTarget$);
-});
+export const closeBuiltinAccountManager$ = closeAccountManager$;
 
 export const openBuiltinAccountConnectDialog$ = command(
   (
@@ -192,39 +223,19 @@ export const openBuiltinAccountConnectDialog$ = command(
     connector: PlatformConnectorCatalogStatusItem,
     mode: ConnectorAccountConnectMode,
   ) => {
-    set(closeManagedAccountAccessSettings$);
-    set(resetBuiltinManualGrantForm$, connector.slug);
-    set(internalBuiltinAccountManager$, null);
-    set(settingsConnectorAccounts.clearTarget$);
-    set(internalBuiltinAccountConnectDialog$, { connector, mode });
+    set(openAccountConnectDialog$, { kind: "builtin", connector, mode });
   },
 );
 
-export const closeBuiltinAccountConnectDialog$ = command(({ set }) => {
-  set(internalBuiltinAccountConnectDialog$, null);
-});
+export const closeBuiltinAccountConnectDialog$ = closeAccountConnectDialog$;
 
 export const openCustomAccountManager$ = command(
   ({ set }, connector: CustomConnectorResponse, signal: AbortSignal) => {
-    set(internalCustomAccountManager$, connector);
-    set(internalCustomAccountConnectDialog$, null);
-    set(
-      settingsConnectorAccounts.setTarget$,
-      {
-        kind: "custom",
-        customConnectorId: connector.id,
-      },
-      signal,
-    );
-    set(openManagedAccountAccessSettings$, signal);
+    set(openAccountManager$, { kind: "custom", connector }, signal);
   },
 );
 
-export const closeCustomAccountManager$ = command(({ set }) => {
-  set(closeManagedAccountAccessSettings$);
-  set(internalCustomAccountManager$, null);
-  set(settingsConnectorAccounts.clearTarget$);
-});
+export const closeCustomAccountManager$ = closeAccountManager$;
 
 export const openCustomAccountConnectDialog$ = command(
   (
@@ -232,16 +243,11 @@ export const openCustomAccountConnectDialog$ = command(
     connector: CustomConnectorResponse,
     mode: ConnectorAccountConnectMode,
   ) => {
-    set(closeManagedAccountAccessSettings$);
-    set(internalCustomAccountManager$, null);
-    set(settingsConnectorAccounts.clearTarget$);
-    set(internalCustomAccountConnectDialog$, { connector, mode });
+    set(openAccountConnectDialog$, { kind: "custom", connector, mode });
   },
 );
 
-export const closeCustomAccountConnectDialog$ = command(({ set }) => {
-  set(internalCustomAccountConnectDialog$, null);
-});
+export const closeCustomAccountConnectDialog$ = closeAccountConnectDialog$;
 
 export const CONNECTOR_ACCOUNT_NAME_PRESETS = [
   "primary",
@@ -307,7 +313,7 @@ export const saveConnectorAccountNamePrompt$ = command(
   },
 );
 
-const finishConnectorAccountConnectionCommand$ = command(
+export const finishConnectorAccountConnection$ = command(
   async (
     { set },
     args: {
@@ -336,9 +342,6 @@ const finishConnectorAccountConnectionCommand$ = command(
     });
   },
 );
-
-export const finishConnectorAccountConnection$ =
-  finishConnectorAccountConnectionCommand$;
 
 interface ConnectorAccountRenameDraft {
   readonly phase: "closing-menu" | "editing";
@@ -576,13 +579,8 @@ export const resetConnectorAccountManagerDrafts$ = command(({ set }) => {
 });
 
 export const resetConnectorAccountDialogs$ = command(({ set }) => {
-  set(closeManagedAccountAccessSettings$);
-  set(internalBuiltinAccountManager$, null);
-  set(internalBuiltinAccountConnectDialog$, null);
-  set(internalCustomAccountManager$, null);
-  set(internalCustomAccountConnectDialog$, null);
-  set(internalConnectorAccountNamePrompt$, null);
-  set(internalConnectorAccountNamePromptValue$, "");
+  set(closeAccountManager$);
+  set(closeAccountConnectDialog$);
+  set(closeConnectorAccountNamePrompt$);
   set(resetConnectorAccountManagerDrafts$);
-  set(settingsConnectorAccounts.clearTarget$);
 });

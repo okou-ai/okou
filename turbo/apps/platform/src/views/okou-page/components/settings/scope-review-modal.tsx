@@ -8,7 +8,6 @@ import {
   DialogTitle,
 } from "@okouai/ui/components/ui/dialog";
 import { useTranslation } from "react-i18next";
-import type { ReactNode } from "react";
 import { ConnectorIcon } from "./connector-icons.tsx";
 import {
   builtinConnectorScopeDiff$,
@@ -22,75 +21,38 @@ interface ScopeReviewModalProps {
   onReconnect: (selection: BuiltinConnectorScopeReviewSelection) => void;
 }
 
-function ScopeReviewContent({
-  addedScopes,
-  removedScopes,
-  children,
+function ScopeDiffSection({
+  label,
+  marker,
+  toneClassName,
+  scopes,
 }: {
-  addedScopes: readonly string[];
-  removedScopes: readonly string[];
-  children: ReactNode;
+  readonly label: string;
+  readonly marker: "+" | "-";
+  readonly toneClassName: string;
+  readonly scopes: readonly string[];
 }) {
-  const { t } = useTranslation();
+  if (scopes.length === 0) {
+    return null;
+  }
   return (
-    <div className="flex flex-col gap-4">
-      <p className="text-sm text-muted-foreground">
-        {t(($) => {
-          return $.connectors.permissions.scopeReview.description;
+    <div className="flex flex-col gap-1.5">
+      <span className="text-xs font-medium text-muted-foreground">{label}</span>
+      <ul className="flex flex-col gap-1">
+        {scopes.map((scope) => {
+          return (
+            <li
+              key={scope}
+              className={`flex items-center gap-2 text-sm ${toneClassName}`}
+            >
+              <span>{marker}</span>
+              <code className="rounded bg-muted px-1.5 py-0.5 text-xs">
+                {scope}
+              </code>
+            </li>
+          );
         })}
-      </p>
-
-      {addedScopes.length > 0 && (
-        <div className="flex flex-col gap-1.5">
-          <span className="text-xs font-medium text-muted-foreground">
-            {t(($) => {
-              return $.connectors.permissions.scopeReview.added;
-            })}
-          </span>
-          <ul className="flex flex-col gap-1">
-            {addedScopes.map((scope) => {
-              return (
-                <li
-                  key={scope}
-                  className="flex items-center gap-2 text-sm text-emerald-600 dark:text-emerald-400"
-                >
-                  <span>+</span>
-                  <code className="rounded bg-muted px-1.5 py-0.5 text-xs">
-                    {scope}
-                  </code>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      )}
-
-      {removedScopes.length > 0 && (
-        <div className="flex flex-col gap-1.5">
-          <span className="text-xs font-medium text-muted-foreground">
-            {t(($) => {
-              return $.connectors.permissions.scopeReview.removed;
-            })}
-          </span>
-          <ul className="flex flex-col gap-1">
-            {removedScopes.map((scope) => {
-              return (
-                <li
-                  key={scope}
-                  className="flex items-center gap-2 text-sm text-red-600 dark:text-red-400"
-                >
-                  <span>-</span>
-                  <code className="rounded bg-muted px-1.5 py-0.5 text-xs">
-                    {scope}
-                  </code>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      )}
-
-      <div className="flex gap-2 pt-2">{children}</div>
+      </ul>
     </div>
   );
 }
@@ -103,13 +65,10 @@ export function ScopeReviewModal({
   const { t } = useTranslation();
   const scopeDiffLoadable = useLoadable(builtinConnectorScopeDiff$);
   const catalogItem = useLastResolved(builtinConnectorScopeReviewCatalogItem$);
-  const loading = scopeDiffLoadable.state === "loading";
   const scopeDiff =
     scopeDiffLoadable.state === "hasData" ? scopeDiffLoadable.data : null;
-
   const connector =
     catalogItem?.slug === selection.connectorSlug ? catalogItem : undefined;
-  const connectorLabel = connector?.label ?? selection.connectorSlug;
 
   return (
     <Dialog
@@ -129,13 +88,13 @@ export function ScopeReviewModal({
                 ($) => {
                   return $.connectors.permissions.scopeReview.title;
                 },
-                { connector: connectorLabel },
+                { connector: connector?.label ?? selection.connectorSlug },
               )}
             </DialogTitle>
           </div>
         </DialogHeader>
 
-        {loading ? (
+        {scopeDiffLoadable.state === "loading" ? (
           <LoadingSkeleton
             label={t(($) => {
               return $.connectors.permissions.scopeReview.loading;
@@ -143,27 +102,47 @@ export function ScopeReviewModal({
             variant="rows"
           />
         ) : scopeDiff ? (
-          <ScopeReviewContent
-            addedScopes={scopeDiff.addedScopes}
-            removedScopes={scopeDiff.removedScopes}
-          >
-            <Button
-              type="button"
-              onClick={() => {
-                return onReconnect(selection);
-              }}
-              className="flex-1"
-            >
+          <div className="flex flex-col gap-4">
+            <p className="text-sm text-muted-foreground">
               {t(($) => {
-                return $.connectors.actions.reconnect;
+                return $.connectors.permissions.scopeReview.description;
               })}
-            </Button>
-            <Button type="button" variant="outline" onClick={onClose}>
-              {t(($) => {
-                return $.connectors.actions.close;
+            </p>
+            <ScopeDiffSection
+              label={t(($) => {
+                return $.connectors.permissions.scopeReview.added;
               })}
-            </Button>
-          </ScopeReviewContent>
+              marker="+"
+              toneClassName="text-emerald-600 dark:text-emerald-400"
+              scopes={scopeDiff.addedScopes}
+            />
+            <ScopeDiffSection
+              label={t(($) => {
+                return $.connectors.permissions.scopeReview.removed;
+              })}
+              marker="-"
+              toneClassName="text-red-600 dark:text-red-400"
+              scopes={scopeDiff.removedScopes}
+            />
+            <div className="flex gap-2 pt-2">
+              <Button
+                type="button"
+                onClick={() => {
+                  return onReconnect(selection);
+                }}
+                className="flex-1"
+              >
+                {t(($) => {
+                  return $.connectors.actions.reconnect;
+                })}
+              </Button>
+              <Button type="button" variant="outline" onClick={onClose}>
+                {t(($) => {
+                  return $.connectors.actions.close;
+                })}
+              </Button>
+            </div>
+          </div>
         ) : (
           <p className="text-sm text-muted-foreground">
             {t(($) => {
