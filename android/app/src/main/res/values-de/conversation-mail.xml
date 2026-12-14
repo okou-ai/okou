@@ -77,4 +77,72 @@
         <item quantity="one">%d in der Warteschlange</item>
         <item quantity="other">%d in der Warteschlange</item>
     </plurals>
+    <string name="mail_review_filter_all">Alle</string>
+    <string name="mail_review_filter_drafts">Entwürfe</string>
+    <string name="mail_review_filter_sent">Gesendet</string>
+    <string name="mail_review_filter_count">%1$s %2$d</string>
+    <string name="mail_review_filter_empty">Keine passenden E-Mails</string>
+    <string name="mail_review_filter_no_drafts">Keine Entwürfe mehr vorhanden</string>
+    <string name="mail_review_select_all_ready">Alle versandbereiten auswählen</string>
+    <string name="mail_review_select_email">%1$s auswählen</string>
+    <plurals name="mail_review_selected_count">
+        <item quantity="one">%d ausgewählt</item>
+        <item quantity="other">%d ausgewählt</item>
+    </plurals>
+    <string name="mail_review_discard">Verwerfen</string>
+    <plurals name="mail_review_send_count">
+        <item quantity="one">%d senden</item>
+        <item quantity="other">%d senden</item>
+    </plurals>
+    <plurals name="mail_review_batch_send_title">
+        <item quantity="one">%d E-Mail senden?</item>
+        <item quantity="other">%d E-Mails senden?</item>
+    </plurals>
+    <string name="mail_review_batch_send_separate">Jede E-Mail wird einzeln gesendet.</string>
+    <plurals name="mail_review_batch_send_more">
+        <item quantity="one">+%d weitere E-Mail</item>
+        <item quantity="other">+%d weitere E-Mails</item>
+    </plurals>
+    <plurals name="mail_review_batch_discard_title">
+        <item quantity="one">%d Entwurf verwerfen?</item>
+        <item quantity="other">%d Entwürfe verwerfen?</item>
+    </plurals>
+    <string name="mail_review_batch_discard_description">Dadurch werden die ausgewählten Entwürfe aus deinem E-Mail-Konto entfernt. Gesendete E-Mails bleiben unberührt.</string>
+    <string name="mail_review_batch_switch_check_failed">Die Verfügbarkeit des Massenversands konnte nicht geprüft werden. Versuche es erneut.</string>
+    <string name="mail_review_batch_discarding_progress">Verwerfe %1$d von %2$d…</string>
+    <string name="mail_review_batch_row_failed">Fehlgeschlagen</string>
+    <string name="mail_review_batch_row_unconfirmed">Status unbekannt</string>
+    <string name="mail_review_batch_row_rate_limited">Anfragelimit erreicht</string>
+    <plurals name="mail_review_result_sent">
+        <item quantity="one">%d gesendet</item>
+        <item quantity="other">%d gesendet</item>
+    </plurals>
+    <plurals name="mail_review_result_discarded">
+        <item quantity="one">%d verworfen</item>
+        <item quantity="other">%d verworfen</item>
+    </plurals>
+    <plurals name="mail_review_result_deleted">
+        <item quantity="one">%d bereits gelöscht</item>
+        <item quantity="other">%d bereits gelöscht</item>
+    </plurals>
+    <plurals name="mail_review_result_failed">
+        <item quantity="one">%d fehlgeschlagen</item>
+        <item quantity="other">%d fehlgeschlagen</item>
+    </plurals>
+    <plurals name="mail_review_result_unconfirmed">
+        <item quantity="one">%d nicht bestätigt</item>
+        <item quantity="other">%d nicht bestätigt</item>
+    </plurals>
+    <plurals name="mail_review_result_not_sent">
+        <item quantity="one">%d nicht gesendet</item>
+        <item quantity="other">%d nicht gesendet</item>
+    </plurals>
+    <plurals name="mail_review_result_not_discarded">
+        <item quantity="one">%d nicht verworfen</item>
+        <item quantity="other">%d nicht verworfen</item>
+    </plurals>
+    <plurals name="mail_review_result_skipped">
+        <item quantity="one">%d übersprungen</item>
+        <item quantity="other">%d übersprungen</item>
+    </plurals>
 </resources>

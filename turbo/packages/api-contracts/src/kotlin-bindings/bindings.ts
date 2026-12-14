@@ -424,6 +424,12 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: mailContract.sendDraft,
   },
   {
+    name: "sendMailDrafts",
+    request: "SendMailDraftsRequest",
+    response: "SendMailDraftsResponse",
+    route: mailContract.sendDrafts,
+  },
+  {
     name: "deleteMailDraft",
     response: "Unit",
     route: mailContract.deleteDraft,
@@ -1169,42 +1175,62 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
+    name: "MailDraftResponseMailDraft",
+    schema: mailDraftSchema,
+    readSchema: mailDraftSchema.options[0]
+      .pick({
+        from: true,
+        fromName: true,
+        to: true,
+        cc: true,
+        bcc: true,
+        subject: true,
+        body: true,
+        bodyHtml: true,
+        inlineImages: true,
+        accessStatus: true,
+        reconnectConnectionId: true,
+        status: true,
+        detailAvailable: true,
+        bounces: true,
+        attachments: true,
+        gmailDraftId: true,
+        gmailThreadId: true,
+        gmailMessageId: true,
+      })
+      .partial({
+        gmailDraftId: true,
+        gmailThreadId: true,
+        gmailMessageId: true,
+      })
+      .extend({
+        provider: mailProviderSchema,
+        outlookWebLink: mailDraftSchema.options[1].shape.outlookWebLink,
+      }),
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
     name: "MailDraftResponse",
     schema: mailContract.getDraft.responses[200],
-    readSchema: mailContract.getDraft.responses[200]
-      .omit({ mailDraftUrl: true })
-      .extend({
-        mailDraft: mailDraftSchema.options[0]
-          .pick({
-            from: true,
-            fromName: true,
-            to: true,
-            cc: true,
-            bcc: true,
-            subject: true,
-            body: true,
-            bodyHtml: true,
-            inlineImages: true,
-            accessStatus: true,
-            reconnectConnectionId: true,
-            status: true,
-            detailAvailable: true,
-            bounces: true,
-            attachments: true,
-            gmailDraftId: true,
-            gmailThreadId: true,
-            gmailMessageId: true,
-          })
-          .partial({
-            gmailDraftId: true,
-            gmailThreadId: true,
-            gmailMessageId: true,
-          })
-          .extend({
-            provider: mailProviderSchema,
-            outlookWebLink: mailDraftSchema.options[1].shape.outlookWebLink,
-          }),
-      }),
+    readSchema: mailContract.getDraft.responses[200].omit({
+      mailDraftUrl: true,
+    }),
+    direction: "output",
+  },
+  {
+    name: "SendMailDraftsRequest",
+    schema: mailContract.sendDrafts.body,
+    direction: "input",
+  },
+  {
+    name: "SendMailDraftsResponse",
+    schema: mailContract.sendDrafts.responses[200],
+    readSchema: mailContract.sendDrafts.responses[200].extend({
+      results: mailContract.sendDrafts.responses[200].shape.results.element
+        .omit({ message: true })
+        .array(),
+    }),
     direction: "output",
   },
   {

@@ -48,6 +48,7 @@ import ai.okou.android.api.generated.ResolveArtifactReferenceQuery
 import ai.okou.android.api.generated.RunActivityRequest
 import ai.okou.android.api.generated.SaveThreadDraft
 import ai.okou.android.api.generated.SaveWorkspaceDraft
+import ai.okou.android.api.generated.SendMailDraftsRequest
 import ai.okou.android.api.generated.SendRequest
 import ai.okou.android.api.generated.SetMorningBriefPreference
 import ai.okou.android.api.generated.SetProactiveSuggestionsPreference
@@ -659,6 +660,10 @@ class ApiClient(
     internal suspend fun getMailDraftBatch(id: String) = read { mailDraftBatch(it, id) }
 
     internal suspend fun submitMailDraft(id: String) = write { sendMailDraft(it, id) }
+
+    internal suspend fun submitMailDrafts(ids: List<String>) = write {
+        sendMailDrafts(it, SendMailDraftsRequest(ids))
+    }
 
     internal suspend fun discardMailDraft(id: String) = writeNoContent { deleteMailDraft(it, id) }
 

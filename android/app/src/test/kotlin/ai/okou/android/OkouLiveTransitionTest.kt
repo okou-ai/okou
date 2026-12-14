@@ -925,6 +925,8 @@ internal class OkouLiveTransitionTest {
 
                 override suspend fun send(id: String): MailDraft = error("Unexpected send")
 
+                override suspend fun sendBatch(ids: List<String>) = error("Unexpected batch send")
+
                 override suspend fun delete(id: String) = error("Unexpected delete")
 
                 override suspend fun part(id: String, partId: String, maxBytes: Long): ByteArray =
@@ -1019,6 +1021,8 @@ internal class OkouLiveTransitionTest {
                     error("Unexpected batch read")
 
                 override suspend fun send(id: String): MailDraft = error("Unexpected send")
+
+                override suspend fun sendBatch(ids: List<String>) = error("Unexpected batch send")
 
                 override suspend fun delete(id: String) = error("Unexpected delete")
 
@@ -1783,6 +1787,8 @@ internal class OkouLiveTransitionTest {
                 }
 
                 override suspend fun send(id: String): MailDraft = error("Unexpected send")
+
+                override suspend fun sendBatch(ids: List<String>) = error("Unexpected batch send")
 
                 override suspend fun delete(id: String) = error("Unexpected delete")
 

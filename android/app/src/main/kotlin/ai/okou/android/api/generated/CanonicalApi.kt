@@ -98,6 +98,12 @@ internal interface CanonicalApi {
         @Path("mailDraftId") `pathMailDraftId`: String,
     ): Response<MailDraftResponse>
 
+    @POST("/api/mail/drafts/send")
+    suspend fun `sendMailDrafts`(
+        @Header("Authorization") token: String,
+        @Body body: SendMailDraftsRequest,
+    ): Response<SendMailDraftsResponse>
+
     @DELETE("/api/mail/drafts/{mailDraftId}")
     suspend fun `deleteMailDraft`(
         @Header("Authorization") token: String,
