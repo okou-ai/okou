@@ -132,6 +132,7 @@ export async function runDesktopClient(
     });
     resources.viewer = viewer;
     viewer.scaleViewport = true;
+    viewer.showDotCursor = true;
     viewer.viewOnly = true;
     viewer.focusOnClick = false;
     const client: DesktopClient = {
