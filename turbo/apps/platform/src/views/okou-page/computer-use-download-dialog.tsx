@@ -238,7 +238,7 @@ export function AddNodeDialog() {
             id="remote-directory-add"
             size="sm"
             variant="neutral"
-            className="h-9 gap-2"
+            className="ml-auto h-9 gap-2"
           />
         }
       >

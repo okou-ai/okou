@@ -61,6 +61,7 @@ import {
 } from "./connectors-directory-content.tsx";
 import {
   connectorDirectoryCustomScope$,
+  revealRemoteScope$,
   connectorsScope$,
   isRemoteAccessScope,
   setConnectorsScope$,
@@ -191,8 +192,10 @@ function ConnectorsScopeSegment() {
   const { t } = useTranslation();
   const scope = useGet(connectorsScope$);
   const setScope = useSet(setConnectorsScope$);
+  const reveal = useSet(revealRemoteScope$);
   return (
     <SegmentControl
+      className="@max-md:min-w-full @max-md:[&_[role=radio]]:grow @max-md:[&_[role=radio]]:px-1.5 @max-md:[&_[role=radio]]:text-xs @max-xs:[&_[role=radio]]:px-1"
       aria-label={t(($) => {
         return $.connectors.catalog.scope.aria;
       })}
@@ -224,6 +227,7 @@ function ConnectorsScopeSegment() {
       </SegmentControlItem>
       <SegmentControlItem
         value="remote-control"
+        ref={isRemoteAccessScope(scope) ? reveal : undefined}
         data-testid="connectors-scope-remote-access"
       >
         {t(($) => {
@@ -249,9 +253,9 @@ function ConnectorsDirectoryToolbar() {
     // leaves its top edge. The 24px above the segment is the top-edge
     // clearance; below `md` the header hides and this padding owns all of it.
     <div className="shrink-0 px-4 pt-6 sm:px-6">
-      <div className="mx-auto flex w-full max-w-[900px] flex-col gap-3">
+      <div className="@container mx-auto flex w-full max-w-[900px] flex-col gap-3">
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0 overflow-x-auto">
+          <div className="min-w-0 overflow-x-auto @max-md:w-full">
             <ConnectorsScopeSegment />
           </div>
           {remote && sidebar && <AddNodeDialog />}

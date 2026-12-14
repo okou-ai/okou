@@ -48,6 +48,7 @@ export function RateChart({
         <path
           d={`M0 5H232 M0 ${height / 2}H232 M0 ${baseline}H232`}
           className="stroke-border"
+          vectorEffect="non-scaling-stroke"
           strokeDasharray="3 3"
         />
         <polygon
@@ -59,6 +60,7 @@ export function RateChart({
           points={line}
           fill="none"
           stroke="currentColor"
+          vectorEffect="non-scaling-stroke"
           strokeWidth="1.75"
           strokeLinejoin="round"
           strokeLinecap="round"
