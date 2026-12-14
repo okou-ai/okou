@@ -227,7 +227,7 @@ test("a rejected folder binding keeps the selected path and name available for r
   click(await findFastControl("button", "Create project", dialog));
   await within(dialog).findByText("Could not save Project");
   expect(within(dialog).getByLabelText("Project name")).toHaveValue("Release");
-  expect(within(dialog).getByText(HOME + "/dev")).toBeInTheDocument();
+  expect(within(dialog).getByText("~/dev")).toBeInTheDocument();
   reject = false;
   click(await findFastControl("button", "Create project", dialog));
   await screen.findByLabelText("Remove Release");
@@ -276,7 +276,7 @@ test("lists a computer's folders through the node tunnel and opens a subfolder",
   await expect(
     within(dialog).findByLabelText("Project name"),
   ).resolves.toHaveValue("Campaign");
-  expect(within(dialog).getByText("/Users/ethan/dev")).toBeInTheDocument();
+  expect(within(dialog).getByText("~/dev")).toBeInTheDocument();
 });
 
 test("shows the node's permission error for a folder it cannot read", async () => {

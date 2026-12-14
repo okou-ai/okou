@@ -92,10 +92,7 @@ test.each(["Home", "Project"] as const)(
       expect(composer).toHaveFocus();
     });
     await expect(
-      findFastControl(
-        "button",
-        projectId ? /^Launch.*Cloud$/ : "Select project",
-      ),
+      findFastControl("button", projectId ? "Launch" : "Select project"),
     ).resolves.toBeEnabled();
     expect(created.settled()).toBeFalsy();
     expect(sent.settled()).toBeFalsy();
