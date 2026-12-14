@@ -2663,6 +2663,10 @@
       "categoryLabel": "Website purpose",
       "empty": "No matching examples",
       "items": {
+        "beauty-riot": {
+          "prompt": "Build a website for an independent fashion label where visitors can explore seasonal collections, discover the brand story and shop limited-edition pieces.",
+          "title": "Independent fashion label"
+        },
         "black-slabs": {
           "prompt": "Build a product site for operations software with customer stories, pricing, and a way to book a demo.",
           "title": "Enterprise software demo"
@@ -2675,6 +2679,18 @@
           "prompt": "Create a product landing page that explains the features, compares plans, and invites visitors to start a free trial.",
           "title": "Plans and free trials"
         },
+        "consumer-ember": {
+          "prompt": "Build a website for a sparkling beverage brand where customers can explore three flavors, choose a case size and subscribe to recurring deliveries.",
+          "title": "Sparkling beverage shop"
+        },
+        "creative-orbit": {
+          "prompt": "Build a portfolio website for a creative studio with an interactive globe of projects, detailed case studies and a clear way for clients to start a project.",
+          "title": "Creative studio portfolio"
+        },
+        "creator-signature": {
+          "prompt": "Build a website for a leadership coach where visitors can discover the coaching philosophy, explore one-on-one programs and book an introductory call.",
+          "title": "Leadership coaching"
+        },
         "culture-stickerbomb": {
           "prompt": "Build a website for an interactive science museum where visitors can explore the exhibits and book timed-entry tickets.",
           "title": "Museum ticket booking"
@@ -2682,6 +2698,10 @@
         "dot-matrix": {
           "prompt": "Build a brand studio website that introduces our services and invites potential clients to book a call.",
           "title": "Brand studio consulting"
+        },
+        "events-cobalt": {
+          "prompt": "Build a website for a business conference where attendees can explore speakers, plan their schedule, compare passes and register online.",
+          "title": "Conference registration"
         },
         "frame-stack": {
           "prompt": "Create a product site that walks visitors through the key features and leads them to a free trial.",
@@ -2698,6 +2718,34 @@
         "glass-bloom": {
           "prompt": "Build a product landing page with feature highlights, pricing, and answers to common questions.",
           "title": "Product intro and FAQ"
+        },
+        "health-monochrome": {
+          "prompt": "Build a website for a boutique dental practice that shares its approach, presents its treatments and practitioners, and takes appointment requests.",
+          "title": "Boutique dental practice"
+        },
+        "hotel-cumulus": {
+          "prompt": "Build a website for a family-run lakeside holiday home where guests can explore the rooms, meet the hosts and book their stay directly.",
+          "title": "Holiday home booking"
+        },
+        "hotel-daylight": {
+          "prompt": "Build a website for six host-run design apartments in Ghent where guests can explore the rooms, meet the host and request a direct booking.",
+          "title": "Design apartment booking"
+        },
+        "professional-halftone": {
+          "prompt": "Build a website for a strategy consultancy where visitors can explore an interactive essay, meet the partners and book an introductory consultation.",
+          "title": "Strategy consulting firm"
+        },
+        "realestate-axon": {
+          "prompt": "Build a website for a waterfront apartment development where buyers can explore the building floor by floor, compare available homes and request a viewing.",
+          "title": "Waterfront apartments"
+        },
+        "restaurant-roundel": {
+          "prompt": "Build a website for a neighborhood family restaurant where guests can browse daily specials, book a table and order takeout.",
+          "title": "Family restaurant booking"
+        },
+        "saas-glassline": {
+          "prompt": "Build a website for an AI meeting assistant for small teams that shows how it records, transcribes and summarizes meetings, and invites visitors to start a trial or book a demo.",
+          "title": "AI meeting notes"
         },
         "serif-stack": {
           "prompt": "Create a product page that presents selected projects as case studies and links to pricing.",

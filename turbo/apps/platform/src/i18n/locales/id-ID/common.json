@@ -2640,6 +2640,10 @@
       "categoryLabel": "Tujuan situs",
       "empty": "Tidak ada contoh yang cocok",
       "items": {
+        "beauty-riot": {
+          "prompt": "Buat situs untuk label fesyen independen, tempat pengunjung menjelajahi koleksi musiman, mengenal cerita merek, dan membeli koleksi edisi terbatas.",
+          "title": "Label fesyen independen"
+        },
         "black-slabs": {
           "prompt": "Buat situs perangkat lunak operasional yang memuat kisah pelanggan, harga, dan tautan untuk memesan demo.",
           "title": "Demo perangkat lunak"
@@ -2652,6 +2656,18 @@
           "prompt": "Buat halaman produk yang menjelaskan fitur, membandingkan paket, dan mengajak pengunjung mencoba gratis.",
           "title": "Paket & coba gratis"
         },
+        "consumer-ember": {
+          "prompt": "Buat situs untuk merek minuman bersoda, tempat pelanggan menjelajahi tiga rasa, memilih ukuran kemasan, dan berlangganan pengiriman rutin.",
+          "title": "Toko minuman"
+        },
+        "creative-orbit": {
+          "prompt": "Buat portofolio untuk studio kreatif dengan globe proyek interaktif, studi kasus yang lengkap, dan cara mudah bagi klien untuk memulai proyek.",
+          "title": "Portofolio studio kreatif"
+        },
+        "creator-signature": {
+          "prompt": "Buat situs untuk coach kepemimpinan, tempat pengunjung mengenal filosofi coaching, melihat program satu lawan satu, dan memesan panggilan perkenalan.",
+          "title": "Coaching kepemimpinan"
+        },
         "culture-stickerbomb": {
           "prompt": "Buat situs museum sains interaktif yang memperkenalkan pameran dan memungkinkan pengunjung memesan tiket sesuai jam masuk.",
           "title": "Tiket museum"
@@ -2659,6 +2675,10 @@
         "dot-matrix": {
           "prompt": "Buat situs studio merek yang memperkenalkan layanan kami dan mengajak calon klien menjadwalkan konsultasi.",
           "title": "Konsultasi studio merek"
+        },
+        "events-cobalt": {
+          "prompt": "Buat situs untuk konferensi bisnis, tempat peserta melihat pembicara, menyusun jadwal, membandingkan tiket, dan mendaftar secara online.",
+          "title": "Pendaftaran konferensi"
         },
         "frame-stack": {
           "prompt": "Buat situs yang memperkenalkan fitur utama produk langkah demi langkah dan menawarkan uji coba gratis.",
@@ -2675,6 +2695,34 @@
         "glass-bloom": {
           "prompt": "Buat halaman produk dengan fitur unggulan, harga, dan jawaban atas pertanyaan umum.",
           "title": "Ringkasan produk & FAQ"
+        },
+        "health-monochrome": {
+          "prompt": "Buat situs untuk klinik gigi butik yang menceritakan pendekatannya, memperkenalkan perawatan dan dokternya, serta menerima permintaan janji temu.",
+          "title": "Klinik gigi butik"
+        },
+        "hotel-cumulus": {
+          "prompt": "Buat situs untuk rumah liburan keluarga di tepi danau, tempat tamu melihat kamar, mengenal tuan rumah, dan memesan langsung.",
+          "title": "Rumah liburan"
+        },
+        "hotel-daylight": {
+          "prompt": "Buat situs untuk enam apartemen desain di Ghent yang dikelola langsung oleh tuan rumah, tempat tamu melihat kamar, mengenal tuan rumah, dan mengajukan pemesanan langsung.",
+          "title": "Apartemen desain"
+        },
+        "professional-halftone": {
+          "prompt": "Buat situs untuk konsultan strategi, tempat pengunjung membaca esai interaktif, mengenal para partner, dan memesan konsultasi awal.",
+          "title": "Konsultan strategi"
+        },
+        "realestate-axon": {
+          "prompt": "Buat situs untuk proyek apartemen tepi air, tempat calon pembeli menjelajahi gedung lantai demi lantai, membandingkan unit yang tersedia, dan meminta jadwal kunjungan.",
+          "title": "Apartemen tepi air"
+        },
+        "restaurant-roundel": {
+          "prompt": "Buat situs untuk restoran keluarga di lingkungan sekitar, tempat tamu melihat menu spesial harian, memesan meja, dan memesan makanan untuk dibawa pulang.",
+          "title": "Reservasi restoran"
+        },
+        "saas-glassline": {
+          "prompt": "Buat situs untuk asisten rapat AI bagi tim kecil yang menunjukkan cara merekam, mentranskripsi, dan merangkum rapat, serta mengajak pengunjung mencoba gratis atau memesan demo.",
+          "title": "Catatan rapat AI"
         },
         "serif-stack": {
           "prompt": "Buat halaman produk yang menyajikan proyek pilihan sebagai studi kasus dan menautkan daftar harga.",

@@ -2707,6 +2707,10 @@
       "categoryLabel": "Scopo del sito",
       "empty": "Nessun esempio corrispondente",
       "items": {
+        "beauty-riot": {
+          "prompt": "Crea un sito per un marchio di moda indipendente dove i visitatori scoprono le collezioni di stagione e la storia del brand e acquistano capi in edizione limitata.",
+          "title": "Moda indipendente"
+        },
         "black-slabs": {
           "prompt": "Crea un sito per un software gestionale con storie di clienti, prezzi e un modo per prenotare una demo.",
           "title": "Demo di software"
@@ -2719,6 +2723,18 @@
           "prompt": "Crea una pagina prodotto che spieghi le funzioni, confronti i piani e inviti a iniziare una prova gratuita.",
           "title": "Piani e prove gratuite"
         },
+        "consumer-ember": {
+          "prompt": "Crea un sito per un marchio di bevande frizzanti dove i clienti scoprono tre gusti, scelgono il formato della confezione e si abbonano a consegne periodiche.",
+          "title": "Shop di bevande"
+        },
+        "creative-orbit": {
+          "prompt": "Crea un portfolio per uno studio creativo con un globo interattivo dei progetti, case study dettagliati e un modo semplice per i clienti di avviare un progetto.",
+          "title": "Portfolio di studio"
+        },
+        "creator-signature": {
+          "prompt": "Crea un sito per un coach di leadership dove i visitatori scoprono il suo approccio, esplorano i percorsi individuali e prenotano una call conoscitiva.",
+          "title": "Coaching di leadership"
+        },
         "culture-stickerbomb": {
           "prompt": "Crea un sito per un museo della scienza interattivo che presenti le mostre e permetta ai visitatori di prenotare biglietti a orario.",
           "title": "Biglietti del museo"
@@ -2726,6 +2742,10 @@
         "dot-matrix": {
           "prompt": "Crea il sito di uno studio di branding che presenti i nostri servizi e inviti i potenziali clienti a prenotare una consulenza.",
           "title": "Consulenze di branding"
+        },
+        "events-cobalt": {
+          "prompt": "Crea un sito per una conferenza business dove i partecipanti scoprono i relatori, pianificano il programma, confrontano i pass e si iscrivono online.",
+          "title": "Iscrizioni alla conferenza"
         },
         "frame-stack": {
           "prompt": "Crea un sito che illustri le funzioni principali del prodotto e inviti a provarlo gratis.",
@@ -2742,6 +2762,34 @@
         "glass-bloom": {
           "prompt": "Crea una pagina prodotto con le funzioni principali, i prezzi e le risposte alle domande frequenti.",
           "title": "Panoramica e FAQ"
+        },
+        "health-monochrome": {
+          "prompt": "Crea un sito per uno studio dentistico boutique che racconti il suo approccio, presenti trattamenti e professionisti e raccolga richieste di appuntamento.",
+          "title": "Studio dentistico"
+        },
+        "hotel-cumulus": {
+          "prompt": "Crea un sito per una casa vacanze di famiglia sul lago, dove gli ospiti scoprono le camere, conoscono i padroni di casa e prenotano direttamente il soggiorno.",
+          "title": "Casa vacanze"
+        },
+        "hotel-daylight": {
+          "prompt": "Crea un sito per sei appartamenti di design gestiti dall'host a Gand, dove gli ospiti scoprono le stanze, conoscono l'host e richiedono una prenotazione diretta.",
+          "title": "Appartamenti di design"
+        },
+        "professional-halftone": {
+          "prompt": "Crea un sito per una società di consulenza strategica dove i visitatori leggono un saggio interattivo, conoscono i partner e prenotano una prima consulenza.",
+          "title": "Consulenza strategica"
+        },
+        "realestate-axon": {
+          "prompt": "Crea un sito per un complesso residenziale sull'acqua dove gli acquirenti esplorano l'edificio piano per piano, confrontano gli appartamenti disponibili e richiedono una visita.",
+          "title": "Residenze sull'acqua"
+        },
+        "restaurant-roundel": {
+          "prompt": "Crea un sito per un ristorante di famiglia di quartiere dove i clienti consultano i piatti del giorno, prenotano un tavolo e ordinano da asporto.",
+          "title": "Prenotazioni ristorante"
+        },
+        "saas-glassline": {
+          "prompt": "Crea un sito per un assistente di riunioni con IA per piccoli team che mostri come registra, trascrive e riassume le riunioni e inviti a iniziare una prova o prenotare una demo.",
+          "title": "Note di riunione con IA"
         },
         "serif-stack": {
           "prompt": "Crea una pagina prodotto con una selezione di progetti presentati come casi di studio e un link ai prezzi.",

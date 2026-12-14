@@ -2663,6 +2663,10 @@
       "categoryLabel": "Zweck der Website",
       "empty": "Keine passenden Beispiele",
       "items": {
+        "beauty-riot": {
+          "prompt": "Erstelle eine Website für ein unabhängiges Modelabel, auf der Besucher die Saisonkollektionen entdecken, die Markengeschichte kennenlernen und limitierte Stücke kaufen können.",
+          "title": "Unabhängiges Modelabel"
+        },
         "black-slabs": {
           "prompt": "Erstelle eine Website für Betriebssoftware mit Kundenbeispielen, Preisen und einem Link zur Demo-Buchung.",
           "title": "Software-Demo buchen"
@@ -2675,6 +2679,18 @@
           "prompt": "Erstelle eine Produktseite, die Funktionen erklärt, Tarife vergleicht und zu einem kostenlosen Test einlädt.",
           "title": "Tarife und Gratis-Test"
         },
+        "consumer-ember": {
+          "prompt": "Erstelle eine Website für eine Marke für Sprudelgetränke, auf der Kunden drei Sorten entdecken, eine Kistengröße wählen und regelmäßige Lieferungen abonnieren können.",
+          "title": "Getränke-Shop"
+        },
+        "creative-orbit": {
+          "prompt": "Erstelle eine Portfolio-Website für ein Kreativstudio mit einem interaktiven Projekt-Globus, ausführlichen Fallstudien und einem klaren Weg, ein Projekt anzufragen.",
+          "title": "Studio-Portfolio"
+        },
+        "creator-signature": {
+          "prompt": "Erstelle eine Website für einen Leadership-Coach, auf der Besucher die Coaching-Philosophie kennenlernen, Einzelprogramme entdecken und ein Erstgespräch buchen können.",
+          "title": "Leadership-Coaching"
+        },
         "culture-stickerbomb": {
           "prompt": "Erstelle eine Website für ein interaktives Wissenschaftsmuseum, auf der Besucher die Ausstellungen entdecken und Tickets mit Zeitfenster buchen können.",
           "title": "Museumstickets buchen"
@@ -2682,6 +2698,10 @@
         "dot-matrix": {
           "prompt": "Erstelle die Website eines Markenstudios mit unseren Leistungen und einem Link zum Beratungsgespräch.",
           "title": "Markenstudio-Beratung"
+        },
+        "events-cobalt": {
+          "prompt": "Erstelle eine Website für eine Business-Konferenz, auf der Teilnehmende Speaker entdecken, ihren Ablauf planen, Tickets vergleichen und sich online anmelden können.",
+          "title": "Konferenzanmeldung"
         },
         "frame-stack": {
           "prompt": "Erstelle eine Website, die durch die wichtigsten Produktfunktionen führt und zur kostenlosen Testversion einlädt.",
@@ -2698,6 +2718,34 @@
         "glass-bloom": {
           "prompt": "Erstelle eine Produktseite mit Funktionsübersicht, Preisen und Antworten auf häufige Fragen.",
           "title": "Überblick und FAQ"
+        },
+        "health-monochrome": {
+          "prompt": "Erstelle eine Website für eine kleine Zahnarztpraxis, die ihre Philosophie erzählt, Behandlungen und Behandler vorstellt und Terminanfragen entgegennimmt.",
+          "title": "Zahnarztpraxis"
+        },
+        "hotel-cumulus": {
+          "prompt": "Erstelle eine Website für ein familiengeführtes Ferienhaus am See, auf der Gäste die Zimmer ansehen, die Gastgeber kennenlernen und ihren Aufenthalt direkt buchen können.",
+          "title": "Ferienhaus buchen"
+        },
+        "hotel-daylight": {
+          "prompt": "Erstelle eine Website für sechs gastgebergeführte Design-Apartments in Gent, auf der Gäste die Zimmer entdecken, den Gastgeber kennenlernen und direkt eine Buchung anfragen können.",
+          "title": "Design-Apartments buchen"
+        },
+        "professional-halftone": {
+          "prompt": "Erstelle eine Website für eine Strategieberatung, auf der Besucher einen interaktiven Essay lesen, die Partner kennenlernen und ein Erstgespräch buchen können.",
+          "title": "Strategieberatung"
+        },
+        "realestate-axon": {
+          "prompt": "Erstelle eine Website für ein Wohnprojekt am Wasser, auf der Käufer das Gebäude Etage für Etage erkunden, freie Wohnungen vergleichen und eine Besichtigung anfragen können.",
+          "title": "Wohnprojekt am Wasser"
+        },
+        "restaurant-roundel": {
+          "prompt": "Erstelle eine Website für ein familiengeführtes Restaurant im Viertel, auf der Gäste die Tagesgerichte ansehen, einen Tisch reservieren und Essen zum Mitnehmen bestellen können.",
+          "title": "Tischreservierung"
+        },
+        "saas-glassline": {
+          "prompt": "Erstelle eine Website für einen KI-Meeting-Assistenten für kleine Teams, die zeigt, wie er Meetings aufzeichnet, transkribiert und zusammenfasst, und zu einer Testphase oder Demo einlädt.",
+          "title": "KI-Meeting-Notizen"
         },
         "serif-stack": {
           "prompt": "Erstelle eine Produktseite mit ausgewählten Projekten als Fallstudien und einem Link zur Preisübersicht.",
