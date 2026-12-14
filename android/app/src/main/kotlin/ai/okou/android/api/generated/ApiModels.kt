@@ -18431,6 +18431,7 @@ enum class SetRemoteDeviceServiceAccessRequestVariant1ExpiresIn {
     @SerialName("24h") VALUE_24H,
     @SerialName("7d") VALUE_7D,
     @SerialName("always") ALWAYS,
+    @SerialName("2h") VALUE_2H,
 }
 
 @Serializable

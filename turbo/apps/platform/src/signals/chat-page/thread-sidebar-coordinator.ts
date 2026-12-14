@@ -1,5 +1,3 @@
-import { createTerminalSignals } from "../remote-terminal.ts";
-import { createDesktopSignals } from "../remote-desktop.ts";
 import { command, computed } from "ccstate";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../external/feature-switch.ts";
@@ -500,14 +498,7 @@ export const openThreadRemote$ = command(
       set(
         openOnThread$,
         thread,
-        kind === "terminal"
-          ? { type: kind, connectionId, name, signals: createTerminalSignals() }
-          : {
-              type: "desktop",
-              connectionId,
-              name,
-              signals: createDesktopSignals(),
-            },
+        { type: kind, connectionId, name },
         get(pageSignal$),
       );
     }

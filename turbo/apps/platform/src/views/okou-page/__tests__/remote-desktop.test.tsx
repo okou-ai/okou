@@ -1,3 +1,9 @@
+import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
+import userEvent from "@testing-library/user-event";
+import { findFastControl } from "./chat-message-experience-test-helpers.ts";
+import { chatListThread } from "./chat-list-test-helpers.ts";
+import { mockChatLifecycle } from "./chat-test-helpers.ts";
+import { project, projectEditor } from "./project-editor-fixtures.ts";
 import { createCipheriv, createECDH, hkdfSync } from "node:crypto";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import {
@@ -199,4 +205,57 @@ test("an authorized desktop starts with input enabled and measures only fresh sc
   click(await screen.findByText("Reconnect"));
   const reconnected = await screen.findByLabelText("Remote input");
   expect(reconnected).toHaveAttribute("aria-pressed", "true");
+});
+
+test("opening the active desktop from the folder again preserves watch-only mode", async () => {
+  const user = userEvent.setup();
+  const connectionId = crypto.randomUUID();
+  const local = { ...project("Build"), connectionId, path: "/Users/dev/build" };
+  const thread = chatListThread(903, "Build site", { projectId: local.id });
+  mockChatLifecycle(context, { threadId: thread.id });
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: connectionId,
+          displayName: "Build Mac",
+          ownerAccess: true,
+          accessAllowed: false,
+          accessExpiresAt: null,
+          connections: [
+            {
+              id: connectionId,
+              kind: "desktop",
+              supportsRemoteDesktop: true,
+              displayName: "Build Mac",
+              lastSeenAt: null,
+              sshDependencyIds: [],
+            },
+          ],
+        },
+      ],
+    });
+  });
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  context.mocks.browser.canvasRendering();
+  arrangeDesktop();
+  await projectEditor(context, [local], {
+    threads: [thread],
+    path: `/chats/${thread.id}`,
+  });
+  const folder = await findFastControl("button", "build");
+  await user.click(folder);
+  await user.click(await screen.findByText("VNC"));
+  await user.click(await screen.findByLabelText("Remote input"));
+  expect(screen.getByLabelText("Remote input")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await user.click(folder);
+  await user.click(await screen.findByText("VNC"));
+  await expect(screen.findByLabelText("Remote input")).resolves.toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
 });

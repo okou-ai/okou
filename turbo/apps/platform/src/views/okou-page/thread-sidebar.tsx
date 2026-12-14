@@ -548,7 +548,7 @@ function ThreadRemotePanel({
       <RemoteTerminal
         connectionId={target.connectionId}
         name={target.name}
-        signals={target.signals}
+        signals={thread.sidebar.terminal}
         onClose={close}
         popout
       />
@@ -558,7 +558,7 @@ function ThreadRemotePanel({
     <RemoteDesktop
       connectionId={target.connectionId}
       name={target.name}
-      signals={target.signals}
+      signals={thread.sidebar.desktop}
       onClose={close}
       popout
     />
