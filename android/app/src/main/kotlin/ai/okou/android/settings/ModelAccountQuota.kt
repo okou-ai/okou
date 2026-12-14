@@ -8,6 +8,7 @@ import kotlin.time.Instant
 internal enum class QuotaPeriod {
     Short,
     Week,
+    ModelWeek,
     Unknown,
 }
 
@@ -16,6 +17,8 @@ internal data class ModelAccountQuota(
     val remaining: Double?,
     val resetAt: Instant?,
     val windowSeconds: Double? = null,
+    val modelKey: String? = null,
+    val modelLabel: String? = null,
 )
 
 private fun remaining(available: Double?, used: Double?): Double? =
@@ -66,6 +69,23 @@ internal fun RecoverySubscriptionsSubscriptionsItem.quotas(): List<ModelAccountQ
         }
         if (week != null && (weekRemaining != null || weekReset != null)) {
             add(ModelAccountQuota(QuotaPeriod.Week, weekRemaining, weekReset, week.windowSeconds))
+        }
+        for (model in subscriptionUsage?.modelWindows.orEmpty()) {
+            val label = model.label.trim().takeIf(String::isNotEmpty) ?: continue
+            val remaining = remaining(model.remainingPercent, model.usedPercent)
+            val reset = parseReset(model.resetAt)
+            if (remaining != null || reset != null || weekRemaining == 0.0) {
+                add(
+                    ModelAccountQuota(
+                        period = QuotaPeriod.ModelWeek,
+                        remaining = if (weekRemaining == 0.0) 0.0 else remaining,
+                        resetAt = reset,
+                        windowSeconds = model.windowSeconds,
+                        modelKey = model.key.trim().takeIf(String::isNotEmpty),
+                        modelLabel = label,
+                    ),
+                )
+            }
         }
     }
     if (quotas.isNotEmpty()) return quotas

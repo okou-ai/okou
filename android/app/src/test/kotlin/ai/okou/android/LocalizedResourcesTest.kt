@@ -367,6 +367,32 @@ class LocalizedResourcesTest {
             resourcesFor("fr-FR").getString(R.string.settings_tool_scope, workspace),
         )
     }
+
+    @Test
+    fun modelWeeklyQuotaCopyResolvesInEveryAndroidLocale() {
+        val model = "Fable"
+        val english = resourcesFor("en-US")
+        val englishLabel = english.getString(R.string.settings_model_weekly_quota, model)
+        assertEquals("Fable weekly quota", englishLabel)
+
+        for (locale in UserPreferencesLocale.entries) {
+            if (locale == UserPreferencesLocale.EN_US) continue
+            val tag = locale.languageTag()
+            val label = resourcesFor(tag).getString(R.string.settings_model_weekly_quota, model)
+            assertTrue(
+                "$tag settings_model_weekly_quota: $label",
+                model in label && label != englishLabel,
+            )
+        }
+        assertEquals(
+            "Fable 周额度",
+            resourcesFor("zh-Hans").getString(R.string.settings_model_weekly_quota, model),
+        )
+        assertEquals(
+            "Fable 周額度",
+            resourcesFor("zh-Hant").getString(R.string.settings_model_weekly_quota, model),
+        )
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)

@@ -277,8 +277,14 @@ and top bar feedback.
 
 Use the provider's actual windows for remaining percentage and
 renewal time. With weekly only, show weekly alone. With both, a zero
-week implies zero available in the shorter window. Convert used
-ratio where appropriate. Use `Quota temporarily unavailable` or known renewal information
+week implies zero available in the shorter window. When the server reports
+model-scoped weekly windows (`subscriptionUsage.modelWindows`, such as Claude
+Fable), show each window after the overall windows with its localized model
+weekly quota label (`%1$s weekly quota`), remaining percentage, and own renewal
+time. A zero overall weekly window also implies zero available in model-scoped
+weekly windows, while a zero model-scoped weekly window leaves the overall
+shorter and weekly windows unaffected. Convert used ratio where appropriate.
+Use `Quota temporarily unavailable` or known renewal information
 when missing and reserve 0% for a confirmed zero. If available,
 display provider credits separately as amount, unlimited or unavailable.
 Reset count is a separate allowance. For an eligible connected account that
@@ -318,7 +324,8 @@ that account's selectable row. See
 Quota uses a 4dp determinate Material 3 linear indicator with default
 `Primary` fill and `SecondaryContainer` track. Percentage and renewal
 use 14/20sp with tabular digits. A single window spans the quota region.
-Two use columns ordinarily and stack at narrow width or large text.
+Multiple windows use two columns per row ordinarily—with an odd trailing
+window spanning the row—and stack vertically at narrow width or large text.
 Keep the quota display distinct from the account selection action.
 
 ## Model usage
@@ -770,11 +777,15 @@ installed catalog.
 - Open Time zone below 480dp at 200% text in light and dark. Verify the full-screen
   header, the initially visible saved zone, independent list scrolling, and focus
   return on Back or selection.
-- Check valid zero, missing data, and one or two quota windows,
-  unauthorized workspace balance, and a timezone with a fractional
-  offset. Verify tool failures in their original slots, undeliverable
-  email status with its account-verification entry, and email
-  subscription write failure rollback with a panel Snackbar while open
+- Check valid zero, missing data, one or two quota windows, and three or more
+  quota windows including model-scoped weekly windows (verifying two-column
+  rows with a full-width odd trailing window ordinarily, vertical stacking at
+  320dp and 200% font scale in light and dark themes, overall weekly `0%`
+  clamping shorter and model-scoped windows to `0%`, and a model-scoped `0%`
+  leaving overall windows unaffected), unauthorized workspace balance, and a
+  timezone with a fractional offset. Verify tool failures in their original
+  slots, undeliverable email status with its account-verification entry, and
+  email subscription write failure rollback with a panel Snackbar while open
   or a Settings Snackbar after close. In a short window, check the
   full-width header and aligned email description and toggle group.
 - Open Model accounts before any data arrives, with only Google AI linked on a
