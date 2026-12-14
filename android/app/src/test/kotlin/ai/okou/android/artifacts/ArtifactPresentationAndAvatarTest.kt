@@ -10,6 +10,8 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.state.ArtifactPageState
 import android.content.Intent
+import android.view.inspector.WindowInspector
+import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -43,6 +45,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
+import androidx.core.view.allViews
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -961,6 +964,76 @@ class ArtifactPresentationAndAvatarTest {
             viewport.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Focused))
         } finally {
             instrumentation.resetInTouchMode()
+        }
+    }
+
+    @Test
+    fun standaloneWidePresentationPreservesWebScrollAcrossExpandAndCollapse() {
+        val item = ArtifactItem("slides-wide", "Quarterly deck", ArtifactKind.Presentation, null)
+        val siteUrl = "https://slides.okou.app/deck".toHttpUrl()
+        val info = ArtifactInfo(item, null, ArtifactResource.Site(siteUrl), browserUrl = siteUrl)
+        val ready =
+            ArtifactPreviewState(
+                item.id,
+                item,
+                info = info,
+                content = ArtifactContent.HostedPresentation(siteUrl, remainingRetries = 2),
+            )
+        compose.setContent {
+            val lifecycle = remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
+            CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
+                OkouTheme(false) {
+                    ArtifactPresentationViewer(
+                        preview = ready,
+                        wide = true,
+                        backLabel = R.string.artifact_return_list,
+                        onBack = {},
+                        shareSnackbar = remember { SnackbarHostState() },
+                        links = null,
+                        onSource = null,
+                        restoreSourceFocus = false,
+                        onSourceFocusRestored = {},
+                        onBrowserLaunchFailure = null,
+                        scopeTitle = "Presentations",
+                    )
+                }
+            }
+        }
+        fun activeWebView(): WebView? = compose.runOnIdle {
+            WindowInspector.getGlobalWindowViews()
+                .asSequence()
+                .flatMap { it.allViews }
+                .filterIsInstance<WebView>()
+                .singleOrNull()
+        }
+
+        compose.waitUntil(5_000) { activeWebView() != null }
+        val initialView = checkNotNull(activeWebView())
+        compose.runOnIdle {
+            initialView.webViewClient.onPageCommitVisible(initialView, siteUrl.toString())
+            initialView.webViewClient.onPageFinished(initialView, siteUrl.toString())
+            initialView.scrollTo(0, 120)
+            assertEquals(120, initialView.scrollY)
+        }
+
+        compose.onNodeWithContentDescription("Expand preview").performClick()
+        compose.waitUntil(5_000) { activeWebView()?.let { it !== initialView } == true }
+        val expandedView = checkNotNull(activeWebView())
+        compose.runOnIdle {
+            expandedView.webViewClient.onPageCommitVisible(expandedView, siteUrl.toString())
+            expandedView.webViewClient.onPageFinished(expandedView, siteUrl.toString())
+            assertEquals(120, expandedView.scrollY)
+            expandedView.scrollTo(0, 240)
+            assertEquals(240, expandedView.scrollY)
+        }
+
+        compose.onNodeWithContentDescription("Collapse preview").performClick()
+        compose.waitUntil(5_000) { activeWebView()?.let { it !== expandedView } == true }
+        val collapsedView = checkNotNull(activeWebView())
+        compose.runOnIdle {
+            collapsedView.webViewClient.onPageCommitVisible(collapsedView, siteUrl.toString())
+            collapsedView.webViewClient.onPageFinished(collapsedView, siteUrl.toString())
+            assertEquals(240, collapsedView.scrollY)
         }
     }
 }

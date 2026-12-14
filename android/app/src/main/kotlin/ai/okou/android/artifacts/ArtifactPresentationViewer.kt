@@ -40,6 +40,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -95,6 +96,7 @@ internal fun ArtifactPresentationViewer(
 ) {
     val context = LocalContext.current
     var expanded by rememberImageViewerExpanded()
+    val scrollPosition = rememberArtifactWebScroll()
     val animationScale = rememberSystemAnimationScale()
     val browserUrl = preview.info?.browserUrl.takeUnless { preview.problem.isImageUnavailable }
     var restoreBrowserFocus by rememberArtifactBrowserFocusReturn()
@@ -183,6 +185,7 @@ internal fun ArtifactPresentationViewer(
                 },
             shareSnackbar = shareSnackbar,
             startupLoading = startupLoading,
+            scrollPosition = scrollPosition,
         )
     }
 }
@@ -200,6 +203,7 @@ internal fun PresentationViewerPage(
     onViewportFocusRestored: (() -> Unit)? = null,
     shareSnackbar: SnackbarHostState? = null,
     startupLoading: Boolean? = null,
+    scrollPosition: MutableIntState = rememberArtifactWebScroll(),
 ) {
     val content = preview?.content
     val problem = preview?.problem
@@ -215,7 +219,7 @@ internal fun PresentationViewerPage(
     val interactiveActive = active && LocalDestinationInteractive.current
     val adjacent = !active
     val skeletonAnimationScale = if (adjacent) 0f else animationScale
-    var siteScroll by rememberArtifactWebScroll()
+    var siteScroll by scrollPosition
 
     var keepViewportFocus by remember { mutableStateOf(false) }
     LaunchedEffect(active) { if (!active) keepViewportFocus = false }
