@@ -6,12 +6,11 @@ import { slackOauthContract } from "@okouai/api-contracts/contracts/slack-oauth"
 import { slackOrgInstallations } from "@okouai/db/schema/slack-org-installation";
 import { eq } from "drizzle-orm";
 
-import { authorization$, request$ } from "../context/hono";
-import { authRoute } from "../auth/auth-route";
+import { request$ } from "../context/hono";
 import {
-  integrationOAuthAppRedirect,
-  integrationOAuthCallbackResponse,
-  setIntegrationOAuthCallbackHeaders$,
+  createIntegrationOAuthCallbackHandler,
+  jsonErrorMessageResponse,
+  noStoreRedirect,
 } from "../services/integration-oauth-callback";
 import { queryOf } from "../context/request";
 import { writeDb$ } from "../external/db";
@@ -35,25 +34,10 @@ const L = logger("SlackOAuth");
 const SLACK_OAUTH_URL = "https://slack.com/oauth/v2/authorize";
 const SLACK_OAUTH_CALLBACK_PATH = "/api/integrations/slack/oauth/callback";
 const SLACK_OAUTH_STATE_MAX_AGE_SECONDS = 15 * 60;
-const REDIRECT_STATUS = 307;
 
 interface AnonymousOAuthState {
   readonly issuedAt: number;
   readonly redirectUri: string;
-}
-
-function redirectResponse(url: string): Response {
-  return new Response(null, {
-    status: REDIRECT_STATUS,
-    headers: { location: url, "Cache-Control": "no-store" },
-  });
-}
-
-function jsonErrorResponse(error: string, status: number): Response {
-  return new Response(JSON.stringify({ error }), {
-    status,
-    headers: { "Content-Type": "application/json" },
-  });
 }
 
 function appUrl(path: string): string {
@@ -61,7 +45,7 @@ function appUrl(path: string): string {
 }
 
 function failedRedirect(message: string): Response {
-  return redirectResponse(
+  return noStoreRedirect(
     appUrl(
       `${INTEGRATION_SETTINGS_PATHS.slack}?error=${encodeURIComponent(message)}`,
     ),
@@ -173,7 +157,7 @@ const installOauth$ = command(async ({ get, set }, signal: AbortSignal) => {
   const origin = getOAuthApiOrigin(request);
   const clientId = env("SLACK_OAUTH_CLIENT_ID");
   if (!clientId) {
-    return jsonErrorResponse("Slack integration is not configured", 503);
+    return jsonErrorMessageResponse("Slack integration is not configured", 503);
   }
 
   const query = get(queryOf(slackOauthContract.install));
@@ -191,7 +175,7 @@ const installOauth$ = command(async ({ get, set }, signal: AbortSignal) => {
   // Old named links must not silently become anonymous bot installations.
   const params = new URL(request.url).searchParams;
   if (params.has("orgId") || params.has("userId")) {
-    return redirectResponse(appUrl(INTEGRATION_SETTINGS_PATHS.slack));
+    return noStoreRedirect(appUrl(INTEGRATION_SETTINGS_PATHS.slack));
   }
   const redirectUri = callbackRedirectUri(origin);
   const state = createAnonymousOAuthState(redirectUri);
@@ -201,7 +185,7 @@ const installOauth$ = command(async ({ get, set }, signal: AbortSignal) => {
   authUrl.searchParams.set("redirect_uri", redirectUri);
   authUrl.searchParams.set("state", state);
 
-  return redirectResponse(authUrl.toString());
+  return noStoreRedirect(authUrl.toString());
 });
 
 const connectOauth$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -209,7 +193,7 @@ const connectOauth$ = command(async ({ get, set }, signal: AbortSignal) => {
   const origin = getOAuthApiOrigin(request);
   const clientId = env("SLACK_OAUTH_CLIENT_ID");
   if (!clientId) {
-    return jsonErrorResponse("Slack integration is not configured", 503);
+    return jsonErrorMessageResponse("Slack integration is not configured", 503);
   }
 
   const query = get(queryOf(slackOauthContract.connect));
@@ -224,7 +208,7 @@ const connectOauth$ = command(async ({ get, set }, signal: AbortSignal) => {
       signal,
     );
   }
-  return redirectResponse(appUrl(INTEGRATION_SETTINGS_PATHS.slack));
+  return noStoreRedirect(appUrl(INTEGRATION_SETTINGS_PATHS.slack));
 });
 
 const handleAnonymousInstallCallback$ = command(
@@ -294,7 +278,7 @@ const handleAnonymousInstallCallback$ = command(
     );
     signal.throwIfAborted();
 
-    return redirectResponse(
+    return noStoreRedirect(
       appUrl(
         `${INTEGRATION_SETTINGS_PATHS.slack}?w=${encodeURIComponent(oauthResult.teamId)}&u=${encodeURIComponent(oauthResult.authedUserId)}`,
       ),
@@ -318,13 +302,16 @@ const completeCallbackOauth$ = command(
     }
     const credentials = slackCredentials();
     if (!credentials) {
-      return jsonErrorResponse("Slack integration is not configured", 503);
+      return jsonErrorMessageResponse(
+        "Slack integration is not configured",
+        503,
+      );
     }
     if (query.error) {
       return failedRedirect(query.error);
     }
     if (!query.code) {
-      return jsonErrorResponse("Missing authorization code", 400);
+      return jsonErrorMessageResponse("Missing authorization code", 400);
     }
     const state = query.state ? parseAnonymousOAuthState(query.state) : null;
     if (!state) {
@@ -344,29 +331,13 @@ const completeCallbackOauth$ = command(
   },
 );
 
-const callbackAuthenticated$ = authRoute(
-  { requireOrganization: true, missingOrganizationStatus: 401 },
-  command(async ({ get, set }, signal: AbortSignal) => {
-    const response = await set(completeCallbackOauth$, signal);
-    return integrationOAuthCallbackResponse(
-      response,
-      get(queryOf(slackOauthContract.callback)).responseMode,
-    );
-  }),
-);
-
-const callbackOauth$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setIntegrationOAuthCallbackHeaders$);
-  const query = get(queryOf(slackOauthContract.callback));
-  if (query.responseMode === "json") {
-    return await set(callbackAuthenticated$, signal);
-  }
-  if (query.state?.startsWith(SLACK_CONNECTOR_OAUTH_STATE_PREFIX)) {
-    return get(authorization$)
-      ? await set(callbackAuthenticated$, signal)
-      : integrationOAuthAppRedirect("slack", query);
-  }
-  return await set(completeCallbackOauth$, signal);
+const callbackOauth$ = createIntegrationOAuthCallbackHandler({
+  integration: "slack",
+  query$: queryOf(slackOauthContract.callback),
+  requiresAppAuthState: (state) => {
+    return Boolean(state?.startsWith(SLACK_CONNECTOR_OAUTH_STATE_PREFIX));
+  },
+  complete$: completeCallbackOauth$,
 });
 
 export const slackOauthRoutes: readonly RouteEntry[] = [

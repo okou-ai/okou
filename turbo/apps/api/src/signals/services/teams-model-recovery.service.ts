@@ -1,15 +1,14 @@
-import { waitUntil } from "../context/wait-until";
-import { continueIntegrationRecovery$ } from "./integration-recovery-continuation.service";
 import { command } from "ccstate";
 import { literal, object, string, enum as zEnum } from "zod";
-import { integrationModelRecoveryIdentity$ } from "./integration-model-recovery-access.service";
 import {
-  loadIntegrationModelChoices$,
   MODEL_RECOVERY_ACTION,
   MODEL_RECOVERY_STALE,
   modelRecoveryStateSchema,
-  saveIntegrationModelChoice$,
 } from "./integration-model-recovery.service";
+import {
+  loadIntegrationModelRecoveryChoices$,
+  saveAndContinueIntegrationModelChoice$,
+} from "./integration-recovery-continuation.service";
 
 const invokeSchema = object({
   type: literal("invoke"),
@@ -43,8 +42,8 @@ export const handleTeamsModelRecovery$ = command(
       return null;
     }
     const activity = parsed.data;
-    const identity = await set(
-      integrationModelRecoveryIdentity$,
+    const recovery = await set(
+      loadIntegrationModelRecoveryChoices$,
       {
         channel: "teams",
         eventId: activity.value.data.eventId,
@@ -55,31 +54,25 @@ export const handleTeamsModelRecovery$ = command(
       },
       signal,
     );
-    const recovery = identity
-      ? await set(loadIntegrationModelChoices$, identity, signal)
-      : null;
-    if (!identity || !recovery) {
+    if (!recovery) {
       return Response.json({
         task: { type: "message", value: MODEL_RECOVERY_STALE },
       });
     }
     if (activity.name === "task/submit") {
       const selection = submitSchema.safeParse(activity.value.data);
-      const saved = selection.success
+      const message = selection.success
         ? await set(
-            saveIntegrationModelChoice$,
+            saveAndContinueIntegrationModelChoice$,
             {
-              ...identity,
+              ...recovery,
               model: selection.data.model,
               expectedModelState: selection.data,
             },
             signal,
           )
-        : { message: MODEL_RECOVERY_STALE, input: null };
-      if (saved.input) {
-        waitUntil(set(continueIntegrationRecovery$, saved.input, signal));
-      }
-      return Response.json({ task: { type: "message", value: saved.message } });
+        : MODEL_RECOVERY_STALE;
+      return Response.json({ task: { type: "message", value: message } });
     }
     return Response.json({
       task: {

@@ -25,6 +25,13 @@ import { chatFeishuContext } from "@okouai/db/schema/chat-feishu-context";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
 
 import { inferMimetype } from "../../lib/mimetype";
+import {
+  buildDownloadFileHeaders,
+  filenameFromContentDisposition,
+  INTEGRATION_DOWNLOAD_MAX_BYTES,
+  parseContentLength,
+  sanitizeDownloadFilename,
+} from "../../lib/uploads-constants";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, queryOf } from "../context/request";
@@ -47,10 +54,9 @@ import {
 } from "../services/uploaded-artifact.service";
 import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 import type { RouteEntry } from "../route-entry";
-import { safeUriComponentDecode, settle } from "../utils";
+import { settle } from "../utils";
 import { requireFeishuConversationAccess$ } from "../services/feishu-conversation-access.service";
 
-const DOWNLOAD_MAX_BYTES = 100 * 1024 * 1024;
 const FEISHU_FILE_ID_PREFIX = "feishu_file_";
 
 type InstallationResolution =
@@ -234,29 +240,6 @@ function feishuApiError(error: unknown, platform: FeishuPlatform) {
   );
 }
 
-function parseContentLength(value: string | null): number | undefined {
-  if (!value) {
-    return undefined;
-  }
-  const parsed = Number(value);
-  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : undefined;
-}
-
-function filenameFromContentDisposition(value: string | null): string | null {
-  if (!value) {
-    return null;
-  }
-  const utf8Match = value.match(/filename\*=UTF-8''([^;]+)/iu);
-  if (utf8Match?.[1]) {
-    return safeUriComponentDecode(utf8Match[1].trim()) ?? utf8Match[1].trim();
-  }
-  return value.match(/filename="([^"]+)"/iu)?.[1] ?? null;
-}
-
-function sanitizeDownloadFilename(filename: string): string {
-  return filename.trim().replace(/[/\\]/gu, "_").slice(0, 255) || "feishu-file";
-}
-
 const authorizeFileDelivery$ = command(
   async (
     { get, set },
@@ -415,28 +398,25 @@ const download$ = command(async ({ get, set }, signal: AbortSignal) => {
 
   const contentLength = downloaded.value.headers.get("content-length");
   const size = parseContentLength(contentLength);
-  if (size !== undefined && size > DOWNLOAD_MAX_BYTES) {
+  if (size !== undefined && size > INTEGRATION_DOWNLOAD_MAX_BYTES) {
     return apiError(
       413,
       "PAYLOAD_TOO_LARGE",
-      `File exceeds maximum size of ${DOWNLOAD_MAX_BYTES} bytes`,
+      `File exceeds maximum size of ${INTEGRATION_DOWNLOAD_MAX_BYTES} bytes`,
     );
   }
   const filename = sanitizeDownloadFilename(
     filenameFromContentDisposition(
       downloaded.value.headers.get("content-disposition"),
     ) ?? `feishu-${target.fileKey}`,
+    "feishu-file",
   );
   const contentType =
     downloaded.value.headers.get("content-type") ?? inferMimetype(filename);
-  const headers = new Headers();
-  headers.set("Content-Type", contentType);
-  headers.set("X-File-Name", encodeURIComponent(filename));
-  headers.set("X-File-Mimetype", contentType);
-  if (contentLength) {
-    headers.set("Content-Length", contentLength);
-  }
-  return new Response(downloaded.value.body, { status: 200, headers });
+  return new Response(downloaded.value.body, {
+    status: 200,
+    headers: buildDownloadFileHeaders({ contentType, filename, contentLength }),
+  });
 });
 
 const initUpload$ = command(async ({ get, set }, signal: AbortSignal) => {

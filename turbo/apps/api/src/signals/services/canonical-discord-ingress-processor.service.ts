@@ -1,7 +1,3 @@
-import {
-  publishChatThreadMessageCreated$,
-  projectCommittedChatThreadSearch$,
-} from "./chat-event-publication.service";
 import { boolean, object } from "zod";
 import { discordIngressFailureSql } from "./discord-chat-ingress.service";
 import { parseRawRows } from "../../lib/db-raw-rows";
@@ -19,6 +15,7 @@ import {
   CANONICAL_INGRESS_STALE_AFTER_MS,
   CANONICAL_INGRESS_SWEEP_LIMIT,
   claimableRetryableIngressCondition,
+  createEnqueuedChannelChatScheduler,
   drainCanonicalIngressRows,
   isRetryableIngressSystemErrorCode,
   resolveAndEnqueueIntegrationChatInput$,
@@ -41,7 +38,13 @@ import { DiscordIngressFailure } from "../../lib/discord-ingress-failure";
 import { discordMessageUrl } from "../../lib/discord-message";
 import { safeSqlStateCode } from "../../lib/pg-errors";
 import { nowDate } from "../../lib/time";
+import { waitUntil } from "../context/wait-until";
 import { writeDb$ } from "../external/db";
+import { publishThreadListChanged } from "../external/realtime";
+import {
+  projectCommittedChatThreadSearch$,
+  publishChatThreadMessageCreated$,
+} from "./chat-event-publication.service";
 import {
   discordClient,
   type DiscordApiResult,
@@ -53,9 +56,7 @@ import {
   fetchDiscordAttachment,
   type DiscordAttachmentDownload,
 } from "../external/discord-file-fetcher";
-import { publishThreadListChanged } from "../external/realtime";
 import { safeJsonParse, settle, settleIncludingAbort } from "../utils";
-import { waitUntil } from "../context/wait-until";
 import {
   canonicalInputContentType,
   canonicalInputMessageFiles,
@@ -70,17 +71,10 @@ import {
   type CanonicalInputAsset,
 } from "./canonical-asset.service";
 import { createChatEventSourcePart } from "./chat-event-annotation.service";
-import { touchNativeChatThread$ } from "./native-chat-event-write.service";
 import {
   type DiscordChatEventContext,
   prepareChatEvent,
 } from "./chat-event.service";
-import { chatQueueWaitNotice$ } from "./chat-queue-wait-notice";
-import {
-  pickEnqueuedChatThread$,
-  enqueuedChatQueueWaitReason$,
-  notifyRunningChatRunOfPendingInput$,
-} from "./chat-thread-queue-drain.service";
 import { createUserMessageDocument } from "./chat-user-message.service";
 import {
   requireDiscordConversationAccess$,
@@ -1249,35 +1243,6 @@ const finishRecordedIngressFailure$ = command(
   },
 );
 
-const sendIngressQueueWaitNotice$ = command(
-  async (
-    { set },
-    args: Omit<DiscordIngressNotice, "content"> & {
-      readonly userId: string;
-      readonly orgId: string;
-      readonly chatThreadId: string;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const { orgId, chatThreadId, userId, ...target } = args;
-    const pick = await set(
-      enqueuedChatQueueWaitReason$,
-      { orgId, chatThreadId, eventId: target.ingressId },
-      signal,
-    );
-    const content = await set(
-      chatQueueWaitNotice$,
-      pick.reason,
-      orgId,
-      userId,
-      signal,
-    );
-    if (content) {
-      await set(sendDiscordIngressNotice$, { ...target, content }, signal);
-    }
-  },
-);
-
 const claimDiscordIngress$ = command(
   async ({ set }, ingressId: string, signal: AbortSignal) => {
     const plan = discordIngressClaimWritePlan(ingressId);
@@ -1289,6 +1254,27 @@ const claimDiscordIngress$ = command(
     signal.throwIfAborted();
     return claimed ? { ...claimed, claimToken: plan.claimToken } : null;
   },
+);
+
+const sendDiscordQueueWaitNotice$ = command(
+  async (
+    { set },
+    target: {
+      readonly ingressId: string;
+      readonly connectionId: string;
+      readonly channelId: string;
+    },
+    content: string | null,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    if (content) {
+      await set(sendDiscordIngressNotice$, { ...target, content }, signal);
+    }
+  },
+);
+
+const scheduleDiscordChannelChat$ = createEnqueuedChannelChatScheduler(
+  sendDiscordQueueWaitNotice$,
 );
 
 export const processCanonicalDiscordIngress$ = command(
@@ -1339,82 +1325,23 @@ export const processCanonicalDiscordIngress$ = command(
       return false;
     }
     const ingress = result.value;
-    waitUntil(
-      (async () => {
-        const picked = await settle(
-          set(
-            pickEnqueuedChatThread$,
-            {
-              orgId: ingress.orgId,
-              chatThreadId: ingress.chatThreadId,
-            },
-            signal,
-          ),
-        );
-        await set(
-          touchNativeChatThread$,
-          {
-            chatThreadId: ingress.chatThreadId,
-            createdAt: ingress.createdAt,
-            eventId: args.ingressId,
-            authorizedScope: { userId: ingress.userId, orgId: ingress.orgId },
-          },
-          signal,
-        );
-        await publishThreadListChanged({
-          userId: ingress.userId,
-          orgId: ingress.orgId,
-        });
-        waitUntil(
-          set(
-            projectCommittedChatThreadSearch$,
-            {
-              userId: ingress.userId,
-              orgId: ingress.orgId,
-              threadId: ingress.chatThreadId,
-            },
-            signal,
-          ),
-        );
-        await set(
-          publishChatThreadMessageCreated$,
-          {
-            userId: ingress.userId,
-            orgId: ingress.orgId,
-            threadId: ingress.chatThreadId,
-          },
-          signal,
-        );
-        const noticed = await settle(
-          set(
-            sendIngressQueueWaitNotice$,
-            {
-              ingressId: args.ingressId,
-              connectionId: ingress.connectionId,
-              channelId: ingress.destinationChannelId,
-              orgId: ingress.orgId,
-              userId: ingress.userId,
-              chatThreadId: ingress.chatThreadId,
-            },
-            signal,
-          ),
-        );
-        if (!picked.ok && !noticed.ok) {
-          throw new AggregateError(
-            [picked.error, noticed.error],
-            "Enqueued chat thread pick and wait notice failed",
-          );
-        }
-        if (!picked.ok) {
-          throw picked.error;
-        }
-        if (!noticed.ok) {
-          throw noticed.error;
-        }
-      })(),
-    );
-    waitUntil(
-      set(notifyRunningChatRunOfPendingInput$, ingress.chatThreadId, signal),
+    set(
+      scheduleDiscordChannelChat$,
+      {
+        orgId: ingress.orgId,
+        userId: ingress.userId,
+        chatThreadId: ingress.chatThreadId,
+        createdAt: ingress.createdAt,
+        eventId: args.ingressId,
+        authorizedScope: { userId: ingress.userId, orgId: ingress.orgId },
+        propagateThreadListError: true,
+        waitPayload: {
+          ingressId: args.ingressId,
+          connectionId: ingress.connectionId,
+          channelId: ingress.destinationChannelId,
+        },
+      },
+      signal,
     );
     return true;
   },

@@ -242,17 +242,19 @@ export const loadIntegrationModelChoices$ = command(
   },
 );
 
+export interface SaveIntegrationModelChoiceArgs extends ModelRecoveryIdentity {
+  readonly model: string;
+  readonly expectedModelState: {
+    readonly selectedModel: string;
+    readonly updatedAt: string;
+  };
+}
+
 /** A validated recovery choice continues the failed request on its original integration. */
 export const saveIntegrationModelChoice$ = command(
   async (
     { get, set },
-    args: ModelRecoveryIdentity & {
-      readonly model: string;
-      readonly expectedModelState: {
-        readonly selectedModel: string;
-        readonly updatedAt: string;
-      };
-    },
+    args: SaveIntegrationModelChoiceArgs,
     signal: AbortSignal,
   ): Promise<{
     readonly message: string;

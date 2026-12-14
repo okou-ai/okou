@@ -1,7 +1,13 @@
+import { randomUUID } from "node:crypto";
 import type { ModelSettings } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
+import { command, type Command } from "ccstate";
 import { getTableColumns, sql, type SQL, type WithSubquery } from "drizzle-orm";
+import type { ZodType } from "zod";
 import { explicitModelSettings } from "@okouai/core/auto-run-model";
+import { parseRawRows } from "../../lib/db-raw-rows";
+import { writeDb$ } from "../external/db";
+import { loadNewChatThreadDefaults$ } from "./chat-thread-defaults.service";
 import type { DefaultModelFirstPin } from "./model-selection.service";
 import {
   chatThreadEventInsertSql,
@@ -125,5 +131,68 @@ export function integrationRouteAndThreadCreationSql(args: {
     cte: sql`${routeCte} AS (${args.routeInsertSql}), ${threadCte} AS (${insertedThread})`,
     gate: sql`EXISTS (SELECT 1 FROM ${threadCte})`,
     result: args.resultSql,
+  });
+}
+
+/**
+ * The unique route and its new thread/event commit in this command alone.
+ * One `INSERT … ON CONFLICT DO NOTHING` decides a concurrent create; the loser
+ * reads the committed winner once. The thread row is inserted by the same
+ * statement only when the route insert wins.
+ */
+export function createEnsureIntegrationChatThreadRoute<
+  TArgs extends IntegrationChatThreadCreation,
+  TRow,
+>(config: {
+  readonly routeCteName: string;
+  readonly threadCteName: string;
+  readonly resultSql: SQL;
+  readonly schema: ZodType<TRow>;
+  readonly conflictErrorMessage: string;
+  readonly readRoute$: Command<Promise<TRow | undefined>, [TArgs, AbortSignal]>;
+  readonly routeInsertSql$: Command<SQL, [TArgs, string]>;
+  readonly syncRoute$?: Command<Promise<TRow>, [TRow, TArgs, AbortSignal]>;
+}): Command<Promise<TRow>, [TArgs, AbortSignal]> {
+  return command(async ({ set }, args: TArgs, signal: AbortSignal) => {
+    const defaults = await set(
+      loadNewChatThreadDefaults$,
+      { orgId: args.orgId, userId: args.userId },
+      signal,
+    );
+    let route = await set(config.readRoute$, args, signal);
+    signal.throwIfAborted();
+    if (!route) {
+      const thread = integrationChatThreadValues(args, randomUUID(), defaults);
+      const [inserted] = parseRawRows(
+        config.schema,
+        await set(writeDb$).execute(
+          integrationRouteAndThreadCreationSql({
+            orgId: args.orgId,
+            thread,
+            routeCteName: config.routeCteName,
+            threadCteName: config.threadCteName,
+            routeInsertSql: set(config.routeInsertSql$, args, thread.id),
+            resultSql: config.resultSql,
+          }),
+        ),
+      );
+      signal.throwIfAborted();
+      if (inserted) {
+        return inserted;
+      }
+      // ON CONFLICT waited for the winner's commit. A new statement sees it;
+      // the losing statement's original snapshot cannot resolve that winner.
+      const winner = await set(config.readRoute$, args, signal);
+      signal.throwIfAborted();
+      if (!winner) {
+        throw new Error(config.conflictErrorMessage);
+      }
+      route = winner;
+    }
+    const resolved = config.syncRoute$
+      ? await set(config.syncRoute$, route, args, signal)
+      : route;
+    signal.throwIfAborted();
+    return resolved;
   });
 }

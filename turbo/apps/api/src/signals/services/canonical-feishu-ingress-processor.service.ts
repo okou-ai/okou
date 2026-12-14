@@ -1,8 +1,4 @@
 import { getMemberRoleAndUpdateCache$ } from "./auth.service";
-import {
-  publishChatThreadMessageCreated$,
-  projectCommittedChatThreadSearch$,
-} from "./chat-event-publication.service";
 import { addFeishuThinkingReaction$ } from "./feishu-thinking-indicator.service";
 import type { FeishuPlatform } from "@okouai/api-contracts/contracts/feishu-platform";
 import { feishuChatIngress } from "@okouai/db/schema/feishu-chat-ingress";
@@ -29,19 +25,9 @@ import {
   loadFeishuInstallationContext$,
   readFeishuIngressHistory,
 } from "../external/feishu-client";
-import {
-  publishThreadListChangedSafely,
-  publishUserSignal,
-} from "../external/realtime";
+import { publishUserSignal } from "../external/realtime";
 import { settle } from "../utils";
-import { waitUntil } from "../context/wait-until";
 import { createChatEventSourcePart } from "./chat-event-annotation.service";
-import { chatQueueWaitNotice$ } from "./chat-queue-wait-notice";
-import {
-  pickEnqueuedChatThread$,
-  enqueuedChatQueueWaitReason$,
-  notifyRunningChatRunOfPendingInput$,
-} from "./chat-thread-queue-drain.service";
 import { createUserMessageDocument } from "./chat-user-message.service";
 import {
   ensureFeishuChatThreadRoute$,
@@ -69,6 +55,7 @@ import {
 import {
   CANONICAL_INGRESS_STALE_AFTER_MS,
   CANONICAL_INGRESS_SWEEP_LIMIT,
+  createEnqueuedChannelChatScheduler,
   drainCanonicalIngressRows,
   resolveAndEnqueueIntegrationChatInput$,
 } from "./integration-chat-queue.service";
@@ -81,7 +68,6 @@ import {
   type IntegrationInputFile,
 } from "./integration-input-assets.service";
 import { resolveDefaultModelFirstPin$ } from "./model-selection.service";
-import { touchNativeChatThread$ } from "./native-chat-event-write.service";
 import { resolveOptionalChatEnrichment } from "./queued-launch-enrichment.service";
 
 const L = logger("CanonicalFeishuIngressProcessor");
@@ -470,58 +456,6 @@ const persistCanonicalFeishuIngress$ = command(
   },
 );
 
-/** Tell the sender when their message waits for an org run slot. */
-const notifyFeishuChatQueueWait$ = command(
-  async (
-    { set },
-    args: {
-      readonly ingressId: string;
-      readonly message: CanonicalFeishuInboundMessage;
-      readonly userId: string;
-      readonly orgId: string;
-      readonly chatThreadId: string;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const pick = await set(
-      enqueuedChatQueueWaitReason$,
-      {
-        orgId: args.orgId,
-        chatThreadId: args.chatThreadId,
-        eventId: args.ingressId,
-      },
-      signal,
-    );
-    const notice = await set(
-      chatQueueWaitNotice$,
-      pick.reason,
-      args.orgId,
-      args.userId,
-      signal,
-    );
-    if (!notice) {
-      return;
-    }
-    const message = buildFeishuNoticeMessage({
-      title: "Waiting for a run slot",
-      text: notice,
-      kind: "warning",
-    });
-    await set(
-      deliverFeishuMessage$,
-      {
-        kind: "reply",
-        installationId: args.message.installationId,
-        messageId: args.message.messageId,
-        message,
-        replyInThread: true,
-        idempotencyKey: `queued-${args.ingressId}`,
-      },
-      signal,
-    );
-  },
-);
-
 const finishUnconnectedFeishuIngress$ = command(
   async (
     { set },
@@ -870,83 +804,61 @@ export const processCanonicalFeishuIngress$ = command(
     });
 
     const persisted = result.value;
-    waitUntil(
-      (async () => {
-        const picked = await settle(
-          set(
-            pickEnqueuedChatThread$,
-            {
-              orgId: persisted.orgId,
-              chatThreadId: persisted.chatThreadId,
-            },
-            signal,
-          ),
-        );
-        await set(
-          touchNativeChatThread$,
-          {
-            chatThreadId: persisted.chatThreadId,
-            createdAt: persisted.receivedAt,
-            eventId: args.ingressId,
-          },
-          signal,
-        );
-        await publishThreadListChangedSafely({
-          userId: persisted.userId,
-          orgId: persisted.orgId,
-        });
-        waitUntil(
-          set(
-            projectCommittedChatThreadSearch$,
-            {
-              userId: persisted.userId,
-              orgId: persisted.orgId,
-              threadId: persisted.chatThreadId,
-            },
-            signal,
-          ),
-        );
-        await set(
-          publishChatThreadMessageCreated$,
-          {
-            userId: persisted.userId,
-            orgId: persisted.orgId,
-            threadId: persisted.chatThreadId,
-          },
-          signal,
-        );
-        const noticed = await settle(
-          set(
-            notifyFeishuChatQueueWait$,
-            {
-              ingressId: args.ingressId,
-              message: persisted.message,
-              orgId: persisted.orgId,
-              userId: persisted.userId,
-              chatThreadId: persisted.chatThreadId,
-            },
-            signal,
-          ),
-        );
-        if (!picked.ok && !noticed.ok) {
-          throw new AggregateError(
-            [picked.error, noticed.error],
-            "Enqueued chat thread pick and wait notice failed",
-          );
-        }
-        if (!picked.ok) {
-          throw picked.error;
-        }
-        if (!noticed.ok) {
-          throw noticed.error;
-        }
-      })(),
-    );
-    waitUntil(
-      set(notifyRunningChatRunOfPendingInput$, persisted.chatThreadId, signal),
+    set(
+      scheduleFeishuChannelChat$,
+      {
+        orgId: persisted.orgId,
+        userId: persisted.userId,
+        chatThreadId: persisted.chatThreadId,
+        createdAt: persisted.receivedAt,
+        eventId: args.ingressId,
+        waitPayload: {
+          ingressId: args.ingressId,
+          installationId: persisted.message.installationId,
+          messageId: persisted.message.messageId,
+        },
+      },
+      signal,
     );
     return true;
   },
+);
+
+const sendFeishuQueueWaitNotice$ = command(
+  async (
+    { set },
+    target: {
+      readonly ingressId: string;
+      readonly installationId: string;
+      readonly messageId: string;
+    },
+    notice: string | null,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    if (!notice) {
+      return;
+    }
+    await set(
+      deliverFeishuMessage$,
+      {
+        kind: "reply",
+        installationId: target.installationId,
+        messageId: target.messageId,
+        message: buildFeishuNoticeMessage({
+          title: "Waiting for a run slot",
+          text: notice,
+          kind: "warning",
+        }),
+        replyInThread: true,
+        idempotencyKey: `queued-${target.ingressId}`,
+      },
+      signal,
+    );
+  },
+);
+
+const scheduleFeishuChannelChat$ = createEnqueuedChannelChatScheduler(
+  sendFeishuQueueWaitNotice$,
 );
 
 export const drainStaleCanonicalFeishuIngress$ = command(

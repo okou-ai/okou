@@ -1,19 +1,18 @@
-import { waitUntil } from "../context/wait-until";
-import { continueIntegrationRecovery$ } from "./integration-recovery-continuation.service";
 import { command } from "ccstate";
 import { literal, object, string } from "zod";
 import {
   buildFeishuModelPickerMessage,
   buildFeishuNoticeMessage,
 } from "../../lib/feishu-message-card";
-import { integrationModelRecoveryIdentity$ } from "./integration-model-recovery-access.service";
 import {
-  loadIntegrationModelChoices$,
   MODEL_RECOVERY_ACTION,
   MODEL_RECOVERY_STALE,
   modelRecoveryStateSchema,
-  saveIntegrationModelChoice$,
 } from "./integration-model-recovery.service";
+import {
+  loadIntegrationModelRecoveryChoices$,
+  saveAndContinueIntegrationModelChoice$,
+} from "./integration-recovery-continuation.service";
 
 const actionSchema = object({
   operator: object({ open_id: string().min(1) }),
@@ -42,8 +41,8 @@ export const handleFeishuModelRecovery$ = command(
       });
     }
     const action = parsed.data;
-    const identity = await set(
-      integrationModelRecoveryIdentity$,
+    const recovery = await set(
+      loadIntegrationModelRecoveryChoices$,
       {
         channel: "feishu",
         eventId: action.action.value.eventId,
@@ -53,36 +52,30 @@ export const handleFeishuModelRecovery$ = command(
       },
       signal,
     );
-    const recovery = identity
-      ? await set(loadIntegrationModelChoices$, identity, signal)
-      : null;
-    if (!identity || !recovery) {
+    if (!recovery) {
       return Response.json({
         toast: { type: "error", content: MODEL_RECOVERY_STALE },
       });
     }
     if (action.action.option !== undefined) {
       const state = modelRecoveryStateSchema.safeParse(action.action.value);
-      const saved = state.success
+      const message = state.success
         ? await set(
-            saveIntegrationModelChoice$,
+            saveAndContinueIntegrationModelChoice$,
             {
-              ...identity,
+              ...recovery,
               model: action.action.option,
               expectedModelState: state.data,
             },
             signal,
           )
-        : { message: MODEL_RECOVERY_STALE, input: null };
-      if (saved.input) {
-        waitUntil(set(continueIntegrationRecovery$, saved.input, signal));
-      }
+        : MODEL_RECOVERY_STALE;
       return Response.json({
         card: {
           type: "raw",
           data: buildFeishuNoticeMessage({
             title: "Model selection",
-            text: saved.message,
+            text: message,
           }).content,
         },
       });

@@ -131,42 +131,51 @@ export function discordMemberRole(
   });
 }
 
+async function loadVerifiedBindings(
+  db: ReturnType<typeof db$.read>,
+  clerk: ReturnType<typeof clerk$.read>,
+  where: SQL,
+): Promise<DiscordVerifiedBinding[]> {
+  if (!getDiscordAppConfig()) {
+    return [];
+  }
+  const readPlan = verifiedBindingReadPlan(where);
+  const rows = await db
+    .select(readPlan.columns)
+    .from(readPlan.from)
+    .innerJoin(readPlan.join, readPlan.joinCondition)
+    .where(readPlan.where);
+  const result: DiscordVerifiedBinding[] = [];
+  for (const row of rows) {
+    const membership = await settle(
+      clerk.organizations.getOrganizationMembershipList({
+        organizationId: row.orgId,
+        userId: [row.userId],
+        limit: 1,
+      }),
+    );
+    if (!membership.ok) {
+      if (isClerkResourceNotFound(membership.error)) {
+        continue;
+      }
+      throw membership.error;
+    }
+    const binding = discordBindingFromMemberships(row, membership.value.data);
+    if (binding) {
+      result.push(binding);
+    }
+  }
+  return result;
+}
+
 function createVerifiedBindings(
   where$: Computed<Promise<SQL | null>>,
 ): Computed<Promise<DiscordVerifiedBinding[]>> {
   return computed(async (get) => {
     const where = await get(where$);
-    if (!where || !getDiscordAppConfig()) {
-      return [];
-    }
-    const db = get(db$);
-    const readPlan = verifiedBindingReadPlan(where);
-    const rows = await db
-      .select(readPlan.columns)
-      .from(readPlan.from)
-      .innerJoin(readPlan.join, readPlan.joinCondition)
-      .where(readPlan.where);
-    const result: DiscordVerifiedBinding[] = [];
-    for (const row of rows) {
-      const membership = await settle(
-        get(clerk$).organizations.getOrganizationMembershipList({
-          organizationId: row.orgId,
-          userId: [row.userId],
-          limit: 1,
-        }),
-      );
-      if (!membership.ok) {
-        if (isClerkResourceNotFound(membership.error)) {
-          continue;
-        }
-        throw membership.error;
-      }
-      const binding = discordBindingFromMemberships(row, membership.value.data);
-      if (binding) {
-        result.push(binding);
-      }
-    }
-    return result;
+    return where
+      ? await loadVerifiedBindings(get(db$), get(clerk$), where)
+      : [];
   });
 }
 
@@ -216,38 +225,11 @@ function discordSenderBindings(
 /** Fresh action-time reads retain their callers' complete-read abort boundary. */
 export const readDiscordSenderBindings$ = command(
   async ({ get }, discordUserId: string) => {
-    const where = discordSenderBindingWhere(discordUserId);
-    if (!getDiscordAppConfig()) {
-      return [];
-    }
-    const db = get(db$);
-    const readPlan = verifiedBindingReadPlan(where);
-    const rows = await db
-      .select(readPlan.columns)
-      .from(readPlan.from)
-      .innerJoin(readPlan.join, readPlan.joinCondition)
-      .where(readPlan.where);
-    const result: DiscordVerifiedBinding[] = [];
-    for (const row of rows) {
-      const membership = await settle(
-        get(clerk$).organizations.getOrganizationMembershipList({
-          organizationId: row.orgId,
-          userId: [row.userId],
-          limit: 1,
-        }),
-      );
-      if (!membership.ok) {
-        if (isClerkResourceNotFound(membership.error)) {
-          continue;
-        }
-        throw membership.error;
-      }
-      const binding = discordBindingFromMemberships(row, membership.value.data);
-      if (binding) {
-        result.push(binding);
-      }
-    }
-    return result;
+    return await loadVerifiedBindings(
+      get(db$),
+      get(clerk$),
+      discordSenderBindingWhere(discordUserId),
+    );
   },
 );
 
@@ -290,24 +272,34 @@ function discordDmBindingFromChoice(
   return { kind: "selection-required", bindings };
 }
 
+async function resolveDiscordDmBinding(
+  db: ReturnType<typeof db$.read>,
+  discordUserId: string,
+  bindings: DiscordVerifiedBinding[],
+): Promise<DiscordDmBindingResult> {
+  if (bindings.length === 0) {
+    return { kind: "not-connected" };
+  }
+  const [choice] = await db
+    .select()
+    .from(discordUserDmPreferences)
+    .where(eq(discordUserDmPreferences.discordUserId, discordUserId));
+  return discordDmBindingFromChoice(bindings, choice);
+}
+
 function discordDmBinding(
   input: Computed<Promise<string | null>>,
 ): Computed<Promise<DiscordDmBindingResult>> {
   const bindings$ = discordSenderBindings(input);
   return computed(async (get): Promise<DiscordDmBindingResult> => {
     const discordUserId = await get(input);
-    if (discordUserId === null) {
-      return { kind: "not-connected" };
-    }
-    const bindings = await get(bindings$);
-    if (bindings.length === 0) {
-      return { kind: "not-connected" };
-    }
-    const [choice] = await get(db$)
-      .select()
-      .from(discordUserDmPreferences)
-      .where(eq(discordUserDmPreferences.discordUserId, discordUserId));
-    return discordDmBindingFromChoice(bindings, choice);
+    return discordUserId === null
+      ? { kind: "not-connected" }
+      : await resolveDiscordDmBinding(
+          get(db$),
+          discordUserId,
+          await get(bindings$),
+        );
   });
 }
 
@@ -316,15 +308,11 @@ export const readDiscordDmBinding$ = command(
     { get, set },
     discordUserId: string,
   ): Promise<DiscordDmBindingResult> => {
-    const bindings = await set(readDiscordSenderBindings$, discordUserId);
-    if (bindings.length === 0) {
-      return { kind: "not-connected" };
-    }
-    const [choice] = await get(db$)
-      .select()
-      .from(discordUserDmPreferences)
-      .where(eq(discordUserDmPreferences.discordUserId, discordUserId));
-    return discordDmBindingFromChoice(bindings, choice);
+    return await resolveDiscordDmBinding(
+      get(db$),
+      discordUserId,
+      await set(readDiscordSenderBindings$, discordUserId),
+    );
   },
 );
 

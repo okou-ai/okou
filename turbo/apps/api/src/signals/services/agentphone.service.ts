@@ -1,7 +1,3 @@
-import {
-  publishChatThreadMessageCreated$,
-  projectCommittedChatThreadSearch$,
-} from "./chat-event-publication.service";
 import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
 import { GET_STARTED_REWARDS_CHANGED_EVENT } from "@okouai/api-contracts/contracts/get-started";
 import { BRAND_PRESENTATION } from "@okouai/core/brand-presentation";
@@ -37,10 +33,7 @@ import {
 } from "../external/agentphone-client";
 import { db$, writeDb$ } from "../external/db";
 import { clerk$, isClerkResourceNotFound } from "../external/clerk";
-import {
-  publishThreadListChangedSafely,
-  publishUserSignal,
-} from "../external/realtime";
+import { publishUserSignal } from "../external/realtime";
 import { safeUrlParse, settle, tapError } from "../utils";
 import {
   AGENTPHONE_TYPING_REQUEST_TIMEOUT_MS,
@@ -66,14 +59,11 @@ import {
   type AgentPhoneUserLink,
 } from "./agentphone-shared.service";
 import { createChatEventSourcePart } from "./chat-event-annotation.service";
-import { chatQueueWaitNotice$ } from "./chat-queue-wait-notice";
-import {
-  enqueuedChatQueueWaitReason$,
-  notifyRunningChatRunOfPendingInput$,
-  pickEnqueuedChatThread$,
-} from "./chat-thread-queue-drain.service";
 import { createUserMessageDocument } from "./chat-user-message.service";
-import { resolveAndEnqueueIntegrationChatInput$ } from "./integration-chat-queue.service";
+import {
+  createEnqueuedChannelChatScheduler,
+  resolveAndEnqueueIntegrationChatInput$,
+} from "./integration-chat-queue.service";
 import {
   canonicalInputFilePrompt,
   integrationInputMessageFiles,
@@ -82,7 +72,6 @@ import {
   type IntegrationInputFile,
 } from "./integration-input-assets.service";
 import { resolveDefaultModelFirstPin$ } from "./model-selection.service";
-import { touchNativeChatThread$ } from "./native-chat-event-write.service";
 import { resolveOptionalChatEnrichment } from "./queued-launch-enrichment.service";
 const MAX_CONNECT_AGE_SECONDS = 600;
 const MAX_WEBHOOK_AGE_SECONDS = 300;
@@ -1464,94 +1453,23 @@ const runAgentForAgentPhone$ = command(
       return;
     }
 
-    waitUntil(
-      (async () => {
-        const picked = await settle(
-          set(
-            pickEnqueuedChatThread$,
-            {
-              orgId: args.userLink.orgId,
-              chatThreadId: persisted.chatThreadId,
-            },
-            signal,
-          ),
-        );
-        await set(
-          touchNativeChatThread$,
-          {
-            chatThreadId: persisted.chatThreadId,
-            createdAt: new Date(args.apiStartTime),
-            eventId: persisted.chatEventId,
-          },
-          signal,
-        );
-        await publishThreadListChangedSafely({
-          userId: args.userLink.userId,
-          orgId: args.userLink.orgId,
-        });
-        waitUntil(
-          set(
-            projectCommittedChatThreadSearch$,
-            {
-              userId: args.userLink.userId,
-              orgId: args.userLink.orgId,
-              threadId: persisted.chatThreadId,
-            },
-            signal,
-          ),
-        );
-        await set(
-          publishChatThreadMessageCreated$,
-          {
-            userId: args.userLink.userId,
-            orgId: args.userLink.orgId,
-            threadId: persisted.chatThreadId,
-          },
-          signal,
-        );
-        const noticed = await settle(
-          (async () => {
-            const pick = await set(
-              enqueuedChatQueueWaitReason$,
-              {
-                orgId: args.userLink.orgId,
-                chatThreadId: persisted.chatThreadId,
-                eventId: persisted.chatEventId,
-              },
-              signal,
-            );
-            await set(
-              replyAgentPhoneChatQueueWait$,
-              args.event,
-              await set(
-                chatQueueWaitNotice$,
-                pick.reason,
-                pick.orgId,
-                args.userLink.userId,
-                signal,
-              ),
-              signal,
-            );
-          })(),
-        );
-        if (!picked.ok && !noticed.ok) {
-          throw new AggregateError(
-            [picked.error, noticed.error],
-            "Enqueued chat thread pick and wait notice failed",
-          );
-        }
-        if (!picked.ok) {
-          throw picked.error;
-        }
-        if (!noticed.ok) {
-          throw noticed.error;
-        }
-      })(),
-    );
-    waitUntil(
-      set(notifyRunningChatRunOfPendingInput$, persisted.chatThreadId, signal),
+    set(
+      scheduleAgentPhoneChannelChat$,
+      {
+        orgId: args.userLink.orgId,
+        userId: args.userLink.userId,
+        chatThreadId: persisted.chatThreadId,
+        createdAt: new Date(args.apiStartTime),
+        eventId: persisted.chatEventId,
+        waitPayload: args.event,
+      },
+      signal,
     );
   },
+);
+
+const scheduleAgentPhoneChannelChat$ = createEnqueuedChannelChatScheduler(
+  replyAgentPhoneChatQueueWait$,
 );
 
 export const handleAgentPhoneMessage$ = command(

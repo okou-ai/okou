@@ -1,8 +1,3 @@
-import {
-  publishChatThreadMessageCreated$,
-  projectCommittedChatThreadSearch$,
-} from "./chat-event-publication.service";
-import { touchNativeChatThread$ } from "./native-chat-event-write.service";
 import { writeDb$ } from "../external/db";
 import { reconcileWechatThreadTyping$ } from "./wechat-thread-typing.service";
 import { loadNewChatThreadDefaults$ } from "./chat-thread-defaults.service";
@@ -20,7 +15,6 @@ import {
 } from "./integration-input-assets.service";
 import { isWechatOwnerMessage, wechatEventId } from "./wechat-message-identity";
 import { queuedChatThreads } from "@okouai/db/schema/queued-chat-thread";
-import { publishThreadListChangedSafely } from "../external/realtime";
 import { randomUUID } from "node:crypto";
 import { command } from "ccstate";
 import { and, eq, sql } from "drizzle-orm";
@@ -40,7 +34,10 @@ import {
   integrationChatThreadValues,
   integrationRouteAndThreadCreationSql,
 } from "./integration-chat-thread-publication";
-import { integrationModelReplacementSql } from "./integration-chat-queue.service";
+import {
+  integrationModelReplacementSql,
+  publishCommittedChannelChatThread$,
+} from "./integration-chat-queue.service";
 import { resolveEnqueuedChatInputModel$ } from "./chat-input-model.service";
 import {
   createUserMessageDocument,
@@ -391,8 +388,9 @@ export const receiveWechatMessage$ = command(
         ),
       );
       await set(
-        touchNativeChatThread$,
+        publishCommittedChannelChatThread$,
         {
+          ...owner,
           chatThreadId: threadId,
           createdAt: currentTime,
           eventId: id,
@@ -400,17 +398,6 @@ export const receiveWechatMessage$ = command(
         },
         signal,
       );
-      await publishThreadListChangedSafely(owner);
-      signal.throwIfAborted();
-      waitUntil(
-        set(projectCommittedChatThreadSearch$, { ...owner, threadId }, signal),
-      );
-      await set(
-        publishChatThreadMessageCreated$,
-        { ...owner, threadId },
-        signal,
-      );
-      signal.throwIfAborted();
     }
 
     await set(notifyRunningChatRunOfPendingInput$, threadId, signal);

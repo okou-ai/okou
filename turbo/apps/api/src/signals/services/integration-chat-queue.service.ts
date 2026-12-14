@@ -9,7 +9,7 @@ import { chatTelegramContext } from "@okouai/db/schema/chat-telegram-context";
 import { discordChatIngress } from "@okouai/db/schema/discord-chat-ingress";
 import { feishuChatIngress } from "@okouai/db/schema/feishu-chat-ingress";
 import { slackChatIngress } from "@okouai/db/schema/slack-chat-ingress";
-import { command } from "ccstate";
+import { command, type Command } from "ccstate";
 import { randomUUID } from "node:crypto";
 import {
   eq,
@@ -35,7 +35,23 @@ import {
 } from "@okouai/db/schema/chat-thread-event";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { nowDate } from "../../lib/time";
+import { waitUntil } from "../context/wait-until";
+import {
+  publishThreadListChanged,
+  publishThreadListChangedSafely,
+} from "../external/realtime";
 import { settle } from "../utils";
+import {
+  projectCommittedChatThreadSearch$,
+  publishChatThreadMessageCreated$,
+} from "./chat-event-publication.service";
+import { chatQueueWaitNotice$ } from "./chat-queue-wait-notice";
+import {
+  enqueuedChatQueueWaitReason$,
+  notifyRunningChatRunOfPendingInput$,
+  pickEnqueuedChatThread$,
+} from "./chat-thread-queue-drain.service";
+import { touchNativeChatThread$ } from "./native-chat-event-write.service";
 import { prepareChatEvent } from "./chat-event.service";
 import {
   resolveEnqueuedChatInputModel$,
@@ -450,3 +466,135 @@ export const resolveAndEnqueueIntegrationChatInput$ = command(
     );
   },
 );
+
+export interface ChannelChatThreadCommit {
+  readonly orgId: string;
+  readonly userId: string;
+  readonly chatThreadId: string;
+  readonly createdAt: Date;
+  readonly eventId: string;
+  readonly authorizedScope?: {
+    readonly userId: string;
+    readonly orgId: string;
+  };
+  readonly propagateThreadListError?: boolean;
+}
+
+export const publishCommittedChannelChatThread$ = command(
+  async (
+    { set },
+    args: ChannelChatThreadCommit,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    await set(
+      touchNativeChatThread$,
+      {
+        chatThreadId: args.chatThreadId,
+        createdAt: args.createdAt,
+        eventId: args.eventId,
+        ...(args.authorizedScope
+          ? { authorizedScope: args.authorizedScope }
+          : {}),
+      },
+      signal,
+    );
+    const owner = { userId: args.userId, orgId: args.orgId };
+    if (args.propagateThreadListError) {
+      await publishThreadListChanged(owner);
+    } else {
+      await publishThreadListChangedSafely(owner);
+    }
+    signal.throwIfAborted();
+    waitUntil(
+      set(
+        projectCommittedChatThreadSearch$,
+        { ...owner, threadId: args.chatThreadId },
+        signal,
+      ),
+    );
+    await set(
+      publishChatThreadMessageCreated$,
+      { ...owner, threadId: args.chatThreadId },
+      signal,
+    );
+    signal.throwIfAborted();
+  },
+);
+
+export function createEnqueuedChannelChatScheduler<TWaitPayload>(
+  onWaitNotice$: Command<
+    Promise<void>,
+    [payload: TWaitPayload, notice: string | null, signal: AbortSignal]
+  >,
+): Command<
+  void,
+  [
+    args: ChannelChatThreadCommit & { readonly waitPayload: TWaitPayload },
+    signal: AbortSignal,
+  ]
+> {
+  const runFollowUp$ = command(
+    async (
+      { set },
+      args: ChannelChatThreadCommit & { readonly waitPayload: TWaitPayload },
+      signal: AbortSignal,
+    ): Promise<void> => {
+      const picked = await settle(
+        set(
+          pickEnqueuedChatThread$,
+          { orgId: args.orgId, chatThreadId: args.chatThreadId },
+          signal,
+        ),
+      );
+      signal.throwIfAborted();
+      await set(publishCommittedChannelChatThread$, args, signal);
+      const noticed = await settle(
+        (async () => {
+          const pick = await set(
+            enqueuedChatQueueWaitReason$,
+            {
+              orgId: args.orgId,
+              chatThreadId: args.chatThreadId,
+              eventId: args.eventId,
+            },
+            signal,
+          );
+          const notice = await set(
+            chatQueueWaitNotice$,
+            pick.reason,
+            pick.orgId,
+            args.userId,
+            signal,
+          );
+          await set(onWaitNotice$, args.waitPayload, notice, signal);
+        })(),
+      );
+      signal.throwIfAborted();
+      if (!picked.ok && !noticed.ok) {
+        throw new AggregateError(
+          [picked.error, noticed.error],
+          "Enqueued chat thread pick and wait notice failed",
+        );
+      }
+      if (!picked.ok) {
+        throw picked.error;
+      }
+      if (!noticed.ok) {
+        throw noticed.error;
+      }
+    },
+  );
+
+  return command(
+    (
+      { set },
+      args: ChannelChatThreadCommit & { readonly waitPayload: TWaitPayload },
+      signal: AbortSignal,
+    ): void => {
+      waitUntil(set(runFollowUp$, args, signal));
+      waitUntil(
+        set(notifyRunningChatRunOfPendingInput$, args.chatThreadId, signal),
+      );
+    },
+  );
+}

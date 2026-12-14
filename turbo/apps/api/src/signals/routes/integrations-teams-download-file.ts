@@ -6,6 +6,14 @@ import { and, eq } from "drizzle-orm";
 
 import { inferMimetype } from "../../lib/mimetype";
 import { isAllowedTeamsDownloadUrl } from "../../lib/teams-file-url";
+import {
+  buildDownloadFileHeaders,
+  filenameFromContentDisposition,
+  INTEGRATION_DOWNLOAD_MAX_BYTES,
+  jsonErrorResponse,
+  parseContentLength,
+  sanitizeDownloadFilename,
+} from "../../lib/uploads-constants";
 import type { AuthContext } from "../../types/auth";
 import { authContext$, organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
@@ -23,8 +31,6 @@ import {
   resolveTeamsMessageTarget$,
 } from "../services/teams-message-target.service";
 
-const MAX_FILE_SIZE_BYTES = 100 * 1024 * 1024;
-
 const EXTENSION_BY_CONTENT_TYPE: Readonly<Record<string, string>> = {
   "application/json": "json",
   "application/pdf": "pdf",
@@ -41,40 +47,10 @@ const EXTENSION_BY_CONTENT_TYPE: Readonly<Record<string, string>> = {
   "video/quicktime": "mov",
 };
 
-function jsonResponse(status: number, message: string, code: string): Response {
-  return Response.json({ error: { message, code } }, { status });
-}
-
-function parseContentLength(value: string | null): number | undefined {
-  if (!value) {
-    return undefined;
-  }
-  const size = Number(value);
-  return Number.isSafeInteger(size) && size >= 0 ? size : undefined;
-}
-
-function filenameFromContentDisposition(value: string | null): string | null {
-  if (!value) {
-    return null;
-  }
-
-  const utf8Match = value.match(/filename\*=UTF-8''([^;]+)/iu);
-  if (utf8Match?.[1]) {
-    return decodeFilename(utf8Match[1].trim());
-  }
-
-  const quotedMatch = value.match(/filename="([^"]+)"/iu);
-  return quotedMatch?.[1] ?? null;
-}
-
-function decodeFilename(value: string): string {
-  return safeUriComponentDecode(value) ?? value;
-}
-
 function filenameFromDownloadUrl(url: string): string | null {
   const parsed = new URL(url);
   const segment = parsed.pathname.split("/").filter(Boolean).pop();
-  return segment ? decodeFilename(segment) : null;
+  return segment ? (safeUriComponentDecode(segment) ?? segment) : null;
 }
 
 function extensionFromContentType(contentType: string | null): string | null {
@@ -85,10 +61,6 @@ function extensionFromContentType(contentType: string | null): string | null {
 function fallbackFilename(contentType: string | null): string {
   const extension = extensionFromContentType(contentType);
   return extension ? `teams-file.${extension}` : "teams-file";
-}
-
-function sanitizeDownloadFilename(filename: string): string {
-  return filename.trim().replace(/[/\\]/gu, "_").slice(0, 255) || "teams-file";
 }
 
 const downloadQuery$ = queryOf(integrationsTeamsDownloadFileContract.download);
@@ -160,6 +132,7 @@ function resolveFilename(args: {
       ) ??
       filenameFromDownloadUrl(args.payload.url) ??
       fallbackFilename(responseContentType),
+    "teams-file",
   );
 }
 
@@ -180,22 +153,16 @@ function downloadHeaders(
     payloadContentType ??
     response.headers.get("content-type") ??
     inferMimetype(filename);
-  const headers = new Headers({
-    "Content-Type": contentType,
-    "X-File-Name": encodeURIComponent(filename),
-    "X-File-Mimetype": contentType,
+  const headers = buildDownloadFileHeaders({
+    contentType,
+    filename,
+    contentLength: redirect ? null : response.headers.get("content-length"),
   });
   if (redirect) {
     headers.set("Location", response.headers.get("location")!);
     headers.set("Cache-Control", "private, no-store");
-  } else {
-    if (payload.id) {
-      headers.set("X-Teams-Attachment-ID", encodeURIComponent(payload.id));
-    }
-    const contentLength = response.headers.get("content-length");
-    if (contentLength) {
-      headers.set("Content-Length", contentLength);
-    }
+  } else if (payload.id) {
+    headers.set("X-Teams-Attachment-ID", encodeURIComponent(payload.id));
   }
   return headers;
 }
@@ -208,7 +175,7 @@ const authorizeTeamsDownload$ = command(
     const scoped = await get(teamsFilePayloadForRun$);
     signal.throwIfAborted();
     if (!scoped?.delivery) {
-      return jsonResponse(
+      return jsonErrorResponse(
         404,
         "Microsoft Teams file is unavailable to this run",
         "NOT_FOUND",
@@ -221,7 +188,7 @@ const authorizeTeamsDownload$ = command(
       installation.teamsTenantId !== scoped.file.tenantId ||
       installation.teamsTenantId !== scoped.delivery.tenantId
     ) {
-      return jsonResponse(
+      return jsonErrorResponse(
         404,
         "Microsoft Teams file is unavailable to this run",
         "NOT_FOUND",
@@ -239,7 +206,7 @@ const authorizeTeamsDownload$ = command(
       signal,
     );
     if ("status" in access) {
-      return jsonResponse(
+      return jsonErrorResponse(
         access.status,
         access.body.error.message,
         access.body.error.code,
@@ -252,7 +219,7 @@ const authorizeTeamsDownload$ = command(
 const download$ = command(async ({ get, set }, signal: AbortSignal) => {
   const input = get(downloadInput$);
   if (!input) {
-    return jsonResponse(400, "file_id is required", "BAD_REQUEST");
+    return jsonErrorResponse(400, "file_id is required", "BAD_REQUEST");
   }
 
   const payload = await set(authorizeTeamsDownload$, signal);
@@ -260,7 +227,7 @@ const download$ = command(async ({ get, set }, signal: AbortSignal) => {
     return payload;
   }
   if (!payload.downloadInfo && !isAllowedTeamsDownloadUrl(payload.url)) {
-    return jsonResponse(
+    return jsonErrorResponse(
       400,
       "Only Microsoft Teams file attachment URLs can be downloaded",
       "BAD_REQUEST",
@@ -281,7 +248,7 @@ const download$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   signal.throwIfAborted();
   if (downloadResult.kind === "teams-error") {
-    return jsonResponse(
+    return jsonErrorResponse(
       downloadResult.status === 404 ? 404 : 502,
       "Failed to download Microsoft Teams file",
       downloadResult.status === 404 ? "NOT_FOUND" : "BAD_GATEWAY",
@@ -297,14 +264,14 @@ const download$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   if (!downloadResponse.ok) {
     const status = downloadResponse.status === 404 ? 404 : 502;
-    return jsonResponse(
+    return jsonErrorResponse(
       status,
       `Failed to download Microsoft Teams file: ${downloadResponse.status}`,
       status === 404 ? "NOT_FOUND" : "BAD_GATEWAY",
     );
   }
   if (!downloadResponse.body) {
-    return jsonResponse(
+    return jsonErrorResponse(
       502,
       "Microsoft Teams download response has no body",
       "EMPTY_BODY",
@@ -315,18 +282,18 @@ const download$ = command(async ({ get, set }, signal: AbortSignal) => {
   const contentLengthBytes = parseContentLength(contentLength);
   if (
     contentLengthBytes !== undefined &&
-    contentLengthBytes > MAX_FILE_SIZE_BYTES
+    contentLengthBytes > INTEGRATION_DOWNLOAD_MAX_BYTES
   ) {
-    return jsonResponse(
+    return jsonErrorResponse(
       413,
-      `File exceeds maximum size of ${MAX_FILE_SIZE_BYTES} bytes`,
+      `File exceeds maximum size of ${INTEGRATION_DOWNLOAD_MAX_BYTES} bytes`,
       "PAYLOAD_TOO_LARGE",
     );
   }
 
   const responseContentType = downloadResponse.headers.get("content-type");
   if (responseContentType?.includes("text/html")) {
-    return jsonResponse(
+    return jsonErrorResponse(
       502,
       "Microsoft Teams returned an unexpected HTML file response",
       "BAD_GATEWAY",
