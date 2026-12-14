@@ -1551,3 +1551,111 @@ test("a malformed device approval URL explains why access cannot be granted", as
     within(dialog).getByText("This permission link is invalid or unavailable."),
   ).toBeInTheDocument();
 });
+
+test.each(["composer", "connections"])(
+  "opening a node from %s keeps the current chat and opens its Dashboard",
+  async (entry) => {
+    installMessageExperienceChat({
+      threadId: context.resourceId,
+      chatEvents: [],
+    });
+    mockResourceDevice();
+    mockResourceHost();
+    const path = `/chats/${context.resourceId}`;
+    await setupPage({
+      context,
+      path,
+      featureSwitches: {
+        [FeatureSwitchKey.RemoteNodeSidebar]: true,
+        [FeatureSwitchKey.ChatConnectionsSidebar]: entry === "connections",
+      },
+    });
+    if (entry === "connections") {
+      click(await findFastControl("button", "More actions"));
+      click(
+        await within(await screen.findByRole("menu")).findByText(
+          "Remote access",
+        ),
+      );
+    } else {
+      click(await findFastControl("button", "Connectors"));
+      click(await findFastControl("button", /Remote devices/));
+    }
+    click(await findFastControl("button", /Build Mac.*Online/));
+    const panel = await screen.findByRole("region", { name: "Build Mac" });
+    await within(panel).findByTitle("macOS · office");
+    expect(location.pathname).toBe(path);
+    click(await findFastControl("button", "Disconnect", panel));
+    await waitFor(() => {
+      expect(panel).not.toBeInTheDocument();
+    });
+  },
+);
+
+test("a rejected service grant can be retried from the expanded request without granting other services", async () => {
+  const link = new URL(authorizationLink(crypto.randomUUID()));
+  link.searchParams.set("remoteService", "exec");
+  const requests: unknown[] = [];
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: deviceId,
+          displayName: "Build Mac",
+          accessAllowed: false,
+          accessExpiresAt: null,
+          connections: [],
+          batchAccess: true,
+          services: [
+            {
+              service: "exec",
+              action: requests.length === 2 ? "allow" : "ask",
+              expiresAt: null,
+            },
+            { service: "fs", action: "deny", expiresAt: null },
+          ],
+        },
+      ],
+    });
+  });
+  context.mocks.api(
+    remoteDevicesContract.setServiceAccess,
+    ({ body, respond }) => {
+      requests.push(body);
+      if (requests.length === 1) {
+        return respond(503, {
+          error: { code: "UNAVAILABLE", message: "Unavailable" },
+        });
+      }
+      return respond(204);
+    },
+  );
+  installMessageExperienceChat({
+    threadId: context.resourceId,
+    chatEvents: [
+      {
+        id: "request",
+        role: "assistant",
+        content: link.href,
+        runId,
+        seqId: 1,
+        createdAt: "2026-11-26T06:00:00Z",
+      },
+    ],
+  });
+  await setupPage({ context, path: `/chats/${context.resourceId}` });
+  const card = await screen.findByTestId("remote-device-approval-card");
+  click(await findFastControl("button", "Remote device access", card));
+  const dialog = await screen.findByRole("dialog", { name: /Run commands/ });
+  await within(dialog).findByText(/Commands can still read and write files/);
+  click(await findFastControl("button", "Allow for 1 hour", dialog));
+  await within(dialog).findByText("Could not save the device change.");
+  click(await findFastControl("button", "Allow for 1 hour", dialog));
+  await within(card).findByText("Device access granted");
+  const approval = {
+    service: "exec",
+    action: "approve",
+    threadId: context.resourceId,
+  };
+  expect(requests).toStrictEqual([approval, approval]);
+});

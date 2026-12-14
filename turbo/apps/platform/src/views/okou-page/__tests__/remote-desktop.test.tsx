@@ -32,7 +32,9 @@ const pairingKey = Buffer.alloc(32).toString("base64url");
 // transport, cryptography, browser RFB decoder and display queue in the test.
 async function pairStream(stream: TestStream, purpose: string) {
   await stream.accept();
-  const reader = stream.body().readable.getReader();
+  const body = stream.body();
+  const reader = body.readable.getReader();
+  const writer = body.writable.getWriter();
   const client = (await reader.read()).value;
   if (!client) {
     throw new Error("Missing client key");
@@ -48,7 +50,7 @@ async function pairStream(stream: TestStream, purpose: string) {
       64,
     ),
   );
-  stream.send(host);
+  await writer.write(host);
   await reader.read();
   let sequence = 0;
   function send(payload: Uint8Array) {
@@ -63,26 +65,26 @@ async function pairStream(stream: TestStream, purpose: string) {
       cipher.final(),
       cipher.getAuthTag(),
     ]);
-    stream.send(record);
+    return writer.write(record);
   }
-  send(Buffer.alloc(0));
+  await send(Buffer.alloc(0));
   return { reader, send, receiveKey: key.subarray(0, 32) };
 }
 async function openScreen(stream: TestStream) {
   const { reader, send } = await pairStream(stream, "okou-vnc-v1");
   // RFB 3.8, security type None, ServerInit, 8 x 8 true colour.
-  send(Buffer.from("RFB 003.008\n"));
+  await send(Buffer.from("RFB 003.008\n"));
   await reader.read();
-  send(Uint8Array.of(1, 1));
+  await send(Uint8Array.of(1, 1));
   await reader.read();
-  send(Buffer.alloc(4));
+  await send(Buffer.alloc(4));
   await reader.read();
-  send(
+  await send(
     Buffer.from("000800082018000100ff00ff00ff1008000000000000000141", "hex"),
   );
   return () => {
     // A single solid RRE rectangle, 24 bytes including the update header.
-    send(
+    return send(
       Buffer.from("000000010000000000080008000000020000000011223300", "hex"),
     );
   };
@@ -102,7 +104,7 @@ async function listTerminals(stream: TestStream, peer: TerminalPeer) {
     const payload = Buffer.from(JSON.stringify(event));
     const size = Buffer.alloc(4);
     size.writeUInt32BE(payload.length);
-    send(Buffer.concat([size, payload]));
+    return send(Buffer.concat([size, payload]));
   }
   // The pairing confirmation consumed record zero.
   for (let sequence = 1; ; sequence++) {
@@ -127,7 +129,7 @@ async function listTerminals(stream: TestStream, peer: TerminalPeer) {
       "type" in request &&
       request.type === "list"
     ) {
-      publish({
+      await publish({
         type: "list",
         ids: peer.ids,
         titles: Object.fromEntries(
@@ -145,7 +147,7 @@ async function listTerminals(stream: TestStream, peer: TerminalPeer) {
         request.type === "attach"
       ) {
         peer.ids.shift();
-        publish({ type: "detached" });
+        await publish({ type: "detached" });
       }
       peer.requests.push(request);
     }
@@ -154,7 +156,7 @@ async function listTerminals(stream: TestStream, peer: TerminalPeer) {
 function arrangeDesktop(terminal?: TerminalPeer) {
   const nodeId = crypto.randomUUID();
   const ticketExp = Math.floor(now() / 1000) + 300;
-  const ready = context.mocks.deferred<() => void>();
+  const ready = context.mocks.deferred<() => Promise<void>>();
   context.mocks.api(
     terminal ? nodeTunnelContract.openTerminal : nodeTunnelContract.openDesktop,
     ({ respond }) => {
@@ -255,7 +257,7 @@ test("an authorized desktop starts with input enabled and measures only fresh sc
   );
   const draw = await ready;
   const before = canvas.imageDraws.length;
-  draw();
+  await draw();
   await waitFor(() => {
     expect(canvas.imageDraws.length).toBeGreaterThan(before);
   });

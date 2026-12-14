@@ -201,23 +201,22 @@ function RemoteDeviceApprovalLayout({
           "\n" +
           purpose
         : purpose;
+  const detail = (
+    <>
+      <DialogHeader className="pr-8 text-left">
+        <DialogTitle className="leading-snug break-words">{title}</DialogTitle>
+      </DialogHeader>
+      <div className="space-y-2" aria-busy={refreshing}>
+        <DialogDescription className="break-words whitespace-pre-line">
+          {reason}
+        </DialogDescription>
+        {status}
+      </div>
+      {actions && <DialogFooter>{actions}</DialogFooter>}
+    </>
+  );
   if (presentation === "dialog") {
-    return (
-      <>
-        <DialogHeader className="pr-8 text-left">
-          <DialogTitle className="leading-snug break-words">
-            {title}
-          </DialogTitle>
-        </DialogHeader>
-        <div className="space-y-2" aria-busy={refreshing}>
-          <DialogDescription className="break-words whitespace-pre-line">
-            {reason}
-          </DialogDescription>
-          {status}
-        </div>
-        {actions && <DialogFooter>{actions}</DialogFooter>}
-      </>
-    );
+    return detail;
   }
   return (
     <ChatCard
@@ -246,19 +245,9 @@ function RemoteDeviceApprovalLayout({
                   />
                 }
               >
-                {" "}
                 <ArrowUpRight size={16} />
               </DialogTrigger>
-              <DialogContent maxWidth="md">
-                <DialogHeader>
-                  <DialogTitle>{title}</DialogTitle>
-                </DialogHeader>
-                <DialogDescription className="whitespace-pre-line break-words">
-                  {reason}
-                </DialogDescription>
-                {status}
-                <DialogFooter>{actions}</DialogFooter>
-              </DialogContent>
+              <DialogContent maxWidth="md">{detail}</DialogContent>
             </Dialog>
             {actions}
           </div>
