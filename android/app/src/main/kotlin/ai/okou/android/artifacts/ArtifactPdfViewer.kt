@@ -88,6 +88,7 @@ import androidx.pdf.compose.PdfViewer
 import androidx.pdf.compose.rememberPdfViewerState
 import java.io.Closeable
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -382,13 +383,16 @@ internal fun PdfViewerPage(
         remember(documentKey, opener) {
             mutableStateOf<PdfDocumentLoadState>(PdfDocumentLoadState.Loading)
         }
-    var activeDocument by remember(documentKey, opener) { mutableStateOf<PdfDocument?>(null) }
+    val documentHolder = remember(documentKey, opener) { AtomicReference<PdfDocument?>(null) }
+    val disposed = remember(documentKey, opener) { AtomicBoolean(false) }
     var pendingExternalLink by remember(documentKey) { mutableStateOf<PdfExternalLink?>(null) }
 
     // Remembered before PdfViewer so PdfView detaches before document.close() runs on dispose.
-    DisposableEffect(activeDocument) {
-        val document = activeDocument
-        onDispose { document?.close() }
+    DisposableEffect(documentKey, opener) {
+        onDispose {
+            disposed.set(true)
+            documentHolder.getAndSet(null)?.close()
+        }
     }
 
     LaunchedEffect(documentKey, opener, openRequest, passwordUnlockSupported) {
@@ -396,7 +400,7 @@ internal fun PdfViewerPage(
         val file = activeFile
         val password = pendingPassword.getAndSet(null)
         if (file == null || !shouldOpen) {
-            activeDocument = null
+            documentHolder.getAndSet(null)?.close()
             loadState = PdfDocumentLoadState.Loading
             return@LaunchedEffect
         }
@@ -421,7 +425,12 @@ internal fun PdfViewerPage(
         try {
             opened = opener.open(context, Uri.fromFile(file), password)
             ensureActive()
-            activeDocument = opened
+            documentHolder.getAndSet(opened)?.close()
+            if (disposed.get()) {
+                documentHolder.getAndSet(null)?.close()
+                opened = null
+                return@LaunchedEffect
+            }
             loadState = PdfDocumentLoadState.Ready(opened)
             opened = null
         } catch (cancelled: CancellationException) {
@@ -457,8 +466,13 @@ internal fun PdfViewerPage(
             unavailableLocal || loadState is PdfDocumentLoadState.LocalUnavailable ->
                 R.string.artifact_pdf_unavailable
             unavailable -> preview?.problem?.pdfProblemLabel()
-            preview?.content == ArtifactContent.Unsupported -> R.string.artifact_preview_unsupported
+            activeFile == null &&
+                preview?.content != null &&
+                preview.content !is ArtifactContent.Pdf &&
+                preview.content !is ArtifactContent.PreparedPdf ->
+                R.string.artifact_preview_unsupported
             activeFile == null && preview?.problem != null -> preview.problem.pdfProblemLabel()
+            activeFile == null && sourceFile != null -> R.string.artifact_pdf_open_failed
             preview == null && model == null && activeFile == null ->
                 R.string.artifact_pdf_unavailable
             loadState is PdfDocumentLoadState.PasswordUnsupported ->
@@ -474,7 +488,11 @@ internal fun PdfViewerPage(
     val contentLoading =
         when {
             startupLoading != null -> waitingForContent && startupLoading
-            model == null -> rememberPreparationSkeleton(preparing = waitingForContent)
+            model == null || usingLocal ->
+                rememberPreparationSkeleton(
+                    preparing = waitingForContent,
+                    preparationScope = localFile,
+                )
             else -> rememberContentReadSkeleton(preview?.readStartedAt.takeIf { waitingForContent })
         }
     val showSkeleton =

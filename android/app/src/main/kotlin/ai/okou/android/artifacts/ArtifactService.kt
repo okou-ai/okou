@@ -343,12 +343,13 @@ internal constructor(
         chatAttachment(id)?.let { file ->
             val grant = resolveChatUpload(file)
             val kind = fileArtifactKind(file.contentType, file.filename)
+            val saveType = artifactFileType(file.contentType, file.filename.fileExtension())
             val access =
                 ArtifactAccess(
                     artifactHttpsUrl(grant.url),
                     file.contentType,
                     file.filename,
-                    save = ArtifactSave(id, file.filename, file.contentType),
+                    save = ArtifactSave(id, file.filename, saveType),
                     fileId = file.id,
                 )
             return ArtifactInfo(
@@ -491,13 +492,14 @@ internal constructor(
         if (resolved.target.kind != ArtifactReferenceTargetKind.FILE) {
             return ArtifactAccess(null, file.type, file.name)
         }
+        val saveType = artifactFileType(resolved.contentType, resolved.filename.fileExtension())
         return ArtifactAccess(
             artifactHttpsUrl(resolved.url),
             resolved.contentType,
             resolved.filename,
             save =
                 if (resolved.downloadAllowed == false) null
-                else ArtifactSave(reference, resolved.filename, resolved.contentType),
+                else ArtifactSave(reference, resolved.filename, saveType),
             previewOnly = resolved.downloadAllowed == false,
             linkSource =
                 if (resolved.sharedThreadSnapshot == null && resolved.artifactId != null)

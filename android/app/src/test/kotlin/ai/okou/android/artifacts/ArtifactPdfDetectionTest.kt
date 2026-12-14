@@ -527,4 +527,136 @@ class ArtifactPdfDetectionTest {
             Dispatchers.resetMain()
         }
     }
+
+    @Test
+    fun catalogPdfDemotesWhenReferenceResolvesNonPdfAndSaveNormalizesOctetStreamPdf() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val owners = ViewModelStore()
+        try {
+            ChatListApiFixture().use { api ->
+                val fixture = ArtifactApiFixture(api)
+                fixture.install()
+                val demotedId = "10000000-1000-4000-8000-000000000096"
+                val octetPdfId = "10000000-1000-4000-8000-000000000097"
+                val previous = api.commandResponse
+                api.commandResponse = { request ->
+                    when (request.requestUrl?.encodedPath) {
+                        "/api/artifacts/catalog/$demotedId" ->
+                            jsonResponse(
+                                """{"id":"$demotedId","title":"Misnamed Notes","kind":"file","createdAt":"2026-12-10T10:00:00.000Z","updatedAt":"2026-12-10T10:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-misnamed-1","filename":"notes.pdf","contentType":"application/octet-stream","size":64,"url":"/artifacts/misnamepdf","previewImageUrl":null}}""",
+                            )
+                        "/api/artifact-references/misnamepdf" ->
+                            jsonResponse(
+                                """{"artifactId":"$demotedId","url":"${api.server.url("/artifact-bytes/notes.txt")}","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"${api.server.url("/artifact-bytes/notes.txt")}","downloadAllowed":true,"filename":"notes.pdf","contentType":"text/plain","target":{"kind":"file","id":"file-misnamed-1"}}""",
+                            )
+                        "/artifact-bytes/notes.txt" -> MockResponse().setBody("Actually plain text")
+                        "/api/artifacts/catalog/$octetPdfId" ->
+                            jsonResponse(
+                                """{"id":"$octetPdfId","title":"Octet PDF","kind":"file","createdAt":"2026-12-10T10:00:00.000Z","updatedAt":"2026-12-10T10:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-octet-1","filename":"Quarterly.pdf","contentType":"application/octet-stream","size":128,"url":"/artifacts/octetpdf01","previewImageUrl":null}}""",
+                            )
+                        "/api/artifact-references/octetpdf01" ->
+                            jsonResponse(
+                                """{"artifactId":"$octetPdfId","url":"${api.server.url("/artifact-bytes/quarterly.pdf")}","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"${api.server.url("/artifact-bytes/quarterly.pdf")}","downloadAllowed":true,"filename":"Quarterly.pdf","contentType":"application/octet-stream","target":{"kind":"file","id":"file-octet-1"}}""",
+                            )
+                        "/artifact-bytes/quarterly.pdf" -> MockResponse().setBody("%PDF-1.7 octet")
+                        "/api/web/file-url" ->
+                            jsonResponse(
+                                """{"url":"${api.server.url("/artifact-bytes/quarterly.pdf")}","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"${api.server.url("/artifact-bytes/quarterly.pdf")}","publicUrl":null,"previewImageUrl":null}""",
+                            )
+                        else -> previous(request)
+                    }
+                }
+                val model = ArtifactCatalogModel(api.service.artifacts) { throw it }
+                owners.put("catalog", model)
+                model.setActive(true, showCatalog = false)
+
+                model.select(
+                    demotedId,
+                    ArtifactItem(demotedId, "Misnamed Notes", ArtifactKind.Pdf, null),
+                )
+                val demoted = model.state.first { it.preview?.content is ArtifactContent.Text }
+                assertEquals(ArtifactKind.File, demoted.preview?.item?.kind)
+                assertEquals(ArtifactKind.File, demoted.preview?.info?.item?.kind)
+                assertEquals(false, demoted.preview?.isPdf)
+
+                model.select(
+                    octetPdfId,
+                    ArtifactItem(octetPdfId, "Octet PDF", ArtifactKind.Pdf, null),
+                )
+                val octetLoaded = model.state.first { it.preview?.content is ArtifactContent.Pdf }
+                assertEquals("application/pdf", octetLoaded.preview?.access?.save?.contentType)
+
+                val chatPdfId =
+                    ChatAttachmentReference(
+                            "chat-octet-pdf",
+                            "Quarterly.pdf",
+                            "application/octet-stream",
+                        )
+                        .attachmentPreviewId()
+                val chatInfo = api.service.artifacts.info(chatPdfId)
+                assertEquals("application/pdf", chatInfo.resolvedAccess?.save?.contentType)
+            }
+        } finally {
+            owners.clear()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun resumeAfterPdfCacheEvictionDropsStaleHandleAndRedownloadsFreshPdf() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val owners = ViewModelStore()
+        try {
+            ChatListApiFixture().use { api ->
+                val fixture = ArtifactApiFixture(api)
+                fixture.install()
+                val pdfId = "10000000-1000-4000-8000-000000000098"
+                val downloads = AtomicInteger()
+                val previous = api.commandResponse
+                api.commandResponse = { request ->
+                    when (request.requestUrl?.encodedPath) {
+                        "/api/artifacts/catalog/$pdfId" ->
+                            jsonResponse(
+                                """{"id":"$pdfId","title":"Evicted PDF","kind":"file","createdAt":"2026-12-10T10:00:00.000Z","updatedAt":"2026-12-10T10:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-evict-1","filename":"evicted.pdf","contentType":"application/pdf","size":128,"url":"/artifacts/evictedpdf","previewImageUrl":null}}""",
+                            )
+                        "/api/artifact-references/evictedpdf" ->
+                            jsonResponse(
+                                """{"artifactId":"$pdfId","url":"${api.server.url("/artifact-bytes/evicted.pdf")}","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"${api.server.url("/artifact-bytes/evicted.pdf")}","downloadAllowed":true,"filename":"evicted.pdf","contentType":"application/pdf","target":{"kind":"file","id":"file-evict-1"}}""",
+                            )
+                        "/artifact-bytes/evicted.pdf" -> {
+                            val attempt = downloads.incrementAndGet()
+                            MockResponse().setBody("%PDF-1.7 copy-$attempt")
+                        }
+                        else -> previous(request)
+                    }
+                }
+                val model = ArtifactCatalogModel(api.service.artifacts) { throw it }
+                owners.put("catalog", model)
+                model.setActive(true, showCatalog = false)
+
+                model.select(pdfId, ArtifactItem(pdfId, "Evicted PDF", ArtifactKind.Pdf, null))
+                val initial = model.state.first { it.preview?.content is ArtifactContent.Pdf }
+                val firstSource = (initial.preview?.content as ArtifactContent.Pdf).source
+                assertEquals(1, downloads.get())
+
+                model.pause()
+                api.service.artifacts.pdfs.evictAll()
+                api.service.artifacts.pdfs.awaitMaintenance()
+                assertNull(firstSource.pin())
+
+                model.resume()
+                // Stale unpinnable handle is dropped before re-download finishes.
+                assertNull(model.state.value.preview?.content)
+                val recovered = model.state.first { it.preview?.content is ArtifactContent.Pdf }
+                val secondSource = (recovered.preview?.content as ArtifactContent.Pdf).source
+                assertEquals(2, downloads.get())
+                assertTrue(secondSource.generation > firstSource.generation)
+                val pin = checkNotNull(secondSource.pin())
+                pin.close()
+            }
+        } finally {
+            owners.clear()
+            Dispatchers.resetMain()
+        }
+    }
 }

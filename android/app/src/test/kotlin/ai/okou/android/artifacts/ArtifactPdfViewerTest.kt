@@ -731,6 +731,104 @@ internal class ArtifactPdfViewerTest {
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
     }
 
+    @Test
+    fun unpinnablePdfAndNonPdfContentReportTerminalErrorsInsteadOfSpinning() {
+        val cachedFile = temporary.newFile("evicted-handle.pdf").apply { writeText("%PDF-1.7") }
+        val item = ArtifactItem("pdf-terminal-1", "Report.pdf", ArtifactKind.Pdf, null)
+        val previewState =
+            mutableStateOf(
+                ArtifactPreviewState(
+                    id = item.id,
+                    item = item,
+                    content =
+                        ArtifactContent.Pdf(
+                            ArtifactPdfFile(
+                                file = cachedFile,
+                                cacheKey = "k-evicted",
+                                generation = 1L,
+                                pin = { null },
+                                discardUnreadable = {},
+                            ),
+                        ),
+                ),
+            )
+
+        attachRobolectricDisplay(compose.activity)
+        compose.setContent {
+            OkouTheme {
+                PdfViewerPage(
+                    preview = previewState.value,
+                    model = null,
+                    description = item.title,
+                    modifier = Modifier.fillMaxSize(),
+                    active = true,
+                )
+            }
+        }
+
+        compose.waitUntilExactlyOneExists(hasText("Couldn’t open PDF"), 5_000)
+        compose.onNodeWithTag("artifact_pdf_loading_skeleton").assertDoesNotExist()
+
+        compose.runOnIdle {
+            previewState.value =
+                ArtifactPreviewState(
+                    id = item.id,
+                    item = item,
+                    content =
+                        ArtifactContent.Text(
+                            androidx.compose.ui.text.AnnotatedString("Not a PDF"),
+                        ),
+                )
+        }
+        compose.waitUntilExactlyOneExists(
+            hasText("No preview is available for this file"),
+            5_000,
+        )
+        compose.onNodeWithTag("artifact_pdf_loading_skeleton").assertDoesNotExist()
+    }
+
+    @Test
+    fun documentResolvedRightBeforeDisposeIsClosedWithoutLeak() {
+        val pdfFile = temporary.newFile("race-dispose.pdf").apply { writeText("%PDF-1.7") }
+        val handle = FakePdfDocumentHandle(Uri.fromFile(pdfFile))
+        val gate = CompletableDeferred<PdfDocument>()
+        val openStarted = CompletableDeferred<Unit>()
+        val mounted = mutableStateOf(true)
+        val opener = PdfDocumentOpener { _, _, _ ->
+            openStarted.complete(Unit)
+            gate.await()
+        }
+
+        attachRobolectricDisplay(compose.activity)
+        compose.setContent {
+            CompositionLocalProvider(LocalPdfDocumentOpener provides opener) {
+                OkouTheme {
+                    if (mounted.value) {
+                        PdfViewerPage(
+                            preview = null,
+                            model = null,
+                            description = "Dispose Race PDF",
+                            modifier = Modifier.fillMaxSize(),
+                            active = true,
+                            localFile = pdfFile,
+                        )
+                    }
+                }
+            }
+        }
+
+        compose.waitUntil(5_000) { openStarted.isCompleted }
+        compose.runOnIdle {
+            gate.complete(handle.document)
+            mounted.value = false
+        }
+        compose.waitForIdle()
+        assertTrue(
+            "Expected PdfDocument closed when disposed immediately after open completes",
+            handle.closed.get(),
+        )
+    }
+
     private fun findPdfView(view: View): PdfView? {
         if (view is PdfView) return view
         if (view is ViewGroup) {

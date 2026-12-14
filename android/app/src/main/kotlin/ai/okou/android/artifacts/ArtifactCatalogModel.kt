@@ -1541,6 +1541,15 @@ internal constructor(
             return
         }
         val pdfHandoffPin = (before.content as? ArtifactContent.Pdf)?.source?.pin?.invoke()
+        if (before.content is ArtifactContent.Pdf && pdfHandoffPin == null) {
+            mutable.update { state ->
+                val current = state.preview(id) ?: return@update state
+                if (current.content !== before.content) return@update state
+                val cleared = current.copy(content = null, problem = null)
+                if (state.preview?.id == id) state.copy(preview = cleared)
+                else state.copy(adjacentPreviews = state.adjacentPreviews + (id to cleared))
+            }
+        }
         previewJobs.remove(id)?.cancel()
         val handoffPins = buildList {
             pdfHandoffPin?.let(::add)
@@ -1639,13 +1648,23 @@ internal constructor(
                                             info.resolvedAccess
                                                 ?: service.fileAccess(resource, info.item)
                                         fileAccessAuthorized = !unverifiedFileUrl
-                                        val image = info.item.kind == ArtifactKind.Image
                                         val pdf =
                                             access.isPdf &&
                                                 (info.item.kind == ArtifactKind.Pdf ||
                                                     info.item.kind == ArtifactKind.File)
+                                        val resolvedKind =
+                                            when {
+                                                pdf && info.item.kind == ArtifactKind.File ->
+                                                    ArtifactKind.Pdf
+                                                !pdf &&
+                                                    info.item.kind == ArtifactKind.Pdf &&
+                                                    access.url != null ->
+                                                    fileArtifactKind(access.type, access.name)
+                                                else -> info.item.kind
+                                            }
+                                        val image = resolvedKind == ArtifactKind.Image
                                         val fullScreenMedia =
-                                            image || info.item.kind == ArtifactKind.Video || pdf
+                                            image || resolvedKind == ArtifactKind.Video || pdf
                                         val prepareImage = image && mutable.value.preview?.id != id
                                         val preparePdf = pdf && mutable.value.preview?.id != id
                                         val initialAccess =
@@ -1655,10 +1674,6 @@ internal constructor(
                                         val sameFile = access.pointsToSameImage(previous?.access)
                                         val replaced = previous?.access?.url != null && !sameFile
                                         val displayed = previous?.content.takeIf { sameFile }
-                                        val resolvedKind =
-                                            if (pdf && info.item.kind == ArtifactKind.File) {
-                                                ArtifactKind.Pdf
-                                            } else info.item.kind
                                         val resolvedInfo =
                                             if (info.item.kind == resolvedKind) info
                                             else
@@ -1772,7 +1787,7 @@ internal constructor(
                                                 displayed?.previewBitmap
                                                     ?: optionalPreviewThumbnail(
                                                             service.independentThumbnailUrl(
-                                                                info,
+                                                                resolvedInfo,
                                                                 access.url,
                                                             ),
                                                         )
