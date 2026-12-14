@@ -5,6 +5,7 @@ import {
   isChatInputEventType,
   isChatRunTerminalEventType,
 } from "@okouai/api-contracts/contracts/chat-events";
+import { readWorkflowRecap } from "@okouai/api-contracts/validators/workflow-recap";
 import {
   chatEventDisplayError,
   isRenderableAssistantEvent,
@@ -59,6 +60,22 @@ function isRunWorkAssistantOutput(event: EnrichedChatEvent): boolean {
 
 function isRunWorkMessage(event: EnrichedChatEvent): boolean {
   return event.eventType === "output.message";
+}
+
+// A save may precede the final confirmation. Keep the card in the transcript
+// so it can also be selected separately when sharing.
+function collectEarlierRecaps(
+  messages: readonly EnrichedChatEvent[],
+  recapIds: Set<string>,
+): EnrichedChatEvent[] {
+  const recaps: EnrichedChatEvent[] = [];
+  for (const message of messages.slice(0, -1)) {
+    if (message.content && readWorkflowRecap(message.content)) {
+      recaps.push(message);
+      recapIds.add(message.id);
+    }
+  }
+  return recaps;
 }
 
 function artifactNodeText(node: Element): string {
@@ -135,6 +152,7 @@ function remainingArtifactCards(
 function groupEventsForRunWorkDisplay(
   events: readonly EnrichedChatEvent[],
   sections: ReadonlyMap<string, RunWorkSection>,
+  recapIds: ReadonlySet<string>,
 ): ChatEventGroup[] {
   const groups: ChatEventGroup[] = [];
   let lastGroupHoldsAnchor = false;
@@ -148,7 +166,9 @@ function groupEventsForRunWorkDisplay(
     // nowhere to render. Runless output is a turn of its own: it opens its own
     // group, and keeps this run's work history and run identity off itself.
     const forceStandalone =
-      isAnchor || (event.runId === undefined && lastGroupHoldsAnchor);
+      isAnchor ||
+      recapIds.has(event.id) ||
+      (event.runId === undefined && lastGroupHoldsAnchor);
 
     if (!forceStandalone && last && last.role === role) {
       last.events.push(event);
@@ -320,6 +340,7 @@ export function buildRunWorkFolding(
 ): RunWorkFolding {
   const feedback = new Set<string>();
   const visibleEvents: EnrichedChatEvent[] = [];
+  const recapIds = new Set<string>();
   const sectionsByAnchorEventId = new Map<string, RunWorkSection>();
   let tail: readonly EnrichedChatEvent[] = [];
   let statusAnchor: string | undefined;
@@ -348,13 +369,14 @@ export function buildRunWorkFolding(
     if (input) {
       visibleEvents.push(first);
     }
-    visibleEvents.push(anchor);
+    const recaps = collectEarlierRecaps(messages, recapIds);
+    visibleEvents.push(...recaps, anchor);
     sectionsByAnchorEventId.set(anchor.id, {
       key: `${runId}:${first.id}`,
-      stepCount: messages.length - 1,
-      hiddenEvents: events
-        .slice(0, anchorIndex)
-        .filter(isRunWorkAssistantOutput),
+      stepCount: messages.length - 1 - recaps.length,
+      hiddenEvents: events.slice(0, anchorIndex).filter((event) => {
+        return !recapIds.has(event.id) && isRunWorkAssistantOutput(event);
+      }),
       remainingArtifactCards: remainingArtifactCards(messages),
       startTime,
       ...(endTime === undefined ? {} : { endTime }),
@@ -366,6 +388,7 @@ export function buildRunWorkFolding(
   const visibleGroups = groupEventsForRunWorkDisplay(
     visibleEvents,
     sectionsByAnchorEventId,
+    recapIds,
   );
   markRunActions(visibleGroups, feedback, sectionsByAnchorEventId);
   const tailGroup = tail.length ? visibleGroups.at(-1) : undefined;

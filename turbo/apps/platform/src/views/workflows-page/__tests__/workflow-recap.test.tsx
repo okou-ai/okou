@@ -7,7 +7,10 @@ import { expect, test } from "vitest";
 import { setupPage, click, fill } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { findAction } from "../../okou-page/__tests__/connector-integrations-test-helpers.ts";
-import { completedMarkdownReply } from "../../okou-page/__tests__/markdown-page-test-helpers.ts";
+import {
+  completedMarkdownReply,
+  createMarkdownChatFixture,
+} from "../../okou-page/__tests__/markdown-page-test-helpers.ts";
 import {
   setupSharedThreadPage,
   sharedThread,
@@ -60,6 +63,43 @@ test("workflow-recap-001 renders the saved message with independent links and re
   );
   expect(screen.getByText("Ask for approval")).toBeVisible();
   expect(screen.getByText("Draft replies").closest("button,a")).toBeNull();
+});
+
+test("workflow-recap-004 keeps the saved card visible and independently selectable after the final reply", async () => {
+  const chat = createMarkdownChatFixture(context);
+  chat.install({
+    rows: () => {
+      return [
+        chat.inputPrompt("Save this workflow", { seqId: 1 }),
+        chat.outputMessage("Preparing the definition", { seqId: 2 }),
+        chat.outputMessage(formatWorkflowRecap(card), { seqId: 3 }),
+        chat.outputMessage("Saved as a private workflow", { seqId: 4 }),
+        chat.runCompleted({ seqId: 5 }),
+      ];
+    },
+  });
+  await setupPage({ context, path: chat.path });
+  await expect(
+    screen.findByText("Saved as a private workflow"),
+  ).resolves.toBeVisible();
+  expect(screen.getByText("Review requests")).toBeVisible();
+  expect(screen.queryByText("Preparing the definition")).toBeNull();
+  click(await findAction("button", "Expand work history"));
+  await expect(
+    screen.findByText("Preparing the definition"),
+  ).resolves.toBeVisible();
+  expect(screen.getAllByText("Review requests")).toHaveLength(1);
+  click(await findAction("button", "Share messages"));
+  await expect(
+    screen.findByText("Anyone with the link"),
+  ).resolves.toBeVisible();
+  const row = screen
+    .getByText("Review requests")
+    .closest("[data-chat-share-selectable-group]");
+  expect(row).toBeVisible();
+  expect(row).not.toContainElement(
+    screen.getByText("Saved as a private workflow"),
+  );
 });
 
 test("workflow-recap-002 never links from a shared conversation even if the original ID is present", async () => {
