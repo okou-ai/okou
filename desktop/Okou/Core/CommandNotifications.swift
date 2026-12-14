@@ -15,6 +15,7 @@ public struct CommandNotificationSubscription: Sendable {
 public enum CommandNotificationEvent: Sendable {
   case ready
   case pipeWake(JSONValue)
+  case rtcSignal(String, JSONValue)
   case accessChanged
   case agentAccessRevoked
   case accessRevoked
@@ -29,10 +30,12 @@ public protocol CommandNotifications: Sendable {
     tokenProvider: @escaping @Sendable () async throws -> JSONValue
   ) async throws -> AsyncStream<CommandNotificationEvent>
   func setAvailable(_ available: Bool, channelName: String) async
+  func releaseOffer(_ name: String) async
   func stop() async
 }
 
 // Non-presence notification adapters have no availability membership to change.
 extension CommandNotifications {
+  public func releaseOffer(_ name: String) async {}
   public func setAvailable(_ available: Bool, channelName: String) async {}
 }

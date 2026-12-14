@@ -26,8 +26,9 @@ use crate::protocol::{
     AuthDetails, PresenceMessage, ProtocolMessage, action, build_presence_enter_msg, decode_msg,
     encode_msg, error_code, flags, presence_action,
 };
-use crate::subscribe::CloseRequest;
+use crate::subscribe::{ChannelRequest, CloseRequest};
 use crate::types::{Event, Message, TimingConfig, TokenDetails, TokenFuture};
+use tokio::sync::mpsc;
 
 const BACKLOG_WARNING_INTERVAL: Duration = Duration::from_secs(60);
 const BACKLOG_WARNING_DURATION: Duration = Duration::from_secs(5);
@@ -70,6 +71,9 @@ impl BacklogWarnings {
 }
 
 pub(crate) struct EventLoopState {
+    pub requests: mpsc::UnboundedReceiver<ChannelRequest>,
+    pub request_tx: mpsc::WeakUnboundedSender<ChannelRequest>,
+    pub transient: HashMap<String, mpsc::Sender<serde_json::Value>>,
     pub transport: Option<WsTransport>,
     pub event_tx: EventSender,
     pub session: SessionState,
@@ -369,6 +373,7 @@ pub(crate) async fn run_event_loop(mut p: EventLoopState, mut close_rx: CloseRec
                         ReceiveLoopEvent::CloseRequested(request)
                     }
 
+                    Some(request) = p.requests.recv() => ReceiveLoopEvent::ChannelRequest(request),
                     event = wait_for_token_renewal(&mut p.pending_token_renewal) => event,
 
                     _ = sleep_until_optional(p.session.token_renewal_at()), if p.pending_token_renewal.is_none() && p.session.token_renewal_at().is_some() => {
@@ -405,6 +410,9 @@ pub(crate) async fn run_event_loop(mut p: EventLoopState, mut close_rx: CloseRec
             };
 
             let action = match event {
+                ReceiveLoopEvent::ChannelRequest(request) => {
+                    change_transient_channel(&mut p, request, &mut close_rx).await
+                }
                 ReceiveLoopEvent::CloseRequested(request) => {
                     tracing::info!("Close requested");
                     complete_close_request(&mut p, request).await;
@@ -752,6 +760,7 @@ pub(crate) async fn run_event_loop(mut p: EventLoopState, mut close_rx: CloseRec
 }
 
 enum ReceiveLoopEvent {
+    ChannelRequest(ChannelRequest),
     CloseRequested(Result<CloseRequest, oneshot::error::RecvError>),
     TokenRenewal,
     TokenAcquired {
@@ -884,6 +893,50 @@ async fn send_presence_enter(
     send_control(p, msg, close_rx).await
 }
 
+async fn change_transient_channel(
+    p: &mut EventLoopState,
+    request: ChannelRequest,
+    close_rx: &mut CloseReceiver,
+) -> LoopAction {
+    let msg = match request {
+        ChannelRequest::Attach(name, sender) => {
+            if name == p.channel
+                || sender.is_closed()
+                || p.transient.contains_key(&name)
+                || p.transient.len() >= 128
+            {
+                return LoopAction::Continue;
+            }
+            let msg = crate::protocol::build_attach_msg(
+                &name,
+                Some(&HashMap::from([("rewind".into(), "30s".into())])),
+                None,
+                crate::protocol::AttachMode::Clean,
+            );
+            p.transient.insert(name.clone(), sender.clone());
+            let requests = p.request_tx.clone();
+            tokio::spawn(async move {
+                sender.closed().await;
+                if let Some(tx) = requests.upgrade() {
+                    let _ = tx.send(ChannelRequest::Detach(name));
+                }
+            });
+            msg
+        }
+        ChannelRequest::Detach(name) => {
+            if p.transient.remove(&name).is_none() {
+                return LoopAction::Continue;
+            }
+            ProtocolMessage {
+                action: action::DETACH,
+                channel: Some(name),
+                ..Default::default()
+            }
+        }
+    };
+    send_control(p, msg, close_rx).await
+}
+
 async fn send_control(
     p: &mut EventLoopState,
     msg: ProtocolMessage,
@@ -978,6 +1031,14 @@ async fn handle_message(
             return send_control(p, pong, close_rx).await;
         }
         action::MESSAGE => {
+            if let Some(sender) = msg.channel.as_ref().and_then(|name| p.transient.get(name)) {
+                for message in msg.messages.into_iter().flatten() {
+                    if let Some(data) = message.data {
+                        let _ = sender.try_send(decode_data(data, message.encoding.as_deref()));
+                    }
+                }
+                return LoopAction::Continue;
+            }
             if !message_targets_channel(&msg, &p.channel) {
                 return LoopAction::Continue;
             }

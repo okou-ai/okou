@@ -98,6 +98,7 @@ pub(crate) async fn run_woken_tunnel(
     request: crate::pipe_host::PipeWakeRequest,
     ctx: Arc<NodeContext>,
     cancel: CancellationToken,
+    inbox: Option<tokio::sync::mpsc::Receiver<serde_json::Value>>,
 ) -> String {
     // A delegated direct connection is a child of this specific revocable
     // relay. Never start it before pairing, or let it survive a Worker close.
@@ -125,6 +126,7 @@ pub(crate) async fn run_woken_tunnel(
                     LinkKind::WebRtc {
                         managed: managed.clone(),
                     },
+                    None,
                     None,
                 )
                 .await;
@@ -154,6 +156,7 @@ pub(crate) async fn run_woken_tunnel(
                 managed: request.direct_link,
             },
             request.managed.then_some(request.exp),
+            request.rtc_channels.zip(inbox),
         );
         let (reason, ()) = tokio::join!(relay, direct);
         reason

@@ -1,3 +1,4 @@
+import type { PreparedRtc } from "@okouai/core/node-tunnel/webrtc";
 import type RFB from "@novnc/novnc";
 import {
   openBrowserService,
@@ -89,6 +90,7 @@ function binaryChannel(
 export async function runDesktopClient(
   options: {
     readonly authorization: NodeTunnelTicket;
+    readonly rtc?: PreparedRtc;
     readonly grant: NodeTunnelPipeGrant;
     readonly pairingKey: string;
   },

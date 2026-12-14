@@ -24,6 +24,7 @@ pub mod action {
     pub const ERROR: i32 = 9;
     pub const ATTACH: i32 = 10;
     pub const ATTACHED: i32 = 11;
+    pub const DETACH: i32 = 12;
     pub const DETACHED: i32 = 13;
     pub const PRESENCE: i32 = 14;
     pub const MESSAGE: i32 = 15;

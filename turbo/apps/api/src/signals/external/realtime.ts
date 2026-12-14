@@ -156,6 +156,13 @@ export async function computerUseHostPresence(
   return result.value;
 }
 
+function rtcHostPrefix(hostId: string, generation: number) {
+  return `rtc-host:${hostId}:${generation}`;
+}
+function rtcClientPrefix(orgId: string, userId: string, session: string) {
+  return `rtc-client:${orgId}:${userId}:${session}`;
+}
+
 export async function createComputerUseHostRealtimeToken(
   target: {
     readonly userId: string;
@@ -173,7 +180,13 @@ export async function createComputerUseHostRealtimeToken(
     target.connectionGeneration,
   );
   const token = await ablyClient().auth.createTokenRequest({
-    capability: { [channelName]: ["subscribe", "presence"] },
+    capability: {
+      [channelName]: ["subscribe", "presence"],
+      [`${rtcHostPrefix(target.hostId, target.connectionGeneration)}:*`]: [
+        "subscribe",
+        "history",
+      ],
+    },
     ttl: 60 * 60 * 1000,
     clientId: target.userId,
   });
@@ -281,12 +294,19 @@ function platformRealtimeCapability(
 export async function createPlatformRealtimeJwt(
   userId: string,
   orgId: string | undefined,
+  rtcSession: string | undefined,
   signal: AbortSignal,
 ): Promise<string> {
   signal.throwIfAborted();
   const { keyName, keySecret } = parseAblyApiKey(env("ABLY_API_KEY"));
   const issuedAt = Math.floor(now() / 1000);
   const capability = platformRealtimeCapability(userId, orgId);
+  if (orgId && rtcSession) {
+    capability[`${rtcClientPrefix(orgId, userId, rtcSession)}:*`] = [
+      "subscribe",
+      "history",
+    ];
+  }
   const token = await new SignJWT({
     "x-ably-capability": JSON.stringify(capability),
     "x-ably-clientId": userId,
@@ -414,7 +434,17 @@ export function publishComputerUseAccessRevokedSafely(target: {
 
 // Each peer can write only its own SDP and read only its counterpart.
 // No access to wake channels, other grants, or subsequent connections.
-export async function createNodeWebRtcTokens(pipeId: string, exp: number) {
+export async function createNodeWebRtcTokens(
+  pipeId: string,
+  exp: number,
+  realtime?: {
+    hostId: string;
+    generation: number;
+    orgId: string;
+    userId: string;
+    session: string;
+  },
+) {
   const { keyName, keySecret } = parseAblyApiKey(env("ABLY_API_KEY"));
   const issuedAt = Math.floor(now() / 1000);
   const key = new TextEncoder().encode(keySecret);
@@ -422,7 +452,7 @@ export async function createNodeWebRtcTokens(pipeId: string, exp: number) {
     return new SignJWT({
       "x-ably-capability": JSON.stringify({
         [publish]: ["publish"],
-        [read]: ["history"],
+        ...(realtime ? {} : { [read]: ["history"] }),
       }),
     })
       .setProtectedHeader({ typ: "JWT", alg: "HS256", kid: keyName })
@@ -430,17 +460,26 @@ export async function createNodeWebRtcTokens(pipeId: string, exp: number) {
       .setExpirationTime(Math.min(exp, issuedAt + 30))
       .sign(key);
   };
-  const offer = `okou-rtc-${pipeId}-offer`;
-  const answer = `okou-rtc-${pipeId}-answer`;
+  const offer = realtime
+    ? `${rtcHostPrefix(realtime.hostId, realtime.generation)}:${pipeId}`
+    : `okou-rtc-${pipeId}-offer`;
+  const answer = realtime
+    ? `${rtcClientPrefix(realtime.orgId, realtime.userId, realtime.session)}:${pipeId}`
+    : `okou-rtc-${pipeId}-answer`;
   const [client, host] = await Promise.all([
     sign(offer, answer),
     sign(answer, offer),
   ]);
-  return { client, host };
+  return {
+    client,
+    host,
+    ...(realtime ? { rtcChannels: { offer, answer } } : {}),
+  };
 }
 
 export interface ComputerUsePipeWakePayload {
   readonly webRtcToken?: string;
+  readonly rtcChannels?: { offer: string; answer: string };
   readonly pipeId: string;
   readonly sub: string;
   readonly port: number;

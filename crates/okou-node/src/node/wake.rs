@@ -10,7 +10,7 @@ use std::{
     time::Duration,
 };
 
-use tokio::task::JoinSet;
+use tokio::{sync::mpsc, task::JoinSet};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -121,7 +121,7 @@ pub(crate) fn start_detached_pipe(
     let ctx = ctx.clone();
     let cancel = ctx.session_token();
     tokio::spawn(async move {
-        let reason = link_relay::run_woken_tunnel(request, ctx, cancel).await;
+        let reason = link_relay::run_woken_tunnel(request, ctx, cancel, None).await;
         tracing::info!(%reason, "Relay tunnel session closed");
     });
 }
@@ -158,8 +158,19 @@ impl WakeDispatcher {
         self.tasks.is_empty()
     }
 
-    pub(crate) fn dispatch(&mut self, payload: &serde_json::Value) {
-        let _ = self.dispatch_with(payload, link_relay::run_woken_tunnel);
+    pub(crate) fn dispatch(
+        &mut self,
+        payload: &serde_json::Value,
+        subscribe: impl FnOnce(String, String, mpsc::Sender<serde_json::Value>),
+    ) {
+        let _ = self.dispatch_with(payload, |request, ctx, cancel| {
+            let inbox = request.rtc_channels.as_ref().map(|channels| {
+                let (tx, rx) = mpsc::channel(128);
+                subscribe(request.pipe_id.clone(), channels.offer.clone(), tx);
+                rx
+            });
+            link_relay::run_woken_tunnel(request, ctx, cancel, inbox)
+        });
     }
 
     fn dispatch_with<F, Fut>(&mut self, payload: &serde_json::Value, runner: F) -> WakeOutcome
