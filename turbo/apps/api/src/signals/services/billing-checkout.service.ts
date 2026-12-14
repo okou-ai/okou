@@ -362,6 +362,24 @@ function billingTierLabel(tier: string | null | undefined): string {
   }
 }
 
+export function isSameTierPlanGrant(
+  metadata:
+    | {
+        readonly stripeSubscriptionId: string | null;
+        readonly tier: string | null;
+        readonly subscriptionStatus: string | null;
+      }
+    | undefined,
+  targetTier: SubscriptionCheckoutTier,
+): boolean {
+  return (
+    metadata?.stripeSubscriptionId === null &&
+    (metadata.subscriptionStatus === "atom_grant" ||
+      metadata.subscriptionStatus === "invoice_grant") &&
+    metadata.tier === targetTier
+  );
+}
+
 export function checkoutWouldReplaceWithSameOrLowerTier(args: {
   readonly currentTier: string | null | undefined;
   readonly targetTier: BillingSubscriptionTier;
@@ -751,6 +769,14 @@ function expandedLatestInvoice(
     : null;
 }
 
+function checkoutInvoiceResult(
+  invoice: StripeInvoice | null,
+): CheckoutCompletionResult {
+  return invoice?.status === "paid"
+    ? { status: "paid_invoice_ready", paidInvoice: invoice }
+    : { status: "pending" };
+}
+
 export const completeCheckoutSession$ = command(
   async (
     { get, set },
@@ -762,6 +788,7 @@ export const completeCheckoutSession$ = command(
         stripeCustomerId: orgMetadata.stripeCustomerId,
         stripeSubscriptionId: orgMetadata.stripeSubscriptionId,
         tier: orgMetadata.tier,
+        subscriptionStatus: orgMetadata.subscriptionStatus,
         billingSnapshot: sql`${orgMetadata}::text`.mapWith(pgTextDecoder),
       })
       .from(orgMetadata)
@@ -802,6 +829,12 @@ export const completeCheckoutSession$ = command(
     }
 
     const tier = tierFromPriceId(priceId);
+    const latestInvoice = expandedLatestInvoice(subscription);
+    if (isUsagePackPlanPriceId(priceId) && isSameTierPlanGrant(org, tier)) {
+      // Let invoice settlement bind the subscription atomically. A provisional
+      // binding would make a retry look paid because the grant already has this tier.
+      return checkoutInvoiceResult(latestInvoice);
+    }
     if (
       org.stripeSubscriptionId !== subscription.id &&
       checkoutWouldReplaceWithSameOrLowerTier({
@@ -841,13 +874,10 @@ export const completeCheckoutSession$ = command(
       return { status: "pending" };
     }
 
-    const latestInvoice = expandedLatestInvoice(subscription);
     if (alreadyPaidSubscription) {
       return { status: "completed", paidInvoice: latestInvoice };
     }
-    return latestInvoice?.status === "paid"
-      ? { status: "paid_invoice_ready", paidInvoice: latestInvoice }
-      : { status: "pending" };
+    return checkoutInvoiceResult(latestInvoice);
   },
 );
 

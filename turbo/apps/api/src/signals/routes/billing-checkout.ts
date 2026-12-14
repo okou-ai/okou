@@ -42,7 +42,7 @@ import {
   completeCheckoutSession$,
   checkoutTierConflictMessage,
   checkoutWouldReplaceWithSameOrLowerTier,
-  type SubscriptionCheckoutTier,
+  isSameTierPlanGrant,
 } from "../services/billing-checkout.service";
 import {
   confirmUsagePackPurchase$,
@@ -398,28 +398,6 @@ function hasActiveLegacyPlanSubscription(
   );
 }
 
-function usagePackCheckoutTierConflicts(
-  metadata:
-    | {
-        readonly tier: string | null;
-        readonly subscriptionStatus: string | null;
-      }
-    | undefined,
-  targetTier: SubscriptionCheckoutTier,
-): boolean {
-  const configuresGrantedPlan =
-    (metadata?.subscriptionStatus === "atom_grant" ||
-      metadata?.subscriptionStatus === "invoice_grant") &&
-    metadata.tier === targetTier;
-  return (
-    !configuresGrantedPlan &&
-    checkoutWouldReplaceWithSameOrLowerTier({
-      currentTier: metadata?.tier,
-      targetTier,
-    })
-  );
-}
-
 const confirmUsagePackPurchaseForOrg$ = command(
   async (
     { set },
@@ -538,7 +516,13 @@ const usagePackCheckoutAuthed$ = command(
       );
     }
 
-    if (usagePackCheckoutTierConflicts(metadata, body.tier)) {
+    if (
+      !isSameTierPlanGrant(metadata, body.tier) &&
+      checkoutWouldReplaceWithSameOrLowerTier({
+        currentTier: metadata?.tier,
+        targetTier: body.tier,
+      })
+    ) {
       return badRequestMessage(
         checkoutTierConflictMessage({
           currentTier: metadata?.tier,
