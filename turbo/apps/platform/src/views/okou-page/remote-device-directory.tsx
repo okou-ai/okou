@@ -1189,25 +1189,10 @@ function DeviceStatus({
   return (
     <span className="col-start-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground empty:hidden">
       {host && (
-        <span className="inline-flex items-center gap-1.5">
-          <span
-            className={cn(
-              "size-1.5 rounded-full",
-              online ? "bg-emerald-500" : "bg-muted-foreground/50",
-            )}
-            aria-hidden
-          />
-          {online ? (
-            <span className="sr-only">
-              {t(($) => {
-                return $.remoteDevices.online;
-              })}
-            </span>
-          ) : (
-            t(($) => {
-              return $.remoteDevices.offline;
-            })
-          )}
+        <span className={latency ? "sr-only" : undefined}>
+          {t(($) => {
+            return online ? $.remoteDevices.online : $.remoteDevices.offline;
+          })}
         </span>
       )}
       {device.supportsResources && host?.status !== "offline" ? (
@@ -1249,24 +1234,24 @@ function DeviceCardContent({
     <>
       <div className="grid flex-1 grid-cols-[auto_minmax(0,1fr)] content-center items-center gap-x-2.5 gap-y-1.5 px-5 py-4">
         <Icon size={20} className="shrink-0" aria-hidden />
-        <span
-          className="min-w-0 flex-1 truncate text-sm font-medium"
-          title={device.displayName}
-        >
-          {device.displayName}
-        </span>
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span
+            className="min-w-0 flex-1 truncate text-sm font-medium"
+            title={device.displayName}
+          >
+            {device.displayName}
+          </span>
+          <SharingLabel device={device} />
+        </div>
         <DeviceStatus device={device} paired={paired} />
       </div>
-      <div className="flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 border-t border-border/50 py-1.5 pl-5 pr-2">
-        <SharingLabel device={device} />
-        <div className="ml-auto flex min-w-0 items-center gap-1">
-          {device.services ? (
-            <ServicePermissionButton device={device} summary={row.summary} />
-          ) : (
-            <DevicePolicySummary device={device} row={row} />
-          )}
-          {showMenu && <DeviceMenuTrigger device={device} />}
-        </div>
+      <div className="flex min-h-11 items-center justify-end gap-1 border-t border-border/50 py-1.5 pl-5 pr-2">
+        {device.services ? (
+          <ServicePermissionButton device={device} summary={row.summary} />
+        ) : (
+          <DevicePolicySummary device={device} row={row} />
+        )}
+        {showMenu && <DeviceMenuTrigger device={device} />}
       </div>
     </>
   );
