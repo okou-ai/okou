@@ -182,6 +182,39 @@ class CustomConnectorConversationCardTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun customReconnectDoesNotDisplayRawConnectorIdWhenReadFails() {
+        withCustomServer(CustomUiApi(authMode = "manual", failListStatus = 500)) { service ->
+            val block =
+                ConversationActionBlock.Connector(
+                    "/connectors/custom:$customId/reconnect/$connectionId?threadId=$threadId",
+                    ConnectorConversationRequest(
+                        threadId,
+                        null,
+                        ConnectorConversationAction.CustomReconnect(customId, connectionId),
+                    ),
+                )
+            renderUi(service, send = { error("No prompt") }) {
+                ConnectorConversationCard(block, "assistant-message", Modifier)
+            }
+            val failedText = compose.activity.getString(R.string.chat_remote_check_failed)
+            compose.waitUntilAtLeastOneExists(hasText(failedText), 10_000)
+            assertTrue(
+                compose
+                    .onAllNodes(hasText(customId, substring = true))
+                    .fetchSemanticsNodes()
+                    .isEmpty(),
+            )
+            assertTrue(
+                compose
+                    .onAllNodes(hasTestTag("custom-connector-icon-monogram"))
+                    .fetchSemanticsNodes()
+                    .isEmpty(),
+            )
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun noneAuthModeWithNoFieldsEnablesConnectImmediatelyAndSettlesConnected() {
         withCustomServer(CustomUiApi(authMode = "none", fieldsJson = "[]")) { service ->
             val block =
@@ -503,6 +536,7 @@ class CustomConnectorConversationCardTest {
         initialAccountExists: Boolean = false,
         private val missingRequiredFields: List<String> = emptyList(),
         private val configuredFieldKeys: List<String> = emptyList(),
+        private val failListStatus: Int? = null,
     ) : Dispatcher() {
         @Volatile private var connected = initialConnected
         @Volatile private var accountExists = initialAccountExists
@@ -525,6 +559,9 @@ class CustomConnectorConversationCardTest {
             val path = url.encodedPath
             return when {
                 path == "/api/custom-connectors" && request.method == "GET" -> {
+                    failListStatus?.let {
+                        return MockResponse().setResponseCode(it)
+                    }
                     val first = firstConnectorJson()
                     val list =
                         if (includeSecondConnectorWithBadIcon) {

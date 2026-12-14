@@ -200,11 +200,12 @@ internal fun CustomConnectorAuthorizationSheet(
                     confirmEnabled = canSubmit,
                     cancelEnabled = canDismiss,
                     confirmLayoutLabels =
-                        listOf(
-                            stringResource(methodSubmitLabel),
-                            stringResource(R.string.connector_checking_code),
-                            stringResource(R.string.connector_verify_authorization),
-                        ),
+                        buildList {
+                            add(stringResource(methodSubmitLabel))
+                            add(stringResource(R.string.connector_checking_code))
+                            add(stringResource(R.string.connector_verify_authorization))
+                            if (isOAuth) add(stringResource(R.string.connector_open_provider))
+                        },
                     keepConfirmFocusWhilePending = checkingAuthorization,
                     secondaryAction = {
                         if (browserVerification || browserReceipt) {

@@ -320,10 +320,19 @@ internal class CustomConnectorAuthorization(
         val connected =
             if (connector.integrationManaged) {
                 val refreshed = service.customConnectorById(connector.id)
-                val status = refreshed?.managedStatus
-                status?.connected == true &&
-                    (status.connectedAccountId == null ||
-                        status.connectedAccountId.equals(receipt, ignoreCase = true))
+                if (refreshed == null) {
+                    false
+                } else {
+                    val status = refreshed.requireManagedStatus()
+                    if (
+                        status.connected &&
+                            status.connectedAccountId != null &&
+                            !status.connectedAccountId.equals(receipt, ignoreCase = true)
+                    ) {
+                        throw ApiFailure.IncompatibleResponse()
+                    }
+                    status.connected
+                }
             } else {
                 service.customAccountIsConnected(connector.id, receipt)
             }
@@ -365,10 +374,11 @@ internal class CustomConnectorAuthorization(
                     onSessionFailure(error)
                 }
                 val definitive =
-                    error is ApiFailure.Http &&
-                        error.status in 400..499 &&
-                        error.status != 408 &&
-                        error.status != 429
+                    error is ApiFailure.IncompatibleResponse ||
+                        error is ApiFailure.Http &&
+                            error.status in 400..499 &&
+                            error.status != 408 &&
+                            error.status != 429
                 val connectionFailed = error.connectionFailed()
                 val uncertain = error.hasUncertainResponse()
                 val throttled = error is ApiFailure.Http && error.status == 429
@@ -390,7 +400,7 @@ internal class CustomConnectorAuthorization(
                                     ConnectorProblem.VerificationNetwork
                                 verifying -> ConnectorProblem.VerificationPending
                                 connectionFailed -> ConnectorProblem.Network
-                                mayAuthorize && uncertain ->
+                                (mayAuthorize || it.reconciling) && uncertain ->
                                     ConnectorProblem.AuthorizationUnconfirmed
                                 else -> ConnectorProblem.Failed
                             },

@@ -347,6 +347,13 @@ internal constructor(
                     } else {
                         complete(id, confirmed)
                     }
+                    refreshSiblingCustomCards(
+                        completedId = id,
+                        connectorId =
+                            entry.customConnector?.id
+                                ?: (action as? CustomReconnect)?.customConnectorId,
+                        slug = entry.customConnector?.slug ?: (action as? CustomConnect)?.slug,
+                    )
                     pruneInactive(id)
                 } else if (!panel.presented && customAuthorization.canDismiss) {
                     closeAuthorization()
@@ -1289,6 +1296,35 @@ internal constructor(
         recent.remove(id)
         if (now != null) schedulePermissionExpiry(id, settled, now)
         return settled
+    }
+
+    private fun refreshSiblingCustomCards(
+        completedId: String,
+        connectorId: String?,
+        slug: String?,
+    ) {
+        for (otherId in visible.keys) {
+            if (otherId == completedId) continue
+            val other = mutable.value.entries[otherId] ?: continue
+            val matches =
+                when (val otherAction = other.request.action) {
+                    is CustomConnect ->
+                        (slug != null && otherAction.slug.equals(slug, ignoreCase = true)) ||
+                            (connectorId != null &&
+                                other.customConnector?.id.equals(connectorId, ignoreCase = true))
+                    is CustomReconnect ->
+                        (connectorId != null &&
+                            otherAction.customConnectorId.equals(connectorId, ignoreCase = true)) ||
+                            (slug != null &&
+                                other.customConnector?.slug.equals(slug, ignoreCase = true))
+                    is MemberApproval ->
+                        otherAction.custom &&
+                            connectorId != null &&
+                            otherAction.connector.equals(connectorId, ignoreCase = true)
+                    else -> false
+                }
+            if (matches) prepare(otherId, other.request)
+        }
     }
 
     private fun pruneInactive(id: String) {

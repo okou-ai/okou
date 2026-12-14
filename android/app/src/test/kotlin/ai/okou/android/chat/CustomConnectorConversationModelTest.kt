@@ -721,6 +721,178 @@ class CustomConnectorConversationModelTest {
             }
         }
 
+    @Test
+    fun completingCustomAuthorizationRefreshesSiblingVisibleCustomCards() =
+        runTest(timeout = 10.seconds) {
+            val api =
+                CustomApi(
+                    authMode = "manual",
+                    initialAccounts =
+                        mutableListOf(
+                            CustomAccountFixture(
+                                id = connectionId,
+                                displayName = "Expired CRM",
+                                connected = false,
+                                missingRequiredFields = listOf("api_token"),
+                            ),
+                        ),
+                    defaultConnectionId = connectionId,
+                )
+            withCustomModel(api) { model, _ ->
+                val connectId = "custom-connect-primary"
+                val siblingConnectId = "custom-connect-sibling"
+                val siblingReconnectId = "custom-reconnect-sibling"
+                model.activate(
+                    connectId,
+                    ConnectorConversationRequest(
+                        threadId,
+                        null,
+                        ConnectorConversationAction.CustomConnect("_crm"),
+                    ),
+                )
+                model.activate(
+                    siblingConnectId,
+                    ConnectorConversationRequest(
+                        threadId,
+                        "Continue with sibling",
+                        ConnectorConversationAction.CustomConnect("_crm"),
+                    ),
+                )
+                model.activate(
+                    siblingReconnectId,
+                    ConnectorConversationRequest(
+                        threadId,
+                        "Reconnect sibling",
+                        ConnectorConversationAction.CustomReconnect(customId, connectionId),
+                    ),
+                )
+                val ready =
+                    model.state.first {
+                        it.entries[connectId]?.phase == Phase.Ready &&
+                            it.entries[siblingConnectId]?.phase == Phase.Ready &&
+                            it.entries[siblingReconnectId]?.phase == Phase.Ready
+                    }
+                assertFalse(
+                    ready.entries.getValue(siblingConnectId).customAccount?.connected == true,
+                )
+                assertFalse(
+                    ready.entries.getValue(siblingReconnectId).customAccount?.connected == true,
+                )
+
+                val primary = ready.entries.getValue(connectId)
+                model.openCustomAuthorization(
+                    connectId,
+                    primary.customConnector,
+                    primary.customAccount,
+                )
+                model.customAuthorization.state.first { it != null }
+                model.customAuthorization.submitValues(mapOf("api_token" to "fresh-secret"))
+
+                val refreshed =
+                    model.state.first {
+                        it.entries[connectId]?.phase == Phase.Applied &&
+                            it.entries[siblingConnectId]?.phase == Phase.Ready &&
+                            it.entries[siblingConnectId]?.customAccount?.connected == true &&
+                            it.entries[siblingReconnectId]?.phase == Phase.Ready &&
+                            it.entries[siblingReconnectId]?.customAccount?.connected == true
+                    }
+                assertEquals(
+                    connectionId,
+                    refreshed.entries.getValue(siblingConnectId).customAccount?.id,
+                )
+                assertEquals(
+                    connectionId,
+                    refreshed.entries.getValue(siblingReconnectId).customAccount?.id,
+                )
+            }
+        }
+
+    @Test
+    fun incompatibleReadbackDuringReceiptClearsReconcilingAndAllowsDismiss() =
+        runTest(timeout = 10.seconds) {
+            val api =
+                CustomApi(
+                    authMode = "manual",
+                    accountTargetConnectorId = "99999999-9999-4999-8999-999999999999",
+                )
+            withCustomModel(api) { model, overlay ->
+                val id = "custom-incompatible-readback"
+                model.activate(
+                    id,
+                    ConnectorConversationRequest(
+                        threadId,
+                        "Continue",
+                        ConnectorConversationAction.CustomConnect("_crm"),
+                    ),
+                )
+                val ready = model.state.first { it.entries[id]?.phase == Phase.Ready }
+                val entry = ready.entries.getValue(id)
+                model.openCustomAuthorization(id, entry.customConnector, entry.customAccount)
+                model.customAuthorization.state.first { it != null }
+
+                model.customAuthorization.submitValues(mapOf("api_token" to "secret-value"))
+                val settled =
+                    model.customAuthorization.state.first {
+                        it != null && !it.busy && it.problem != null
+                    }
+                assertNull(settled?.step)
+                assertFalse(settled?.reconciling == true)
+                assertEquals(ConnectorProblem.AuthorizationUnconfirmed, settled?.problem)
+                assertTrue(model.customAuthorization.canDismiss)
+                assertTrue(overlay.canDismiss)
+
+                val readsAfterFailure = api.connectionsReadCount.get()
+                advanceTimeBy(35.seconds)
+                runCurrent()
+                assertEquals(readsAfterFailure, api.connectionsReadCount.get())
+
+                model.closeAuthorization()
+                assertNull(model.state.value.authorizing)
+                assertNull(model.customAuthorization.state.value)
+            }
+        }
+
+    @Test
+    fun integrationManagedReadbackAccountMismatchClearsReconcilingAndAllowsDismiss() =
+        runTest(timeout = 10.seconds) {
+            val api =
+                CustomApi(
+                    authMode = "manual",
+                    providerAdapter = "feishu",
+                    managedConnected = false,
+                    managedConnectedAccountId = secondConnectionId,
+                )
+            withCustomModel(api) { model, overlay ->
+                val id = "feishu-mismatch-readback"
+                model.activate(
+                    id,
+                    ConnectorConversationRequest(
+                        threadId,
+                        "Continue",
+                        ConnectorConversationAction.CustomConnect("_crm"),
+                    ),
+                )
+                val ready = model.state.first { it.entries[id]?.phase == Phase.Ready }
+                val entry = ready.entries.getValue(id)
+                model.openCustomAuthorization(id, entry.customConnector, entry.customAccount)
+                model.customAuthorization.state.first { it != null }
+
+                model.customAuthorization.submitValues(mapOf("api_token" to "secret-value"))
+                val settled =
+                    model.customAuthorization.state.first {
+                        it != null && !it.busy && it.problem != null
+                    }
+                assertNull(settled?.step)
+                assertFalse(settled?.reconciling == true)
+                assertEquals(ConnectorProblem.AuthorizationUnconfirmed, settled?.problem)
+                assertTrue(model.customAuthorization.canDismiss)
+                assertTrue(overlay.canDismiss)
+
+                model.closeAuthorization()
+                assertNull(model.state.value.authorizing)
+            }
+        }
+
     private suspend fun kotlinx.coroutines.test.TestScope.withCustomModel(
         apiFixture: CustomApi,
         send: (SendRequestVariant1) -> AcceptedInput = { AcceptedInput(threadId) },
@@ -807,8 +979,10 @@ class CustomConnectorConversationModelTest {
         private val iconDataUrl: String? = null,
         private val providerAdapter: String? = null,
         @Volatile var managedConnected: Boolean = false,
+        private val managedConnectedAccountId: String = connectionId,
         private val managedMissingRequiredFields: List<String> = emptyList(),
         private val managedConfiguredFieldKeys: List<String> = emptyList(),
+        private val accountTargetConnectorId: String = customId,
         private val oauthStartResult: String = "authorization",
         private val oauthCompletion404Count: Int = 0,
         private val initialAccounts: MutableList<CustomAccountFixture> = mutableListOf(),
@@ -834,7 +1008,7 @@ class CustomConnectorConversationModelTest {
                 else "null"
             val managedFields =
                 if (providerAdapter != null) {
-                    val accId = if (managedConnected) """"$connectionId"""" else "null"
+                    val accId = if (managedConnected) """"$managedConnectedAccountId"""" else "null"
                     val missing =
                         if (managedConnected) ""
                         else managedMissingRequiredFields.joinToString(",") { """"$it"""" }
@@ -969,7 +1143,7 @@ class CustomConnectorConversationModelTest {
             val status = if (account.connected) "connected" else "reconnect-required"
             val missing = account.missingRequiredFields.joinToString(",") { """"$it"""" }
             val configured = account.configuredFieldKeys.joinToString(",") { """"$it"""" }
-            return """{"id":"${account.id}","target":{"kind":"custom","customConnectorId":"$customId"},"authMethod":"$authMode","displayName":"${account.displayName}","isDefault":${account.id == defaultConnectionId},"externalId":null,"externalUsername":null,"externalEmail":null,"oauthScopes":null,"connectionStatus":"$status","reconnectReason":null,"tokenExpiresAt":null,"createdAt":"2026-12-08T00:00:00Z","updatedAt":"2026-12-08T00:00:00Z","missingRequiredFields":[$missing],"configuredFieldKeys":[$configured]}"""
+            return """{"id":"${account.id}","target":{"kind":"custom","customConnectorId":"$accountTargetConnectorId"},"authMethod":"$authMode","displayName":"${account.displayName}","isDefault":${account.id == defaultConnectionId},"externalId":null,"externalUsername":null,"externalEmail":null,"oauthScopes":null,"connectionStatus":"$status","reconnectReason":null,"tokenExpiresAt":null,"createdAt":"2026-12-08T00:00:00Z","updatedAt":"2026-12-08T00:00:00Z","missingRequiredFields":[$missing],"configuredFieldKeys":[$configured]}"""
         }
 
         private fun json(body: String) =

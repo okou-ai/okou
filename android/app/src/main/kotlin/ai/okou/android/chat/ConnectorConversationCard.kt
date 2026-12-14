@@ -138,30 +138,27 @@ internal fun ConnectorConversationCard(
             is CustomConnect,
             is CustomReconnect -> {
                 val connector = entry?.customConnector
-                val displayName =
-                    entry?.label
-                        ?: when (action) {
-                            is CustomConnect -> action.slug
-                            is CustomReconnect -> action.customConnectorId
-                        }
-                val iconId =
-                    connector?.id
-                        ?: when (action) {
-                            is CustomConnect -> action.slug
-                            is CustomReconnect -> action.customConnectorId
-                        }
-                Row(
-                    Modifier.padding(top = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    CustomConnectorMark(
-                        id = iconId,
-                        displayName = displayName,
-                        iconDataUrl = entry?.customIconDataUrl,
-                        size = 24.dp,
-                    )
-                    Text(displayName, style = MaterialTheme.typography.bodyMedium)
+                val displayName = entry?.label ?: (action as? CustomConnect)?.slug
+                if (displayName != null) {
+                    val iconId =
+                        connector?.id
+                            ?: when (action) {
+                                is CustomConnect -> action.slug
+                                is CustomReconnect -> action.customConnectorId
+                            }
+                    Row(
+                        Modifier.padding(top = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        CustomConnectorMark(
+                            id = iconId,
+                            displayName = displayName,
+                            iconDataUrl = entry?.customIconDataUrl,
+                            size = 24.dp,
+                        )
+                        Text(displayName, style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
                 entry?.customAccount?.label?.let { ConversationActionText(it) }
                 if (
