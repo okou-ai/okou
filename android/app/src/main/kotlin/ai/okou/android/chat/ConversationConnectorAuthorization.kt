@@ -41,8 +41,8 @@ internal class ConversationConnectorAuthorization(internal val connector: Connec
     fun release(requester: ConversationAuthorizationOwner) {
         if (mutableOwner.value != requester) return
         mutableOwner.value = null
-        connector.dismissAction()
         connector.setOpen(false)
+        connector.dismissAction()
         connector.select(null)
     }
 }

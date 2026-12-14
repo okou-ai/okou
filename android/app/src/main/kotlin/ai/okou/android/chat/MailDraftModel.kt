@@ -185,23 +185,24 @@ internal constructor(
             }
         }
         viewModelScope.launch {
-            featureSwitches.snapshot.collect { snapshot ->
-                val batch = snapshot["mailBatchSend"]
-                val bounce = snapshot["mailBounceStatus"]
-                if (batch == null && bounce == null) return@collect
-                val current = mutableSwitches.value
-                mutableSwitches.value =
-                    Switches(
-                        batchEnabled = batch ?: current.batchEnabled,
-                        bounceEnabled =
-                            when {
-                                bounce == false -> false
-                                resumedSwitchObservers > 0 && bounce != null -> bounce
-                                else -> current.bounceEnabled
-                            },
-                        failed = if (batch != null && bounce != null) false else current.failed,
-                    )
-            }
+            featureSwitches.snapshot
+                .map { it["mailBatchSend"] to it["mailBounceStatus"] }
+                .distinctUntilChanged()
+                .collect { (batch, bounce) ->
+                    if (batch == null && bounce == null) return@collect
+                    val current = mutableSwitches.value
+                    mutableSwitches.value =
+                        Switches(
+                            batchEnabled = batch ?: current.batchEnabled,
+                            bounceEnabled =
+                                when {
+                                    bounce == false -> false
+                                    resumedSwitchObservers > 0 && bounce != null -> bounce
+                                    else -> current.bounceEnabled
+                                },
+                            failed = if (batch != null && bounce != null) false else current.failed,
+                        )
+                }
         }
         viewModelScope.launch {
             changes.collect { change ->

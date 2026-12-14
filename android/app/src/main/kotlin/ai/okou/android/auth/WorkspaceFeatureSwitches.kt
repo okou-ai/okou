@@ -39,7 +39,7 @@ internal class WorkspaceFeatureSwitches(
         currentCoroutineContext().ensureActive()
         val deferred =
             synchronized(lock) {
-                val active = inFlight?.takeIf { it.isActive }
+                val active = inFlight?.takeIf { it.isInFlight() }
                 if (active != null) {
                     waiters++
                     active
@@ -48,10 +48,16 @@ internal class WorkspaceFeatureSwitches(
                     waiters = 1
                     viewModelScope
                         .async(start = CoroutineStart.LAZY) {
+                            val job = coroutineContext[Job]
                             try {
                                 val result = readEnabled()
                                 val resolved =
                                     synchronized(lock) {
+                                        if (inFlight !== job) {
+                                            throw CancellationException(
+                                                "Feature switch read superseded",
+                                            )
+                                        }
                                         if (!authorized()) {
                                             pendingMutations.clear()
                                             result
@@ -68,7 +74,6 @@ internal class WorkspaceFeatureSwitches(
                             } catch (error: Exception) {
                                 Result.failure(error)
                             } finally {
-                                val job = coroutineContext[Job]
                                 synchronized(lock) {
                                     if (inFlight === job) {
                                         inFlight = null
@@ -82,6 +87,7 @@ internal class WorkspaceFeatureSwitches(
                 }
             }
         return try {
+            currentCoroutineContext().ensureActive()
             deferred.start()
             deferred.await().getOrThrow()
         } finally {
@@ -92,7 +98,7 @@ internal class WorkspaceFeatureSwitches(
                         waiters = 0
                         inFlight = null
                         pendingMutations.clear()
-                        if (deferred.isActive) deferred.cancel()
+                        if (!deferred.isCompleted) deferred.cancel()
                     }
                 }
             }
@@ -103,7 +109,7 @@ internal class WorkspaceFeatureSwitches(
         if (effective.isEmpty()) return
         synchronized(lock) {
             if (!authorized()) return
-            if (inFlight?.isActive == true) pendingMutations.putAll(effective)
+            if (inFlight?.isInFlight() == true) pendingMutations.putAll(effective)
             val current = mutable.value
             mutable.value =
                 FeatureSwitchSnapshot(
@@ -116,7 +122,7 @@ internal class WorkspaceFeatureSwitches(
     fun markDisabled(key: String) {
         synchronized(lock) {
             if (!authorized()) return
-            if (inFlight?.isActive == true) pendingMutations[key] = false
+            if (inFlight?.isInFlight() == true) pendingMutations[key] = false
             val current = mutable.value
             mutable.value =
                 FeatureSwitchSnapshot(
@@ -135,6 +141,8 @@ internal class WorkspaceFeatureSwitches(
             pendingMutations.clear()
         }
     }
+
+    private fun Deferred<*>.isInFlight(): Boolean = !isCompleted && !isCancelled
 
     private fun merge(base: Set<String>, updates: Map<String, Boolean>): Set<String> =
         if (updates.isEmpty()) base
