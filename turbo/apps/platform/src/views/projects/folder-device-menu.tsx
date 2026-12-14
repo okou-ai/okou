@@ -1,3 +1,4 @@
+import { NodeActions } from "../okou-page/remote-node-actions.tsx";
 import { nodeSidebarEnabled$ } from "../../signals/remote-node.ts";
 import type {
   RemoteDeviceDirectoryItem,
@@ -17,14 +18,11 @@ import {
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import {
-  Activity,
-  Settings2,
+  SlidersHorizontal,
   ArrowLeft,
   ChevronRight,
   CircleSlash,
   Clock,
-  Monitor,
-  SquareTerminal,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -39,7 +37,6 @@ import {
   remoteDeviceAccessPending$,
   updateRemoteDeviceAccess$,
 } from "../../signals/remote-devices.ts";
-import { terminalEnabled$ } from "../../signals/remote-terminal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   ServiceDialogContent,
@@ -48,6 +45,7 @@ import {
 } from "../okou-page/remote-service-permissions.tsx";
 import {
   useDeviceHost,
+  OfflineNode,
   DeviceIdentity,
   useDeviceExpiry,
 } from "../okou-page/remote-device-directory.tsx";
@@ -58,16 +56,16 @@ interface Props {
   readonly device: RemoteDeviceDirectoryItem;
   readonly threadId: string | undefined;
   readonly connectionId: string;
+  readonly path?: string;
 }
 
 export function FolderDeviceMenu({
   children,
-  compact,
   ...props
-}: Props & { readonly children: ReactNode; readonly compact?: boolean }) {
+}: Props & { readonly children: ReactNode }) {
   return (
     <Popover>
-      {compact ? (
+      {props.path ? (
         <PopoverTrigger className="flex min-w-0 items-center gap-1 rounded-lg p-1 hover:bg-state-hover data-[popup-open]:bg-state-hover">
           {children}
         </PopoverTrigger>
@@ -90,28 +88,13 @@ export function FolderDeviceMenu({
   );
 }
 
-function useNodeActions(
-  device: RemoteDeviceDirectoryItem,
-  connectionId: string,
-  time: number,
-) {
-  const terminal = useLastResolved(terminalEnabled$);
-  const sidebar = useLastResolved(nodeSidebarEnabled$);
-  const paired = device.connections.find((c) => {
-    return c.kind === "desktop" && c.id === connectionId;
-  });
-  const host = useDeviceHost(paired);
-  const online = !sidebar || host?.status !== "offline";
-  const dashboard = sidebar && online && paired && device.supportsResources;
-  const canTerminal = online && terminal && paired?.supportsTerminal;
-  const canDesktop =
-    online &&
-    paired?.supportsRemoteDesktop &&
-    (device.ownerAccess || deviceAccessAllowed(device, time, "desktop"));
-  return { paired, sidebar, dashboard, canTerminal, canDesktop };
-}
-
-function DeviceMenuContent({ signals, device, threadId, connectionId }: Props) {
+function DeviceMenuContent({
+  signals,
+  device,
+  threadId,
+  connectionId,
+  path,
+}: Props) {
   const { t } = useTranslation();
   const mount = useSet(signals.mount$);
   const monitor = useSet(mountRemoteHostStatus$);
@@ -120,68 +103,85 @@ function DeviceMenuContent({ signals, device, threadId, connectionId }: Props) {
   const pane = useGet(signals.pane$);
   const show = useSet(signals.show$);
   const time = useGet(signals.time$);
-  const { paired, sidebar, dashboard, canTerminal, canDesktop } =
-    useNodeActions(device, connectionId, time);
+  const sidebar = useLastResolved(nodeSidebarEnabled$);
+  const paired = device.connections.find((c) => {
+    return c.kind === "desktop" && c.id === connectionId;
+  });
+  const host = useDeviceHost(paired);
+  const offline = sidebar && host?.status === "offline";
+  const identity = (
+    <DeviceIdentity
+      device={device}
+      paired={paired}
+      listRow={sidebar}
+      path={path}
+      className="min-w-0 flex-1"
+    />
+  );
   const individual = device.services && !device.unifiedAccess;
   const status = useAccessSummary(device, time);
   return (
     <div ref={mount}>
       {expiry}
-      <div ref={monitor} className="mb-1 border-b border-divider p-2">
-        <DeviceIdentity device={device} paired={paired} listRow={sidebar} />
+      <div ref={monitor} className="mb-1 border-b border-divider pb-1">
+        {offline ? (
+          <div className="flex p-2">
+            <OfflineNode name={device.displayName} lastSeen={host.lastSeenAt}>
+              {identity}
+            </OfflineNode>
+          </div>
+        ) : sidebar && paired ? (
+          <PopoverClose
+            className="flex w-full items-center gap-2 rounded-md p-2 text-left hover:bg-state-hover"
+            onClick={() => {
+              open(threadId, connectionId, device.displayName, "dashboard");
+            }}
+          >
+            {identity}
+            <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+              {host?.ablyLatencyMs !== undefined &&
+                t(
+                  ($) => {
+                    return $.remoteDevices.latencyMs;
+                  },
+                  { ms: host.ablyLatencyMs },
+                )}
+              <ChevronRight size={14} aria-hidden />
+            </span>
+          </PopoverClose>
+        ) : (
+          <div className="p-2">{identity}</div>
+        )}
       </div>
       {pane === "actions" ? (
         <>
-          {dashboard && (
-            <PopoverClose
-              render={<PopoverItem />}
-              onClick={() => {
-                open(threadId, connectionId, device.displayName, "dashboard");
-              }}
-            >
-              <Activity />
-              {t(($) => {
-                return $.remoteDevices.dashboard;
-              })}
-            </PopoverClose>
-          )}
-          {canTerminal && (
-            <PopoverClose
-              render={<PopoverItem />}
-              onClick={() => {
-                open(threadId, connectionId, device.displayName, "terminal");
-              }}
-            >
-              <SquareTerminal />
-              {t(($) => {
-                return $.webTerminal.title;
-              })}
-            </PopoverClose>
-          )}
-          {canDesktop && (
-            <PopoverClose
-              render={<PopoverItem />}
-              onClick={() => {
-                open(threadId, connectionId, device.displayName, "desktop");
-              }}
-            >
-              <Monitor />
-              {t(($) => {
-                return $.remoteDevices.vnc;
-              })}
-            </PopoverClose>
-          )}
-          {(dashboard || canTerminal || canDesktop) && (
-            <div className="my-1 h-px bg-divider" />
+          {!offline && paired && (
+            <div className="mb-1 border-b border-divider pb-1 empty:hidden">
+              <NodeActions device={device} connection={paired} time={time}>
+                {(tab, Icon, label) => {
+                  return (
+                    <PopoverClose
+                      render={<PopoverItem />}
+                      onClick={() => {
+                        open(threadId, connectionId, device.displayName, tab);
+                      }}
+                    >
+                      <Icon />
+                      {label}
+                    </PopoverClose>
+                  );
+                }}
+              </NodeActions>
+            </div>
           )}
           {sidebar && device.services ? (
             <Dialog>
               <DialogTrigger
                 render={<PopoverItem disabled={!device.services.length} />}
               >
-                <Settings2 />
+                <SlidersHorizontal />
                 {t(($) => {
-                  return $.remoteDevices.agentAccess;
+                  return $.connectors.permissions.permissions;
                 })}
               </DialogTrigger>
               <ServiceDialogContent device={device} />

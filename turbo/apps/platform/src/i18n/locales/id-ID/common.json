@@ -5186,12 +5186,11 @@
     "setupGuide": "Menyiapkan VNC di macOS atau Linux",
     "signInTo": "Masuk ke {{name}}",
     "stats": "Statistik koneksi",
-    "title": "Desktop jarak jauh",
+    "title": "Desktop",
     "unavailable": "Pastikan berbagi layar diaktifkan.",
     "unsupported": "Perbarui Okou Desktop untuk menggunakan desktop jarak jauh.",
     "upload": "Unggah",
     "username": "Nama pengguna",
-    "view": "Lihat desktop",
     "watching": "Hanya lihat"
   },
   "remoteDevices": {
@@ -5221,6 +5220,7 @@
     "deleteDescription": "Perangkat ini dan semua koneksinya akan dihapus secara permanen.",
     "deleteDevice": "Hapus perangkat",
     "deleteTitle": "Hapus {{device}}?",
+    "devicePermissions": "Izin perangkat",
     "empty": "Belum ada perangkat jarak jauh.",
     "fair": "Sedang",
     "fast": "Lancar",
@@ -5267,7 +5267,7 @@
     "shared": "Dibagikan",
     "shareDevice": "Bagikan komputer",
     "sharedWithMe": "Dibagikan kepada saya",
-    "sharingHelp": "Anggota dapat melihat dan mengontrol desktop melalui VNC. Anggota dapat mengizinkan agen mereka menjalankan perintah, mengakses file, dan meneruskan port TCP apa pun yang dapat dijangkau komputer ini. Hanya Anda yang dapat mengelola berbagi. Anggota dapat membuka shell lokal serta melihat, mengambil alih, atau mengakhiri terminal yang ada. Pencabutan memblokir akses baru di semua obrolan. Koneksi WebRTC yang aktif mungkin tetap terbuka.",
+    "sharingHelp": "Anggota dapat melihat dan mengontrol desktop. Anggota dapat mengizinkan agen mereka menjalankan perintah, mengakses file, dan meneruskan port TCP apa pun yang dapat dijangkau komputer ini. Hanya Anda yang dapat mengelola berbagi. Anggota dapat membuka shell lokal serta melihat, mengambil alih, atau mengakhiri terminal yang ada. Pencabutan memblokir akses baru di semua obrolan. Koneksi WebRTC yang aktif mungkin tetap terbuka.",
     "slow": "Latensi tinggi",
     "specificMembers": "Anggota tertentu",
     "title": "Perangkat jarak jauh",
@@ -5285,7 +5285,6 @@
       "unavailable": "Sumber daya tidak tersedia",
       "upload": "↑ Unggah"
     },
-    "vnc": "VNC",
     "wholeOrganization": "Seluruh organisasi"
   },
   "runErrors": {

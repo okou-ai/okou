@@ -649,8 +649,8 @@ test("a local folder opens the bound terminal and desktop and grants two hours o
   const terminal = await screen.findByRole("region", { name: "Terminal" });
   await within(terminal).findByText("Access denied.");
   click(await findFastControl("button", "gfw"));
-  click(await screen.findByText("VNC"));
-  const desktop = await screen.findByRole("region", { name: "Remote desktop" });
+  click(await screen.findByText("Desktop"));
+  const desktop = await screen.findByRole("region", { name: "Desktop" });
   await within(desktop).findByText(/Device unavailable/);
   expect(location.pathname).toBe(`/chats/${thread.id}`);
 });
@@ -843,7 +843,9 @@ test.each(["project", "chat"])(
       entry === "chat" ? "/chats/" + thread.id : "/projects/" + local.id;
     await projectEditor(context, [local], { threads: [thread], path });
     click(await findFastControl("button", /Build Mac.*site/));
-    click(await screen.findByText("Dashboard"));
+    click(
+      await within(await screen.findByRole("dialog")).findByText("Build Mac"),
+    );
     const node = await screen.findByRole("region", { name: "Build Mac" });
     await expect(
       findFastControl("button", "Dashboard", node),
@@ -851,3 +853,35 @@ test.each(["project", "chat"])(
     expect(location.pathname).toBe(path);
   },
 );
+
+test("the project menu manages this user's permissions on the bound shared computer", async () => {
+  installDesktopDevice({ sharedWithMe: true, accessAllowed: false });
+  const local = {
+    ...project("Build"),
+    connectionId: CONNECTION_ID,
+    path: "/Users/dev/site",
+  };
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, { enabled: [FeatureSwitchKey.RemoteNodeSidebar] });
+  });
+  const changes: unknown[] = [];
+  context.mocks.api(
+    remoteDevicesContract.setServiceAccess,
+    ({ body, params, respond }) => {
+      changes.push([params.deviceId, body]);
+      return respond(204);
+    },
+  );
+  await projectEditor(context, [local], { path: "chat" });
+  click(await findFastControl("button", "Options for Build"));
+  click(await findFastControl("menuitem", "Device permissions"));
+  const dialog = await screen.findByRole("dialog", {
+    name: "Ethan's MacBook Pro",
+  });
+  click(await findFastControl("button", "Allow", dialog));
+  await waitFor(() => {
+    expect(changes).toStrictEqual([
+      [DEVICE_ID, { service: "fs", action: "allow", expiresIn: "1h" }],
+    ]);
+  });
+});

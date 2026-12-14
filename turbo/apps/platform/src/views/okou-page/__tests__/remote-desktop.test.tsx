@@ -261,7 +261,7 @@ test("an unreachable desktop links to VNC setup and offers reconnection", async 
     path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
   });
 
-  const desktop = await screen.findByRole("region", { name: "Remote desktop" });
+  const desktop = await screen.findByRole("region", { name: "Desktop" });
   const guide = await findFastControl(
     "link",
     "Set up VNC on macOS or Linux",
@@ -290,7 +290,7 @@ test("an authorized desktop starts with input enabled and measures only fresh sc
   });
 
   const control = await within(
-    await screen.findByRole("region", { name: "Remote desktop" }),
+    await screen.findByRole("region", { name: "Desktop" }),
   ).findByLabelText("Remote input");
   expect(control).toHaveAttribute("aria-pressed", "true");
   click(control);
@@ -347,14 +347,14 @@ test("opening the active desktop from the folder again preserves watch-only mode
     path: `/chats/${thread.id}`,
   });
   click(await findFastControl("button", "build"));
-  click(await screen.findByText("VNC"));
+  click(await screen.findByText("Desktop"));
   click(await screen.findByLabelText("Remote input"));
   expect(screen.getByLabelText("Remote input")).toHaveAttribute(
     "aria-pressed",
     "false",
   );
   click(await findFastControl("button", "build"));
-  click(await screen.findByText("VNC"));
+  click(await screen.findByText("Desktop"));
   await expect(screen.findByLabelText("Remote input")).resolves.toHaveAttribute(
     "aria-pressed",
     "false",
@@ -388,7 +388,7 @@ function mockDevice(connectionId: string) {
   });
 }
 
-test("switching away from VNC releases control without discarding the desktop", async () => {
+test("switching away from the desktop shortcut releases control without discarding the desktop", async () => {
   const connectionId = crypto.randomUUID();
   mockDevice(connectionId);
   context.mocks.browser.secureContext();
@@ -400,8 +400,7 @@ test("switching away from VNC releases control without discarding the desktop", 
     path: "/connectors?scope=remote-control",
     featureSwitches: { [FeatureSwitchKey.RemoteNodeSidebar]: true },
   });
-  click(await findFastControl("link", /Build Mac/));
-  click(await findFastControl("button", "VNC"));
+  click(await findFastControl("link", "Desktop"));
   const input = await screen.findByLabelText("Remote input");
   expect(input).toHaveAttribute("aria-pressed", "false");
   click(input);
@@ -410,7 +409,7 @@ test("switching away from VNC releases control without discarding the desktop", 
   await waitFor(() => {
     expect(input).toHaveAttribute("aria-pressed", "false");
   });
-  click(await findFastControl("button", "VNC"));
+  click(await findFastControl("button", "Desktop"));
   await expect(screen.findByLabelText("Remote input")).resolves.toBe(input);
 });
 
@@ -432,6 +431,12 @@ test.each([true, false])(
         [FeatureSwitchKey.WebTerminal]: true,
       },
     });
+    await expect(findFastControl("link", "Terminal")).resolves.toHaveAttribute(
+      "href",
+      "/connectors?scope=remote-control&terminal=" +
+        connectionId +
+        "&sidebar=1",
+    );
     click(await findFastControl("link", /Build Mac/));
     const label = existing ? "Build" : "Terminal";
     const tab = await findFastControl("button", label);

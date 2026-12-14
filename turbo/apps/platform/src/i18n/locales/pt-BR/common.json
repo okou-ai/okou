@@ -5288,12 +5288,11 @@
     "setupGuide": "Configurar o VNC no macOS ou Linux",
     "signInTo": "Entrar em {{name}}",
     "stats": "Estatísticas de conexão",
-    "title": "Área de trabalho remota",
+    "title": "Área de trabalho",
     "unavailable": "Confira se o compartilhamento de tela está ativado.",
     "unsupported": "Atualize o Okou Desktop para acessar a área de trabalho remota.",
     "upload": "Upload",
     "username": "Usuário",
-    "view": "Ver área de trabalho",
     "watching": "Só visualizar"
   },
   "remoteDevices": {
@@ -5323,6 +5322,7 @@
     "deleteDescription": "O dispositivo e todas as suas conexões serão excluídos permanentemente.",
     "deleteDevice": "Excluir dispositivo",
     "deleteTitle": "Excluir {{device}}?",
+    "devicePermissions": "Permissões do dispositivo",
     "empty": "Ainda não há dispositivos remotos.",
     "fair": "Regular",
     "fast": "Boa",
@@ -5369,7 +5369,7 @@
     "shared": "Compartilhado",
     "shareDevice": "Compartilhar computador",
     "sharedWithMe": "Compartilhado comigo",
-    "sharingHelp": "Os membros podem visualizar e controlar a área de trabalho via VNC. Os membros podem autorizar seus agentes a executar comandos, acessar arquivos e encaminhar qualquer porta TCP acessível a partir deste computador. Só você gerencia o compartilhamento. Os membros podem abrir um shell local e ver, controlar ou encerrar terminais existentes. A revogação bloqueia novos acessos em todos os chats. As conexões WebRTC atuais podem continuar abertas.",
+    "sharingHelp": "Os membros podem visualizar e controlar a área de trabalho. Os membros podem autorizar seus agentes a executar comandos, acessar arquivos e encaminhar qualquer porta TCP acessível a partir deste computador. Só você gerencia o compartilhamento. Os membros podem abrir um shell local e ver, controlar ou encerrar terminais existentes. A revogação bloqueia novos acessos em todos os chats. As conexões WebRTC atuais podem continuar abertas.",
     "slow": "Latência alta",
     "specificMembers": "Membros específicos",
     "title": "Dispositivos remotos",
@@ -5387,7 +5387,6 @@
       "unavailable": "Recursos indisponíveis",
       "upload": "↑ Envio"
     },
-    "vnc": "VNC",
     "wholeOrganization": "Toda a organização"
   },
   "runErrors": {

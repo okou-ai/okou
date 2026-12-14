@@ -5288,12 +5288,11 @@
     "setupGuide": "Configurer VNC sous macOS ou Linux",
     "signInTo": "Se connecter à {{name}}",
     "stats": "Statistiques de connexion",
-    "title": "Bureau à distance",
+    "title": "Bureau",
     "unavailable": "Vérifiez que le partage d’écran est activé.",
     "unsupported": "Mettez à jour Okou Desktop pour accéder au bureau à distance.",
     "upload": "Débit montant",
     "username": "Identifiant",
-    "view": "Voir le bureau",
     "watching": "Lecture seule"
   },
   "remoteDevices": {
@@ -5323,6 +5322,7 @@
     "deleteDescription": "L’appareil et toutes ses connexions seront définitivement supprimés.",
     "deleteDevice": "Supprimer l’appareil",
     "deleteTitle": "Supprimer {{device}} ?",
+    "devicePermissions": "Autorisations de l’appareil",
     "empty": "Aucun appareil distant pour le moment.",
     "fair": "Moyen",
     "fast": "Bon",
@@ -5369,7 +5369,7 @@
     "shared": "Partagé",
     "shareDevice": "Partager l’ordinateur",
     "sharedWithMe": "Partagé avec moi",
-    "sharingHelp": "Les membres peuvent voir et contrôler le bureau via VNC. Les membres peuvent autoriser leurs agents à exécuter des commandes, accéder aux fichiers et rediriger tout port TCP accessible depuis cet ordinateur. Vous seul gérez le partage. Les membres peuvent ouvrir un shell local et consulter, contrôler ou fermer les terminaux existants. La révocation bloque les nouveaux accès dans tous les chats. Les connexions WebRTC en cours peuvent rester ouvertes.",
+    "sharingHelp": "Les membres peuvent voir et contrôler le bureau. Les membres peuvent autoriser leurs agents à exécuter des commandes, accéder aux fichiers et rediriger tout port TCP accessible depuis cet ordinateur. Vous seul gérez le partage. Les membres peuvent ouvrir un shell local et consulter, contrôler ou fermer les terminaux existants. La révocation bloque les nouveaux accès dans tous les chats. Les connexions WebRTC en cours peuvent rester ouvertes.",
     "slow": "Latence élevée",
     "specificMembers": "Membres spécifiques",
     "title": "Appareils distants",
@@ -5387,7 +5387,6 @@
       "unavailable": "Ressources indisponibles",
       "upload": "↑ Envoi"
     },
-    "vnc": "VNC",
     "wholeOrganization": "Toute l’organisation"
   },
   "runErrors": {

@@ -5186,12 +5186,11 @@
     "setupGuide": "如何在 macOS 或 Linux 上开启 VNC",
     "signInTo": "登录 {{name}}",
     "stats": "连接统计",
-    "title": "远程桌面",
+    "title": "桌面",
     "unavailable": "无法连接桌面。请确认已开启屏幕共享。",
     "unsupported": "请更新 Okou Desktop 后再使用远程桌面。",
     "upload": "上行速率",
     "username": "用户名",
-    "view": "查看桌面",
     "watching": "只读"
   },
   "remoteDevices": {
@@ -5221,6 +5220,7 @@
     "deleteDescription": "此操作将永久删除该设备及其所有连接。",
     "deleteDevice": "删除设备",
     "deleteTitle": "删除「{{device}}」？",
+    "devicePermissions": "设备权限",
     "empty": "暂无远程设备。",
     "fair": "一般",
     "fast": "流畅",
@@ -5267,7 +5267,7 @@
     "shared": "已分享",
     "shareDevice": "分享电脑",
     "sharedWithMe": "分享给我的",
-    "sharingHelp": "成员可通过 VNC 查看并控制桌面。成员可自行授权自己的 Agent 在这台电脑上执行命令、访问文件和转发这台电脑能访问的任意 TCP 端口。只有你能管理分享。 成员可以打开本地 Shell，查看、接管或结束现有终端。 撤权后，所有聊天都无法新建连接。已有 WebRTC 直连可能继续保持。",
+    "sharingHelp": "成员可查看并控制桌面。成员可自行授权自己的 Agent 在这台电脑上执行命令、访问文件和转发这台电脑能访问的任意 TCP 端口。只有你能管理分享。 成员可以打开本地 Shell，查看、接管或结束现有终端。 撤权后，所有聊天都无法新建连接。已有 WebRTC 直连可能继续保持。",
     "slow": "延迟高",
     "specificMembers": "指定成员",
     "title": "远程设备",
@@ -5285,7 +5285,6 @@
       "unavailable": "暂时无法获取资源信息",
       "upload": "↑ 上行"
     },
-    "vnc": "VNC",
     "wholeOrganization": "整个组织"
   },
   "runErrors": {
