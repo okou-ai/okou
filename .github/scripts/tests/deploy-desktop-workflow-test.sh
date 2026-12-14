@@ -8,6 +8,7 @@ require "tmpdir"
 require "open3"
 require "json"
 require "fileutils"
+require "digest"
 root = ARGV[0]
 desktop = YAML.safe_load(File.read("#{root}/.github/workflows/desktop.yml"), aliases: true).fetch("jobs")
 release = YAML.safe_load(File.read("#{root}/.github/workflows/release-please.yml"), aliases: true).fetch("jobs")
@@ -395,8 +396,12 @@ Dir.mktmpdir("desktop-manifest-source") do |dir|
     #!/usr/bin/env bash
     set -euo pipefail
     case "$*" in
-      *"--json targetCommitish"*) printf '%s\n' "$MOCK_DESKTOP_TARGET" ;;
-      *"--json assets"*) printf '%s\n' "$MOCK_DESKTOP_ASSETS" ;;
+      *"--json targetCommitish,assets"*) printf '%s\n' "$MOCK_DESKTOP_RELEASE" ;;
+      "release download "*)
+        for ext in zip dmg; do
+          name="Okou-darwin-arm64-$DESKTOP_VERSION.$ext"
+          printf '%s' "$name" > "$name"
+        done ;;
       *"/jobs?"*) cat "$MOCK_SOURCE_JOBS" ;;
       *"/compare/"*) printf '%s\n' "$MOCK_MERGE_BASE" ;;
       *"/contents/desktop/version.txt?"*) printf '%s\n' '0.54.6' | base64 ;;
@@ -462,14 +467,16 @@ Dir.mktmpdir("desktop-manifest-source") do |dir|
     raise "wrong Desktop version escaped" unless File.read(env_file) == expected_env
   end
   assets = publish.fetch("steps").find { |step| step["name"] == "Verify Desktop release assets" }.fetch("run")
-    .gsub('${{ github.repository }}', 'okou-ai/okou')
   zip = "Okou-darwin-arm64-0.54.6.zip"
   dmg = "Okou-darwin-arm64-0.54.6.dmg"
-  [[target, "#{zip}\n#{dmg}", true], ["b" * 40, "#{zip}\n#{dmg}", false],
-    [target, zip, false], [target, dmg, false]].each do |asset_target, names, expected|
+  [[target, [zip, dmg], true], ["b" * 40, [zip, dmg], false],
+    [target, [zip], false], [target, [dmg], false], [target, [zip, dmg], false, :corrupt]].each do |asset_target, names, expected, mode|
+    metadata = names.map { |name| {name: name, digest: "sha256:#{Digest::SHA256.hexdigest(name)}"} }
+    metadata.last[:digest] = metadata.first[:digest] if mode == :corrupt
     env = {"PATH" => "#{bin}:#{ENV.fetch('PATH')}", "GITHUB_REPOSITORY" => "okou-ai/okou",
       "RELEASE_TARGET" => target, "DESKTOP_VERSION" => "0.54.6", "OKOU_RELEASE_TAG" => "okou-desktop-v0.54.6",
-      "MOCK_DESKTOP_TARGET" => asset_target, "MOCK_DESKTOP_ASSETS" => names}
+      "RUNNER_TEMP" => Dir.mktmpdir("runner", dir),
+      "MOCK_DESKTOP_RELEASE" => JSON.generate(targetCommitish: asset_target, assets: metadata)}
     output, status = Open3.capture2e(env, "bash", "-c", assets)
     raise "unexpected Desktop asset acceptance: #{output}" unless status.success? == expected
   end
@@ -477,6 +484,45 @@ end
 publication = publish.fetch("steps").find { |step| step["name"] == "Publish Desktop update manifest to R2" }
 raise "R2 publication must retain the verified release identity" unless publication.fetch("env").fetch("PUBLICATION_SHA") == '${{ steps.source.outputs.sha }}'
 raise "R2 publication must use the static bucket" unless publication.fetch("env").fetch("R2_BUCKET_NAME") == '${{ vars.R2_STATIC_BUCKET_NAME }}'
+Dir.mktmpdir("desktop-cdn") do |dir|
+  FileUtils.mkdir_p("#{dir}/.github/scripts/release")
+  File.write("#{dir}/.github/scripts/release/publish-desktop-manifest-r2.sh", 'echo "$6" > published')
+  FileUtils.mkdir_p("#{dir}/desktop-assets")
+  base = "Okou-darwin-arm64-0.54.6"
+  %w[zip dmg].each { |ext| File.write("#{dir}/desktop-assets/#{base}.#{ext}", ext) }
+  File.write("#{dir}/aws", <<~'SH')
+    #!/usr/bin/env bash
+    set -eu
+    [[ "$2" == put-object && "$*" == *"--if-none-match *"* ]] || exit 1
+    while [[ "$1" != --key ]]; do shift; done
+    mkdir -p "$(dirname "$2")"
+    cp "$4" "$2"
+  SH
+  File.write("#{dir}/curl", <<~'SH')
+    #!/usr/bin/env bash
+    set -eu
+    while [[ "$1" != -o ]]; do shift; done
+    url="${!#}"
+    cp "${url#https://static.okou.io/}" "$2"
+    if [[ "$url" == *.dmg ]]; then
+      if [[ "$MODE" == redirect ]]; then echo 302; exit; fi
+      if [[ "$MODE" == corrupt ]]; then echo bad > "$2"; fi
+    fi
+    echo 200
+  SH
+  File.chmod(0755, "#{dir}/aws", "#{dir}/curl")
+  %w[redirect corrupt success].each do |mode|
+    env = {"PATH" => "#{dir}:#{ENV.fetch('PATH')}", "RUNNER_TEMP" => dir, "MODE" => mode,
+      "R2_ACCOUNT_ID" => "test", "R2_BUCKET_NAME" => "test", "PUBLICATION_SHA" => "a" * 40, "DESKTOP_VERSION" => "0.54.6"}
+    output, status = Open3.capture2e(env, "bash", "-c", publication.fetch("run"), chdir: dir)
+    if mode == "success"
+      raise "Desktop publication failed: #{output}" unless status.success?
+      raise "wrong Sparkle URL" unless File.read("#{dir}/published").strip == "https://static.okou.io/desktop-updates/okou/releases/#{base}.zip"
+    elsif status.success? || File.exist?("#{dir}/published")
+      raise "published before verifying the CDN pair: #{mode}"
+    end
+  end
+end
 RUBY
 node --test "$repo_root/.github/scripts/tests/desktop-release-manifest-test.mjs"
 echo "native Desktop workflow tests passed"
