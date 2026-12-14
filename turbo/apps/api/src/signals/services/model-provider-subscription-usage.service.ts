@@ -686,8 +686,7 @@ const refreshDueSubscriptions$ = command(
       isolatedLaunches: 0,
       providerCalls: 0,
     };
-    let resolvedCodexMode: "ephemeral" | "direct" | undefined;
-    let sandboxUsageEnabled = false;
+    let codexMode: "ephemeral" | "direct" | undefined;
     let detail: AccountRow | undefined;
 
     if (candidates.length > 0) {
@@ -695,20 +694,13 @@ const refreshDueSubscriptions$ = command(
         request.featureSwitchContext ??
         (await get(userFeatureSwitchContext(request.orgId, request.userId)));
       signal.throwIfAborted();
-      const codexMode = hasCodexCandidates
-        ? isFeatureEnabled(
-            FeatureSwitchKey.EphemeralSubscriptionUsage,
-            featureSwitchContext,
-          )
-          ? "ephemeral"
-          : "direct"
-        : undefined;
-      if (codexMode) {
-        resolvedCodexMode = codexMode;
-        sandboxUsageEnabled = isFeatureEnabled(
-          FeatureSwitchKey.SandboxSubscriptionUsage,
+      if (hasCodexCandidates) {
+        codexMode = isFeatureEnabled(
+          FeatureSwitchKey.EphemeralSubscriptionUsage,
           featureSwitchContext,
-        );
+        )
+          ? "ephemeral"
+          : "direct";
       }
       const codexRunnerTargets =
         codexMode === "ephemeral"
@@ -746,13 +738,12 @@ const refreshDueSubscriptions$ = command(
       }
     }
 
-    if (resolvedCodexMode) {
+    if (codexMode) {
       L.debug("codex subscription usage refresh summary", {
-        mode: resolvedCodexMode,
-        sandboxUsageEnabled,
+        mode: codexMode,
         dueCount: due.size,
         forceRefresh: request.forceRefresh,
-        ...(resolvedCodexMode === "ephemeral"
+        ...(codexMode === "ephemeral"
           ? {
               isolatedLaunches: metrics.isolatedLaunches,
               providerCalls: metrics.providerCalls,
@@ -798,19 +789,11 @@ export const refreshPersonalModelProviderSubscriptionUsage$ = command(
     const initial = rows.map(storedSubscription);
     const startedAtMs = now();
     const due = new Map<string, AccountRow>();
-    let codexTotal = 0;
-    let codexFreshHits = 0;
     for (const subscription of initial) {
-      const isCodex = subscription.account.type === "codex-oauth-token";
-      if (isCodex) {
-        codexTotal += 1;
-      }
       if (
         subscriptionUsageDue(subscription, startedAtMs, request.forceRefresh)
       ) {
         due.set(subscription.account.id, subscription.account);
-      } else if (isCodex) {
-        codexFreshHits += 1;
       }
     }
     const current = due.size
@@ -822,15 +805,6 @@ export const refreshPersonalModelProviderSubscriptionUsage$ = command(
       : initial;
 
     const nowMs = now();
-    if (codexTotal > 0) {
-      L.debug("codex subscription usage list summary", {
-        codexAccounts: codexTotal,
-        codexFreshHits,
-        codexDue: codexTotal - codexFreshHits,
-        forceRefresh: request.forceRefresh,
-        listLatencyMs: Math.max(0, nowMs - startedAtMs),
-      });
-    }
     return {
       modelProviders: current.map((subscription) => {
         const { account } = subscription;

@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use runner_types::ids::RunId;
+use runner_types::subscription_usage::ObservedSubscriptionUsageBody;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Semaphore, mpsc};
 use tokio::time::Instant;
@@ -18,7 +19,6 @@ const MAX_RECORD_BYTES: usize = 4096;
 const OBSERVATIONS_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_QUANTITY: u64 = (1 << 53) - 1;
 const MAX_OBSERVATIONS_PER_RUN: usize = 16;
-const MAX_PLAN_TYPE_BYTES: usize = 64;
 
 struct UsageRecord(Vec<u8>);
 
@@ -100,49 +100,12 @@ pub struct MitmRunSubscriptionUsage {
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct CorroboratedUsageWindow {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub used_percent: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limit_window_seconds: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reset_at_epoch_seconds: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reset_after_seconds: Option<u64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct CorroboratedUsageCredits {
-    pub unlimited: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub balance: Option<f64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct CorroboratedUsageBody {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub plan_type: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub primary_window: Option<CorroboratedUsageWindow>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub secondary_window: Option<CorroboratedUsageWindow>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub credits: Option<CorroboratedUsageCredits>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reset_credits_available_count: Option<u64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MitmSubscriptionUsageObservation {
     pub seq: u64,
     pub observed_at_ms: u64,
     pub http_status: u16,
-    pub body_verified: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub body: Option<CorroboratedUsageBody>,
+    pub body: Option<ObservedSubscriptionUsageBody>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -253,79 +216,10 @@ fn validate_observations(
         if !(100..=599).contains(&observation.http_status) {
             return false;
         }
-        if observation.body_verified {
-            if observation.http_status != 200 {
-                return false;
-            }
-            let Some(body) = &observation.body else {
-                return false;
-            };
-            if !is_valid_corroborated_body(body) {
-                return false;
-            }
-        } else if observation.body.is_some() {
+        if observation.body.is_some() && observation.http_status != 200 {
             return false;
         }
         prev_seq = observation.seq;
-    }
-    true
-}
-
-fn is_valid_corroborated_body(body: &CorroboratedUsageBody) -> bool {
-    if let Some(plan_type) = &body.plan_type
-        && (plan_type.is_empty()
-            || plan_type.len() > MAX_PLAN_TYPE_BYTES
-            || plan_type.eq_ignore_ascii_case("unknown")
-            || !plan_type
-                .bytes()
-                .all(|byte| byte.is_ascii_graphic() && !byte.is_ascii_whitespace()))
-    {
-        return false;
-    }
-    if let Some(window) = &body.primary_window
-        && !is_valid_corroborated_window(window)
-    {
-        return false;
-    }
-    if let Some(window) = &body.secondary_window
-        && !is_valid_corroborated_window(window)
-    {
-        return false;
-    }
-    if let Some(credits) = &body.credits
-        && let Some(balance) = credits.balance
-        && (!balance.is_finite() || balance < 0.0)
-    {
-        return false;
-    }
-    if let Some(count) = body.reset_credits_available_count
-        && count > MAX_QUANTITY
-    {
-        return false;
-    }
-    true
-}
-
-fn is_valid_corroborated_window(window: &CorroboratedUsageWindow) -> bool {
-    if let Some(used_percent) = window.used_percent
-        && (!used_percent.is_finite() || !(0.0..=100.0).contains(&used_percent))
-    {
-        return false;
-    }
-    if let Some(limit_window_seconds) = window.limit_window_seconds
-        && (limit_window_seconds == 0 || limit_window_seconds > MAX_QUANTITY)
-    {
-        return false;
-    }
-    if let Some(reset_at) = window.reset_at_epoch_seconds
-        && reset_at > MAX_QUANTITY
-    {
-        return false;
-    }
-    if let Some(reset_after) = window.reset_after_seconds
-        && reset_after > MAX_QUANTITY
-    {
-        return false;
     }
     true
 }
@@ -400,7 +294,6 @@ mod tests {
                     "seq": 2,
                     "observedAtMs": 1_700_000_000_000_u64,
                     "httpStatus": 200,
-                    "bodyVerified": true,
                     "body": {
                         "planType": "pro",
                         "primaryWindow": {
@@ -430,12 +323,11 @@ mod tests {
                 {
                     "seq": 1,
                     "observedAtMs": 1_700_000_000_000_u64,
-                    "httpStatus": 200,
-                    "bodyVerified": false
+                    "httpStatus": 200
                 }
             ]
         });
-        let invalid_verified_without_body = serde_json::json!({
+        let invalid_body_on_non_200 = serde_json::json!({
             "state": "available",
             "runId": run_id,
             "latestSeq": 2,
@@ -443,17 +335,14 @@ mod tests {
                 {
                     "seq": 2,
                     "observedAtMs": 1_700_000_000_000_u64,
-                    "httpStatus": 200,
-                    "bodyVerified": true
+                    "httpStatus": 401,
+                    "body": {
+                        "planType": "pro"
+                    }
                 }
             ]
         });
-        let payloads = vec![
-            valid,
-            unavailable,
-            invalid_seq,
-            invalid_verified_without_body,
-        ];
+        let payloads = vec![valid, unavailable, invalid_seq, invalid_body_on_non_200];
 
         let server = tokio::spawn(async move {
             for payload in payloads {
@@ -487,7 +376,6 @@ mod tests {
         };
         assert_eq!(latest_seq, 2);
         assert_eq!(observations.len(), 1);
-        assert!(observations[0].body_verified);
         assert_eq!(
             observations[0].body.as_ref().unwrap().plan_type.as_deref(),
             Some("pro")

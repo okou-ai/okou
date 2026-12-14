@@ -1060,8 +1060,6 @@ export const runnerSubscriptionUsageClaimResponseSchema = discriminatedUnion(
     object({
       action: literal("collect"),
       readId: uuid(),
-      providerType: runnerSubscriptionUsageProviderTypeSchema,
-      excludeResetCreditDetails: literal(true),
       timeoutMs: number().int().min(1000).max(60_000),
       expiresAtMs: number().int().positive().max(Number.MAX_SAFE_INTEGER),
     }).strict(),
@@ -1262,8 +1260,6 @@ export const runnersHeartbeatContract = c.router({
 export type RunnersSteerContract = typeof runnersSteerContract;
 export type RunnersConnectorRuntimeSyncContract =
   typeof runnersConnectorRuntimeSyncContract;
-export type RunnersSubscriptionUsageContract =
-  typeof runnersSubscriptionUsageContract;
 export type RunnerSubscriptionUsageClaimRequest = zInfer<
   typeof runnerSubscriptionUsageClaimRequestSchema
 >;

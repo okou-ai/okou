@@ -234,7 +234,6 @@ def test_corroborates_exact_usage_response_across_content_encodings(real_flow, e
     [obs] = _available_observations(result)
     assert obs["seq"] == 1
     assert obs["httpStatus"] == 200
-    assert obs["bodyVerified"] is True
     observed_at_ms = obs["observedAtMs"]
     assert isinstance(observed_at_ms, int)
     assert observed_at_ms > 0
@@ -288,7 +287,6 @@ def test_corroborates_transparent_proxy_ip_request_hosts(real_flow, request_host
     assert result["latestSeq"] == 1
     [obs] = _available_observations(result)
     assert obs["httpStatus"] == 200
-    assert obs["bodyVerified"] is True
     assert _as_dict(obs["body"])["planType"] == "pro"
 
 
@@ -385,7 +383,7 @@ def test_ignores_ambiguous_or_mismatched_secret_bindings(real_flow):
         pytest.param(b"not json at all", id="malformed-json"),
     ],
 )
-def test_unverified_or_oversized_or_malformed_200_emits_body_verified_false(real_flow, raw_body):
+def test_unverified_or_oversized_or_malformed_200_omits_body(real_flow, raw_body):
     sandbox = _sandbox_entry(run_id="run-bad-body")
     _register_sandboxes({"10.0.0.1": sandbox})
     flow = _make_usage_flow(
@@ -399,7 +397,6 @@ def test_unverified_or_oversized_or_malformed_200_emits_body_verified_false(real
     result = subscription_usage_corroboration.observations("run-bad-body", after_seq=0)
     [obs] = _available_observations(result)
     assert obs["httpStatus"] == 200
-    assert obs["bodyVerified"] is False
     assert "body" not in obs
 
 
@@ -419,7 +416,6 @@ def test_unknown_plan_type_is_omitted_without_failing_body_verification(real_flo
     result = subscription_usage_corroboration.observations("run-unknown-plan", after_seq=0)
     [obs] = _available_observations(result)
     assert obs["httpStatus"] == 200
-    assert obs["bodyVerified"] is True
     body = _as_dict(obs["body"])
     assert "planType" not in body
     assert _as_dict(body["primaryWindow"])["usedPercent"] == 37.5
@@ -442,7 +438,6 @@ def test_invalid_credits_balance_is_omitted_without_discarding_valid_quotas(real
     result = subscription_usage_corroboration.observations("run-bad-balance", after_seq=0)
     [obs] = _available_observations(result)
     assert obs["httpStatus"] == 200
-    assert obs["bodyVerified"] is True
     body = _as_dict(obs["body"])
     assert body["credits"] == {"unlimited": False}
     assert _as_dict(body["primaryWindow"])["usedPercent"] == 37.5
@@ -467,7 +462,6 @@ def test_malformed_credits_object_is_ignored_without_discarding_valid_quotas(
     result = subscription_usage_corroboration.observations("run-bad-credits", after_seq=0)
     [obs] = _available_observations(result)
     assert obs["httpStatus"] == 200
-    assert obs["bodyVerified"] is True
     body = _as_dict(obs["body"])
     assert "credits" not in body
     assert _as_dict(body["primaryWindow"])["usedPercent"] == 37.5
@@ -520,7 +514,6 @@ def test_non_200_records_status_without_body_and_aborted_flow_emits_nothing(real
     assert result["latestSeq"] == 1
     [obs] = _available_observations(result)
     assert obs["httpStatus"] == 401
-    assert obs["bodyVerified"] is False
     assert "body" not in obs
 
 
@@ -637,7 +630,7 @@ def test_mitm_addon_hooks_wire_corroboration_end_to_end(real_flow):
 
     result = subscription_usage_corroboration.observations("run-e2e", after_seq=0)
     assert result["latestSeq"] == 1
-    assert _available_observations(result)[0]["bodyVerified"] is True
+    assert "body" in _available_observations(result)[0]
     # Confirm registry & auth modules expose our wired hooks without errors.
     assert callable(auth._finalize_firewall_auth_success)
     assert callable(registry.reset_cache_for_tests)
@@ -779,6 +772,5 @@ async def test_transparent_mitmproxy_http_pipeline_corroborates_codex_usage(
     assert result["latestSeq"] == 1
     [obs] = _available_observations(result)
     assert obs["httpStatus"] == 200
-    assert obs["bodyVerified"] is True
     assert _as_dict(obs["body"])["planType"] == "pro"
     assert _as_dict(_as_dict(obs["body"])["primaryWindow"])["usedPercent"] == 37.5

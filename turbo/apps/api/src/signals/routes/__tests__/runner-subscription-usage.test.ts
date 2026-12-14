@@ -461,7 +461,6 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
       if (claim1.body.action !== "collect") {
         throw new Error("Expected collect for run1");
       }
-      expect(claim1.body.excludeResetCreditDetails).toBeTruthy();
 
       // Run 2 overlapping on the same account skips with in_progress.
       const claim2 = await accept(

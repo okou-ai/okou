@@ -99,7 +99,6 @@ pub use run_usage::{
     RunUsageObservation, RunUsageSnapshot, TokenTotals,
 };
 pub use subscription_usage::{
-    CorroboratedUsageBody, CorroboratedUsageCredits, CorroboratedUsageWindow,
     MitmRunSubscriptionUsage, MitmSubscriptionUsageHandle, MitmSubscriptionUsageObservation,
     SubscriptionUsageObservations,
 };

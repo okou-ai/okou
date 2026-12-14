@@ -18,8 +18,6 @@ import {
 import { command } from "ccstate";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 
-import { logger } from "../../lib/log";
-import { singleton } from "../../lib/singleton";
 import { now, nowDateSql, timestampWithoutTimeZone } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import { invalidateCodexResetCreditExpiry } from "./codex-reset-credit-expiry.service";
@@ -37,14 +35,10 @@ import {
 } from "./subscription-usage-cache";
 import {
   codexResetWindow,
+  codexUsageFromWindows,
   codexWindowPeriod,
-  FIVE_HOUR_SECONDS,
   providerUsageWindow,
-  selectLiveWindow,
-  WEEK_SECONDS,
 } from "./subscription-usage-windows";
-
-const L = logger("runner-subscription-usage.service");
 
 const CODEX_PROVIDER_TYPE = "codex-oauth-token";
 const CODEX_REQUIRED_SECRETS = [
@@ -56,49 +50,9 @@ const SANDBOX_READ_LEASE_MS = 30_000;
 const SANDBOX_COLLECT_TIMEOUT_MS = 20_000;
 const FAILED_PUBLISH_RETRY_DELAY_MS = 60_000;
 const MIN_NEXT_CHECK_DELAY_MS = 1000;
-const TELEMETRY_WINDOW_MS = 60_000;
 const MAX_RFC3339_EPOCH_SECONDS = 253_402_300_799;
 
 type AccountRow = typeof modelProviderAccounts.$inferSelect;
-
-const telemetry = singleton(() => {
-  return {
-    since: now(),
-    counts: {
-      claimCollect: 0,
-      claimSkipFresh: 0,
-      claimSkipCooldown: 0,
-      claimSkipInProgress: 0,
-      claimStop: 0,
-      publishVerified: 0,
-      publishCancelled: 0,
-      publishAuthRejected: 0,
-      publishMissingObservation: 0,
-      publishFailed: 0,
-      publishClaimNotOwned: 0,
-    },
-  };
-});
-
-type TelemetryCounter = keyof ReturnType<typeof telemetry>["counts"];
-
-function recordTelemetry(counter: TelemetryCounter): void {
-  const bucket = telemetry();
-  bucket.counts[counter] = Math.min(
-    Number.MAX_SAFE_INTEGER,
-    bucket.counts[counter] + 1,
-  );
-  const currentMs = now();
-  if (currentMs - bucket.since >= TELEMETRY_WINDOW_MS) {
-    // Bounded per-instance aggregate counts only; never log account IDs, run
-    // IDs, credentials, or raw upstream responses.
-    L.debug("runner sandbox subscription usage summary", {
-      windowMs: currentMs - bucket.since,
-      ...bucket.counts,
-    });
-    telemetry.reset();
-  }
-}
 
 interface ActiveRunScope {
   readonly runId: string;
@@ -217,7 +171,6 @@ function classifyExistingClaimSkip(
   const pendingExpiresAtMs =
     account.subscriptionUsageCache?.pendingRead?.expiresAtMs;
   if (pendingExpiresAtMs !== undefined && pendingExpiresAtMs > nowMs) {
-    recordTelemetry("claimSkipInProgress");
     return {
       action: "skip",
       reason: "in_progress",
@@ -226,7 +179,6 @@ function classifyExistingClaimSkip(
   }
   const retryAfterMs = stored.snapshot?.usageRetryAfterMs;
   if (retryAfterMs !== undefined && retryAfterMs > nowMs) {
-    recordTelemetry("claimSkipCooldown");
     return {
       action: "skip",
       reason: "cooldown",
@@ -234,7 +186,6 @@ function classifyExistingClaimSkip(
     };
   }
   if (!subscriptionUsageDue(stored, nowMs, false)) {
-    recordTelemetry("claimSkipFresh");
     return {
       action: "skip",
       reason: "fresh",
@@ -253,7 +204,6 @@ function stopClaim(
     { readonly action: "stop" }
   >["reason"],
 ): RunnerSubscriptionUsageClaimResponse {
-  recordTelemetry("claimStop");
   return { action: "stop", reason };
 }
 
@@ -351,12 +301,9 @@ export const claimRunnerSubscriptionUsage$ = command(
     signal.throwIfAborted();
 
     if (claimed.length === 1) {
-      recordTelemetry("claimCollect");
       return {
         action: "collect",
         readId: pendingRead.id,
-        providerType: CODEX_PROVIDER_TYPE,
-        excludeResetCreditDetails: true,
         timeoutMs: SANDBOX_COLLECT_TIMEOUT_MS,
         expiresAtMs: pendingRead.expiresAtMs,
       };
@@ -387,7 +334,6 @@ export const claimRunnerSubscriptionUsage$ = command(
     if (latestSkip) {
       return latestSkip;
     }
-    recordTelemetry("claimSkipInProgress");
     return {
       action: "skip",
       reason: "in_progress",
@@ -431,37 +377,6 @@ function parseHostWindow(
   });
 }
 
-function usageFromHostWindows(
-  primary: SubscriptionUsageWindowMetadata | null,
-  secondary: SubscriptionUsageWindowMetadata | null,
-  nowMs: number,
-): SubscriptionUsageMetadata | null {
-  function forPeriod(
-    seconds: number,
-    positional: SubscriptionUsageWindowMetadata | null,
-  ): SubscriptionUsageWindowMetadata | null {
-    const candidates = [primary, secondary].filter(
-      (window): window is SubscriptionUsageWindowMetadata => {
-        return window !== null && window.windowSeconds === seconds;
-      },
-    );
-    if (
-      positional &&
-      positional.windowSeconds !== FIVE_HOUR_SECONDS &&
-      positional.windowSeconds !== WEEK_SECONDS
-    ) {
-      candidates.push(positional);
-    }
-    return selectLiveWindow(candidates, nowMs);
-  }
-  const fiveHour = forPeriod(FIVE_HOUR_SECONDS, primary);
-  const weekly = forPeriod(WEEK_SECONDS, secondary);
-  if (!fiveHour && !weekly) {
-    return null;
-  }
-  return { fiveHour, weekly };
-}
-
 function normalizePlanType(value: string | null | undefined): string | null {
   const trimmed = value?.trim();
   if (!trimmed || trimmed.toLowerCase() === "unknown") {
@@ -501,7 +416,7 @@ function buildHostObservedSnapshot(
 ): HostObservedPublishInput {
   const primary = parseHostWindow(hostBody.primaryWindow, observedAtMs);
   const secondary = parseHostWindow(hostBody.secondaryWindow, observedAtMs);
-  const usage = usageFromHostWindows(primary, secondary, nowMs);
+  const usage = codexUsageFromWindows(primary, secondary, nowMs);
   const planType = normalizePlanType(hostBody.planType);
   const credits = hostBody.credits ?? null;
   const resetCreditsCount = hostBody.resetCreditsAvailableCount ?? null;
@@ -615,7 +530,6 @@ const publishFailureOutcome$ = command(
       readonly expiresAtMs: number;
       readonly nowMs: number;
       readonly reason: RunnerSubscriptionUsagePublishResponse["reason"];
-      readonly counter: TelemetryCounter;
       readonly authRejected?: boolean;
     },
     signal: AbortSignal,
@@ -645,14 +559,12 @@ const publishFailureOutcome$ = command(
       signal,
     );
     if (!updated) {
-      recordTelemetry("publishClaimNotOwned");
       return {
         published: false,
         reason: "claim_not_owned",
         nextCheckAtMs: args.nowMs + FAILED_PUBLISH_RETRY_DELAY_MS,
       };
     }
-    recordTelemetry(args.counter);
     const nextCheckAtMs = args.authRejected
       ? clampNextCheckAtMs(
           nextSubscriptionUsageCheckAtMs(
@@ -710,14 +622,12 @@ const handleCancelledPublish$ = command(
       signal,
     );
     if (!updated) {
-      recordTelemetry("publishClaimNotOwned");
       return {
         published: false,
         reason: "claim_not_owned",
         nextCheckAtMs: args.nowMs + FAILED_PUBLISH_RETRY_DELAY_MS,
       };
     }
-    recordTelemetry("publishCancelled");
     return {
       published: false,
       reason: "cancelled",
@@ -770,7 +680,6 @@ const publishVerifiedSnapshot$ = command(
       signal,
     );
     if (!updated) {
-      recordTelemetry("publishClaimNotOwned");
       return {
         published: false,
         reason: "claim_not_owned",
@@ -783,7 +692,6 @@ const publishVerifiedSnapshot$ = command(
         { binding: owned.account.id },
       );
     }
-    recordTelemetry("publishVerified");
     return {
       published: true,
       reason: "published",
@@ -813,7 +721,6 @@ const publishCollectedOrFailedOutcome$ = command(
     const { owned, body } = args;
     const fail = (
       reason: RunnerSubscriptionUsagePublishResponse["reason"],
-      counter: TelemetryCounter,
       authRejected?: boolean,
     ) => {
       return set(
@@ -826,7 +733,6 @@ const publishCollectedOrFailedOutcome$ = command(
           expiresAtMs: owned.expiresAtMs,
           nowMs: owned.nowMs,
           reason,
-          counter,
           ...(authRejected ? { authRejected: true } : {}),
         },
         signal,
@@ -836,16 +742,16 @@ const publishCollectedOrFailedOutcome$ = command(
     // Only a trusted MITM HTTP 401 observation triggers 60m cooldown and clears
     // tokenExpiresAt; failed attempts without host 401 only release the lease.
     if (body.hostObservation?.httpStatus === 401) {
-      return await fail("auth_rejected", "publishAuthRejected", true);
+      return await fail("auth_rejected", true);
     }
     if (body.outcome === "failed") {
-      return await fail("failed", "publishFailed");
+      return await fail("failed");
     }
     if (
       body.hostObservation?.httpStatus !== 200 ||
       !body.hostObservation.body
     ) {
-      return await fail("missing_observation", "publishMissingObservation");
+      return await fail("missing_observation");
     }
     return await set(
       publishVerifiedSnapshot$,
@@ -913,7 +819,6 @@ const handleDeletedRunPublish$ = command(
         signal,
       );
       if (updated) {
-        recordTelemetry("publishCancelled");
         return {
           published: false,
           reason: "cancelled",
@@ -1040,7 +945,6 @@ export const publishRunnerSubscriptionUsage$ = command(
       pendingRead.id !== readId ||
       pendingRead.expiresAtMs <= nowMs
     ) {
-      recordTelemetry("publishClaimNotOwned");
       return {
         published: false,
         reason: "claim_not_owned",

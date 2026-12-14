@@ -14,13 +14,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use runner_network::proxy::{
-    CorroboratedUsageBody, CorroboratedUsageCredits, CorroboratedUsageWindow,
     MitmRunSubscriptionUsage, MitmSubscriptionUsageHandle, MitmSubscriptionUsageObservation,
     SubscriptionUsageObservations,
 };
 use runner_provider::{
-    ClaimSubscriptionUsageRequest, ClaimSubscriptionUsageResponse, HostObservationCorroboratedBody,
-    HostObservationCorroboratedCredits, HostObservationCorroboratedWindow, HostObservationPayload,
+    ClaimSubscriptionUsageRequest, ClaimSubscriptionUsageResponse, HostObservationPayload,
     PublishSubscriptionUsageOutcome, PublishSubscriptionUsageRequest, SubscriptionUsageHandle,
     SubscriptionUsageProviderType,
 };
@@ -154,7 +152,6 @@ enum ClaimRpcResponse {
     #[serde(rename_all = "camelCase")]
     Collect {
         attempt_id: Uuid,
-        exclude_reset_credit_details: bool,
         timeout_ms: u64,
     },
     #[serde(rename_all = "camelCase")]
@@ -388,8 +385,6 @@ impl Run {
         let response = match claim_result {
             Ok(ClaimSubscriptionUsageResponse::Collect {
                 read_id,
-                provider_type: _,
-                exclude_reset_credit_details,
                 timeout_ms,
                 expires_at_ms,
             }) => {
@@ -413,7 +408,6 @@ impl Run {
                     installed_attempt_id = Some(attempt_id);
                     ClaimRpcResponse::Collect {
                         attempt_id,
-                        exclude_reset_credit_details,
                         timeout_ms: timeout_ms.clamp(MIN_GUEST_TIMEOUT_MS, MAX_GUEST_TIMEOUT_MS),
                     }
                 }
@@ -655,7 +649,7 @@ fn select_host_observation(
         let mut newest_unverified_200: Option<usize> = None;
         for (index, observation) in observations.iter().enumerate().rev() {
             if observation.http_status == 200 {
-                if observation.body_verified && observation.body.is_some() {
+                if observation.body.is_some() {
                     return Some(observations.swap_remove(index));
                 }
                 newest_unverified_200.get_or_insert(index);
@@ -683,44 +677,13 @@ fn select_host_observation(
 fn to_host_observation_payload(
     observation: MitmSubscriptionUsageObservation,
 ) -> HostObservationPayload {
-    let body = (observation.http_status == 200 && observation.body_verified)
+    let body = (observation.http_status == 200)
         .then_some(observation.body)
-        .flatten()
-        .map(to_host_corroborated_body);
+        .flatten();
     HostObservationPayload {
         observed_at_ms: observation.observed_at_ms,
         http_status: observation.http_status,
         body,
-    }
-}
-
-fn to_host_corroborated_body(body: CorroboratedUsageBody) -> HostObservationCorroboratedBody {
-    HostObservationCorroboratedBody {
-        plan_type: body.plan_type,
-        primary_window: body.primary_window.map(to_host_corroborated_window),
-        secondary_window: body.secondary_window.map(to_host_corroborated_window),
-        credits: body.credits.map(to_host_corroborated_credits),
-        reset_credits_available_count: body.reset_credits_available_count,
-    }
-}
-
-fn to_host_corroborated_window(
-    window: CorroboratedUsageWindow,
-) -> HostObservationCorroboratedWindow {
-    HostObservationCorroboratedWindow {
-        used_percent: window.used_percent,
-        limit_window_seconds: window.limit_window_seconds,
-        reset_at_epoch_seconds: window.reset_at_epoch_seconds,
-        reset_after_seconds: window.reset_after_seconds,
-    }
-}
-
-fn to_host_corroborated_credits(
-    credits: CorroboratedUsageCredits,
-) -> HostObservationCorroboratedCredits {
-    HostObservationCorroboratedCredits {
-        unlimited: credits.unlimited,
-        balance: credits.balance,
     }
 }
 
@@ -759,6 +722,10 @@ mod tests {
     use runner_provider::http::{HttpClient, HttpClientConfig};
     use runner_provider::{ApiClient, SubscriptionUsageHandle};
     use runner_rpc_proto::{Request as RpcRequest, ResponseReader};
+    use runner_types::subscription_usage::{
+        ObservedSubscriptionUsageBody, ObservedSubscriptionUsageCredits,
+        ObservedSubscriptionUsageWindow,
+    };
     use runner_types::types::{ExecutionContext, SubscriptionUsageIdentity};
     use sandbox::GuestRpcStream;
     use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream, ReadBuf};
@@ -968,7 +935,6 @@ mod tests {
                     "seq": 2,
                     "observedAtMs": now_ms,
                     "httpStatus": 200,
-                    "bodyVerified": true,
                     "body": {
                         "planType": "pro",
                         "primaryWindow": {
@@ -992,8 +958,6 @@ mod tests {
                 then.status(200).json_body(serde_json::json!({
                     "action": "collect",
                     "readId": read_id,
-                    "providerType": "codex-oauth-token",
-                    "excludeResetCreditDetails": true,
                     "timeoutMs": 15000,
                     "expiresAtMs": now_ms + 60_000
                 }));
@@ -1151,8 +1115,6 @@ mod tests {
                 then.status(200).json_body(serde_json::json!({
                     "action": "collect",
                     "readId": read_id,
-                    "providerType": "codex-oauth-token",
-                    "excludeResetCreditDetails": true,
                     "timeoutMs": 15000,
                     "expiresAtMs": now_ms + 60_000
                 }));
@@ -1256,17 +1218,16 @@ mod tests {
             seq,
             observed_at_ms: 1_799_990_000_000,
             http_status: 200,
-            body_verified: true,
-            body: Some(CorroboratedUsageBody {
+            body: Some(ObservedSubscriptionUsageBody {
                 plan_type: Some("pro".to_string()),
-                primary_window: Some(CorroboratedUsageWindow {
+                primary_window: Some(ObservedSubscriptionUsageWindow {
                     used_percent: Some(used_percent),
                     limit_window_seconds: Some(18_000),
                     reset_at_epoch_seconds: Some(1_800_000_000),
                     reset_after_seconds: Some(10_000),
                 }),
                 secondary_window: None,
-                credits: Some(CorroboratedUsageCredits {
+                credits: Some(ObservedSubscriptionUsageCredits {
                     unlimited: false,
                     balance: Some(10.0),
                 }),
@@ -1280,7 +1241,6 @@ mod tests {
             seq,
             observed_at_ms: 1_799_990_000_000 + seq * 1_000,
             http_status,
-            body_verified: false,
             body: None,
         }
     }

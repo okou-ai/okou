@@ -36,9 +36,6 @@ const ERROR_RETRY_DELAY: Duration = Duration::from_secs(30);
 const MIN_COLLECT_TIMEOUT_MS: u64 = 1_000;
 const MAX_COLLECT_TIMEOUT_MS: u64 = 20_000;
 
-#[cfg(debug_assertions)]
-const TEST_MONITOR_OVERRIDE_ENV: &str = "OKOU_TEST_SUBSCRIPTION_USAGE_MONITOR";
-
 /// Owns the detached background monitor task for one Codex turn.
 ///
 /// Dropping this guard cancels its token and aborts the task immediately;
@@ -87,20 +84,7 @@ pub(super) fn maybe_start(runtime: &CliRuntimeConfig<'_>) -> Option<Subscription
 }
 
 fn is_monitor_eligible(runtime: &CliRuntimeConfig<'_>) -> bool {
-    if !runtime.codex_oauth_mode {
-        return false;
-    }
-    if runtime.use_mock_codex {
-        #[cfg(debug_assertions)]
-        {
-            return std::env::var(TEST_MONITOR_OVERRIDE_ENV).as_deref() == Ok("1");
-        }
-        #[cfg(not(debug_assertions))]
-        {
-            return false;
-        }
-    }
-    true
+    runtime.codex_oauth_mode && !runtime.use_mock_codex
 }
 
 #[derive(Debug, Deserialize)]
@@ -452,7 +436,6 @@ mod tests {
             json_result(json!({
                 "action": "collect",
                 "attemptId": attempt_id,
-                "excludeResetCreditDetails": false,
                 "timeoutMs": 60_000
             })),
             json_result(json!({
@@ -548,7 +531,6 @@ mod tests {
         let rpc = ScriptedRpc::new(vec![json_result(json!({
             "action": "collect",
             "attemptId": attempt_id,
-            "excludeResetCreditDetails": true,
             "timeoutMs": 15_000
         }))]);
         let started = Arc::new(Notify::new());

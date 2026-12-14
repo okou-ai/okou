@@ -18,8 +18,7 @@ pub use api::{ApiProvider, ApiProviderConfig, BuiltinFirewallCatalogCachePaths};
 pub use connector_runtime_sync::{ConnectorRuntimeSyncHandle, ConnectorRuntimeSyncRegistration};
 pub use local::LocalProvider;
 pub use subscription_usage::{
-    ClaimSubscriptionUsageRequest, ClaimSubscriptionUsageResponse, HostObservationCorroboratedBody,
-    HostObservationCorroboratedCredits, HostObservationCorroboratedWindow, HostObservationPayload,
+    ClaimSubscriptionUsageRequest, ClaimSubscriptionUsageResponse, HostObservationPayload,
     PublishSubscriptionUsageOutcome, PublishSubscriptionUsageRequest,
     PublishSubscriptionUsageResponse, SubscriptionUsageHandle, SubscriptionUsageProviderType,
 };

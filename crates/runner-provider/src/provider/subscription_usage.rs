@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use runner_types::ids::RunId;
+use runner_types::subscription_usage::ObservedSubscriptionUsageBody;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -36,8 +37,6 @@ pub enum ClaimSubscriptionUsageResponse {
     #[serde(rename_all = "camelCase")]
     Collect {
         read_id: Uuid,
-        provider_type: SubscriptionUsageProviderType,
-        exclude_reset_credit_details: bool,
         timeout_ms: u64,
         expires_at_ms: u64,
     },
@@ -60,44 +59,6 @@ pub enum PublishSubscriptionUsageOutcome {
     Failed,
 }
 
-/// Allowlisted window fields corroborated by the host MITM proxy.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HostObservationCorroboratedWindow {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub used_percent: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub limit_window_seconds: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub reset_at_epoch_seconds: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub reset_after_seconds: Option<u64>,
-}
-
-/// Allowlisted credits fields corroborated by the host MITM proxy.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HostObservationCorroboratedCredits {
-    pub unlimited: bool,
-    pub balance: Option<f64>,
-}
-
-/// Allowlisted upstream body fields corroborated by the host MITM proxy.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HostObservationCorroboratedBody {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub plan_type: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub primary_window: Option<HostObservationCorroboratedWindow>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub secondary_window: Option<HostObservationCorroboratedWindow>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub credits: Option<HostObservationCorroboratedCredits>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub reset_credits_available_count: Option<u64>,
-}
-
 /// Trusted host MITM observation attached to a publish request.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -105,7 +66,7 @@ pub struct HostObservationPayload {
     pub observed_at_ms: u64,
     pub http_status: u16,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub body: Option<HostObservationCorroboratedBody>,
+    pub body: Option<ObservedSubscriptionUsageBody>,
 }
 
 /// Request body for `POST /api/runners/runs/:runId/subscription-usage/publish`.
@@ -210,8 +171,6 @@ mod tests {
                 then.status(200).json_body(serde_json::json!({
                     "action": "collect",
                     "readId": read_id,
-                    "providerType": "codex-oauth-token",
-                    "excludeResetCreditDetails": true,
                     "timeoutMs": 15000,
                     "expiresAtMs": 1_800_000_000_000_u64
                 }));
@@ -221,8 +180,6 @@ mod tests {
             handle.claim(run_id, &req).await.unwrap(),
             ClaimSubscriptionUsageResponse::Collect {
                 read_id,
-                provider_type: SubscriptionUsageProviderType::CodexOauthToken,
-                exclude_reset_credit_details: true,
                 timeout_ms: 15_000,
                 expires_at_ms: 1_800_000_000_000,
             }

@@ -854,5 +854,4 @@ def release_response_stream_state(flow: http.HTTPFlow) -> None:
     flow.metadata.pop(_MODEL_SSE_USAGE_FINISH, None)
     flow.metadata.pop(_CONNECTOR_RESPONSE_FINALIZER, None)
     openrouter_routing_log.release(flow)
-    subscription_usage_corroboration.release_flow(flow)
     stream_capture.replace_owned_stream(flow.response, stream_callback)

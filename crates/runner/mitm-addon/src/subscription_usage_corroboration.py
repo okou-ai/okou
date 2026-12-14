@@ -60,7 +60,6 @@ class _Observation:
     seq: int
     observed_at_ms: int
     http_status: int
-    body_verified: bool
     body: dict[str, object] | None = None
 
     def to_wire(self) -> dict[str, object]:
@@ -68,9 +67,8 @@ class _Observation:
             "seq": self.seq,
             "observedAtMs": self.observed_at_ms,
             "httpStatus": self.http_status,
-            "bodyVerified": self.body_verified,
         }
-        if self.body_verified and self.body is not None:
+        if self.body is not None:
             record["body"] = self.body
         return record
 
@@ -599,7 +597,6 @@ def finalize_response(flow: http.HTTPFlow) -> None:
         if not _HTTP_STATUS_MIN <= status_code <= _HTTP_STATUS_MAX:
             return
 
-        body_verified = False
         extracted_body: dict[str, object] | None = None
 
         if status_code == _HTTP_STATUS_OK:
@@ -628,7 +625,6 @@ def finalize_response(flow: http.HTTPFlow) -> None:
 
             if not state.body_unverifiable and not state.overflowed and not state.decode_failed:
                 extracted_body = _extract_corroborated_body(bytes(state.buf))
-                body_verified = extracted_body is not None
 
         observed_at_ms = time.time_ns() // 1_000_000
         with _lock:
@@ -646,8 +642,7 @@ def finalize_response(flow: http.HTTPFlow) -> None:
                     seq=run.latest_seq,
                     observed_at_ms=observed_at_ms,
                     http_status=status_code,
-                    body_verified=body_verified,
-                    body=extracted_body if body_verified else None,
+                    body=extracted_body,
                 )
             )
     finally:
