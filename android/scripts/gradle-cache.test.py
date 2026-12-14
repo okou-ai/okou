@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -69,7 +70,7 @@ class CacheTest(unittest.TestCase):
             (self.home / path).write_text("seed")
         (self.home / self.binary).chmod(0o755)
 
-    def invoke(self, action, home, *, status=0, **extra):
+    def run_cli(self, action, home, *, status=0, **extra):
         output = self.root / "outputs"
         output.write_text("")
         env = dict(PATH=f"{self.root}:{os.environ['PATH']}", GRADLE_USER_HOME=str(home),
@@ -85,10 +86,20 @@ class CacheTest(unittest.TestCase):
         result = subprocess.run([sys.executable, "-I", SCRIPT, action], cwd=self.root,
                                 env=env | extra, text=True, capture_output=True)
         self.assertEqual(result.returncode, status, result.stderr)
-        self.assertNotIn("private-diagnostic", result.stdout + result.stderr)
-        if output.read_text().strip() == "published=true":
+        combined = result.stdout + result.stderr
+        for sensitive in ("private-diagnostic", "1" * 32, "dependencies-dev",
+                          "r2.cloudflarestorage.com", "android-gradle-dependencies"):
+            self.assertNotIn(sensitive, combined)
+        outputs = dict(line.split("=", 1) for line in output.read_text().splitlines() if line)
+        if outputs.get("published") == "true":
             self.checksum.write_text(trusted.read_text())
-        return output.read_text().strip().removeprefix("refresh=")
+        return outputs, result.stdout.strip(), result.stderr.strip()
+
+    def invoke(self, action, home, *, status=0, **extra):
+        outputs, _, _ = self.run_cli(action, home, status=status, **extra)
+        if "published" in outputs:
+            return f"published={outputs['published']}"
+        return outputs.get("refresh", "")
 
     def seed(self):
         self.assertEqual(self.invoke("publish", self.home, REFRESH="missing"), "published=true")
@@ -97,27 +108,137 @@ class CacheTest(unittest.TestCase):
         return blob
 
     def test_reuse_refresh_and_lost_race(self):
-        self.assertEqual(self.invoke("restore", self.root / "first"), "missing")
+        outputs, stdout, _ = self.run_cli("restore", self.root / "first")
+        self.assertEqual(outputs, {"refresh": "missing", "inputs": "base"})
+        self.assertRegex(stdout, r"^Android dependencies: no R2 seed \(transfer_ms=\d+ total_ms=\d+\)$")
         self.seed()
         restored = self.root / "restored"
         (restored / "wrapper/dists").mkdir(parents=True)
         (restored / "caches/modules-2").mkdir(parents=True)
-        self.assertFalse(self.invoke("restore", restored))
+        outputs, stdout, _ = self.run_cli("restore", restored)
+        self.assertEqual(outputs, {})
+        self.assertRegex(
+            stdout,
+            r"^Android dependencies: exact R2 hit \(transfer_ms=\d+ sha256_ms=\d+ extract_ms=\d+ total_ms=\d+ bytes=\d+ files=3\)$",
+        )
         self.assertEqual({p.relative_to(restored) for p in restored.rglob("*") if p.is_file()},
                          {self.binary, self.library, self.metadata, Path("android-r2.sha256")})
         self.assertTrue(os.access(restored / self.binary, os.X_OK))
         newer = self.root / "newer"
-        previous = self.invoke("restore", newer, GRADLE_INPUTS="next")
+        outputs, stdout, _ = self.run_cli("restore", newer, GRADLE_INPUTS="next")
+        previous = outputs.get("refresh", "")
         self.assertTrue(previous)
+        self.assertEqual(outputs.get("inputs"), "next")
+        self.assertRegex(
+            stdout,
+            r"^Android dependencies: compatible R2 hit \(transfer_ms=\d+ sha256_ms=\d+ extract_ms=\d+ total_ms=\d+ bytes=\d+ files=3\)$",
+        )
         self.assertEqual((newer / self.library).read_text(), "seed")
         (newer / self.library).write_text("winner")
-        self.invoke("publish", newer, GRADLE_INPUTS="next", REFRESH=previous)
+        self.invoke("publish", newer, GRADLE_INPUTS=outputs["inputs"], REFRESH=previous)
         self.assertFalse(self.invoke("publish", self.home, REFRESH=previous))
         self.assertFalse(self.invoke("publish", self.home, REFRESH="missing"))
-        self.assertFalse(self.invoke("restore", self.root / "final", GRADLE_INPUTS="next"))
+        outputs, stdout, _ = self.run_cli("restore", self.root / "final", GRADLE_INPUTS="next")
+        self.assertEqual(outputs, {})
+        self.assertTrue(stdout.startswith("Android dependencies: exact R2 hit ("))
         self.assertEqual((self.root / "final" / self.library).read_text(), "winner")
         self.wrapper.write_text("different distribution")
         self.assertEqual(self.invoke("restore", self.root / "different"), "missing")
+
+    def test_preserved_restore_inputs_survives_generated_files_and_yields_exact_hit(self):
+        # Seed with a drifted post-build metadata value, mirroring pre-fix main.
+        self.invoke("publish", self.home, GRADLE_INPUTS="drifted-post-build", REFRESH="missing")
+        writer_home = self.root / "writer"
+        clean_inputs = "a" * 64
+        outputs, stdout, _ = self.run_cli("restore", writer_home, GRADLE_INPUTS=clean_inputs)
+        self.assertTrue(stdout.startswith("Android dependencies: compatible R2 hit ("))
+        self.assertEqual(outputs["inputs"], clean_inputs)
+        # Simulate Gradle creating ignored project files before publication.
+        generated = self.root / "android/.gradle/9.9.3/fileHashes/fileHashes.bin"
+        generated.parent.mkdir(parents=True)
+        generated.write_text("generated-during-build")
+        pub_outputs, pub_stdout, _ = self.run_cli(
+            "publish", writer_home, GRADLE_INPUTS=outputs["inputs"], REFRESH=outputs["refresh"]
+        )
+        self.assertEqual(pub_outputs, {"published": "true"})
+        self.assertRegex(
+            pub_stdout,
+            r"^Android dependencies: published R2 seed \(archive_ms=\d+ validate_ms=\d+ sha256_ms=\d+ upload_ms=\d+ total_ms=\d+ bytes=\d+ files=3\)$",
+        )
+        # An unchanged clean checkout now observes an exact hit and skips refresh.
+        next_clean = self.root / "clean-reader"
+        next_outputs, next_stdout, _ = self.run_cli("restore", next_clean, GRADLE_INPUTS=clean_inputs)
+        self.assertEqual(next_outputs, {})
+        self.assertTrue(next_stdout.startswith("Android dependencies: exact R2 hit ("))
+        # A real tracked dependency change still triggers compatible hit and refresh.
+        changed_inputs = "b" * 64
+        changed_home = self.root / "changed-reader"
+        changed_outputs, changed_stdout, _ = self.run_cli("restore", changed_home, GRADLE_INPUTS=changed_inputs)
+        self.assertTrue(changed_stdout.startswith("Android dependencies: compatible R2 hit ("))
+        self.assertEqual(changed_outputs["inputs"], changed_inputs)
+        self.assertTrue(changed_outputs["refresh"])
+
+    def test_invalid_inputs_rejected_without_output_or_upload(self):
+        for bad in ("", "base\ninjected=1", "bad,comma", "bad=equals", "has space"):
+            with self.subTest(inputs=bad):
+                outputs, stdout, _ = self.run_cli("restore", self.root / "bad-restore", GRADLE_INPUTS=bad)
+                self.assertEqual(outputs, {})
+                self.assertIn("::warning::Android dependency cache restore skipped (ValueError;", stdout)
+                outputs, stdout, _ = self.run_cli(
+                    "publish", self.home, REFRESH="missing", GRADLE_INPUTS=bad
+                )
+                self.assertEqual(outputs, {})
+                self.assertIn("::warning::Android dependency cache publish skipped (ValueError;", stdout)
+        self.assertFalse((self.root / "aws-called").exists())
+
+    def test_phase_timings_helper_ms_and_failure_diagnostics(self):
+        blob = self.seed()
+        meta = blob.with_suffix(".json")
+        etag = json.loads(meta.read_text())["ETag"]
+        archive_bytes = blob.stat().st_size
+
+        # Restore with valid helper fetch timing includes helper_ms and adds it to total_ms.
+        with_helper = self.root / "with-helper"
+        outputs, stdout, _ = self.run_cli("restore", with_helper, GRADLE_CACHE_HELPER_FETCH_MS="420")
+        self.assertEqual(outputs, {})
+        self.assertNotIn(etag, stdout)
+        match = re.fullmatch(
+            r"Android dependencies: exact R2 hit \(helper_ms=(\d+) transfer_ms=(\d+) sha256_ms=(\d+) "
+            r"extract_ms=(\d+) total_ms=(\d+) bytes=(\d+) files=(\d+)\)",
+            stdout,
+        )
+        self.assertIsNotNone(match, stdout)
+        self.assertEqual(int(match.group(1)), 420)
+        self.assertGreaterEqual(int(match.group(5)), 420)
+        self.assertEqual(int(match.group(6)), archive_bytes)
+        self.assertEqual(int(match.group(7)), 3)
+
+        # Malformed optional helper timing must not abort a valid cache restore.
+        bad_helper = self.root / "bad-helper"
+        outputs, stdout, _ = self.run_cli("restore", bad_helper, GRADLE_CACHE_HELPER_FETCH_MS="not-a-number")
+        self.assertEqual(outputs, {})
+        self.assertNotIn("helper_ms=", stdout)
+        self.assertTrue(stdout.startswith("Android dependencies: exact R2 hit (transfer_ms="))
+
+        # Publish ignores GRADLE_CACHE_HELPER_FETCH_MS.
+        pub_outputs, pub_stdout, _ = self.run_cli(
+            "publish", self.home, REFRESH=etag, GRADLE_CACHE_HELPER_FETCH_MS="999"
+        )
+        self.assertEqual(pub_outputs, {"published": "true"})
+        self.assertNotIn("helper_ms=", pub_stdout)
+
+        # Checksum mismatch logs safe numeric timings without leaking ETag and emits refresh + inputs.
+        new_etag = json.loads(meta.read_text())["ETag"]
+        blob.write_bytes(blob.read_bytes() + b"tampered")
+        bad_target = self.root / "bad-checksum"
+        outputs, stdout, _ = self.run_cli("restore", bad_target, GRADLE_CACHE_HELPER_FETCH_MS="150")
+        self.assertEqual(outputs, {"refresh": new_etag, "inputs": "base"})
+        self.assertNotIn(new_etag, stdout)
+        self.assertRegex(
+            stdout,
+            r"^::warning::Android dependency cache restore skipped "
+            r"\(ValueError; helper_ms=150 transfer_ms=\d+ sha256_ms=\d+ total_ms=\d+ bytes=\d+\)$",
+        )
 
     def test_require_development_configuration_before_any_transfer(self):
         for settings in (dict(R2_BUCKET_NAME="dependencies-prod"), dict(R2_BUCKET_NAME=""),
@@ -156,12 +277,16 @@ class CacheTest(unittest.TestCase):
         self.assertEqual((self.home / self.library).read_text(), "seed")
         self.checksum.unlink()
         cold = self.root / "cold"
-        self.assertFalse(self.invoke("restore", cold, GITHUB_EVENT_NAME="pull_request"))
+        outputs, stdout, _ = self.run_cli("restore", cold, GITHUB_EVENT_NAME="pull_request")
+        self.assertEqual(outputs, {})
+        self.assertRegex(stdout, r"^Android dependencies: no trusted checksum \(total_ms=\d+\)$")
         self.assertFalse(self.invoke("restore", cold, GITHUB_JOB="build-test"))
         self.assertFalse((self.root / "download-size").exists())
         self.assertFalse(any(cold.iterdir()))
         etag = json.loads(blob.with_suffix(".json").read_text())["ETag"]
-        self.assertEqual(self.invoke("restore", cold), etag)
+        outputs, stdout, _ = self.run_cli("restore", cold)
+        self.assertEqual(outputs, {"refresh": etag, "inputs": "base"})
+        self.assertRegex(stdout, r"^Android dependencies: no trusted checksum \(transfer_ms=\d+ total_ms=\d+\)$")
         self.assertEqual((self.root / "download-size").read_text(), "1")
         self.assertFalse(any(cold.iterdir()))
         self.assertEqual(self.invoke("publish", self.home, REFRESH=etag), "published=true")
