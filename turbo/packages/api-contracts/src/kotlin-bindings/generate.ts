@@ -259,7 +259,8 @@ export function renderKotlinFiles(
 
 export function renderKotlinTestFiles(): ReadonlyMap<string, string> {
   const files = new Map<string, string>();
-  const directory = "android/core/api/src/test/kotlin/ai/okou/android/api/fixtures";
+  const directory =
+    "android/core/api/src/test/kotlin/ai/okou/android/api/fixtures";
   for (const [file, source] of renderKotlinFiles({
     routes: kotlinFixtureRoutes,
     types: kotlinFixtureTypes,
@@ -343,8 +344,7 @@ export function renderKotlinProductionFiles(): ReadonlyMap<string, string> {
           "",
           "const val dataRouterProtocolVersion = " +
             quote(DATA_ROUTER_PROTOCOL_VERSION),
-          "const val defaultImageToolModel = " +
-            quote(DEFAULT_IMAGE_MODEL),
+          "const val defaultImageToolModel = " + quote(DEFAULT_IMAGE_MODEL),
           "",
           "fun imageToolPaidModelsAllowed(planKey: String?): Boolean =",
           "    planKey != null && planKey != " +

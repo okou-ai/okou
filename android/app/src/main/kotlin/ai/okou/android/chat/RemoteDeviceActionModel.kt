@@ -802,8 +802,7 @@ private fun DirectoryDevice.policyStatus(service: RemoteDeviceService?): PolicyS
         if (service != null || list.isEmpty()) return null
         val resources = resourcePolicy
         if (
-            list.any { it.action == ServiceAction.DENY } ||
-                resources?.action == ResourceAction.DENY
+            list.any { it.action == ServiceAction.DENY } || resources?.action == ResourceAction.DENY
         ) {
             return null
         }
