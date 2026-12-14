@@ -7,9 +7,6 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactCatalogModel
-import ai.okou.android.artifacts.ArtifactContent
-import ai.okou.android.artifacts.ArtifactItem
-import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.InlineImageStatus
 import ai.okou.android.artifacts.attachmentPreviewId
@@ -417,72 +414,6 @@ internal class SentAttachmentImageHandoffTest {
                     viewModels.clear()
                     runBlocking { journal.close() }
                 }
-            }
-        }
-    }
-
-    @Test
-    fun artifactImageViewerReusesRetainedUploadedOriginalWithoutDownloading() {
-        ChatListApiFixture().use { api ->
-            val owners = ViewModelStore()
-            val attachment =
-                ChatAttachmentReference(
-                    id = "viewer-img-1",
-                    filename = "fullsize.png",
-                    contentType = "image/png",
-                    size = testPng.size.toLong(),
-                )
-            val staged = File(temporary.root, "staged-fullsize.png").apply { writeBytes(testPng) }
-            val resolveCalls = AtomicInteger()
-            val imageDownloads = AtomicInteger()
-            val previous = api.commandResponse
-            api.commandResponse = { request ->
-                val url = checkNotNull(request.requestUrl)
-                when {
-                    url.encodedPath == "/api/web/file-url" &&
-                        url.queryParameter("file_id") == attachment.id -> {
-                        resolveCalls.incrementAndGet()
-                        val signed = api.server.url("/uploaded/fullsize.png?X-Amz-Signature=sig1")
-                        jsonResponse(
-                            """{"url":"$signed","downloadUrl":"$signed","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
-                        )
-                    }
-                    url.encodedPath == "/uploaded/fullsize.png" -> {
-                        imageDownloads.incrementAndGet()
-                        MockResponse().setResponseCode(500)
-                    }
-                    else -> previous(request)
-                }
-            }
-
-            try {
-                runBlocking { api.service.artifacts.cacheUploadedVisual(attachment, staged) }
-                assertTrue(staged.delete())
-
-                val model = ArtifactCatalogModel(api.service.artifacts) { throw it }
-                owners.put("catalog", model)
-                val previewId = attachment.attachmentPreviewId()
-                compose.runOnUiThread {
-                    model.setActive(visible = true, showCatalog = false)
-                    model.select(
-                        previewId,
-                        ArtifactItem(previewId, attachment.filename, ArtifactKind.Image, null),
-                    )
-                }
-
-                compose.waitUntil(5_000) {
-                    compose.runOnIdle {
-                        model.state.value.preview?.content is ArtifactContent.OriginalImage
-                    }
-                }
-                val original = compose.runOnIdle {
-                    model.state.value.preview?.content as ArtifactContent.OriginalImage
-                }
-                assertEquals(testPng.toList(), original.source.file.readBytes().toList())
-                assertEquals(1, resolveCalls.get())
-                assertEquals(0, imageDownloads.get())
-            } finally {
-                compose.runOnUiThread { owners.clear() }
             }
         }
     }

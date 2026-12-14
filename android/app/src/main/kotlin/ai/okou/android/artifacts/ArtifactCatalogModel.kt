@@ -2383,10 +2383,7 @@ internal constructor(
                                                 checkNotNull(access.url),
                                                 access.version,
                                                 cachedOnly = prepareImage,
-                                                fallbackCacheKey =
-                                                    access.fileId?.let(
-                                                        ::uploadedAttachmentImageKey,
-                                                    ),
+                                                fallbackCacheKey = access.uploadedImageCacheKey,
                                             ) { file ->
                                                 releaseHandoffPins()
                                                 val neighboring = selectedPreviewId != id

@@ -208,6 +208,9 @@ internal data class ArtifactAccess(
     val linkSource: ArtifactLinkSource.File? = null,
     val fileId: String? = null,
     val version: String? = if (fileId != null && url != null) imageVersion(fileId, url) else null,
+    // Set only for immutable /api/web/file-url uploads; live /artifacts references follow edits
+    // while keeping the original target.id.
+    val uploadedImageCacheKey: String? = null,
 ) {
     fun pointsToSameImage(previous: ArtifactAccess?): Boolean {
         if (url == null || previous?.url == null) return false
@@ -351,6 +354,7 @@ internal constructor(
                     file.filename,
                     save = ArtifactSave(id, file.filename, saveType),
                     fileId = file.id,
+                    uploadedImageCacheKey = uploadedAttachmentImageKey(file.id),
                 )
             return ArtifactInfo(
                 ArtifactItem(id, file.filename, kind, null),
@@ -438,6 +442,7 @@ internal constructor(
                             filename,
                             save = ArtifactSave(artifact.canonicalLink, displayName, contentType),
                             fileId = artifact.fileId,
+                            uploadedImageCacheKey = uploadedAttachmentImageKey(artifact.fileId),
                         )
                     ArtifactInfo(
                         ArtifactItem(id, displayName, kind, null),
@@ -593,7 +598,7 @@ internal constructor(
         val type = artifactFileType(access.type, extension)
         val mediaKey = access.version ?: imageVersion("url", url)
         val poster = file.cover?.takeUnless { isOriginal(it, file.url, url) }
-        val uploadedImageKey = access.fileId?.let(::uploadedAttachmentImageKey)
+        val uploadedImageKey = access.uploadedImageCacheKey
         return when {
             type == "image/svg+xml" -> {
                 val coverImage = poster?.let {

@@ -135,15 +135,20 @@ internal class InlineArtifactImages(
                             }
                         if (localBitmap != null && localKey != null) {
                             currentCoroutineContext().ensureActive()
-                            val localState =
-                                InlineImageState(
-                                    InlineImageStatus.Loading,
-                                    grant = fallback?.grant,
-                                    bitmap = localBitmap,
-                                )
-                            fallback = localState
-                            fallbackKey = localKey
-                            put(request, Entry(localState.copy(bitmap = null), localKey))
+                            if (
+                                request.source !in denied.value &&
+                                    service.uploadedPreviewMemoryKey(request.source) != null
+                            ) {
+                                val localState =
+                                    InlineImageState(
+                                        InlineImageStatus.Loading,
+                                        grant = fallback?.grant,
+                                        bitmap = localBitmap,
+                                    )
+                                fallback = localState
+                                fallbackKey = localKey
+                                put(request, Entry(localState.copy(bitmap = null), localKey))
+                            }
                         }
                     }
                     val result =

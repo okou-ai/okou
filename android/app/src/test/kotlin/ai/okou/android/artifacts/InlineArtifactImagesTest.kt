@@ -27,6 +27,8 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import okhttp3.mockwebserver.MockResponse
+import okio.Buffer
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -701,6 +703,155 @@ class InlineArtifactImagesTest {
                     assertNotNull(replaced?.bitmap)
                     assertEquals(3, fixture.references.count { it == fixture.readyReference })
                     collector.cancel()
+                }
+            } finally {
+                backgroundScope.cancel()
+                owners.clear()
+                Dispatchers.resetMain()
+            }
+        }
+
+    @Test
+    fun artifactImageViewerReusesRetainedUploadedOriginalWithoutDownloading() =
+        runTest(timeout = 15.seconds) {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val owners = ViewModelStore()
+            try {
+                ChatListApiFixture().use { api ->
+                    val png =
+                        Base64.decode(
+                            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4X28IAAQAAaCXWPbdAAAAAElFTkSuQmCC",
+                            Base64.DEFAULT,
+                        )
+                    val attachment =
+                        ChatAttachmentReference(
+                            id = "viewer-img-1",
+                            filename = "fullsize.png",
+                            contentType = "image/png",
+                            size = png.size.toLong(),
+                        )
+                    val staged =
+                        File(temporary.root, "staged-fullsize.png").apply { writeBytes(png) }
+                    val resolveCalls = AtomicInteger()
+                    val imageDownloads = AtomicInteger()
+                    val previous = api.commandResponse
+                    api.commandResponse = { request ->
+                        val url = checkNotNull(request.requestUrl)
+                        when {
+                            url.encodedPath == "/api/web/file-url" &&
+                                url.queryParameter("file_id") == attachment.id -> {
+                                resolveCalls.incrementAndGet()
+                                val signed =
+                                    api.server.url("/uploaded/fullsize.png?X-Amz-Signature=sig1")
+                                jsonResponse(
+                                    """{"url":"$signed","downloadUrl":"$signed","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
+                                )
+                            }
+                            url.encodedPath == "/uploaded/fullsize.png" -> {
+                                imageDownloads.incrementAndGet()
+                                MockResponse().setResponseCode(500)
+                            }
+                            else -> previous(request)
+                        }
+                    }
+
+                    api.service.artifacts.cacheUploadedVisual(attachment, staged)
+                    assertTrue(staged.delete())
+
+                    val model = ArtifactCatalogModel(api.service.artifacts) { throw it }
+                    owners.put("catalog", model)
+                    val previewId = attachment.attachmentPreviewId()
+                    model.setActive(visible = true, showCatalog = false)
+                    model.select(
+                        previewId,
+                        ArtifactItem(previewId, attachment.filename, ArtifactKind.Image, null),
+                    )
+                    testScheduler.runCurrent()
+
+                    val preview =
+                        model.state.first {
+                            it.preview?.content is ArtifactContent.OriginalImage
+                        }
+                    val original = preview.preview?.content as ArtifactContent.OriginalImage
+                    assertArrayEquals(png, original.source.file.readBytes())
+                    assertEquals(1, resolveCalls.get())
+                    assertEquals(0, imageDownloads.get())
+                }
+            } finally {
+                backgroundScope.cancel()
+                owners.clear()
+                Dispatchers.resetMain()
+            }
+        }
+
+    @Test
+    fun liveArtifactReferenceReplacementDownloadsRevisedImageInsteadOfStaleUploadCache() =
+        runTest(timeout = 15.seconds) {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val owners = ViewModelStore()
+            try {
+                ChatListApiFixture().use { api ->
+                    val originalPng =
+                        Base64.decode(
+                            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4X28IAAQAAaCXWPbdAAAAAElFTkSuQmCC",
+                            Base64.DEFAULT,
+                        )
+                    val revisedPng = originalPng + byteArrayOf(0x00)
+                    val originalFileId = "10000000-1000-4000-8000-000000000901"
+                    val reference = "10000000100040008000000000000901.png"
+                    val attachment =
+                        ChatAttachmentReference(
+                            id = originalFileId,
+                            filename = "edited.png",
+                            contentType = "image/png",
+                            size = originalPng.size.toLong(),
+                        )
+                    val staged =
+                        File(temporary.root, "staged-edited.png").apply { writeBytes(originalPng) }
+                    val imageDownloads = AtomicInteger()
+                    val previous = api.commandResponse
+                    api.commandResponse = { request ->
+                        val url = checkNotNull(request.requestUrl)
+                        when (url.encodedPath) {
+                            "/api/artifact-references/$reference" -> {
+                                // Live references follow in-place edits to a new object key while
+                                // keeping target.id pinned to the original file ID.
+                                val revisedUrl =
+                                    api.server.url("/uploaded/edited-v2.png?X-Amz-Signature=sig2")
+                                jsonResponse(
+                                    """{"url":"$revisedUrl","downloadUrl":"$revisedUrl","filename":"edited.png","contentType":"image/png","expiresAt":"2099-01-01T00:00:00Z","target":{"kind":"file","id":"$originalFileId"}}""",
+                                )
+                            }
+                            "/uploaded/edited-v2.png" -> {
+                                imageDownloads.incrementAndGet()
+                                MockResponse()
+                                    .setHeader("Content-Type", "image/png")
+                                    .setBody(Buffer().write(revisedPng))
+                            }
+                            else -> previous(request)
+                        }
+                    }
+
+                    api.service.artifacts.cacheUploadedVisual(attachment, staged)
+                    assertTrue(staged.delete())
+
+                    val model = ArtifactCatalogModel(api.service.artifacts) { throw it }
+                    owners.put("catalog", model)
+                    val previewId = "/artifacts/$reference"
+                    model.setActive(visible = true, showCatalog = false)
+                    model.select(
+                        previewId,
+                        ArtifactItem(previewId, "edited.png", ArtifactKind.Image, null),
+                    )
+                    testScheduler.runCurrent()
+
+                    val preview =
+                        model.state.first {
+                            it.preview?.content is ArtifactContent.OriginalImage
+                        }
+                    val original = preview.preview?.content as ArtifactContent.OriginalImage
+                    assertArrayEquals(revisedPng, original.source.file.readBytes())
+                    assertEquals(1, imageDownloads.get())
                 }
             } finally {
                 backgroundScope.cancel()
