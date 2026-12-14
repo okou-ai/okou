@@ -4982,6 +4982,7 @@
     "idle": "Nessuna modifica recente allo schermo",
     "input": "Controllo remoto",
     "latency": "Andata e ritorno",
+    "nativeUnavailable": "Impossibile condividere lo schermo. Controlla la sessione desktop e i permessi di controllo sul computer.",
     "offline": "Verifica che il dispositivo sia online.",
     "password": "Password",
     "popout": "Apri in una nuova scheda",

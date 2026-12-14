@@ -1,5 +1,8 @@
 import { registerRemotePipe$ } from "../services/remote-pipes";
-import { webTerminalEnabled$ } from "../services/remote-service-feature";
+import {
+  nativeDesktopEnabled$,
+  webTerminalEnabled$,
+} from "../services/remote-service-feature";
 import type { RemoteService } from "@okouai/api-contracts/validators/remote-device-approval";
 import { randomBytes, randomUUID } from "node:crypto";
 import { sandboxNodeRoutes } from "./sandbox-node";
@@ -14,7 +17,7 @@ import {
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
-import { bodyResultOf } from "../context/request";
+import { bodyResultOf, queryOf } from "../context/request";
 import {
   createNodeWebRtcTokens,
   publishComputerUsePipeWake,
@@ -98,6 +101,7 @@ type NodeAccess =
       readonly maxTtlSeconds: number | undefined;
       readonly accessDeadline: number | undefined;
       readonly browser: boolean;
+      readonly nativeDesktop?: boolean;
       readonly terminal: boolean;
       readonly ownerSession?: boolean;
       /** The calling run, for agent tokens. */
@@ -168,6 +172,7 @@ const resolveNodeAccess$ = command(
             maxTtlSeconds: undefined,
             accessDeadline: undefined,
             browser: true,
+            nativeDesktop: access.nativeDesktop,
             terminal,
             ownerSession: access.ownerSession,
             runId: null,
@@ -384,15 +389,29 @@ function pairedService(terminal: boolean) {
     }
 
     const auth = get(organizationAuthContext$);
+    // Only an authenticated owner using a client that understands native
+    // capture may skip the OS VNC password. Shared devices retain VNC auth.
+    const native =
+      !terminal &&
+      access.browser &&
+      access.nativeDesktop &&
+      access.ownerId === auth.userId &&
+      get(queryOf(nodeTunnelContract.openDesktop)).screen === "native" &&
+      (await get(nativeDesktopEnabled$));
+    signal.throwIfAborted();
     const ticketId = randomUUID();
     const pairingKey = randomBytes(32).toString("base64url");
     const ticket = signNodeTicket({
       nodeId: access.hostId,
       orgId: auth.orgId,
       userId: auth.userId,
-      scope: terminal ? ["svc:terminal"] : ["svc:vnc"],
+      scope: terminal
+        ? ["svc:terminal"]
+        : native
+          ? ["svc:screen"]
+          : ["svc:vnc"],
       managedPort: managedPort(access),
-      ownerSession: access.ownerSession === true,
+      ownerSession: native || access.ownerSession === true,
       ticketId,
       maxTtlSeconds: access.maxTtlSeconds,
       accessDeadline: access.accessDeadline,
@@ -411,6 +430,7 @@ function pairedService(terminal: boolean) {
           localPort: null,
         },
         grant: pipe.body,
+        ...(native ? { screen: "native" as const } : {}),
         pairingKey,
       },
     };

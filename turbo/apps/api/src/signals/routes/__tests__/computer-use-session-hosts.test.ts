@@ -804,6 +804,7 @@ describe("Native Computer Use session authentication", () => {
             "node.webrtc.v1",
             "node.webrtc.managed.v1",
             "node.terminal.v1",
+            "node.screen.v1",
           ],
         },
       }),
@@ -1275,7 +1276,11 @@ describe("Native Computer Use session authentication", () => {
       return node.openTerminal({ headers, body: { connectionId } });
     };
     const desktop = () => {
-      return node.openDesktop({ headers, body: { connectionId } });
+      return node.openDesktop({
+        headers,
+        body: { connectionId },
+        query: { screen: "native" },
+      });
     };
     await accept(terminal(), [404]);
     await accept(desktop(), [404]);

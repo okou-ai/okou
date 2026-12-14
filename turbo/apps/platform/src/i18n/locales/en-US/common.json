@@ -4921,6 +4921,7 @@
     "idle": "No recent screen changes",
     "input": "Remote input",
     "latency": "Round trip",
+    "nativeUnavailable": "Can’t share the screen. Check the desktop session and screen control permissions on the computer.",
     "offline": "Device unavailable. Check that it’s online.",
     "password": "Password",
     "popout": "Open in a new tab",

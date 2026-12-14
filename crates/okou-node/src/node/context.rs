@@ -57,6 +57,7 @@ pub struct NodeContext {
     pub directories: Arc<DirectoryBrowser>,
     pub fs_index: Arc<WorkspaceFileIndex>,
     pub(super) terminals: super::terminal::Hub,
+    pub(crate) native_screen: watch::Sender<bool>,
     pub(crate) desktops: super::desktop::Pairings,
     shell_env: tokio::sync::OnceCell<Arc<ShellEnv>>,
     state: RwLock<NodeState>,
@@ -87,6 +88,7 @@ impl NodeContext {
             directories: options.directories,
             fs_index: Arc::new(WorkspaceFileIndex::default()),
             terminals: Default::default(),
+            native_screen: watch::channel(false).0,
             desktops: Default::default(),
             shell_env: tokio::sync::OnceCell::new(),
             state: RwLock::new(NodeState {

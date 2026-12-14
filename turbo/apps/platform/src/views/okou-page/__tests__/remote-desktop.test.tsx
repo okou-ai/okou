@@ -70,8 +70,8 @@ async function pairStream(stream: TestStream, purpose: string) {
   await send(Buffer.alloc(0));
   return { reader, send, receiveKey: key.subarray(0, 32) };
 }
-async function openScreen(stream: TestStream) {
-  const { reader, send } = await pairStream(stream, "okou-vnc-v1");
+async function openScreen(stream: TestStream, purpose = "okou-vnc-v1") {
+  const { reader, send } = await pairStream(stream, purpose);
   // RFB 3.8, security type None, ServerInit, 8 x 8 true colour.
   await send(Buffer.from("RFB 003.008\n"));
   await reader.read();
@@ -158,6 +158,7 @@ function arrangeDesktop(
   open: (
     stream: TestStream,
   ) => Promise<(() => Promise<void>) | undefined> = openScreen,
+  native = false,
 ) {
   const nodeId = crypto.randomUUID();
   const ticketExp = Math.floor(now() / 1000) + 300;
@@ -173,6 +174,7 @@ function arrangeDesktop(
           localPort: null,
         },
         pairingKey,
+        ...(native ? { screen: "native" as const } : {}),
         grant: {
           mode: "tunnel",
           pipeId: "A".repeat(43),
@@ -215,7 +217,13 @@ function arrangeDesktop(
                     nodeId,
                     kind: "desktop",
                     nodeVersion: "1.9.0",
-                    services: [terminal ? "svc:terminal" : "svc:vnc"],
+                    services: [
+                      terminal
+                        ? "svc:terminal"
+                        : native
+                          ? "svc:screen"
+                          : "svc:vnc",
+                    ],
                     limits: { maxStreams: 1 },
                     sessionId: "desktop",
                     ticketExp,
@@ -247,6 +255,32 @@ function arrangeDesktop(
     },
   };
 }
+
+test("a paired native desktop renders a frame and can switch to view only", async () => {
+  context.mocks.browser.secureContext();
+  const canvas = context.mocks.browser.canvasRendering();
+  const { ready } = arrangeDesktop(
+    undefined,
+    (stream) => {
+      return openScreen(stream, "okou-screen-v1");
+    },
+    true,
+  );
+  await setupPage({
+    context,
+    path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
+  });
+  const control = await screen.findByLabelText("Remote input");
+  const before = canvas.imageDraws.length;
+  await (
+    await ready
+  )();
+  await waitFor(() => {
+    expect(canvas.imageDraws.length).toBeGreaterThan(before);
+  });
+  click(control);
+  expect(control).toHaveAttribute("aria-pressed", "false");
+});
 
 test("an unreachable desktop links to VNC setup and offers reconnection", async () => {
   context.mocks.browser.secureContext();

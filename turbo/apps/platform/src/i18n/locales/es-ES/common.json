@@ -4982,6 +4982,7 @@
     "idle": "Sin cambios recientes en pantalla",
     "input": "Control remoto",
     "latency": "Ida y vuelta",
+    "nativeUnavailable": "No se puede compartir la pantalla. Revisa la sesión de escritorio y los permisos de control en el equipo.",
     "offline": "Comprueba que el dispositivo esté en línea.",
     "password": "Contraseña",
     "popout": "Abrir en otra pestaña",
