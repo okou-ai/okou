@@ -197,7 +197,11 @@ function createCaptureObservation(owner: ScreencastOwner, graph: CaptureState) {
     set(counters$, initialCaptureCounters());
   });
   const recordDrop$ = command(({ get, set }, reason: CaptureDropReason) => {
-    if (get(graph.native$).kind !== "possible" || get(graph.halted$)) {
+    if (
+      !get(graph.alive$) ||
+      get(graph.native$).kind !== "possible" ||
+      get(graph.halted$)
+    ) {
       return;
     }
     const current = get(counters$);
@@ -598,6 +602,7 @@ function createCaptureBegin(
     if (!get(alive$) || get(halted$) || get(stopped$)) {
       return;
     }
+    set(observation.reset$);
     set(accepting$, true);
     // A rejected stop can resume the acknowledged native capture without begin$.
     set(observeFirstFrame$, get(native$));

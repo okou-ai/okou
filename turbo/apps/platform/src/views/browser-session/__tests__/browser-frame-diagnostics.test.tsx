@@ -1,8 +1,7 @@
 import { browserContract } from "@okouai/api-contracts/contracts/browser";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { browserRecoveryClock } from "../../../__tests__/browser-recovery-clock.ts";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { initSentry } from "../../../lib/sentry.ts";
@@ -198,7 +197,7 @@ test("browser-frame-diagnostics-01 active lease revalidation with zero frames ex
 
   const reportedCount = telemetry.reports.length;
   const manualRetry = page.cdp.holdTargetFrames("example-page");
-  await userEvent.click(retryButton);
+  click(retryButton);
   await manualRetry.received;
   manualRetry.release();
 
@@ -359,7 +358,6 @@ test("browser-frame-diagnostics-04 repeated decode failures exhaust in accepted-
   await expectStreamingAt("https://example.com");
 
   const initialStop = cdp.holdNext("Page.stopScreencast");
-  let next = cdp.holdTargetFrames("example-page");
   cdp.frame("!corrupt", cdp.pageSession("example-page"));
   await initialStop.received;
   await screen.findByText("Reconnecting…");
@@ -367,13 +365,13 @@ test("browser-frame-diagnostics-04 repeated decode failures exhaust in accepted-
 
   for (const backoff of [1000, 2000, 4000]) {
     const capture = cdp.holdNext("Page.startScreencast");
+    const attempt = cdp.holdTargetFrames("example-page");
     advance(backoff);
     await capture.received;
-    await next.received;
+    await attempt.received;
     await acknowledgeReply(capture);
     const stop = cdp.holdNext("Page.stopScreencast");
-    next.release("!corrupt");
-    next = cdp.holdTargetFrames("example-page");
+    attempt.release("!corrupt");
     await stop.received;
     await acknowledgeReply(stop);
   }
@@ -429,34 +427,20 @@ test("browser-frame-diagnostics-05 a stalled image decode exhausts in accepted-i
   await screen.findByText("Reconnecting…");
   await acknowledgeReply(initialStop);
 
-  const stalledDecode = context.mocks.deferred<ImageBitmap>();
-  const originalDescriptor = Object.getOwnPropertyDescriptor(
-    globalThis,
-    "createImageBitmap",
-  );
-  Object.defineProperty(globalThis, "createImageBitmap", {
-    configurable: true,
-    writable: true,
-    value: () => {
-      return stalledDecode.promise;
+  const decode = globalThis.createImageBitmap.bind(globalThis);
+  const releaseDecode = context.mocks.deferred<void>();
+  vi.spyOn(globalThis, "createImageBitmap").mockImplementation(
+    async (source: ImageBitmapSource) => {
+      const image = await decode(source);
+      await releaseDecode.promise;
+      return image;
     },
-  });
+  );
   context.signal.addEventListener(
     "abort",
     () => {
-      if (!stalledDecode.settled()) {
-        stalledDecode.resolve({
-          width: 1440,
-          height: 900,
-          close() {},
-        } as ImageBitmap);
-      }
-      if (originalDescriptor) {
-        Object.defineProperty(
-          globalThis,
-          "createImageBitmap",
-          originalDescriptor,
-        );
+      if (!releaseDecode.settled()) {
+        releaseDecode.resolve();
       }
     },
     { once: true },
