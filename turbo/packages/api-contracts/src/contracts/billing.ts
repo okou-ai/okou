@@ -139,6 +139,14 @@ const subscriptionPurchasePreviewBaseSchema = object({
 const usagePackPurchasePreviewResponseSchema =
   subscriptionPurchasePreviewBaseSchema.extend({
     purchaseType: literal("usage_pack"),
+    promotionCodesEnabled: literal(true).optional(),
+    promotion: object({
+      code: string().min(1),
+      subtotalCents: number().int().nonnegative(),
+      discountCents: number().int().positive(),
+      duration: zEnum(["once", "repeating", "forever"]),
+      months: number().int().positive().nullable(),
+    }).optional(),
   });
 
 const billingPurchaseConfirmResponseSchema = discriminatedUnion("status", [
@@ -217,6 +225,7 @@ export type MemberUsagePack = zInfer<typeof memberUsagePackSchema>;
 export type UsagePackCatalogItem = zInfer<typeof usagePackCatalogItemSchema>;
 
 const usagePackCheckoutRequestSchema = object({
+  promotionCode: string().trim().min(1).max(100).optional(),
   tier: zEnum(["pro", "team"]),
   supportsInAppPreview: boolean().optional(),
   previewToken: string().min(1).optional(),

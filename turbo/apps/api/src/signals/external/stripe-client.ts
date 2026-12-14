@@ -175,6 +175,7 @@ export interface StripeSubscriptionUpdateParams {
 }
 
 export interface StripeSubscriptionCreateParams {
+  readonly discounts?: { readonly promotion_code: string }[];
   readonly customer: string;
   readonly items: {
     readonly price: string;
@@ -320,6 +321,8 @@ export interface StripeInvoiceLine {
 }
 
 export interface StripeInvoice {
+  readonly total_discount_amounts?:
+    readonly { readonly amount: number }[] | null;
   readonly created?: number;
   readonly total?: number;
   readonly id: string;
@@ -738,7 +741,32 @@ export interface StripeBillingPortalApi {
   };
 }
 
+interface StripePromotionCode {
+  readonly id: string;
+  readonly code: string;
+  readonly customer: StripeRef | null;
+  readonly promotion: {
+    readonly coupon:
+      | string
+      | null
+      | {
+          readonly valid: boolean;
+          readonly duration: "once" | "repeating" | "forever";
+          readonly duration_in_months: number | null;
+        };
+  };
+}
+
 export interface StripeClient {
+  readonly promotionCodes: {
+    list(params: {
+      code: string;
+      active: true;
+      limit: number;
+      expand: string[];
+      customer?: string;
+    }): Promise<{ data: StripePromotionCode[] }>;
+  };
   readonly subscriptions: StripeSubscriptionsApi;
   readonly subscriptionSchedules: StripeSubscriptionSchedulesApi;
   readonly customers: StripeCustomersApi;

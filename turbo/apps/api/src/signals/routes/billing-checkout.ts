@@ -1,3 +1,6 @@
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
 import { command, computed } from "ccstate";
 import {
   billingCheckoutCompletionContract,
@@ -460,6 +463,10 @@ const confirmUsagePackPurchaseForOrg$ = command(
   },
 );
 
+const purchaseFeatures$ = createUserFeatureSwitchContext(
+  organizationAuthContext$,
+);
+
 const usagePackCheckoutAuthed$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
@@ -479,6 +486,11 @@ const usagePackCheckoutAuthed$ = command(
       return badRequestMessage(PAID_USAGE_PACK_REQUIRED_MESSAGE);
     }
     if (body.previewToken) {
+      if (body.promotionCode) {
+        return badRequestMessage(
+          "Apply the code before confirming the preview",
+        );
+      }
       return await set(
         confirmUsagePackPurchaseForOrg$,
         auth.orgId,
@@ -547,6 +559,15 @@ const usagePackCheckoutAuthed$ = command(
       );
     }
 
+    const promotionCodesEnabled =
+      previewEnabled &&
+      isFeatureEnabled(
+        FeatureSwitchKey.SubscriptionPromotionCodes,
+        await get(purchaseFeatures$),
+      );
+    if (body.promotionCode && !promotionCodesEnabled) {
+      return badRequestMessage("Promotion codes are unavailable");
+    }
     const result = await set(
       startUsagePackPurchase$,
       {
@@ -556,12 +577,17 @@ const usagePackCheckoutAuthed$ = command(
         allocations,
         successUrl: body.successUrl,
         cancelUrl: body.cancelUrl,
+        promotionCodesEnabled,
+        promotionCode: body.promotionCode,
         supportsInAppPreview: previewEnabled,
         sourceSubscriptionId: metadata?.stripeSubscriptionId ?? null,
       },
       signal,
     );
     signal.throwIfAborted();
+    if (result.status === "invalid_promotion") {
+      return badRequestMessage("This promotion code cannot be applied");
+    }
     if (result.status === "conflict") {
       return conflict(
         "Another usage pack purchase changed concurrently; refresh billing and try again",

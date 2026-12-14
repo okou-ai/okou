@@ -271,6 +271,10 @@ const internalCreditPurchasePreview$ = state<CreditPurchasePreviewState | null>(
   null,
 );
 interface SubscriptionPurchasePreviewState {
+  readonly editor?: {
+    readonly code: string;
+    readonly status: "editing" | "invalid" | "failed" | "expired";
+  };
   readonly attribution: BillingCheckoutAttribution;
   readonly purchaseType: "usage_pack";
   readonly preview: UsagePackPurchasePreviewResponse;
@@ -784,11 +788,95 @@ export const startUsagePackCheckout$ = command(
   },
 );
 
+export const editSubscriptionPromotion$ = command(
+  ({ get, set }, code: string) => {
+    const current = get(internalSubscriptionPurchasePreview$);
+    if (current?.preview.promotionCodesEnabled) {
+      set(internalSubscriptionPurchasePreview$, {
+        ...current,
+        editor: { code, status: "editing" },
+      });
+    }
+  },
+);
+
+function matchesPromotion(
+  preview: UsagePackPurchasePreviewResponse,
+  code: string,
+) {
+  return (
+    preview.promotionCodesEnabled &&
+    (code
+      ? preview.promotion?.code.toLowerCase() === code.toLowerCase()
+      : !preview.promotion)
+  );
+}
+
+export const refreshSubscriptionPromotion$ = command(
+  async ({ get, set }, remove: boolean, signal: AbortSignal) => {
+    const current = get(internalSubscriptionPurchasePreview$);
+    if (!current?.preview.promotionCodesEnabled) {
+      return;
+    }
+    const code = remove ? "" : (current.editor?.code.trim() ?? "");
+    if (!remove && !code) {
+      return;
+    }
+    const pending = {
+      ...current,
+      editor: { code, status: "editing" as const },
+    };
+    set(internalSubscriptionPurchasePreview$, pending);
+    const createClient = get(apiClient$);
+    const response = await accept(
+      createClient(billingUsagePackCheckoutContract).create({
+        body: {
+          ...current.request,
+          ...(code ? { promotionCode: code } : {}),
+        },
+        fetchOptions: { signal },
+      }),
+      [200, 400, 409],
+      signal,
+      { showErrorToast: false },
+    );
+    signal.throwIfAborted();
+    if (get(internalSubscriptionPurchasePreview$) !== pending) {
+      return;
+    }
+    const body = response.status === 200 ? response.body : null;
+    // A previous API version might have ignored the promotionCode field.
+    if (
+      !body ||
+      "url" in body ||
+      body.status !== "preview" ||
+      !matchesPromotion(body, code)
+    ) {
+      set(internalSubscriptionPurchasePreview$, {
+        ...current,
+        editor: {
+          code: pending.editor.code,
+          status: response.status === 400 && code ? "invalid" : "failed",
+        },
+      });
+      return;
+    }
+    set(internalSubscriptionPurchasePreview$, {
+      ...current,
+      editor: undefined,
+      preview: body,
+    });
+  },
+);
+
 export const confirmSubscriptionPurchase$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const state = get(internalSubscriptionPurchasePreview$);
     if (!state) {
       throw new Error("Subscription purchase preview is not available");
+    }
+    if (state.editor) {
+      return;
     }
     set(markBillingCheckoutStarted$, state.purchaseType, state.attribution);
     const createClient = get(apiClient$);
@@ -797,9 +885,23 @@ export const confirmSubscriptionPurchase$ = command(
         body: { ...state.request, previewToken: state.preview.previewToken },
         fetchOptions: { signal },
       }),
-      [200],
+      [200, 409],
+      signal,
     );
     signal.throwIfAborted();
+    if (response.status === 409) {
+      if (!state.preview.promotionCodesEnabled) {
+        throw new Error("Subscription preview expired");
+      }
+      set(internalSubscriptionPurchasePreview$, {
+        ...state,
+        editor: {
+          code: state.preview.promotion?.code ?? "",
+          status: "expired",
+        },
+      });
+      return;
+    }
     if ("url" in response.body) {
       set(capturePaidOnboardingRedirectToStripe$, "paywall", state.attribution);
       signal.throwIfAborted();

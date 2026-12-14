@@ -37,6 +37,7 @@ export function PurchaseConfirmDialogShell({
   description,
   errorMessage,
   confirmLabel,
+  confirmDisabled = false,
   children,
 }: {
   readonly close$: Command<void, []>;
@@ -44,6 +45,7 @@ export function PurchaseConfirmDialogShell({
   readonly title: ReactNode;
   readonly description: ReactNode;
   readonly errorMessage: ReactNode;
+  readonly confirmDisabled?: boolean;
   readonly confirmLabel: ReactNode;
   readonly children: ReactNode;
 }) {
@@ -72,7 +74,7 @@ export function PurchaseConfirmDialogShell({
           </DialogDescription>
         </DialogHeader>
 
-        {children}
+        <div inert={confirming}>{children}</div>
 
         {confirmLoadable.state === "hasError" && (
           <p className="text-sm text-destructive">{errorMessage}</p>
@@ -90,7 +92,7 @@ export function PurchaseConfirmDialogShell({
             })}
           </Button>
           <Button
-            disabled={confirming}
+            disabled={confirming || confirmDisabled}
             className="h-auto min-h-9 w-full min-w-0 whitespace-normal break-words py-2 text-center sm:w-auto"
             onClick={() => {
               detach(confirm(pageSignal), Reason.DomCallback);
