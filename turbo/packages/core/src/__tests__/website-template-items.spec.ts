@@ -21,6 +21,7 @@ const EXPECTED_WEBSITE_TEMPLATE_IDS = [
   "website-template:serif-stack",
   "website-template:sticker-pop",
   "website-template:warm-cards",
+  "website-template:culture-stickerbomb",
 ] as const;
 
 const EXPECTED_OPEN_DESIGN_WEBSITE_TEMPLATE_IDS = [
@@ -67,6 +68,8 @@ const EXPECTED_WEBSITE_TEMPLATE_SHA256: Record<string, string> = {
     "3f7fb7f11dcf6524eec1aa2f94fb3df145ae78fc21b7797c23fdfd2ec5ec481a",
   "warm-cards":
     "52f5f9670b3d0fba697635d35784bc021a2150f1c84cc73af87c6fd049ed8234",
+  "culture-stickerbomb":
+    "9cad09f5015b0435990b7d7311fd1fd7e76c09aa487b252039f64d3b6c9b5fac",
 };
 
 const EXPECTED_WEBSITE_TEMPLATE_V2_SHA256: Record<string, string> = {
@@ -225,7 +228,11 @@ describe("website template items", () => {
   });
 
   it("keeps all v2 packages additive to the picker catalog", () => {
-    for (const item of WEBSITE_TEMPLATE_ITEMS) {
+    const refreshedItems = WEBSITE_TEMPLATE_ITEMS.filter((item) => {
+      return Object.hasOwn(EXPECTED_WEBSITE_TEMPLATE_V2_SHA256, item.slug);
+    });
+    expect(refreshedItems).toHaveLength(11);
+    for (const item of refreshedItems) {
       const resourceId = `${item.templateId}-v2`;
       const pkg = findWebsiteTemplatePackage(resourceId);
 

@@ -59,6 +59,8 @@ const CURRENT_WEBSITE_TEMPLATE_ARCHIVE_VERSION_IDS = {
     "d358cbcd29fc725fc282f4675ebba533fd60af564038d8efa0d4a057a29aee5b",
   "template:warm-cards":
     "1ca8a11a520ed6225a32634fe3f2b0f443d10c28f64098f0f1bd0a795a62f16c",
+  "template:culture-stickerbomb":
+    "0912958b6a4cbd049a1c12fa214b07744125986716aecbe079d845004c1bdbd2",
   "template:warm-cards-v2":
     "f587c890c6db593a4cd102cb863f2484868277200d5630b40712ee8b2ded3153",
 } as const satisfies Record<string, string>;

@@ -3425,6 +3425,9 @@ const WEBSITE_TEMPLATE_ARCHIVE_SHA256: Record<string, string> = {
     "3f7fb7f11dcf6524eec1aa2f94fb3df145ae78fc21b7797c23fdfd2ec5ec481a",
   "warm-cards":
     "52f5f9670b3d0fba697635d35784bc021a2150f1c84cc73af87c6fd049ed8234",
+  // Published by the website family of publish-presentation-template-archives.
+  "culture-stickerbomb":
+    "9cad09f5015b0435990b7d7311fd1fd7e76c09aa487b252039f64d3b6c9b5fac",
 };
 
 function websiteTemplateArchiveSha256(slug: string): string {
@@ -3485,9 +3488,12 @@ function websiteTemplateV2ArchiveSha256(slug: string): string {
 
 // Keep refreshed packages outside the picker-backed list. Website generation
 // resolves to these additive v2 resource ids, while released clients continue
-// pulling the original package ids.
+// pulling the original package ids. Only the original Website Studio packages
+// have a v2 archive; later templates publish a single pinned archive.
 const WEBSITE_TEMPLATE_V2_PACKAGES: readonly WebsiteTemplatePackage[] =
-  WEBSITE_TEMPLATE_ITEMS.map((item) => {
+  WEBSITE_TEMPLATE_ITEMS.filter((item) => {
+    return Object.hasOwn(WEBSITE_TEMPLATE_V2_ARCHIVE_SHA256, item.slug);
+  }).map((item) => {
     return {
       templateId: `${item.templateId}-v2`,
       resourceId: `${item.templateId}-v2`,
