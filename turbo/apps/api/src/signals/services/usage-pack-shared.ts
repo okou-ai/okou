@@ -49,6 +49,7 @@ import {
 } from "./context-rowset";
 import {
   recurringPriceDuration,
+  subscriptionPhaseItem,
   type UsagePackPeriodSubscriptionInput,
 } from "./stripe-billing-helpers";
 
@@ -333,9 +334,7 @@ export function usagePackScheduleTargetItems(
         ? !isUsagePackPlanPriceId(item.price.id)
         : true;
     })
-    .map((item) => {
-      return { price: item.price.id, quantity: item.quantity ?? 1 };
-    });
+    .map(subscriptionPhaseItem);
   return [
     ...preserved,
     ...(options?.targetPlanPriceId

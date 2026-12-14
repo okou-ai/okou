@@ -1,3 +1,4 @@
+import type { AppliedDiscount } from "@okouai/api-contracts/contracts/billing";
 import type {
   StripeClient,
   StripeInvoice,
@@ -53,6 +54,7 @@ export interface UsagePackPeriodSubscriptionInput {
         readonly id: string;
         readonly recurring?: StripePriceRecurring | null;
       };
+      readonly discounts?: UsagePackPeriodSubscriptionInput["discounts"];
       readonly quantity?: number | null;
       readonly current_period_start?: number | null;
       readonly current_period_end?: number | null;
@@ -241,12 +243,21 @@ export function paidInvoicePaymentIntent(
   return { id, amountPaidCents: payment.amount_paid ?? 0 };
 }
 
+export function subscriptionPhaseItem(
+  item: UsagePackPeriodSubscriptionInput["items"]["data"][number],
+): StripeSchedulePhaseItemParam {
+  const discounts = subscriptionPhaseDiscounts(item);
+  return {
+    price: item.price.id,
+    quantity: item.quantity ?? 1,
+    ...(discounts.length ? { discounts } : {}),
+  };
+}
+
 export function subscriptionPhaseItems(
   subscription: UsagePackPeriodSubscriptionInput,
 ): StripeSchedulePhaseItemParam[] {
-  return subscription.items.data.map((item) => {
-    return { price: item.price.id, quantity: item.quantity ?? 1 };
-  });
+  return subscription.items.data.map(subscriptionPhaseItem);
 }
 
 export function subscriptionPhaseDiscounts(
@@ -471,5 +482,149 @@ export function releaseTwoPhaseScheduleParams(args: {
         discounts,
       ),
     ],
+  };
+}
+
+function canRedeemOnChange(
+  candidate: Awaited<
+    ReturnType<StripeClient["promotionCodes"]["list"]>
+  >["data"][number],
+  redeemBy: number | null | undefined,
+  effectiveAt: number,
+) {
+  return (
+    typeof candidate.restrictions?.minimum_amount !== "number" &&
+    !candidate.restrictions?.first_time_transaction &&
+    Math.min(candidate.expires_at ?? Infinity, redeemBy ?? Infinity) >
+      effectiveAt
+  );
+}
+
+export async function resolvePurchasePromotion(
+  stripe: StripeClient,
+  customerId: string,
+  code: string,
+  subscriptionChangeAt?: number,
+) {
+  const params = {
+    code,
+    active: true as const,
+    limit: 1,
+    expand: ["data.promotion.coupon"],
+  };
+  const [customer, codes] = await Promise.all([
+    stripe.customers.retrieve(customerId),
+    stripe.promotionCodes.list(params),
+  ]);
+  // An explicit subscription discount overrides the inherited customer discount.
+  if (customer.deleted || customer.discount) {
+    return null;
+  }
+  let candidate = codes.data[0];
+  if (
+    candidate?.customer &&
+    stripeObjectId(candidate.customer) !== customerId
+  ) {
+    const scoped = await stripe.promotionCodes.list({
+      ...params,
+      customer: customerId,
+    });
+    candidate = scoped.data[0];
+  }
+  const coupon = candidate?.promotion.coupon;
+  if (
+    !candidate ||
+    (candidate.customer && stripeObjectId(candidate.customer) !== customerId) ||
+    !coupon ||
+    typeof coupon === "string" ||
+    !coupon.valid
+  ) {
+    return null;
+  }
+  if (
+    subscriptionChangeAt !== undefined &&
+    !canRedeemOnChange(candidate, coupon.redeem_by, subscriptionChangeAt)
+  ) {
+    return null;
+  }
+  return {
+    id: candidate.id,
+    ...(coupon.percent_off ? { percentOff: coupon.percent_off } : {}),
+    code: candidate.code,
+    duration: coupon.duration,
+    months: coupon.duration_in_months,
+  };
+}
+
+export function purchaseDiscounts(id: string | undefined) {
+  return id ? { discounts: [{ promotion_code: id }] } : {};
+}
+
+export function discountExpansion() {
+  return { expand: ["total_discount_amounts.discount.source.coupon"] };
+}
+
+// Item discounts and invoice discounts share Stripe discount IDs. Only show
+// amounts allocated to the lines represented by the surrounding UI.
+export function appliedInvoiceDiscounts(
+  invoice: StripeInvoice,
+  lines?: readonly StripeInvoiceLine[],
+): AppliedDiscount[] {
+  const totals = invoice.total_discount_amounts ?? [];
+  const amounts = new Map<string | null, number>();
+  const entries = lines
+    ? lines.flatMap((line) => {
+        return line.discount_amounts ?? [];
+      })
+    : totals;
+  for (const entry of entries) {
+    const id = stripeObjectId(entry.discount);
+    amounts.set(id, (amounts.get(id) ?? 0) + entry.amount);
+  }
+  const result: AppliedDiscount[] = [];
+  for (const [id, amountCents] of amounts) {
+    if (amountCents <= 0) {
+      continue;
+    }
+    const discount = totals.find((entry) => {
+      return stripeObjectId(entry.discount) === id;
+    })?.discount;
+    const coupon =
+      typeof discount === "object" ? discount.source?.coupon : null;
+    if (coupon && typeof coupon !== "string") {
+      result.push({
+        amountCents,
+        ...(coupon.name ? { name: coupon.name } : {}),
+        ...(coupon.percent_off ? { percentOff: coupon.percent_off } : {}),
+        duration: coupon.duration,
+        ...(coupon.duration_in_months
+          ? { months: coupon.duration_in_months }
+          : {}),
+      });
+    } else {
+      result.push({ amountCents });
+    }
+  }
+  return result;
+}
+
+export function discountSummary(
+  invoice: StripeInvoice | null,
+  lines?: readonly StripeInvoiceLine[],
+): { appliedDiscounts?: AppliedDiscount[]; subtotalCents?: number } {
+  const appliedDiscounts = invoice
+    ? appliedInvoiceDiscounts(invoice, lines)
+    : [];
+  if (!appliedDiscounts.length) {
+    return {};
+  }
+  const subtotalCents = lines
+    ? lines.reduce((total, line) => {
+        return total + line.amount;
+      }, 0)
+    : invoice?.subtotal;
+  return {
+    appliedDiscounts,
+    ...(typeof subtotalCents === "number" ? { subtotalCents } : {}),
   };
 }

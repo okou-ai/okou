@@ -1,4 +1,7 @@
-import { command, computed } from "ccstate";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
+import { command } from "ccstate";
 import {
   billingCheckoutCompletionContract,
   billingUsagePackCatalogContract,
@@ -28,7 +31,7 @@ import {
 } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { bodyResultOf, pathParamsOf } from "../context/request";
+import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import {
   clerk$,
   createClerkReadContext,
@@ -63,7 +66,7 @@ import {
   prepareUsagePackChangeConfirmation$,
   repairUsagePackConfigurationBeforeConfirmation$,
   getUsagePackManagement$,
-  usagePackManagement,
+  usagePackManagement$,
   previewUsagePackAllocationChange$,
 } from "../services/usage-pack-allocation-change.service";
 import {
@@ -439,6 +442,26 @@ const confirmUsagePackPurchaseForOrg$ = command(
   },
 );
 
+const purchaseFeatures$ = createUserFeatureSwitchContext(
+  organizationAuthContext$,
+);
+
+function invalidPromotion(code: string | undefined, enabled: boolean) {
+  return !!code && !enabled;
+}
+
+const subscriptionPromotionsEnabled$ = command(
+  async ({ get }, previewEnabled: boolean) => {
+    return (
+      previewEnabled &&
+      isFeatureEnabled(
+        FeatureSwitchKey.SubscriptionPromotionCodes,
+        await get(purchaseFeatures$),
+      )
+    );
+  },
+);
+
 const usagePackCheckoutAuthed$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
@@ -458,6 +481,11 @@ const usagePackCheckoutAuthed$ = command(
       return badRequestMessage(PAID_USAGE_PACK_REQUIRED_MESSAGE);
     }
     if (body.previewToken) {
+      if (body.promotionCode) {
+        return badRequestMessage(
+          "Apply the code before confirming the preview",
+        );
+      }
       return await set(
         confirmUsagePackPurchaseForOrg$,
         auth.orgId,
@@ -532,6 +560,14 @@ const usagePackCheckoutAuthed$ = command(
       );
     }
 
+    const promotionCodesEnabled = await set(
+      subscriptionPromotionsEnabled$,
+      previewEnabled,
+    );
+    signal.throwIfAborted();
+    if (invalidPromotion(body.promotionCode, promotionCodesEnabled)) {
+      return badRequestMessage("Promotion codes are unavailable");
+    }
     const result = await set(
       startUsagePackPurchase$,
       {
@@ -541,12 +577,17 @@ const usagePackCheckoutAuthed$ = command(
         allocations,
         successUrl: body.successUrl,
         cancelUrl: body.cancelUrl,
+        promotionCodesEnabled,
+        promotionCode: body.promotionCode,
         supportsInAppPreview: previewEnabled,
         sourceSubscriptionId: metadata?.stripeSubscriptionId ?? null,
       },
       signal,
     );
     signal.throwIfAborted();
+    if (result.status === "invalid_promotion") {
+      return badRequestMessage("This promotion code cannot be applied");
+    }
     if (result.status === "conflict") {
       return conflict(
         "Another usage pack purchase changed concurrently; refresh billing and try again",
@@ -656,19 +697,23 @@ const usagePackManagementAccess$ = command(({ get }, signal: AbortSignal) => {
   return { allowed: true as const, auth };
 });
 
-const usagePackManagementOrgId$ = computed((get) => {
-  return get(organizationAuthContext$).orgId;
-});
-const usagePackManagement$ = usagePackManagement(usagePackManagementOrgId$);
-
 const usagePackManagementGetAuthed$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const access = await set(usagePackManagementAccess$, signal);
     if (!access.allowed) {
       return access.response;
     }
-    const management = await get(usagePackManagement$);
+    const management = await set(
+      usagePackManagement$,
+      access.auth.orgId,
+      get(queryOf(billingUsagePackManagementContract.get)).pricing ===
+        "renewal" && (await set(subscriptionPromotionsEnabled$, true)),
+      signal,
+    );
     signal.throwIfAborted();
+    if (management === "pricing_unavailable") {
+      return providerUnavailable("Stripe renewal preview unavailable");
+    }
     if (!management) {
       return notFound("Usage pack subscription not found");
     }
@@ -1204,6 +1249,48 @@ const usagePackChangeConfirm$ = command(
   },
 );
 
+const planChangePaymentRoute$ = command(
+  async (
+    { set },
+    orgId: string,
+    preview: UsagePackSubscriptionChangePreviewResponse,
+    returnUrl: string,
+    paymentSignal: AbortSignal,
+  ): Promise<UsagePackPaymentResult> => {
+    const paymentDb = set(writeDb$);
+    const billing = await (async (): Promise<UsagePackBillingResult> => {
+      const [subscription] = await paymentDb
+        .select({
+          usagePackSubscriptionId: usagePackSubscriptions.id,
+          stripeCustomerId: usagePackSubscriptions.stripeCustomerId,
+          stripeSubscriptionId: usagePackSubscriptions.stripeSubscriptionId,
+        })
+        .from(usagePackSubscriptions)
+        .where(usagePackBillingWhere(orgId))
+        .orderBy(desc(usagePackSubscriptions.updatedAt))
+        .limit(1);
+      return mapUsagePackBillingRow(subscription);
+    })();
+    paymentSignal.throwIfAborted();
+    if (!billing) {
+      return { kind: "not_found" };
+    }
+    const route = await routeBillingPurchasePreview(
+      {
+        stripe: getStripeClient(),
+        orgId,
+        customerId: billing.stripeCustomerId,
+        subscriptionId: billing.stripeSubscriptionId,
+        operation: "usage_pack_subscription",
+        operationId: preview.changeId,
+        returnUrl,
+      },
+      paymentSignal,
+    );
+    return usagePackPaymentResponse(preview, route);
+  },
+);
+
 const usagePackSubscriptionChangePreviewAuthed$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const access = await set(usagePackManagementAccess$, signal);
@@ -1230,7 +1317,6 @@ const usagePackSubscriptionChangePreviewAuthed$ = command(
         "returnUrl must match the platform origin for in-app billing",
       );
     }
-    const db = set(writeDb$);
     const management = await set(getUsagePackManagement$, access.auth.orgId);
     signal.throwIfAborted();
     if (!management) {
@@ -1253,15 +1339,29 @@ const usagePackSubscriptionChangePreviewAuthed$ = command(
         "Organization members changed; refresh billing and try again",
       );
     }
+    const promotionCodesEnabled = await set(
+      subscriptionPromotionsEnabled$,
+      previewEnabled,
+    );
+    signal.throwIfAborted();
+    const promotionCode = bodyResult.data.promotionCode;
+    if (invalidPromotion(promotionCode, promotionCodesEnabled)) {
+      return badRequestMessage("Promotion codes are unavailable");
+    }
     const result = await set(
       previewUsagePackSubscriptionChange$,
       {
         orgId: access.auth.orgId,
+        promotionCodesEnabled,
+        promotionCode,
         targetTier: bodyResult.data.targetTier,
         memberUsagePacks: bodyResult.data.memberUsagePacks,
       },
       signal,
     );
+    if (result.status === "invalid_promotion") {
+      return badRequestMessage("Promotion code does not apply to this change");
+    }
     if (result.status === "not_found") {
       return notFound("Usage pack subscription not found");
     }
@@ -1283,44 +1383,13 @@ const usagePackSubscriptionChangePreviewAuthed$ = command(
       previewEnabled &&
       bodyResult.data.returnUrl
     ) {
-      const paymentDb = db;
-      const orgId = access.auth.orgId;
-      const preview = result.preview;
-      const returnUrl = bodyResult.data.returnUrl;
-      const paymentRoute = await (async (
-        paymentSignal: AbortSignal,
-      ): Promise<UsagePackPaymentResult> => {
-        const billing = await (async (): Promise<UsagePackBillingResult> => {
-          const [subscription] = await paymentDb
-            .select({
-              usagePackSubscriptionId: usagePackSubscriptions.id,
-              stripeCustomerId: usagePackSubscriptions.stripeCustomerId,
-              stripeSubscriptionId: usagePackSubscriptions.stripeSubscriptionId,
-            })
-            .from(usagePackSubscriptions)
-            .where(usagePackBillingWhere(orgId))
-            .orderBy(desc(usagePackSubscriptions.updatedAt))
-            .limit(1);
-          return mapUsagePackBillingRow(subscription);
-        })();
-        paymentSignal.throwIfAborted();
-        if (!billing) {
-          return { kind: "not_found" };
-        }
-        const route = await routeBillingPurchasePreview(
-          {
-            stripe: getStripeClient(),
-            orgId,
-            customerId: billing.stripeCustomerId,
-            subscriptionId: billing.stripeSubscriptionId,
-            operation: "usage_pack_subscription",
-            operationId: preview.changeId,
-            returnUrl,
-          },
-          paymentSignal,
-        );
-        return usagePackPaymentResponse(preview, route);
-      })(signal);
+      const paymentRoute = await set(
+        planChangePaymentRoute$,
+        access.auth.orgId,
+        result.preview,
+        bodyResult.data.returnUrl,
+        signal,
+      );
       if (paymentRoute.kind === "not_found") {
         return notFound("Usage pack subscription not found");
       }
@@ -1422,11 +1491,17 @@ const usagePackSubscriptionChangeConfirmAuthed$ = command(
         orgId: access.auth.orgId,
         changeId: bodyResult.data.changeId,
         paymentMethod,
+        promotionsEnabled: await set(subscriptionPromotionsEnabled$, true),
       },
       signal,
     );
     if (result.status === "not_found") {
       return notFound("Usage pack subscription not found");
+    }
+    if (result.status === "payment_failed") {
+      return badRequestMessage(
+        "Payment failed. Check your payment method and review the subscription change again.",
+      );
     }
     if (result.status === "expired") {
       return badRequestMessage("Usage pack subscription preview expired");

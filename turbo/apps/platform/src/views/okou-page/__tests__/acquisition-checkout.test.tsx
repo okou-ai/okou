@@ -220,3 +220,90 @@ test("acquisition-checkout-004 Safari releases page work on unload while the che
     await entry.value.close();
   }
 });
+
+test("acquisition-checkout-005 confirms only the refreshed saved-card quote and blocks stale prices", async () => {
+  const gate = context.mocks.deferred<void>();
+  const confirmed = context.mocks.deferred<string>();
+  context.mocks.api(
+    billingUsagePackCheckoutContract.create,
+    async ({ body, respond }) => {
+      if (body.previewToken) {
+        confirmed.resolve(body.previewToken);
+        return respond(409, {
+          error: { code: "CONFLICT", message: "Expired preview" },
+        });
+      }
+      if (body.promotionCode === "BAD") {
+        return respond(400, {
+          error: { code: "BAD_REQUEST", message: "Invalid promotion" },
+        });
+      }
+      if (body.promotionCode) {
+        await gate.promise;
+      }
+      return respond(200, {
+        status: "preview",
+        tier: "pro",
+        purchaseType: "usage_pack",
+        promotionCodesEnabled: true,
+        immediateAmountCents: body.promotionCode ? 1600 : 2000,
+        nextRecurringAmountCents: 2000,
+        currency: "usd",
+        previewToken: body.promotionCode ? "discounted" : "original",
+        expiresAt: "2026-03-15T12:10:00Z",
+        ...(body.promotionCode
+          ? {
+              promotion: {
+                code: "SAVE",
+                duration: "once" as const,
+                months: null,
+                subtotalCents: 2000,
+                discountCents: 400,
+              },
+            }
+          : {}),
+      });
+    },
+  );
+  click(await paywall());
+  const button = async (name: string) => {
+    return await findFastControl("button", name);
+  };
+  click(await button("Add promotion code"));
+  const input = await screen.findByRole("textbox", { name: "Promotion code" });
+  fireEvent.change(input, { target: { value: "BAD" } });
+  click(await button("Apply"));
+  await screen.findByText(
+    "This code is invalid or unavailable for this purchase.",
+  );
+  await expect(button("Confirm")).resolves.toBeDisabled();
+  fireEvent.change(input, { target: { value: " save " } });
+  click(await button("Apply"));
+  await expect(button("Confirm")).resolves.toBeDisabled();
+  expect(input).toBeDisabled();
+  gate.resolve();
+  await expect(button("Confirm $16.00")).resolves.toBeEnabled();
+  expect(screen.getByText("−$4.00")).toBeInTheDocument();
+  expect(
+    screen.getByText("Your discount applies to your first payment only."),
+  ).toBeInTheDocument();
+  expect(screen.getByText("SAVE")).toBeInTheDocument();
+  click(await button("Remove promotion code"));
+  await expect(button("Confirm $20.00")).resolves.toBeEnabled();
+  expect(screen.queryByText("SAVE")).not.toBeInTheDocument();
+  click(await button("Add promotion code"));
+  fireEvent.change(
+    await screen.findByRole("textbox", { name: "Promotion code" }),
+    { target: { value: "SAVE" } },
+  );
+  click(await button("Apply"));
+  click(await button("Confirm $16.00"));
+  await expect(confirmed.promise).resolves.toBe("discounted");
+  await screen.findByText(
+    "Your quote changed or expired. Apply the code again or remove it.",
+  );
+  await expect(button("Confirm")).resolves.toBeDisabled();
+  click(await button("Remove promotion code"));
+  await expect(button("Confirm $20.00")).resolves.toBeEnabled();
+  expect(screen.queryByText("−$4.00")).not.toBeInTheDocument();
+});

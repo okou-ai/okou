@@ -1,3 +1,5 @@
+import { PromotionControl } from "./subscription-purchase-confirm-dialog.tsx";
+import { AppliedDiscountRows } from "./billing-discount-rows.tsx";
 import { ArrowLeft, CalendarDays, Check, X } from "lucide-react";
 import {
   Button,
@@ -53,6 +55,7 @@ import { UserAvatar } from "../../../components/avatar.tsx";
 import {
   closeUsagePackSubscriptionChangePreview$,
   confirmUsagePackSubscriptionChange$,
+  planChangePromotionEditor$,
   previewUsagePackSubscriptionChange$,
   previewUsagePackMigrationRevision$,
   previewUsagePackMigration$,
@@ -1691,9 +1694,11 @@ function ReviewRow({
 /* The one line the workspace is agreeing to pay every month. It carries the
    same weight as the page ledger's total so the two screens read as one. */
 function ReviewTotalRow({
+  editing,
   fractionDigits,
   value,
 }: {
+  readonly editing?: boolean;
   readonly fractionDigits: 0 | 2;
   readonly value: number;
 }) {
@@ -1704,20 +1709,38 @@ function ReviewTotalRow({
           return $.billing.plans.usagePacks.monthlyTotal;
         })}
       />
-      <LedgerPrice strong fractionDigits={fractionDigits} value={value} />
+      {editing ? (
+        <span className="text-right text-3xl">—</span>
+      ) : (
+        <LedgerPrice strong fractionDigits={fractionDigits} value={value} />
+      )}
     </div>
   );
 }
 
 function ManagedSubscriptionSummaryDetails({
+  confirming,
+  change,
+  editing,
+  concurrencySubtotalCents,
+  subtotalCents,
+  appliedDiscounts,
   monthlyTotalCents,
   plan,
   totals,
 }: {
+  readonly confirming?: boolean;
+  readonly change?: UsagePackSubscriptionChangePreviewResponse;
+  readonly editing?: boolean;
+  readonly appliedDiscounts?: UsagePackSubscriptionChangePreviewResponse["appliedDiscounts"];
+  readonly subtotalCents?: number;
+  readonly concurrencySubtotalCents?: number;
   readonly monthlyTotalCents?: number;
   readonly plan: UsagePackPlan;
   readonly totals: MemberUsageTotals;
 }) {
+  const usdFormat = useGet(usdFormat$);
+  const dateFormat = useGet(monthDayYearFormat$);
   const monthlyTotalUsd =
     monthlyTotalCents === undefined
       ? plan.basePriceUsd + totals.totalUsd
@@ -1728,9 +1751,18 @@ function ManagedSubscriptionSummaryDetails({
   return (
     <div>
       <ReviewSectionLabel
-        label={i18n.t(($) => {
-          return $.billing.plans.usagePacks.management.everyMonth;
-        })}
+        label={
+          change?.nextBillingDate
+            ? i18n.t(
+                ($) => {
+                  return $.billing.plans.renews;
+                },
+                { date: dateFormat.format(new Date(change.nextBillingDate)) },
+              )
+            : i18n.t(($) => {
+                return $.billing.plans.usagePacks.management.everyMonth;
+              })
+        }
       />
       <ReviewRow
         rule="strong"
@@ -1757,6 +1789,14 @@ function ManagedSubscriptionSummaryDetails({
         })}
         amount={usdWholeFormat.format(totals.totalUsd)}
       />
+      {concurrencySubtotalCents !== undefined && (
+        <ReviewRow
+          label={i18n.t(($) => {
+            return $.billing.plans.usagePacks.concurrentSlots;
+          })}
+          amount={usdFormat.format(concurrencySubtotalCents / 100)}
+        />
+      )}
       <ReviewRow
         label={i18n.t(($) => {
           return $.billing.plans.usagePacks.credits;
@@ -1773,7 +1813,23 @@ function ManagedSubscriptionSummaryDetails({
           : {})}
         amount={numberFormat.format(totals.totalCredits)}
       />
+      {change?.promotionCodesEnabled && (
+        <fieldset
+          disabled={confirming}
+          className={
+            editing ? "text-sm" : "border-t border-border py-2 text-sm"
+          }
+        >
+          <PromotionControl planChange preview={change} />
+        </fieldset>
+      )}
+      <AppliedDiscountRows
+        discounts={appliedDiscounts}
+        subtotalCents={subtotalCents}
+        totalCents={monthlyTotalCents}
+      />
       <ReviewTotalRow
+        editing={editing}
         fractionDigits={Number.isInteger(monthlyTotalUsd) ? 0 : 2}
         value={monthlyTotalUsd}
       />
@@ -2139,6 +2195,7 @@ function UsagePackDowngradeNotice({
 }
 
 interface UsagePackPaymentPreview {
+  readonly appliedDiscounts?: UsagePackSubscriptionChangePreviewResponse["appliedDiscounts"];
   readonly immediateAmountCents: number;
   readonly immediateCreditGrant?: {
     readonly purchasedCredits: number;
@@ -2153,7 +2210,11 @@ interface UsagePackPaymentPreview {
    two large numerals answer two questions instead of competing. */
 function UsagePackChangeCharges({
   preview,
+  editing = false,
+  showZero = false,
 }: {
+  readonly editing?: boolean;
+  readonly showZero?: boolean;
   readonly preview: UsagePackPaymentPreview;
 }) {
   const dateFormat = useGet(monthDayYearFormat$);
@@ -2164,7 +2225,10 @@ function UsagePackChangeCharges({
     preview.immediateCreditGrant.totalCredits > 0
       ? preview.immediateCreditGrant
       : null;
-  const hasImmediateAmount = preview.immediateAmountCents > 0;
+  const hasImmediateAmount =
+    showZero ||
+    preview.immediateAmountCents > 0 ||
+    !!preview.appliedDiscounts?.length;
   if (!hasImmediateAmount && !grant) {
     return null;
   }
@@ -2185,7 +2249,9 @@ function UsagePackChangeCharges({
           meta={i18n.t(($) => {
             return $.billing.plans.usagePacks.management.immediateAmountNote;
           })}
-          amount={usdFormat.format(preview.immediateAmountCents / 100)}
+          amount={
+            editing ? "—" : usdFormat.format(preview.immediateAmountCents / 100)
+          }
         />
       )}
       {grant && (
@@ -2239,6 +2305,7 @@ function PackageReviewStep({
   readonly preview: UsagePackSubscriptionChangePreviewResponse;
   readonly totals: MemberUsageTotals;
 }) {
+  const editing = !!useGet(planChangePromotionEditor$);
   const pageSignal = useGet(pageSignal$);
   const [confirmationLoadable, confirmChange] = useLoadableSet(
     confirmUsagePackSubscriptionChange$,
@@ -2258,17 +2325,33 @@ function PackageReviewStep({
     <div className="flex flex-1 flex-col gap-5">
       <p className="text-[13px] text-muted-foreground">
         {i18n.t(($) => {
-          return $.billing.plans.usagePacks.management.reviewDescription;
+          return editing || preview.immediateAmountCents === 0
+            ? $.billing.concurrency.reviewDescription
+            : $.billing.plans.usagePacks.management.reviewDescription;
         })}
       </p>
-      <UsagePackChangeCharges preview={preview} />
-      <ManagedSubscriptionSummaryDetails plan={plan} totals={totals} />
+      <UsagePackChangeCharges
+        preview={preview}
+        editing={editing}
+        showZero={!!preview.promotionCodesEnabled}
+      />
+      <ManagedSubscriptionSummaryDetails
+        change={preview}
+        confirming={confirming}
+        editing={editing}
+        plan={plan}
+        totals={totals}
+        monthlyTotalCents={preview.nextRecurringAmountCents}
+        appliedDiscounts={preview.appliedDiscounts}
+        concurrencySubtotalCents={preview.concurrencySubtotalCents}
+        subtotalCents={preview.subtotalCents}
+      />
       <div className={STEP_ACTION_BAR}>
         {error && <p className="text-xs text-destructive">{error}</p>}
         <Button
           type="button"
           className="h-10 w-full text-sm font-medium"
-          disabled={confirming || !dataReady}
+          disabled={confirming || editing || !dataReady}
           onClick={() => {
             detach(submitChange(), Reason.DomCallback);
           }}

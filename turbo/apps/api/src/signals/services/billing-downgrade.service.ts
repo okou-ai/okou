@@ -1,3 +1,4 @@
+import { subscriptionPhaseItems } from "./stripe-billing-helpers";
 import { command } from "ccstate";
 import type { OrgTier } from "@okouai/api-contracts/contracts/orgs";
 import { orgConcurrencySubscriptions } from "@okouai/db/schema/org-concurrency-subscription";
@@ -201,14 +202,6 @@ function subscriptionCurrentItem(
     throw new Error("Subscription has no known plan item");
   }
   return currentItem;
-}
-
-function subscriptionPhaseItems(
-  subscription: StripeSubscription,
-): StripeSchedulePhaseItemParam[] {
-  return subscription.items.data.map((item) => {
-    return schedulePhaseItem(item.price.id, item.quantity);
-  });
 }
 
 function subscriptionItemPhaseRange(subscriptionItem: StripeSubscriptionItem): {

@@ -52,6 +52,7 @@ export interface StripePrice {
 }
 
 export interface StripeSubscriptionItem {
+  readonly discounts?: readonly StripeRef[];
   readonly id: string;
   readonly price: StripePrice;
   readonly quantity?: number;
@@ -153,6 +154,7 @@ export interface StripeRequestOptions {
 }
 
 export interface StripeSubscriptionUpdateItemParam {
+  readonly discounts?: StripeSchedulePhaseDiscountParam[];
   readonly id?: string;
   readonly price?: string;
   readonly quantity?: number;
@@ -160,6 +162,7 @@ export interface StripeSubscriptionUpdateItemParam {
 }
 
 export interface StripeSubscriptionUpdateParams {
+  readonly discounts?: StripeSchedulePhaseDiscountParam[];
   readonly billing_cycle_anchor?: "unchanged";
   readonly cancel_at?: number | null;
   readonly cancel_at_period_end?: boolean;
@@ -175,6 +178,7 @@ export interface StripeSubscriptionUpdateParams {
 }
 
 export interface StripeSubscriptionCreateParams {
+  readonly discounts?: { readonly promotion_code: string }[];
   readonly customer: string;
   readonly items: {
     readonly price: string;
@@ -271,10 +275,30 @@ export interface StripeCreditNoteParams {
     "duplicate" | "fraudulent" | "order_change" | "product_unsatisfactory";
 }
 
+interface InvoiceDiscountAmount {
+  readonly amount: number;
+  readonly discount?:
+    | string
+    | {
+        readonly id: string;
+        readonly source?: {
+          readonly coupon:
+            | string
+            | null
+            | {
+                readonly name: string | null;
+                readonly percent_off?: number | null;
+                readonly duration: "once" | "repeating" | "forever";
+                readonly duration_in_months: number | null;
+              };
+        };
+      };
+}
+
 export interface StripeInvoiceLine {
   readonly id?: string;
   readonly amount: number;
-  readonly discount_amounts?: readonly { readonly amount: number }[] | null;
+  readonly discount_amounts?: readonly InvoiceDiscountAmount[] | null;
   readonly subtotal?: number | null;
   readonly metadata?: Record<string, string> | null;
   readonly quantity?: number | null;
@@ -320,6 +344,7 @@ export interface StripeInvoiceLine {
 }
 
 export interface StripeInvoice {
+  readonly total_discount_amounts?: readonly InvoiceDiscountAmount[] | null;
   readonly created?: number;
   readonly total?: number;
   readonly id: string;
@@ -577,6 +602,7 @@ type StripeInvoicePreviewCancellationParams =
     };
 
 export interface StripeInvoiceCreatePreviewParams {
+  readonly expand?: string[];
   readonly customer?: string;
   readonly subscription?: string;
   readonly schedule?: string;
@@ -738,7 +764,39 @@ export interface StripeBillingPortalApi {
   };
 }
 
+interface StripePromotionCode {
+  readonly expires_at?: number | null;
+  readonly restrictions?: {
+    readonly minimum_amount?: number | null;
+    readonly first_time_transaction?: boolean;
+  };
+  readonly id: string;
+  readonly code: string;
+  readonly customer: StripeRef | null;
+  readonly promotion: {
+    readonly coupon:
+      | string
+      | null
+      | {
+          readonly valid: boolean;
+          readonly redeem_by?: number | null;
+          readonly percent_off?: number | null;
+          readonly duration: "once" | "repeating" | "forever";
+          readonly duration_in_months: number | null;
+        };
+  };
+}
+
 export interface StripeClient {
+  readonly promotionCodes: {
+    list(params: {
+      code: string;
+      active: true;
+      limit: number;
+      expand: string[];
+      customer?: string;
+    }): Promise<{ data: StripePromotionCode[] }>;
+  };
   readonly subscriptions: StripeSubscriptionsApi;
   readonly subscriptionSchedules: StripeSubscriptionSchedulesApi;
   readonly customers: StripeCustomersApi;

@@ -254,6 +254,7 @@ export interface ApiTestMocks {
     readonly events: {
       readonly list: AsyncMock;
     };
+    readonly promotionCodes: { readonly list: AsyncMock };
     readonly paymentMethods: {
       readonly list: AsyncMock;
       readonly retrieve: AsyncMock;
@@ -482,6 +483,7 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
     events: {
       list: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     },
+    promotionCodes: { list: vi.fn<(...args: unknown[]) => Promise<unknown>>() },
     paymentMethods: {
       list: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
       retrieve: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
@@ -1250,6 +1252,7 @@ vi.mock("stripe", async (importOriginal) => {
         events: {
           list: apiTestMocks.stripe.events.list,
         },
+        promotionCodes: { list: apiTestMocks.stripe.promotionCodes.list },
         paymentMethods: {
           list: apiTestMocks.stripe.paymentMethods.list,
           retrieve: apiTestMocks.stripe.paymentMethods.retrieve,

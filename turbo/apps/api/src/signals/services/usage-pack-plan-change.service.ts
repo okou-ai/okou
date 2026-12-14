@@ -1,3 +1,5 @@
+import { usagePackUsdSchema } from "@okouai/api-contracts/validators/billing";
+import { isConcurrencyPriceId } from "./org-concurrency-entitlements.service";
 import { command } from "ccstate";
 import { conflictingUsagePackMutationSql } from "./usage-pack-mutation-admission";
 import type { UsagePackDeferredSchedule } from "@okouai/db/jsonb-contracts/usage-pack-deferred-schedule";
@@ -34,6 +36,7 @@ import { nowDate } from "../../lib/time";
 import { db$, type ReadonlyDb, writeDb$ } from "../external/db";
 import {
   getStripeClient,
+  stripeErrorInfo,
   type StripeInvoice,
   type StripeInvoiceCreatePreviewParams,
   type StripeInvoiceLine,
@@ -59,6 +62,7 @@ import { completeBillingOperationInvoice } from "./billing-operation-invoice.ser
 import { deferredScheduleMatchesRequest } from "./usage-pack-deferred-schedule.service";
 import {
   setStripeSubscriptionPaymentMethod,
+  stripeBillingPurchasePaymentParams,
   type BillingPurchasePaymentMethod,
 } from "./billing-payment-method.service";
 import { subscriptionScheduleHasNoFutureChanges } from "./stripe-subscription-schedules.service";
@@ -74,6 +78,12 @@ import {
   currentAndFutureSchedulePhases,
   expandedLatestInvoice,
   invoiceLineAmountWithTax as sharedInvoiceLineAmountWithTax,
+  discountExpansion,
+  resolvePurchasePromotion,
+  purchaseDiscounts,
+  listCompleteInvoiceLines,
+  discountSummary,
+  subscriptionPhaseDiscounts,
   invoiceLinePriceId,
   invoiceSubscriptionId,
   releaseTwoPhaseScheduleParams,
@@ -167,6 +177,7 @@ interface PreparedSubscriptionChange {
 }
 
 interface PersistSubscriptionChangePreviewArgs {
+  readonly promotion?: ChangePromotion;
   readonly prepared: PreparedSubscriptionChange;
   readonly targetTier: UsagePackTier;
   readonly immediateAmountCents: number;
@@ -184,6 +195,7 @@ export type UsagePackSubscriptionChangePreviewResult =
       readonly status: "ready";
       readonly preview: UsagePackSubscriptionChangePreviewResponse;
     }
+  | { readonly status: "invalid_promotion" }
   | { readonly status: "not_found" }
   | { readonly status: "same_configuration" }
   | { readonly status: "invalid_members" }
@@ -196,6 +208,7 @@ export type UsagePackSubscriptionChangeConfirmResult =
       readonly response: UsagePackChangeConfirmResponse;
     }
   | { readonly status: "not_found" }
+  | { readonly status: "payment_failed" }
   | { readonly status: "expired" }
   | { readonly status: "plan_ending" }
   | { readonly status: "conflict" };
@@ -490,6 +503,7 @@ function subscriptionUpdateItems(
 
 function invoiceLineAmountWithTax(line: StripeInvoiceLine): number {
   return sharedInvoiceLineAmountWithTax(line, {
+    subtractDiscounts: true,
     errorMessage: `Stripe invoice line ${line.id} has an invalid amount`,
   });
 }
@@ -534,6 +548,9 @@ function scheduledSubscriptionRecurringPreviewParams(
   }
   return {
     customer: customerId,
+    ...(subscription.discounts?.length
+      ? { discounts: subscriptionPhaseDiscounts(subscription) }
+      : {}),
     preview_mode: "recurring",
     subscription_details: {
       items: [...items],
@@ -1104,6 +1121,8 @@ function subscriptionChangePreviewValues(
     prorationTimestamp: args.prepared.prorationTimestamp,
     immediateAmountCents: args.immediateAmountCents,
     nextRecurringAmountCents: args.nextRecurringAmountCents,
+    stripePromotionCodeId: args.promotion?.id,
+    promotionCode: args.promotion?.code,
     currency: args.currency,
     previewExpiresAt: args.expiresAt,
     effectiveAt: args.effectiveAt,
@@ -1397,8 +1416,124 @@ function subscriptionChangeEffectiveAt(
   return new Date(timestamp * 1000);
 }
 
+// A plan change previews the entire subscription. Include the attached
+// concurrency charge among the items that make up the displayed subtotal.
+async function recurringBreakdown(
+  invoice: StripeInvoice | null,
+  signal: AbortSignal,
+) {
+  if (!invoice) {
+    return {};
+  }
+  const lines = await listCompleteInvoiceLines(
+    getStripeClient(),
+    invoice,
+    signal,
+  );
+  const concurrencySubtotalCents = lines.reduce((sum, line) => {
+    const price = invoiceLinePriceId(line);
+    return price && isConcurrencyPriceId(price) ? sum + line.amount : sum;
+  }, 0);
+  return {
+    ...discountSummary(invoice),
+    ...(concurrencySubtotalCents ? { concurrencySubtotalCents } : {}),
+  };
+}
+
+function subscriptionHasDiscounts(subscription: StripeSubscription) {
+  return (
+    subscription.discounts?.length ||
+    subscription.items.data.some((item) => {
+      return !!item.discounts?.length;
+    })
+  );
+}
+
+type ChangePromotion = NonNullable<
+  Awaited<ReturnType<typeof resolvePurchasePromotion>>
+>;
+
+function promotionAllowed(prepared: PreparedSubscriptionChange) {
+  return (
+    !stripeSubscriptionWillEnd(prepared.subscription) &&
+    !subscriptionHasDiscounts(prepared.subscription) &&
+    !prepared.attachedSchedule?.phases.some((phase) => {
+      return (
+        phase.discounts?.length ||
+        phase.items?.some((item) => {
+          return item.discounts?.length;
+        })
+      );
+    })
+  );
+}
+
+// A scheduled reduction must leave the current phase untouched.
+function withRenewalPromotion<T extends StripeSubscriptionScheduleUpdateParams>(
+  params: T,
+  effectiveAt: number,
+  id?: string | null,
+) {
+  if (!id) {
+    return params;
+  }
+  const phases = params.phases;
+  if (
+    !phases?.some((phase) => {
+      return phase.start_date === effectiveAt;
+    })
+  ) {
+    throw new Error("Missing subscription renewal phase");
+  }
+  return {
+    ...params,
+    phases: phases.map((phase) => {
+      return phase.start_date === effectiveAt
+        ? { ...phase, ...purchaseDiscounts(id) }
+        : phase;
+    }),
+  };
+}
+
+function renewalQuoteParams(
+  params: StripeInvoiceCreatePreviewParams,
+  prepared: PreparedSubscriptionChange,
+  promotion?: ChangePromotion,
+): StripeInvoiceCreatePreviewParams {
+  if (!promotion && !subscriptionHasDiscounts(prepared.subscription)) {
+    return params;
+  }
+  if (params.schedule_details) {
+    return {
+      ...params,
+      ...discountExpansion(),
+      schedule_details: withRenewalPromotion(
+        params.schedule_details,
+        prepared.period.end,
+        promotion?.id,
+      ),
+    };
+  }
+  if (!params.subscription_details) {
+    throw new Error("Missing subscription preview items");
+  }
+  // "recurring" omits non-permanent discounts. Suppress proration only for
+  // the renewal quote, never for the invoice collected on update.
+  return {
+    ...params,
+    ...discountExpansion(),
+    ...purchaseDiscounts(promotion?.id),
+    preview_mode: "next",
+    subscription_details: {
+      ...params.subscription_details,
+      proration_behavior: "none",
+    },
+  };
+}
+
 async function previewSubscriptionChangeInvoices(
   args: {
+    readonly promotion?: ChangePromotion;
     readonly prepared: PreparedSubscriptionChange;
     readonly immediateItems: readonly StripeSubscriptionUpdateItemParam[];
     readonly finalItems: readonly StripeSubscriptionUpdateItemParam[];
@@ -1408,6 +1543,7 @@ async function previewSubscriptionChangeInvoices(
   signal: AbortSignal,
 ): Promise<{
   readonly recurringPreview: StripeInvoice | null;
+  readonly breakdown: Awaited<ReturnType<typeof recurringBreakdown>>;
   readonly immediatePreview: StripeInvoice | null;
 }> {
   const { prepared } = args;
@@ -1417,16 +1553,16 @@ async function previewSubscriptionChangeInvoices(
     subscriptionWillEnd
       ? null
       : stripe.invoices.createPreview(
-          subscriptionChangeRecurringPreviewParams({
+          renewalQuoteParams(
+            subscriptionChangeRecurringPreviewParams(args),
             prepared,
-            finalItems: args.finalItems,
-            immediatePackageQuantities: args.immediatePackageQuantities,
-            finalPackageQuantities: args.finalPackageQuantities,
-          }),
+            args.promotion,
+          ),
         ),
     prepared.hasImmediateChanges
       ? stripe.invoices.createPreview({
           subscription: prepared.subscription.id,
+          ...purchaseDiscounts(args.promotion?.id),
           preview_mode: "next",
           subscription_details: {
             ...(prepared.subscription.cancel_at_period_end
@@ -1443,7 +1579,181 @@ async function previewSubscriptionChangeInvoices(
       : null,
   ]);
   signal.throwIfAborted();
-  return { recurringPreview, immediatePreview };
+  return {
+    recurringPreview,
+    immediatePreview,
+    breakdown: await recurringBreakdown(recurringPreview, signal),
+  };
+}
+
+type ChangeInvoices = Awaited<
+  ReturnType<typeof previewSubscriptionChangeInvoices>
+>;
+function changeInvoiceAmounts(
+  invoicePreviews: ChangeInvoices,
+  prorationTimestamp: number,
+  promoted: boolean,
+) {
+  const { recurringPreview, immediatePreview } = invoicePreviews;
+  const currency = recurringPreview?.currency ?? immediatePreview?.currency;
+  if (!currency) {
+    throw new Error("Stripe subscription preview has no currency");
+  }
+  if (
+    recurringPreview &&
+    immediatePreview &&
+    recurringPreview.currency !== immediatePreview.currency
+  ) {
+    throw new Error(
+      "Stripe subscription previews returned different currencies",
+    );
+  }
+  const immediateAmountCents = immediatePreview
+    ? promoted
+      ? safeInvoiceAmount(immediatePreview, "Invalid immediate invoice")
+      : immediateProrationAmount(immediatePreview, prorationTimestamp)
+    : 0;
+  const nextRecurringAmountCents = recurringPreview
+    ? recurringAmount(recurringPreview)
+    : 0;
+
+  return { immediateAmountCents, nextRecurringAmountCents, currency };
+}
+
+function changeDiscountDisplay(
+  invoicePreviews: ChangeInvoices,
+  promotion?: ChangePromotion,
+): Pick<
+  UsagePackSubscriptionChangePreviewResponse,
+  | "promotion"
+  | "appliedDiscounts"
+  | "concurrencySubtotalCents"
+  | "subtotalCents"
+> | null {
+  if (!promotion) {
+    return invoicePreviews.breakdown;
+  }
+  const { immediatePreview } = invoicePreviews;
+  const { appliedDiscounts, subtotalCents } = invoicePreviews.breakdown;
+  const discount = appliedDiscounts?.[0];
+  if (
+    !discount ||
+    appliedDiscounts?.length !== 1 ||
+    subtotalCents === undefined ||
+    subtotalCents < 0 ||
+    (immediatePreview &&
+      promotion.duration === "once" &&
+      immediatePreview.total_discount_amounts?.some((row) => {
+        return row.amount > 0;
+      }))
+  ) {
+    return null;
+  }
+  return {
+    promotion: {
+      code: promotion.code,
+      duration: promotion.duration,
+      months: promotion.months,
+      percentOff: promotion.percentOff,
+      subtotalCents,
+      discountCents: discount.amountCents,
+    },
+    concurrencySubtotalCents:
+      invoicePreviews.breakdown.concurrencySubtotalCents,
+  };
+}
+
+async function pricePlanChange(
+  prepared: PreparedSubscriptionChange,
+  targetTier: UsagePackTier,
+  code: string | undefined,
+  signal: AbortSignal,
+) {
+  const customer = stripeObjectId(prepared.subscription.customer);
+  const promotion =
+    code && customer && promotionAllowed(prepared)
+      ? await resolvePurchasePromotion(
+          getStripeClient(),
+          customer,
+          code,
+          prepared.hasImmediateChanges
+            ? Math.floor(nowDate().getTime() / 1000)
+            : prepared.period.end,
+        )
+      : undefined;
+  if (code && !promotion) {
+    return null;
+  }
+  signal.throwIfAborted();
+  const immediatePackageQuantities = adjustedPackageQuantities(
+    prepared.context.allocations,
+    prepared.allocationChanges,
+    (change) => {
+      return change.kind === "addition" || change.kind === "upgrade";
+    },
+  );
+  const finalPackageQuantities = adjustedPackageQuantities(
+    prepared.context.allocations,
+    prepared.allocationChanges,
+    () => {
+      return true;
+    },
+  );
+  const immediatePlanPriceId = planIsUpgrade(
+    prepared.context.subscription.tier,
+    targetTier,
+  )
+    ? prepared.targetPlanPriceId
+    : prepared.context.subscription.stripePlanPriceId;
+  const immediateItems = subscriptionUpdateItems(
+    prepared.subscription,
+    prepared.planItem,
+    immediatePlanPriceId,
+    immediatePackageQuantities,
+  );
+  const finalItems = subscriptionUpdateItems(
+    prepared.subscription,
+    prepared.planItem,
+    prepared.targetPlanPriceId,
+    finalPackageQuantities,
+  );
+
+  const priced = await settle(
+    previewSubscriptionChangeInvoices(
+      {
+        prepared,
+        immediateItems,
+        finalItems,
+        immediatePackageQuantities,
+        finalPackageQuantities,
+        promotion: promotion ?? undefined,
+      },
+      signal,
+    ),
+    signal,
+  );
+  if (!priced.ok) {
+    if (
+      promotion &&
+      stripeErrorInfo(priced.error)?.type === "StripeInvalidRequestError"
+    ) {
+      return null;
+    }
+    throw priced.error;
+  }
+  const display = changeDiscountDisplay(priced.value, promotion ?? undefined);
+  if (!display) {
+    return null;
+  }
+  return {
+    display,
+    promotion: promotion ?? undefined,
+    ...changeInvoiceAmounts(
+      priced.value,
+      prepared.prorationTimestamp,
+      !!promotion,
+    ),
+  };
 }
 
 export const previewUsagePackSubscriptionChange$ = command(
@@ -1451,6 +1761,8 @@ export const previewUsagePackSubscriptionChange$ = command(
     { set },
     args: {
       readonly orgId: string;
+      readonly promotionCodesEnabled?: boolean;
+      readonly promotionCode?: string;
       readonly targetTier: UsagePackTier;
       readonly memberUsagePacks: readonly MemberUsagePack[];
     },
@@ -1458,88 +1770,41 @@ export const previewUsagePackSubscriptionChange$ = command(
   ): Promise<UsagePackSubscriptionChangePreviewResult> => {
     const result = await set(prepareSubscriptionChange$, args, signal);
     if (result.status === "resumed") {
+      if (args.promotionCode) {
+        return { status: "conflict" };
+      }
       return { status: "ready", preview: result.preview };
     }
     if (result.status !== "ready") {
       return result;
     }
     const { prepared } = result;
-    const immediatePackageQuantities = adjustedPackageQuantities(
-      prepared.context.allocations,
-      prepared.allocationChanges,
-      (change) => {
-        return change.kind === "addition" || change.kind === "upgrade";
-      },
-    );
-    const finalPackageQuantities = adjustedPackageQuantities(
-      prepared.context.allocations,
-      prepared.allocationChanges,
-      () => {
-        return true;
-      },
-    );
-    const immediatePlanPriceId = planIsUpgrade(
-      prepared.context.subscription.tier,
-      args.targetTier,
-    )
-      ? prepared.targetPlanPriceId
-      : prepared.context.subscription.stripePlanPriceId;
-    const immediateItems = subscriptionUpdateItems(
-      prepared.subscription,
-      prepared.planItem,
-      immediatePlanPriceId,
-      immediatePackageQuantities,
-    );
-    const finalItems = subscriptionUpdateItems(
-      prepared.subscription,
-      prepared.planItem,
-      prepared.targetPlanPriceId,
-      finalPackageQuantities,
-    );
-    const [invoicePreviews, immediateCreditGrant] = await Promise.all([
-      previewSubscriptionChangeInvoices(
-        {
-          prepared,
-          immediateItems,
-          finalItems,
-          immediatePackageQuantities,
-          finalPackageQuantities,
-        },
-        signal,
-      ),
+    const [quote, immediateCreditGrant] = await Promise.all([
+      pricePlanChange(prepared, args.targetTier, args.promotionCode, signal),
       immediateUsagePackUpgradeCreditGrant(prepared),
     ]);
     signal.throwIfAborted();
-    const { recurringPreview, immediatePreview } = invoicePreviews;
-    const currency = recurringPreview?.currency ?? immediatePreview?.currency;
-    if (!currency) {
-      throw new Error("Stripe subscription preview has no currency");
+    if (!quote) {
+      return { status: "invalid_promotion" };
     }
-    if (
-      recurringPreview &&
-      immediatePreview &&
-      recurringPreview.currency !== immediatePreview.currency
-    ) {
-      throw new Error(
-        "Stripe subscription previews returned different currencies",
-      );
-    }
+    const {
+      currency,
+      immediateAmountCents,
+      nextRecurringAmountCents,
+      promotion,
+      display,
+    } = quote;
     const createdAt = nowDate();
     const expiresAt = new Date(createdAt.getTime() + PREVIEW_TTL_MS);
     const effectiveAt = subscriptionChangeEffectiveAt(
       prepared,
       args.targetTier,
     );
-    const immediateAmountCents = immediatePreview
-      ? immediateProrationAmount(immediatePreview, prepared.prorationTimestamp)
-      : 0;
-    const nextRecurringAmountCents = recurringPreview
-      ? recurringAmount(recurringPreview)
-      : 0;
     const change = await set(
       persistSubscriptionChangePreview$,
       {
         prepared,
+        promotion,
         targetTier: args.targetTier,
         immediateAmountCents,
         nextRecurringAmountCents,
@@ -1559,6 +1824,13 @@ export const previewUsagePackSubscriptionChange$ = command(
     return {
       status: "ready",
       preview: {
+        ...display,
+        nextBillingDate: new Date(prepared.period.end * 1000).toISOString(),
+        ...(args.promotionCodesEnabled &&
+        promotionAllowed(prepared) &&
+        !display.appliedDiscounts?.length
+          ? { promotionCodesEnabled: true as const }
+          : {}),
         changeId: change.id,
         sourceTier: change.sourceTier,
         targetTier: change.targetTier,
@@ -1714,16 +1986,7 @@ const storedSubscriptionChange$ = command(
   },
 );
 
-function storedSubscriptionChangeMatchesRequest(
-  stored: StoredSubscriptionChange,
-  args: {
-    readonly targetTier: UsagePackTier;
-    readonly memberUsagePacks: readonly MemberUsagePack[];
-  },
-): boolean {
-  if (stored.root.targetTier !== args.targetTier) {
-    return false;
-  }
+function storedTargetPacks(stored: StoredSubscriptionChange) {
   const targetUsagePackByMember = new Map(
     activeMemberAllocations(stored.allocations).map((allocation) => {
       if (!allocation.userId) {
@@ -1742,6 +2005,20 @@ function storedSubscriptionChangeMatchesRequest(
     }
     targetUsagePackByMember.set(change.userId, change.targetUsagePackUsd);
   }
+  return targetUsagePackByMember;
+}
+
+function storedSubscriptionChangeMatchesRequest(
+  stored: StoredSubscriptionChange,
+  args: {
+    readonly targetTier: UsagePackTier;
+    readonly memberUsagePacks: readonly MemberUsagePack[];
+  },
+): boolean {
+  if (stored.root.targetTier !== args.targetTier) {
+    return false;
+  }
+  const targetUsagePackByMember = storedTargetPacks(stored);
   const paidSelections = args.memberUsagePacks.filter((selection) => {
     return selection.usagePackUsd !== 0;
   });
@@ -2175,6 +2452,16 @@ function deferredSubscriptionChangeTarget(
   return { targetPlanPriceId, quantities, effectiveAt };
 }
 
+// Mixed changes redeem immediately. Reuse that discount in the next phase.
+function deferredPromotionId(stored: StoredSubscriptionChange) {
+  const immediate =
+    planIsUpgrade(stored.root.sourceTier, stored.root.targetTier) ||
+    stored.allocationChanges.some((change) => {
+      return change.kind === "addition" || change.kind === "upgrade";
+    });
+  return immediate ? null : stored.root.stripePromotionCodeId;
+}
+
 const scheduleDeferredSubscriptionChange$ = command(
   async (
     { set },
@@ -2254,7 +2541,11 @@ const scheduleDeferredSubscriptionChange$ = command(
     const root = await set(storeDeferredScheduleRequest$, stored.root, {
       scheduleId,
       effectiveAt,
-      params: scheduleParams,
+      params: withRenewalPromotion(
+        scheduleParams,
+        effectiveAt,
+        deferredPromotionId(stored),
+      ),
     });
     providerSignal?.throwIfAborted();
     if (root.status === "completed") {
@@ -2510,12 +2801,66 @@ type SubscriptionChangeConfirmationPreparation =
       readonly result: UsagePackSubscriptionChangeConfirmResult;
     };
 
+const subscriptionQuoteMatches$ = command(
+  async (
+    { set },
+    stored: StoredSubscriptionChange,
+    enabled: boolean,
+    signal: AbortSignal,
+  ) => {
+    const root = stored.root;
+    if (root.stripePromotionCodeId && (!enabled || !root.promotionCode)) {
+      return false;
+    }
+    const prepared = await set(
+      prepareSubscriptionChange$,
+      {
+        orgId: root.orgId,
+        targetTier: root.targetTier,
+        memberUsagePacks: Array.from(
+          storedTargetPacks(stored),
+          ([memberId, usagePackUsd]) => {
+            return {
+              memberId,
+              usagePackUsd: usagePackUsdSchema.parse(usagePackUsd),
+            };
+          },
+        ),
+      },
+      signal,
+    );
+    if (
+      prepared.status !== "ready" ||
+      root.prorationTimestamp < prepared.prepared.period.start
+    ) {
+      return false;
+    }
+    const quote = await pricePlanChange(
+      { ...prepared.prepared, prorationTimestamp: root.prorationTimestamp },
+      root.targetTier,
+      root.promotionCode ?? undefined,
+      signal,
+    );
+    if (
+      !quote ||
+      (quote.promotion?.id ?? null) !== root.stripePromotionCodeId ||
+      quote.currency !== root.currency ||
+      quote.immediateAmountCents !== root.immediateAmountCents ||
+      quote.nextRecurringAmountCents !== root.nextRecurringAmountCents
+    ) {
+      return false;
+    }
+    return true;
+  },
+);
+
 const prepareSubscriptionChangeConfirmation$ = command(
   async (
     { set },
     args: {
       readonly orgId: string;
       readonly changeId: string;
+      readonly promotionsEnabled?: boolean;
     },
     signal: AbortSignal,
   ): Promise<SubscriptionChangeConfirmationPreparation> => {
@@ -2548,6 +2893,17 @@ const prepareSubscriptionChangeConfirmation$ = command(
         ready: false,
         result: { status: "confirmed", response: existing },
       };
+    }
+    if (
+      (stored.root.stripePromotionCodeId || args.promotionsEnabled) &&
+      !(await set(
+        subscriptionQuoteMatches$,
+        stored,
+        !!args.promotionsEnabled,
+        signal,
+      ))
+    ) {
+      return { ready: false, result: { status: "conflict" } };
     }
     const applying = await set(
       markPreparedChangeApplying$,
@@ -2686,7 +3042,8 @@ const applyImmediateSubscriptionChange$ = command(
       throw new Error("Team usage pack plan Price is not configured");
     }
     const stripe = getStripeClient();
-    if (args.paymentMethod) {
+    const promotionId = args.stored.root.stripePromotionCodeId;
+    if (args.paymentMethod && !promotionId) {
       await setStripeSubscriptionPaymentMethod(
         stripe,
         args.subscription.id,
@@ -2694,24 +3051,52 @@ const applyImmediateSubscriptionChange$ = command(
         providerSignal,
       );
     }
-    const updatedSubscription = await stripe.subscriptions.update(
-      args.subscription.id,
-      {
-        items: subscriptionUpdateItems(
-          args.subscription,
-          args.planItem,
-          targetPlanPriceId,
-          packageQuantities,
-        ),
-        payment_behavior: "pending_if_incomplete",
-        proration_behavior: "always_invoice",
-        proration_date: args.stored.root.prorationTimestamp,
-        expand: ["latest_invoice.payment_intent"],
-      },
-      {
-        idempotencyKey: `usage-pack-subscription-change:${args.stored.root.id}:apply`,
-      },
+    const update = await settle(
+      stripe.subscriptions.update(
+        args.subscription.id,
+        {
+          items: subscriptionUpdateItems(
+            args.subscription,
+            args.planItem,
+            targetPlanPriceId,
+            packageQuantities,
+          ),
+          ...purchaseDiscounts(promotionId ?? undefined),
+          ...(promotionId && args.paymentMethod
+            ? stripeBillingPurchasePaymentParams(args.paymentMethod)
+            : {}),
+          // Reject incomplete promoted payments instead of leaving a pending change.
+          payment_behavior: promotionId
+            ? "error_if_incomplete"
+            : "pending_if_incomplete",
+          proration_behavior: "always_invoice",
+          proration_date: args.stored.root.prorationTimestamp,
+          expand: ["latest_invoice.payment_intent"],
+        },
+        {
+          idempotencyKey: `usage-pack-subscription-change:${args.stored.root.id}:apply`,
+        },
+      ),
+      providerSignal,
     );
+    if (!update.ok) {
+      const type = stripeErrorInfo(update.error)?.type;
+      if (
+        promotionId &&
+        (type === "StripeCardError" || type === "StripeInvalidRequestError")
+      ) {
+        await set(
+          failApplyingSubscriptionChange$,
+          args.stored.root,
+          "promotion_update_rejected",
+        );
+        return type === "StripeCardError"
+          ? { status: "payment_failed" }
+          : { status: "conflict" };
+      }
+      throw update.error;
+    }
+    const updatedSubscription = update.value;
     providerSignal.throwIfAborted();
     const invoice = expandedLatestInvoice(updatedSubscription);
     if (!invoice) {
@@ -3471,6 +3856,7 @@ export const confirmUsagePackSubscriptionChange$ = command(
     args: {
       readonly orgId: string;
       readonly changeId: string;
+      readonly promotionsEnabled?: boolean;
       readonly paymentMethod?: BillingPurchasePaymentMethod;
     },
     signal: AbortSignal,

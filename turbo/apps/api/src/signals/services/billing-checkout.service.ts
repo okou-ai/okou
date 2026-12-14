@@ -36,6 +36,7 @@ import {
 import { getOrCreateStripeCustomer$ } from "./billing-customer.service";
 import {
   addStripeConcurrencySubscriptionItem$,
+  type ConcurrencyQuote,
   previewStripeConcurrencySubscriptionChange$,
 } from "./billing-concurrency-subscription.service";
 import { isInvoiceGrantStatus } from "./org-plan-entitlement-read.service";
@@ -99,6 +100,7 @@ type ConfirmExistingBillingCreditPurchaseResult =
   | { readonly status: "billing_unavailable" };
 
 interface StartConcurrencyPurchaseArgs {
+  readonly quote?: ConcurrencyQuote;
   readonly orgId: string;
   readonly quantity: number;
   readonly priceId: string;
@@ -1015,6 +1017,7 @@ export const startConcurrencyPurchase$ = command(
         subscriptionId,
         priceId: args.priceId,
         quantity: args.quantity,
+        quote: args.quote,
         paymentMethod: args.paymentMethod,
       },
       signal,

@@ -1,5 +1,14 @@
+import { object, string, number, literal } from "zod";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
+import { resolvePurchasePromotion } from "../services/stripe-billing-helpers";
+import { settle } from "../utils";
 import { command } from "ccstate";
-import { billingConcurrencyCheckoutContract } from "@okouai/api-contracts/contracts/billing";
+import {
+  type ConcurrencySubscriptionChangePreviewResponse,
+  billingConcurrencyCheckoutContract,
+} from "@okouai/api-contracts/contracts/billing";
 
 import { optionalEnv } from "../../lib/env";
 import { billingRedirectAllowed } from "../../lib/billing-redirect";
@@ -26,14 +35,21 @@ import {
   orgPlanSubscriptionId$,
   startConcurrencyPurchase$,
 } from "../services/billing-checkout.service";
-import { previewConcurrencySubscriptionChange$ } from "../services/billing-concurrency-subscription.service";
-import { parseBillingPaymentMethodPreviewToken } from "../services/billing-purchase-preview-token.service";
+import {
+  previewStripeConcurrencySubscriptionChange$,
+  previewConcurrencySubscriptionChange$,
+} from "../services/billing-concurrency-subscription.service";
+import {
+  createBillingPreviewToken,
+  parseBillingPreviewToken,
+  parseBillingPaymentMethodPreviewToken,
+} from "../services/billing-purchase-preview-token.service";
 import {
   revalidateBillingPurchase,
   routeBillingPurchasePreview,
   type BillingPurchasePaymentMethod,
 } from "../services/billing-payment-method.service";
-import { getStripeClient } from "../external/stripe-client";
+import { getStripeClient, stripeErrorInfo } from "../external/stripe-client";
 import type { RouteEntry } from "../route-entry";
 
 const adminRequired = Object.freeze({
@@ -223,6 +239,197 @@ const revalidateConcurrencyPaymentPreview$ = command(
   },
 );
 
+const features$ = createUserFeatureSwitchContext(organizationAuthContext$);
+
+// Wrap the saved-card proof so older servers reject a discounted checkout.
+// The original proof still binds org, customer, card, subscription, target and expiry.
+const quoteSchema = object({
+  version: literal(2),
+  baseToken: string(),
+  priceId: string(),
+  quantity: number(),
+  prorationTimestamp: number(),
+  code: string().optional(),
+  promotionId: string().optional(),
+  subtotalCents: number().optional(),
+  discountCents: number(),
+  currency: string(),
+  immediateAmountCents: number(),
+  nextRecurringAmountCents: number(),
+});
+
+function slotDiscount(preview: ConcurrencySubscriptionChangePreviewResponse) {
+  return (
+    preview.appliedDiscounts?.reduce((sum, discount) => {
+      return sum + discount.amountCents;
+    }, 0) ?? 0
+  );
+}
+function applicableSlotDiscount(
+  preview: ConcurrencySubscriptionChangePreviewResponse,
+  discountCents: number,
+) {
+  return (
+    preview.promotionCodesEnabled &&
+    discountCents > 0 &&
+    preview.subtotalCents !== undefined
+  );
+}
+function hasScheduledChange(target: ReadyConcurrencyPurchaseTarget) {
+  const scheduled = target.existingSubscription?.scheduledQuantity;
+  return scheduled !== undefined && scheduled !== null;
+}
+const quoteConcurrency$ = command(
+  async (
+    { set },
+    args: {
+      readonly target: ReadyConcurrencyPurchaseTarget;
+      readonly baseToken: string;
+      readonly quantity: number;
+      readonly prorationTimestamp: number;
+      readonly code?: string;
+    },
+    signal: AbortSignal,
+  ) => {
+    const payment = parseBillingPaymentMethodPreviewToken(args.baseToken);
+    if (!payment || hasScheduledChange(args.target)) {
+      return null;
+    }
+    const promotion = args.code
+      ? await resolvePurchasePromotion(
+          getStripeClient(),
+          payment.customerId,
+          args.code,
+        )
+      : null;
+    if (args.code && !promotion) {
+      return null;
+    }
+    const currentQuantity = args.target.existingSubscription?.quantity ?? 0;
+    const quote = {
+      subscriptionId: payment.subscriptionId,
+      currentQuantity,
+      prorationTimestamp: args.prorationTimestamp,
+      promotionId: promotion?.id,
+    };
+    const result = await settle(
+      set(
+        previewStripeConcurrencySubscriptionChange$,
+        {
+          orgId: payment.orgId,
+          subscriptionId: payment.subscriptionId,
+          priceId: args.target.priceId,
+          quantity: currentQuantity + args.quantity,
+          mode: "absolute",
+          hasScheduledConcurrencyChange: false,
+          quote,
+        },
+        signal,
+      ),
+      signal,
+    );
+    if (!result.ok) {
+      if (
+        promotion &&
+        stripeErrorInfo(result.error)?.type === "StripeInvalidRequestError"
+      ) {
+        return null;
+      }
+      throw result.error;
+    }
+    if (!result.value.ok) {
+      return null;
+    }
+    const preview = result.value.preview;
+    const { currency, immediateAmountCents, nextRecurringAmountCents } =
+      preview;
+    const discountCents = slotDiscount(preview);
+    const subtotalCents = preview.subtotalCents;
+    if (promotion && !applicableSlotDiscount(preview, discountCents)) {
+      return null;
+    }
+    const paymentMethodPreviewToken = createBillingPreviewToken({
+      version: 2,
+      baseToken: args.baseToken,
+      priceId: args.target.priceId,
+      quantity: args.quantity,
+      prorationTimestamp: args.prorationTimestamp,
+      code: promotion?.code,
+      promotionId: quote.promotionId,
+      subtotalCents,
+      discountCents,
+      currency,
+      immediateAmountCents,
+      nextRecurringAmountCents,
+    });
+    return {
+      quote,
+      body: {
+        ...preview,
+        paymentMethodPreviewToken,
+        ...(promotion && subtotalCents !== undefined
+          ? {
+              appliedDiscounts: undefined,
+              promotion: {
+                code: promotion.code,
+                percentOff: promotion.percentOff,
+                duration: promotion.duration,
+                months: promotion.months,
+                subtotalCents,
+                discountCents,
+              },
+            }
+          : {}),
+      },
+    };
+  },
+);
+
+const previewQuotedSlots$ = command(
+  async (
+    { get, set },
+    args: {
+      readonly target: ReadyConcurrencyPurchaseTarget;
+      readonly quantity: number;
+      readonly promotionCode?: string;
+      readonly baseToken?: string;
+    },
+    signal: AbortSignal,
+  ) => {
+    const { promotionCode, quantity, target, baseToken } = args;
+    if (
+      baseToken &&
+      !hasScheduledChange(target) &&
+      isFeatureEnabled(
+        FeatureSwitchKey.SubscriptionPromotionCodes,
+        await get(features$),
+      )
+    ) {
+      const priced = await set(
+        quoteConcurrency$,
+        {
+          target,
+          baseToken,
+          quantity,
+          prorationTimestamp: Math.floor(nowDate().getTime() / 1000),
+          code: promotionCode,
+        },
+        signal,
+      );
+      if (priced) {
+        return { status: 200 as const, body: priced.body };
+      }
+    }
+    if (promotionCode) {
+      return badRequestMessage(
+        "Promotion code does not apply to these cloud computers",
+      );
+    }
+
+    return null;
+  },
+);
+
 const concurrencyCheckoutPreviewAuthed$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
@@ -272,6 +479,19 @@ const concurrencyCheckoutPreviewAuthed$ = command(
       );
     }
 
+    const promoted = await set(
+      previewQuotedSlots$,
+      {
+        target,
+        baseToken: paymentPreview.paymentMethodPreviewToken,
+        quantity: bodyResult.data.quantity,
+        promotionCode: bodyResult.data.promotionCode,
+      },
+      signal,
+    );
+    if (promoted) {
+      return promoted;
+    }
     const result = target.existingSubscription
       ? await set(
           previewConcurrencySubscriptionChange$,
@@ -361,6 +581,74 @@ const concurrencyCheckoutPreview$ = command(
   },
 );
 
+const verifySlotPurchase$ = command(
+  async (
+    { get, set },
+    {
+      orgId,
+      target,
+      quantity,
+      paymentMethodPreviewToken,
+    }: {
+      readonly orgId: string;
+      readonly target: ReadyConcurrencyPurchaseTarget;
+      readonly quantity: number;
+      readonly paymentMethodPreviewToken?: string;
+    },
+    signal: AbortSignal,
+  ) => {
+    let paymentMethod: BillingPurchasePaymentMethod | undefined;
+    const signed = paymentMethodPreviewToken
+      ? parseBillingPreviewToken(paymentMethodPreviewToken, quoteSchema)
+      : null;
+    if (paymentMethodPreviewToken) {
+      const revalidated = await set(
+        revalidateConcurrencyPaymentPreview$,
+        {
+          orgId,
+          target,
+          quantity,
+          paymentMethodPreviewToken:
+            signed?.baseToken ?? paymentMethodPreviewToken,
+        },
+        signal,
+      );
+      if (revalidated.kind === "invalid_preview") {
+        return null;
+      }
+      paymentMethod = revalidated.paymentMethod;
+    }
+
+    const priced =
+      signed &&
+      paymentMethod &&
+      isFeatureEnabled(
+        FeatureSwitchKey.SubscriptionPromotionCodes,
+        await get(features$),
+      )
+        ? await set(
+            quoteConcurrency$,
+            {
+              target,
+              quantity,
+              baseToken: signed.baseToken,
+              prorationTimestamp: signed.prorationTimestamp,
+              code: signed.code,
+            },
+            signal,
+          )
+        : null;
+    if (
+      signed &&
+      (!priced ||
+        priced.body.paymentMethodPreviewToken !== paymentMethodPreviewToken)
+    ) {
+      return null;
+    }
+    return { priced, paymentMethod };
+  },
+);
+
 const concurrencyCheckoutAuthed$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
@@ -397,33 +685,23 @@ const concurrencyCheckoutAuthed$ = command(
       return badRequestMessage(target.message);
     }
 
-    let paymentMethod: BillingPurchasePaymentMethod | undefined;
-    if (paymentMethodPreviewToken) {
-      const revalidated = await set(
-        revalidateConcurrencyPaymentPreview$,
-        {
-          orgId: auth.orgId,
-          target,
-          quantity,
-          paymentMethodPreviewToken,
-        },
-        signal,
-      );
-      if (revalidated.kind === "invalid_preview") {
-        return conflict("Cloud computer purchase preview is no longer valid");
-      }
-      paymentMethod = revalidated.paymentMethod;
+    const verified = await set(
+      verifySlotPurchase$,
+      { orgId: auth.orgId, target, quantity, paymentMethodPreviewToken },
+      signal,
+    );
+    if (!verified) {
+      return conflict("Cloud computer purchase preview is no longer valid");
     }
-
+    const { priced, paymentMethod } = verified;
     const purchase = await set(
       startConcurrencyPurchase$,
       {
         orgId: auth.orgId,
-        quantity,
+        quantity: priced?.body.targetQuantity ?? quantity,
+        quote: priced?.quote,
         priceId: target.priceId,
-        hasScheduledConcurrencyChange:
-          target.existingSubscription?.scheduledQuantity !== null &&
-          target.existingSubscription?.scheduledQuantity !== undefined,
+        hasScheduledConcurrencyChange: hasScheduledChange(target),
         successUrl,
         paymentMethod,
       },

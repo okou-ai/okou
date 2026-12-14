@@ -9,6 +9,7 @@ import {
   requireGrantOwnership,
 } from "./usage-pack-grant-ownership";
 import type {
+  BillingRenewal,
   UsagePackChangeConfirmResponse,
   UsagePackChangePreviewResponse,
   UsagePackManagementResponse,
@@ -44,7 +45,9 @@ import {
   sql,
 } from "drizzle-orm";
 import { type PgUpdateSetSource, QueryBuilder } from "drizzle-orm/pg-core";
-import { command, computed, type Computed } from "ccstate";
+
+import { isConcurrencyPriceId } from "./org-concurrency-entitlements.service";
+import { command } from "ccstate";
 import {
   pgBooleanDecoder,
   pgInt8ToSafeIntegerDecoder,
@@ -87,6 +90,8 @@ import {
   usagePackUsdForKnownPriceId,
 } from "./billing-checkout.service";
 import {
+  appliedInvoiceDiscounts,
+  discountExpansion,
   invoiceLineAmount,
   invoiceLineAmountWithTax as sharedInvoiceLineAmountWithTax,
   invoiceLineDiscountTotal,
@@ -590,16 +595,120 @@ export const getUsagePackManagement$ = command(
   },
 );
 
-export function usagePackManagement(orgId$: Computed<string>) {
-  return computed(async (get): Promise<UsagePackManagementResponse | null> => {
+function renewalLine(
+  line: StripeInvoiceLine,
+  planPrice: string | null,
+): BillingRenewal["lines"][number] {
+  const id = invoiceLinePriceId(line);
+  const kind =
+    !id ||
+    invoiceLineIsProration(line) ||
+    line.parent?.type === "invoice_item_details"
+      ? "other"
+      : isConcurrencyPriceId(id)
+        ? "slots"
+        : id === planPrice
+          ? "plan"
+          : "packages";
+  return { kind, quantity: line.quantity ?? null, amountCents: line.amount };
+}
+
+function renewalPricing(
+  invoice: StripeInvoice,
+  lines: readonly StripeInvoiceLine[],
+  planPrice: string | null,
+): BillingRenewal | undefined {
+  const appliedDiscounts = appliedInvoiceDiscounts(invoice);
+  if (
+    !appliedDiscounts.length ||
+    typeof invoice.subtotal !== "number" ||
+    typeof invoice.total !== "number"
+  ) {
+    return;
+  }
+  return {
+    lines: lines.map((line) => {
+      return renewalLine(line, planPrice);
+    }),
+    subtotalCents: invoice.subtotal,
+    appliedDiscounts,
+    totalCents: invoice.total,
+    amountDueCents: invoice.amount_due,
+  };
+}
+
+async function planPricing(
+  subscription: string,
+  planPrice: string | null,
+  signal: AbortSignal,
+) {
+  const stripe = getStripeClient();
+  const invoice = await stripe.invoices.createPreview({
+    subscription,
+    preview_mode: "next",
+    ...discountExpansion(),
+  });
+  const lines = await listCompleteInvoiceLines(stripe, invoice, signal);
+  const planLines = lines.filter((line) => {
+    const id = invoiceLinePriceId(line);
+    return (
+      id !== null &&
+      !isConcurrencyPriceId(id) &&
+      !invoiceLineIsProration(line) &&
+      line.parent?.type !== "invoice_item_details"
+    );
+  });
+  if (!planLines.length || invoice.currency !== "usd") {
+    return;
+  }
+  const monthlyAmountCents = planLines.reduce((sum, line) => {
+    return sum + invoiceLineAmountWithTax(line);
+  }, 0);
+  if (monthlyAmountCents < 0) {
+    return;
+  }
+  return {
+    monthlyAmountCents,
+    subtotalCents: planLines.reduce((total, line) => {
+      return total + line.amount;
+    }, 0),
+    renewal: renewalPricing(invoice, lines, planPrice),
+    currency: invoice.currency,
+    appliedDiscounts: appliedInvoiceDiscounts(invoice, planLines),
+  };
+}
+
+export const usagePackManagement$ = command(
+  async (
+    { get },
+    orgId: string,
+    includePricing: boolean,
+    signal: AbortSignal,
+  ): Promise<UsagePackManagementResponse | null | "pricing_unavailable"> => {
     const context = await loadUsagePackChangeContextByWhere(
       get(db$),
-      activeOrgUsagePackSubscriptionWhere(get(orgId$)),
+      activeOrgUsagePackSubscriptionWhere(orgId),
       { orderByUpdatedAtDesc: true },
     );
-    return usagePackManagementResponse(context);
-  });
-}
+    signal.throwIfAborted();
+    const management = usagePackManagementResponse(context);
+    const id = context?.subscription.stripeSubscriptionId;
+    if (!management || !includePricing || !id) {
+      return management;
+    }
+    // Keep absent renewals distinct from failed provider requests.
+    const pricing = await settle(
+      planPricing(id, context.subscription.stripePlanPriceId, signal),
+      signal,
+    );
+    if (!pricing.ok) {
+      return "pricing_unavailable";
+    }
+    return pricing.value
+      ? { ...management, currentPricing: pricing.value }
+      : management;
+  },
+);
 
 function usagePackChangePreviewBlock(
   subscription: UsagePackChangeSubscriptionInput,

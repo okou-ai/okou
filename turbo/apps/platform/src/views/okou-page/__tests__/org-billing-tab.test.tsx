@@ -183,6 +183,203 @@ test("org-billing-tab-010 Ending Atom Pro can configure its own package", async 
   await expect(action("Configure member packages")).resolves.toBeEnabled();
   expect(findAction("Upgrade to Pro")).toBeUndefined();
 });
+async function reviewSlots(mode: "existing" | "manual") {
+  setBilling(context, () => {
+    return billing("team", {
+      concurrencyPurchaseReviewAvailable: true,
+      concurrencyUnitAmountCents: 4200,
+    });
+  });
+  context.mocks.api(
+    billingConcurrencyCheckoutContract.preview,
+    ({ respond, body }) => {
+      const free = mode === "existing" || body.promotionCode === "SLOTS";
+      return respond(200, {
+        currentQuantity: 0,
+        targetQuantity: body.quantity,
+        immediateAmountCents: free ? 0 : 2100,
+        nextRecurringAmountCents: free ? 0 : 4200,
+        currency: "usd",
+        paymentMethodPreviewToken: free ? "free" : "original",
+        ...(mode === "existing"
+          ? {
+              subtotalCents: 4200,
+              appliedDiscounts: [
+                {
+                  name: "Team benefit",
+                  duration: "forever" as const,
+                  amountCents: 4200,
+                },
+              ],
+            }
+          : { promotionCodesEnabled: true as const }),
+        ...(body.promotionCode
+          ? {
+              promotion: {
+                code: body.promotionCode,
+                subtotalCents: 4200,
+                discountCents: 4200,
+                duration: "forever" as const,
+                months: null,
+              },
+            }
+          : {}),
+      });
+    },
+  );
+  await openWorkspace(context);
+  click(await action("Add cloud computers"));
+  const buy = await screen.findByRole("dialog", {
+    name: "Add cloud computers",
+  });
+  click(await action("Review purchase", buy));
+  const review = await screen.findByRole("dialog", {
+    name: "Review cloud computer purchase",
+  });
+  return review;
+}
+function expectFreeSlots(review: HTMLElement) {
+  expect(review).toHaveTextContent("−$42.00");
+  expect(review).toHaveTextContent("Your discount applies every month.");
+  expect(review).toHaveTextContent("$0.00/month");
+  expect(review).toHaveTextContent("Due today$0.00");
+}
+test("org-billing-tab-051 An inherited slot discount is read only", async () => {
+  const review = await reviewSlots("existing");
+  expect(review).toHaveTextContent("Subtotal$42.00");
+  expect(review).toHaveTextContent("Team benefit");
+  expect(findAction("Remove promotion code", review)).toBeUndefined();
+  expectFreeSlots(review);
+});
+test("org-billing-tab-053 Adding and removing a slot promotion refreshes both amounts", async () => {
+  const review = await reviewSlots("manual");
+  click(await action("Add promotion code", review));
+  await fill(
+    await within(review).findByRole("textbox", { name: "Promotion code" }),
+    "SLOTS",
+  );
+  await expect(
+    action("Pay and add cloud computers", review),
+  ).resolves.toBeDisabled();
+  click(await action("Apply", review));
+  await within(review).findByText("SLOTS");
+  expectFreeSlots(review);
+  click(await action("Remove promotion code", review));
+  await within(review).findByText("$42.00/month");
+  expect(review).toHaveTextContent("Due today$21.00");
+});
+test("org-billing-tab-054 The billing overview omits invoice details", async () => {
+  setBilling(context, () => {
+    return billing("team", { currentPeriodEnd: april });
+  });
+  context.mocks.api(billingUsagePackManagementContract.get, ({ respond }) => {
+    return respond(200, {
+      tier: "team",
+      allocations: [allocation("alex", 200)],
+      currentPeriodEnd: april,
+      supportsFreeMembers: true,
+      currentPricing: {
+        currency: "usd",
+        monthlyAmountCents: 0,
+        appliedDiscounts: [],
+        renewal: {
+          lines: [
+            { kind: "plan", quantity: 1, amountCents: 16_000 },
+            { kind: "slots", quantity: 90, amountCents: 900_000 },
+            { kind: "packages", quantity: 11, amountCents: 220_000 },
+          ],
+          subtotalCents: 1_136_000,
+          appliedDiscounts: [
+            {
+              name: "100% Free Forever",
+              percentOff: 100,
+              duration: "forever",
+              amountCents: 1_136_000,
+            },
+          ],
+          totalCents: 0,
+          amountDueCents: 0,
+        },
+      },
+    });
+  });
+  await openWorkspace(context, "/?settings=billing", true);
+  await action("Compare all plans");
+  const summary = screen.getByText("Team plan").closest("section");
+  expect(summary).not.toHaveTextContent("100% Free Forever");
+  expect(summary).not.toHaveTextContent("Subtotal");
+  expect(summary).not.toHaveTextContent("$11,360.00");
+});
+test("org-billing-tab-052 Keep catalog totals until the discounted confirmation", async () => {
+  packages(context);
+  setBilling(context, () => {
+    return billing("pro");
+  });
+  context.mocks.api(billingUsagePackManagementContract.get, ({ respond }) => {
+    return respond(200, {
+      tier: "pro",
+      currentPeriodEnd: april,
+      supportsFreeMembers: true,
+      allocations: [allocation("alex", 20)],
+      currentPricing: {
+        monthlyAmountCents: 0,
+        currency: "usd",
+        appliedDiscounts: [
+          { name: "Team benefit", amountCents: 2000, duration: "forever" },
+        ],
+      },
+    });
+  });
+  const dialog = await compare();
+  const card = await within(dialog).findByRole("article", { name: "Pro plan" });
+  expect(card).not.toHaveTextContent("Team benefit");
+  expect(card).toHaveTextContent("from $20/month");
+  expect(card).not.toHaveTextContent("Monthly total");
+  click(await action("Manage", card));
+  const config = await screen.findByRole("dialog", {
+    name: "Configure member packages",
+  });
+  const total = await within(config).findByText("Monthly total");
+  expect(total.parentElement).toHaveTextContent("$20/month");
+  expect(config).not.toHaveTextContent("Team benefit");
+  expect(config).not.toHaveTextContent("−$20.00");
+  context.mocks.api(
+    billingUsagePackManagementContract.previewSubscriptionChange,
+    ({ respond }) => {
+      return respond(200, {
+        changeId,
+        sourceTier: "pro",
+        targetTier: "pro",
+        immediateAmountCents: 0,
+        nextRecurringAmountCents: 0,
+        currency: "usd",
+        effectiveAt: april,
+        prorationDate: april,
+        expiresAt: april,
+        nextBillingDate: april,
+        subtotalCents: 5000,
+        appliedDiscounts: [
+          {
+            name: "Team benefit",
+            percentOff: 100,
+            amountCents: 5000,
+            duration: "forever",
+          },
+        ],
+      });
+    },
+  );
+  await pick("Alex", /^\$50 ·/);
+  click(await action("Confirm", config));
+  const review = await screen.findByRole("dialog", {
+    name: "Review package change",
+  });
+  await within(review).findByText("Team benefit");
+  expect(review).toHaveTextContent("Subtotal");
+  expect(review).toHaveTextContent("−$50.00");
+  expect(review).toHaveTextContent("100% off · Forever");
+  expect(findAction("Remove promotion code", review)).toBeUndefined();
+});
 test("org-billing-tab-031 Five slots have distinct quoted and payable amounts", async () => {
   setBilling(context, () => {
     return billing("team", {
@@ -1052,3 +1249,114 @@ test("The free workspace can buy a one-time credit pack", async () => {
   });
   expect(receivedCredits).toBe(20_000);
 });
+test.each(["Upgrade", "Downgrade", "Manage"] as const)(
+  "org-billing-tab-055 %s requotes the selected configuration before confirming",
+  async (choice) => {
+    const tier = choice === "Downgrade" ? "team" : "pro";
+    const target = choice === "Upgrade" ? "team" : "pro";
+    const price =
+      choice === "Upgrade" ? 18_000 : choice === "Manage" ? 5000 : 2000;
+    const due = choice === "Upgrade" ? 8000 : choice === "Manage" ? 1500 : 0;
+    changes(tier, [allocation("alex", 20)]);
+    const discountedId = "fbf1e04e-bb97-491c-901d-2bc11de5d473";
+    let confirmed = "";
+    let stale = true;
+    context.mocks.api(
+      billingUsagePackManagementContract.previewSubscriptionChange,
+      ({ body, respond }) => {
+        if (body.promotionCode === "INVALID") {
+          return respond(400, {
+            error: { message: "Invalid code", code: "BAD_REQUEST" },
+          });
+        }
+        const applied = body.promotionCode === "HALF";
+        return respond(200, {
+          changeId: applied ? discountedId : changeId,
+          sourceTier: tier,
+          targetTier: target,
+          currency: "usd",
+          effectiveAt: april,
+          prorationDate: april,
+          expiresAt: april,
+          nextBillingDate: april,
+          immediateAmountCents: applied ? due / 2 : due,
+          nextRecurringAmountCents: applied ? price / 2 : price,
+          promotionCodesEnabled: true,
+          paymentMethodPreviewToken: applied ? "updated" : "original",
+          ...(applied
+            ? {
+                promotion: {
+                  code: "HALF",
+                  duration: "forever" as const,
+                  months: null,
+                  percentOff: 50,
+                  subtotalCents: price,
+                  discountCents: price / 2,
+                },
+              }
+            : {}),
+        });
+      },
+    );
+    context.mocks.api(
+      billingUsagePackManagementContract.confirmSubscriptionChange,
+      ({ body, respond }) => {
+        if (stale) {
+          stale = false;
+          return respond(409, {
+            error: { code: "CONFLICT", message: "Quote expired" },
+          });
+        }
+        confirmed = body.changeId + "/" + body.paymentMethodPreviewToken;
+        return respond(200, {
+          status: "processing",
+          effectiveAt: april,
+          hostedInvoiceUrl: null,
+        });
+      },
+    );
+    const config = await chooseCard(target === "pro" ? "Pro" : "Team", choice);
+    if (choice === "Manage") {
+      await pick("Alex", /^\$50 ·/);
+    }
+    click(await action("Confirm", config));
+    const review = await screen.findByRole("dialog", {
+      name: "Review package change",
+    });
+    expect(review).toHaveTextContent("$" + price / 100 + "/month");
+    click(await action("Add promotion code", review));
+    const input = await within(review).findByRole("textbox", {
+      name: "Promotion code",
+    });
+    await fill(input, "INVALID");
+    await expect(action("Confirm", review)).resolves.toBeDisabled();
+    expect(review).not.toHaveTextContent("$" + price / 100 + "/month");
+    click(await action("Apply", review));
+    await within(review).findByRole("alert");
+    await fill(input, "HALF");
+    click(await action("Apply", review));
+    await within(review).findByText("HALF");
+    expect(review).toHaveTextContent("$" + price / 200 + "/month");
+    expect(review).toHaveTextContent("$" + (due / 200).toFixed(2));
+    click(await action("Remove promotion code", review));
+    await action("Add promotion code", review);
+    expect(review).toHaveTextContent("$" + price / 100 + "/month");
+    click(await action("Add promotion code", review));
+    await fill(
+      await within(review).findByRole("textbox", { name: "Promotion code" }),
+      "HALF",
+    );
+    click(await action("Apply", review));
+    await within(review).findByText("HALF");
+    click(await action("Confirm", review));
+    await within(review).findByRole("alert");
+    await expect(action("Confirm", review)).resolves.toBeDisabled();
+    expect(confirmed).toBe("");
+    click(await action("Apply", review));
+    await within(review).findByText("HALF");
+    click(await action("Confirm", review));
+    await waitFor(() => {
+      expect(confirmed).toBe(discountedId + "/updated");
+    });
+  },
+);

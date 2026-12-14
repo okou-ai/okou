@@ -44,6 +44,12 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
+  [FeatureSwitchKey.SubscriptionPromotionCodes]: {
+    maintainer: "yuma@okou.ai",
+    description: "Accept promotion codes in saved-card subscription previews.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.ChannelAppDownloads]: {
     maintainer: "yuma@okou.ai",
     description: "Show the iOS and macOS app download entries in Channels.",

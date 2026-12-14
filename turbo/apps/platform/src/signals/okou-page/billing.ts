@@ -247,6 +247,8 @@ interface ConcurrencySubscriptionConfirmDialogState {
 }
 
 interface ConcurrencyPurchaseConfirmDialogState {
+  readonly editor?: SubscriptionPurchasePreviewState["editor"];
+  readonly returnUrl: string;
   readonly attribution: BillingCheckoutAttribution;
   readonly action: "purchase";
   readonly newTab: boolean;
@@ -271,6 +273,10 @@ const internalCreditPurchasePreview$ = state<CreditPurchasePreviewState | null>(
   null,
 );
 interface SubscriptionPurchasePreviewState {
+  readonly editor?: {
+    readonly code: string;
+    readonly status: "editing" | "invalid" | "failed" | "expired";
+  };
   readonly attribution: BillingCheckoutAttribution;
   readonly purchaseType: "usage_pack";
   readonly preview: UsagePackPurchasePreviewResponse;
@@ -439,6 +445,7 @@ export const memberUsagePackOptionsAsync$ = computed(
 );
 
 export const usagePackManagementAsync$ = computed(async (get) => {
+  get(billingReload$);
   get(usagePackManagementReload$);
   const createClient = get(apiClient$);
   const client = createClient(billingUsagePackManagementContract);
@@ -785,11 +792,98 @@ export const startUsagePackCheckout$ = command(
   },
 );
 
+export const editSubscriptionPromotion$ = command(
+  ({ get, set }, code: string) => {
+    const current = get(internalSubscriptionPurchasePreview$);
+    if (current?.preview.promotionCodesEnabled) {
+      set(internalSubscriptionPurchasePreview$, {
+        ...current,
+        editor: { code, status: "editing" },
+      });
+    }
+  },
+);
+
+function matchesPromotion(
+  preview: Pick<
+    UsagePackPurchasePreviewResponse,
+    "promotion" | "promotionCodesEnabled"
+  >,
+  code: string,
+) {
+  return (
+    preview.promotionCodesEnabled &&
+    (code
+      ? preview.promotion?.code.toLowerCase() === code.toLowerCase()
+      : !preview.promotion)
+  );
+}
+
+export const refreshSubscriptionPromotion$ = command(
+  async ({ get, set }, remove: boolean, signal: AbortSignal) => {
+    const current = get(internalSubscriptionPurchasePreview$);
+    if (!current?.preview.promotionCodesEnabled) {
+      return;
+    }
+    const code = remove ? "" : (current.editor?.code.trim() ?? "");
+    if (!remove && !code) {
+      return;
+    }
+    const pending = {
+      ...current,
+      editor: { code, status: "editing" as const },
+    };
+    set(internalSubscriptionPurchasePreview$, pending);
+    const createClient = get(apiClient$);
+    const response = await accept(
+      createClient(billingUsagePackCheckoutContract).create({
+        body: {
+          ...current.request,
+          ...(code ? { promotionCode: code } : {}),
+        },
+        fetchOptions: { signal },
+      }),
+      [200, 400, 409],
+      signal,
+      { showErrorToast: false },
+    );
+    signal.throwIfAborted();
+    if (get(internalSubscriptionPurchasePreview$) !== pending) {
+      return;
+    }
+    const body = response.status === 200 ? response.body : null;
+    // A previous API version might have ignored the promotionCode field.
+    if (
+      !body ||
+      "url" in body ||
+      body.status !== "preview" ||
+      !matchesPromotion(body, code)
+    ) {
+      set(internalSubscriptionPurchasePreview$, {
+        ...current,
+        editor: {
+          code: pending.editor.code,
+          status: response.status === 400 && code ? "invalid" : "failed",
+        },
+      });
+      return;
+    }
+    set(internalSubscriptionPurchasePreview$, {
+      ...current,
+      editor: undefined,
+      preview: body,
+    });
+  },
+);
+
 export const confirmSubscriptionPurchase$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const state = get(internalSubscriptionPurchasePreview$);
     if (!state) {
       throw new Error("Subscription purchase preview is not available");
+    }
+    if (state.editor) {
+      return;
     }
     set(markBillingCheckoutStarted$, state.purchaseType, state.attribution);
     const createClient = get(apiClient$);
@@ -798,9 +892,23 @@ export const confirmSubscriptionPurchase$ = command(
         body: { ...state.request, previewToken: state.preview.previewToken },
         fetchOptions: { signal },
       }),
-      [200],
+      [200, 409],
+      signal,
     );
     signal.throwIfAborted();
+    if (response.status === 409) {
+      if (!state.preview.promotionCodesEnabled) {
+        throw new Error("Subscription preview expired");
+      }
+      set(internalSubscriptionPurchasePreview$, {
+        ...state,
+        editor: {
+          code: state.preview.promotion?.code ?? "",
+          status: "expired",
+        },
+      });
+      return;
+    }
     if ("url" in response.body) {
       set(capturePaidOnboardingRedirectToStripe$, "paywall", state.attribution);
       signal.throwIfAborted();
@@ -991,6 +1099,93 @@ export const confirmUsagePackMigrationRevision$ = command(
   },
 );
 
+interface PlanChangeQuote {
+  readonly changeId: string;
+  readonly request: {
+    readonly targetTier: "pro" | "team";
+    readonly memberUsagePacks: MemberUsagePack[];
+    readonly supportsInAppPreview: true;
+    readonly returnUrl: string;
+  };
+  readonly editor?: SubscriptionPurchasePreviewState["editor"];
+}
+const internalPlanChangeQuote$ = state<PlanChangeQuote | null>(null);
+const activePlanChangeQuote$ = computed((get) => {
+  const quote = get(internalPlanChangeQuote$);
+  return quote &&
+    get(usagePackSubscriptionChangePreview$)?.changeId === quote.changeId
+    ? quote
+    : null;
+});
+export const planChangePromotionEditor$ = computed((get) => {
+  return get(activePlanChangeQuote$)?.editor;
+});
+export const editPlanChangePromotion$ = command(
+  ({ get, set }, code: string) => {
+    const quote = get(activePlanChangeQuote$);
+    if (
+      quote &&
+      get(usagePackSubscriptionChangePreview$)?.promotionCodesEnabled
+    ) {
+      set(internalPlanChangeQuote$, {
+        ...quote,
+        editor: { code, status: "editing" },
+      });
+    }
+  },
+);
+
+export const refreshPlanChangePromotion$ = command(
+  async ({ get, set }, remove: boolean, signal: AbortSignal) => {
+    const quote = get(activePlanChangeQuote$);
+    if (
+      !quote ||
+      !get(usagePackSubscriptionChangePreview$)?.promotionCodesEnabled
+    ) {
+      return;
+    }
+    const code = remove ? "" : (quote.editor?.code.trim() ?? "");
+    if (!remove && !code) {
+      return;
+    }
+    const pending = { ...quote, editor: { code, status: "editing" as const } };
+    set(internalPlanChangeQuote$, pending);
+    const client = get(apiClient$)(billingUsagePackManagementContract);
+    const response = await accept(
+      client.previewSubscriptionChange({
+        body: { ...quote.request, ...(code ? { promotionCode: code } : {}) },
+        fetchOptions: { signal },
+      }),
+      [200, 400, 409],
+      signal,
+      { showErrorToast: false },
+    );
+    signal.throwIfAborted();
+    if (get(activePlanChangeQuote$) !== pending) {
+      return;
+    }
+    if (
+      response.status !== 200 ||
+      response.body.checkoutUrl ||
+      !matchesPromotion(response.body, code)
+    ) {
+      set(internalPlanChangeQuote$, {
+        ...quote,
+        editor: {
+          code,
+          status: response.status === 400 && code ? "invalid" : "failed",
+        },
+      });
+      return;
+    }
+    set(internalPlanChangeQuote$, {
+      request: quote.request,
+      changeId: response.body.changeId,
+    });
+    set(setUsagePackSubscriptionChangePreview$, response.body);
+  },
+);
+
 export const previewUsagePackSubscriptionChange$ = command(
   async (
     { get, set },
@@ -1007,17 +1202,18 @@ export const previewUsagePackSubscriptionChange$ = command(
     );
     const createClient = get(apiClient$);
     const client = createClient(billingUsagePackManagementContract);
+    const request = {
+      targetTier: args.targetTier,
+      memberUsagePacks: [...args.memberUsagePacks],
+      supportsInAppPreview: true as const,
+      returnUrl: attributeBillingReturnUrl(
+        checkoutReturnUrl(),
+        attribution,
+      ).toString(),
+    };
     const preview = await accept(
       client.previewSubscriptionChange({
-        body: {
-          targetTier: args.targetTier,
-          memberUsagePacks: [...args.memberUsagePacks],
-          supportsInAppPreview: true,
-          returnUrl: attributeBillingReturnUrl(
-            checkoutReturnUrl(),
-            attribution,
-          ).toString(),
-        },
+        body: request,
         fetchOptions: { signal },
       }),
       [200],
@@ -1029,6 +1225,7 @@ export const previewUsagePackSubscriptionChange$ = command(
       window.location.href = preview.body.checkoutUrl;
       return null;
     }
+    set(internalPlanChangeQuote$, { request, changeId: preview.body.changeId });
     set(setUsagePackSubscriptionChangePreview$, preview.body);
     return preview.body;
   },
@@ -1041,7 +1238,7 @@ export const closeUsagePackSubscriptionChangePreview$ = command(({ set }) => {
 export const confirmUsagePackSubscriptionChange$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const preview = get(usagePackSubscriptionChangePreview$);
-    if (!preview) {
+    if (!preview || get(planChangePromotionEditor$)) {
       throw new Error("Usage pack subscription change preview is not open");
     }
     const attribution = set(
@@ -1064,9 +1261,24 @@ export const confirmUsagePackSubscriptionChange$ = command(
         },
         fetchOptions: { signal },
       }),
-      [200],
+      [200, 409],
     );
     signal.throwIfAborted();
+    if (result.status !== 200) {
+      const quote = get(activePlanChangeQuote$);
+      if (
+        quote &&
+        preview.promotionCodesEnabled &&
+        quote.changeId === preview.changeId
+      ) {
+        set(internalPlanChangeQuote$, {
+          ...quote,
+          editor: { code: preview.promotion?.code ?? "", status: "expired" },
+        });
+        return null;
+      }
+      throw new Error("Subscription quote changed");
+    }
     if (result.body.status === "pending_payment") {
       if (result.body.hostedInvoiceUrl) {
         window.location.href = result.body.hostedInvoiceUrl;
@@ -1202,6 +1414,29 @@ export const confirmCreditPurchase$ = command(
   },
 );
 
+const handleSlotConflict$ = command(
+  (
+    { get, set },
+    dialog: ConcurrencyConfirmDialogState | null,
+    message: string,
+  ) => {
+    if (
+      dialog?.action === "purchase" &&
+      dialog.preview.promotionCodesEnabled &&
+      get(internalConcurrencyConfirmDialog$) === dialog
+    ) {
+      set(internalConcurrencyConfirmDialog$, {
+        ...dialog,
+        editor: {
+          code: dialog.preview.promotion?.code ?? "",
+          status: "expired",
+        },
+      });
+    } else {
+      toast.error(message);
+    }
+  },
+);
 export const startConcurrencyCheckout$ = command(
   async (
     { get, set },
@@ -1211,6 +1446,12 @@ export const startConcurrencyCheckout$ = command(
     signal: AbortSignal,
   ) => {
     const dialog = get(internalConcurrencyConfirmDialog$);
+    if (
+      dialog?.action === "purchase" &&
+      (dialog.editor || dialog.quantity !== quantity)
+    ) {
+      return;
+    }
     if (dialog?.action !== "purchase") {
       set(
         recordBillingEntry$,
@@ -1238,7 +1479,7 @@ export const startConcurrencyCheckout$ = command(
     const createClient = get(apiClient$);
     const client = createClient(billingConcurrencyCheckoutContract);
     const paymentMethodPreviewToken =
-      dialog?.action === "purchase" && dialog.quantity === quantity
+      dialog?.action === "purchase"
         ? dialog.preview.paymentMethodPreviewToken
         : undefined;
     const result = await accept(
@@ -1251,9 +1492,13 @@ export const startConcurrencyCheckout$ = command(
         },
         fetchOptions: { signal },
       }),
-      [200],
+      [200, 409],
     );
     signal.throwIfAborted();
+    if (result.status === 409) {
+      set(handleSlotConflict$, dialog, result.body.error.message);
+      return;
+    }
     if (dialog?.action !== "purchase") {
       captureBillingFunnelEvent("billing_checkout_created", { ...attribution });
       set(markBillingCheckoutStarted$, "concurrency", attribution);
@@ -1277,6 +1522,80 @@ export const startConcurrencyCheckout$ = command(
     } else {
       window.location.href = result.body.url;
     }
+  },
+);
+
+export const editConcurrencyPromotion$ = command(
+  ({ get, set }, code: string) => {
+    const current = get(internalConcurrencyConfirmDialog$);
+    if (
+      current?.action === "purchase" &&
+      current.preview.promotionCodesEnabled
+    ) {
+      set(internalConcurrencyConfirmDialog$, {
+        ...current,
+        editor: { code, status: "editing" },
+      });
+    }
+  },
+);
+
+export const refreshConcurrencyPromotion$ = command(
+  async ({ get, set }, remove: boolean, signal: AbortSignal) => {
+    const current = get(internalConcurrencyConfirmDialog$);
+    if (
+      current?.action !== "purchase" ||
+      !current.preview.promotionCodesEnabled
+    ) {
+      return;
+    }
+    const code = remove ? "" : (current.editor?.code.trim() ?? "");
+    if (!remove && !code) {
+      return;
+    }
+    const pending = {
+      ...current,
+      editor: { code, status: "editing" as const },
+    };
+    set(internalConcurrencyConfirmDialog$, pending);
+    const client = get(apiClient$)(billingConcurrencyCheckoutContract);
+    const result = await accept(
+      client.preview({
+        body: {
+          quantity: current.quantity,
+          returnUrl: current.returnUrl,
+          supportsInAppPreview: true,
+          ...(code ? { promotionCode: code } : {}),
+        },
+        fetchOptions: { signal },
+      }),
+      [200, 400, 409],
+      signal,
+      { showErrorToast: false },
+    );
+    signal.throwIfAborted();
+    if (get(internalConcurrencyConfirmDialog$) !== pending) {
+      return;
+    }
+    if (
+      result.status !== 200 ||
+      !result.body.paymentMethodPreviewToken ||
+      !matchesPromotion(result.body, code)
+    ) {
+      set(internalConcurrencyConfirmDialog$, {
+        ...current,
+        editor: {
+          code,
+          status: result.status === 400 && code ? "invalid" : "failed",
+        },
+      });
+      return;
+    }
+    set(internalConcurrencyConfirmDialog$, {
+      ...current,
+      editor: undefined,
+      preview: result.body,
+    });
   },
 );
 
@@ -1324,6 +1643,7 @@ export const openConcurrencyPurchaseReview$ = command(
     }
     set(internalConcurrencyConfirmDialog$, {
       action: "purchase",
+      returnUrl,
       attribution,
       newTab,
       origin,
