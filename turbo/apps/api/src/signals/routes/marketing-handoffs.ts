@@ -164,7 +164,7 @@ const config$ = command(async ({ set }, signal: AbortSignal) => {
   }
   return {
     status: 200 as const,
-    body: { enabled: true, supportsFileSelection: true as const },
+    body: { enabled: true },
   };
 });
 
