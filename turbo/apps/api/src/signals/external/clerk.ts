@@ -1007,6 +1007,18 @@ export const clerk$: Computed<ClerkClient> = computed((): ClerkClient => {
 });
 
 /**
+ * PROTOTYPE, do not merge. Mints a single-use Clerk sign-in ticket. Kept out of
+ * `ClerkClient` so existing test fakes stay unchanged.
+ */
+export async function createClerkSignInToken(params: {
+  readonly userId: string;
+  readonly orgId: string;
+  readonly expiresInSeconds: number;
+}): Promise<{ readonly token: string }> {
+  return await clerkSdk().signInTokens.createSignInToken(params);
+}
+
+/**
  * Clerk's `RequestState` is a wide union whose members disagree about what
  * `toAuth()` returns, so it is collapsed here rather than mirrored: callers
  * keep only the signed-in identity.

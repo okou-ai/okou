@@ -3,7 +3,7 @@ import { desktopChatSignInTicketContract } from "@okouai/api-contracts/contracts
 
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { clerk$ } from "../external/clerk";
+import { createClerkSignInToken } from "../external/clerk";
 import { env } from "../../lib/env";
 import { now } from "../../lib/time";
 import type { RouteEntry } from "../route-entry";
@@ -24,7 +24,7 @@ const createDesktopChatSignInTicket$ = command(
       return NOT_FOUND;
     }
     const auth = get(organizationAuthContext$);
-    const signInToken = await get(clerk$).signInTokens.createSignInToken({
+    const signInToken = await createClerkSignInToken({
       userId: auth.userId,
       orgId: auth.orgId,
       expiresInSeconds: TICKET_TTL_SECONDS,
