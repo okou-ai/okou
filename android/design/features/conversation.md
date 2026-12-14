@@ -7,7 +7,15 @@ subtitle, and the end actions. As an explicit
 conversation-only typography exception for dynamic chat titles, the chat title
 uses 18/24sp (`FontWeight.Medium`, weight 500, `0sp` tracking) and
 the subtitle uses default `labelMedium` (12/16sp, weight 500).
-Keep each to one visible line with full accessible names. In an existing chat,
+Keep each to one visible line with full accessible names. Untitled chats and
+New Chat both use `New chat` (localized `composer_new`) so promoting a new chat
+before its generated title arrives does not flash alternate placeholder copy.
+Keep the top app bar and composer chrome mounted across `NewChat -> Chat`
+promotion using the conversation's stable slot key. When the active
+conversation's title changes in place (first generated title, manual rename, or
+synced rename), run the [200ms subtle vertical shared-axis title crossfade](../shared/components.md#in-place-motion)
+while keeping only the active title in heading semantics; switching chats,
+entering share mode, resizing, and zero animation scale settle directly. In an existing chat,
 More lists Find messages, Chat resources, and eligible Share
 conversation before the divider and management actions.
 The [Queue layout](composer.md#queue-and-stop) defines when Queue appears beside More.

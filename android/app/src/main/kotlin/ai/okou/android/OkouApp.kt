@@ -2853,7 +2853,7 @@ internal fun OkouApp(
                 stringResource(if (wideWelcome) R.string.composer_new else R.string.app_name)
             WorkspaceTarget.ForYou -> stringResource(R.string.for_you)
             is WorkspaceTarget.Chat ->
-                thread?.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.chat_untitled)
+                thread?.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.composer_new)
             is WorkspaceTarget.NewChat -> stringResource(R.string.composer_new)
         }
     val projectId =
@@ -3197,6 +3197,7 @@ internal fun OkouApp(
             shareChromeConversation,
             shareVisit != null,
             Alignment.TopStart,
+            transitionKey = mainDetailPage.key,
         ) { sharing ->
             val visit = retainLivePageContent(shareVisit != null, shareVisit)
             val conversationTitle = useConversationTitleStyle(sharing)
@@ -3205,6 +3206,8 @@ internal fun OkouApp(
                 title =
                     if (sharing) stringResource(R.string.conversation_share_title)
                     else detailTitle(target, thread),
+                titleTransitionKey =
+                    mainDetailPage.key.takeUnless { sharing || target == WorkspaceTarget.ForYou },
                 titleActionModifier =
                     titleModel?.let { Modifier.chatModelSelector(it) { openModelDirectly = true } },
                 subtitle = { if (!sharing) ChatModelSubtitle(titleModel, projectSubtitle) },
@@ -4920,6 +4923,7 @@ internal fun OkouApp(
                                 pageShareChromeConversation,
                                 pageShareVisit != null,
                                 Alignment.BottomCenter,
+                                transitionKey = page.key,
                             ) { sharing ->
                                 if (sharing) {
                                     val visit =

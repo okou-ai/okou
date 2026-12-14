@@ -28,7 +28,6 @@
     <string name="chat_empty_unread">沒有未讀聊天</string>
     <string name="chat_empty_archived">沒有封存聊天</string>
     <string name="chat_empty_muted">沒有靜音聊天</string>
-    <string name="chat_untitled">未命名聊天</string>
     <string name="chat_pinned">已置頂</string>
     <string name="chat_active">活躍</string>
     <string name="chat_actions">聊天操作</string>

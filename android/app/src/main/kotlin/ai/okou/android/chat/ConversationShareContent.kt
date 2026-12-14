@@ -293,12 +293,13 @@ internal fun ConversationShareChrome(
     conversationId: String?,
     sharing: Boolean,
     alignment: Alignment,
+    transitionKey: Any? = conversationId,
     content: @Composable (Boolean) -> Unit,
 ) {
     val viewport = LocalWindowInfo.current.containerSize
     val reducedMotion = rememberReducedMotion()
     val transition =
-        key(conversationId, viewport, reducedMotion) {
+        key(transitionKey, viewport, reducedMotion) {
             updateTransition(sharing, label = "Conversation share selection")
         }
     LiveTransitionContent(

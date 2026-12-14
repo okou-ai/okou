@@ -298,11 +298,12 @@ only after `Okou` is confirmed or explicitly selected. A draft choice
 takes precedence when the member default arrives.
 
 Keep the draft selection visible but disabled while the first send is
-pending. Once the server accepts it, the editor belongs to the new chat.
-If the chat list has not caught up, omit the model from the app bar and
-reserve the disabled Model row without showing the member default. Keep
-the next message editable. Show the chat's own selection when its list
-entry arrives.
+pending. Once the server accepts it, the editor belongs to the new chat and the
+new-chat override clears for future chats. If the chat list has not caught up,
+keep that submitted chat's known selection visible and disabled in the app bar
+and Chat Options without reverting an explicit override to the member default
+or guessing an unknown default. Keep the next message editable, and enable the
+chat's own confirmed selection when its list entry arrives.
 
 If the model list fails to load and no list is available, keep the Model
 row disabled and politely announce `Couldn’t load` in its supporting line.

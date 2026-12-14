@@ -288,7 +288,7 @@ internal fun WorkspaceSearchScreen(
             retainSearchResultsWhileComposing(incomingResults, search.hasPendingInput)
         }
     val keyword = search.keyword
-    val untitled = stringResource(R.string.chat_untitled)
+    val untitled = stringResource(R.string.composer_new)
     val matchingChats =
         remember(resultList.threadsByRecency, keyword, untitled, search.type) {
             if (keyword.isEmpty() || !search.type.includes(WorkspaceSearchType.Chats)) emptyList()
@@ -744,7 +744,7 @@ private fun SearchResults(
 ) {
     val keyword = search.keyword
     val type = search.type
-    val untitled = stringResource(R.string.chat_untitled)
+    val untitled = stringResource(R.string.composer_new)
     val archived = stringResource(R.string.chat_archived)
     val visibleChats =
         remember(list.threadsByRecency) { list.threadsByRecency.filter { it.hidden != true } }

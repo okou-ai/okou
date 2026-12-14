@@ -762,7 +762,7 @@ private fun ChatResourcesList(
                             ChatResourceRow(
                                 availableRelatedChats[forwarded.threadId]?.takeIf {
                                     it.isNotBlank()
-                                } ?: stringResource(R.string.chat_untitled),
+                                } ?: stringResource(R.string.composer_new),
                                 stringResource(R.string.chat_resources_origin),
                                 R.drawable.ic_chat,
                                 SegmentedRowPosition(0, relatedCount),
@@ -782,7 +782,7 @@ private fun ChatResourcesList(
                         val key = "related:${peer.threadId}"
                         ChatResourceRow(
                             peer.title?.takeIf { it.isNotBlank() }
-                                ?: stringResource(R.string.chat_untitled),
+                                ?: stringResource(R.string.composer_new),
                             null,
                             R.drawable.ic_chat,
                             SegmentedRowPosition(index + relatedOffset, relatedCount),

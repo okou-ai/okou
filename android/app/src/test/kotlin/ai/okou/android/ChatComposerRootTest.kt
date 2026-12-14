@@ -291,12 +291,12 @@ internal class NewChatComposerContinuityTest : ChatComposerRootTestFixture() {
             }
             messageDelivery(pending.eventId, "Sending…").assertDoesNotExist()
             messageText(pending.eventId, first).assertIsDisplayed()
-            // The draft override was consumed, but this editor now targets the accepted chat.
-            compose.onNode(selector).assertDoesNotExist()
+            // Keep the accepted chat's submitted override visible and disabled until list sync.
+            compose.onNode(auto).assertIsDisplayed().assertIsNotEnabled()
             compose.onNodeWithTag("chat-options-button").performClick()
             val row = hasTestTag("chat-options-model")
             compose.waitUntilExactlyOneExists(row, 8_000)
-            compose.onNode(row).assertIsDisplayed().assertIsNotEnabled()
+            compose.onNode(row).assertIsDisplayed().assertIsNotEnabled().assertTextContains("Okou")
             compose.onNode(row and hasText("GPT 5.6 Sol")).assertDoesNotExist()
             compose
                 .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))

@@ -28,7 +28,6 @@
     <string name="chat_empty_unread">Aucune discussion non lue</string>
     <string name="chat_empty_archived">Aucune discussion archivée</string>
     <string name="chat_empty_muted">Aucune discussion en sourdine</string>
-    <string name="chat_untitled">Discussion sans titre</string>
     <string name="chat_pinned">Épinglée</string>
     <string name="chat_active">Active</string>
     <string name="chat_actions">Actions de la discussion</string>

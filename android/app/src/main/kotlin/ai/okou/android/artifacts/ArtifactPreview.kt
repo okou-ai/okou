@@ -304,7 +304,7 @@ private fun ArtifactSourceAction(
     active: Boolean,
     onClick: () -> Unit,
 ) {
-    val name = source.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.chat_untitled)
+    val name = source.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.composer_new)
     val label = stringResource(R.string.artifact_view_source)
     val description = stringResource(R.string.artifact_metadata, label, name)
     val accessibility =
