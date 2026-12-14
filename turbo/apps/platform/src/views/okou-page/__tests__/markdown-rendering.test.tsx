@@ -256,7 +256,7 @@ test("bare URLs stop before adjacent CJK punctuation, backticks, unmatched brack
       "",
       `${prUrl}已合并 and https://example.com/path的说明 and https://example.com.说明 and https://example.com/dash——说明`,
       "",
-      "www.example.com（官网） and www.foo_bar.com and ops@example.org（联系） and www.support@example.org（客服）",
+      "www.example.com（官网） and www.foo_bar.com and ops@example.org（联系） and www.support@example.org（客服） and www.sub.support@example.org（分组）",
       "",
       `https://example.com/a\`code\`b and "https://example.com/quoted" and 'https://example.com/single'`,
       "",
@@ -306,6 +306,7 @@ test("bare URLs stop before adjacent CJK punctuation, backticks, unmatched brack
     ["www.example.com", "http://www.example.com"],
     ["ops@example.org", "mailto:ops@example.org"],
     ["www.support@example.org", "mailto:www.support@example.org"],
+    ["www.sub.support@example.org", "mailto:www.sub.support@example.org"],
     ["https://example.com/a", "https://example.com/a"],
     ["https://example.com/quoted", "https://example.com/quoted"],
     ["https://example.com/single", "https://example.com/single"],
@@ -420,7 +421,7 @@ test("bare URLs roll back unclosed brackets and stop before backslashes, emojis,
       "",
       "https://example.com/pr/1🎉已合并 and https://example.com/pr/2→查看 and https://example.com/page～欢迎 and https://example.com/entity&#39;说明 and «https://example.com/guillemet» and ‹https://example.com/single-guillemet› and https://example.com/bullet•说明",
       "",
-      "https://example.com:说明 and https://example.com:8080:说明 and https://example.com--说明 and https://example.com_说明 and www.example.com:官网 and https://[2001:db8::1]:说明 and https://中文-测试.example.com/路径（IDN） and https://中文.example.com:说明 and https://中文.example.com-说明 and https://www.中文.com/path and https://example.com.说明 and 前**https://例子.测试**后 and https://example.com/c++",
+      "https://example.com:说明 and https://example.com:8080:说明 and https://example.com--说明 and https://example.com_说明 and www.example.com:官网 and https://[2001:db8::1]:说明 and https://中文-测试.example.com/路径（IDN） and https://中文.example.com:说明 and https://中文.example.com-说明 and https://www.中文.com/path and https://münchen.de/path and www.sub.münchen.de/path and https://example.com.说明 and 前**https://例子.测试**后 and https://example.com/c++",
     ].join("\n"),
   );
 
@@ -467,6 +468,8 @@ test("bare URLs roll back unclosed brackets and stop before backslashes, emojis,
       "https://%E4%B8%AD%E6%96%87-%E6%B5%8B%E8%AF%95.example.com/%E8%B7%AF%E5%BE%84",
     ],
     ["https://www.中文.com/path", "https://www.%E4%B8%AD%E6%96%87.com/path"],
+    ["https://münchen.de/path", "https://m%C3%BCnchen.de/path"],
+    ["www.sub.münchen.de/path", "http://www.sub.m%C3%BCnchen.de/path"],
     ["https://例子.测试", "https://%E4%BE%8B%E5%AD%90.%E6%B5%8B%E8%AF%95"],
     ["https://example.com/c++", "https://example.com/c++"],
   ]) {
@@ -517,7 +520,7 @@ test("bare URLs roll back unclosed brackets and stop before backslashes, emojis,
 
   const portLink = await findAction("link", "https://example.com:8080");
   expect(portLink.closest("p")?.textContent).toBe(
-    "https://example.com:说明 and https://example.com:8080:说明 and https://example.com--说明 and https://example.com_说明 and www.example.com:官网 and https://[2001:db8::1]:说明 and https://中文-测试.example.com/路径（IDN） and https://中文.example.com:说明 and https://中文.example.com-说明 and https://www.中文.com/path and https://example.com.说明 and 前https://例子.测试后 and https://example.com/c++",
+    "https://example.com:说明 and https://example.com:8080:说明 and https://example.com--说明 and https://example.com_说明 and www.example.com:官网 and https://[2001:db8::1]:说明 and https://中文-测试.example.com/路径（IDN） and https://中文.example.com:说明 and https://中文.example.com-说明 and https://www.中文.com/path and https://münchen.de/path and www.sub.münchen.de/path and https://example.com.说明 and 前https://例子.测试后 and https://example.com/c++",
   );
   expect(
     (await findAction("link", "https://例子.测试")).closest("strong")

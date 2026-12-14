@@ -19,6 +19,7 @@ const GFM_EMAIL_AUTOLINK =
   /^[A-Za-z0-9._+-]+@[a-zA-Z0-9-_]+(?:\.[a-zA-Z0-9-_]*[a-zA-Z0-9])+(?![-_])/u;
 
 // Leading-boundary rules shared with `parse-body-blocks.ts`.
+const CJK_LETTER_PATTERN = String.raw`[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]`;
 const CJK_LETTER =
   /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]$/u;
 const TYPOGRAPHIC_DELIMITER =
@@ -30,11 +31,11 @@ const TRAILING_EMOJI_SEQUENCE =
 
 // Structured authority grammar (`[userinfo@] (IPv6 | domain) [:port]`).
 const ASCII_ALPHANUMERIC = /^[A-Za-z0-9]$/u;
-const ASCII_HOST_LABEL = /^[A-Za-z0-9_-]+$/u;
-const ASCII_LABEL_PATTERN = String.raw`[A-Za-z0-9]+(?:[_-]+[A-Za-z0-9]+)*`;
-const DOMAIN_LABEL_PATTERN = String.raw`(?:${ASCII_LABEL_PATTERN}|(?:(?![A-Za-z0-9])[\p{L}\p{N}])(?:[\p{L}\p{N}-]*[\p{L}\p{N}])?)`;
+const NON_CJK_LABEL_CHAR = String.raw`(?:(?!${CJK_LETTER_PATTERN})[\p{L}\p{N}])`;
+const NON_CJK_LABEL_PATTERN = String.raw`${NON_CJK_LABEL_CHAR}+(?:[_-]+${NON_CJK_LABEL_CHAR}+)*`;
+const DOMAIN_LABEL_PATTERN = String.raw`(?:${NON_CJK_LABEL_PATTERN}|${CJK_LETTER_PATTERN}(?:[\p{L}\p{N}-]*[\p{L}\p{N}])?)`;
 const SCHEME_AUTHORITY_PATTERN = String.raw`(?:[A-Za-z0-9._~!$&'*+,;=:%-]+@)?(\[[0-9a-fA-F:.]+\]|${DOMAIN_LABEL_PATTERN}(?:\.${DOMAIN_LABEL_PATTERN})*)(?::(\d+))?`;
-const WWW_AUTHORITY_PATTERN = String.raw`www(?:\.${ASCII_LABEL_PATTERN}){2,}(?::(\d+))?`;
+const WWW_AUTHORITY_PATTERN = String.raw`www(?:\.${NON_CJK_LABEL_PATTERN}){2,}(?::(\d+))?`;
 
 // Positive character whitelist for path, query, and fragment: RFC 3986 ASCII
 // characters (plus `{}` for balanced braces) and Unicode letters/numbers/marks
@@ -146,11 +147,13 @@ function validateHostEnd(
   const last = labels.at(-1)!;
   const previous = labels.at(-2);
   let resolvedEnd = end;
-  // Stop before a `.CJK` prose tail attached to an ASCII host (`example.com.说明`).
+  // Stop before a `.CJK` prose tail attached to a multi-label non-CJK host
+  // (e.g. `example.com.说明`, `münchen.de.说明`) without trimming `.中国` IDNs.
   if (
     port === undefined &&
+    labels.length >= 3 &&
     previous !== undefined &&
-    ASCII_HOST_LABEL.test(previous) &&
+    !CJK_LETTER.test(String.fromCodePoint(previous.codePointAt(0) ?? 0)) &&
     CJK_LETTER.test(String.fromCodePoint(last.codePointAt(0) ?? 0))
   ) {
     labels.pop();
@@ -320,6 +323,9 @@ export function matchBareUrl(
     return undefined;
   }
   const isWww = prefixMatch[0] === "www.";
+  if (isWww && GFM_EMAIL_AUTOLINK.test(source)) {
+    return undefined;
+  }
   const authorityEnd = parseAuthorityEnd(source, prefixMatch[0].length, isWww);
   if (authorityEnd === undefined) {
     return undefined;
