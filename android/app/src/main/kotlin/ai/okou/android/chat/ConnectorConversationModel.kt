@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -155,30 +156,47 @@ internal constructor(
     private val recent = RecentConversationEntries<String>()
     private var authorizationNavigationEpoch = 0
 
-    internal fun currentCard(id: String): CardState =
-        projectCard(id, mutable.value, overlayAuthorization.owner.value, history?.value)
+    internal fun currentCard(id: String): CardState {
+        val ui = history?.value
+        return projectCard(
+            id,
+            mutable.value,
+            overlayAuthorization.owner.value,
+            ui?.thread?.id,
+            ui?.transcript?.inputReceipts?.get(id),
+        )
+    }
 
     internal fun observe(id: String): Flow<CardState> {
-        val base =
-            combine(mutable, overlayAuthorization.owner) { snapshot, owner ->
-                    projectCard(id, snapshot, owner, null)
+        val receipts =
+            history
+                ?.map { it.thread?.id to it.transcript?.inputReceipts?.get(id) }
+                ?.distinctUntilChanged()
+        return (receipts?.let { receiptFlow ->
+                combine(mutable, overlayAuthorization.owner, receiptFlow) {
+                    snapshot,
+                    owner,
+                    (threadId, recorded) ->
+                    projectCard(id, snapshot, owner, threadId, recorded)
                 }
-                .distinctUntilChanged()
-        return history?.let { uiFlow ->
-            combine(mutable, overlayAuthorization.owner, uiFlow) { snapshot, owner, ui ->
-                    projectCard(id, snapshot, owner, ui)
-                }
-                .distinctUntilChanged()
-        } ?: base
+            }
+                ?: combine(mutable, overlayAuthorization.owner) { snapshot, owner ->
+                    projectCard(id, snapshot, owner, threadId = null, recorded = null)
+                })
+            .distinctUntilChanged()
     }
 
     private fun projectCard(
         id: String,
         snapshot: Snapshot,
         owner: ConversationAuthorizationOwner?,
-        ui: ConversationUiState?,
+        threadId: String?,
+        recorded: FollowupDelivery?,
     ): CardState {
-        val entry = snapshot.entries[id]?.let { reconcileEntry(id, it, ui) }
+        val entry =
+            snapshot.entries[id]?.let { entry ->
+                reconcileEntry(entry, recorded.takeIf { entry.request.threadId == threadId })
+            }
         val available =
             (owner == null || owner == ConversationAuthorizationOwner.ConnectorCard) &&
                 snapshot.authorizing?.canReopen(id) != false
@@ -233,12 +251,18 @@ internal constructor(
         }
         if (history != null) {
             viewModelScope.launch {
-                history.collect { ui ->
-                    for (id in visible.keys) {
-                        val entry = mutable.value.entries[id] ?: continue
-                        if (reconcileEntry(id, entry, ui) != entry) put(id, entry)
+                history
+                    .map { it.thread?.id to it.transcript?.inputReceipts }
+                    .distinctUntilChanged()
+                    .collect { (threadId, receipts) ->
+                        if (threadId == null || receipts.isNullOrEmpty()) return@collect
+                        for (id in visible.keys) {
+                            val entry = mutable.value.entries[id] ?: continue
+                            if (entry.request.threadId != threadId) continue
+                            val reconciled = reconcileEntry(entry, receipts[id])
+                            if (reconciled != entry) put(id, reconciled)
+                        }
                     }
-                }
             }
         }
         viewModelScope.launch {
@@ -432,7 +456,9 @@ internal constructor(
         id: String,
         entry: Entry,
         ui: ConversationUiState? = history?.value,
-    ): Entry {
+    ): Entry = reconcileEntry(entry, continuation.recorded(entry.request.threadId, id, ui))
+
+    private fun reconcileEntry(entry: Entry, recorded: FollowupDelivery?): Entry {
         if (
             entry.request.prompt == null ||
                 entry.phase == Phase.CheckingPolicy ||
@@ -441,7 +467,7 @@ internal constructor(
         ) {
             return entry
         }
-        val next = entry.followup.reconcile(continuation.recorded(entry.request.threadId, id, ui))
+        val next = entry.followup.reconcile(recorded)
         if (next == entry.followup) return entry
         return entry.copy(phase = Phase.Applied, followup = next)
     }

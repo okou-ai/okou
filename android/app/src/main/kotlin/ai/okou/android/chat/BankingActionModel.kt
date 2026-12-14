@@ -194,35 +194,35 @@ internal constructor(
     internal val state = mutable.asStateFlow()
 
     internal fun currentCard(key: BankingCardKey, request: BankingAccessRequest): BankingCardState =
-        projectCard(key, request, mutable.value, history?.value)
+        projectCard(key, mutable.value, continuation.recorded(request.threadId, key.clientEventId))
 
     internal fun observe(
         key: BankingCardKey,
         request: BankingAccessRequest,
     ): Flow<BankingCardState> {
-        val base = mutable.map { projectCard(key, request, it, null) }.distinctUntilChanged()
-        return history?.let {
-            combine(mutable, it) { state, ui -> projectCard(key, request, state, ui) }
-                .distinctUntilChanged()
-        } ?: base
+        val receipts =
+            history
+                ?.map { continuation.recorded(request.threadId, key.clientEventId, it) }
+                ?.distinctUntilChanged()
+        return (receipts?.let {
+                combine(mutable, it) { state, recorded -> projectCard(key, state, recorded) }
+            } ?: mutable.map { projectCard(key, it, recorded = null) })
+            .distinctUntilChanged()
     }
 
     private fun projectCard(
         key: BankingCardKey,
-        request: BankingAccessRequest,
         state: BankingState,
-        ui: ConversationUiState?,
+        recorded: FollowupDelivery?,
     ): BankingCardState {
         val stored = state.continuations[key.clientEventId] ?: FollowupState.Idle
-        val reconciled =
-            stored.reconcile(continuation.recorded(request.threadId, key.clientEventId, ui))
         return BankingCardState(
             workspace =
                 state.copy(
                     continuations = emptyMap(),
                     connectLaunch = state.connectLaunch?.takeIf { it.cardId == key.clientEventId },
                 ),
-            followup = reconciled,
+            followup = stored.reconcile(recorded),
         )
     }
 

@@ -155,11 +155,20 @@ internal constructor(
     }
 
     internal fun currentEntry(request: BrowserUserActionRequest): BrowserActionEntry? =
-        reconcile(rawEntry(entries.value, request), history?.value)
+        reconcile(
+            rawEntry(entries.value, request),
+            history?.value?.takeIf { it.thread?.id == request.threadId }?.transcript?.inputReceipts,
+        )
 
     internal fun observe(request: BrowserUserActionRequest): Flow<BrowserActionEntry?> {
         val base = entries.map { rawEntry(it, request) }.distinctUntilChanged()
-        return history?.let { combine(base, it, ::reconcile).distinctUntilChanged() } ?: base
+        val receipts =
+            history
+                ?.map {
+                    it.takeIf { ui -> ui.thread?.id == request.threadId }?.transcript?.inputReceipts
+                }
+                ?.distinctUntilChanged()
+        return receipts?.let { combine(base, it, ::reconcile).distinctUntilChanged() } ?: base
     }
 
     private fun rawEntry(
@@ -173,12 +182,11 @@ internal constructor(
 
     private fun reconcile(
         entry: BrowserActionEntry?,
-        ui: ConversationUiState?,
+        receipts: Map<String, FollowupDelivery>?,
     ): BrowserActionEntry? {
         if (entry == null || entry.terminalProblem) return entry
         val eventId = entry.followupEventId ?: return entry
-        val recorded =
-            entry.followup.reconcile(continuation.recorded(entry.request.threadId, eventId, ui))
+        val recorded = entry.followup.reconcile(receipts?.get(eventId))
         if (recorded == entry.followup) return entry
         return entry.copy(
             followup = recorded,

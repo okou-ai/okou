@@ -334,10 +334,21 @@ class ConversationConnectorAuthorizationTest {
                     runCurrent()
                     assertEquals(beforeUnrelated, emissions.size)
 
+                    history.value =
+                        historyWithInput(
+                            "01a24a49-3810-796a-a869-67ff8a19c3ff",
+                            cardA,
+                            FollowupDelivery.Revoked,
+                        )
+                    runCurrent()
+                    assertEquals(beforeUnrelated, emissions.size)
+                    assertEquals(FollowupState.Idle, model.currentCard(cardA).entry?.followup)
+
                     history.value = historyWithInput(threadId, cardA, FollowupDelivery.Revoked)
                     val settled =
                         model.observe(cardA).first { it.entry?.followup == FollowupState.Revoked }
                     assertEquals(ConnectorConversationModel.Phase.Applied, settled.entry?.phase)
+                    assertEquals(FollowupState.Revoked, model.currentCard(cardA).entry?.followup)
                     collector.cancel()
                 } finally {
                     store.close()
@@ -382,6 +393,19 @@ class ConversationConnectorAuthorizationTest {
                     }
                     runCurrent()
                     val baseline = emissions.size
+
+                    history.value =
+                        historyWithInput(
+                            "01a24a49-3810-796a-a869-67ff8a19c3ff",
+                            keyA.clientEventId,
+                            FollowupDelivery.Rejected,
+                        )
+                    runCurrent()
+                    assertEquals(baseline, emissions.size)
+                    assertEquals(
+                        FollowupState.Idle,
+                        model.currentCard(keyA, bankingRequest).followup,
+                    )
 
                     history.value =
                         historyWithInput(
@@ -484,6 +508,20 @@ class ConversationConnectorAuthorizationTest {
 
                     history.value =
                         historyWithInput(
+                            "01a24a49-3810-796a-a869-67ff8a19c3ff",
+                            action.callbackIds.success.clientEventId,
+                            FollowupDelivery.Revoked,
+                        )
+                    runCurrent()
+                    assertEquals(baseline, emissions.size)
+                    assertEquals(failed?.followup, model.currentEntry(requestA)?.followup)
+                    assertEquals(
+                        BrowserActionProblem.ReadFailed,
+                        model.currentEntry(requestA)?.problem,
+                    )
+
+                    history.value =
+                        historyWithInput(
                             requestA.threadId,
                             action.callbackIds.success.clientEventId,
                             FollowupDelivery.Revoked,
@@ -491,6 +529,8 @@ class ConversationConnectorAuthorizationTest {
                     val reconciled =
                         model.observe(requestA).first { it?.followup == FollowupState.Revoked }
                     assertNull(reconciled?.problem)
+                    assertEquals(FollowupState.Revoked, model.currentEntry(requestA)?.followup)
+                    assertNull(model.currentEntry(requestA)?.problem)
                     model.continueRequest(requestA)
                     runCurrent()
                     assertTrue(api.composer.requests.none { it.method == "POST" })
