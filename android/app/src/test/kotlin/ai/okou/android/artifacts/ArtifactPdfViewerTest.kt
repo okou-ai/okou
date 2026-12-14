@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.ChatListApiFixture
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
@@ -35,6 +36,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.ViewModelStore
 import androidx.pdf.PdfDocument
 import androidx.pdf.PdfPasswordException
 import androidx.pdf.RenderParams
@@ -827,6 +829,115 @@ internal class ArtifactPdfViewerTest {
             "Expected PdfDocument closed when disposed immediately after open completes",
             handle.closed.get(),
         )
+    }
+
+    @Test
+    fun missingOrCorruptLocalFileBeforeRemotePreviewLoadsFallsBackToRemotePdf() {
+        ChatListApiFixture().use { api ->
+            val owners = ViewModelStore()
+            val model = ArtifactCatalogModel(api.service.artifacts) { throw it }
+            owners.put("catalog", model)
+            try {
+                val missingChecked = CompletableDeferred<Unit>()
+                val missingLocal =
+                    object : java.io.File(temporary.root, "swept-before-preview.pdf") {
+                        override fun isFile(): Boolean {
+                            missingChecked.complete(Unit)
+                            return false
+                        }
+                    }
+                val corruptLocal =
+                    temporary.newFile("corrupt-before-preview.pdf").apply {
+                        writeText("corrupt-local")
+                    }
+                val corruptAttempted = CompletableDeferred<Unit>()
+                val remotePdf =
+                    temporary.newFile("healthy-remote.pdf").apply { writeText("%PDF-1.7 remote") }
+                val remoteHandle = FakePdfDocumentHandle(Uri.fromFile(remotePdf))
+                val item = ArtifactItem("pdf-fallback-1", "Sent.pdf", ArtifactKind.Pdf, null)
+                val previewState = mutableStateOf<ArtifactPreviewState?>(null)
+                val localState = mutableStateOf<java.io.File?>(missingLocal)
+                val opener = PdfDocumentOpener { _, uri, _ ->
+                    if (uri == Uri.fromFile(remotePdf)) {
+                        remoteHandle.document
+                    } else {
+                        corruptAttempted.complete(Unit)
+                        throw IOException("Unreadable local copy")
+                    }
+                }
+
+                attachRobolectricDisplay(compose.activity)
+                compose.setContent {
+                    CompositionLocalProvider(LocalPdfDocumentOpener provides opener) {
+                        OkouTheme {
+                            PdfViewerPage(
+                                preview = previewState.value,
+                                model = model,
+                                description = item.title,
+                                modifier = Modifier.fillMaxSize(),
+                                active = true,
+                                localFile = localState.value,
+                            )
+                        }
+                    }
+                }
+
+                // Missing local file on frame 1 (before preview loads) must not latch OpenFailed.
+                compose.waitUntil(5_000) { missingChecked.isCompleted }
+                compose.waitForIdle()
+                compose.onNodeWithText("Couldn’t open PDF").assertDoesNotExist()
+
+                compose.runOnIdle {
+                    previewState.value =
+                        ArtifactPreviewState(
+                            id = item.id,
+                            item = item,
+                            content =
+                                ArtifactContent.Pdf(
+                                    ArtifactPdfFile(
+                                        file = remotePdf,
+                                        cacheKey = "k-remote-1",
+                                        generation = 1L,
+                                        pin = { Closeable {} },
+                                        discardUnreadable = {},
+                                    ),
+                                ),
+                        )
+                }
+                compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
+
+                // Corrupt local file on frame 1 (before preview loads) must also fall back cleanly.
+                compose.runOnIdle {
+                    previewState.value = null
+                    localState.value = corruptLocal
+                }
+                compose.waitForIdle()
+                compose.waitUntil(5_000) { corruptAttempted.isCompleted }
+                compose.waitForIdle()
+                compose.onNodeWithText("Couldn’t open PDF").assertDoesNotExist()
+
+                compose.runOnIdle {
+                    previewState.value =
+                        ArtifactPreviewState(
+                            id = item.id,
+                            item = item,
+                            content =
+                                ArtifactContent.Pdf(
+                                    ArtifactPdfFile(
+                                        file = remotePdf,
+                                        cacheKey = "k-remote-2",
+                                        generation = 2L,
+                                        pin = { Closeable {} },
+                                        discardUnreadable = {},
+                                    ),
+                                ),
+                        )
+                }
+                compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
+            } finally {
+                owners.clear()
+            }
+        }
     }
 
     private fun findPdfView(view: View): PdfView? {

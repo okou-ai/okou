@@ -409,7 +409,7 @@ internal fun PdfViewerPage(
         }
         val readable = withContext(Dispatchers.IO) { file.isFile && file.canRead() }
         if (!readable) {
-            if (usingLocal && preview != null) {
+            if (usingLocal && (model != null || preview != null)) {
                 localFailed = true
             } else if (preview == null && model == null) {
                 loadState = PdfDocumentLoadState.LocalUnavailable
@@ -450,7 +450,7 @@ internal fun PdfViewerPage(
                 }
         } catch (_: Exception) {
             opened?.close()
-            if (usingLocal && preview != null) {
+            if (usingLocal && (model != null || preview != null)) {
                 localFailed = true
             } else {
                 if (pinnedSource != null && preview != null) {
