@@ -468,7 +468,7 @@ internal fun ConnectorAuthorizationSheet(
 }
 
 @Composable
-private fun ConnectorAuthorizationFeedback(problem: ConnectorProblem) {
+internal fun ConnectorAuthorizationFeedback(problem: ConnectorProblem) {
     val colors = MaterialTheme.colorScheme
     val color =
         when (problem) {
@@ -605,7 +605,7 @@ private fun ConnectorMethodFields(
 }
 
 @Composable
-private fun ConnectorAuthorizationAccount(label: String?) {
+internal fun ConnectorAuthorizationAccount(label: String?) {
     if (label != null)
         Text(
             label,
@@ -615,7 +615,7 @@ private fun ConnectorAuthorizationAccount(label: String?) {
 }
 
 @Composable
-private fun ConnectorInput(
+internal fun ConnectorInput(
     label: String,
     state: TextFieldState,
     readOnly: Boolean,

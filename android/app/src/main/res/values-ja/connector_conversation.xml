@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="chat_connector_service">コネクタ</string>
     <string name="chat_connector_member_approval">コネクタアカウントを承認</string>
     <string name="chat_connector_member_scope">この承認は、このワークスペースのすべてのチャットでこのアカウントに適用されます。</string>
     <string name="chat_connector_review_permissions">コネクタの権限を確認</string>

@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="chat_connector_service">連接器</string>
     <string name="chat_connector_member_approval">核准連接器帳號</string>
     <string name="chat_connector_member_scope">授權適用於此工作區中使用該帳號的所有聊天。</string>
     <string name="chat_connector_review_permissions">審查連接器權限</string>

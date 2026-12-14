@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="chat_connector_service">커넥터</string>
     <string name="chat_connector_member_approval">커넥터 계정 승인</string>
     <string name="chat_connector_member_scope">이 승인은 이 워크스페이스에서 이 계정을 사용하는 모든 채팅에 적용됩니다.</string>
     <string name="chat_connector_review_permissions">커넥터 권한 검토</string>

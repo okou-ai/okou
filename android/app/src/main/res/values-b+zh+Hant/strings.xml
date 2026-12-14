@@ -161,8 +161,6 @@
     <string name="chat_followup_rejected">後續訊息已遭拒絕</string>
     <string name="chat_followup_revoked">後續訊息已撤回</string>
     <string name="chat_remote_cancelled">已取消請求</string>
-    <string name="chat_remote_browser_handoff">在瀏覽器中完成 %1$s 授權。</string>
-    <string name="chat_continue_authorization">繼續授權</string>
     <string name="conversation_browser_session_title">雲端瀏覽器</string>
     <string name="conversation_browser_session_live">執行中</string>
     <string name="conversation_browser_session_stopped">已停止</string>

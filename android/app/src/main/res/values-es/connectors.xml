@@ -143,4 +143,5 @@
     <string name="connector_access_allow_hour">Permitir durante 1 h</string>
     <string name="connector_access_allow_day">Permitir durante 24 h</string>
     <string name="connector_access_allow_week">Permitir durante 7 días</string>
+    <string name="connector_field_configured">Configurado</string>
 </resources>

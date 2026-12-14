@@ -17,9 +17,12 @@ internal enum class ConversationAuthorizationOwner {
 internal class ConversationConnectorAuthorization(internal val connector: ConnectorModel) {
     private val mutableOwner = MutableStateFlow<ConversationAuthorizationOwner?>(null)
     val owner: StateFlow<ConversationAuthorizationOwner?> = mutableOwner.asStateFlow()
+    private var customCanDismiss: (() -> Boolean)? = null
 
     val canDismiss: Boolean
-        get() = connector.uiState.value.action?.canDismissConversationPanel != false
+        get() =
+            (customCanDismiss?.invoke() ?: true) &&
+                connector.uiState.value.action?.canDismissConversationPanel != false
 
     fun isOwnedBy(requester: ConversationAuthorizationOwner): Boolean =
         mutableOwner.value == requester
@@ -32,15 +35,30 @@ internal class ConversationConnectorAuthorization(internal val connector: Connec
     fun tryAcquire(requester: ConversationAuthorizationOwner, slug: String): Boolean {
         if (!isAvailableFor(requester)) return false
         mutableOwner.value = requester
+        customCanDismiss = null
         connector.dismissAction()
         connector.setOpen(true, loadBrowse = false)
         connector.select(slug)
         return true
     }
 
+    fun tryAcquireCustom(
+        requester: ConversationAuthorizationOwner,
+        canDismiss: () -> Boolean,
+    ): Boolean {
+        if (!isAvailableFor(requester)) return false
+        mutableOwner.value = requester
+        customCanDismiss = canDismiss
+        connector.setOpen(false)
+        connector.dismissAction()
+        connector.select(null)
+        return true
+    }
+
     fun release(requester: ConversationAuthorizationOwner) {
         if (mutableOwner.value != requester) return
         mutableOwner.value = null
+        customCanDismiss = null
         connector.setOpen(false)
         connector.dismissAction()
         connector.select(null)

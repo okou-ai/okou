@@ -163,8 +163,6 @@
     <string name="chat_followup_rejected">Messaggio di seguito rifiutato</string>
     <string name="chat_followup_revoked">Messaggio di seguito ritirato</string>
     <string name="chat_remote_cancelled">Richiesta annullata</string>
-    <string name="chat_remote_browser_handoff">Autorizza %1$s nel browser.</string>
-    <string name="chat_continue_authorization">Continua con l’autorizzazione</string>
     <string name="conversation_browser_session_title">Browser cloud</string>
     <string name="conversation_browser_session_live">Attivo</string>
     <string name="conversation_browser_session_stopped">Arrestato</string>

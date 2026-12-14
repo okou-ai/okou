@@ -7,6 +7,8 @@ import ai.okou.android.api.isTransientApiFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.chat.ConnectorConversationAction.Authorize
+import ai.okou.android.chat.ConnectorConversationAction.CustomConnect
+import ai.okou.android.chat.ConnectorConversationAction.CustomReconnect
 import ai.okou.android.chat.ConnectorConversationAction.MemberApproval
 import ai.okou.android.chat.ConnectorConversationAction.Permissions
 import ai.okou.android.connectors.ConnectorAction
@@ -17,12 +19,17 @@ import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorPermissionGrant
 import ai.okou.android.connectors.ConnectorResult
 import ai.okou.android.connectors.ConnectorService
+import ai.okou.android.connectors.CustomConnectorAccountReview
+import ai.okou.android.connectors.CustomConnectorAuthorization
+import ai.okou.android.connectors.CustomConnectorDefinition
 import ai.okou.android.connectors.MemberApprovalReview
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import java.util.Locale
 import java.util.UUID
 import kotlin.time.Clock
 import kotlin.time.Instant
+import kotlin.time.TimeSource
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -67,9 +74,13 @@ internal constructor(
     private val clock: Clock = Clock.System,
     permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
     private val onPermissionsChanged: (String) -> Unit = {},
+    monotonicClock: TimeSource = TimeSource.Monotonic,
 ) : ViewModel() {
     internal val authorization: ConnectorModel
         get() = overlayAuthorization.connector
+
+    internal val customAuthorization =
+        CustomConnectorAuthorization(service, viewModelScope, ::report, monotonicClock)
 
     internal enum class Phase {
         Initial,
@@ -101,7 +112,10 @@ internal constructor(
         val followup: FollowupState = FollowupState.Idle,
         val label: String? = null,
         val icon: ConnectorBrandIcon? = null,
+        val customIconDataUrl: String? = null,
         val account: ConnectorConnectionReview? = null,
+        val customConnector: CustomConnectorDefinition? = null,
+        val customAccount: CustomConnectorAccountReview? = null,
         val member: MemberApprovalReview? = null,
         val permissions: List<PermissionRow> = emptyList(),
         val selectedDuration: PermissionDuration? = null,
@@ -141,6 +155,7 @@ internal constructor(
         val entryId: String,
         val connectionId: String?,
         val presented: Boolean = true,
+        val custom: Boolean = false,
     ) {
         fun canReopen(id: String): Boolean = !presented && entryId == id
     }
@@ -226,13 +241,27 @@ internal constructor(
                     val matches =
                         when (val action = entry.request.action) {
                             is Authorize -> action.slug in change.connectorSlugs
+                            is CustomConnect ->
+                                change.connectorAccountAccess ||
+                                    action.slug in change.connectorSlugs ||
+                                    entry.customConnector?.id?.let {
+                                        "custom:${it.lowercase(Locale.ROOT)}" in
+                                            change.connectorSlugs
+                                    } == true
+                            is CustomReconnect ->
+                                change.connectorAccountAccess ||
+                                    "custom:${action.customConnectorId}" in change.connectorSlugs ||
+                                    entry.customConnector?.slug?.let {
+                                        it in change.connectorSlugs
+                                    } == true
                             is MemberApproval ->
                                 change.connectorAccountAccess ||
-                                    !action.custom && action.connector in change.connectorSlugs
+                                    if (action.custom)
+                                        "custom:${action.connector}" in change.connectorSlugs
+                                    else action.connector in change.connectorSlugs
                             is Permissions ->
                                 change.connectorPermissions ||
                                     action.items.any { it.slug in change.connectorSlugs }
-                            is ConnectorConversationAction.Browser -> false
                         }
                     if (change.resync || matches) prepare(id, entry.request)
                 }
@@ -270,7 +299,7 @@ internal constructor(
                 if (!overlayAuthorization.isOwnedBy(ConversationAuthorizationOwner.ConnectorCard)) {
                     return@collect
                 }
-                val panel = mutable.value.authorizing ?: return@collect
+                val panel = mutable.value.authorizing?.takeIf { !it.custom } ?: return@collect
                 val id = panel.entryId
                 val entry = mutable.value.entries[id] ?: return@collect
                 val requested = entry.request.action as? Authorize ?: return@collect
@@ -291,6 +320,35 @@ internal constructor(
                     }
                     pruneInactive(id)
                 } else if (!panel.presented) {
+                    closeAuthorization()
+                }
+            }
+        }
+        viewModelScope.launch {
+            customAuthorization.state.collect { snapshot ->
+                if (!overlayAuthorization.isOwnedBy(ConversationAuthorizationOwner.ConnectorCard)) {
+                    return@collect
+                }
+                val panel = mutable.value.authorizing?.takeIf { it.custom } ?: return@collect
+                val id = panel.entryId
+                val entry = mutable.value.entries[id] ?: return@collect
+                val action = entry.request.action
+                if (action !is CustomConnect && action !is CustomReconnect) return@collect
+                val connectionId = snapshot?.authorizedConnectionId
+                if (
+                    connectionId != null &&
+                        (panel.connectionId == null ||
+                            connectionId.equals(panel.connectionId, ignoreCase = true))
+                ) {
+                    clearAuthorizationPanel()
+                    val confirmed = entry.copy(connectedAccountId = connectionId)
+                    if (action is CustomConnect && entry.request.prompt != null) {
+                        complete(id, confirmed, recheck = true)
+                    } else {
+                        complete(id, confirmed)
+                    }
+                    pruneInactive(id)
+                } else if (!panel.presented && customAuthorization.canDismiss) {
                     closeAuthorization()
                 }
             }
@@ -393,8 +451,62 @@ internal constructor(
                                                 },
                                         )
                                     } ?: entry.copy(phase = Phase.Unavailable)
-                                is ConnectorConversationAction.Browser ->
-                                    entry.copy(phase = Phase.Unavailable)
+                                is CustomConnect -> {
+                                    val connector = service.customConnectorBySlug(action.slug)
+                                    if (connector == null) {
+                                        entry.copy(phase = Phase.Unavailable)
+                                    } else if (connector.integrationManaged) {
+                                        connector.requireManagedStatus()
+                                        entry.copy(
+                                            phase = Phase.Ready,
+                                            label = connector.displayName,
+                                            customIconDataUrl = connector.iconDataUrl,
+                                            customConnector = connector,
+                                            customAccount = null,
+                                            defaultAccountMismatch = false,
+                                        )
+                                    } else {
+                                        val account =
+                                            service.customConnection(
+                                                connector.id,
+                                                connectionId = null,
+                                            )
+                                        entry.copy(
+                                            phase = Phase.Ready,
+                                            label = connector.displayName,
+                                            customIconDataUrl = connector.iconDataUrl,
+                                            customConnector = connector,
+                                            customAccount = account,
+                                            defaultAccountMismatch =
+                                                entry.defaultAccountMismatch && account != null,
+                                        )
+                                    }
+                                }
+                                is CustomReconnect -> {
+                                    val connector =
+                                        service.customConnectorById(action.customConnectorId)
+                                    if (connector == null || connector.integrationManaged) {
+                                        entry.copy(phase = Phase.Unavailable)
+                                    } else {
+                                        val account =
+                                            service.customConnection(
+                                                connector.id,
+                                                action.connectionId,
+                                            )
+                                        if (account == null) {
+                                            entry.copy(phase = Phase.Unavailable)
+                                        } else {
+                                            entry.copy(
+                                                phase = Phase.Ready,
+                                                label = connector.displayName,
+                                                customIconDataUrl = connector.iconDataUrl,
+                                                customConnector = connector,
+                                                customAccount = account,
+                                                defaultAccountMismatch = false,
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -584,6 +696,166 @@ internal constructor(
         }
     }
 
+    internal fun openCustomAuthorization(
+        id: String,
+        reviewedConnector: CustomConnectorDefinition?,
+        reviewedAccount: CustomConnectorAccountReview?,
+    ) {
+        val entry = mutable.value.entries[id] ?: return
+        val action = entry.request.action
+        if (action !is CustomConnect && action !is CustomReconnect) return
+        if (
+            entry.phase != Phase.Ready ||
+                entry.followup != FollowupState.Idle ||
+                entry.customConnector != reviewedConnector ||
+                entry.customAccount != reviewedAccount
+        ) {
+            return
+        }
+        val alreadyConnectedWithoutPrompt =
+            action is CustomConnect &&
+                entry.request.prompt == null &&
+                (if (reviewedConnector?.integrationManaged == true)
+                    reviewedConnector.managedStatus?.connected == true
+                else reviewedAccount?.connected == true)
+        if (alreadyConnectedWithoutPrompt) return
+
+        val panel = mutable.value.authorizing
+        if (panel != null) {
+            if (panel.canReopen(id))
+                mutable.update { it.copy(authorizing = panel.copy(presented = true)) }
+            return
+        }
+        if (!overlayAuthorization.isAvailableFor(ConversationAuthorizationOwner.ConnectorCard)) {
+            return
+        }
+        val navigationEpoch = authorizationNavigationEpoch
+        put(id, entry.copy(phase = Phase.Reading))
+        val actionId = id.takeIf { entry.request.prompt != null }
+        continuation.launchWithReceipt(viewModelScope, entry.request.threadId, actionId) { input ->
+            try {
+                input?.receipt()?.let { delivery ->
+                    put(
+                        id,
+                        entry.copy(phase = Phase.Applied, followup = delivery.toFollowupState()),
+                    )
+                    return@launchWithReceipt
+                }
+                val connector =
+                    when (action) {
+                        is CustomConnect -> service.customConnectorBySlug(action.slug)
+                        is CustomReconnect -> service.customConnectorById(action.customConnectorId)
+                    }
+                if (
+                    connector == null || (action is CustomReconnect && connector.integrationManaged)
+                ) {
+                    put(id, entry.copy(phase = Phase.Unavailable))
+                    return@launchWithReceipt
+                }
+                val managedStatus =
+                    if (connector.integrationManaged) connector.requireManagedStatus() else null
+                val account =
+                    if (connector.integrationManaged) null
+                    else
+                        service.customConnection(
+                            connector.id,
+                            (action as? CustomReconnect)?.connectionId,
+                        )
+                if (action is CustomReconnect && account == null) {
+                    put(id, entry.copy(phase = Phase.Unavailable))
+                    return@launchWithReceipt
+                }
+                val updated =
+                    entry.copy(
+                        phase = Phase.Ready,
+                        label = connector.displayName,
+                        customIconDataUrl = connector.iconDataUrl,
+                        customConnector = connector,
+                        customAccount = account,
+                        defaultAccountMismatch = false,
+                    )
+                input?.capture()?.let { delivery ->
+                    put(
+                        id,
+                        updated.copy(phase = Phase.Applied, followup = delivery.toFollowupState()),
+                    )
+                    return@launchWithReceipt
+                }
+                if (action is CustomConnect) {
+                    val statusChanged =
+                        if (connector.integrationManaged) {
+                            reviewedConnector?.integrationManaged != true ||
+                                reviewedConnector.managedStatus?.connected !=
+                                    managedStatus?.connected
+                        } else {
+                            reviewedConnector?.integrationManaged == true ||
+                                reviewedAccount != account
+                        }
+                    if (statusChanged) {
+                        put(id, updated)
+                        return@launchWithReceipt
+                    }
+                    val isConnected =
+                        if (connector.integrationManaged) managedStatus?.connected == true
+                        else account?.connected == true
+                    if (isConnected) {
+                        val confirmedId =
+                            if (connector.integrationManaged) managedStatus?.connectedAccountId
+                            else account?.id
+                        complete(id, updated.copy(connectedAccountId = confirmedId))
+                        return@launchWithReceipt
+                    }
+                }
+                put(id, updated)
+                val latest = mutable.value.entries[id]
+                if (
+                    latest?.phase != Phase.Ready ||
+                        latest.followup != FollowupState.Idle ||
+                        navigationEpoch != authorizationNavigationEpoch ||
+                        mutable.value.authorizing != null
+                ) {
+                    return@launchWithReceipt
+                }
+                val targetConnectionId =
+                    when (action) {
+                        is CustomReconnect -> action.connectionId
+                        is CustomConnect -> if (connector.integrationManaged) null else account?.id
+                    }
+                if (
+                    !overlayAuthorization.tryAcquireCustom(
+                        ConversationAuthorizationOwner.ConnectorCard,
+                        customAuthorization::canDismiss,
+                    )
+                ) {
+                    return@launchWithReceipt
+                }
+                customAuthorization.open(connector, account, targetConnectionId)
+                mutable.update {
+                    it.copy(
+                        authorizing =
+                            AuthorizationPanel(
+                                id,
+                                targetConnectionId,
+                                presented = true,
+                                custom = true,
+                            ),
+                    )
+                }
+            } catch (error: ApiFailure) {
+                put(
+                    id,
+                    entry.copy(
+                        phase =
+                            if (error.targetUnavailable()) Phase.Unavailable else Phase.ReadFailed,
+                    ),
+                )
+                report(error)
+            } finally {
+                drainRefresh(id, entry.request)
+            }
+        }
+    }
+
     internal fun closeAuthorization() {
         if (
             overlayAuthorization.isOwnedBy(ConversationAuthorizationOwner.ConnectorCard) &&
@@ -596,6 +868,7 @@ internal constructor(
     }
 
     private fun clearAuthorizationPanel() {
+        customAuthorization.clear()
         mutable.update { it.copy(authorizing = null) }
         overlayAuthorization.release(ConversationAuthorizationOwner.ConnectorCard)
     }
@@ -638,7 +911,13 @@ internal constructor(
     private suspend fun memberConnectorBranding(entry: Entry, action: MemberApproval): Entry =
         try {
             if (action.custom) {
-                entry.copy(label = actions.customConnectorName(action.connector))
+                val branding = actions.customConnectorBranding(action.connector)
+                if (branding != null) {
+                    entry.copy(
+                        label = branding.displayName,
+                        customIconDataUrl = branding.iconDataUrl,
+                    )
+                } else entry
             } else {
                 val connector = service.detail(action.connector).entry
                 entry.copy(label = connector.name, icon = connector.icon)
@@ -832,6 +1111,79 @@ internal constructor(
                             action.connectionId == null &&
                                 account != null &&
                                 account.id != entry.connectedAccountId,
+                    )
+                else -> entry.copy(phase = Phase.Unavailable, followup = FollowupState.Idle)
+            }
+        }
+        if (action is CustomConnect || action is CustomReconnect) {
+            val connector =
+                when (action) {
+                    is CustomConnect -> service.customConnectorBySlug(action.slug)
+                    is CustomReconnect -> service.customConnectorById(action.customConnectorId)
+                }
+            if (connector == null || (action is CustomReconnect && connector.integrationManaged)) {
+                return entry.copy(phase = Phase.Unavailable, followup = FollowupState.Idle)
+            }
+            if (connector.integrationManaged) {
+                val status = connector.requireManagedStatus()
+                val expected = entry.connectedAccountId
+                val matches =
+                    status.connected &&
+                        (expected == null ||
+                            status.connectedAccountId == null ||
+                            status.connectedAccountId.equals(expected, ignoreCase = true))
+                return if (matches) {
+                    entry.copy(
+                        phase = Phase.Applied,
+                        followup = FollowupState.Sending,
+                        label = connector.displayName,
+                        customIconDataUrl = connector.iconDataUrl,
+                        customConnector = connector,
+                        customAccount = null,
+                    )
+                } else {
+                    entry.copy(
+                        phase = Phase.Ready,
+                        followup = FollowupState.Idle,
+                        label = connector.displayName,
+                        customIconDataUrl = connector.iconDataUrl,
+                        customConnector = connector,
+                        customAccount = null,
+                        connectedAccountId = null,
+                        defaultAccountMismatch =
+                            status.connected &&
+                                expected != null &&
+                                status.connectedAccountId != null &&
+                                !status.connectedAccountId.equals(expected, ignoreCase = true),
+                    )
+                }
+            }
+            val targetConnectionId = (action as? CustomReconnect)?.connectionId
+            val account = service.customConnection(connector.id, targetConnectionId)
+            return when {
+                account?.connected == true &&
+                    account.id.equals(entry.connectedAccountId, ignoreCase = true) ->
+                    entry.copy(
+                        phase = Phase.Applied,
+                        followup = FollowupState.Sending,
+                        label = connector.displayName,
+                        customIconDataUrl = connector.iconDataUrl,
+                        customConnector = connector,
+                        customAccount = account,
+                    )
+                action is CustomConnect || account?.connected == false ->
+                    entry.copy(
+                        phase = Phase.Ready,
+                        followup = FollowupState.Idle,
+                        label = connector.displayName,
+                        customIconDataUrl = connector.iconDataUrl,
+                        customConnector = connector,
+                        customAccount = account,
+                        connectedAccountId = null,
+                        defaultAccountMismatch =
+                            action is CustomConnect &&
+                                account != null &&
+                                !account.id.equals(entry.connectedAccountId, ignoreCase = true),
                     )
                 else -> entry.copy(phase = Phase.Unavailable, followup = FollowupState.Idle)
             }

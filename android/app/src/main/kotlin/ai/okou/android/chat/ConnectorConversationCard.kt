@@ -5,6 +5,8 @@ import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.chat.ConnectorConversationAction.Authorize
+import ai.okou.android.chat.ConnectorConversationAction.CustomConnect
+import ai.okou.android.chat.ConnectorConversationAction.CustomReconnect
 import ai.okou.android.chat.ConnectorConversationAction.MemberApproval
 import ai.okou.android.chat.ConnectorConversationAction.Permissions
 import ai.okou.android.chat.ConnectorConversationModel.Phase
@@ -12,6 +14,8 @@ import ai.okou.android.connectors.ConnectorAuthorizationSheet
 import ai.okou.android.connectors.ConnectorMark
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorPolicyMenuRow
+import ai.okou.android.connectors.CustomConnectorAuthorizationHost
+import ai.okou.android.connectors.CustomConnectorMark
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -44,33 +48,10 @@ internal val LocalConnectorConversation =
 internal fun ConnectorConversationCard(
     block: ConversationActionBlock.Connector,
     messageKey: String,
-    focusKey: String,
-    links: ConversationLinkActions?,
     modifier: Modifier,
 ) {
     val request = block.request
     val action = request.action
-    if (action is ConnectorConversationAction.Browser) {
-        val target = conversationLink(block.originalUrl) as? ConversationLink.Web
-        val title =
-            if (action.reconnect) R.string.connector_reauthorize else R.string.connector_connect
-        FailureFeedbackCard(title, modifier) {
-            ConversationActionText(
-                stringResource(
-                    R.string.chat_remote_browser_handoff,
-                    stringResource(R.string.chat_connector_service),
-                ),
-            )
-            if (target != null && links?.canOpen(target) == true) {
-                ConversationActionButtons {
-                    Button(onClick = { links.open(target, focusKey) }) {
-                        Text(stringResource(R.string.chat_continue_authorization))
-                    }
-                }
-            }
-        }
-        return
-    }
     val model = LocalConnectorConversation.current
     if (model == null) {
         ConversationActionWithoutModel(modifier)
@@ -90,16 +71,33 @@ internal fun ConnectorConversationCard(
         return
     }
     val account = entry?.account
+    val isAuthorization =
+        action is Authorize || action is CustomConnect || action is CustomReconnect
     val reuseAccount =
-        action is Authorize && action.connectionId == null && account?.connected == true
+        when (action) {
+            is Authorize -> action.connectionId == null && account?.connected == true
+            is CustomConnect ->
+                if (entry?.customConnector?.integrationManaged == true)
+                    entry.customConnector.managedStatus?.connected == true
+                else entry?.customAccount?.connected == true
+            else -> false
+        }
     val title =
         when (action) {
             is Authorize ->
                 if (action.connectionId != null || account?.connected == false)
                     R.string.connector_reauthorize
                 else R.string.connector_connect
+            is CustomConnect ->
+                if (
+                    entry?.customConnector?.integrationManaged != true &&
+                        entry?.customAccount?.connected == false
+                )
+                    R.string.connector_reauthorize
+                else R.string.connector_connect
+            is CustomReconnect -> R.string.connector_reauthorize
             is MemberApproval -> R.string.chat_connector_member_approval
-            else -> R.string.chat_connector_review_permissions
+            is Permissions -> R.string.chat_connector_review_permissions
         }
     val phase = entry?.phase ?: Phase.Initial
     val followup = entry?.followup ?: FollowupState.Idle
@@ -137,6 +135,50 @@ internal fun ConnectorConversationCard(
                     )
                 }
             }
+            is CustomConnect,
+            is CustomReconnect -> {
+                val connector = entry?.customConnector
+                val displayName =
+                    entry?.label
+                        ?: when (action) {
+                            is CustomConnect -> action.slug
+                            is CustomReconnect -> action.customConnectorId
+                        }
+                val iconId =
+                    connector?.id
+                        ?: when (action) {
+                            is CustomConnect -> action.slug
+                            is CustomReconnect -> action.customConnectorId
+                        }
+                Row(
+                    Modifier.padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    CustomConnectorMark(
+                        id = iconId,
+                        displayName = displayName,
+                        iconDataUrl = entry?.customIconDataUrl,
+                        size = 24.dp,
+                    )
+                    Text(displayName, style = MaterialTheme.typography.bodyMedium)
+                }
+                entry?.customAccount?.label?.let { ConversationActionText(it) }
+                if (
+                    reuseAccount &&
+                        followup == FollowupState.Idle &&
+                        (phase == Phase.Ready || phase == Phase.Reading)
+                ) {
+                    ConversationActionText(stringResource(R.string.connector_connected))
+                }
+                if (entry?.defaultAccountMismatch == true) {
+                    RecoveryNote(
+                        stringResource(R.string.chat_connector_default_account_changed),
+                        error = true,
+                        announced = true,
+                    )
+                }
+            }
             is MemberApproval -> {
                 val name = entry?.label ?: action.connector.takeUnless { action.custom }
                 if (name != null) {
@@ -144,7 +186,16 @@ internal fun ConnectorConversationCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        entry?.icon?.let { ConnectorMark(it, 24.dp) }
+                        if (action.custom) {
+                            CustomConnectorMark(
+                                id = action.connector,
+                                displayName = name,
+                                iconDataUrl = entry?.customIconDataUrl,
+                                size = 24.dp,
+                            )
+                        } else {
+                            entry?.icon?.let { ConnectorMark(it, 24.dp) }
+                        }
                         Text(name, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
@@ -194,7 +245,6 @@ internal fun ConnectorConversationCard(
                     )
                 }
             }
-            is ConnectorConversationAction.Browser -> Unit
         }
         val status =
             when {
@@ -210,7 +260,7 @@ internal fun ConnectorConversationCard(
                         Phase.ReadFailed -> R.string.chat_remote_check_failed
                         Phase.ApplyFailed -> R.string.chat_connector_apply_failed
                         Phase.Applied ->
-                            if (action is Authorize) R.string.connector_connected
+                            if (isAuthorization) R.string.connector_connected
                             else R.string.chat_connector_saved
                         Phase.CheckingPolicy -> R.string.chat_remote_checking
                         Phase.Applying -> R.string.chat_connector_saving
@@ -240,14 +290,16 @@ internal fun ConnectorConversationCard(
                         phase == Phase.ApplyFailed ||
                         phase == Phase.Reading && hasDetails) ->
                     when (action) {
-                        is Authorize ->
+                        is Authorize,
+                        is CustomConnect,
+                        is CustomReconnect ->
                             if (reuseAccount)
                                 R.string.chat_connector_continue.takeIf { request.prompt != null }
                             else title
                         is MemberApproval ->
                             if (entry?.needsPolicyChange == true) R.string.chat_remote_allow
                             else R.string.chat_connector_continue
-                        else -> R.string.chat_connector_review
+                        is Permissions -> R.string.chat_connector_review
                     }
                 else -> null
             }
@@ -255,15 +307,21 @@ internal fun ConnectorConversationCard(
             ConversationActionButtons {
                 Button(
                     onClick = {
-                        when {
-                            action is Authorize -> model.openAuthorization(id, account)
-                            action is MemberApproval -> entry?.let { model.confirmPolicy(id, it) }
-                            action is Permissions -> review = true
+                        when (action) {
+                            is Authorize -> model.openAuthorization(id, account)
+                            is CustomConnect,
+                            is CustomReconnect ->
+                                model.openCustomAuthorization(
+                                    id,
+                                    entry?.customConnector,
+                                    entry?.customAccount,
+                                )
+                            is MemberApproval -> entry?.let { model.confirmPolicy(id, it) }
+                            is Permissions -> review = true
                         }
                     },
                     enabled =
-                        phase != Phase.Reading &&
-                            (action !is Authorize || card.canOpenAuthorization),
+                        phase != Phase.Reading && (!isAuthorization || card.canOpenAuthorization),
                 ) {
                     Text(stringResource(button))
                 }
@@ -304,14 +362,24 @@ internal fun ConnectorConversationAuthorizationHost(model: ConnectorConversation
     val snapshot by model.state.collectAsStateWithLifecycle()
     val panel = snapshot.authorizing ?: return
     val key = panel.entryId
-    val request = snapshot.entries[key]?.request?.action as? Authorize ?: return
-    ConnectorAccountAuthorizationHost(
-        model.authorization,
-        request.slug,
-        panel.connectionId,
-        model::closeAuthorization,
-        presented = panel.presented,
-    )
+    when (val request = snapshot.entries[key]?.request?.action) {
+        is Authorize ->
+            ConnectorAccountAuthorizationHost(
+                model.authorization,
+                request.slug,
+                panel.connectionId,
+                model::closeAuthorization,
+                presented = panel.presented,
+            )
+        is CustomConnect,
+        is CustomReconnect ->
+            CustomConnectorAuthorizationHost(
+                model.customAuthorization,
+                model::closeAuthorization,
+                presented = panel.presented,
+            )
+        else -> Unit
+    }
 }
 
 @Composable

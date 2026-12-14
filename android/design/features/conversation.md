@@ -727,28 +727,28 @@ area. For the first read of recovery details, use the
 verification and continuation in progress, and `Error` for confirmed
 recovery-operation failure.
 
-| Confirmed failure                                       | Explanation and available action                                                                                                       |
-| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Execution timeout                                       | Time limit reached. Keep produced content and offer Continue.                                                                          |
-| Reply length limit                                      | Reply reached the output limit before finishing. Continue.                                                                             |
-| Run storage full                                        | This run cannot save further files. Retry.                                                                                             |
-| Run out of memory                                       | Work was interrupted. Keep produced content and offer Retry.                                                                           |
-| Codex temporarily unavailable                           | Explain temporary unavailability. Retry in the same chat.                                                                              |
-| Model rate limit or busy                                | Explain high requests or load. Retry or select an available replacement model.                                                         |
-| Model response or startup timeout                       | Explain which wait expired. Retry or change model.                                                                                     |
-| Provider temporary failure or request error             | Explain the confirmed provider condition. Retry or change model.                                                                       |
-| Reply interrupted                                       | Explain the disconnect and keep generated content. Retry or change model.                                                              |
-| Selected model unavailable or restricted                | Select an eligible model. Expose Retry after saving an available replacement.                                                          |
-| Usage limit on model account                            | Show affected account, known renewal time and eligible reset counts. Change model or, if confirmed eligible, Reset usage and continue. |
-| Provider account out of quota                           | Explain provider quota and open Model accounts.                                                                                        |
-| Model account credential expired                        | Explain reconnection and open Model accounts.                                                                                          |
-| Okou credits insufficient                               | Show known balance and open Credits.                                                                                                   |
+| Confirmed failure                                       | Explanation and available action                                                                                                            |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Execution timeout                                       | Time limit reached. Keep produced content and offer Continue.                                                                               |
+| Reply length limit                                      | Reply reached the output limit before finishing. Continue.                                                                                  |
+| Run storage full                                        | This run cannot save further files. Retry.                                                                                                  |
+| Run out of memory                                       | Work was interrupted. Keep produced content and offer Retry.                                                                                |
+| Codex temporarily unavailable                           | Explain temporary unavailability. Retry in the same chat.                                                                                   |
+| Model rate limit or busy                                | Explain high requests or load. Retry or select an available replacement model.                                                              |
+| Model response or startup timeout                       | Explain which wait expired. Retry or change model.                                                                                          |
+| Provider temporary failure or request error             | Explain the confirmed provider condition. Retry or change model.                                                                            |
+| Reply interrupted                                       | Explain the disconnect and keep generated content. Retry or change model.                                                                   |
+| Selected model unavailable or restricted                | Select an eligible model. Expose Retry after saving an available replacement.                                                               |
+| Usage limit on model account                            | Show affected account, known renewal time and eligible reset counts. Change model or, if confirmed eligible, Reset usage and continue.      |
+| Provider account out of quota                           | Explain provider quota and open Model accounts.                                                                                             |
+| Model account credential expired                        | Explain reconnection and open Model accounts.                                                                                               |
+| Okou credits insufficient                               | Show known balance and open Credits.                                                                                                        |
 | Claude terms required                                   | Offer `Open Claude` at the existing Claude destination. Follow the [external link rule](../shared/layout-and-navigation.md#external-links). |
-| Conversation or context length limit                    | Explain limit and offer New Chat through the normal flow.                                                                              |
-| Oversized input or image                                | Explain shrinking the message or replacing the image.                                                                                  |
-| Claude account verification required                    | Explain the required Anthropic verification.                                                                                           |
-| Safety refusal                                          | Explain that the model declined the request. The ordinary editor remains available for a revised message.                              |
-| Internal authorization failure, absent or unknown cause | Use generic run-incomplete explanation.                                                                                                |
+| Conversation or context length limit                    | Explain limit and offer New Chat through the normal flow.                                                                                   |
+| Oversized input or image                                | Explain shrinking the message or replacing the image.                                                                                       |
+| Claude account verification required                    | Explain the required Anthropic verification.                                                                                                |
+| Safety refusal                                          | Explain that the model declined the request. The ordinary editor remains available for a revised message.                                   |
+| Internal authorization failure, absent or unknown cause | Use generic run-incomplete explanation.                                                                                                     |
 
 Retry and Continue both send one continuation instruction in the same
 chat through ordinary [send and queue](composer.md#send-and-queue). Keep
@@ -1762,8 +1762,9 @@ retired token or authorization ID.
 ### Connector and permission requests
 
 Show native connect and reconnect [conversation action
-cards](#conversation-action-cards) for builtin connectors. A connect card can
-continue with the healthy default account shown on the card.
+cards](#conversation-action-cards) for builtin and custom connectors. A connect
+card can continue with the healthy default account shown on the card (or the
+managed connection status on an integration-managed custom connector).
 Show `Connected` without a Continue action when the request has no follow-up.
 If a queued input appears before or during the card's status check, show it
 as sent until a final rejection or revocation arrives. A matching receipt
@@ -1772,15 +1773,30 @@ reconnect panel.
 Refresh mounted cards on return to the foreground, on a matching account
 change, and when realtime reconnects and needs to catch up.
 When a default account needs attention, authorize that account in
-the existing connector panel. Use its verified receipt and check that the same
-account is still the default before continuing a connect request. If it is
-not the default, explain the change beside the current account and wait for
+the connector panel (builtin or custom). Use its verified receipt and check that
+the same account is still the default before continuing a connect request. If it
+is not the default, explain the change beside the current account and wait for
 another explicit action. When verification needs to be retried, keep the
-originating panel open and keep its Verify action available. Title custom
-handoff cards `Connect account` or `Reauthorize` as appropriate. Open their
-original URLs and parameters using the
-[external link rule](../shared/layout-and-navigation.md#external-links).
-Label the action `Continue authorization`.
+originating panel open and keep its Verify action available. Coordinate builtin,
+custom, and mail-draft authorization panels exclusively through the shared
+conversation overlay lock so at most one panel owns the overlay at a time.
+
+For custom connector connect (`/_<slug>/connect`) and reconnect
+(`/custom:<uuid>/reconnect/<connectionId>`) cards, load definitions from
+`GET /api/custom-connectors` and support all declared auth modes (`oauth` and
+`automatic` via `POST /api/custom-connectors/:id/oauth2/start`, handling both
+provider browser authorization with OAuth completion polling and immediate
+`connected` receipts; `manual` and `none` via
+`PUT /api/custom-connectors/:id/values` with whitespace-stripped secrets,
+trimmed variables, required/configured indicators, `FLAG_SECURE` when any secret
+field is present, and in-memory field clearing on sheet dismissal). For
+integration-managed custom connectors (`oauthConfig.providerAdapter == "feishu"`),
+render targeted reconnect cards as `Action unavailable` and read connect status
+and completion directly from the connector's managed status fields without
+calling `/api/connector-accounts/connections`. Render custom connector
+`iconDataUrl` (validated PNG data URLs decoded off the main thread, falling back
+to a deterministic FNV-1a circular monogram on absence or decode failure) on
+custom connect, custom reconnect, and custom member-approval cards.
 
 Show the connector name and available brand mark, the account display name and
 a distinct email or username when available, and `Reauthorization required`
@@ -2108,6 +2124,17 @@ again. Keep the original follow-up text when retrying the same input.
   the conversation at that anchor. Compare remote-device approval links with
   and without a trailing slash. Both show the approval for the current chat.
   A Plan Upgrade link from a trusted platform host offers the upgrade action.
+- Test custom connector connect (`/_<slug>/connect`) and reconnect
+  (`/custom:<uuid>/reconnect/<connectionId>`) cards across `oauth` (browser
+  authorization + completion poll), `automatic` (immediate `connected` receipt),
+  `manual` (secret/variable inputs with `FLAG_SECURE`, obfuscation, configured
+  hints on reconnect, and clearing on dismissal), and `none` auth modes. Verify
+  integration-managed (`feishu`) custom reconnect shows `Action unavailable` and
+  connect uses managed status fields without account-list calls. Verify valid
+  PNG `iconDataUrl` rendering and deterministic monogram fallback on custom
+  connect, custom reconnect, and custom member-approval cards, exclusive overlay
+  locking with mail draft reconnect, and layout reachability at 320dp, 200% font
+  scale, and dark theme.
 - Open a reply with retired Desktop Shell and legacy Computer Use authorization
   links (bare relative and labeled absolute with a follow-up). Check that both
   cards show remote device guidance without controls. Verify that table labels
