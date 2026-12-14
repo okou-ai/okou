@@ -255,7 +255,7 @@ test("a late estimate appears on the next update even if the system clock went b
 test("an estimate without steps gives way to settled usage on completion", async () => {
   const service = await showEstimate("image", 150, 115);
   const pane = transcript(
-    await screen.findByText("Est. 1.5–3.5 min · 115 credits"),
+    await screen.findByText("Est. 2–4 min · 115 credits"),
   );
   expect(within(pane).getByText(/^Working for /u)).toBeVisible();
   expect(historyControls(pane)).toHaveLength(0);
@@ -291,8 +291,8 @@ test.each(["limited-free-1", "team"] as const)(
   },
 );
 test.each([
-  { kind: "image", seconds: 150, credits: 115, range: "1.5–3.5 min" },
-  { kind: "image", seconds: 450, credits: 315, range: "6.5–8.5 min" },
+  { kind: "image", seconds: 150, credits: 115, range: "2–4 min" },
+  { kind: "image", seconds: 450, credits: 315, range: "7–9 min" },
   { kind: "website", seconds: 480, credits: 120, range: "7–9 min" },
 ] as const)(
   "Pro Auto $kind estimates show $range and $credits credits",
@@ -307,7 +307,7 @@ test("long runs keep the work timer without an expired estimate or a details but
   await showEstimate("image", 150, 115, 330);
   const pane = transcript(await screen.findByText("Choosing a palette"));
   expect(within(pane).getByText(/^Working for /u)).toBeVisible();
-  expect(within(pane).queryByText(/1.5–3.5 min/u)).toBeNull();
+  expect(within(pane).queryByText(/^Est[.] /u)).toBeNull();
   expect(queryButton("Task details", pane)).toBeNull();
 });
 test("live work history expands inline even when diagnostics are unavailable", async () => {
