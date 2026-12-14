@@ -3104,6 +3104,9 @@
     "memberSettingsDescription": "Scegli quali account {{connector}} Okou può usare nelle tue chat.",
     "permissions": "Autorizzazioni",
     "permissionsDescription": "Queste regole si applicano a questo connettore in tutte le tue chat e account.",
+    "sidebarAccounts_one": "{{count}} account",
+    "sidebarAccounts_many": "{{count}} account",
+    "sidebarAccounts_other": "{{count}} account",
     "totalAccounts": "{{value}} account"
   },
   "connectors": {

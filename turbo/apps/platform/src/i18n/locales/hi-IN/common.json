@@ -3046,6 +3046,8 @@
     "memberSettingsDescription": "चुनें कि Okou आपकी चैट में किन {{connector}} खातों का उपयोग कर सकता है।",
     "permissions": "अनुमतियाँ",
     "permissionsDescription": "ये नियम आपकी सभी चैट और खातों में इस कनेक्टर पर लागू होते हैं।",
+    "sidebarAccounts_one": "{{count}} खाता",
+    "sidebarAccounts_other": "{{count}} खाते",
     "totalAccounts": "{{value}} खाते"
   },
   "connectors": {

@@ -54,7 +54,10 @@ const personal = connectorAccount({
   isDefault: false,
 });
 
-function installAccounts(personalEnabled: boolean) {
+function installAccounts(
+  personalEnabled: boolean,
+  accounts = [work, personal],
+) {
   installComposerConnectorFixture({
     catalog: [
       builtinConnector({
@@ -63,7 +66,7 @@ function installAccounts(personalEnabled: boolean) {
         hasPermissions: true,
       }),
     ],
-    accounts: [work, personal],
+    accounts,
     permissionDetails: new Map([
       [
         "github",
@@ -71,7 +74,7 @@ function installAccounts(personalEnabled: boolean) {
       ],
     ]),
   });
-  return [work, personal].map((account) => {
+  return accounts.map((account) => {
     return {
       connectionId: account.id,
       enabled: account.id === work.id || personalEnabled,
@@ -360,8 +363,23 @@ test("Opening the connector directory keeps search focused as accounts arrive an
   });
 });
 
-async function openConnectionsSidebar() {
-  installAccounts(true);
+async function openConnectionsSidebar(accounts = [work, personal]) {
+  installAccounts(true, accounts);
+  if (!accounts.length) {
+    context.mocks.api(
+      chatConnectorAccessContract.memberOverview,
+      ({ respond }) => {
+        return respond(200, [
+          chatConnectorOverviewFixture({
+            target,
+            label: "GitHub",
+            accounts,
+            hasPermissions: true,
+          }),
+        ]);
+      },
+    );
+  }
   context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
     return respond(200, {
       enabled: [FeatureSwitchKey.ChatConnectionsSidebar],
@@ -477,13 +495,12 @@ test("Manage device permissions from a collapsed sidebar row without losing the 
   expect(editor).toHaveTextContent("Keep this draft");
 });
 
-test("Open connector permissions directly from a collapsed sidebar row and return to the filtered list", async () => {
+test("Open connector permissions directly from a sidebar row and return to the filtered list", async () => {
   context.mocks.browser.matchMedia(false);
   const { panel } = await openConnectionsSidebar();
   const sidebar = within(panel);
   await fill(sidebar.getByRole("searchbox"), "permissions");
   expect(queryFastControl("button", /Office Mac/, panel)).toBeNull();
-  const connector = await findFastControl("button", /GitHub/, panel);
   const permissionButton = await findFastControl(
     "button",
     "GitHub permissions",
@@ -504,22 +521,41 @@ test("Open connector permissions directly from a collapsed sidebar row and retur
   await waitFor(() => {
     expect(permissionButton).toHaveFocus();
   });
-  expect(connector).toHaveAttribute("aria-expanded", "false");
 });
 
-test("Manage accounts from the expanded sidebar alongside per-account access", async () => {
+test("Open the account manager directly from the sidebar and return to the connector", async () => {
+  context.mocks.browser.matchMedia(false);
   const { panel } = await openConnectionsSidebar();
-  click(await findFastControl("button", /GitHub/, panel));
-  await expect(
-    findFastControl("button", "Work access, Allow, Always", panel),
-  ).resolves.toBeInTheDocument();
-  await expect(
-    findFastControl("button", "Personal access, Allow, Always", panel),
-  ).resolves.toBeInTheDocument();
-  await userEvent.click(
-    await findFastControl("button", "Manage accounts", panel),
+  const accounts = await findFastControl(
+    "button",
+    /GitHub\s*2 Accounts/,
+    panel,
   );
+  await userEvent.click(accounts);
+  const dialog = await screen.findByRole("dialog", {
+    name: "Manage GitHub accounts",
+  });
   await expect(
-    screen.findByRole("dialog", { name: "Manage GitHub accounts" }),
+    findFastControl("button", "Work access, Allow, Always", dialog),
   ).resolves.toBeInTheDocument();
+  await expect(
+    findFastControl("button", "Personal access, Allow, Always", dialog),
+  ).resolves.toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(accounts).toHaveFocus();
+  });
+});
+
+test("Offer account setup without a count for an empty connector", async () => {
+  const { panel } = await openConnectionsSidebar([]);
+  await userEvent.click(
+    await findFastControl("button", /^GitHub\s*Accounts$/, panel),
+  );
+  const dialog = await screen.findByRole("dialog", {
+    name: "Manage GitHub accounts",
+  });
+  await expect(
+    findFastControl("button", "Add account", dialog),
+  ).resolves.toBeEnabled();
 });

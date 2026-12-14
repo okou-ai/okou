@@ -3023,6 +3023,7 @@
     "memberSettingsDescription": "选择 Okou 可在你的所有聊天中使用的 {{connector}} 账号。",
     "permissions": "权限",
     "permissionsDescription": "这些规则适用于你所有聊天和账号中的此连接器。",
+    "sidebarAccounts_other": "{{count}} 个账号",
     "totalAccounts": "{{value}} 个账号"
   },
   "connectors": {
