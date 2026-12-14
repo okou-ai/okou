@@ -472,7 +472,9 @@ internal class PdfEntrySurfacesTest {
                 compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
                 assertEquals(1, visit.selectedIndex)
                 compose.waitUntil(5_000) {
-                    model.state.value.preview?.content == ArtifactContent.LocalPdf
+                    compose.runOnIdle {
+                        model.state.value.preview?.content == ArtifactContent.LocalPdf
+                    }
                 }
                 assertNotNull(model.state.value.preview?.access?.save)
                 assertEquals(0, remoteDownloads.get())

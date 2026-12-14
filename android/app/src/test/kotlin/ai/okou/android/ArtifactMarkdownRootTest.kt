@@ -880,7 +880,9 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
     private fun assertClipboard(expected: String) {
         val clipboard = compose.activity.getSystemService(ClipboardManager::class.java)
         compose.waitUntil(5_000) {
-            clipboard.primaryClip?.getItemAt(0)?.text?.toString() == expected
+            compose.runOnIdle {
+                clipboard.primaryClip?.getItemAt(0)?.text?.toString() == expected
+            }
         }
     }
 }

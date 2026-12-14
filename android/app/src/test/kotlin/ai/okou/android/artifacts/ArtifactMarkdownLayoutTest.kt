@@ -78,7 +78,9 @@ class ArtifactMarkdownLayoutTest {
         }
         val clipboard = compose.activity.getSystemService(ClipboardManager::class.java)
         compose.waitUntil(5_000) {
-            clipboard.primaryClip?.getItemAt(0)?.text?.toString() == "Selectable"
+            compose.runOnIdle {
+                clipboard.primaryClip?.getItemAt(0)?.text?.toString() == "Selectable"
+            }
         }
         compose.onNodeWithText("النهاية").performScrollTo().assertIsDisplayed()
     }
