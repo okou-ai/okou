@@ -659,6 +659,23 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
     }
 
     @Test
+    fun predictiveBackFromAMermaidDiagramRestoresDiagramFocus() {
+        openDocument(markdown = "~~~mermaid\nflowchart LR\nA[Draft] --> B[Review]\n~~~")
+        val diagram = hasTestTag("conversation_mermaid_preview")
+        compose.waitUntilExactlyOneExists(diagram, 10_000)
+        compose.onNode(diagram).performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_image_transform"), 10_000)
+
+        val back = PredictiveBackGesture(compose)
+        back.assertShrinks(compose.onNodeWithContentDescription("Back"))
+        compose.onNode(diagram, useUnmergedTree = true).assertExists()
+        compose.onNode(diagram).assertDoesNotExist()
+        back.commit()
+        compose.waitUntilExactlyOneExists(diagram and isFocused(), 10_000)
+        compose.onNode(diagram).assertIsDisplayed()
+    }
+
+    @Test
     fun inlineLinksUseCustomTabsOrShowFailureAndNeverPromoteActions() {
         val url = "https://example.org/releases?version=2"
         openDocument(markdown = "[Read notes]($url)\n\n[Open browser](/browsers/$CHAT_PERSONAL)")

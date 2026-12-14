@@ -246,6 +246,12 @@ internal class ArtifactDocumentStack {
         }
     }
 
+    fun hasPendingReturn(depth: Int, artifactId: String): Boolean =
+        pendingReturn?.let {
+            !it.fromSourceButton && it.depth == depth && it.artifactId == artifactId
+        } == true ||
+            pendingCodeReturn?.let { it.depth == depth && it.artifactId == artifactId } == true
+
     fun finishReturn(returning: ArtifactDocumentReturn?) {
         if (returning != null && pendingReturn == returning) pendingReturn = null
     }

@@ -11,6 +11,7 @@ import ai.okou.android.chat.ChatDiagramViewer
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.MermaidDiagramVisit
+import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.ArtifactPreviewPageHistory
@@ -519,9 +520,14 @@ private fun ArtifactPreviewSequenceContent(
                         val paging =
                             if (active && visit.hasPaging) {
                                 val viewportFocus = remember { FocusRequester() }
-                                val focusOnEntry = remember {
-                                    !restoreSourceFocus && actions?.restoring != true
-                                }
+                                val activated = rememberDestinationActivated()
+                                val restoringDocument =
+                                    actions?.restoring == true ||
+                                        model.documentStack.hasPendingReturn(depth, entry.source)
+                                val focusOnEntry =
+                                    remember(activated) {
+                                        activated && !restoreSourceFocus && !restoringDocument
+                                    }
                                 val focusForMissingSource =
                                     source == null &&
                                         (((!focusOnEntry || restoreSourceFocus) &&

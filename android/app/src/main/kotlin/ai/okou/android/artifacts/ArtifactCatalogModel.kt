@@ -2102,14 +2102,15 @@ internal constructor(
                 unavailable = unavailable,
             )
         val updated =
-            when {
-                current.preview?.id == id -> current.copy(preview = next)
-                id in current.adjacentPreviews ->
-                    current.copy(adjacentPreviews = current.adjacentPreviews + (id to next))
-                id in current.stackPreviews ->
-                    current.copy(stackPreviews = current.stackPreviews + (id to next))
-                else -> current
-            }
+            current.copy(
+                preview = if (current.preview?.id == id) next else current.preview,
+                adjacentPreviews =
+                    if (id in current.adjacentPreviews) current.adjacentPreviews + (id to next)
+                    else current.adjacentPreviews,
+                stackPreviews =
+                    if (id in current.stackPreviews) current.stackPreviews + (id to next)
+                    else current.stackPreviews,
+            )
         if (removed.isEmpty()) {
             mutable.value = updated
         } else {

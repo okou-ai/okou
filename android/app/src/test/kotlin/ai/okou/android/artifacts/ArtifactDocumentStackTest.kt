@@ -208,4 +208,29 @@ internal class ArtifactDocumentStackTest {
         assertEquals(1, cleared.size)
         assertFalse(stack.hasState)
     }
+
+    @Test
+    fun hasPendingReturnMatchesNonSourceAndCodeReturnsOnlyForTargetDepthAndArtifact() {
+        val stack = ArtifactDocumentStack()
+        assertFalse(stack.hasPendingReturn(0, "doc-0"))
+
+        assertTrue(stack.push(0, documentLayer("doc-0", "doc-1")))
+        assertNotNull(stack.pop())
+        assertTrue(stack.hasPendingReturn(0, "doc-0"))
+        assertFalse(stack.hasPendingReturn(1, "doc-0"))
+        assertFalse(stack.hasPendingReturn(0, "doc-1"))
+        stack.finishReturn(stack.pendingReturn)
+        assertFalse(stack.hasPendingReturn(0, "doc-0"))
+
+        assertTrue(stack.push(0, fullCodeLayer("doc-0")))
+        assertNotNull(stack.pop())
+        assertTrue(stack.hasPendingReturn(0, "doc-0"))
+        assertFalse(stack.hasPendingReturn(1, "doc-0"))
+        assertFalse(stack.hasPendingReturn(0, "doc-1"))
+        stack.finishCodeReturn(0, checkNotNull(stack.pendingCodeReturn).visit)
+        assertFalse(stack.hasPendingReturn(0, "doc-0"))
+
+        stack.openSourceChat(0, "doc-0")
+        assertFalse(stack.hasPendingReturn(0, "doc-0"))
+    }
 }
