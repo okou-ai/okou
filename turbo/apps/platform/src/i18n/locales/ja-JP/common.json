@@ -1258,6 +1258,7 @@
     "attachments": {
       "attach": "添付する",
       "fileTooLarge": "{{filename}} が 5 GB の制限を超えています",
+      "foldersUnsupported": "フォルダのアップロードには対応していません。ファイルを選択してください。",
       "googleDrivePicker": {
         "action": "Google Drive からアップロード",
         "authorizationError": "Google Drive を開けませんでした。ポップアップが許可されていることを確認してから、もう一度お試しください。",

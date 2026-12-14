@@ -1274,6 +1274,7 @@
     "attachments": {
       "attach": "Adjuntar",
       "fileTooLarge": "{{filename}} supera el límite de 5 GB",
+      "foldersUnsupported": "No se pueden subir carpetas. Sube archivos en su lugar.",
       "googleDrivePicker": {
         "action": "Subir desde Google Drive",
         "authorizationError": "No se pudo abrir Google Drive. Comprueba que las ventanas emergentes estén permitidas y vuelve a intentarlo.",

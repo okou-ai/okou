@@ -1274,6 +1274,7 @@
     "attachments": {
       "attach": "Joindre",
       "fileTooLarge": "{{filename}} dépasse la limite de 5 Go",
+      "foldersUnsupported": "L’importation de dossiers n’est pas prise en charge. Importez des fichiers à la place.",
       "googleDrivePicker": {
         "action": "Importer depuis Google Drive",
         "authorizationError": "Impossible d’ouvrir Google Drive. Vérifiez que les fenêtres pop-up sont autorisées, puis réessayez.",

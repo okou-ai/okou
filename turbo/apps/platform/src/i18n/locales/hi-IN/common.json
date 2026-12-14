@@ -1262,6 +1262,7 @@
     "attachments": {
       "attach": "अटैच करें",
       "fileTooLarge": "{{filename}} 5 GB सीमा से अधिक है",
+      "foldersUnsupported": "फ़ोल्डर अपलोड नहीं किए जा सकते। इसके बजाय फ़ाइलें अपलोड करें।",
       "googleDrivePicker": {
         "action": "Google Drive से अपलोड करें",
         "authorizationError": "Google Drive नहीं खुल सका। जाँचें कि पॉप-अप की अनुमति है, फिर दोबारा कोशिश करें।",

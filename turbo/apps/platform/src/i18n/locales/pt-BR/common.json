@@ -1274,6 +1274,7 @@
     "attachments": {
       "attach": "Anexar",
       "fileTooLarge": "{{filename}} excede o limite de 5 GB",
+      "foldersUnsupported": "Não é possível enviar pastas. Envie arquivos em vez disso.",
       "googleDrivePicker": {
         "action": "Fazer upload do Google Drive",
         "authorizationError": "Não foi possível abrir o Google Drive. Verifique se os pop-ups estão permitidos e tente novamente.",

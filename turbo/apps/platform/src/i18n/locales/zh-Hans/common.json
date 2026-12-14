@@ -1258,6 +1258,7 @@
     "attachments": {
       "attach": "添加附件",
       "fileTooLarge": "{{filename}} 超过 5 GB 上限",
+      "foldersUnsupported": "暂不支持上传文件夹，请选择文件上传。",
       "googleDrivePicker": {
         "action": "从 Google Drive 上传",
         "authorizationError": "无法打开 Google Drive。请确认浏览器允许弹出窗口，然后重试。",
