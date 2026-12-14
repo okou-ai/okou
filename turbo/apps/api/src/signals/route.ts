@@ -23,6 +23,7 @@ import { artifactDownloadRoutes } from "./routes/artifact-downloads";
 import { artifactReferenceRoutes } from "./routes/artifact-references";
 import { artifactOgRoutes } from "./routes/artifact-og";
 import { authMeRoutes } from "./routes/auth-me";
+import { desktopChatSignInTicketRoutes } from "./routes/desktop-chat-sign-in-ticket";
 import { bankingRoutes } from "./routes/banking";
 import { linkApprovalWorkflowRoutes } from "./routes/link-approval-workflow";
 import { walletRoutes } from "./routes/wallet";
@@ -269,6 +270,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...healthRoutes,
   ...buildInfoRoutes,
   ...authMeRoutes,
+  ...desktopChatSignInTicketRoutes,
   ...cliAuthRoutes,
   ...desktopUpdateRoutes,
   ...androidUpdateRoutes,
