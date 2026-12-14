@@ -14,6 +14,36 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1290.0](https://github.com/okou-ai/okou/compare/app-v0.1289.0...app-v0.1290.0) (2026-12-14)
+
+
+### Features
+
+* add the culture stickerbomb website template to the picker ([#56237](https://github.com/okou-ai/okou/issues/56237)) ([6281c32](https://github.com/okou-ai/okou/commit/6281c3267425b886debcdcde1fc8c8aedc32ed18))
+* show stripe discounts and accept promotion codes for plans and cloud computers ([#56320](https://github.com/okou-ai/okou/issues/56320)) ([c6f7070](https://github.com/okou-ai/okou/commit/c6f7070610f7e701e1017056369c6d61723f6335))
+
+
+### Bug Fixes
+
+* **app:** let users select project folders without granting agent access ([#56348](https://github.com/okou-ai/okou/issues/56348)) ([00fce51](https://github.com/okou-ai/okou/commit/00fce5109e27f0b9bae8c5e793cd09a613c42695))
+* **app:** refine workflow recap hover and make connectors read-only ([#56323](https://github.com/okou-ai/okou/issues/56323)) ([fe7b9df](https://github.com/okou-ai/okou/commit/fe7b9dfd0c48298e70ec8754f690aaf206df96e5))
+* **app:** show a skeleton while live output speed loads ([#56326](https://github.com/okou-ai/okou/issues/56326)) ([e4a4144](https://github.com/okou-ai/okou/commit/e4a4144a8ab7107433c2c0939b03c221de3d914a))
+* **platform:** skip folders pasted or dropped into the chat composer ([#56342](https://github.com/okou-ai/okou/issues/56342)) ([2088f34](https://github.com/okou-ai/okou/commit/2088f342cde0a562c91590a7dd2babe025f631f2))
+
+
+### Performance Improvements
+
+* **platform:** load ghostty on the first terminal snapshot ([#56343](https://github.com/okou-ai/okou/issues/56343)) ([0482f2b](https://github.com/okou-ai/okou/commit/0482f2b1aca42b361eef8b54a55557e9b5d1a5a0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.41.0
+    * @okouai/core bumped to 8.964.0
+    * @okouai/ui bumped to 1.29.24
+
 ## [0.1289.0](https://github.com/okou-ai/okou/compare/app-v0.1288.0...app-v0.1289.0) (2026-12-14)
 
 

@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.25.0](https://github.com/okou-ai/okou/compare/cli-v11.24.0...cli-v11.25.0) (2026-12-14)
+
+
+### Features
+
+* add the culture stickerbomb website template to the picker ([#56237](https://github.com/okou-ai/okou/issues/56237)) ([6281c32](https://github.com/okou-ai/okou/commit/6281c3267425b886debcdcde1fc8c8aedc32ed18))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.41.0
+    * @okouai/core bumped to 8.964.0
+    * @okouai/pi-agent-runtime bumped to 1.55.24
+
 ## [11.24.0](https://github.com/okou-ai/okou/compare/cli-v11.23.1...cli-v11.24.0) (2026-12-14)
 
 
