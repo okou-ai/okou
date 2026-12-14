@@ -1682,27 +1682,35 @@ internal fun rememberArtifactImageViewerState(
             listSaver<ArtifactImageViewerState, Any>(
                 save = { view ->
                     val point = view.pendingViewpoint ?: currentViewpoint()
-                    if (point == null) listOf(view.expanded)
-                    else listOf(view.expanded, point.scale, point.centerX, point.centerY)
+                    if (point == null) emptyList()
+                    else listOf(point.scale, point.centerX, point.centerY)
                 },
                 restore = { values ->
-                    val expanded = values.first() as? Boolean
-                    if (expanded == null) {
-                        // Earlier builds saved scale and translation before the expanded flag.
-                        ArtifactImageViewerState(
-                            expanded = values.getOrNull(3) as? Boolean ?: false,
-                        )
-                    } else {
-                        val point =
-                            if (values.size == 4)
+                    val point =
+                        when {
+                            values.size == 3 &&
+                                values[0] is Float &&
+                                values[1] is Float &&
+                                values[2] is Float ->
+                                ArtifactImageViewpoint(
+                                    values[0] as Float,
+                                    values[1] as Float,
+                                    values[2] as Float,
+                                )
+                            // Earlier builds prefixed the saved viewpoint with an expanded flag.
+                            values.size == 4 &&
+                                values[0] is Boolean &&
+                                values[1] is Float &&
+                                values[2] is Float &&
+                                values[3] is Float ->
                                 ArtifactImageViewpoint(
                                     values[1] as Float,
                                     values[2] as Float,
                                     values[3] as Float,
                                 )
-                            else null
-                        ArtifactImageViewerState(expanded, point)
-                    }
+                            else -> null
+                        }
+                    ArtifactImageViewerState(point)
                 },
             ),
     ) {
@@ -1711,11 +1719,7 @@ internal fun rememberArtifactImageViewerState(
 
 internal data class ArtifactImageViewpoint(val scale: Float, val centerX: Float, val centerY: Float)
 
-internal class ArtifactImageViewerState(
-    expanded: Boolean = false,
-    pendingViewpoint: ArtifactImageViewpoint? = null,
-) {
-    var expanded by mutableStateOf(expanded)
+internal class ArtifactImageViewerState(pendingViewpoint: ArtifactImageViewpoint? = null) {
     var pendingViewpoint by mutableStateOf(pendingViewpoint)
 }
 

@@ -121,11 +121,12 @@ internal fun ArtifactPreview(
     val browserUrl = preview?.info?.browserUrl.takeUnless { preview?.problem.isImageUnavailable }
     val browserActionAvailable by rememberUpdatedState(browserUrl != null)
     val website = preview?.item?.kind == ArtifactKind.Website
+    val focusActive = active && LocalDestinationInteractive.current
     val browserFocus =
         rememberArtifactBrowserFocusController(
             enabled = true,
             hasBrowserUrl = browserUrl != null,
-            observeLifecycle = active && LocalDestinationInteractive.current,
+            observeLifecycle = focusActive,
         )
     LaunchedWhenInteractive(active, source?.id, restoreSourceFocus) {
         if (active && source != null && restoreSourceFocus && sourceFocus.requestFocus()) {

@@ -649,8 +649,7 @@ private fun ChatResourcesList(
                         recordOpeningRow(item.id)
                         val visit = artifacts.artifactVisit(item.id, query, result?.nextCursor)
                         model.showArtifactVisit(visit)
-                        page.catalogOpening =
-                            ArtifactCatalogOpening(query, item.kind.previewMode())
+                        page.catalogOpening = ArtifactCatalogOpening(query, item.kind.previewMode())
                         page.selectedId = item.id
                         page.restoreSourceArtifactId = null
                         model.select(item.id, item, sourceChatId = threadId)

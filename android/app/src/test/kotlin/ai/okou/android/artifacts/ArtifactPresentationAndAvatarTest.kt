@@ -7,6 +7,7 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.WorkspaceTwoPaneLayout
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.state.ArtifactPageState
 import android.content.Intent
@@ -16,8 +17,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +48,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.width
 import androidx.core.view.allViews
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
@@ -209,13 +213,21 @@ class ArtifactPresentationAndAvatarTest {
             lifecycle = remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
             CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
                 OkouTheme(false) {
-                    ArtifactPresentationViewer(
+                    ArtifactStandalonePreviewSurface(
                         preview = previewState.value,
+                        viewportPreview = previewState.value,
+                        mode = ArtifactPreviewMode.Presentation,
                         wide = false,
                         backLabel = R.string.artifact_return_list,
                         onBack = {},
+                        saveEnabled = false,
+                        onSave = null,
+                        saveResult = null,
+                        onShare = null,
+                        sharing = false,
                         shareSnackbar = remember { SnackbarHostState() },
                         links = null,
+                        source = null,
                         onSource = null,
                         restoreSourceFocus = false,
                         onSourceFocusRestored = {},
@@ -926,13 +938,21 @@ class ArtifactPresentationAndAvatarTest {
                 lifecycle = remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
                 CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
                     OkouTheme(false) {
-                        ArtifactPresentationViewer(
+                        ArtifactStandalonePreviewSurface(
                             preview = previewState.value,
+                            viewportPreview = previewState.value,
+                            mode = ArtifactPreviewMode.Presentation,
                             wide = false,
                             backLabel = R.string.artifact_return_list,
                             onBack = {},
+                            saveEnabled = false,
+                            onSave = null,
+                            saveResult = null,
+                            onShare = null,
+                            sharing = false,
                             shareSnackbar = remember { SnackbarHostState() },
                             links = null,
+                            source = null,
                             onSource = null,
                             restoreSourceFocus = false,
                             onSourceFocusRestored = {},
@@ -976,6 +996,7 @@ class ArtifactPresentationAndAvatarTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
     fun standaloneWidePresentationPreservesWebScrollAcrossExpandAndCollapse() {
         val item = ArtifactItem("slides-wide", "Quarterly deck", ArtifactKind.Presentation, null)
         val siteUrl = "https://slides.okou.app/deck".toHttpUrl()
@@ -991,23 +1012,44 @@ class ArtifactPresentationAndAvatarTest {
             val lifecycle = remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
             CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
                 OkouTheme(false) {
-                    ArtifactPresentationViewer(
-                        preview = ready,
-                        wide = true,
-                        backLabel = R.string.artifact_return_list,
-                        onBack = {},
-                        shareSnackbar = remember { SnackbarHostState() },
-                        links = null,
-                        onSource = null,
-                        restoreSourceFocus = false,
-                        onSourceFocusRestored = {},
-                        onBrowserLaunchFailure = null,
-                        scopeTitle = "Presentations",
+                    WorkspaceTwoPaneLayout(
+                        listWidth = 360,
+                        showList = true,
+                        showDetail = true,
+                        animateNavigation = false,
+                        list = { modifier -> Box(modifier) { Text("Artifacts list") } },
+                        detail = { modifier ->
+                            Box(modifier) {
+                                ArtifactStandalonePreviewSurface(
+                                    preview = ready,
+                                    viewportPreview = ready,
+                                    mode = ArtifactPreviewMode.Presentation,
+                                    wide = true,
+                                    backLabel = R.string.artifact_return_list,
+                                    onBack = {},
+                                    saveEnabled = false,
+                                    onSave = null,
+                                    saveResult = null,
+                                    onShare = null,
+                                    sharing = false,
+                                    shareSnackbar = remember { SnackbarHostState() },
+                                    links = null,
+                                    source = null,
+                                    onSource = null,
+                                    restoreSourceFocus = false,
+                                    onSourceFocusRestored = {},
+                                    onBrowserLaunchFailure = null,
+                                    scopeTitle = "Presentations",
+                                )
+                            }
+                        },
                     )
                 }
             }
         }
         compose.waitUntil(5_000) { activeWebView() != null }
+        val preview = compose.onNodeWithTag("artifact_preview")
+        val paneWidth = preview.getUnclippedBoundsInRoot().width
         val initialView = checkNotNull(activeWebView())
         compose.runOnIdle {
             initialView.webViewClient.onPageCommitVisible(initialView, siteUrl.toString())
@@ -1018,6 +1060,7 @@ class ArtifactPresentationAndAvatarTest {
 
         compose.onNodeWithContentDescription("Expand preview").performClick()
         compose.onNodeWithContentDescription("Collapse preview").assertIsDisplayed()
+        assertTrue(preview.getUnclippedBoundsInRoot().width > paneWidth)
         compose.runOnIdle {
             val expandedView = checkNotNull(activeWebView())
             assertSame(initialView, expandedView)
@@ -1028,6 +1071,7 @@ class ArtifactPresentationAndAvatarTest {
 
         compose.onNodeWithContentDescription("Collapse preview").performClick()
         compose.onNodeWithContentDescription("Expand preview").assertIsDisplayed()
+        assertEquals(paneWidth, preview.getUnclippedBoundsInRoot().width)
         compose.runOnIdle {
             val collapsedView = checkNotNull(activeWebView())
             assertSame(initialView, collapsedView)

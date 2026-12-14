@@ -13,7 +13,6 @@ import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberSystemAnimationScale
 import ai.okou.android.state.rememberArtifactBrowserFocusReturn
 import ai.okou.android.state.rememberArtifactWebScroll
-import ai.okou.android.state.rememberImageViewerExpanded
 import android.annotation.SuppressLint
 import android.content.Context
 import android.view.View
@@ -24,7 +23,6 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
@@ -56,7 +54,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -164,8 +161,18 @@ internal fun rememberArtifactBrowserFocusController(
         lastResetKey = resetKey
         controller.reset()
     }
-    LaunchedEffect(enabled, controller.browserReturned, controller.restoreBrowserFocus) {
-        if (!enabled && (controller.browserReturned || controller.restoreBrowserFocus)) {
+    LaunchedEffect(
+        enabled,
+        controller.browserReturned,
+        controller.restoreBrowserFocus,
+        controller.actionFocused,
+    ) {
+        if (
+            !enabled &&
+                (controller.browserReturned ||
+                    controller.restoreBrowserFocus ||
+                    controller.actionFocused)
+        ) {
             controller.reset()
         }
     }
@@ -174,106 +181,6 @@ internal fun rememberArtifactBrowserFocusController(
         LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { controller.onPause() }
     }
     return controller
-}
-
-@Composable
-internal fun ArtifactPresentationViewer(
-    preview: ArtifactPreviewState,
-    wide: Boolean,
-    @StringRes backLabel: Int,
-    onBack: () -> Unit,
-    shareSnackbar: SnackbarHostState,
-    links: ArtifactLinkActions?,
-    onSource: (() -> Unit)?,
-    restoreSourceFocus: Boolean,
-    onSourceFocusRestored: () -> Unit,
-    onBrowserLaunchFailure: (() -> Unit)?,
-    scopeTitle: String?,
-    startupLoading: Boolean? = null,
-    startupBackFocus: ArtifactPreviewBackFocus? = null,
-) {
-    val context = LocalContext.current
-    var expanded by rememberImageViewerExpanded()
-    val scrollPosition = rememberArtifactWebScroll()
-    val animationScale = rememberSystemAnimationScale()
-    val browserUrl = preview.info?.browserUrl.takeUnless { preview.problem.isImageUnavailable }
-    val browserFocus =
-        rememberArtifactBrowserFocusController(
-            enabled = true,
-            hasBrowserUrl = browserUrl != null,
-        )
-    val onOpenInBrowser = browserUrl?.let { url ->
-        { browserFocus.launch(context, url, onBrowserLaunchFailure) }
-    }
-    val hasActions = onOpenInBrowser != null || onSource != null || links != null
-    val actionsAvailable by rememberUpdatedState(hasActions)
-    val restoreActionsFocus =
-        restoreSourceFocus || browserFocus.shouldRestoreActionFocus(hasActions)
-    val restoreViewportForSource = restoreSourceFocus && preview.hasReadResult && !hasActions
-    val restoreViewportForBrowser =
-        browserFocus.shouldFallbackFocus(
-            eligible = true,
-            hasAction = hasActions,
-            readSettled = preview.hasReadResult,
-            unavailable = preview.problem.isImageUnavailable,
-        )
-    ImageViewerSurface(
-        wide,
-        expanded,
-        { expanded = it },
-        onBack,
-        toolbar = { fullWindow, toggle ->
-            ImageViewerToolbar(
-                backLabel,
-                onBack,
-                wide,
-                fullWindow,
-                toggle,
-                saveEnabled = false,
-                onSave = null,
-                onShare = null,
-                onSource = onSource,
-                links = links,
-                restoreSourceFocus = restoreActionsFocus,
-                onSourceFocusRestored = {
-                    if (restoreSourceFocus) onSourceFocusRestored()
-                    browserFocus.onActionFocusRestored()
-                },
-                scopeTitle = scopeTitle,
-                imageActions = false,
-                wideDetailInset = false,
-                startupBackFocus = startupBackFocus,
-                onOpenInBrowser = onOpenInBrowser,
-                onActionsFocusChanged = { focused ->
-                    browserFocus.onActionFocusChanged(focused, actionsAvailable)
-                },
-            )
-        },
-    ) { modifier ->
-        PresentationViewerPage(
-            preview = preview,
-            description = preview.item?.title,
-            modifier = modifier,
-            active = true,
-            animationScale = animationScale,
-            preserveEntryFocus = {
-                restoreSourceFocus ||
-                    browserFocus.restoreBrowserFocus ||
-                    startupBackFocus?.isFocused == true
-            },
-            onViewportFocusRestored =
-                if (!restoreViewportForSource && !restoreViewportForBrowser) null
-                else {
-                    {
-                        if (restoreViewportForSource) onSourceFocusRestored()
-                        if (restoreViewportForBrowser) browserFocus.onFallbackFocusRestored()
-                    }
-                },
-            shareSnackbar = shareSnackbar,
-            startupLoading = startupLoading,
-            scrollPosition = scrollPosition,
-        )
-    }
 }
 
 @Composable

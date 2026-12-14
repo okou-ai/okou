@@ -331,6 +331,53 @@ class SavedUiPayloadTest {
     }
 
     @Test
+    fun imageViewerStateRoundTripsViewpointAndRestoresLegacyBundles() {
+        val restoration = StateRestorationTester(compose)
+        val expected = ArtifactImageViewpoint(2.5f, 0.4f, 0.6f)
+        lateinit var viewer: ArtifactImageViewerState
+        var current: ArtifactImageViewpoint? = expected
+        var overrideSaved: List<Any>? = null
+        restoration.setContent {
+            ThroughParcel(transform = { saved -> overrideSaved ?: saved }) {
+                val state = rememberArtifactImageViewerState { current }
+                SideEffect { viewer = state }
+            }
+        }
+
+        restoration.emulateSavedInstanceStateRestore()
+        compose.runOnIdle { assertEquals(expected, viewer.pendingViewpoint) }
+
+        compose.runOnIdle {
+            current = null
+            viewer.pendingViewpoint = null
+            overrideSaved = listOf(true, expected.scale, expected.centerX, expected.centerY)
+        }
+        restoration.emulateSavedInstanceStateRestore()
+        compose.runOnIdle { assertEquals(expected, viewer.pendingViewpoint) }
+
+        compose.runOnIdle {
+            viewer.pendingViewpoint = null
+            overrideSaved = listOf(true)
+        }
+        restoration.emulateSavedInstanceStateRestore()
+        compose.runOnIdle { assertNull(viewer.pendingViewpoint) }
+
+        compose.runOnIdle {
+            viewer.pendingViewpoint = null
+            overrideSaved = listOf(1.5f, 10f, 20f, true)
+        }
+        restoration.emulateSavedInstanceStateRestore()
+        compose.runOnIdle { assertNull(viewer.pendingViewpoint) }
+
+        compose.runOnIdle {
+            viewer.pendingViewpoint = null
+            overrideSaved = null
+        }
+        restoration.emulateSavedInstanceStateRestore()
+        compose.runOnIdle { assertNull(viewer.pendingViewpoint) }
+    }
+
+    @Test
     fun fullConversationAndWorkflowReturnHistoriesFitTheActivityBudget() {
         lateinit var links: MutableState<List<ConversationLinkReturn>>
         lateinit var workflows: MutableState<List<WorkflowChatReturn>>
