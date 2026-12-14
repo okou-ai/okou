@@ -358,37 +358,204 @@ class InlineArtifactImagesTest {
                     val restored = observed.first { it?.status == InlineImageStatus.Ready }
                     assertNotNull(restored?.bitmap)
                     assertEquals(0, downloadCount.get())
+                    collector.cancel()
+                }
+            } finally {
+                backgroundScope.cancel()
+                owners.clear()
+                Dispatchers.resetMain()
+            }
+        }
 
-                    // Hard invalidation (e.g. unavailable chat / denied workspace) clears memory
-                    // previews and blocks local bytes until fresh server authorization completes.
-                    val hardStarted = CompletableDeferred<Unit>()
-                    val releaseHard = CountDownLatch(1)
-                    val previousBeforeHard = api.commandResponse
-                    api.commandResponse = { req ->
-                        val url = checkNotNull(req.requestUrl)
+    @Test
+    fun freshSessionRequiresAuthorizationBeforeReadingRetainedUploadedBytes() =
+        runTest(timeout = 15.seconds) {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val owners = ViewModelStore()
+            try {
+                ChatListApiFixture().use { api ->
+                    val png =
+                        Base64.decode(
+                            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4X28IAAQAAaCXWPbdAAAAAElFTkSuQmCC",
+                            Base64.DEFAULT,
+                        )
+                    val attachment =
+                        ChatAttachmentReference(
+                            id = "uploaded-restart-1",
+                            filename = "restart.png",
+                            contentType = "image/png",
+                            size = png.size.toLong(),
+                        )
+                    val staged =
+                        File(temporary.root, "staged-restart.png").apply { writeBytes(png) }
+                    val resolveStarted = CompletableDeferred<Unit>()
+                    val releaseResolve = CountDownLatch(1)
+                    val downloadCount = AtomicInteger()
+                    val denied = AtomicBoolean(true)
+                    val previous = api.commandResponse
+                    api.commandResponse = { request ->
+                        val url = checkNotNull(request.requestUrl)
+                        when {
+                            url.encodedPath == "/api/web/file-url" &&
+                                url.queryParameter("file_id") == attachment.id -> {
+                                if (resolveStarted.complete(Unit)) {
+                                    check(releaseResolve.await(10, TimeUnit.SECONDS))
+                                }
+                                if (denied.get()) {
+                                    MockResponse().setResponseCode(403)
+                                } else {
+                                    val fileUrl =
+                                        api.server.url(
+                                            "/chat-upload/restart.png?X-Amz-Signature=s1",
+                                        )
+                                    jsonResponse(
+                                        """{"url":"$fileUrl","downloadUrl":"$fileUrl","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
+                                    )
+                                }
+                            }
+                            url.encodedPath == "/chat-upload/restart.png" -> {
+                                downloadCount.incrementAndGet()
+                                MockResponse().setResponseCode(500)
+                            }
+                            else -> previous(request)
+                        }
+                    }
+
+                    // Retain bytes in the app-scoped Coil cache without recording a current-session
+                    // upload on ArtifactService (simulates app restart / sign-out / workspace
+                    // switch).
+                    assertTrue(
+                        api.service.artifacts.images.retainLocalFile(
+                            uploadedAttachmentImageKey(attachment.id),
+                            staged,
+                        ),
+                    )
+                    assertTrue(staged.delete())
+
+                    val model = ArtifactCatalogModel(api.service.artifacts) { throw it }
+                    owners.put("catalog", model)
+                    val images = model.inlineImages
+                    val request =
+                        InlineImageRequest(CHAT_PERSONAL, attachment.attachmentPreviewId(), 240)
+                    assertNull(images.get(request))
+                    assertNull(images.thumbnail(CHAT_PERSONAL, request.source))
+
+                    val emissions = mutableListOf<InlineImageState?>()
+                    val collector = backgroundScope.launch {
+                        images.observe(request).collect { emissions.add(it) }
+                    }
+                    val observed =
+                        images
+                            .observe(request)
+                            .stateIn(backgroundScope, SharingStarted.Eagerly, null)
+                    try {
+                        testScheduler.runCurrent()
+                        resolveStarted.await()
+                        assertNull(images.get(request)?.bitmap)
+                        assertTrue(emissions.none { it?.bitmap != null })
+                    } finally {
+                        releaseResolve.countDown()
+                    }
+
+                    val unavailable = observed.first { it?.status == InlineImageStatus.Unavailable }
+                    assertNull(unavailable?.bitmap)
+                    assertTrue(emissions.none { it?.bitmap != null })
+
+                    // Once the server grants access, persistent disk bytes are still reused without
+                    // downloading over the network.
+                    denied.set(false)
+                    images.revisit(CHAT_PERSONAL)
+                    testScheduler.runCurrent()
+                    val ready = observed.first { it?.status == InlineImageStatus.Ready }
+                    assertNotNull(ready?.bitmap)
+                    assertEquals(0, downloadCount.get())
+                    collector.cancel()
+                }
+            } finally {
+                backgroundScope.cancel()
+                owners.clear()
+                Dispatchers.resetMain()
+            }
+        }
+
+    @Test
+    fun hardInvalidationClearsObserveCachedUploadedPreviewsWithoutExistingEntries() =
+        runTest(timeout = 15.seconds) {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val owners = ViewModelStore()
+            try {
+                ChatListApiFixture().use { api ->
+                    val png =
+                        Base64.decode(
+                            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4X28IAAQAAaCXWPbdAAAAAElFTkSuQmCC",
+                            Base64.DEFAULT,
+                        )
+                    val attachment =
+                        ChatAttachmentReference(
+                            id = "uploaded-denied-1",
+                            filename = "pending.png",
+                            contentType = "image/png",
+                            size = png.size.toLong(),
+                        )
+                    val staged =
+                        File(temporary.root, "staged-pending.png").apply { writeBytes(png) }
+                    val resolveStarted = CompletableDeferred<Unit>()
+                    val releaseResolve = CountDownLatch(1)
+                    val previous = api.commandResponse
+                    api.commandResponse = { request ->
+                        val url = checkNotNull(request.requestUrl)
                         if (
                             url.encodedPath == "/api/web/file-url" &&
                                 url.queryParameter("file_id") == attachment.id
                         ) {
-                            if (hardStarted.complete(Unit)) {
-                                check(releaseHard.await(10, TimeUnit.SECONDS))
+                            if (resolveStarted.complete(Unit)) {
+                                check(releaseResolve.await(10, TimeUnit.SECONDS))
                             }
+                            MockResponse().setResponseCode(403)
+                        } else {
+                            previous(request)
                         }
-                        previousBeforeHard(req)
                     }
+
+                    api.service.artifacts.cacheUploadedVisual(attachment, staged)
+                    assertTrue(staged.delete())
+
+                    val model = ArtifactCatalogModel(api.service.artifacts) { throw it }
+                    owners.put("catalog", model)
+                    val images = model.inlineImages
+                    val request =
+                        InlineImageRequest(CHAT_PERSONAL, attachment.attachmentPreviewId(), 240)
+                    // Pending attachment observes cache only (no slot in entries yet).
+                    val cached =
+                        images
+                            .observeCached(request)
+                            .stateIn(backgroundScope, SharingStarted.Eagerly, null)
+                    assertNotNull(cached.first { it?.bitmap != null }?.bitmap)
+
+                    // Workspace denial / evictDeniedCatalogs calls invalidate() with no entries.
+                    images.invalidate()
+                    testScheduler.runCurrent()
+                    assertNull(cached.first { it == null })
+                    assertNull(images.get(request))
+                    assertNull(images.thumbnail(CHAT_PERSONAL, request.source))
+
+                    // Subsequent active observation must not display local bytes before
+                    // authorization.
+                    val observed =
+                        images
+                            .observe(request)
+                            .stateIn(backgroundScope, SharingStarted.Eagerly, null)
                     try {
-                        images.invalidate(setOf(CHAT_PERSONAL), discardActive = true)
                         testScheduler.runCurrent()
-                        hardStarted.await()
+                        resolveStarted.await()
                         assertNull(images.get(request)?.bitmap)
-                        assertNull(images.thumbnail(CHAT_PERSONAL, request.source))
                     } finally {
-                        releaseHard.countDown()
+                        releaseResolve.countDown()
                     }
-                    val reauthorized = observed.first { it?.status == InlineImageStatus.Ready }
-                    assertNotNull(reauthorized?.bitmap)
-                    assertEquals(0, downloadCount.get())
-                    collector.cancel()
+                    assertEquals(
+                        InlineImageStatus.Unavailable,
+                        observed.first { it?.status == InlineImageStatus.Unavailable }?.status,
+                    )
                 }
             } finally {
                 backgroundScope.cancel()

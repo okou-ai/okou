@@ -367,7 +367,7 @@ internal constructor(
                     }
                 }
                 for (threadId in added) {
-                    inlineImages.invalidate(setOf(threadId))
+                    inlineImages.invalidate(setOf(threadId), clearUploadedPreviews = true)
                     evictChatCatalog(threadId, ArtifactCatalogFailure.ChatUnavailable)
                 }
             }

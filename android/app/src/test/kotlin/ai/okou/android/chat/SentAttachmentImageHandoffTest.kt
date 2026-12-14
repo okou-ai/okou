@@ -253,6 +253,12 @@ internal class SentAttachmentImageHandoffTest {
                     }
                 }
 
+                compose.waitUntil(5_000) {
+                    compose
+                        .onAllNodes(hasTestTag("chat_attachment_image_content"))
+                        .fetchSemanticsNodes()
+                        .isNotEmpty()
+                }
                 compose.onNodeWithTag("chat_attachment_image_content").assertIsDisplayed()
                 compose.onNodeWithTag("chat_attachment_video_play_badge").assertIsDisplayed()
                 assertEquals(0, videoDownloads.get())

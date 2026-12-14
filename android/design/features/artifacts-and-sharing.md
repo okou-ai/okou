@@ -194,7 +194,11 @@ uploads (within the image byte limit) and extracted video poster frames
 are also retained under immutable file-ID keys so sent message bubbles
 and viewers reuse them seamlessly across local-to-remote handoff without
 redundant downloads while still honoring server authorization and
-revocation.
+revocation. Pre-authorization previews are limited to uploads completed
+within the current session and cleared on revocation, chat
+unavailability, or workspace denial; fresh sessions wait for server
+authorization before reading retained upload bytes from the shared disk
+cache.
 
 Keep an actively read or viewed original file readable through an open
 disk cache snapshot for fitted decoding and zoom subsampling tiles. If

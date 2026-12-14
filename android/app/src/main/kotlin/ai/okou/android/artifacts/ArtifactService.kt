@@ -235,6 +235,8 @@ internal constructor(
     internal val links = ArtifactLinkAccess(api)
     internal val images = ArtifactImageFiles(imageContext, transfers)
     internal val pdfs = ArtifactPdfFiles(imageContext, transfers)
+    // Only visuals uploaded in this session may render before server authorization confirms access.
+    private val sessionUploadedVisuals = linkedMapOf<String, String>()
 
     private val usesProductionImageTransforms =
         listOf(apiOrigin, BuildConfig.WEB_ORIGIN).any {
@@ -507,30 +509,71 @@ internal constructor(
         )
     }
 
-    internal suspend fun cacheUploadedVisual(reference: ChatAttachmentReference, file: File) {
-        when (fileArtifactKind(reference.contentType, reference.filename)) {
-            ArtifactKind.Image ->
-                images.retainLocalFile(uploadedAttachmentImageKey(reference.id), file)
-            ArtifactKind.Video ->
-                images.retainLocalVideoPoster(uploadedAttachmentVideoPosterKey(reference.id), file)
-            else -> Unit
+    private fun rememberSessionUploadedVisual(fileId: String, cacheKey: String) {
+        synchronized(sessionUploadedVisuals) {
+            sessionUploadedVisuals.remove(fileId)
+            sessionUploadedVisuals[fileId] = cacheKey
+            if (sessionUploadedVisuals.size > MAX_SESSION_UPLOADED_VISUALS) {
+                sessionUploadedVisuals.remove(sessionUploadedVisuals.keys.first())
+            }
         }
     }
 
-    private fun uploadedVisualCacheKey(source: String): String? {
+    internal suspend fun cacheUploadedVisual(reference: ChatAttachmentReference, file: File) {
+        val cacheKey =
+            when (fileArtifactKind(reference.contentType, reference.filename)) {
+                ArtifactKind.Image -> {
+                    val key = uploadedAttachmentImageKey(reference.id)
+                    val retained = images.retainLocalFile(key, file)
+                    key.takeIf {
+                        retained || images.cachedBitmap(images.uploadedPreviewKey(it)) != null
+                    }
+                }
+                ArtifactKind.Video -> {
+                    val key = uploadedAttachmentVideoPosterKey(reference.id)
+                    val retained = images.retainLocalVideoPoster(key, file)
+                    key.takeIf {
+                        retained || images.cachedBitmap(images.uploadedPreviewKey(it)) != null
+                    }
+                }
+                else -> null
+            } ?: return
+        rememberSessionUploadedVisual(reference.id, cacheKey)
+    }
+
+    private fun sessionUploadedVisualKey(source: String): String? {
         val file = chatAttachment(source) ?: return null
-        return when (fileArtifactKind(file.contentType, file.filename)) {
-            ArtifactKind.Image -> uploadedAttachmentImageKey(file.id)
-            ArtifactKind.Video -> uploadedAttachmentVideoPosterKey(file.id)
-            else -> null
-        }
+        return synchronized(sessionUploadedVisuals) { sessionUploadedVisuals[file.id] }
     }
 
     internal fun uploadedPreviewMemoryKey(source: String): MemoryCache.Key? =
-        uploadedVisualCacheKey(source)?.let(images::uploadedPreviewKey)
+        sessionUploadedVisualKey(source)?.let(images::uploadedPreviewKey)
 
-    internal fun clearUploadedPreviewMemory(source: String) {
-        uploadedVisualCacheKey(source)?.let(images::removeMemoryPreview)
+    internal fun forgetUploadedVisual(source: String): Boolean {
+        val file = chatAttachment(source) ?: return false
+        val removed =
+            synchronized(sessionUploadedVisuals) { sessionUploadedVisuals.remove(file.id) }
+        val cacheKey =
+            removed
+                ?: when (fileArtifactKind(file.contentType, file.filename)) {
+                    ArtifactKind.Image -> uploadedAttachmentImageKey(file.id)
+                    ArtifactKind.Video -> uploadedAttachmentVideoPosterKey(file.id)
+                    else -> null
+                }
+        if (cacheKey != null) images.removeMemoryPreview(cacheKey)
+        return removed != null
+    }
+
+    internal fun clearUploadedVisuals(): Boolean {
+        val keys =
+            synchronized(sessionUploadedVisuals) {
+                if (sessionUploadedVisuals.isEmpty()) return false
+                val values = sessionUploadedVisuals.values.toList()
+                sessionUploadedVisuals.clear()
+                values
+            }
+        keys.forEach(images::removeMemoryPreview)
+        return true
     }
 
     internal suspend fun readCachedUploadedVisual(
@@ -538,7 +581,7 @@ internal constructor(
         width: Int,
         onCached: (MemoryCache.Key) -> Unit,
     ): Bitmap? {
-        val cacheKey = uploadedVisualCacheKey(source) ?: return null
+        val cacheKey = sessionUploadedVisualKey(source) ?: return null
         return images.cachedBitmapFromDisk(cacheKey, cacheKey, width, onCached)
     }
 
@@ -1031,6 +1074,7 @@ private fun publishedSiteInfo(id: String, site: MessageArtifact.PublishedSite): 
     )
 
 internal const val MAX_IMAGE_BYTES = 16L * 1024 * 1024
+private const val MAX_SESSION_UPLOADED_VISUALS = 256
 private val artifactDeliveryHosts = setOf("a.okou.io", "files.sites.vm7.io")
 private val artifactResizeHosts =
     artifactDeliveryHosts +

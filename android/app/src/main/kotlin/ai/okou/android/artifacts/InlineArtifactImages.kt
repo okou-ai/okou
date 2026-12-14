@@ -69,12 +69,11 @@ internal class InlineArtifactImages(
     private val entries = linkedMapOf<InlineImageRequest, MutableStateFlow<Entry?>>()
     private val entryChanges = MutableStateFlow(0L)
     private val denied = MutableStateFlow<Set<String>>(emptySet())
-    private val revokedSources = linkedSetOf<String>()
     private val unavailableEntry = Entry(InlineImageState(InlineImageStatus.Unavailable), null)
     private val reads = mutableMapOf<InlineImageRequest, Job>()
 
     private fun uploadedPreviewEntry(source: String): Pair<InlineImageState, MemoryCache.Key>? {
-        if (source in denied.value || source in revokedSources) return null
+        if (source in denied.value) return null
         val key = service.uploadedPreviewMemoryKey(source) ?: return null
         val bitmap = service.images.cachedBitmap(key) ?: return null
         return InlineImageState(InlineImageStatus.Loading, bitmap = bitmap) to key
@@ -128,11 +127,7 @@ internal class InlineArtifactImages(
                 var grant = fallback?.grant
                 var key: MemoryCache.Key? = null
                 try {
-                    if (
-                        fallback?.bitmap == null &&
-                            request.source !in denied.value &&
-                            request.source !in revokedSources
-                    ) {
+                    if (fallback?.bitmap == null && request.source !in denied.value) {
                         var localKey: MemoryCache.Key? = null
                         val localBitmap =
                             service.readCachedUploadedVisual(request.source, request.width) {
@@ -160,7 +155,6 @@ internal class InlineArtifactImages(
                                     onAuthorized = { authorized ->
                                         current?.ensureActive()
                                         grant = authorized
-                                        revokedSources.remove(request.source)
                                         reconcileGrant(request, authorized)
                                         val previousGrant = fallback?.grant
                                         val versionChanged =
@@ -312,17 +306,17 @@ internal class InlineArtifactImages(
     fun observeThumbnail(threadId: String, source: String) =
         entryChanges.map { thumbnail(threadId, source) }.distinctUntilChanged()
 
-    fun thumbnail(threadId: String, source: String): Bitmap? =
-        entries.firstNotNullOfOrNull { (request, slot) ->
-            slot.value
-                ?.key
-                ?.takeIf {
-                    request.threadId == threadId &&
-                        request.source == source &&
-                        source !in denied.value
-                }
-                ?.let(service.images::cachedBitmap)
-        } ?: uploadedPreviewEntry(source)?.first?.bitmap
+    fun thumbnail(threadId: String, source: String): Bitmap? {
+        var matched = false
+        val cached = entries.firstNotNullOfOrNull { (request, slot) ->
+            if (request.threadId != threadId || request.source != source)
+                return@firstNotNullOfOrNull null
+            val entry = slot.value ?: return@firstNotNullOfOrNull null
+            matched = true
+            entry.key?.takeIf { source !in denied.value }?.let(service.images::cachedBitmap)
+        }
+        return cached ?: if (matched) null else uploadedPreviewEntry(source)?.first?.bitmap
+    }
 
     fun unavailableSources(threadId: String): Set<String> =
         entries.mapNotNullTo(denied.value.toMutableSet()) { (request, slot) ->
@@ -365,15 +359,8 @@ internal class InlineArtifactImages(
             }
             .toMap()
 
-    private fun rememberRevoked(source: String) {
-        revokedSources.remove(source)
-        revokedSources.add(source)
-        if (revokedSources.size > MaxRecentImages) revokedSources.remove(revokedSources.first())
-    }
-
     fun revoke(source: String) {
-        rememberRevoked(source)
-        service.clearUploadedPreviewMemory(source)
+        service.forgetUploadedVisual(source)
         val next = (denied.value - source) + source
         denied.value = if (next.size <= MaxRecentImages) next else next - next.first()
         reads.keys.filter { it.source == source }.forEach { reads.remove(it)?.cancel() }
@@ -381,20 +368,25 @@ internal class InlineArtifactImages(
         entryChanges.value++
     }
 
-    fun invalidate(threadIds: Set<String>? = null, discardActive: Boolean = true) {
+    fun invalidate(
+        threadIds: Set<String>? = null,
+        discardActive: Boolean = true,
+        clearUploadedPreviews: Boolean = discardActive && threadIds == null,
+    ) {
         val removed =
             (entries.keys + reads.keys).filter {
                 threadIds == null || it.threadId in threadIds
             }
         val sources = removed.mapTo(mutableSetOf()) { it.source }
-        if (discardActive) {
-            sources.forEach { source ->
-                rememberRevoked(source)
-                service.clearUploadedPreviewMemory(source)
+        val clearedUploaded =
+            when {
+                clearUploadedPreviews -> service.clearUploadedVisuals()
+                discardActive -> sources.count(service::forgetUploadedVisual) > 0
+                else -> false
             }
-        }
         denied.value -= sources
-        refresh(removed, discard = discardActive, discardInactive = true)
+        val refreshed = refresh(removed, discard = discardActive, discardInactive = true)
+        if (clearedUploaded && !refreshed) entryChanges.value++
     }
 
     fun revalidate(excluding: Set<String>) {
@@ -423,8 +415,8 @@ internal class InlineArtifactImages(
         requests: Collection<InlineImageRequest>,
         discard: Boolean = false,
         discardInactive: Boolean = discard,
-    ) {
-        if (requests.isEmpty()) return
+    ): Boolean {
+        if (requests.isEmpty()) return false
         var changed = false
         for (request in requests) {
             reads.remove(request)?.cancel()
@@ -453,6 +445,7 @@ internal class InlineArtifactImages(
             }
         }
         if (changed) entryChanges.value++
+        return changed
     }
 
     private fun discardEntry(request: InlineImageRequest, slot: MutableStateFlow<Entry?>) {
