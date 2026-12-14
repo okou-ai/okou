@@ -26,6 +26,7 @@ import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -283,7 +284,13 @@ class ConnectorConversationModelTest {
                 Dispatchers.setMain(StandardTestDispatcher(testScheduler))
                 val store = TestModels()
                 try {
-                    val authorization = ConnectorModel(fixture.service, { true }) { throw it }
+                    val authorization =
+                        ConnectorModel(
+                            fixture.service,
+                            authorized = { true },
+                            snapshotClock = TimeSource.Monotonic,
+                            sessionFailure = { throw it },
+                        )
                     store.put("authorization", authorization)
                     val model =
                         ConnectorConversationModel(
@@ -352,7 +359,13 @@ class ConnectorConversationModelTest {
                 Dispatchers.setMain(StandardTestDispatcher(testScheduler))
                 val store = TestModels()
                 try {
-                    val authorization = ConnectorModel(fixture.service, { true }) { throw it }
+                    val authorization =
+                        ConnectorModel(
+                            fixture.service,
+                            authorized = { true },
+                            snapshotClock = TimeSource.Monotonic,
+                            sessionFailure = { throw it },
+                        )
                     store.put("authorization", authorization)
                     val model =
                         ConnectorConversationModel(
@@ -662,6 +675,7 @@ class ConnectorConversationModelTest {
                 val explicit = CONNECTOR_CALENDAR_SECONDARY
                 val policy = CONNECTOR_CALENDAR_PRIMARY
                 fixture.authorizeGmail()
+                fixture.selectDefaultAccount(CONNECTOR_GMAIL_ACCOUNT)
                 fixture.service.setAccountPolicy(
                     CONNECTOR_CALENDAR,
                     policy,
@@ -720,7 +734,9 @@ class ConnectorConversationModelTest {
                             it.accounts.data != null
                     }
                     model.authorization.startAuthorization(explicit, "oauth", emptyMap())
-                    model.authorization.uiState.first { it.action?.authorization != null }
+                    model.authorization.uiState.first {
+                        it.action?.busy == false && it.action.authorization != null
+                    }
                     model.authorization.openBrowser { true }
                     fixture.reauthorizeCalendar()
                     model.authorization.checkAuthorization()
@@ -1007,6 +1023,7 @@ class ConnectorConversationModelTest {
                         ConnectorModel(
                             fixture.service,
                             authorized = { true },
+                            snapshotClock = TimeSource.Monotonic,
                             sessionFailure = { throw it },
                         )
                     store.put("auth", auth)
@@ -1097,7 +1114,10 @@ class ConnectorConversationModelTest {
     private fun checkQueuedConnectorReceipt(alreadyQueued: Boolean, recovering: Boolean = false) =
         runTest {
             ConnectorApiFixture().use { fixture ->
-                if (recovering) fixture.authorizeGmail()
+                if (recovering) {
+                    fixture.authorizeGmail()
+                    fixture.selectDefaultAccount(CONNECTOR_GMAIL_ACCOUNT)
+                }
                 val chat = calendarChat("01a24a49-3810-796a-a869-67ff8a19c3ee")
                 val id = "30000000-0000-4000-8000-000000000018"
                 val request =
@@ -1130,6 +1150,7 @@ class ConnectorConversationModelTest {
                         val ready = model.state.first { it.entries[id]?.phase == Phase.Ready }
                         model.openAuthorization(id, ready.entries.getValue(id).account)
                         model.state.first { it.entries[id]?.followup == FollowupState.Unconfirmed }
+                        runCurrent()
                         model.deactivate(id)
                         waitForStatus = true
                         failSend = false
@@ -1242,7 +1263,13 @@ class ConnectorConversationModelTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = TestModels()
         try {
-            val auth = ConnectorModel(service, authorized = { true }, sessionFailure = { throw it })
+            val auth =
+                ConnectorModel(
+                    service,
+                    authorized = { true },
+                    snapshotClock = TimeSource.Monotonic,
+                    sessionFailure = { throw it },
+                )
             store.put("auth", auth)
             val model =
                 ConnectorConversationModel(

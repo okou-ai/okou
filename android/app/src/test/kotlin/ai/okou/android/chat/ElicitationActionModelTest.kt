@@ -170,6 +170,7 @@ class ElicitationActionModelTest {
             api.send = { throw ApiFailure.Network(IOException("Response lost")) }
             model.submit(form, "form")
             runCurrent()
+            model.dismiss(form, "form")
             val state = model.observe(form).first()
             assertEquals(ElicitationReceipt.Unconfirmed, state.entry.receipt)
             assertNull(state.editor)

@@ -128,7 +128,7 @@ class CodexResetSessionTest : SessionModelTestFixture() {
                     releaseSubmission.countDown()
                     val reloaded = resumed.readAccount()
                     assertEquals(Phase.Ready, reloaded.phase)
-                    assertEquals(0, reloaded.account?.subscriptionResetCredits)
+                    assertEquals(0L, reloaded.account?.subscriptionResetCredits)
                     assertEquals(listOf(request.idempotencyKey), writes.toList())
                 }
             } finally {

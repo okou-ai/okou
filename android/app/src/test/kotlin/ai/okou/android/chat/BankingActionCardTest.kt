@@ -340,6 +340,7 @@ abstract class BankingActionCardFixture {
         lifecycleOwner: LifecycleOwner = compose.activity,
         history: StateFlow<ConversationUiState>? = null,
         unavailable: () -> Unit = {},
+        onModel: (BankingActionModel) -> Unit = {},
     ) {
         val owner =
             object : ViewModelStoreOwner {
@@ -358,6 +359,7 @@ abstract class BankingActionCardFixture {
                         history = history,
                     )
                 }
+            onModel(model)
             OkouTheme(dark = false) {
                 CompositionLocalProvider(
                     LocalLifecycleOwner provides lifecycleOwner,
@@ -981,8 +983,9 @@ class BankingActionCardTest : BankingActionCardFixture() {
             api.failFollowupWithUnavailable()
             val changes = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
             val store = ViewModelStore()
+            var model: BankingActionModel? = null
             try {
-                render(api, store, changes)
+                render(api, store, changes, onModel = { model = it })
                 compose.waitUntilAtLeastOneExists(hasText("Continue"), 5_000)
                 compose.onNodeWithText("Continue").performClick()
                 compose.waitUntilAtLeastOneExists(
@@ -991,6 +994,10 @@ class BankingActionCardTest : BankingActionCardFixture() {
                 )
                 api.readStatus = 400
                 compose.runOnIdle { assertTrue(changes.tryEmit(Unit)) }
+                compose.waitUntil(5_000) {
+                    val state = model?.state?.value
+                    state != null && !state.reading && state.failed
+                }
                 compose.waitForIdle()
                 val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
                 compose
