@@ -10,7 +10,7 @@ CREATE TABLE "run_estimates" (
 	"estimated_seconds" integer NOT NULL,
 	"estimated_credits" integer NOT NULL,
 	"created_at" timestamp DEFAULT now() NOT NULL,
-	CONSTRAINT "run_estimates_kind_check" CHECK ("run_estimates"."kind" IN ('presentation', 'document', 'report', 'website')),
+	CONSTRAINT "run_estimates_kind_check" CHECK ("run_estimates"."kind" IN ('presentation', 'document', 'report', 'website', 'image')),
 	CONSTRAINT "run_estimates_non_negative_check" CHECK ("run_estimates"."images" >= 0 AND "run_estimates"."estimated_seconds" > 0 AND "run_estimates"."estimated_credits" >= 0 AND ("run_estimates"."pages" IS NULL OR "run_estimates"."pages" > 0))
 );
 --> statement-breakpoint

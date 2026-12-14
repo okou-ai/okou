@@ -1,5 +1,5 @@
 {
-  "id": "6e2ef762-e603-4ebc-b5ad-12056a220e83",
+  "id": "dbae4f85-eb05-4a07-98d5-dc68ffbd5ca5",
   "prevId": "878a013e-b37d-40c3-920f-8902d3cc7794",
   "version": "7",
   "dialect": "postgresql",
@@ -26815,7 +26815,7 @@
       "checkConstraints": {
         "run_estimates_kind_check": {
           "name": "run_estimates_kind_check",
-          "value": "\"run_estimates\".\"kind\" IN ('presentation', 'document', 'report', 'website')"
+          "value": "\"run_estimates\".\"kind\" IN ('presentation', 'document', 'report', 'website', 'image')"
         },
         "run_estimates_non_negative_check": {
           "name": "run_estimates_non_negative_check",

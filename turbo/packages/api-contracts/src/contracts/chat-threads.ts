@@ -644,7 +644,7 @@ export const chatThreadUsageContract = c.router({
 
 export const chatThreadRunEstimateSchema = object({
   runId: uuid(),
-  kind: zEnum(["presentation", "document", "report", "website"]),
+  kind: zEnum(["presentation", "document", "report", "website", "image"]),
   pages: number().int().positive().nullable(),
   images: number().int().nonnegative(),
   estimatedSeconds: number().int().positive(),

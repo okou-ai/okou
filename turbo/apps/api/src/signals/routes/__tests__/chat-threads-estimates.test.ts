@@ -92,8 +92,8 @@ describe("chat thread run estimates", () => {
     async () => {
       const prompts = mockClassifier({
         kind: "presentation",
-        pagesMin: 10,
-        pagesMax: 13,
+        slidesMin: 10,
+        slidesMax: 13,
         images: 1,
       });
       const actor = await autoActor();
@@ -137,15 +137,49 @@ describe("chat thread run estimates", () => {
   );
 
   it(
-    "chat-threads-estimates-003 ignores slide counts for a non-presentation deliverable",
+    "chat-threads-estimates-003 estimates an image-only request by its image count",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      mockClassifier({
-        kind: "document",
-        pagesMin: 0,
-        pagesMax: 500,
-        images: 0,
+      mockClassifier({ kind: "image", count: 3 });
+      const actor = await autoActor();
+      if (!actor.orgId) {
+        throw new Error("Expected the actor's workspace");
+      }
+      await updateFeatureSwitchesForUser(
+        context,
+        { userId: actor.userId, orgId: actor.orgId, orgRole: actor.orgRole },
+        { [FeatureSwitchKey.RunEstimate]: true },
+      );
+
+      const run = await fixture.sendChatRun(actor, {
+        prompt: "Draw three watercolor foxes",
+        model: null,
       });
+
+      const read = await accept(
+        readEstimates(actor, run.threadId, [run.runId]),
+        [200],
+      );
+      expect(read.body).toStrictEqual({
+        runs: [
+          {
+            runId: run.runId,
+            kind: "image",
+            pages: null,
+            images: 3,
+            estimatedSeconds: 120,
+            estimatedCredits: 315,
+          },
+        ],
+      });
+    },
+  );
+
+  it(
+    "chat-threads-estimates-004 drops counts that do not belong to the kind or are out of range",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      mockClassifier({ kind: "document", slidesMin: 500, images: -2 });
       const actor = await autoActor();
       if (!actor.orgId) {
         throw new Error("Expected the actor's workspace");
@@ -184,12 +218,7 @@ describe("chat thread run estimates", () => {
     "chat-threads-estimates-002 records nothing while the switch is off",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const prompts = mockClassifier({
-        kind: "document",
-        pagesMin: null,
-        pagesMax: null,
-        images: 0,
-      });
+      const prompts = mockClassifier({ kind: "document" });
       const actor = await autoActor();
 
       const run = await fixture.sendChatRun(actor, {

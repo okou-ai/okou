@@ -35,7 +35,7 @@ export const runEstimates = pgTable(
       index("idx_run_estimates_chat_thread").on(table.chatThreadId),
       check(
         "run_estimates_kind_check",
-        sql`${table.kind} IN ('presentation', 'document', 'report', 'website')`,
+        sql`${table.kind} IN ('presentation', 'document', 'report', 'website', 'image')`,
       ),
       check(
         "run_estimates_non_negative_check",
