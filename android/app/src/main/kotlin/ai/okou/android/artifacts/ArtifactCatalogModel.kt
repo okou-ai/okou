@@ -489,6 +489,8 @@ internal constructor(
             if (documentStack.layers.isNotEmpty()) return
         } else if (depth != documentStack.layers.size) {
             return
+        } else {
+            documentStack.clearPendingForOtherArtifact(depth, id)
         }
         if (mutable.value.preview?.id == id) {
             if (id != null && previewJobs[id] == null) readPreview(id)
@@ -942,6 +944,11 @@ internal constructor(
         (previewVisit?.initialLink ?: mutable.value.preview?.id)?.takeIf {
             it.isInMemoryOnlyArtifactLink()
         }
+
+    internal fun parseArtifact(value: String): MessageArtifact? = service.parseArtifact(value)
+
+    internal fun parseArtifact(link: ConversationLink.Web): MessageArtifact? =
+        service.parseArtifact(link)
 
     internal fun parseArtifactLink(link: ConversationLink.Web): String? =
         service.parseArtifact(link)?.previewLink

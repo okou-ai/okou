@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.CopyFeedbackNotice
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LivePageHost
 import ai.okou.android.LivePredictiveBackSpec
 import ai.okou.android.LocalDestinationInteractive
@@ -261,6 +262,18 @@ internal class ArtifactDocumentStack {
         if (current.depth == depth && current.visit == visit) pendingCodeReturn = null
     }
 
+    fun clearPendingForOtherArtifact(depth: Int, artifactId: String?) {
+        if (pendingReturn?.let { it.depth == depth && it.artifactId != artifactId } == true) {
+            pendingReturn = null
+        }
+        if (pendingCodeReturn?.let { it.depth == depth && it.artifactId != artifactId } == true) {
+            pendingCodeReturn = null
+        }
+        if (unavailableChat?.let { it.depth == depth && it.artifactId != artifactId } == true) {
+            unavailableChat = null
+        }
+    }
+
     fun reconcile(
         artifactId: String,
         markdownRevision: ByteString?,
@@ -434,15 +447,15 @@ internal fun ArtifactDocumentHost(
                     when (layer) {
                         is ArtifactDocumentLayer.FullCode -> {
                             val state by model.state.collectAsStateWithLifecycle()
-                            val document =
-                                (state.preview(layer.openerArtifactId)?.content
-                                        as? ArtifactContent.Text)
-                                    ?.markdown
+                            val preview = state.preview(layer.openerArtifactId)
+                            val document = (preview?.content as? ArtifactContent.Text)?.markdown
+                            val code = document?.codeAt(layer.target)
+                            val retire = code == null && preview?.problem != null
+                            LaunchedWhenInteractive(retire) {
+                                if (retire && stack.top === layer) back()
+                            }
                             val source =
-                                retainLivePageContent(
-                                    LocalDestinationInteractive.current,
-                                    document?.codeAt(layer.target),
-                                )
+                                retainLivePageContent(LocalDestinationInteractive.current, code)
                             DocumentCodePage(
                                 source,
                                 wide,
@@ -533,15 +546,24 @@ internal fun rememberDocumentActions(
             failure(R.string.artifact_link_unavailable)
         }
     }
-    fun artifact(link: String, focus: String) {
+    fun openArtifact(item: MessageArtifact, focus: String) {
         if (!latestInteractive) return
-        val item = parseMessageArtifact(link)
-        if (item == null || link == id) {
+        val destination = item.previewLink
+        if (destination == id) {
             failure(R.string.artifact_link_unavailable)
             return
         }
-        val entry = ArtifactItem(link, item.defaultTitle, item.kind, null).previewEntry()
+        val entry = ArtifactItem(destination, item.defaultTitle, item.kind, null).previewEntry()
         open(ArtifactPreviewVisit(null, listOf(entry), 0), focus)
+    }
+    fun artifact(link: String, focus: String) {
+        if (!latestInteractive) return
+        val item = model.parseArtifact(link)
+        if (item == null) {
+            failure(R.string.artifact_link_unavailable)
+            return
+        }
+        openArtifact(item, focus)
     }
     return ArtifactDocumentActions(
         ChatArtifactActions(
@@ -572,8 +594,8 @@ internal fun rememberDocumentActions(
                 if (!latestInteractive) return@ConversationLinkActions
                 when (link) {
                     is ConversationLink.Web -> {
-                        val destination = model.parseArtifactLink(link)
-                        if (destination != null) artifact(destination, focus)
+                        val destination = model.parseArtifact(link)
+                        if (destination != null) openArtifact(destination, focus)
                         else if (!openWebLink(context, link.url)) export.onBrowserLaunchFailure()
                     }
                     is ConversationLink.Chat -> {

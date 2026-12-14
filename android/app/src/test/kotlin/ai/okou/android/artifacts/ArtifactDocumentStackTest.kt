@@ -233,4 +233,37 @@ internal class ArtifactDocumentStackTest {
         stack.openSourceChat(0, "doc-0")
         assertFalse(stack.hasPendingReturn(0, "doc-0"))
     }
+
+    @Test
+    fun clearPendingForOtherArtifactClearsOnlyMismatchedArtifactsAtSameDepth() {
+        val stack = ArtifactDocumentStack()
+        assertTrue(stack.push(0, documentLayer("doc-0", "doc-1")))
+        assertTrue(stack.openChat(1, "doc-1", rev1, "chat"))
+        assertTrue(stack.reportChatUnavailable())
+
+        stack.clearPendingForOtherArtifact(1, "doc-1")
+        assertNotNull(stack.pendingReturn)
+        assertNotNull(stack.unavailableChat)
+
+        stack.clearPendingForOtherArtifact(0, "doc-2")
+        assertNotNull(stack.pendingReturn)
+        assertNotNull(stack.unavailableChat)
+
+        stack.clearPendingForOtherArtifact(1, "doc-2")
+        assertEquals(1, stack.layers.size)
+        assertNull(stack.pendingReturn)
+        assertNull(stack.unavailableChat)
+
+        assertTrue(stack.push(1, fullCodeLayer("doc-1", rev1)))
+        assertNotNull(stack.pop())
+        assertNotNull(stack.pendingCodeReturn)
+
+        stack.clearPendingForOtherArtifact(1, "doc-1")
+        assertNotNull(stack.pendingCodeReturn)
+        stack.clearPendingForOtherArtifact(0, "doc-2")
+        assertNotNull(stack.pendingCodeReturn)
+        stack.clearPendingForOtherArtifact(1, "doc-2")
+        assertNull(stack.pendingCodeReturn)
+        assertEquals(1, stack.layers.size)
+    }
 }
