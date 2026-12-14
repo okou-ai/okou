@@ -39,6 +39,7 @@ export type DaemonRequest =
       readonly cwd?: string;
       readonly reason?: string;
       readonly maxTransferBytes: number;
+      readonly previewBytes?: number;
       readonly outFile?: string;
     }
   | {

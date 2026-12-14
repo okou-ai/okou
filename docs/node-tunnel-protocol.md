@@ -417,7 +417,8 @@ input history replay or chat metadata in the terminal protocol.
 `POST /v1/exec` with `Upgrade: okou-exec/1`, `Connection: Upgrade`,
 `Content-Type: application/json`, a `Content-Length` body
 `{"argv":[...]}` or `{"script":"..."}` plus optional `cwd` (default: the home
-directory), `env` (object), `timeoutMs`, and for a script `maxTransferBytes`.
+directory), `env` (object), `timeoutMs`, and for a script `maxTransferBytes` and
+`previewBytes`.
 The node answers `101 Switching Protocols` and then both sides exchange exec
 messages on the same byte stream:
 
@@ -450,15 +451,23 @@ what `okou remote exec` expects:
   entries override it.
 - It runs in its own session, with stdout and stderr written to private files
   under `$TMPDIR/okou-remote-host-<uid>/<id>/`. STARTED reports the process
-  and these files. The node relays each file up to `maxTransferBytes`; past
-  that it sends TRUNCATED once and the rest stays in the file. EXIT adds
-  `stdoutBytes` and `stderrBytes`, the totals the script wrote.
+  and these files. EXIT includes `stdoutBytes` and `stderrBytes`, the original
+  file sizes. TRUNCATED reports bytes sent and the original path once per
+  incomplete stream.
+- With `previewBytes`, the node waits for exit and sends at most that many
+  stdout and stderr payload bytes combined (capped at 16 KiB and
+  `maxTransferBytes`). Small text stays unchanged. Large logs send numbered
+  excerpts, including diagnostics and recent lines. Binary data stays on
+  the device. Framing and status messages are separate from this budget.
+- Without `previewBytes`, the node streams raw bytes up to `maxTransferBytes`
+  per file. This also applies to nodes that ignore the new field. The CLI
+  sets both fields by default and requests raw streaming for `--out` or
+  explicit `--max-transfer` limits.
 - Closing or resetting the stream only stops the relay. The command keeps
   running, as with the legacy remote exec, and the node still records its
   exit. Send SIGNAL to stop it.
-- Files are removed after the exit unless output was cut by
-  `maxTransferBytes` or exceeds the activity log preview; those stay for an
-  hour.
+- Files are removed after exit unless delivery was incomplete or output
+  exceeds the activity log preview. Retained files expire after one hour.
 
 An `argv` command (rsync) is attached to its stream:
 

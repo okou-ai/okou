@@ -104,6 +104,7 @@ export async function handleTunnelExecRequest(
       ticket: tunnel.ticket(),
       script: req.command,
       maxTransferBytes: req.maxTransferBytes,
+      previewBytes: req.previewBytes,
       onStarted: ({ pid }) => {
         status = { ...status, pid };
         writeJobStatus(paths.status, status);

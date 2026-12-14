@@ -684,6 +684,77 @@ async fn script_output_past_max_transfer_bytes_stays_in_its_file() {
     std::fs::remove_dir_all(parent).unwrap();
 }
 
+#[tokio::test]
+async fn preview_keeps_middle_failure_and_final_result_in_one_bounded_reply() {
+    let node = start_node().await;
+    let auth = ticket(&["svc:exec"]);
+    let mut client = Client::connect(&node).await;
+    client.hello(&auth, "cli").await;
+    let pending = start_exec(
+        &mut client,
+        &auth,
+        json!({
+            "script": r#"awk 'BEGIN {
+              for (i=1; i<=15000; i++)
+                if (i==8100) print "not ok 8100\nexpected 12, received 11"
+                else print "ok", i
+              print "14999 passed, 1 failed"
+            }'; printf 'warning\n' >&2; exit 3"#,
+            "previewBytes": 16384,
+        }),
+    )
+    .await;
+    let messages = read_exec_messages(&mut client, pending).await;
+    let output = |kind| {
+        messages
+            .iter()
+            .filter(|(t, _)| *t == kind)
+            .flat_map(|(_, p)| p.iter().copied())
+            .collect::<Vec<_>>()
+    };
+    let preview = String::from_utf8(output(exec_codec::STDOUT)).unwrap();
+    let stderr = output(exec_codec::STDERR);
+    assert!(preview.len() + stderr.len() <= 16384);
+    assert_eq!(stderr, b"warning\n");
+    assert!(preview.starts_with("L1: ok 1\n"));
+    assert!(preview.contains("L8100: not ok 8100\nL8101: expected 12, received 11"));
+    assert!(preview.contains("L15002: 14999 passed, 1 failed"));
+    let kept: exec_codec::TruncatedPayload =
+        serde_json::from_slice(&output(exec_codec::TRUNCATED)).unwrap();
+    assert_eq!(kept.bytes_sent, preview.len() as u64);
+    let raw = std::fs::read_to_string(&kept.path).unwrap();
+    assert_eq!(raw.lines().count(), 15002);
+    let exit: exec_codec::ExitPayload = serde_json::from_slice(&output(exec_codec::EXIT)).unwrap();
+    assert_eq!(exit.code, Some(3));
+    assert_eq!(exit.stdout_bytes, Some(raw.len() as u64));
+    std::fs::remove_dir_all(std::path::Path::new(&kept.path).parent().unwrap()).unwrap();
+}
+
+#[tokio::test]
+async fn binary_preview_points_to_original_bytes_without_sending_them() {
+    let node = start_node().await;
+    let auth = ticket(&["svc:exec"]);
+    let mut client = Client::connect(&node).await;
+    client.hello(&auth, "cli").await;
+    let pending = start_exec(
+        &mut client,
+        &auth,
+        json!({
+            "script": "printf 'a\\000b'; printf '检查' >&2", "previewBytes": 16384,
+        }),
+    )
+    .await;
+    let messages = read_exec_messages(&mut client, pending).await;
+    let kept: exec_codec::TruncatedPayload = serde_json::from_slice(&messages[1].1).unwrap();
+    assert_eq!(kept.bytes_sent, 0);
+    assert_eq!(std::fs::read(&kept.path).unwrap(), b"a\0b");
+    assert_eq!(
+        messages[2],
+        (exec_codec::STDERR, "检查".as_bytes().to_vec())
+    );
+    std::fs::remove_dir_all(std::path::Path::new(&kept.path).parent().unwrap()).unwrap();
+}
+
 /// Waits until the Desktop activity log has `count` records matching `filter`.
 async fn activity_records(count: usize, filter: impl Fn(&Value) -> bool) -> Vec<Value> {
     let log = okou_node::config::home_dir()
