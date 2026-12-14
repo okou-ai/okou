@@ -3,7 +3,10 @@ import { performance } from "node:perf_hooks";
 import { test } from "node:test";
 import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { createContentBundleUrlSigner } from "../src/lib/content-bundle-url-signing.ts";
+import {
+  createContentBundleUrlSigner,
+  matchContentBundleUrlSigner,
+} from "../src/lib/content-bundle-url-signing.ts";
 import { PRESIGNED_URL_TTL_SECONDS } from "../src/lib/presigned-urls.ts";
 
 const r2 = {
@@ -22,6 +25,32 @@ const keys = ["a", "b", "c"].map((digit) => {
 });
 const today = new Date("2026-12-10T00:00:00Z");
 const tomorrow = new Date("2026-12-11T00:00:00Z");
+
+function sdkSigner(t, config, responseChecksumValidation = "WHEN_SUPPORTED") {
+  const { endpoint, region, forcePathStyle, credentials } = config;
+  const client = new S3Client({
+    endpoint,
+    region,
+    forcePathStyle,
+    credentials,
+    requestChecksumCalculation: "WHEN_REQUIRED",
+    responseChecksumValidation,
+  });
+  t.after(() => {
+    client.destroy();
+  });
+  return (key, signingDate) => {
+    return getSignedUrl(
+      client,
+      new GetObjectCommand({
+        Bucket: config.bucket,
+        Key: key,
+        ResponseCacheControl: config.responseCacheControl,
+      }),
+      { signingDate, expiresIn: config.expiresIn },
+    );
+  };
+}
 
 for (const [name, overrides] of [
   ["R2", {}],
@@ -65,18 +94,7 @@ for (const [name, overrides] of [
     const config = { ...r2, ...overrides };
     const sign = createContentBundleUrlSigner(config);
     assert.ok(sign);
-    const { endpoint, region, forcePathStyle, credentials } = config;
-    const client = new S3Client({
-      endpoint,
-      region,
-      forcePathStyle,
-      credentials,
-      requestChecksumCalculation: "WHEN_REQUIRED",
-      responseChecksumValidation: "WHEN_SUPPORTED",
-    });
-    t.after(() => {
-      client.destroy();
-    });
+    const sdkSign = sdkSigner(t, config);
     for (const [signingDate, batch] of [
       [today, [keys[0]]],
       [today, keys],
@@ -84,19 +102,36 @@ for (const [name, overrides] of [
     ]) {
       const expected = await Promise.all(
         batch.map((key) => {
-          return getSignedUrl(
-            client,
-            new GetObjectCommand({
-              Bucket: config.bucket,
-              Key: key,
-              ResponseCacheControl: config.responseCacheControl,
-            }),
-            { signingDate, expiresIn: config.expiresIn },
-          );
+          return sdkSign(key, signingDate);
         }),
       );
       assert.deepEqual(sign(batch, signingDate), expected);
     }
+  });
+}
+
+for (const policy of ["WHEN_REQUIRED", "WHEN_SUPPORTED"]) {
+  test(`SDK-selected ${policy} permits reuse only for an exact match`, async (t) => {
+    const sdkSign = sdkSigner(t, r2, policy);
+    const expected = await Promise.all(
+      keys.map((key) => {
+        return sdkSign(key, today);
+      }),
+    );
+    const sign = matchContentBundleUrlSigner(r2, today, keys[0], expected[0]);
+    assert.ok(sign);
+    assert.deepEqual(keys.map(sign), expected);
+    const differentKey = {
+      ...r2,
+      credentials: {
+        ...r2.credentials,
+        secretAccessKey: "different-test-secret",
+      },
+    };
+    assert.equal(
+      matchContentBundleUrlSigner(differentKey, today, keys[0], expected[0]),
+      undefined,
+    );
   });
 }
 

@@ -71,6 +71,7 @@ function compileSigner(
     readonly protocol: string;
   },
   signingDate: Date,
+  checksumEnabled = true,
 ) {
   const { credentials, region, expiresIn, responseCacheControl } = config;
   const { host, path, protocol } = address;
@@ -83,7 +84,8 @@ function compileSigner(
   const cache = responseCacheControl
     ? `&response-cache-control=${escapeQuery(responseCacheControl)}`
     : "";
-  const after = `&X-Amz-SignedHeaders=host${cache}&x-amz-checksum-mode=ENABLED&x-id=GetObject`;
+  const checksum = checksumEnabled ? "&x-amz-checksum-mode=ENABLED" : "";
+  const after = `&X-Amz-SignedHeaders=host${cache}${checksum}&x-id=GetObject`;
   const signedRequestSuffix = `\n${before}${after}\nhost:${host}\n\nhost\nUNSIGNED-PAYLOAD`;
   const stringToSignPrefix = `${ALGORITHM}\n${timestamp}\n${scope}\n`;
   const urlPrefix = `${protocol}//${host}${path}`;
@@ -104,6 +106,33 @@ function compileSigner(
       .digest("hex");
     return `${urlPrefix}${key}?${before}&X-Amz-Signature=${signature}${after}`;
   };
+}
+
+/** Reuse the SDK's resolved address and checksum policy only for an exact match. */
+export function matchContentBundleUrlSigner(
+  config: BundleSigningConfig,
+  signingDate: Date,
+  firstKey: string,
+  firstUrl: string,
+) {
+  const url = new URL(firstUrl);
+  if (
+    !url.pathname.endsWith(`/${firstKey}`) ||
+    config.credentials.sessionToken !== undefined
+  ) {
+    return undefined;
+  }
+  const sign = compileSigner(
+    config,
+    {
+      host: url.host,
+      path: url.pathname.slice(0, -firstKey.length),
+      protocol: url.protocol,
+    },
+    signingDate,
+    url.searchParams.has("x-amz-checksum-mode"),
+  );
+  return sign(firstKey) === firstUrl ? sign : undefined;
 }
 
 /** The caller supplies validated contentBundleKey paths, which need no URI escaping. */

@@ -7,7 +7,7 @@ import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
-import { mockEnv } from "../../../lib/env";
+import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { workflowsRoutes } from "../workflows";
 import { createConnectorBddApi } from "./helpers/api-bdd-connectors";
@@ -32,6 +32,12 @@ async function signedArchiveOwner(
   initialClock = Date.parse("2026-12-10T01:00:00.000Z"),
 ) {
   const namespace = randomUUID().slice(0, 8);
+  // Exercise direct R2 signing regardless of the developer's AWS configuration.
+  mockOptionalEnv("AWS_PROFILE", undefined);
+  mockOptionalEnv("AWS_CONFIG_FILE", undefined);
+  mockOptionalEnv("AWS_RESPONSE_CHECKSUM_VALIDATION", undefined);
+  mockOptionalEnv("AWS_USE_FIPS_ENDPOINT", undefined);
+  mockOptionalEnv("AWS_USE_DUALSTACK_ENDPOINT", undefined);
   mockEnv("R2_USER_STORAGES_BUCKET_NAME", `test-storage-cache-${namespace}`);
   let clock = initialClock;
   let connectorId: string | undefined;

@@ -28,7 +28,10 @@ import {
   artifactDeliveryRecordSchema,
 } from "@okouai/api-contracts/contracts/artifact-delivery";
 import { PRESIGNED_URL_TTL_SECONDS } from "../../lib/presigned-urls";
-import { createContentBundleUrlSigner } from "../../lib/content-bundle-url-signing";
+import {
+  createContentBundleUrlSigner,
+  matchContentBundleUrlSigner,
+} from "../../lib/content-bundle-url-signing";
 import { env, envSingleton, optionalEnv } from "../../lib/env";
 import { createLazyS3Client } from "../../lib/s3-client";
 import { detach, joinAll, Mechanism, settle } from "../utils";
@@ -1486,17 +1489,18 @@ const contentBundleSigning = envSingleton(() => {
     optionalEnv("AWS_CONFIG_FILE") ||
     optionalEnv("AWS_USE_FIPS_ENDPOINT") === "true" ||
     optionalEnv("AWS_USE_DUALSTACK_ENDPOINT") === "true";
-  const sign = sdkOverrides
-    ? undefined
-    : createContentBundleUrlSigner({
-        ...s3Settings(),
-        endpoint: internalS3Endpoint(),
-        bucket,
-        credentials,
-        responseCacheControl,
-        expiresIn: PRESIGNED_URL_TTL_SECONDS,
-      });
-  return { bucket, responseCacheControl, sign };
+  const config = {
+    ...s3Settings(),
+    endpoint: internalS3Endpoint(),
+    bucket,
+    credentials,
+    responseCacheControl,
+    expiresIn: PRESIGNED_URL_TTL_SECONDS,
+  };
+  return {
+    config,
+    sign: sdkOverrides ? undefined : createContentBundleUrlSigner(config),
+  };
 });
 
 export const signContentBundleGetUrls$ = command(
@@ -1507,22 +1511,37 @@ export const signContentBundleGetUrls$ = command(
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
-    if (keys.length === 0) {
+    const firstKey = keys[0];
+    if (firstKey === undefined) {
       return [];
     }
-    const { bucket, responseCacheControl, sign } = contentBundleSigning();
+    const { config, sign } = contentBundleSigning();
     if (sign) {
       return sign(keys, signingDate);
     }
 
+    const { bucket, responseCacheControl } = config;
     const sdkSign = get(presignedGetUrlSignerForBucket(bucket));
-    const urls = await joinAll(
-      keys.map((key) => {
-        return sdkSign(bucket, key, { signingDate, responseCacheControl });
-      }),
-    );
+    const signKey = (key: string) => {
+      return sdkSign(bucket, key, { signingDate, responseCacheControl });
+    };
+    const firstUrl = await signKey(firstKey);
     signal.throwIfAborted();
-    return urls;
+    if (keys.length === 1) {
+      return [firstUrl];
+    }
+    const matched = matchContentBundleUrlSigner(
+      config,
+      signingDate,
+      firstKey,
+      firstUrl,
+    );
+    const remaining = keys.slice(1);
+    const urls = matched
+      ? remaining.map(matched)
+      : await joinAll(remaining.map(signKey));
+    signal.throwIfAborted();
+    return [firstUrl, ...urls];
   },
 );
 
