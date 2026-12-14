@@ -1,6 +1,5 @@
 import { remoteServiceSchema } from "@okouai/api-contracts/validators/remote-device-approval";
 import { serviceLabel } from "../okou-page/remote-service-permissions.tsx";
-import { ChevronRight } from "lucide-react";
 import type { AuditEvent } from "@okouai/api-contracts/contracts/audit-events";
 import { cn } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
@@ -99,6 +98,13 @@ export function AuditEventRow({
 }) {
   const { t } = useTranslation();
   const summary = useAuditEventPresentation(event);
+  // The workflow row's two lines: what changed, then how and where.
+  const secondary = [
+    summary.heading,
+    summary.context === summary.title ? null : summary.context,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <button
       type="button"
@@ -116,23 +122,21 @@ export function AuditEventRow({
         onSelect(event.id, clickEvent.currentTarget);
       }}
       className={cn(
-        "flex w-full items-center gap-3 border-t border-divider/40 px-4 py-3 text-left first:border-t-0 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-        selected ? "bg-state-selected" : "hover:bg-state-hover",
+        "flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        selected
+          ? "bg-state-selected hover:bg-state-selected-hover"
+          : "hover:bg-state-hover",
       )}
     >
       <AuditResourceIcon event={event} />
-      <span className="min-w-0 flex-1 truncate text-sm">
-        {summary.grants ? (
-          <>
-            {summary.context} ·{" "}
-            <span className="font-medium">{summary.heading}</span>
-            {summary.title !== summary.context && <> · {summary.title}</>}
-          </>
-        ) : (
-          <>
-            {summary.heading} · {summary.context && <>{summary.context} · </>}
-            <span className="font-medium">{summary.title}</span>
-          </>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="truncate text-sm font-medium text-foreground">
+          {summary.title}
+        </span>
+        {secondary && (
+          <span className="truncate text-xs text-muted-foreground">
+            {secondary}
+          </span>
         )}
       </span>
       <span className="flex shrink-0 flex-col items-end gap-1">
@@ -142,15 +146,11 @@ export function AuditEventRow({
         <time
           dateTime={event.occurredAt}
           title={formatters.fullDateTime.format(new Date(event.occurredAt))}
-          className="font-mono text-[11px] tabular-nums text-muted-foreground"
+          className="text-xs tabular-nums text-muted-foreground"
         >
           {formatters.timeWithSeconds.format(new Date(event.occurredAt))}
         </time>
       </span>
-      <ChevronRight
-        aria-hidden="true"
-        className="size-4 shrink-0 text-muted-foreground"
-      />
     </button>
   );
 }

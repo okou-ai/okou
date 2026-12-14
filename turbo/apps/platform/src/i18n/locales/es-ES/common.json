@@ -880,6 +880,7 @@
       "yesterday": "Ayer, {{date}}"
     },
     "deletedMarker": "Eliminado",
+    "description": "Revisa la actividad de tus conectores y dispositivos remotos.",
     "detail": {
       "access": "Acceso",
       "accessAllowed": "Permitido",
@@ -969,13 +970,10 @@
     "states": {
       "clearFilters": "Limpiar filtros",
       "emptyDescription": "La actividad de tus conectores y dispositivos remotos aparecerá aquí.",
-      "emptyFooter": "Sin resultados",
       "emptyTitle": "Aún no hay actividad",
       "errorDescription": "Inténtalo de nuevo para cargar tu actividad. Tus filtros se mantienen.",
-      "errorFooter": "Actividad no disponible",
       "errorTitle": "No se pudo cargar la actividad",
-      "loadingFooter": "Cargando actividad…",
-      "loadingHeader": "Tu actividad",
+      "loading": "Cargando actividad…",
       "noResultsTitle": "No hay actividad coincidente",
       "tryAgain": "Reintentar",
       "viewConnectors": "Ver conectores"

@@ -4,7 +4,6 @@ import {
   Badge,
   Button,
   cn,
-  IconButton,
   SegmentControl,
   SegmentControlItem,
   Select,
@@ -14,7 +13,7 @@ import {
   SelectValue,
 } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
-import { SlidersHorizontal, RefreshCw, X } from "lucide-react";
+import { CalendarClock, Filter, RefreshCw, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   actionsForAuditType,
@@ -46,6 +45,10 @@ import {
 } from "../../signals/audit-page/audit-page-signals.ts";
 import { assistantName$ } from "../../signals/branding.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
+import {
+  PAGE_TOOLBAR_LABEL_CLASS,
+  PAGE_TOOLBAR_TRIGGER_CLASS,
+} from "../components/page-toolbar.ts";
 import {
   auditActionFilterLabel,
   auditActorText,
@@ -126,7 +129,7 @@ function ActionFilterSelect({
         aria-label={t(($) => {
           return $.auditHistory.filters.allEvents;
         })}
-        className="w-auto min-w-28 shrink-0"
+        className={cn(PAGE_TOOLBAR_TRIGGER_CLASS, "w-auto")}
       >
         <SelectValue>{label}</SelectValue>
       </SelectTrigger>
@@ -162,58 +165,84 @@ function PrimaryFilterRow({
   const setTimeRange = useSet(setAuditTimeRange$);
   const refresh = useSet(refreshAuditPage$);
 
+  const filtersLabel = t(($) => {
+    return $.auditHistory.filters.showFilters;
+  });
+  const refreshLabel = t(($) => {
+    return $.auditHistory.filters.refresh;
+  });
+
   return (
-    <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
-      <Select
-        value={filters.timeRange}
-        onValueChange={(value) => {
-          if (value !== null && isAuditTimeRange(value)) {
-            runAuditCommand(setTimeRange(value, pageSignal));
-          }
-        }}
-      >
-        <SelectTrigger
-          variant="neutral"
-          aria-label={t(($) => {
-            return $.auditHistory.filters.anyTime;
-          })}
-          className="w-auto min-w-28 shrink-0"
+    // The workflow and artifact toolbars' trigger group: right-aligned neutral
+    // triggers on the input fill that drop their labels below 520px.
+    <div className="flex items-center gap-2">
+      <div className="ml-auto flex shrink-0 items-center gap-2">
+        <Select
+          value={filters.timeRange}
+          onValueChange={(value) => {
+            if (value !== null && isAuditTimeRange(value)) {
+              runAuditCommand(setTimeRange(value, pageSignal));
+            }
+          }}
         >
-          <SelectValue>{auditTimeRangeText(filters.timeRange)}</SelectValue>
-        </SelectTrigger>
-        <SelectContent align="end">
-          {AUDIT_TIME_RANGES.map((range) => {
-            return (
-              <SelectItem key={range} value={range}>
-                {auditTimeRangeText(range)}
-              </SelectItem>
-            );
-          })}
-        </SelectContent>
-      </Select>
-      <Collapsible.Trigger render={<Button variant="neutral" />}>
-        <SlidersHorizontal className="size-4" aria-hidden="true" />
-        {t(($) => {
-          return $.auditHistory.filters.showFilters;
-        })}
-        {activeCount > 0 && <span>{activeCount}</span>}
-      </Collapsible.Trigger>
-      <IconButton
-        type="button"
-        aria-label={t(($) => {
-          return $.auditHistory.filters.refresh;
-        })}
-        disabled={loading}
-        onClick={() => {
-          runAuditCommand(refresh(pageSignal));
-        }}
-        className="shrink-0 text-muted-foreground"
-      >
-        <RefreshCw
-          className={cn("size-4", loading && "animate-spin")}
-          aria-hidden="true"
-        />
-      </IconButton>
+          <SelectTrigger
+            variant="neutral"
+            aria-label={t(($) => {
+              return $.auditHistory.filters.anyTime;
+            })}
+            className={cn(PAGE_TOOLBAR_TRIGGER_CLASS, "w-auto")}
+          >
+            <CalendarClock size={16} aria-hidden="true" />
+            <span className={PAGE_TOOLBAR_LABEL_CLASS}>
+              <SelectValue>{auditTimeRangeText(filters.timeRange)}</SelectValue>
+            </span>
+          </SelectTrigger>
+          <SelectContent align="end">
+            {AUDIT_TIME_RANGES.map((range) => {
+              return (
+                <SelectItem key={range} value={range}>
+                  {auditTimeRangeText(range)}
+                </SelectItem>
+              );
+            })}
+          </SelectContent>
+        </Select>
+        <Collapsible.Trigger
+          render={
+            <Button
+              type="button"
+              variant="neutral"
+              className={PAGE_TOOLBAR_TRIGGER_CLASS}
+              aria-label={filtersLabel}
+            />
+          }
+        >
+          <Filter size={16} aria-hidden="true" />
+          <span className={PAGE_TOOLBAR_LABEL_CLASS}>{filtersLabel}</span>
+          {activeCount > 0 && (
+            <span className="flex h-5 min-w-5 items-center justify-center rounded-md bg-nested-fill px-1 text-xs font-medium tabular-nums">
+              {activeCount}
+            </span>
+          )}
+        </Collapsible.Trigger>
+        <Button
+          type="button"
+          variant="neutral"
+          showTooltip
+          aria-label={refreshLabel}
+          disabled={loading}
+          onClick={() => {
+            runAuditCommand(refresh(pageSignal));
+          }}
+          className={PAGE_TOOLBAR_TRIGGER_CLASS}
+        >
+          <RefreshCw
+            size={16}
+            className={cn(loading && "animate-spin")}
+            aria-hidden="true"
+          />
+        </Button>
+      </div>
     </div>
   );
 }
@@ -250,7 +279,7 @@ function OutcomeFilterSelect({
         aria-label={t(($) => {
           return $.auditHistory.filters.allResults;
         })}
-        className="w-auto shrink-0"
+        className={cn(PAGE_TOOLBAR_TRIGGER_CLASS, "w-auto")}
       >
         <SelectValue>{label}</SelectValue>
       </SelectTrigger>
@@ -295,7 +324,7 @@ function ActorFilterSelect({ value }: { readonly value: AuditActorFilter }) {
         aria-label={t(($) => {
           return $.auditHistory.filters.allActors;
         })}
-        className="w-auto shrink-0"
+        className={cn(PAGE_TOOLBAR_TRIGGER_CLASS, "w-auto")}
       >
         <SelectValue>{label}</SelectValue>
       </SelectTrigger>
@@ -393,7 +422,7 @@ function SecondaryFilterRow({
           <SelectTrigger
             variant="neutral"
             aria-label={allResourcesLabel}
-            className="w-auto max-w-52 shrink-0"
+            className={cn(PAGE_TOOLBAR_TRIGGER_CLASS, "w-auto max-w-52")}
           >
             <SelectValue>{selectedResourceLabel}</SelectValue>
           </SelectTrigger>
@@ -446,8 +475,8 @@ export function AuditToolbar({
   }).length;
 
   return (
-    <div className="shrink-0 px-4 pt-5 sm:px-6 md:pt-6">
-      <div className="mx-auto flex w-full max-w-[1000px] flex-col gap-3">
+    <div className="shrink-0 px-4 pt-6 sm:px-6">
+      <div className="@container mx-auto flex w-full max-w-[900px] flex-col gap-3">
         <Collapsible.Root>
           <PrimaryFilterRow
             filters={filters}

@@ -863,6 +863,7 @@
       "yesterday": "कल, {{date}}"
     },
     "deletedMarker": "हटाया गया",
+    "description": "अपने कनेक्टर और रिमोट डिवाइस की गतिविधि देखें।",
     "detail": {
       "access": "पहुँच",
       "accessAllowed": "अनुमत",
@@ -952,13 +953,10 @@
     "states": {
       "clearFilters": "फ़िल्टर साफ़ करें",
       "emptyDescription": "आपके कनेक्टर और रिमोट डिवाइस की गतिविधि यहाँ दिखाई देगी।",
-      "emptyFooter": "कोई परिणाम नहीं",
       "emptyTitle": "अभी कोई गतिविधि नहीं",
       "errorDescription": "अपनी गतिविधि लोड करने के लिए फिर प्रयास करें। आपके फ़िल्टर सहेजे गए हैं।",
-      "errorFooter": "गतिविधि अनुपलब्ध",
       "errorTitle": "गतिविधि लोड नहीं हो सकी",
-      "loadingFooter": "गतिविधि लोड हो रही है…",
-      "loadingHeader": "आपकी गतिविधि",
+      "loading": "गतिविधि लोड हो रही है…",
       "noResultsTitle": "कोई मिलती गतिविधि नहीं",
       "tryAgain": "फिर प्रयास करें",
       "viewConnectors": "कनेक्टर्स देखें"

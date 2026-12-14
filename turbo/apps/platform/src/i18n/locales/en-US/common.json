@@ -863,6 +863,7 @@
       "yesterday": "Yesterday, {{date}}"
     },
     "deletedMarker": "Deleted",
+    "description": "Review your connector and remote device activity.",
     "detail": {
       "access": "Access",
       "accessAllowed": "Allowed",
@@ -952,13 +953,10 @@
     "states": {
       "clearFilters": "Clear filters",
       "emptyDescription": "Your connector and remote device activity will appear here.",
-      "emptyFooter": "No results",
       "emptyTitle": "No activity yet",
       "errorDescription": "Try again to load your activity. Your filters are saved.",
-      "errorFooter": "Activity unavailable",
       "errorTitle": "Couldn’t load activity",
-      "loadingFooter": "Loading activity…",
-      "loadingHeader": "Your activity",
+      "loading": "Loading activity…",
       "noResultsTitle": "No matching activity",
       "tryAgain": "Try again",
       "viewConnectors": "View connectors"

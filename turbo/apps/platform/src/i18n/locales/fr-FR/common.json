@@ -880,6 +880,7 @@
       "yesterday": "Hier, {{date}}"
     },
     "deletedMarker": "Supprimé",
+    "description": "Consultez l’activité de vos connecteurs et appareils distants.",
     "detail": {
       "access": "Accès",
       "accessAllowed": "Autorisé",
@@ -969,13 +970,10 @@
     "states": {
       "clearFilters": "Effacer les filtres",
       "emptyDescription": "L’activité de vos connecteurs et appareils distants apparaîtra ici.",
-      "emptyFooter": "Aucun résultat",
       "emptyTitle": "Aucune activité pour le moment",
       "errorDescription": "Réessayez de charger votre activité. Vos filtres sont conservés.",
-      "errorFooter": "Activité indisponible",
       "errorTitle": "Impossible de charger l’activité",
-      "loadingFooter": "Chargement de l’activité…",
-      "loadingHeader": "Votre activité",
+      "loading": "Chargement de l’activité…",
       "noResultsTitle": "Aucune activité correspondante",
       "tryAgain": "Réessayer",
       "viewConnectors": "Voir les connecteurs"

@@ -155,7 +155,7 @@ export function AuditOutcome({ outcome }: { readonly outcome: AuditOutcome }) {
       ? "text-emerald-700 dark:text-emerald-400"
       : outcome === "denied"
         ? "text-amber-700 dark:text-amber-400"
-        : "text-red-700 dark:text-red-400";
+        : "text-destructive";
 
   return (
     <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs text-foreground">

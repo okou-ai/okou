@@ -12,13 +12,6 @@ import {
   useLoadable,
   useSet,
 } from "ccstate-react";
-import {
-  ChevronRight,
-  CircleAlert,
-  ClipboardList,
-  RefreshCw,
-  SlidersHorizontal,
-} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   browserAuditFormatters$,
@@ -51,6 +44,7 @@ import { ROUTES } from "../../signals/route-paths.ts";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
 import { Link } from "../router/link.tsx";
 import { AuditEventDetailPanel } from "./audit-event-detail.tsx";
+import { emptySearchImg, emptyUsageImg } from "../okou-page/platform-assets.ts";
 import { PageLayout } from "../okou-page/sidebar-layout.tsx";
 import { AuditPaginationFooter, runAuditCommand } from "./audit-shared.tsx";
 import { AuditResourceView } from "./audit-resource-view.tsx";
@@ -58,20 +52,67 @@ import { AuditToolbar } from "./audit-toolbar.tsx";
 
 const SKELETON_ROWS = [0, 1, 2, 3, 4, 5] as const;
 
+// The connectors and artifacts title block: title over one sentence, both
+// hidden on a phone, where the top bar carries the page name.
 function AuditPageHeader() {
   const { t } = useTranslation();
   return (
-    <header className="hidden shrink-0 px-6 pt-10 md:block">
-      <h1 className="mx-auto max-w-[1000px] text-lg font-semibold tracking-tight text-foreground">
-        {t(($) => {
-          return $.auditHistory.title;
-        })}
-      </h1>
+    <header className="hidden shrink-0 px-4 pt-10 sm:px-6 md:block">
+      <div className="mx-auto w-full max-w-[900px]">
+        <h1 className="text-lg font-semibold tracking-tight text-foreground">
+          {t(($) => {
+            return $.auditHistory.title;
+          })}
+        </h1>
+        <p className="mt-0.5 text-sm text-muted-foreground">
+          {t(($) => {
+            return $.auditHistory.description;
+          })}
+        </p>
+      </div>
     </header>
   );
 }
 
-function AuditStateMessageBody({
+// The artifacts list skeleton: a day heading over the inset rows it stands for.
+function AuditLoadingState() {
+  const { t } = useTranslation();
+  return (
+    <div
+      role="status"
+      aria-label={t(($) => {
+        return $.auditHistory.states.loading;
+      })}
+    >
+      <div className="mb-3 flex h-5 items-center">
+        <Skeleton className="h-3.5 w-20" />
+      </div>
+      <div className={surfaceVariants({ className: "overflow-hidden p-2" })}>
+        {SKELETON_ROWS.map((index) => {
+          return (
+            <div key={index}>
+              {index > 0 ? <div className="mx-3 h-px bg-divider/50" /> : null}
+              <div className="flex items-center gap-3 px-3 py-3">
+                <Skeleton className="size-8 shrink-0 rounded-lg" />
+                <div className="flex min-w-0 flex-1 flex-col gap-2">
+                  <Skeleton className="h-3.5 w-2/5" />
+                  <Skeleton className="h-3 w-1/4" />
+                </div>
+                <Skeleton className="h-3 w-14" />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// The workflow and artifact list states: one page surface holding the
+// product's empty illustration, a title, one sentence and a small button. A
+// failed read keeps the same footprint without the illustration, as the
+// artifact library does, so a retry that lands either way does not move.
+function AuditStateMessage({
   kind,
   onRetry,
   onClearFilters,
@@ -81,12 +122,6 @@ function AuditStateMessageBody({
   readonly onClearFilters: () => void;
 }) {
   const { t } = useTranslation();
-  const Icon =
-    kind === "error"
-      ? CircleAlert
-      : kind === "no-results"
-        ? SlidersHorizontal
-        : ClipboardList;
   const title =
     kind === "error"
       ? t(($) => {
@@ -111,22 +146,32 @@ function AuditStateMessageBody({
           });
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2.5 px-6 py-14 text-center">
-      <span
-        aria-hidden="true"
-        className="mb-1 flex size-14 items-center justify-center rounded-2xl bg-gray-50 text-muted-foreground"
-      >
-        <Icon className="size-6" />
-      </span>
+    <div
+      role={kind === "error" ? "alert" : "status"}
+      className={surfaceVariants({
+        className:
+          "flex min-h-[20rem] flex-col items-center justify-center px-6 text-center",
+      })}
+    >
+      {kind !== "error" && (
+        <img
+          src={kind === "no-results" ? emptySearchImg : emptyUsageImg}
+          alt=""
+          className="mb-3 h-24 w-36 object-contain"
+        />
+      )}
       <h2 className="text-sm font-medium text-foreground">{title}</h2>
       {description && (
-        <p className="max-w-72 text-sm text-muted-foreground">{description}</p>
+        <p className="mt-1 max-w-md text-sm text-muted-foreground">
+          {description}
+        </p>
       )}
       {kind === "error" ? (
         <Button
           type="button"
           variant="neutral"
-          className="mt-2"
+          size="sm"
+          className="mt-4"
           onClick={onRetry}
         >
           {t(($) => {
@@ -137,7 +182,8 @@ function AuditStateMessageBody({
         <Button
           type="button"
           variant="neutral"
-          className="mt-2"
+          size="sm"
+          className="mt-4"
           onClick={onClearFilters}
         >
           {t(($) => {
@@ -148,8 +194,8 @@ function AuditStateMessageBody({
         <Link
           pathname={ROUTES.connectors}
           className={cn(
-            buttonVariants({ variant: "neutral" }),
-            "mt-2 no-underline",
+            buttonVariants({ variant: "neutral", size: "sm" }),
+            "mt-4 no-underline",
           )}
         >
           {t(($) => {
@@ -157,88 +203,6 @@ function AuditStateMessageBody({
           })}
         </Link>
       )}
-    </div>
-  );
-}
-
-function AuditStateSurface({
-  kind,
-  onRetry,
-  onClearFilters,
-}: {
-  readonly kind: "loading" | "error" | "empty" | "no-results";
-  readonly onRetry: () => void;
-  readonly onClearFilters: () => void;
-}) {
-  const { t } = useTranslation();
-
-  return (
-    <div
-      className={surfaceVariants({
-        className: "flex min-h-[420px] flex-col overflow-clip",
-      })}
-    >
-      <div className="flex items-center justify-between border-b border-divider/50 px-5 py-4 text-xs text-muted-foreground">
-        <span>
-          {kind === "loading"
-            ? t(($) => {
-                return $.auditHistory.states.loadingHeader;
-              })
-            : t(($) => {
-                return $.auditHistory.title;
-              })}
-        </span>
-      </div>
-
-      {kind === "loading" ? (
-        <div className="min-h-0 flex-1 overflow-hidden">
-          {SKELETON_ROWS.map((index) => {
-            return (
-              <div
-                key={index}
-                className="flex items-center gap-3 border-b border-divider/40 px-5 py-4 last:border-b-0"
-              >
-                <Skeleton className="size-8 rounded-lg" />
-                <div className="flex-1 space-y-2">
-                  <Skeleton className="h-3 w-48" />
-                </div>
-                <Skeleton className="h-3 w-16" />
-              </div>
-            );
-          })}
-        </div>
-      ) : (
-        <AuditStateMessageBody
-          kind={kind}
-          onRetry={onRetry}
-          onClearFilters={onClearFilters}
-        />
-      )}
-
-      <footer className="flex h-14 shrink-0 items-center justify-between border-t border-divider/50 px-5 text-xs text-muted-foreground">
-        <span className="inline-flex items-center gap-2">
-          {kind === "loading" && (
-            <RefreshCw className="size-3.5 animate-spin" aria-hidden="true" />
-          )}
-          {kind === "loading"
-            ? t(($) => {
-                return $.auditHistory.states.loadingFooter;
-              })
-            : kind === "error"
-              ? t(($) => {
-                  return $.auditHistory.states.errorFooter;
-                })
-              : t(($) => {
-                  return $.auditHistory.states.emptyFooter;
-                })}
-        </span>
-        <Button type="button" variant="quiet" size="sm" disabled>
-          {t(($) => {
-            return $.auditHistory.pagination.next;
-          })}
-          <ChevronRight className="size-3.5" aria-hidden="true" />
-        </Button>
-      </footer>
     </div>
   );
 }
@@ -264,7 +228,7 @@ function AuditPageBody({
 }) {
   if (isError) {
     return (
-      <AuditStateSurface
+      <AuditStateMessage
         kind="error"
         onRetry={onRetry}
         onClearFilters={onClearFilters}
@@ -272,18 +236,12 @@ function AuditPageBody({
     );
   }
   if (pageData === null) {
-    return (
-      <AuditStateSurface
-        kind="loading"
-        onRetry={onRetry}
-        onClearFilters={onClearFilters}
-      />
-    );
+    return <AuditLoadingState />;
   }
   const firstEvent = pageData.events[0];
   if (!firstEvent) {
     return (
-      <AuditStateSurface
+      <AuditStateMessage
         kind={filtered || pageData.pageIndex > 0 ? "no-results" : "empty"}
         onRetry={onRetry}
         onClearFilters={onClearFilters}
@@ -316,7 +274,7 @@ function PinnedPagination({
 }) {
   return (
     <div className="shrink-0 border-t border-divider/50 px-4 sm:px-6">
-      <div className="mx-auto w-full max-w-[1000px]">
+      <div className="mx-auto w-full max-w-[900px]">
         <AuditPaginationFooter
           pageIndex={pageData.pageIndex}
           limit={pageData.limit}
@@ -411,11 +369,11 @@ export function AuditHistoryPage() {
             busy={isLoading}
             className={
               showPinnedPagination
-                ? "px-4 pb-5 pt-5 sm:px-6 md:pt-6"
-                : "px-4 pb-safe-or-8 pt-5 sm:px-6 md:pt-6"
+                ? "px-4 pb-5 pt-6 sm:px-6"
+                : "px-4 pb-safe-or-8 pt-6 sm:px-6"
             }
           >
-            <div className="mx-auto w-full min-w-0 max-w-[1000px]">
+            <div className="mx-auto w-full min-w-0 max-w-[900px]">
               <AuditPageBody
                 pageData={pageData}
                 isError={isError}

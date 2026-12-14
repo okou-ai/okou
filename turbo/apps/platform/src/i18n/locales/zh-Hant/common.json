@@ -862,6 +862,7 @@
       "yesterday": "昨天，{{date}}"
     },
     "deletedMarker": "已刪除",
+    "description": "檢視你的連接器與遠端裝置活動。",
     "detail": {
       "access": "存取狀態",
       "accessAllowed": "已允許",
@@ -951,13 +952,10 @@
     "states": {
       "clearFilters": "清除篩選",
       "emptyDescription": "你的連接器與遠端裝置活動將顯示於此。",
-      "emptyFooter": "無結果",
       "emptyTitle": "尚無活動紀錄",
       "errorDescription": "請重試載入活動，目前篩選條件會保留。",
-      "errorFooter": "活動暫時無法使用",
       "errorTitle": "無法載入活動",
-      "loadingFooter": "正在載入活動…",
-      "loadingHeader": "你的活動",
+      "loading": "正在載入活動…",
       "noResultsTitle": "沒有符合的活動",
       "tryAgain": "重試",
       "viewConnectors": "檢視連接器"

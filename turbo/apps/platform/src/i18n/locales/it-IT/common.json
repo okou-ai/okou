@@ -880,6 +880,7 @@
       "yesterday": "Ieri, {{date}}"
     },
     "deletedMarker": "Eliminato",
+    "description": "Controlla l’attività dei tuoi connettori e dispositivi remoti.",
     "detail": {
       "access": "Accesso",
       "accessAllowed": "Consentito",
@@ -969,13 +970,10 @@
     "states": {
       "clearFilters": "Cancella filtri",
       "emptyDescription": "L’attività dei tuoi connettori e dispositivi remoti apparirà qui.",
-      "emptyFooter": "Nessun risultato",
       "emptyTitle": "Nessuna attività ancora",
       "errorDescription": "Riprova a caricare la tua attività. I filtri sono salvati.",
-      "errorFooter": "Attività non disponibile",
       "errorTitle": "Impossibile caricare l’attività",
-      "loadingFooter": "Caricamento attività…",
-      "loadingHeader": "La tua attività",
+      "loading": "Caricamento attività…",
       "noResultsTitle": "Nessuna attività corrispondente",
       "tryAgain": "Riprova",
       "viewConnectors": "Visualizza connettori"

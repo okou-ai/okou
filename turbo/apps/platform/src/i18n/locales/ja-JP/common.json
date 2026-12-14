@@ -862,6 +862,7 @@
       "yesterday": "昨日、{{date}}"
     },
     "deletedMarker": "削除済み",
+    "description": "コネクターとリモートデバイスのアクティビティを確認します。",
     "detail": {
       "access": "アクセス",
       "accessAllowed": "許可",
@@ -951,13 +952,10 @@
     "states": {
       "clearFilters": "フィルターをクリア",
       "emptyDescription": "コネクターとリモートデバイスのアクティビティがここに表示されます。",
-      "emptyFooter": "結果なし",
       "emptyTitle": "アクティビティはまだありません",
       "errorDescription": "もう一度お試しください。現在のフィルターは保持されています。",
-      "errorFooter": "アクティビティを利用できません",
       "errorTitle": "アクティビティを読み込めませんでした",
-      "loadingFooter": "アクティビティを読み込み中…",
-      "loadingHeader": "あなたのアクティビティ",
+      "loading": "アクティビティを読み込み中…",
       "noResultsTitle": "一致するアクティビティがありません",
       "tryAgain": "再試行",
       "viewConnectors": "コネクターを表示"

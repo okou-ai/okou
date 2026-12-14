@@ -862,6 +862,7 @@
       "yesterday": "昨天，{{date}}"
     },
     "deletedMarker": "已删除",
+    "description": "查看你的连接器和远程设备活动。",
     "detail": {
       "access": "访问状态",
       "accessAllowed": "已允许",
@@ -951,13 +952,10 @@
     "states": {
       "clearFilters": "清除筛选",
       "emptyDescription": "你的连接器和远程设备活动将显示在这里。",
-      "emptyFooter": "无结果",
       "emptyTitle": "暂无活动记录",
       "errorDescription": "请重试加载活动，当前筛选条件会保留。",
-      "errorFooter": "活动暂不可用",
       "errorTitle": "无法加载活动",
-      "loadingFooter": "正在加载活动…",
-      "loadingHeader": "你的活动",
+      "loading": "正在加载活动…",
       "noResultsTitle": "没有匹配的活动",
       "tryAgain": "重试",
       "viewConnectors": "查看连接器"

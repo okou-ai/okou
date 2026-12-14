@@ -862,6 +862,7 @@
       "yesterday": "어제, {{date}}"
     },
     "deletedMarker": "삭제됨",
+    "description": "커넥터와 원격 기기 활동을 확인하세요.",
     "detail": {
       "access": "액세스",
       "accessAllowed": "허용됨",
@@ -951,13 +952,10 @@
     "states": {
       "clearFilters": "필터 지우기",
       "emptyDescription": "커넥터와 원격 기기 활동이 여기에 표시됩니다.",
-      "emptyFooter": "결과 없음",
       "emptyTitle": "아직 활동이 없습니다",
       "errorDescription": "다시 시도해 주세요. 필터 설정은 유지됩니다.",
-      "errorFooter": "활동을 사용할 수 없음",
       "errorTitle": "활동을 불러올 수 없습니다",
-      "loadingFooter": "활동 불러오는 중…",
-      "loadingHeader": "내 활동",
+      "loading": "활동 불러오는 중…",
       "noResultsTitle": "일치하는 활동 없음",
       "tryAgain": "다시 시도",
       "viewConnectors": "커넥터 보기"

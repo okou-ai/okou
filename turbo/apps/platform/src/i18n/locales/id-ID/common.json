@@ -862,6 +862,7 @@
       "yesterday": "Kemarin, {{date}}"
     },
     "deletedMarker": "Dihapus",
+    "description": "Tinjau aktivitas konektor dan perangkat jarak jauh Anda.",
     "detail": {
       "access": "Akses",
       "accessAllowed": "Diizinkan",
@@ -951,13 +952,10 @@
     "states": {
       "clearFilters": "Hapus filter",
       "emptyDescription": "Aktivitas konektor dan perangkat jarak jauh Anda akan muncul di sini.",
-      "emptyFooter": "Tidak ada hasil",
       "emptyTitle": "Belum ada aktivitas",
       "errorDescription": "Coba lagi untuk memuat aktivitas Anda. Filter Anda tetap tersimpan.",
-      "errorFooter": "Aktivitas tidak tersedia",
       "errorTitle": "Tidak dapat memuat aktivitas",
-      "loadingFooter": "Memuat aktivitas…",
-      "loadingHeader": "Aktivitas Anda",
+      "loading": "Memuat aktivitas…",
       "noResultsTitle": "Tidak ada aktivitas yang cocok",
       "tryAgain": "Coba lagi",
       "viewConnectors": "Lihat konektor"

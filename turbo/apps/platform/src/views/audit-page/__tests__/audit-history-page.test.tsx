@@ -358,7 +358,8 @@ test("shows a permission batch once with its expiry and copyable audit reference
   });
   await setupPage({ context, path: "/audit", featureSwitches: AUDIT_ENABLED });
   const row = await findControl("button", /GitHub · 2 permissions granted/u);
-  expect(row).toHaveTextContent("GitHub · 2 permissions granted");
+  expect(row).toHaveTextContent("GitHub");
+  expect(row).toHaveTextContent("2 permissions granted");
   click(row);
   const details = within(
     await screen.findByRole("complementary", { name: "Audit event details" }),

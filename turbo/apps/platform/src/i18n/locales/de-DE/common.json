@@ -863,6 +863,7 @@
       "yesterday": "Gestern, {{date}}"
     },
     "deletedMarker": "Gelöscht",
+    "description": "Überprüfen Sie Ihre Aktivitäten für Konnektoren und Remote-Geräte.",
     "detail": {
       "access": "Zugriff",
       "accessAllowed": "Zugelassen",
@@ -952,13 +953,10 @@
     "states": {
       "clearFilters": "Filter zurücksetzen",
       "emptyDescription": "Ihre Aktivitäten für Konnektoren und Remote-Geräte erscheinen hier.",
-      "emptyFooter": "Keine Ergebnisse",
       "emptyTitle": "Noch keine Aktivität",
       "errorDescription": "Versuchen Sie es erneut. Ihre Filter bleiben gespeichert.",
-      "errorFooter": "Aktivität nicht verfügbar",
       "errorTitle": "Aktivität konnte nicht geladen werden",
-      "loadingFooter": "Aktivität wird geladen…",
-      "loadingHeader": "Ihre Aktivität",
+      "loading": "Aktivität wird geladen…",
       "noResultsTitle": "Keine passende Aktivität",
       "tryAgain": "Erneut versuchen",
       "viewConnectors": "Konnektoren ansehen"

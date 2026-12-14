@@ -1,5 +1,5 @@
 import type { AuditEvent } from "@okouai/api-contracts/contracts/audit-events";
-import { CopyButton, DialogBody, IconButton } from "@okouai/ui";
+import { Button, CopyButton, DialogBody } from "@okouai/ui";
 import { useSet } from "ccstate-react";
 import { auditEventDetailRef$ } from "../../signals/audit-page/audit-page-signals.ts";
 import { ArrowUpRight, X } from "lucide-react";
@@ -441,31 +441,38 @@ export function AuditEventDetailPanel({
       aria-label={t(($) => {
         return $.auditHistory.detail.ariaLabel;
       })}
-      className="flex h-full min-h-0 w-full flex-col bg-card p-5 outline-none"
+      className="flex h-full min-h-0 w-full flex-col bg-background outline-none"
     >
-      <div className="mb-4 flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h2 className="text-sm font-semibold text-foreground">{heading}</h2>
-          <p className="mt-1 break-words text-xs text-muted-foreground">
+      {/* The artifact sidebar's header: a 56px bar over a hairline, the title
+        and its summary line beside a quiet close control. */}
+      <div className="flex min-h-14 shrink-0 items-center gap-3 border-b border-border/60 px-4 py-2">
+        <div className="min-w-0 flex-1">
+          <h2 className="line-clamp-2 break-words text-sm font-medium text-foreground">
+            {heading}
+          </h2>
+          <p className="mt-0.5 truncate text-xs text-muted-foreground">
             {presentation.heading}
           </p>
         </div>
-        <IconButton
+        <Button
           type="button"
+          variant="quiet"
+          size="icon-sm"
+          showTooltip
+          tooltipSide="bottom"
           onClick={onClose}
           aria-label={t(($) => {
             return $.auditHistory.detail.close;
           })}
-          className="shrink-0 text-muted-foreground"
+          className="shrink-0"
         >
-          <X className="size-4" aria-hidden="true" />
-        </IconButton>
+          <X size={16} aria-hidden="true" />
+        </Button>
       </div>
 
-      <AuditOutcome outcome={event.outcome} />
-
-      <DialogBody className="mt-5 min-h-0 flex-1">
-        <dl className="grid grid-cols-[96px_1fr] gap-x-3 gap-y-3.5 text-xs">
+      <DialogBody className="min-h-0 flex-1 px-4 py-4">
+        <AuditOutcome outcome={event.outcome} />
+        <dl className="mt-4 grid grid-cols-[96px_1fr] gap-x-3 gap-y-3.5 text-xs">
           <DetailRow
             label={t(($) => {
               return $.auditHistory.detail.occurredAt;
@@ -522,7 +529,7 @@ export function AuditEventDetailPanel({
         </details>
       </DialogBody>
 
-      <p className="mt-5 shrink-0 border-t border-divider/50 pt-4 text-xs text-muted-foreground">
+      <p className="shrink-0 border-t border-border/60 px-4 py-3 text-xs text-muted-foreground">
         {t(($) => {
           return $.auditHistory.detail.scopeNotice;
         })}
