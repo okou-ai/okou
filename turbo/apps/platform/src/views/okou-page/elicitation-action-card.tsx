@@ -142,7 +142,7 @@ function ElicitationCardHeader({
             {resolvedTitle}
           </h3>
           {source && (
-            <Badge className="max-w-full whitespace-normal break-all text-xs font-medium text-muted-foreground">
+            <Badge className="max-w-full whitespace-normal text-xs font-medium text-muted-foreground">
               {source}
             </Badge>
           )}
@@ -430,7 +430,7 @@ function ElicitationCardContent({
 
   return (
     <div
-      className="col-start-1 row-start-1 min-w-0 space-y-4 aria-hidden:invisible"
+      className="col-start-1 row-start-1 min-w-0 space-y-4 wrap-anywhere aria-hidden:invisible"
       aria-hidden={unavailable}
       inert={unavailable}
     >
