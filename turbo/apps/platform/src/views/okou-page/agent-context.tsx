@@ -141,8 +141,10 @@ export function ThinkingUsageRow({
             variant="quiet"
             highlightWhenOpen
             className={cn(
-              "justify-start px-0 text-base font-normal whitespace-normal",
+              "justify-start text-base font-normal whitespace-normal",
               className,
+              // Extend the highlight to the stacked avatar's edge without moving the icon or text.
+              "-ml-1.5 w-[calc(100%+0.375rem)] pr-0 pl-1.5",
             )}
           />
         }
