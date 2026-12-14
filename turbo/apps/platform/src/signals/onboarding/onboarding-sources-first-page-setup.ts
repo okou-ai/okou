@@ -16,7 +16,7 @@ import { authenticatedIdentity$ } from "../auth.ts";
 import { captureSourceOnboardingStepViewed$ } from "../bootstrap/source-onboarding-telemetry.ts";
 import { updateDocumentTitle$ } from "../document-title.ts";
 import { subscribeBuiltinConnectorChanges$ } from "../external/connectors.ts";
-import { sendEvent$ } from "../marketing/events.ts";
+import { sendAcquisitionEvent$ } from "../acquisition/events.ts";
 import { setAgentPhoneConnectDialogOpen$ } from "../okou-page/agentphone.ts";
 import { onboardingStatus$ } from "../okou-page/onboarding.ts";
 import { watchDiscordConnection$ } from "../okou-page/discord.ts";
@@ -81,7 +81,7 @@ function hasPromptHandoff(
   );
 }
 
-/** Preserve the Marketing task as the visitor moves between onboarding steps. */
+/** Preserve the prefilled task as the visitor moves between onboarding steps. */
 const redirectTo$ = command(({ get, set }, path: RoutePath) => {
   set(detachedNavigateTo$, path, {
     searchParams: new URLSearchParams(get(searchParams$)),
@@ -131,7 +131,7 @@ function createSourcesFirstPageSetup(
     // The run started, whichever step this setup ended up on: a guard redirect
     // below, or the way back, still belongs to the same run.
     if (set(claimSourcesFirstStartEvent$)) {
-      set(sendEvent$, "onboarding-start");
+      set(sendAcquisitionEvent$, "onboarding-start");
     }
 
     // Retain the role for funnel telemetry.

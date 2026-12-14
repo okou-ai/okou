@@ -3,6 +3,10 @@
 
 export const clientDescriptorManifest = [
   {
+    module: "acquisition-events",
+    contracts: ["acquisitionEventsContract"],
+  },
+  {
     module: "android-notifications",
     contracts: ["androidNotificationsContract"],
   },
@@ -521,10 +525,6 @@ export const clientDescriptorManifest = [
   {
     module: "mail",
     contracts: ["mailContract"],
-  },
-  {
-    module: "marketing-events",
-    contracts: ["marketingEventsContract"],
   },
   {
     module: "marketing-handoffs",
