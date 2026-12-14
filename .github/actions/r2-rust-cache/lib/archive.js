@@ -307,6 +307,9 @@ async function validateTarStream(readableStream, allowedRoots = ALLOWED_ROOTS) {
 
     const { normalized, root } = normalizeAndValidateMemberPath(fullName, allowedRoots);
     const segments = normalized.split("/");
+    if (segments.length === 1 && typeflag !== "5") {
+      throw new Error(`Archive root '${normalized}' must be a directory, got type '${typeflag}'`);
+    }
     for (let i = 1; i < segments.length; i += 1) {
       const ancestor = segments.slice(0, i).join("/");
       if (symlinkPaths.has(ancestor)) {

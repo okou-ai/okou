@@ -68,12 +68,10 @@ async function rmExcept(dirName, keepPrefix, options = {}) {
 }
 
 async function cleanProfileTarget(profileDir, packages, options = {}) {
-  const { checkTimestamp = false } = options;
-
   if (path.basename(profileDir) === "tests") {
     await cleanTargetDir(path.join(profileDir, "target"), packages, options);
     await cleanTargetDir(path.join(profileDir, "trybuild"), packages, options);
-    await rmExcept(profileDir, new Set(["target", "trybuild"]), options);
+    await rmExcept(profileDir, new Set(["target", "trybuild"]));
     return;
   }
 
@@ -95,10 +93,7 @@ async function cleanProfileTarget(profileDir, packages, options = {}) {
 
   await rmExcept(path.join(profileDir, "build"), keepPkg, options);
   await rmExcept(path.join(profileDir, ".fingerprint"), keepPkg, options);
-  await rmExcept(path.join(profileDir, "deps"), keepDeps, {
-    ...options,
-    checkTimestamp,
-  });
+  await rmExcept(path.join(profileDir, "deps"), keepDeps, options);
 }
 
 async function cleanTargetDir(targetDir, packages, options = {}) {

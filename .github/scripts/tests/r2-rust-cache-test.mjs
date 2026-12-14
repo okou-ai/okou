@@ -681,13 +681,23 @@ test("cleanup parity covers Cargo v1/v2, multi-profile targets, trybuild, regist
     assert.equal(exists("cargo/git/db/repo-a-111/HEAD"), true);
     assert.equal(exists("cargo/git/db/repo-unused-222"), false);
 
-    // Timestamp-based fallback cleanup removes >7-day-old artifacts and retains fresh ones.
+    // Timestamp-based fallback cleanup removes >7-day-old artifacts and retains fresh ones,
+    // including fresh trybuild artifacts inside an old tests/trybuild parent directory.
     const nowMs = Date.now();
-    await touch("crates/target/debug/deps/libstale-0001.rlib", "old", nowMs - ONE_WEEK_MS - 60_000);
-    await touch("crates/target/debug/deps/libfresh-0002.rlib", "new", nowMs - 10_000);
+    const oldMs = nowMs - ONE_WEEK_MS - 60_000;
+    const freshMs = nowMs - 10_000;
+    await touch("crates/target/debug/deps/libstale-0001.rlib", "old", oldMs);
+    await touch("crates/target/debug/deps/libfresh-0002.rlib", "new", freshMs);
+    await touch("crates/target/tests/trybuild/debug/deps/libfresh_tb-0003.rlib", "new-tb", freshMs);
+    await touch("crates/target/tests/trybuild/debug/deps/libstale_tb-0004.rlib", "old-tb", oldMs);
+    await touch("crates/target/tests/fresh-stray.txt", "rm-stray", freshMs);
+    await fsp.utimes(path.join(tmp, "crates/target/tests/trybuild"), oldMs / 1000, oldMs / 1000);
     await cleanTargetDir(targetDir, [], { checkTimestamp: true, nowMs });
     assert.equal(exists("crates/target/debug/deps/libstale-0001.rlib"), false);
     assert.equal(exists("crates/target/debug/deps/libfresh-0002.rlib"), true);
+    assert.equal(exists("crates/target/tests/trybuild/debug/deps/libfresh_tb-0003.rlib"), true);
+    assert.equal(exists("crates/target/tests/trybuild/debug/deps/libstale_tb-0004.rlib"), false);
+    assert.equal(exists("crates/target/tests/fresh-stray.txt"), false);
   } finally {
     await fsp.rm(tmp, { recursive: true, force: true });
   }
@@ -698,6 +708,8 @@ test("tar stream validation rejects traversal, unsafe links, special nodes, setu
     ["absolute path", [{ name: "/etc/passwd", content: "x" }]],
     ["dotdot traversal", [{ name: "target/../../escape", content: "x" }]],
     ["disallowed root", [{ name: "other/file", content: "x" }]],
+    ["non-directory root file", [{ name: "target", typeflag: "0", content: "not-a-dir" }]],
+    ["non-directory root self-symlink", [{ name: "target", typeflag: "2", linkname: "target" }]],
     ["absolute symlink", [{ name: "target/s", typeflag: "2", linkname: "/etc/passwd" }]],
     ["escaping relative symlink", [{ name: "target/a/s", typeflag: "2", linkname: "../../outside" }]],
     ["nested dotdot symlink lexical-collapse", [{ name: "target/a/s", typeflag: "2", linkname: "sub/../../outside" }]],
