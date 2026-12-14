@@ -1,6 +1,8 @@
 package ai.okou.android
 
 import ai.okou.android.auth.SessionModel
+import ai.okou.android.chat.ChatAttachmentReference
+import ai.okou.android.chat.plainDraftDocument
 import android.content.ClipboardManager
 import androidx.activity.ComponentDialog
 import androidx.browser.customtabs.CustomTabsIntent
@@ -43,6 +45,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.TimeSource
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -318,6 +321,72 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         resumeArtifactRoute()
         awaitText(app.getString(R.string.artifact_preview_unsupported))
         compose.onNodeWithText("Check the release notes").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(application = ChatListDraftApplication::class)
+    fun draftAttachmentChatLinksReportUnavailableWithoutLeavingPendingReturn() {
+        val fixture = ArtifactApiFixture(app.fixture)
+        fixture.install()
+        val draftUrl = app.fixture.server.url("/draft-bytes")
+        val draftDocument =
+            plainDraftDocument(
+                    "",
+                    listOf(
+                        ChatAttachmentReference(
+                            id = "draft-file-1",
+                            filename = "draft.md",
+                            contentType = "text/markdown",
+                            size = 128,
+                            url = draftUrl.toString(),
+                        ),
+                    ),
+                )
+                .toString()
+        val respond = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            when (request.requestUrl?.encodedPath) {
+                "/api/chat-drafts/composer" ->
+                    if (request.method == "GET") jsonResponse(draftDocument)
+                    else MockResponse().setResponseCode(204)
+                "/api/web/file-url" ->
+                    jsonResponse(
+                        """{"url":"$draftUrl","downloadUrl":"$draftUrl","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
+                    )
+                "/draft-bytes" ->
+                    MockResponse()
+                        .setBody(
+                            "[Open chat](/chats/$CHAT_PERSONAL)\n\n" +
+                                "[Checklist](/artifacts/checklist1.md)",
+                        )
+                "/artifact-bytes/checklist" ->
+                    MockResponse().setBody("[Overlay chat](/chats/$CHAT_PERSONAL)")
+                else -> respond(request)
+            }
+        }
+        awaitSourceChat(fixture.sourceTitle)
+        compose.onNodeWithText("New chat").performClick()
+        compose.waitUntilExactlyOneExists(hasContentDescription("draft.md"), 10_000)
+        compose.onNodeWithContentDescription("draft.md").performClick()
+        awaitText("Open chat", partial = true)
+
+        compose.onNodeWithText("Open chat", substring = true).performFirstLinkClick()
+        awaitText(app.getString(R.string.conversation_link_unavailable))
+        compose.onNodeWithTag("conversation").assertDoesNotExist()
+        assertNull(ready.chatArtifacts.documentReturn)
+
+        compose.onNodeWithText("Checklist", substring = true).performFirstLinkClick()
+        awaitText("Overlay chat", partial = true)
+        compose
+            .onNodeWithText(app.getString(R.string.conversation_link_unavailable))
+            .assertDoesNotExist()
+        compose.onNodeWithText("Overlay chat", substring = true).performFirstLinkClick()
+        awaitText(app.getString(R.string.conversation_link_unavailable))
+        compose.onNodeWithTag("conversation").assertDoesNotExist()
+        assertNull(ready.chatArtifacts.documentReturn)
+
+        compose.onNodeWithContentDescription("Back to artifact preview").performClick()
+        awaitText("Open chat", partial = true)
     }
 
     private fun awaitUnavailableImage() {

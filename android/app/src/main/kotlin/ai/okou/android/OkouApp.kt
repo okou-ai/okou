@@ -4317,6 +4317,12 @@ internal fun OkouApp(
                                 val close = {
                                     closeResources(returnToCard = true)
                                 }
+                                val allowSource =
+                                    retainLivePageContent(
+                                        LocalDestinationInteractive.current,
+                                        thread != null,
+                                    )
+                                val inlineSource = ::showArtifactSource.takeIf { allowSource }
                                 if (page.visit != null) {
                                     ChatArtifactSequence(
                                         chatArtifacts,
@@ -4324,7 +4330,7 @@ internal fun OkouApp(
                                         listWidth != null,
                                         close,
                                         threads = threads,
-                                        onSource = ::showArtifactSource,
+                                        onSource = inlineSource,
                                         handleSystemBack = detailPredictiveBack == null,
                                     )
                                 } else {
@@ -4335,7 +4341,7 @@ internal fun OkouApp(
                                         onClose = close,
                                         threadId = page.threadId,
                                         threads = threads,
-                                        onSource = ::showArtifactSource,
+                                        onSource = inlineSource,
                                         handleSystemBack = detailPredictiveBack == null,
                                     )
                                 }
