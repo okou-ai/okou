@@ -69,6 +69,7 @@ import {
   tierForKnownPriceId,
   usagePackUsdForKnownPriceId,
 } from "./billing-checkout.service";
+import { retireMarketingMetadata } from "../../lib/marketing-metadata";
 import {
   currentAndFutureSchedulePhases,
   expandedLatestInvoice,
@@ -77,8 +78,8 @@ import {
   invoiceSubscriptionId,
   releaseTwoPhaseScheduleParams,
   safeInvoiceAmount,
-  schedulePhaseItem,
-  schedulePhaseParamWithItems,
+  schedulePhaseItem as sharedSchedulePhaseItem,
+  schedulePhaseParamWithItems as sharedSchedulePhaseParamWithItems,
   stripeObjectId,
   stripeSubscriptionWillEnd,
 } from "./stripe-billing-helpers";
@@ -2849,6 +2850,22 @@ function subscriptionSchedulePreservesUsagePackConfiguration(
       usagePackQuantityEntriesMatch(actual, expected);
     expectedStart = phase.end_date;
     return valid;
+  });
+}
+
+function schedulePhaseItem(
+  item: NonNullable<StripeSchedulePhase["items"]>[number],
+): StripeSchedulePhaseItemParam {
+  return sharedSchedulePhaseItem(item, retireMarketingMetadata);
+}
+
+function schedulePhaseParamWithItems(
+  phase: StripeSchedulePhase,
+  args: Parameters<typeof sharedSchedulePhaseParamWithItems>[1],
+) {
+  return sharedSchedulePhaseParamWithItems(phase, {
+    ...args,
+    sanitizeMetadata: retireMarketingMetadata,
   });
 }
 

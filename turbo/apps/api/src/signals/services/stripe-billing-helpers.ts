@@ -1,4 +1,3 @@
-import { retireMarketingMetadata } from "../../lib/marketing-metadata";
 import type {
   StripeClient,
   StripeInvoice,
@@ -303,8 +302,13 @@ function schedulePhaseDiscounts(
   });
 }
 
+type StripeMetadataSanitizer = (
+  metadata: Readonly<Record<string, string>>,
+) => Record<string, string>;
+
 export function schedulePhaseItem(
   item: NonNullable<StripeSchedulePhase["items"]>[number],
+  sanitizeMetadata?: StripeMetadataSanitizer,
 ): StripeSchedulePhaseItemParam {
   const price = stripeObjectId(item.price);
   const quantity = item.quantity ?? 1;
@@ -326,7 +330,11 @@ export function schedulePhaseItem(
     quantity,
     ...(discounts.length > 0 ? { discounts } : {}),
     ...(item.metadata
-      ? { metadata: retireMarketingMetadata(item.metadata) }
+      ? {
+          metadata: sanitizeMetadata
+            ? sanitizeMetadata(item.metadata)
+            : { ...item.metadata },
+        }
       : {}),
     ...(taxRates.length > 0 ? { tax_rates: taxRates } : {}),
   };
@@ -334,11 +342,14 @@ export function schedulePhaseItem(
 
 export function schedulePhaseItems(
   phase: StripeSchedulePhase,
+  sanitizeMetadata?: StripeMetadataSanitizer,
 ): StripeSchedulePhaseItemParam[] {
   if (!phase.items || phase.items.length === 0) {
     throw new Error("Stripe subscription schedule phase has no items");
   }
-  return phase.items.map(schedulePhaseItem);
+  return phase.items.map((item) => {
+    return schedulePhaseItem(item, sanitizeMetadata);
+  });
 }
 
 export function scheduleEndBehavior(
@@ -392,6 +403,7 @@ export function schedulePhaseParamWithItems(
     readonly duration?: StripePriceRecurring;
     readonly items: readonly StripeSchedulePhaseItemParam[];
     readonly allowOpenEnd?: boolean;
+    readonly sanitizeMetadata?: StripeMetadataSanitizer;
   },
 ): StripeSchedulePhaseParam {
   const startDate = args.startDate ?? phase.start_date;
@@ -412,7 +424,13 @@ export function schedulePhaseParamWithItems(
         : { end_date: args.endDate }),
       ...(phase.currency ? { currency: phase.currency } : {}),
       items: [...args.items],
-      ...(metadata ? { metadata: retireMarketingMetadata(metadata) } : {}),
+      ...(metadata
+        ? {
+            metadata: args.sanitizeMetadata
+              ? args.sanitizeMetadata(metadata)
+              : { ...metadata },
+          }
+        : {}),
       proration_behavior: phase.proration_behavior ?? "none",
     },
     discounts,
