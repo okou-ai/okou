@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.18.0](https://github.com/okou-ai/okou/compare/desktop-v1.17.0...desktop-v1.18.0) (2026-12-14)
+
+
+### Features
+
+* batch mac access changes while enforcing individual service grants ([#56187](https://github.com/okou-ai/okou/issues/56187)) ([20081dc](https://github.com/okou-ai/okou/commit/20081dcd4b965dadbd0cfeb4237125c000637617))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.17.0](https://github.com/okou-ai/okou/compare/desktop-v1.16.2...desktop-v1.17.0) (2026-12-14)
 
 
