@@ -5373,6 +5373,7 @@
     "title": "Appareils distants",
     "unavailable": "Cet appareil est indisponible.",
     "usage": {
+      "browser": "Navigateur",
       "cpuLabel": "CPU",
       "cpuUsage": "Utilisation du processeur",
       "diskUsed": "Disque utilisé",

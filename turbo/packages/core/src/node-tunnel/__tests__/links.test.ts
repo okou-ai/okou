@@ -6,12 +6,11 @@ import { WebSocketServer, type WebSocket as PeerSocket } from "ws";
 import { TestNode } from "./test-node";
 import {
   RelayWakeTimeoutError,
-  openLoopbackTunnel,
   openRelayTunnel,
   openWokenRelayTunnel,
   type NodeTunnelPipeGrant,
 } from "../index";
-import { LoopbackLink, RelayLink } from "../links";
+import { RelayLink } from "../links";
 
 const NODE_ID = "6f1c2b8e-3d4a-4f5b-9c6d-7e8f9a0b1c2d";
 const CLIENT = { kind: "cli", version: "test" } as const;
@@ -406,18 +405,20 @@ describe("woken relay tunnel", () => {
   });
 });
 
-describe("loopback link", () => {
+describe("relay session", () => {
   async function openSession() {
-    const { port, peer } = await startRelay();
-    const session = await openLoopbackTunnel({
-      port,
+    const relay = await startRelay();
+    const opening = openRelayTunnel({
+      grant: await pipeGrants(relay).requestPipe(),
       ...sessionOptions(),
-      connectTimeoutMs: 30_000,
     });
+    const peer = await relay.peer(0);
+    peer.pair();
+    const session = await opening;
     onTestFinished(() => {
       session.close("test finished");
     });
-    return { session, peer: await peer(0) };
+    return { session, peer };
   }
 
   it("measures RTT and ends an idle session with FIN and normal GOAWAY", async () => {
@@ -465,36 +466,16 @@ describe("loopback link", () => {
     expect(peer.node.resets).toHaveLength(1);
   });
 
-  // The two tests below assert only that the open settles. Which error it
-  // settles with depends on the runtime: Node's WebSocket reports the socket
-  // the link closes as a failed connection before the link's own reason.
-  it("gives up when the port accepts the connection but never answers", async () => {
-    const silent = await listenWithoutAnswering();
-    onTestFinished(silent.stop);
-
-    await expect(
-      LoopbackLink.open(silent.port, new AbortController().signal, 30),
-    ).rejects.toThrow("Timed out connecting to the local node");
-  });
-
-  it("gives up when aborted while connecting", async () => {
-    const silent = await listenWithoutAnswering();
-    onTestFinished(silent.stop);
-    const controller = new AbortController();
-    const opening = LoopbackLink.open(silent.port, controller.signal, 30_000);
-
-    controller.abort(new Error("user aborted"));
-
-    await expect(opening).rejects.toThrow("user aborted");
-  });
-
   it("fails when nothing listens on the port", async () => {
     const gone = await listenWithoutAnswering();
     await gone.stop();
 
     await expect(
-      LoopbackLink.open(gone.port, new AbortController().signal, 30_000),
-    ).rejects.toThrow("Could not connect to the local node");
+      RelayLink.open(
+        `ws://127.0.0.1:${gone.port}`,
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow("Could not connect to the relay");
   });
 
   it("fails a session's pending work with the node's close reason", async () => {

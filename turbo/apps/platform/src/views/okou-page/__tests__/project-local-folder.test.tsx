@@ -7,10 +7,7 @@ import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-de
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
-import {
-  mockLoopbackNode,
-  mockRelayNode,
-} from "../../../__tests__/node-tunnel-fixture.ts";
+import { mockRelayNode } from "../../../__tests__/node-tunnel-fixture.ts";
 import { click, fill } from "../../../__tests__/page-helper.ts";
 import { mockMonotonicNow, mockNow, now } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -205,7 +202,7 @@ test("creates a local-folder Project from the sidebar dialog", async () => {
 
 test("a rejected folder binding keeps the selected path and name available for retry", async () => {
   installDesktopDevice();
-  mockLoopbackNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
+  mockRelayNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
   const dialog = await openComputerFolders();
   click(await findFastControl("button", "dev", dialog));
   await findFastControl("button", "okou", dialog);
@@ -257,7 +254,7 @@ test("reports an offline computer from the node tunnel instead of falling back t
 
 test("lists a computer's folders through the node tunnel and opens a subfolder", async () => {
   installDesktopDevice();
-  mockLoopbackNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
+  mockRelayNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
   const dialog = await openComputerFolders();
 
   expect(queryFastControl("button", "Create project", dialog)).toBeNull();
@@ -287,7 +284,7 @@ test("lists a computer's folders through the node tunnel and opens a subfolder",
 
 test("shows the node's permission error for a folder it cannot read", async () => {
   installDesktopDevice();
-  mockLoopbackNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
+  mockRelayNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
   const dialog = await openComputerFolders();
 
   click(await findFastControl("button", "Private", dialog));
@@ -299,7 +296,7 @@ test("shows the node's permission error for a folder it cannot read", async () =
 
 test("keeps browsing folders after the node tunnel connection drops", async () => {
   installDesktopDevice();
-  const node = mockLoopbackNode(context, {
+  const node = mockRelayNode(context, {
     nodeId: CONNECTION_ID,
     fs: homeFolderFs,
   });
@@ -316,7 +313,7 @@ test("keeps browsing folders after the node tunnel connection drops", async () =
 
 test("keeps browsing folders when the dropped node tunnel session was due for a new ticket", async () => {
   installDesktopDevice();
-  const node = mockLoopbackNode(context, {
+  const node = mockRelayNode(context, {
     nodeId: CONNECTION_ID,
     fs: homeFolderFs,
     // Inside the client's renewal margin, so the next request asks for a new
@@ -340,7 +337,7 @@ test("renews the ticket of a live node tunnel session before it expires", async 
     return clock;
   }, context.signal);
   installDesktopDevice();
-  const node = mockLoopbackNode(context, {
+  const node = mockRelayNode(context, {
     nodeId: CONNECTION_ID,
     fs: homeFolderFs,
   });
@@ -411,7 +408,7 @@ test("reports a timeout when the node does not answer a folder request in time",
   mockMonotonicNow(() => {
     return elapsed;
   }, context.signal);
-  mockLoopbackNode(context, {
+  mockRelayNode(context, {
     nodeId: CONNECTION_ID,
     fs: (request) => {
       return request.query.get("path") === `${HOME}/dev`
@@ -434,7 +431,7 @@ test("reports a timeout when the node does not answer a folder request in time",
 
 test("suggests the local folder's files for an @ mention through the node tunnel", async () => {
   installDesktopDevice();
-  mockLoopbackNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
+  mockRelayNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
   const localProject = {
     ...project("Okou"),
     connectionId: CONNECTION_ID,
@@ -713,7 +710,7 @@ test("shows the existing chat's project and device folder as read-only context",
 
 test("starts a project with a device folder from the new chat picker", async () => {
   installDesktopDevice();
-  mockLoopbackNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
+  mockRelayNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
   await projectEditor(context, [], { projectPicker: true });
   click(await findFastControl("button", "Project"));
   click(await findFastControl("button", "New Project"));
@@ -771,7 +768,7 @@ test("a project waits for the selected node's file grant before browsing", async
       return respond(204);
     },
   );
-  mockLoopbackNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
+  mockRelayNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
   await projectEditor(context, [], { path: "chat" });
   click(await findFastControl("button", "Create Project"));
   const editor = await screen.findByRole("dialog", { name: "Create Project" });

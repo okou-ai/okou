@@ -5271,6 +5271,7 @@
     "title": "リモートデバイス",
     "unavailable": "このデバイスは利用できません。",
     "usage": {
+      "browser": "ブラウザ",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU 使用率",
       "diskUsed": "ディスク使用量",

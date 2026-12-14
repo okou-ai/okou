@@ -12,7 +12,11 @@ import {
 import { http, HttpResponse, ws } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocketServer } from "ws";
-import { desktop, tickets } from "../../../commands/__tests__/forwarding";
+import {
+  desktop,
+  tickets,
+  relayGrant,
+} from "../../../commands/__tests__/forwarding";
 import { testContext } from "../../../test/cli-context";
 import {
   pingDaemon,
@@ -38,7 +42,7 @@ const REMOTE_STDOUT = "/tmp/okou-remote-host-501/job/stdout";
 type NodeAnswer = "result" | "rejected" | "reset" | "echo";
 
 /**
- * Loopback node that answers svc:exec with a fixed script result, refuses the
+ * Relay peer that answers svc:exec with a fixed script result, refuses the
  * request, resets the stream after the command started, or echoes the
  * command's stdin back on stdout. It accepts every `reauth` and records its
  * ticket.
@@ -51,9 +55,9 @@ function startExecNode(
   const wss = new WebSocketServer({
     host: "127.0.0.1",
     port: 0,
-    path: "/v2/tunnel",
   });
   wss.on("connection", (socket) => {
+    socket.send(JSON.stringify({ type: "paired" }));
     const node = new TestNode(
       (bytes) => {
         socket.send(bytes);
@@ -193,7 +197,11 @@ function startExecNode(
         },
       },
     );
-    socket.on("message", (data: Buffer) => {
+    socket.on("message", (data: Buffer, binary) => {
+      if (!binary) {
+        if (data.toString() === "ping") socket.send("pong");
+        return;
+      }
       node.onData(new Uint8Array(data));
     });
   });
@@ -230,12 +238,13 @@ describe("okou remote exec over the node tunnel", () => {
         .addEventListener("connection", ({ server: target }) => {
           target.connect();
         }),
+      relayGrant(`ws://127.0.0.1:${nodePort}`),
       http.post(tickets, () => {
         return HttpResponse.json({
           ticket: "ticket",
           ticketExp: Math.floor(Date.now() / 1000) + 300,
           nodeId: NODE_ID,
-          localPort: nodePort,
+          localPort: null,
           threadId: "thread-1",
           threadTitle: "检查日志",
         });
@@ -319,7 +328,6 @@ describe("okou remote exec over the node tunnel", () => {
       { ticket: "first-ticket", ttlSeconds: 61 },
       { ticket: "renewed-ticket", ttlSeconds: 300 },
     ];
-    const nodePort = (node.address() as AddressInfo).port;
     cli.use(
       http.post(tickets, () => {
         const next = issued.shift() ?? { ticket: "later", ttlSeconds: 300 };
@@ -327,7 +335,7 @@ describe("okou remote exec over the node tunnel", () => {
           ticket: next.ticket,
           ticketExp: Math.floor(Date.now() / 1000) + next.ttlSeconds,
           nodeId: NODE_ID,
-          localPort: nodePort,
+          localPort: null,
         });
       }),
     );

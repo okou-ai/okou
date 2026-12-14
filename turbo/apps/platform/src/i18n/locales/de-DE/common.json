@@ -5301,6 +5301,7 @@
     "title": "Remote-Geräte",
     "unavailable": "Dieses Gerät ist nicht verfügbar.",
     "usage": {
+      "browser": "Browser",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU-Auslastung",
       "diskUsed": "Belegter Speicherplatz",

@@ -95,7 +95,6 @@ type NodeAccess =
       readonly managed: boolean;
       readonly services: readonly RemoteService[];
       readonly webRtc: boolean;
-      readonly localPort: number | null;
       readonly maxTtlSeconds: number | undefined;
       readonly accessDeadline: number | undefined;
       readonly browser: boolean;
@@ -166,7 +165,6 @@ const resolveNodeAccess$ = command(
             managed: access.managed,
             services: services.length ? services : ["fs"],
             webRtc: access.webRtc,
-            localPort: access.localPort,
             maxTtlSeconds: undefined,
             accessDeadline: undefined,
             browser: true,
@@ -310,7 +308,7 @@ const createTicketInner$ = command(
         ticket,
         ticketExp,
         nodeId: access.hostId,
-        localPort: access.localPort,
+        localPort: null,
         ...(managedPort(access) ? { managed: true as const } : {}),
         ...(thread ? { threadId: thread.threadId } : {}),
         ...(thread?.threadTitle ? { threadTitle: thread.threadTitle } : {}),
@@ -410,7 +408,7 @@ function pairedService(terminal: boolean) {
         authorization: {
           ...ticket,
           nodeId: access.hostId,
-          localPort: access.localPort,
+          localPort: null,
         },
         grant: pipe.body,
         pairingKey,

@@ -1,15 +1,10 @@
-import {
-  openLoopbackTunnel,
-  openRelayTunnel,
-  type NodeTunnelPipeGrant,
-} from "./index";
+import { openRelayTunnel, type NodeTunnelPipeGrant } from "./index";
 import type { NodeTunnelStream } from "./session";
 
 /** One fresh, scoped browser session. Only transport establishment may fall
  * back to the relay. Never replay a service open or application bytes. */
 export async function openBrowserService(options: {
   readonly authorization: {
-    readonly localPort: number | null;
     readonly nodeId: string;
     readonly ticket: string;
   };
@@ -25,16 +20,7 @@ export async function openBrowserService(options: {
     client: { kind: "web" as const, version: options.version },
     signal,
   };
-  const local = authorization.localPort
-    ? await openLoopbackTunnel({
-        ...link,
-        port: authorization.localPort,
-      }).catch(() => {
-        return null;
-      })
-    : null;
-  const session =
-    local ?? (await openRelayTunnel({ ...link, grant: options.grant }));
+  const session = await openRelayTunnel({ ...link, grant: options.grant });
   try {
     signal.throwIfAborted();
     if (!session.welcome.services.includes(target)) {

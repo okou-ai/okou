@@ -98,7 +98,6 @@ pub fn link_accepts(link: &LinkKind, claims: &TicketClaims) -> bool {
                     [target] if publication.allows_target(target)
                 )
         }
-        LinkKind::Loopback => claims.managed_link.is_none(),
         LinkKind::WebRtc { managed } | LinkKind::Relay { managed, .. } => {
             !claims.loopback_only && claims.managed_link == *managed
         }
@@ -305,7 +304,6 @@ mod tests {
 
     #[derive(Clone, Copy, Debug)]
     enum LinkVariant {
-        Loopback,
         RelayUnmanaged,
         RelayManaged,
         RelayDelegated,
@@ -315,8 +313,7 @@ mod tests {
         Sandbox,
     }
 
-    const ALL_LINKS: [LinkVariant; 8] = [
-        LinkVariant::Loopback,
+    const ALL_LINKS: [LinkVariant; 7] = [
         LinkVariant::RelayUnmanaged,
         LinkVariant::RelayManaged,
         LinkVariant::RelayDelegated,
@@ -328,7 +325,6 @@ mod tests {
 
     fn make_link(variant: LinkVariant) -> LinkKind {
         match variant {
-            LinkVariant::Loopback => LinkKind::Loopback,
             LinkVariant::RelayUnmanaged => LinkKind::Relay {
                 managed: None,
                 colo: Some("SJC".into()),
@@ -525,16 +521,6 @@ mod tests {
 
         let expected = |link: LinkVariant, shape: TicketShape| -> bool {
             match link {
-                LinkVariant::Loopback => matches!(
-                    shape,
-                    TicketShape::General
-                        | TicketShape::LoopbackOnly
-                        | TicketShape::SandboxExact
-                        | TicketShape::SandboxLoopbackOnly
-                        | TicketShape::SandboxWrongSub
-                        | TicketShape::SandboxMultiScope
-                        | TicketShape::SandboxUnlistedTarget
-                ),
                 LinkVariant::RelayUnmanaged | LinkVariant::WebRtcUnmanaged => matches!(
                     shape,
                     TicketShape::General
@@ -608,7 +594,7 @@ mod tests {
         let catalog = registry::services();
 
         let device = SessionPolicy::admit(
-            make_link(LinkVariant::Loopback),
+            make_link(LinkVariant::RelayUnmanaged),
             [2, 2],
             claims(
                 false,
@@ -727,14 +713,14 @@ mod tests {
 
         // 3. Non-owner cannot escalate to owner on reauth.
         let mut agent = SessionPolicy::admit(
-            make_link(LinkVariant::Loopback),
+            make_link(LinkVariant::RelayUnmanaged),
             [2, 2],
-            claims(false, SUB, &[SCOPE_FS], true, None),
+            claims(false, SUB, &[SCOPE_FS], false, None),
             client("cli"),
         )
         .unwrap();
         assert_eq!(
-            agent.apply_reauth(claims(true, SUB, &[SCOPE_FS], true, None)),
+            agent.apply_reauth(claims(true, SUB, &[SCOPE_FS], false, None)),
             Err(PolicyError::new("ticket_invalid", "Ticket subject changed"))
         );
 
@@ -785,7 +771,7 @@ mod tests {
             // Precedence: draining > expired > target parse/policy.
             Case {
                 name: "draining rejects before expiry or scope",
-                link: LinkVariant::Loopback,
+                link: LinkVariant::RelayUnmanaged,
                 client_kind: "cli",
                 owner: false,
                 loopback_only: false,
@@ -798,7 +784,7 @@ mod tests {
             },
             Case {
                 name: "expired at exact boundary exp == now",
-                link: LinkVariant::Loopback,
+                link: LinkVariant::RelayUnmanaged,
                 client_kind: "cli",
                 owner: false,
                 loopback_only: false,
@@ -811,7 +797,7 @@ mod tests {
             },
             Case {
                 name: "expired past exp",
-                link: LinkVariant::Loopback,
+                link: LinkVariant::RelayUnmanaged,
                 client_kind: "cli",
                 owner: false,
                 loopback_only: false,
@@ -824,7 +810,7 @@ mod tests {
             },
             Case {
                 name: "unknown device target refused",
-                link: LinkVariant::Loopback,
+                link: LinkVariant::RelayUnmanaged,
                 client_kind: "cli",
                 owner: false,
                 loopback_only: false,
@@ -864,7 +850,7 @@ mod tests {
             },
             Case {
                 name: "missing scope denied",
-                link: LinkVariant::Loopback,
+                link: LinkVariant::RelayUnmanaged,
                 client_kind: "cli",
                 owner: false,
                 loopback_only: false,
@@ -904,7 +890,7 @@ mod tests {
             },
             Case {
                 name: "web denied tcp even with scope",
-                link: LinkVariant::Loopback,
+                link: LinkVariant::RelayUnmanaged,
                 client_kind: "web",
                 owner: true,
                 loopback_only: false,
@@ -1047,22 +1033,9 @@ mod tests {
                 now: 1500,
                 expected_code: Some("policy_denied"),
             },
-            Case {
-                name: "terminal denied for loopback-only ticket",
-                link: LinkVariant::Loopback,
-                client_kind: "web",
-                owner: true,
-                loopback_only: true,
-                managed_link: None,
-                scope: &[SCOPE_TERMINAL],
-                raw_target: "svc:terminal",
-                draining: false,
-                now: 1500,
-                expected_code: Some("policy_denied"),
-            },
             // svc:vnc dedicated web ticket rules.
             Case {
-                name: "vnc allowed for web dedicated non-loopback ticket",
+                name: "vnc allowed for web dedicated ticket",
                 link: LinkVariant::WebRtcUnmanaged,
                 client_kind: "web",
                 owner: true,
@@ -1080,19 +1053,6 @@ mod tests {
                 client_kind: "cli",
                 owner: true,
                 loopback_only: false,
-                managed_link: None,
-                scope: &[SCOPE_VNC],
-                raw_target: "svc:vnc",
-                draining: false,
-                now: 1500,
-                expected_code: Some("policy_denied"),
-            },
-            Case {
-                name: "vnc denied for loopback-only ticket",
-                link: LinkVariant::Loopback,
-                client_kind: "web",
-                owner: true,
-                loopback_only: true,
                 managed_link: None,
                 scope: &[SCOPE_VNC],
                 raw_target: "svc:vnc",
@@ -1204,7 +1164,7 @@ mod tests {
         // Wrong scope fails with scope message even when link also mismatches.
         assert_eq!(
             authorize_http_scope(
-                &make_link(LinkVariant::Loopback),
+                &make_link(LinkVariant::RelayUnmanaged),
                 &managed_ticket,
                 SCOPE_META
             ),
@@ -1216,7 +1176,7 @@ mod tests {
         // Matching scope with wrong link fails with link message.
         assert_eq!(
             authorize_http_scope(
-                &make_link(LinkVariant::Loopback),
+                &make_link(LinkVariant::RelayUnmanaged),
                 &managed_ticket,
                 SCOPE_RESOURCES
             ),
@@ -1240,14 +1200,6 @@ mod tests {
                 "{remote:?}"
             );
         }
-        assert_eq!(
-            authorize_http_scope(
-                &make_link(LinkVariant::Loopback),
-                &loopback_ticket,
-                SCOPE_META
-            ),
-            Ok(())
-        );
         assert_eq!(
             authorize_http_scope(
                 &make_link(LinkVariant::RelayManaged),
@@ -1303,9 +1255,9 @@ mod tests {
         for link_variant in ALL_LINKS {
             let link = make_link(link_variant);
             let (managed_binding, scope) = match link_variant {
-                LinkVariant::Loopback
-                | LinkVariant::RelayUnmanaged
-                | LinkVariant::WebRtcUnmanaged => (None, &[SCOPE_META][..]),
+                LinkVariant::RelayUnmanaged | LinkVariant::WebRtcUnmanaged => {
+                    (None, &[SCOPE_META][..])
+                }
                 LinkVariant::RelayManaged | LinkVariant::WebRtcManaged => {
                     (Some(MANAGED_BINDING), &[SCOPE_META][..])
                 }

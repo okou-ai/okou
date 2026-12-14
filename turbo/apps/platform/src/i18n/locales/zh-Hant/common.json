@@ -5271,6 +5271,7 @@
     "title": "遠端裝置",
     "unavailable": "此裝置無法使用。",
     "usage": {
+      "browser": "瀏覽器",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU 使用率",
       "diskUsed": "已用磁碟",

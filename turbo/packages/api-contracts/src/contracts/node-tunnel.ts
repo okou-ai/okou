@@ -46,6 +46,7 @@ const nodeTunnelTicketSchema = object({
   ticket: string().min(1),
   ticketExp: number().int().positive(),
   nodeId: string(),
+  /** Older clients require this key. Older servers may still return a port. */
   localPort: number().int().min(1).max(65_535).nullable(),
   managed: literal(true).optional(),
   /** Chat thread of the calling run; the CLI labels activity log records with it. */

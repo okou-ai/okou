@@ -1,5 +1,4 @@
-//! Resident node: one loopback port serving the tunnel (`/v2/tunnel`), the
-//! `svc:meta|fs|exec` services, and TCP forwarding.
+//! Resident node services over WebRTC and Pipe.
 //! Contract: `docs/node-tunnel-protocol.md`.
 
 pub(crate) mod carrier;
@@ -24,7 +23,6 @@ mod registry;
 mod resources;
 pub mod sandbox;
 mod sandbox_client;
-pub mod server;
 pub mod services;
 pub mod session;
 pub mod shell;

@@ -187,7 +187,6 @@ async fn oauth_device_flow_enrolls_per_host_credential_and_revokes_on_logout() {
             accessibility: false,
             screen_recording: false,
         },
-        local_port: None,
     };
     let enrolled = unauth_client
         .enroll_host(&issued.access_token, &enroll_body)
@@ -522,7 +521,6 @@ async fn ably_tunnel_wake_sessions_close_as_revoked_or_shutdown() {
                 home_dir: temp_home.path().to_path_buf(),
                 ably_host: Some(format!("127.0.0.1:{ws_port}")),
                 ably_rest_host: Some(format!("127.0.0.1:{}", ably_rest.port())),
-                node_port: 0,
                 shareable: false,
             },
             shutdown,

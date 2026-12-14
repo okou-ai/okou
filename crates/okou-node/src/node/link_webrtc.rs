@@ -32,7 +32,7 @@ struct Message {
 }
 
 async fn read_sdp(client: &Client, url: &str, token: &str) -> Option<String> {
-    let mut delay = Duration::from_millis(150);
+    let mut delay = Duration::from_millis(75);
     loop {
         let messages = client
             .get(url)
@@ -96,7 +96,8 @@ async fn answer(
     let answer = pc.create_answer(None).await?;
     let mut gathered = pc.gathering_complete_promise().await;
     pc.set_local_description(answer).await?;
-    let _ = gathered.recv().await;
+    // STUN may be unreachable even when local candidates are usable.
+    let _ = time::timeout(Duration::from_millis(350), gathered.recv()).await;
     Ok(pc
         .local_description()
         .await
@@ -243,6 +244,7 @@ where
     outcome.termination
 }
 
+#[cfg(test)]
 async fn offer(
     pc: &RTCPeerConnection,
     exchange: impl AsyncFnOnce(String) -> Option<String>,
@@ -267,35 +269,6 @@ async fn offer(
     let mut channel = PollDataChannel::new(rx.recv().await?.ok()?);
     channel.set_read_buf_capacity(16384);
     Some(channel)
-}
-
-pub(super) async fn dial<F: Future>(
-    pipe_id: &str,
-    token: &str,
-    run: impl FnOnce(io::DuplexStream) -> F,
-) {
-    let Ok(pc) = remote_peer().await else { return };
-    let setup = offer(&pc, async |sdp| {
-        let client = Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .ok()?;
-        let base = format!("https://rest.ably.io/channels/okou-rtc-{pipe_id}");
-        client
-            .post(format!("{base}-offer/messages"))
-            .bearer_auth(token)
-            .json(&serde_json::json!({"name":"offer","data":sdp}))
-            .send()
-            .await
-            .ok()?
-            .error_for_status()
-            .ok()?;
-        read_sdp(&client, &format!("{base}-answer/messages?limit=1"), token).await
-    });
-    if let Ok(Some(channel)) = time::timeout(SETUP_TIMEOUT, setup).await {
-        bridge(channel, run).await;
-    }
-    let _ = pc.close().await;
 }
 
 #[cfg(test)]

@@ -38,7 +38,7 @@ public actor CommandExecutor {
 
   /// Device authorization grants every capability; there is no separate shell switch.
   public func supportedCapabilities() async -> [String] {
-    guard node.isAvailable, await node.currentEndpoint() != nil else { return [] }
+    guard node.isAvailable, await node.isReady else { return [] }
     return Self.capabilities
   }
 

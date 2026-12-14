@@ -30,11 +30,10 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 const TARGET_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const GOAWAY_DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// The link a session runs on. Loopback-only tickets are refused on relays.
+/// The link a session runs on.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "transport")]
 pub enum LinkKind {
-    Loopback,
     #[serde(rename = "WebRTC")]
     WebRtc {
         #[serde(skip)]
