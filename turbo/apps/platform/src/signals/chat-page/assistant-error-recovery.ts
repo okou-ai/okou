@@ -531,6 +531,8 @@ function createPersonalSubscriptionRecoveryComputed(
     const none = { personalSubscription: null, provider: undefined } as const;
     const classified = await get(classifiedAssistantError$);
     if (classified?.kind !== "usage-limit") {
+      cachedRefresh = null;
+      inFlightRefresh = null;
       return none;
     }
     const subscription = await get(currentPersonalSubscription$);
@@ -538,6 +540,8 @@ function createPersonalSubscriptionRecoveryComputed(
       subscription === null ||
       subscription.framework !== classified.framework
     ) {
+      cachedRefresh = null;
+      inFlightRefresh = null;
       return none;
     }
     const accounts = await get(failureAccounts$);
@@ -549,10 +553,12 @@ function createPersonalSubscriptionRecoveryComputed(
     });
     if (!provider || provider.needsReconnect) {
       cachedRefresh = null;
+      inFlightRefresh = null;
       return { personalSubscription: "disconnected", provider: undefined };
     }
     if (!needsTargetedUsageLimitRefresh(provider, classified.limitWindow)) {
       cachedRefresh = null;
+      inFlightRefresh = null;
       return { personalSubscription: "connected", provider };
     }
 

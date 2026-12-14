@@ -635,6 +635,18 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
           httpStatus: 200,
           body: { primaryWindow: {} },
         },
+        {
+          accountId: account.providerId,
+          observedAtMs: t,
+          httpStatus: 200,
+          body: {
+            primaryWindow: {
+              usedPercent: 50,
+              limitWindowSeconds: FIVE_HOURS,
+              resetAtEpochSeconds: Math.floor((t - 1000) / 1000),
+            },
+          },
+        },
         { accountId: account.providerId, observedAtMs: t, httpStatus: 500 },
         {
           accountId: account.providerId,

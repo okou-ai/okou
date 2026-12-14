@@ -166,19 +166,10 @@ impl Runtime {
         rx: mpsc::Receiver<MitmSubscriptionUsageObservation>,
         cancel: CancellationToken,
     ) -> JoinHandle<()> {
-        self.spawn_observation_forwarder_with_cooldown(rx, cancel, PUBLISH_COOLDOWN)
-    }
-
-    fn spawn_observation_forwarder_with_cooldown(
-        &self,
-        rx: mpsc::Receiver<MitmSubscriptionUsageObservation>,
-        cancel: CancellationToken,
-        cooldown: Duration,
-    ) -> JoinHandle<()> {
         let api = self.api.clone();
         let eligible_runs = Arc::clone(&self.eligible_runs);
         tokio::spawn(async move {
-            run_observation_forwarder(rx, api, eligible_runs, cancel, cooldown).await;
+            run_observation_forwarder(rx, api, eligible_runs, cancel, PUBLISH_COOLDOWN).await;
         })
     }
 }
@@ -430,6 +421,34 @@ impl Run {
     }
 }
 
+trait ObservationPublisher: Clone + Send + Sync + 'static {
+    fn publish(
+        &self,
+        run_id: RunId,
+        request: PublishSubscriptionUsageRequest,
+    ) -> impl std::future::Future<Output = bool> + Send;
+}
+
+impl ObservationPublisher for SubscriptionUsageHandle {
+    async fn publish(&self, run_id: RunId, request: PublishSubscriptionUsageRequest) -> bool {
+        let account_id = request.account_id;
+        let http_status = request.http_status;
+        match SubscriptionUsageHandle::publish(self, run_id, &request).await {
+            Ok(_) => true,
+            Err(error) => {
+                tracing::warn!(
+                    run_id = %run_id,
+                    account_id = %account_id,
+                    http_status,
+                    %error,
+                    "failed to publish MITM subscription usage observation"
+                );
+                false
+            }
+        }
+    }
+}
+
 struct ForwarderState {
     tasks: JoinSet<(PublishKey, u64, bool)>,
     in_flight: HashSet<PublishKey>,
@@ -510,9 +529,9 @@ impl ForwarderState {
         }
     }
 
-    fn dispatch_ready(
+    fn dispatch_ready<P: ObservationPublisher>(
         &mut self,
-        api: &SubscriptionUsageHandle,
+        publisher: &P,
         eligible_runs: &EligibleRuns,
     ) -> Option<Instant> {
         let now = Instant::now();
@@ -556,7 +575,7 @@ impl ForwarderState {
                 continue;
             };
             self.in_flight.insert(key);
-            let api = api.clone();
+            let publisher = publisher.clone();
             self.tasks.spawn(async move {
                 let request = PublishSubscriptionUsageRequest {
                     account_id: obs.account_id,
@@ -564,19 +583,8 @@ impl ForwarderState {
                     http_status: obs.http_status,
                     body: obs.body,
                 };
-                match api.publish(obs.run_id, &request).await {
-                    Ok(_) => (key, obs.observed_at_ms, true),
-                    Err(error) => {
-                        tracing::warn!(
-                            run_id = %obs.run_id,
-                            account_id = %obs.account_id,
-                            http_status = obs.http_status,
-                            %error,
-                            "failed to publish MITM subscription usage observation"
-                        );
-                        (key, obs.observed_at_ms, false)
-                    }
-                }
+                let succeeded = publisher.publish(obs.run_id, request).await;
+                (key, obs.observed_at_ms, succeeded)
             });
         }
 
@@ -588,9 +596,9 @@ impl ForwarderState {
     }
 }
 
-async fn run_observation_forwarder(
+async fn run_observation_forwarder<P: ObservationPublisher>(
     mut rx: mpsc::Receiver<MitmSubscriptionUsageObservation>,
-    api: SubscriptionUsageHandle,
+    publisher: P,
     eligible_runs: Arc<EligibleRuns>,
     cancel: CancellationToken,
     cooldown: Duration,
@@ -599,7 +607,7 @@ async fn run_observation_forwarder(
     let mut rx_closed = false;
 
     loop {
-        let next_wakeup = state.dispatch_ready(&api, &eligible_runs);
+        let next_wakeup = state.dispatch_ready(&publisher, &eligible_runs);
         if rx_closed && state.pending.is_empty() && state.tasks.is_empty() {
             break;
         }
@@ -962,9 +970,38 @@ mod tests {
         error_mock.assert_calls_async(1).await;
     }
 
+    struct PublishCall {
+        run_id: RunId,
+        request: PublishSubscriptionUsageRequest,
+        respond: tokio::sync::oneshot::Sender<bool>,
+    }
+
+    #[derive(Clone)]
+    struct GatePublisher {
+        calls: mpsc::UnboundedSender<PublishCall>,
+    }
+
+    impl GatePublisher {
+        fn new() -> (Self, mpsc::UnboundedReceiver<PublishCall>) {
+            let (tx, rx) = mpsc::unbounded_channel();
+            (Self { calls: tx }, rx)
+        }
+    }
+
+    impl ObservationPublisher for GatePublisher {
+        async fn publish(&self, run_id: RunId, request: PublishSubscriptionUsageRequest) -> bool {
+            let (respond, rx) = tokio::sync::oneshot::channel();
+            let _ = self.calls.send(PublishCall {
+                run_id,
+                request,
+                respond,
+            });
+            rx.await.unwrap_or(false)
+        }
+    }
+
     #[tokio::test]
-    async fn observation_forwarder_filters_ineligible_runs_coalesces_newer_updates_and_publishes_401()
-     {
+    async fn observation_forwarder_posts_wire_payload_over_http() {
         let server = MockServer::start_async().await;
         let run_id = RunId::new_v4();
         let ineligible_run_id = RunId::new_v4();
@@ -972,10 +1009,11 @@ mod tests {
         let publish_path = format!("/api/runners/runs/{run_id}/subscription-usage");
         let ineligible_path = format!("/api/runners/runs/{ineligible_run_id}/subscription-usage");
 
-        let first_ok_mock = server
+        let ok_mock = server
             .mock_async(|when, then| {
                 when.method(POST)
                     .path(&publish_path)
+                    .header("authorization", "Bearer vm0_official_test")
                     .json_body(serde_json::json!({
                         "accountId": account_id,
                         "observedAtMs": 1_800_000_000_000_u64,
@@ -994,44 +1032,6 @@ mod tests {
             })
             .await;
 
-        let latest_ok_mock = server
-            .mock_async(|when, then| {
-                when.method(POST)
-                    .path(&publish_path)
-                    .json_body(serde_json::json!({
-                        "accountId": account_id,
-                        "observedAtMs": 1_800_000_002_000_u64,
-                        "httpStatus": 200,
-                        "body": {
-                            "planType": "pro",
-                            "primaryWindow": { "usedPercent": 100.0, "limitWindowSeconds": 18000 },
-                            "credits": { "unlimited": false, "balance": 10.0 },
-                            "resetCreditsAvailableCount": 1
-                        }
-                    }));
-                then.status(200).json_body(serde_json::json!({
-                    "status": "published",
-                    "nextCheckAtMs": 1_800_000_302_000_u64
-                }));
-            })
-            .await;
-
-        let auth_mock = server
-            .mock_async(|when, then| {
-                when.method(POST)
-                    .path(&publish_path)
-                    .json_body(serde_json::json!({
-                        "accountId": account_id,
-                        "observedAtMs": 1_800_000_001_000_u64,
-                        "httpStatus": 401
-                    }));
-                then.status(200).json_body(serde_json::json!({
-                    "status": "auth_rejected",
-                    "nextCheckAtMs": 1_800_003_601_000_u64
-                }));
-            })
-            .await;
-
         let ineligible_mock = server
             .mock_async(|when, then| {
                 when.method(POST).path(&ineligible_path);
@@ -1044,13 +1044,49 @@ mod tests {
             .for_context(&eligible_context(run_id, account_id))
             .unwrap();
 
+        let (tx, rx) = mpsc::channel(8);
+        let task = runtime.spawn_observation_forwarder(rx, CancellationToken::new());
+        tx.send(sample_200_observation(
+            ineligible_run_id,
+            account_id,
+            1_800_000_000_000,
+            50.0,
+        ))
+        .await
+        .unwrap();
+        tx.send(sample_200_observation(
+            run_id,
+            account_id,
+            1_800_000_000_000,
+            98.0,
+        ))
+        .await
+        .unwrap();
+        drop(tx);
+
+        task.await.unwrap();
+        ok_mock.assert_calls_async(1).await;
+        ineligible_mock.assert_calls_async(0).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn observation_forwarder_filters_ineligible_runs_coalesces_newer_updates_and_publishes_401()
+     {
+        let run_id = RunId::new_v4();
+        let ineligible_run_id = RunId::new_v4();
+        let account_id = Uuid::new_v4();
+        let eligible_runs = Arc::new(EligibleRuns::default());
+        let _token = eligible_runs.register(run_id, account_id);
+
+        let (publisher, mut calls) = GatePublisher::new();
         let (tx, rx) = mpsc::channel(16);
-        let cancel = CancellationToken::new();
-        let task = runtime.spawn_observation_forwarder_with_cooldown(
+        let task = tokio::spawn(run_observation_forwarder(
             rx,
-            cancel,
-            Duration::from_millis(20),
-        );
+            publisher,
+            Arc::clone(&eligible_runs),
+            CancellationToken::new(),
+            PUBLISH_COOLDOWN,
+        ));
 
         // Ineligible run (flag off / unregistered) and mismatched account are dropped.
         tx.send(sample_200_observation(
@@ -1070,11 +1106,24 @@ mod tests {
         .await
         .unwrap();
 
-        // Send initial 98% observation, duplicate same-timestamp observation, intermediate 99%,
-        // and final 100% exhaustion burst; duplicate & intermediate coalesce into the final 100%.
         let initial = sample_200_observation(run_id, account_id, 1_800_000_000_000, 98.0);
         tx.send(initial.clone()).await.unwrap();
-        tokio::time::sleep(Duration::from_millis(5)).await;
+        let first_ok = calls.recv().await.unwrap();
+        assert_eq!(first_ok.run_id, run_id);
+        assert_eq!(first_ok.request.http_status, 200);
+        assert_eq!(first_ok.request.observed_at_ms, 1_800_000_000_000);
+        assert_eq!(
+            first_ok
+                .request
+                .body
+                .as_ref()
+                .and_then(|body| body.primary_window.as_ref())
+                .and_then(|window| window.used_percent),
+            Some(98.0)
+        );
+
+        // While the first 200 publish is in flight, send a duplicate, an intermediate 99%,
+        // a final 100% exhaustion update, and an independent 401 auth rejection.
         tx.send(initial).await.unwrap();
         tx.send(sample_200_observation(
             run_id,
@@ -1092,7 +1141,6 @@ mod tests {
         ))
         .await
         .unwrap();
-        // Distinct 401 status publishes independently without being overwritten by 200s.
         tx.send(MitmSubscriptionUsageObservation {
             run_id,
             account_id,
@@ -1102,115 +1150,108 @@ mod tests {
         })
         .await
         .unwrap();
+
+        // Distinct 401 status publishes immediately without being blocked or overwritten by 200s.
+        let auth_call = calls.recv().await.unwrap();
+        assert_eq!(auth_call.run_id, run_id);
+        assert_eq!(auth_call.request.account_id, account_id);
+        assert_eq!(auth_call.request.http_status, 401);
+        assert_eq!(auth_call.request.observed_at_ms, 1_800_000_001_000);
+        assert!(auth_call.request.body.is_none());
+        auth_call.respond.send(true).unwrap();
+
+        // Complete the first 200 publish; cooldown holds the coalesced 100% update until it elapses.
+        first_ok.respond.send(true).unwrap();
+        tokio::time::advance(PUBLISH_COOLDOWN - Duration::from_millis(1)).await;
+        assert!(calls.try_recv().is_err());
+
+        tokio::time::advance(Duration::from_millis(1)).await;
+        let latest_ok = calls.recv().await.unwrap();
+        assert_eq!(latest_ok.run_id, run_id);
+        assert_eq!(latest_ok.request.http_status, 200);
+        assert_eq!(latest_ok.request.observed_at_ms, 1_800_000_002_000);
+        assert_eq!(
+            latest_ok
+                .request
+                .body
+                .as_ref()
+                .and_then(|body| body.primary_window.as_ref())
+                .and_then(|window| window.used_percent),
+            Some(100.0)
+        );
+        latest_ok.respond.send(true).unwrap();
+
+        // Duplicate / older observations at or below last_published_at_ms are dropped.
+        tx.send(sample_200_observation(
+            run_id,
+            account_id,
+            1_800_000_002_000,
+            100.0,
+        ))
+        .await
+        .unwrap();
         drop(tx);
 
         task.await.unwrap();
-        first_ok_mock.assert_calls_async(1).await;
-        latest_ok_mock.assert_calls_async(1).await;
-        auth_mock.assert_calls_async(1).await;
-        ineligible_mock.assert_calls_async(0).await;
+        assert!(calls.try_recv().is_err());
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn observation_forwarder_does_not_suppress_retry_after_transient_publish_error() {
-        let server = MockServer::start_async().await;
         let run_id = RunId::new_v4();
         let account_id = Uuid::new_v4();
-        let publish_path = format!("/api/runners/runs/{run_id}/subscription-usage");
+        let eligible_runs = Arc::new(EligibleRuns::default());
+        let _token = eligible_runs.register(run_id, account_id);
 
-        let failing_mock = server
-            .mock_async(|when, then| {
-                when.method(POST).path(&publish_path);
-                then.status(503);
-            })
-            .await;
-
-        let runtime = Runtime::new(test_api_handle(&server));
-        let _active_run = runtime
-            .for_context(&eligible_context(run_id, account_id))
-            .unwrap();
-
+        let (publisher, mut calls) = GatePublisher::new();
         let (tx, rx) = mpsc::channel(8);
-        let cancel = CancellationToken::new();
-        let task = runtime.spawn_observation_forwarder_with_cooldown(
+        let task = tokio::spawn(run_observation_forwarder(
             rx,
-            cancel,
-            Duration::from_millis(15),
-        );
+            publisher,
+            Arc::clone(&eligible_runs),
+            CancellationToken::new(),
+            PUBLISH_COOLDOWN,
+        ));
 
         let obs = sample_200_observation(run_id, account_id, 1_800_000_000_000, 75.0);
         tx.send(obs.clone()).await.unwrap();
-        tokio::time::sleep(Duration::from_millis(10)).await;
+        let first_attempt = calls.recv().await.unwrap();
+        assert_eq!(first_attempt.request.observed_at_ms, 1_800_000_000_000);
+        first_attempt.respond.send(false).unwrap();
+
         // Same timestamp arrives again after the first attempt fails; must retry once cooldown elapses.
         tx.send(obs).await.unwrap();
         drop(tx);
 
+        tokio::time::advance(PUBLISH_COOLDOWN - Duration::from_millis(1)).await;
+        assert!(calls.try_recv().is_err());
+
+        tokio::time::advance(Duration::from_millis(1)).await;
+        let retry_attempt = calls.recv().await.unwrap();
+        assert_eq!(retry_attempt.request.observed_at_ms, 1_800_000_000_000);
+        retry_attempt.respond.send(false).unwrap();
+
         task.await.unwrap();
-        failing_mock.assert_calls_async(2).await;
+        assert!(calls.try_recv().is_err());
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn observation_forwarder_flushes_pending_observation_immediately_when_run_ends() {
-        let server = MockServer::start_async().await;
         let run_id = RunId::new_v4();
         let account_id = Uuid::new_v4();
-        let publish_path = format!("/api/runners/runs/{run_id}/subscription-usage");
+        let eligible_runs = Arc::new(EligibleRuns::default());
+        let registration_token = eligible_runs.register(run_id, account_id);
 
-        let first_mock = server
-            .mock_async(|when, then| {
-                when.method(POST)
-                    .path(&publish_path)
-                    .json_body(serde_json::json!({
-                        "accountId": account_id,
-                        "observedAtMs": 1_800_000_000_000_u64,
-                        "httpStatus": 200,
-                        "body": {
-                            "planType": "pro",
-                            "primaryWindow": { "usedPercent": 98.0, "limitWindowSeconds": 18000 },
-                            "credits": { "unlimited": false, "balance": 10.0 },
-                            "resetCreditsAvailableCount": 1
-                        }
-                    }));
-                then.status(200).json_body(serde_json::json!({
-                    "status": "published",
-                    "nextCheckAtMs": 1_800_000_300_000_u64
-                }));
-            })
-            .await;
-
-        let final_mock = server
-            .mock_async(|when, then| {
-                when.method(POST)
-                    .path(&publish_path)
-                    .json_body(serde_json::json!({
-                        "accountId": account_id,
-                        "observedAtMs": 1_800_000_001_000_u64,
-                        "httpStatus": 200,
-                        "body": {
-                            "planType": "pro",
-                            "primaryWindow": { "usedPercent": 100.0, "limitWindowSeconds": 18000 },
-                            "credits": { "unlimited": false, "balance": 10.0 },
-                            "resetCreditsAvailableCount": 1
-                        }
-                    }));
-                then.status(200).json_body(serde_json::json!({
-                    "status": "published",
-                    "nextCheckAtMs": 1_800_000_301_000_u64
-                }));
-            })
-            .await;
-
-        let runtime = Runtime::new(test_api_handle(&server));
-        let active_run = runtime
-            .for_context(&eligible_context(run_id, account_id))
-            .unwrap();
-
+        let (publisher, mut calls) = GatePublisher::new();
         let (tx, rx) = mpsc::channel(8);
-        let cancel = CancellationToken::new();
-        // Use a long cooldown so this test would time out unless dropping `active_run`
-        // wakes the forwarder immediately.
-        let task =
-            runtime.spawn_observation_forwarder_with_cooldown(rx, cancel, Duration::from_secs(30));
+        let cooldown = Duration::from_secs(30);
+        let task = tokio::spawn(run_observation_forwarder(
+            rx,
+            publisher,
+            Arc::clone(&eligible_runs),
+            CancellationToken::new(),
+            cooldown,
+        ));
 
         tx.send(sample_200_observation(
             run_id,
@@ -1220,14 +1261,9 @@ mod tests {
         ))
         .await
         .unwrap();
-        // Wait for the initial publish to finish and arm the 30s cooldown.
-        tokio::time::timeout(Duration::from_secs(2), async {
-            while first_mock.calls_async().await < 1 {
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-        })
-        .await
-        .expect("initial observation should publish promptly");
+        let first_call = calls.recv().await.unwrap();
+        assert_eq!(first_call.request.observed_at_ms, 1_800_000_000_000);
+        first_call.respond.send(true).unwrap();
 
         tx.send(sample_200_observation(
             run_id,
@@ -1237,25 +1273,32 @@ mod tests {
         ))
         .await
         .unwrap();
-        // Yield briefly so the forwarder receives and parks the 100% observation on the 30s timer.
-        tokio::time::sleep(Duration::from_millis(20)).await;
-        assert_eq!(final_mock.calls_async().await, 0);
+        // Advance well short of the 30s cooldown so the forwarder records completion,
+        // enqueues the 100% observation, and parks it on the cooldown timer.
+        tokio::time::advance(Duration::from_secs(1)).await;
+        assert!(calls.try_recv().is_err());
 
-        drop(active_run);
+        // Ending the run (mirroring `Drop for Run`) while keeping `tx` open must
+        // flush immediately at the current paused instant rather than waiting 29s.
+        let before_end = Instant::now();
+        eligible_runs.mark_ended(run_id, registration_token);
 
-        // Keep `tx` open (just like a live mitmdump pipe) to prove `drop(active_run)`
-        // alone wakes the forwarder without waiting out the 30s cooldown.
-        tokio::time::timeout(Duration::from_secs(2), async {
-            while final_mock.calls_async().await < 1 {
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-        })
-        .await
-        .expect("dropping active_run should wake forwarder immediately instead of waiting 30s");
+        let final_call = calls.recv().await.unwrap();
+        assert_eq!(Instant::now(), before_end);
+        assert_eq!(final_call.request.observed_at_ms, 1_800_000_001_000);
+        assert_eq!(
+            final_call
+                .request
+                .body
+                .as_ref()
+                .and_then(|body| body.primary_window.as_ref())
+                .and_then(|window| window.used_percent),
+            Some(100.0)
+        );
+        final_call.respond.send(true).unwrap();
 
         drop(tx);
         task.await.unwrap();
-        first_mock.assert_calls_async(1).await;
-        final_mock.assert_calls_async(1).await;
+        assert!(calls.try_recv().is_err());
     }
 }

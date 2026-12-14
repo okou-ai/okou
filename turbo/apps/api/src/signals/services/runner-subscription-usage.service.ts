@@ -172,7 +172,6 @@ function buildHostObservedSnapshot(
 ): {
   readonly snapshot: ModelProviderSubscriptionUsageCache;
   readonly usage: SubscriptionUsageMetadata | null;
-  readonly resetCreditsCount: number | null;
 } {
   const primary = parseHostWindow(hostBody.primaryWindow, observedAtMs);
   const secondary = parseHostWindow(hostBody.secondaryWindow, observedAtMs);
@@ -191,7 +190,6 @@ function buildHostObservedSnapshot(
       subscriptionResetCredits: resetCreditsCount,
     },
     usage,
-    resetCreditsCount,
   };
 }
 
@@ -275,38 +273,22 @@ export const getRunnerSubscriptionUsageStatus$ = command(
   },
 );
 
+type HostObservedSnapshot = ReturnType<typeof buildHostObservedSnapshot>;
+
 type ParsedObservation =
   | { readonly kind: "auth_rejected"; readonly effectiveObservedAtMs: number }
   | {
       readonly kind: "success";
-      readonly body: RunnerSubscriptionUsageBody;
+      readonly observed: HostObservedSnapshot;
       readonly effectiveObservedAtMs: number;
     };
 
-function hasRecognizedWindowField(
-  window: RunnerSubscriptionUsageWindow | undefined,
-): boolean {
-  return Boolean(
-    window &&
-    (window.usedPercent !== undefined ||
-      window.resetAtEpochSeconds !== undefined ||
-      window.resetAfterSeconds !== undefined),
-  );
-}
-
-function hasRecognizedObservationField(
-  body: RunnerSubscriptionUsageBody,
-): boolean {
-  const trimmedPlan = body.planType?.trim();
-  const hasPlan = Boolean(
-    trimmedPlan && trimmedPlan.toLowerCase() !== "unknown",
-  );
+function hasUsableObservedSnapshot(observed: HostObservedSnapshot): boolean {
   return (
-    hasPlan ||
-    hasRecognizedWindowField(body.primaryWindow) ||
-    hasRecognizedWindowField(body.secondaryWindow) ||
-    body.credits !== undefined ||
-    body.resetCreditsAvailableCount !== undefined
+    observed.usage !== null ||
+    observed.snapshot.planType !== null ||
+    observed.snapshot.subscriptionCredits !== null ||
+    observed.snapshot.subscriptionResetCredits !== null
   );
 }
 
@@ -325,12 +307,15 @@ function parseObservationPayload(
   if (httpStatus === 401) {
     return { kind: "auth_rejected", effectiveObservedAtMs };
   }
-  if (
-    httpStatus === 200 &&
-    hostBody !== undefined &&
-    hasRecognizedObservationField(hostBody)
-  ) {
-    return { kind: "success", body: hostBody, effectiveObservedAtMs };
+  if (httpStatus === 200 && hostBody !== undefined) {
+    const observed = buildHostObservedSnapshot(
+      hostBody,
+      effectiveObservedAtMs,
+      nowMs,
+    );
+    if (hasUsableObservedSnapshot(observed)) {
+      return { kind: "success", observed, effectiveObservedAtMs };
+    }
   }
   return null;
 }
@@ -348,14 +333,7 @@ const commitObservedAccountUsage$ = command(
   ): Promise<RunnerSubscriptionUsagePublishResponse | null> => {
     const { scope, account, parsed, nowMs } = args;
     const isAuthRejected = parsed.kind === "auth_rejected";
-    const observed =
-      parsed.kind === "success"
-        ? buildHostObservedSnapshot(
-            parsed.body,
-            parsed.effectiveObservedAtMs,
-            nowMs,
-          )
-        : null;
+    const observed = parsed.kind === "success" ? parsed.observed : null;
     const cacheUpdate = subscriptionCacheUpdate({
       account,
       readId: randomUUID(),
