@@ -85,7 +85,15 @@ internal data class PreparedChatList(
 
 internal class HistoryCacheRevision(val threadId: String, val databaseEpoch: Long)
 
-internal class HistoryReadRequest(val order: Long, val detailOnly: Boolean)
+internal class HistoryReadRequest(
+    val order: Long,
+    val detailOnly: Boolean,
+    internal val detailThreadId: String? = null,
+) {
+    // Guarded by ChatCacheStore.Lease.leaseGuard.
+    internal var detailAccessConfirmed = false
+    internal var detailRetiredByDeletion = false
+}
 
 // Even a chat with no stored rows belongs to a request. Local read failures and database
 // recovery can invalidate an incremental cursor, but cannot reconfirm access.
@@ -700,18 +708,19 @@ internal constructor(
         private fun registerHistoryRead(
             threadIds: List<String>,
             detailOnly: Boolean,
+            detailThreadId: String? = null,
         ): HistoryReadRequest {
             val activeIds = threadIds.toMutableSet()
             return synchronized(leaseGuard) {
                 activeIds.removeAll { removals.running(key, it) }
-                HistoryReadRequest(++historyRequestOrder, detailOnly).also {
+                HistoryReadRequest(++historyRequestOrder, detailOnly, detailThreadId).also {
                     historyReads[it] = activeIds
                 }
             }
         }
 
         internal fun beginDetailRead(threadId: String) =
-            registerHistoryRead(listOf(threadId), detailOnly = true)
+            registerHistoryRead(listOf(threadId), detailOnly = true, detailThreadId = threadId)
 
         internal fun beginHistoryRead(threadId: String) =
             registerHistoryRead(listOf(threadId), detailOnly = false)
@@ -739,20 +748,42 @@ internal constructor(
                 threadId in historyReads[request].orEmpty()
             }
 
+        internal fun isDetailAccessSuperseded(request: HistoryReadRequest): Boolean =
+            synchronized(leaseGuard) { request.detailAccessConfirmed }
+
         // A successful detail check supersedes older detail checks only. It cannot
         // establish that the history endpoint still grants access.
         internal fun confirmAccess(threadId: String, request: HistoryReadRequest) =
-            retireHistoryReads(threadId, request)
+            retireHistoryReads(threadId, request, confirmedAccess = true)
 
         // Decide at network confirmation, before SQLite writes. Foreground history
         // confirmation and accepted removal retire all outstanding reads for this chat.
-        private fun retireHistoryReads(threadId: String, before: HistoryReadRequest? = null) =
+        private fun retireHistoryReads(
+            threadId: String,
+            before: HistoryReadRequest? = null,
+            confirmedAccess: Boolean = false,
+        ) =
             synchronized(leaseGuard) {
-                if (before != null && !acceptsHistoryRead(threadId, before)) return@synchronized
+                val accepted = before == null || acceptsHistoryRead(threadId, before)
+                val supersedesDetail =
+                    confirmedAccess &&
+                        (accepted ||
+                            (before.detailOnly &&
+                                before.detailThreadId == threadId &&
+                                !before.detailAccessConfirmed &&
+                                !before.detailRetiredByDeletion))
+                if (!accepted && !supersedesDetail) return@synchronized
                 for ((request, ids) in historyReads) {
                     if (before != null && request.order >= before.order) continue
                     if (before?.detailOnly == true && !request.detailOnly) continue
-                    ids.remove(threadId)
+                    if (accepted) ids.remove(threadId)
+                    if (request.detailOnly && request.detailThreadId == threadId) {
+                        if (confirmedAccess) {
+                            if (supersedesDetail) request.detailAccessConfirmed = true
+                        } else {
+                            request.detailRetiredByDeletion = true
+                        }
+                    }
                 }
             }
 
@@ -813,7 +844,7 @@ internal constructor(
             baseline: CachedHistory? = null,
         ): CachedHistory? {
             // The server has confirmed access even if the disk write later fails.
-            retireHistoryReads(checkpoint.threadId)
+            retireHistoryReads(checkpoint.threadId, confirmedAccess = true)
             return writeHistory(checkpoint, confirmedAt, baseline) { true }
         }
 

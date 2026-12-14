@@ -50,6 +50,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -1132,6 +1133,121 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
             assertEquals(history, model.cache.loadHistory(id)?.checkpoint)
             model.history.denyWarmRead(warming)
             assertNull(model.cache.loadHistory(id))
+        }
+    }
+
+    @Test
+    fun acceptedChatMissingCheckReturnsTrueWhileHistoryDeletionIsRunning() = runTest {
+        val source =
+            object : Service() {
+                override suspend fun threadDetail(threadId: String): ThreadDetail =
+                    throw ApiFailure.Http(404, null, null, null)
+            }
+        withCatchUpModel(source) { model ->
+            val id = CHAT_IN_PROJECT
+            model.cache.saveHistory(historyCheckpoint(id), 1234)
+            // forgetDeletedHistory registers the running removal synchronously before yielding IO.
+            model.history.forgetDeletedHistory(id)
+            val missing =
+                async(start = CoroutineStart.UNDISPATCHED) { model.acceptedChatIsMissing(id) }
+            assertEquals(true, missing.await())
+            advanceUntilIdle()
+            assertNull(model.cache.loadHistory(id))
+        }
+    }
+
+    @Test
+    fun acceptedChatMissingCheckReturnsTrueWhenDeletionArrivesInFlight() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val response = CompletableDeferred<ThreadDetail>()
+        val source =
+            object : Service() {
+                override suspend fun threadDetail(threadId: String): ThreadDetail {
+                    started.complete(Unit)
+                    return response.await()
+                }
+            }
+        withCatchUpModel(source) { model ->
+            val id = CHAT_IN_PROJECT
+            model.cache.saveHistory(historyCheckpoint(id), 1234)
+            val missing = async { model.acceptedChatIsMissing(id) }
+            started.await()
+            model.history.forgetDeletedHistory(id)
+            response.completeExceptionally(ApiFailure.Http(404, null, null, null))
+            assertEquals(true, missing.await())
+            advanceUntilIdle()
+            assertNull(model.cache.loadHistory(id))
+        }
+    }
+
+    @Test
+    fun detailAccessSupersessionRespectsDeletionBoundaries() = runTest {
+        val responses = ArrayDeque<CompletableDeferred<ThreadDetail>>()
+        val started = ArrayDeque<CompletableDeferred<Unit>>()
+        val source =
+            object : Service() {
+                override suspend fun threadDetail(threadId: String): ThreadDetail {
+                    started.removeFirst().complete(Unit)
+                    return responses.removeFirst().await()
+                }
+            }
+        withCatchUpModel(source) { model ->
+            val id = CHAT_IN_PROJECT
+            val history = historyCheckpoint(id)
+
+            // A newer 200 started during an active deletion still supersedes an older detail 404.
+            val duringDeleteFirstStarted = CompletableDeferred<Unit>()
+            val duringDeleteFirstResponse = CompletableDeferred<ThreadDetail>()
+            val duringDeleteSecondStarted = CompletableDeferred<Unit>()
+            val duringDeleteSecondResponse = CompletableDeferred<ThreadDetail>()
+            started.addLast(duringDeleteFirstStarted)
+            started.addLast(duringDeleteSecondStarted)
+            responses.addLast(duringDeleteFirstResponse)
+            responses.addLast(duringDeleteSecondResponse)
+            model.history.forgetDeletedHistory(id)
+            val olderDuringDelete =
+                async(start = CoroutineStart.UNDISPATCHED) { model.acceptedChatIsMissing(id) }
+            val newerDuringDelete =
+                async(start = CoroutineStart.UNDISPATCHED) { model.acceptedChatIsMissing(id) }
+            duringDeleteFirstStarted.await()
+            duringDeleteSecondStarted.await()
+            duringDeleteSecondResponse.complete(ThreadDetail(null))
+            assertEquals(false, newerDuringDelete.await())
+            duringDeleteFirstResponse.completeExceptionally(ApiFailure.Http(404, null, null, null))
+            assertNull(olderDuringDelete.await())
+            advanceUntilIdle()
+
+            // A stale pre-deletion 200 retired by a later deletion cannot suppress a 404.
+            val stale404Started = CompletableDeferred<Unit>()
+            val stale404Response = CompletableDeferred<ThreadDetail>()
+            val stale200Started = CompletableDeferred<Unit>()
+            val stale200Response = CompletableDeferred<ThreadDetail>()
+            started.addLast(stale404Started)
+            started.addLast(stale200Started)
+            responses.addLast(stale404Response)
+            responses.addLast(stale200Response)
+            val beforeDelete404 = async { model.acceptedChatIsMissing(id) }
+            stale404Started.await()
+            val beforeDelete200 = async { model.acceptedChatIsMissing(id) }
+            stale200Started.await()
+            model.history.forgetDeletedHistory(id)
+            stale200Response.complete(ThreadDetail(null))
+            assertEquals(false, beforeDelete200.await())
+            stale404Response.completeExceptionally(ApiFailure.Http(404, null, null, null))
+            assertEquals(true, beforeDelete404.await())
+            advanceUntilIdle()
+
+            // Foreground history confirmation still supersedes an older in-flight detail 404.
+            val fgStarted = CompletableDeferred<Unit>()
+            val fgResponse = CompletableDeferred<ThreadDetail>()
+            started.addLast(fgStarted)
+            responses.addLast(fgResponse)
+            val beforeSaveHistory = async { model.acceptedChatIsMissing(id) }
+            fgStarted.await()
+            model.cache.saveHistory(history, 1234)
+            fgResponse.completeExceptionally(ApiFailure.Http(404, null, null, null))
+            assertNull(beforeSaveHistory.await())
+            assertEquals(history, model.cache.loadHistory(id)?.checkpoint)
         }
     }
 
