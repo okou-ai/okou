@@ -544,11 +544,27 @@ test("browser-frame-diagnostics-06 split-transport screencast start timeout exha
 
   for (const backoff of [1000, 2000, 4000]) {
     const capture = cdp.holdNext("Page.startScreencast");
+    const attempt = cdp.holdTargetFrames("example-page");
     advance(backoff);
     await capture.received;
+    await attempt.received;
+    const controlSession = cdp.requests
+      .filter((entry) => {
+        return entry.method === "Page.enable";
+      })
+      .at(-1)?.sessionId;
+    if (!controlSession) {
+      throw new Error("Expected a control session for the retry attempt");
+    }
     advance(30_001);
     await waitFor(() => {
       expect(cdp.activeConnections()).toBe(1);
+      expect(cdp.requests).toContainEqual(
+        expect.objectContaining({
+          method: "Target.detachFromTarget",
+          params: { sessionId: controlSession },
+        }),
+      );
     });
   }
 
