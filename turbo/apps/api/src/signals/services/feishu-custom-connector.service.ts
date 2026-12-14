@@ -62,10 +62,8 @@ import {
   customConnectorOAuthCreateSource,
 } from "./custom-connector.service";
 import {
-  connectorAccountResolutionReadPlan,
-  connectorAccountResolutionsFromRows,
   connectorAccountTargetKey,
-  type ConnectorAccountResolutionRequest,
+  readConnectorAccountResolutions,
 } from "./connector-account-resolution.service";
 
 const FEISHU_AUTHORIZATION_HEADER = "Authorization";
@@ -1009,48 +1007,6 @@ function feishuOAuthInstallationReadPlan(args: FeishuOAuthConnectionScope) {
   };
 }
 
-function feishuOAuthAccountReadPlan(args: {
-  readonly orgId: string;
-  readonly userId: string;
-  readonly customConnectorId: string;
-  readonly memberConnectorId: string;
-}) {
-  const scope = { orgId: args.orgId, userId: args.userId };
-  const request: ConnectorAccountResolutionRequest = {
-    target: {
-      kind: "custom",
-      customConnectorId: args.customConnectorId,
-    },
-    selection: { kind: "exact", sourceId: args.memberConnectorId },
-  };
-  const targetKey = connectorAccountTargetKey(request.target);
-  const plan = connectorAccountResolutionReadPlan({
-    ...scope,
-    requests: [request],
-  });
-  return { ...plan, targetKey };
-}
-
-function feishuOAuthAccountFromRows(
-  plan: ReturnType<typeof feishuOAuthAccountReadPlan>,
-  rows: Omit<
-    Parameters<typeof connectorAccountResolutionsFromRows>[0],
-    "requests"
-  >,
-): string | null {
-  const resolution = connectorAccountResolutionsFromRows({
-    requests: plan.requests,
-    ...rows,
-  }).get(plan.targetKey);
-  if (!resolution) {
-    throw new Error("Expected one connector account resolution");
-  }
-  if (resolution.kind !== "resolved") {
-    return null;
-  }
-  return resolution.account.connectorId;
-}
-
 function feishuOAuthCredentialReadPlan(args: {
   readonly orgId: string;
   readonly userId: string;
@@ -1108,26 +1064,29 @@ export function feishuOAuthAccountId(scope: FeishuOAuthConnectionScope) {
       return null;
     }
     const accountScope = { ...scope, ...member, customConnectorId };
-    const accountPlan = feishuOAuthAccountReadPlan(accountScope);
-    const exactRows = accountPlan.exactWhere
-      ? await db
-          .select(accountPlan.columns)
-          .from(connectors)
-          .where(accountPlan.exactWhere)
-      : [];
-    const defaultRows = accountPlan.defaultWhere
-      ? await db
-          .select(accountPlan.columns)
-          .from(connectors)
-          .where(accountPlan.defaultWhere)
-      : [];
-    const accountId = feishuOAuthAccountFromRows(accountPlan, {
-      exactRows,
-      defaultRows,
-    });
-    if (accountId === null) {
+    const target = {
+      kind: "custom" as const,
+      customConnectorId,
+    };
+    const accountResolution = (
+      await readConnectorAccountResolutions(db, {
+        orgId: accountScope.orgId,
+        userId: accountScope.userId,
+        requests: [
+          {
+            target,
+            selection: {
+              kind: "exact",
+              sourceId: accountScope.memberConnectorId,
+            },
+          },
+        ],
+      })
+    ).get(connectorAccountTargetKey(target));
+    if (accountResolution?.kind !== "resolved") {
       return null;
     }
+    const accountId = accountResolution.account.connectorId;
     const credentialPlan = feishuOAuthCredentialReadPlan({
       ...accountScope,
       memberConnectorId: accountId,
