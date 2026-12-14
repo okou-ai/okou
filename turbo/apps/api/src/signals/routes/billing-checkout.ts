@@ -47,6 +47,7 @@ import {
 import {
   confirmUsagePackPurchase$,
   loadUsagePackCatalog,
+  teamBasePriceUsd$,
   startUsagePackPurchase$,
   TERMINAL_USAGE_PACK_SUBSCRIPTION_STATUSES,
   type UsagePackCheckoutAllocation,
@@ -598,16 +599,23 @@ const usagePackCheckoutConfirmAuthed$ = command(
 );
 
 const usagePackCatalogAuthed$ = command(
-  async ({ get }, signal: AbortSignal) => {
+  async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
     if (auth.orgRole !== "admin") {
       return adminRequired;
     }
-    const usagePacks = await loadUsagePackCatalog();
+    const [usagePacks, teamBasePriceUsd] = await Promise.all([
+      loadUsagePackCatalog(),
+      set(teamBasePriceUsd$, auth.orgId),
+    ]);
     signal.throwIfAborted();
     return {
       status: 200 as const,
-      body: { usagePacks: [...usagePacks], supportsFreeMembers: true },
+      body: {
+        teamBasePriceUsd,
+        usagePacks: [...usagePacks],
+        supportsFreeMembers: true,
+      },
     };
   },
 );

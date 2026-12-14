@@ -59,6 +59,7 @@ import {
   startUsagePackCheckout$,
   type BillingTier,
   memberUsagePackOptionsAsync$,
+  usagePackCatalogResponse$,
   usagePackManagementAsync$,
 } from "../../../../signals/okou-page/billing.ts";
 import {
@@ -128,26 +129,35 @@ type PlanSelectionAction =
   | "unavailable"
   | "upgrade";
 
-const USAGE_PACK_PLANS = [
-  {
-    tier: "pro",
-    basePriceUsd: 0,
-    image: planProImg,
-    popular: true,
-  },
-  {
-    tier: "team",
-    basePriceUsd: 160,
-    image: planTeamImg,
-    popular: false,
-  },
-] as const satisfies readonly UsagePackPlan[];
+function useUsagePackPlans() {
+  const catalog = useLoadable(usagePackCatalogResponse$);
+  // Older API deployments do not expose the Team fee yet.
+  const teamBasePriceUsd =
+    catalog.state === "hasData" ? catalog.data.teamBasePriceUsd : undefined;
+  return [
+    {
+      tier: "pro",
+      basePriceUsd: 0,
+      image: planProImg,
+      popular: true,
+    },
+    {
+      tier: "team",
+      basePriceUsd: teamBasePriceUsd ?? 160,
+      image: planTeamImg,
+      popular: false,
+    },
+  ] as const satisfies readonly UsagePackPlan[];
+}
 
 const USAGE_PACK_DOWNGRADE_NOTICE_CLASS =
   "border border-yellow-200/70 bg-yellow-50/70 text-yellow-800 dark:border-yellow-400/20 dark:bg-yellow-400/10 dark:text-yellow-200";
 
-function usagePackPlan(tier: UsagePackPlanTier): UsagePackPlan {
-  return tier === "pro" ? USAGE_PACK_PLANS[0] : USAGE_PACK_PLANS[1];
+function usagePackPlan(
+  plans: ReturnType<typeof useUsagePackPlans>,
+  tier: UsagePackPlanTier,
+): UsagePackPlan {
+  return tier === "pro" ? plans[0] : plans[1];
 }
 
 function canCheckoutUsagePackPlan(
@@ -1496,6 +1506,7 @@ function PlanSelectionStep({
     targetTier: UsagePackPlanTier,
   ) => PlanSelectionAction;
 }) {
+  const plans = useUsagePackPlans();
   return (
     /* No panel border inside the dialog frame -- the only rule between the two
        plans is the hairline the second column carries, and it runs the full
@@ -1503,7 +1514,7 @@ function PlanSelectionStep({
        Shared rows align the price bands and benefits without placeholder copy. */
     <div className="flex flex-col">
       <div className="grid grid-cols-1 sm:grid-cols-2">
-        {USAGE_PACK_PLANS.map((plan, index) => {
+        {plans.map((plan, index) => {
           const action = resolveAction(plan.tier);
           return (
             <PlanSelectionCard
@@ -2685,11 +2696,12 @@ function PackageConfigurationStep({
     catalog,
     defaultUsage,
   );
+  const plans = useUsagePackPlans();
   const comparisonRows =
     management &&
     hasUsagePackConfigurationChange(management, members, plan, selections)
       ? managedSubscriptionComparisonRows({
-          currentPlan: usagePackPlan(management.tier),
+          currentPlan: usagePackPlan(plans, management.tier),
           currentTotals: managedMemberUsageTotals(management, members, catalog),
           formats: { number: numberFormat, usdWhole: usdWholeFormat },
           plan,
@@ -2984,6 +2996,7 @@ function MigrationReviewStepContent({
     | UsagePackMigrationRevisionPreviewResponse;
   readonly totals: MemberUsageTotals;
 }) {
+  const plans = useUsagePackPlans();
   return (
     <div className="flex flex-1 flex-col gap-5">
       <p className="text-[13px] text-muted-foreground">
@@ -2993,7 +3006,7 @@ function MigrationReviewStepContent({
       </p>
       <ManagedSubscriptionSummaryDetails
         monthlyTotalCents={preview.nextRecurringAmountCents}
-        plan={usagePackPlan(preview.targetTier)}
+        plan={usagePackPlan(plans, preview.targetTier)}
         totals={{
           bonusCredits: preview.bonusCredits,
           totalCredits: preview.totalCredits,
@@ -3183,6 +3196,7 @@ interface MigrationConfigurationViewState {
 }
 
 function migrationConfigurationViewState({
+  plans,
   catalog,
   configuration,
   defaultUsage,
@@ -3194,6 +3208,7 @@ function migrationConfigurationViewState({
   sourceTier,
   totals,
 }: {
+  readonly plans: ReturnType<typeof useUsagePackPlans>;
   readonly catalog: readonly MemberUsagePackOption[] | null;
   readonly configuration: UsagePackMigrationConfiguration | null;
   readonly defaultUsage: MemberUsageSelection;
@@ -3228,7 +3243,7 @@ function migrationConfigurationViewState({
     migrationConfigurationChanged(configuration, plan.tier, requested);
   const revisionRows = catalog
     ? managedSubscriptionComparisonRows({
-        currentPlan: usagePackPlan(configuration.tier),
+        currentPlan: usagePackPlan(plans, configuration.tier),
         currentTotals: migrationConfigurationTotals(configuration, catalog),
         formats,
         plan,
@@ -3342,7 +3357,8 @@ function UsagePackMigrationPage({
   const catalogLoadable = useLoadable(memberUsagePackOptionsAsync$);
   const catalog =
     catalogLoadable.state === "hasData" ? catalogLoadable.data : null;
-  const plan = USAGE_PACK_PLANS.find((candidate) => {
+  const plans = useUsagePackPlans();
+  const plan = plans.find((candidate) => {
     return candidate.tier === targetTier;
   });
   if (!plan) {
@@ -3352,6 +3368,7 @@ function UsagePackMigrationPage({
     ? memberUsageTotals(members ?? [], selections, catalog, defaultUsage)
     : { bonusCredits: 0, totalCredits: 0, totalUsd: 0 };
   const viewState = migrationConfigurationViewState({
+    plans,
     catalog,
     configuration,
     defaultUsage,
@@ -3492,7 +3509,8 @@ export function UsagePackPricingContent({
   const managementLoaded =
     (currentTier !== "pro" && currentTier !== "team") ||
     managementLoadable.state === "hasData";
-  const selectedPlan = USAGE_PACK_PLANS.find((plan) => {
+  const plans = useUsagePackPlans();
+  const selectedPlan = plans.find((plan) => {
     return (
       plan.tier === selectedPlanTier &&
       (management !== null ||

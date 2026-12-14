@@ -1232,12 +1232,7 @@ export const previewUsagePackSubscriptionMigration$ = command(
     }
 
     const period = migrationPeriod(context.legacyItem);
-    const stripePlanPriceId = activeUsagePackPlanPriceId(args.targetTier);
-    if (!stripePlanPriceId) {
-      throw new Error(
-        `${args.targetTier} usage pack plan Price is not configured`,
-      );
-    }
+    const stripePlanPriceId = migrationPlanPriceId(args.targetTier);
     const targetItems = migrationUpdateItems(
       context.legacyItem.id,
       stripePlanPriceId,
@@ -1385,6 +1380,20 @@ const loadMigrationForRevision$ = command(
   },
 );
 
+function migrationPlanPriceId(
+  targetTier: SubscriptionCheckoutTier,
+  scheduled?: MigrationRow,
+): string {
+  if (targetTier === "team" && scheduled?.targetTier === targetTier) {
+    return scheduled.stripePlanPriceId;
+  }
+  const priceId = activeUsagePackPlanPriceId(targetTier);
+  if (!priceId) {
+    throw new Error(`${targetTier} usage pack plan Price is not configured`);
+  }
+  return priceId;
+}
+
 const prepareMigrationRevision$ = command(
   async (
     { set },
@@ -1422,12 +1431,10 @@ const prepareMigrationRevision$ = command(
     if (!desiredSelections) {
       return { status: "owners_changed" };
     }
-    const stripePlanPriceId = activeUsagePackPlanPriceId(args.targetTier);
-    if (!stripePlanPriceId) {
-      throw new Error(
-        `${args.targetTier} usage pack plan Price is not configured`,
-      );
-    }
+    const stripePlanPriceId = migrationPlanPriceId(
+      args.targetTier,
+      stored.migration,
+    );
     const stripe = getStripeClient();
     const subscription = await stripe.subscriptions.retrieve(
       stored.migration.stripeSubscriptionId,
