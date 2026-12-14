@@ -911,6 +911,18 @@ fn terminal_non_executor_and_multichunk_prompt_errors_fail_without_leaking() {
             expected_message: "Google requires account verification in Antigravity",
         },
         PromptErrorCase {
+            chunks: &["\n⚠ failed to build toolbox: Verification Required\n"],
+            expected_partial: None,
+            expected_reason: None,
+            expected_message: "Antigravity reported an execution error",
+        },
+        PromptErrorCase {
+            chunks: &["\n⚠ pre-invocation hook: ", "Verification Required\n"],
+            expected_partial: None,
+            expected_reason: None,
+            expected_message: "Antigravity reported an execution error",
+        },
+        PromptErrorCase {
             chunks: &[
                 "Partial answer.\n⚠ Auth",
                 "entication expired. Please sign in again. (private-provider-detail)\n",

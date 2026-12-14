@@ -1086,7 +1086,7 @@ fn is_recognized_prompt_error(detail: &str) -> bool {
     if detail.is_empty() || detail.contains(TERMINAL_NOTICE_START) {
         return false;
     }
-    if detail == "executor is not idle" {
+    if detail == "executor is not idle" || detail == VERIFICATION_REQUIRED_NOTICE {
         return true;
     }
     if let Some(rest) = detail.strip_prefix(PRE_INVOCATION_HOOK_STOP_PREFIX) {
@@ -1106,7 +1106,6 @@ fn is_recognized_prompt_error(detail: &str) -> bool {
     }
     is_failed_to_prompt_error(inner)
         || is_http_error_detail(inner)
-        || inner == VERIFICATION_REQUIRED_NOTICE
         || is_auth_expired_detail(inner)
         || classify_quota_or_credit_detail(inner).is_some()
 }
@@ -1155,7 +1154,9 @@ fn is_valid_executor_error_body_prefix(body: &str) -> bool {
 }
 
 fn is_recognized_prompt_error_prefix(after_start: &str) -> bool {
-    if "executor is not idle".starts_with(after_start) {
+    if "executor is not idle".starts_with(after_start)
+        || VERIFICATION_REQUIRED_NOTICE.starts_with(after_start)
+    {
         return true;
     }
     if let Some(rest) = after_start.strip_prefix(PRE_INVOCATION_HOOK_STOP_PREFIX) {
@@ -1185,7 +1186,6 @@ fn is_recognized_prompt_error_prefix(after_start: &str) -> bool {
     }
     is_failed_to_prompt_error_prefix(inner)
         || is_http_error_detail_prefix(inner)
-        || VERIFICATION_REQUIRED_NOTICE.starts_with(inner)
         || is_auth_expired_detail_prefix(inner)
         || is_quota_or_credit_detail_prefix(inner)
 }
@@ -1603,6 +1603,14 @@ fn starts_with_notice_phrase(value: &str, prefix: &str) -> bool {
 }
 
 fn classify_executor_error(detail: &str) -> PromptFailure {
+    // Only the standalone title identifies Google's challenge. A hook or tool
+    // can report the same words for an unrelated verification step.
+    if detail == VERIFICATION_REQUIRED_NOTICE {
+        return PromptFailure::Reported(
+            Some(FailureReason::GoogleAccountVerificationRequired),
+            "Google requires account verification in Antigravity",
+        );
+    }
     let (cause, _) = unwrap_executor_wrappers(detail);
     let cause = cause
         .strip_prefix("failed to ")
@@ -1627,12 +1635,7 @@ fn classify_executor_error(detail: &str) -> PromptFailure {
     if let Some(classified) = classify_quota_or_credit_detail(cause) {
         return PromptFailure::from_pair(classified);
     }
-    if cause == VERIFICATION_REQUIRED_NOTICE {
-        PromptFailure::Reported(
-            Some(FailureReason::GoogleAccountVerificationRequired),
-            "Google requires account verification in Antigravity",
-        )
-    } else if starts_with_auth_expired(cause) {
+    if starts_with_auth_expired(cause) {
         PromptFailure::Reported(
             Some(FailureReason::ReconnectRequired),
             AUTHENTICATION_ERROR_MESSAGE,
