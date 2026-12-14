@@ -7,7 +7,7 @@ struct ElicitationField: View {
   let state: ElicitationStore.Presentation
   let field: ChatElicitation.Field
 
-  private var value: ChatElicitation.Value? { state.values[field.id] }
+  private var value: ChatElicitation.Input? { state.values[field.id] }
 
   var body: some View {
     VStack(alignment: .leading, spacing: OkouSpace.xs) {
@@ -34,8 +34,8 @@ struct ElicitationField: View {
   @ViewBuilder private var control: some View {
     switch field.kind {
     case .single(let options):
-      ForEach(options, id: \.value) { option in
-        choice(option.label, selected: value?.string == option.value) {
+      ForEach(options) { option in
+        choice(option.label, selected: value == .string(option.value)) {
           store.edit(field, value: .string(option.value))
         }
       }
@@ -43,14 +43,14 @@ struct ElicitationField: View {
         Button("Clear selection") { store.edit(field, value: nil) }.buttonStyle(.borderless)
       }
     case .multiple(let options, _, _):
-      ForEach(options, id: \.value) { option in
-        let item = ChatElicitation.Value.string(option.value)
-        choice(option.label, selected: selections.contains(item), multiple: true) {
+      ForEach(options) { option in
+        let selected = selections.firstIndex(where: option.matches)
+        choice(option.label, selected: selected != nil, multiple: true) {
           var next = selections
-          if let index = next.firstIndex(of: item) {
+          if let index = selected {
             next.remove(at: index)
           } else {
-            next.append(item)
+            next.append(option.value)
           }
           store.edit(field, value: .array(next))
         }
@@ -78,7 +78,10 @@ struct ElicitationField: View {
 
   private var text: Binding<String> {
     Binding(
-      get: { value?.string ?? "" },
+      get: {
+        if case .string(let text) = value { return text }
+        return ""
+      },
       set: { store.edit(field, value: .string($0)) })
   }
 
@@ -88,10 +91,10 @@ struct ElicitationField: View {
         if case .bool(let flag) = value { return flag }
         return nil
       },
-      set: { store.edit(field, value: $0.map(ChatElicitation.Value.bool)) })
+      set: { store.edit(field, value: $0.map(ChatElicitation.Input.bool)) })
   }
 
-  private var selections: [ChatElicitation.Value] {
+  private var selections: [String] {
     if case .array(let items) = value { return items }
     return []
   }

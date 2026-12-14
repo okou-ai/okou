@@ -72,6 +72,7 @@ final class ChatElicitationTests: XCTestCase {
     let many = (1...17).map { #""k\#($0)":{"type":"boolean"}"# }.joined(separator: ",")
     for schema in [
       #"{"type":"object","properties":{},"required":["missing"]}"#,
+      #"{"type":"object","properties":{"Caf\u00e9":{"type":"string"}},"required":["Cafe\u0301"]}"#,
       #"{"type":"object","properties":{"constructor":{"type":"boolean"}}}"#,
       #"{"type":"object","properties":{}, }"#,
       #"{"type":"object","properties":{"answer":{"type":"string","type":"boolean"}}}"#,
@@ -108,6 +109,29 @@ final class ChatElicitationTests: XCTestCase {
     }
   }
 
+  func testProviderIdentifiersUseExactUnicodeValues() throws {
+    let form = try request(
+      #"""
+      {"type":"object","properties":{
+        "file":{"type":"string","oneOf":[{"const":"Caf\u00e9","title":"First"},
+          {"const":"Cafe\u0301","title":"Second"}],"default":"Cafe\u0301"},
+        "tags":{"type":"array","items":{"type":"string","enum":["Caf\u00e9","Cafe\u0301"]},
+          "default":["Cafe\u0301","Caf\u00e9"]}}}
+      """#)
+    let message = try form.response(.accept, values: form.initialValues)
+    XCTAssertTrue(message.contains("file: Second; tags: Cafe\u{301}, Café"))
+    let content = try XCTUnwrap(response(message)["content"])
+    XCTAssertEqual(content["file"]?.string?.unicodeScalars.count, 5)
+    guard case .array(let tags) = content["tags"] else { return XCTFail("Missing tags") }
+    XCTAssertEqual(tags.compactMap { $0.string?.unicodeScalars.count }, [5, 4])
+  }
+
+  func testRejectsCanonicallyEquivalentUnlistedOption() throws {
+    let form = try request(
+      #"{"type":"object","properties":{"file":{"type":"string","enum":["Caf\u00e9"]}}}"#)
+    XCTAssertThrowsError(try form.response(.accept, values: ["file": .string("Cafe\u{301}")]))
+  }
+
   func testConfirmationIncludesEmptyContent() throws {
     let form = try request(#"{"type":"object","properties":{}}"#)
     XCTAssertEqual(try response(form.response(.accept, values: [:]))["content"], .object([:]))
@@ -130,14 +154,14 @@ final class ChatElicitationTests: XCTestCase {
     XCTAssertEqual(values["num"], .string("2"))
     XCTAssertEqual(form.validate(values).issues, ["tags": .tooFew(1), "note": .required])
     values["num"] = .string("1.5")
-    values["tags"] = .array([.string("x"), .string("y")])
+    values["tags"] = .array(["x", "y"])
     values["note"] = .string("😊")
     XCTAssertEqual(
       form.validate(values).issues, ["num": .integer, "tags": .tooMany(1), "note": .tooShort(2)])
     values["num"] = .string("4")
     XCTAssertEqual(form.validate(values).issues["num"], .maximum(3))
     values["num"] = .string(" 3 ")
-    values["tags"] = .array([.string("x")])
+    values["tags"] = .array(["x"])
     values["note"] = .string("😊a")
     let message = try form.response(.accept, values: values)
     XCTAssertTrue(message.contains("plan: Beta; on: false; num: 3; tags: X; note: 😊a"))
@@ -157,7 +181,7 @@ final class ChatElicitationTests: XCTestCase {
         "minimum":{"type":"number","minimum":0.00000001}}}
       """)
     XCTAssertEqual(form.initialValues["rate"], .string("0.07"))
-    let values: [String: ChatElicitation.Value] = [
+    let values: [String: ChatElicitation.Input] = [
       "rate": .string("0.07"), "minimum": .string("0.00000001")
     ]
     let message = try form.response(.accept, values: values)
@@ -206,16 +230,16 @@ final class ChatElicitationTests: XCTestCase {
       "file://[::1]/tmp/report", "urn:isbn:9780140327243", "mailto:test@example.org",
       "https:example.org", "https://example.\r\norg\\path"
     ] {
-      let values = ["ref": ChatElicitation.Value.string(ref)]
+      let values = ["ref": ChatElicitation.Input.string(ref)]
       let message = try form.response(.accept, values: values)
-      XCTAssertEqual(try response(message)["content"], .object(values))
+      XCTAssertEqual(try response(message)["content"], .object(["ref": .string(ref)]))
     }
     for ref in [
       "https://999.999.999.999/", "https://example.org:65536", "https://bad%20host.org/",
       "https://[not-ip]/", "file://user@host/path", "file://[::1]:80/path",
       "file://example.123/path", "file://host:/path"
     ] {
-      let values = ["ref": ChatElicitation.Value.string(ref)]
+      let values = ["ref": ChatElicitation.Input.string(ref)]
       XCTAssertEqual(form.validate(values).issues["ref"], .format(.uri), ref)
       XCTAssertThrowsError(try form.response(.accept, values: values), ref)
     }
@@ -242,7 +266,7 @@ final class ChatElicitationTests: XCTestCase {
         "a":{"type":"array","items":{"type":"string","enum":["a"]},"minItems":0}},
         "required":["t","a"]}
       """)
-    let values: [String: ChatElicitation.Value] = ["t": .string(""), "a": .array([])]
-    XCTAssertEqual(try response(form.response(.accept, values: values))["content"], .object(values))
+    let message = try form.response(.accept, values: ["t": .string(""), "a": .array([])])
+    XCTAssertEqual(try response(message)["content"], .object(["t": .string(""), "a": .array([])]))
   }
 }

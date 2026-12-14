@@ -61,9 +61,14 @@ enum MessageActionBody {
         candidates = [(run.range, link.absoluteString)]
       } else {
         let text = String(content[run.range].characters)
+        // Bare form links can end immediately before prose, including CJK punctuation.
+        // Keep explicit Markdown destinations and other actions' queries intact.
         let matches = text.ranges(
           of:
-            #/https?://[^\s<>"`]+|/(?:connectors|elicitation)/[^\s<>"`]+|/mail/drafts/batch\?[^\s<>"`]+/#
+            #/
+            (?:https?://[^\s/?\#<>"`]+)?/elicitation/[^\s<>"`'()（）【】《》「」『』“”‘’，。；：！？、]+
+            | (?:https?://|/connectors/|/mail/drafts/batch\?)[^\s<>"`]+
+            /#
         )
         candidates = matches.map { range in
           let value = String(text[range]).trimmingCharacters(in: CharacterSet(charactersIn: ".,;!"))

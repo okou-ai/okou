@@ -4,11 +4,37 @@ import Foundation
 /// A form describes the response requested by the server. It conveys no permissions.
 public struct ChatElicitation: Equatable, Sendable {
   /// The shared form validator uses finite JavaScript numbers for bounds, defaults and answers.
-  public typealias Value = ChatJSON<Double>
+  typealias Value = ChatJSON<Double>
 
-  public struct Option: Equatable, Sendable {
+  // Swift's String equality merges canonical equivalents. The server distinguishes
+  // their identifiers and counts their Unicode scalars when validating text edits.
+  public enum Input: Equatable, Sendable {
+    case string(String)
+    case bool(Bool)
+    case array([String])
+
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+      switch (lhs, rhs) {
+      case (.string(let a), .string(let b)): a.utf8.elementsEqual(b.utf8)
+      case (.bool(let a), .bool(let b)): a == b
+      case (.array(let a), .array(let b)): a.elementsEqual(b) { $0.utf8.elementsEqual($1.utf8) }
+      default: false
+      }
+    }
+  }
+
+  public struct Option: Equatable, Identifiable, Sendable {
     public let value: String
     public let label: String
+    public var id: Data { Data(value.utf8) }
+
+    public func matches(_ candidate: String) -> Bool {
+      value.utf8.elementsEqual(candidate.utf8)
+    }
+
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+      lhs.matches(rhs.value) && lhs.label == rhs.label
+    }
   }
 
   public enum Format: String, Sendable {
@@ -30,7 +56,7 @@ public struct ChatElicitation: Equatable, Sendable {
     public let description: String?
     public let required: Bool
     public let kind: Kind
-    let initial: Value?
+    let initial: Input?
   }
 
   public let requestID: String
@@ -40,7 +66,7 @@ public struct ChatElicitation: Equatable, Sendable {
   public let message: String
   public let fields: [Field]
 
-  public var initialValues: [String: Value] {
+  public var initialValues: [String: Input] {
     fields.reduce(into: [:]) { $0[$1.id] = $1.initial }
   }
 
@@ -151,7 +177,8 @@ private struct FormPayload {
     let required = try schema["required"]?.strings() ?? []
     guard schema["type"] == .string("object"), case .object(let properties) = schema["properties"],
       names.count <= 16, names.count == properties.count, Set(names) == Set(properties.keys),
-      Set(required).count == required.count, Set(required).isSubset(of: names)
+      Set(required).count == required.count,
+      required.allSatisfy({ key in names.contains { $0.utf8.elementsEqual(key.utf8) } })
     else { throw FormError.invalid }
     fields = try names.map { name in
       guard name.utf16.count <= 64, !name.formTrimmed.isEmpty,
@@ -208,14 +235,16 @@ extension FormPayload {
   fileprivate static func parseField(_ field: Object, id: String, required: Bool) throws -> Field {
     let common: Set<String> = ["type", "title", "description", "default"]
     let kind: ChatElicitation.Kind
-    var initial = field["default"]
+    let raw = field["default"]
+    let initial: ChatElicitation.Input?
     switch field["type"]?.string {
     case "boolean":
       try field.checkKeys(common)
-      guard initial == nil || initial == .bool(true) || initial == .bool(false) else {
-        throw FormError.invalid
+      switch raw {
+      case .bool(let flag): initial = .bool(flag)
+      case nil: initial = required ? .bool(false) : nil
+      default: throw FormError.invalid
       }
-      if required && initial == nil { initial = .bool(false) }
       kind = .boolean
     case "integer", "number":
       try field.checkKeys(common.union(["minimum", "maximum"]))
@@ -223,17 +252,21 @@ extension FormPayload {
       let upper = try field["maximum"]?.finiteNumber()
       let integer = field["type"] == .string("integer")
       if let lower, let upper, lower > upper { throw FormError.invalid }
-      if let value = try initial?.finiteNumber() {
+      if let value = try raw?.finiteNumber() {
         guard !integer || value.rounded() == value,
           value >= lower ?? -.infinity, value <= upper ?? .infinity
         else { throw FormError.invalid }
         initial = .string(ChatElicitation.numberText(value))
+      } else {
+        initial = nil
       }
       kind = .number(integer: integer, minimum: lower, maximum: upper)
     case "string":
+      guard raw == nil || raw?.string != nil else { throw FormError.invalid }
+      initial = raw?.string.map(ChatElicitation.Input.string)
       if field["enum"] != nil || field["oneOf"] != nil {
         let options = try options(field, common: common, multiple: false)
-        if let initial, !options.contains(where: { $0.value == initial.string }) {
+        if let value = raw?.string, !options.contains(where: { $0.matches(value) }) {
           throw FormError.invalid
         }
         kind = .single(options)
@@ -243,7 +276,7 @@ extension FormPayload {
         let upper = try field["maxLength"]?.limit(1...2000) ?? 2000
         let format = field["format"]?.string.flatMap(ChatElicitation.Format.init(rawValue:))
         guard lower ?? 0 <= upper, field["format"] == nil || format != nil,
-          initial == nil || (initial?.string?.unicodeScalars.count ?? 2001) <= 2000
+          (raw?.string?.unicodeScalars.count ?? 0) <= 2000
         else { throw FormError.invalid }
         kind = .text(minimum: lower, maximum: upper, format: format)
       }
@@ -256,11 +289,9 @@ extension FormPayload {
         items["type"] == .string("string") || (items["type"] == nil && items["anyOf"] != nil)
       else { throw FormError.invalid }
       let options = try options(items, common: ["type"], multiple: true)
-      let values = try initial?.strings() ?? []
-      guard Set(values).count == values.count, Set(values).isSubset(of: options.map(\.value)) else {
-        throw FormError.invalid
-      }
-      initial = initial ?? .array([])
+      let values = try raw?.strings() ?? []
+      guard options.accepts(values) else { throw FormError.invalid }
+      initial = .array(values)
       kind = .multiple(options, minimum: lower, maximum: upper)
     default: throw FormError.invalid
     }
@@ -293,7 +324,7 @@ extension FormPayload {
         return try Option(value: value, label: optionLabel(title))
       }
     }
-    guard (1...32).contains(options.count), Set(options.map(\.value)).count == options.count,
+    guard (1...32).contains(options.count), Set(options.map(\.id)).count == options.count,
       options.allSatisfy({ (1...256).contains($0.value.utf16.count) })
     else { throw FormError.invalid }
     return options
@@ -303,6 +334,13 @@ extension FormPayload {
     let label = text.formTrimmed
     guard (1...128).contains(label.utf16.count) else { throw FormError.invalid }
     return label
+  }
+}
+
+extension Array where Element == ChatElicitation.Option {
+  func accepts(_ values: [String]) -> Bool {
+    let selected = Set(values.map { Data($0.utf8) })
+    return selected.count == values.count && selected.isSubset(of: map(\.id))
   }
 }
 

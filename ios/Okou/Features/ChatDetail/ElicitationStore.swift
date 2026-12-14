@@ -7,7 +7,7 @@ import Foundation
 @MainActor
 final class ElicitationStore {
   struct Presentation: Equatable {
-    var values: [String: ChatElicitation.Value]
+    var values: [String: ChatElicitation.Input]
     var issues: [String: ChatElicitation.Issue] = [:]
     var active = false
     var enabled = false
@@ -22,7 +22,7 @@ final class ElicitationStore {
   let presentation: Computed<Presentation>
   private(set) lazy var receipt = makeReceipt()
   private let model: CCState.State<Presentation>
-  private let initialValues: [String: ChatElicitation.Value]
+  private let initialValues: [String: ChatElicitation.Input]
   private let active: Computed<Bool>
   private let answered: Computed<Bool>
   private let revision = CCState.State(0)
@@ -138,7 +138,7 @@ final class ElicitationStore {
     }
   }
 
-  func edit(_ field: ChatElicitation.Field, value: ChatElicitation.Value?) {
+  func edit(_ field: ChatElicitation.Field, value: ChatElicitation.Input?) {
     guard canRespond, !isWorking else { return }
     update {
       // Text fields return "" when cleared. Only an initially absent optional answer

@@ -96,6 +96,48 @@ final class ElicitationCardTests: XCTestCase {
     XCTAssertTrue(try XCTUnwrap(prompts.first).contains(#""decision":"choice-2""#))
   }
 
+  func testBareFormStopsAtProseButPreservesTheEntireAuthoredDestination() async throws {
+    let cache = MessageMarkdownCache(baseURL: web)
+    defer { cache.clear() }
+    let path = String(link().dropFirst(web.absoluteString.count))
+    let form = try XCTUnwrap(ChatElicitation(value: path, webURL: web, threadID: thread))
+    for (before, after) in [("请确认：", "，然后继续。"), ("（", "）"), ("Review (", ").")] {
+      let content = await cache.content(for: before + path + after)
+      let blocks = MessageActionBody.blocks(
+        content, webURL: web, threadID: thread, permissionMember: nil)
+      XCTAssertTrue(blocks.contains(.elicitation(form)))
+      let surrounding = blocks.compactMap { block -> String? in
+        guard case .markdown(let part) = block else { return nil }
+        return String(part.characters)
+      }
+      XCTAssertEqual(surrounding, [before, after])
+    }
+    for source in ["[Review](\(path)。)", "\(path)&unexpected=1。", "https://other.invalid\(path)"] {
+      let blocks = MessageActionBody.blocks(
+        await cache.content(for: source), webURL: web, threadID: thread, permissionMember: nil)
+      XCTAssertFalse(blocks.contains(.elicitation(form)))
+    }
+  }
+
+  func testLastEditUsesExactScalarsWhenTextLooksLikeTheDefault() async throws {
+    let schema = #"""
+      {"type":"object","properties":{"name":{
+        "type":"string","default":"Caf\u00e9","maxLength":4}},"required":["name"]}
+      """#
+    let scope = try setup(schema: schema)
+    let card = scope.card
+    let field = try XCTUnwrap(card.form.fields.first)
+    card.edit(field, value: .string("Cafe\u{301}"))
+    scope.registry.deactivate()
+    scope.registry.activate()
+    await card.respond(.accept)
+    XCTAssertEqual(card.current.issues["name"], .tooLong(4))
+    XCTAssertTrue(scope.server.state.withLock { $0.prompts.isEmpty })
+    card.edit(field, value: .string("Café"))
+    XCTAssertTrue(card.current.issues.isEmpty)
+    XCTAssertFalse(scope.registry.isBusy)
+  }
+
   func testDraftsSurviveRowRecyclingAndProtectTheConversationUntilReset() throws {
     let scope = try setup()
     let schema = """
@@ -274,7 +316,9 @@ final class ElicitationCardTests: XCTestCase {
     let events: CCState.State<Set<String>>
   }
 
-  private func setup(beforeRead: @escaping @Sendable () async -> Void = {}) throws -> Scope {
+  private func setup(schema: String? = nil, beforeRead: @escaping @Sendable () async -> Void = {})
+    throws -> Scope
+  {
     let thread = thread
     let id = id
     let server = Responses()
@@ -326,7 +370,8 @@ final class ElicitationCardTests: XCTestCase {
       fixture.session.invalidateAndCancel()
     }
     registry.activate()
-    let form = try XCTUnwrap(ChatElicitation(value: link(), webURL: web, threadID: thread))
+    let url = schema.map { link(id, schema: $0) } ?? link()
+    let form = try XCTUnwrap(ChatElicitation(value: url, webURL: web, threadID: thread))
     let card = try XCTUnwrap(registry.elicitation(form))
     return Scope(registry: registry, card: card, server: server, flags: flags, events: events)
   }

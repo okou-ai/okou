@@ -29,7 +29,7 @@ extension ChatElicitation {
     return raw.hasSuffix(".0") ? String(raw.dropLast(2)) : raw
   }
 
-  public func validate(_ values: [String: Value]) -> Validation {
+  public func validate(_ values: [String: Input]) -> Validation {
     var issues: [String: Issue] = [:]
     var content: [String: Value] = [:]
     for field in fields {
@@ -43,7 +43,7 @@ extension ChatElicitation {
   }
 
   /// Only explicit submission includes content, even if a provider's selected value is "deny".
-  public func response(_ action: Action, values: [String: Value]) throws -> String {
+  public func response(_ action: Action, values: [String: Input]) throws -> String {
     let subject = (title ?? source ?? "form request").formSummary
     var wire: [String: Value] = [
       "elicitationId": .string(requestID), "action": .string(action.rawValue)
@@ -52,7 +52,9 @@ extension ChatElicitation {
     switch action {
     case .accept:
       let result = validate(values)
-      guard result.issues.isEmpty, Set(values.keys).isSubset(of: fields.map(\.id)) else {
+      guard result.issues.isEmpty,
+        values.keys.allSatisfy({ key in fields.contains { $0.id.utf8.elementsEqual(key.utf8) } })
+      else {
         throw Issue.invalid
       }
       wire["content"] = .object(result.content)
@@ -76,7 +78,7 @@ extension ChatElicitation {
 }
 
 extension ChatElicitation.Field {
-  fileprivate func validate(_ input: ChatElicitation.Value?) throws(ChatElicitation.Issue)
+  fileprivate func validate(_ input: ChatElicitation.Input?) throws(ChatElicitation.Issue)
     -> ChatElicitation.Value?
   {
     guard let input else {
@@ -84,19 +86,18 @@ extension ChatElicitation.Field {
       return nil
     }
     switch (kind, input) {
-    case (.boolean, .bool): return input
+    case (.boolean, .bool(let flag)): return .bool(flag)
     case (.single(let options), .string(let value)):
       if !required && value.isEmpty { return nil }
-      guard options.contains(where: { $0.value == value }) else { throw .invalid }
+      guard options.contains(where: { $0.matches(value) }) else { throw .invalid }
+      return .string(value)
     case (.multiple(let options, let minimum, let maximum), .array(let items)):
       if !required && items.isEmpty { return nil }
-      let selected = Set(items.compactMap(\.string))
-      guard selected.count == items.count, selected.isSubset(of: options.map(\.value)) else {
-        throw .invalid
-      }
+      guard options.accepts(items) else { throw .invalid }
       let lower = minimum ?? (required ? 1 : 0)
       if items.count < lower { throw .tooFew(lower) }
       if items.count > maximum { throw .tooMany(maximum) }
+      return .array(items.map(ChatElicitation.Value.string))
     case (.text(let minimum, let maximum, let format), .string(let text)):
       if !required && text.isEmpty { return nil }
       if required && minimum == nil && text.formTrimmed.isEmpty { throw .required }
@@ -104,11 +105,11 @@ extension ChatElicitation.Field {
       if let minimum, length < minimum { throw .tooShort(minimum) }
       if length > maximum { throw .tooLong(maximum) }
       if let format, !format.accepts(text) { throw .format(format) }
+      return .string(text)
     case (.number(let integer, let lower, let upper), .string(let raw)):
       return try validateNumber(raw.formTrimmed, integer: integer, lower: lower, upper: upper)
     default: throw .invalid
     }
-    return input
   }
 
   private func validateNumber(_ text: String, integer: Bool, lower: Double?, upper: Double?)
@@ -128,10 +129,12 @@ extension ChatElicitation.Field {
   fileprivate func display(_ input: ChatElicitation.Value) -> String {
     switch (kind, input) {
     case (.single(let options), .string(let value)):
-      return options.first { $0.value == value }?.label ?? value
+      return options.first { $0.matches(value) }?.label ?? value
     case (.multiple(let options, _, _), .array(let items)):
-      return items.compactMap { item in options.first { $0.value == item.string }?.label }
-        .joined(separator: ", ")
+      return items.compactMap(\.string).compactMap { item in
+        options.first { $0.matches(item) }?.label
+      }
+      .joined(separator: ", ")
     case (_, .bool(let flag)): return String(flag)
     case (_, .number(let number)): return ChatElicitation.numberText(number)
     default: return input.string ?? ""
