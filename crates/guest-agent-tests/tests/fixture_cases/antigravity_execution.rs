@@ -1005,6 +1005,13 @@ async fn antigravity_acp_defers_steer_acceptance_and_fails_unconfirmed_steers()
             true,
         ),
         (
+            "steer-split-verification",
+            vec![(STEER_EVENT_ID, "Verification during tool handoff.")],
+            vec![],
+            Some(1),
+            true,
+        ),
+        (
             "steer-multi-handoff-then-error",
             vec![
                 (STEER_EVENT_ID, "First steer handed off into bundled turn."),
@@ -1097,6 +1104,13 @@ async fn antigravity_acp_defers_steer_acceptance_and_fails_unconfirmed_steers()
                         Some(FailureReason::UsageLimit),
                         "{mode}"
                     );
+                } else if mode == "steer-split-verification" {
+                    assert_eq!(
+                        result.failure_diagnostic.as_ref().unwrap().failure_reason,
+                        Some(FailureReason::GoogleAccountVerificationRequired)
+                    );
+                    assert!(delivered.contains("pre-steer-tool-done"));
+                    assert!(!delivered.contains("⚠ Verifi"));
                 } else if mode == "steer-inherited-tool-then-error" {
                     assert_eq!(
                         result.failure_diagnostic.as_ref().unwrap().failure_reason,

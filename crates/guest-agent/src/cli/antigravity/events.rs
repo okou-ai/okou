@@ -632,6 +632,17 @@ impl<'a> EventProjector<'a> {
         }
     }
 
+    fn flush_text_before_tool(&mut self, turn_progress: bool) -> Option<Value> {
+        if turn_progress {
+            self.release_pending_notice();
+        } else if !self.pending_notice.is_empty() || self.has_standalone_quota_or_credit_notice() {
+            // Duplicate and earlier-prompt tools can interrupt a split notice
+            // even just after its leading newline. Keep the text block intact.
+            return None;
+        }
+        self.flush_active_text()
+    }
+
     fn handle_tool_call(
         &mut self,
         update: &Map<String, Value>,
@@ -650,15 +661,8 @@ impl<'a> EventProjector<'a> {
             .and_then(ToolState::started_at_prompt)
             .unwrap_or(self.completed_prompts);
         let inherited = started_at_prompt < self.completed_prompts;
-        let hold_standalone_notice =
-            (duplicate || inherited) && self.has_standalone_quota_or_credit_notice();
-        if ((!duplicate && !inherited) || terminal_notice_detail(&self.pending_notice).is_none())
-            && !hold_standalone_notice
-        {
-            self.release_pending_notice();
-        }
         let mut events = Vec::new();
-        if !hold_standalone_notice && let Some(text_event) = self.flush_active_text() {
+        if let Some(text_event) = self.flush_text_before_tool(!duplicate && !inherited) {
             events.push(text_event);
         }
         if duplicate {
@@ -706,18 +710,14 @@ impl<'a> EventProjector<'a> {
             return Ok((Vec::new(), !inherited));
         }
 
-        let hold_standalone_notice = inherited && self.has_standalone_quota_or_credit_notice();
-        if (!inherited || terminal_notice_detail(&self.pending_notice).is_none())
-            && !hold_standalone_notice
-        {
-            self.release_pending_notice();
-        }
         let mut events = Vec::new();
         if !matches!(existing, Some(ToolState::Active { .. })) {
-            if !hold_standalone_notice && let Some(text_event) = self.flush_active_text() {
+            if let Some(text_event) = self.flush_text_before_tool(!inherited) {
                 events.push(text_event);
             }
             events.push(self.project_new_tool_use(tool_call_id, existing.is_some(), update)?);
+        } else if !inherited {
+            self.release_pending_notice();
         }
         self.set_tool_state(tool_call_id, ToolState::Completed)?;
         events.push(project_tool_result(tool_call_id, status, update));

@@ -1047,8 +1047,7 @@ fn normal_assistant_prose_with_warning_glyphs_does_not_false_positive() {
 
 #[test]
 fn duplicate_tool_call_and_rpc_error_preserve_trailing_prose_without_leaking_errors() {
-    // A duplicate tool_call must not strip buffered trailing prose (such as `\n`)
-    // from the active text block being flushed.
+    // A duplicate tool_call cannot decide whether a trailing newline starts a notice.
     let mut prose_projector = EventProjector::new(MODEL, None);
     prose_projector.begin_session(SESSION_ID.into());
     let tool = session_update(json!({
@@ -1065,20 +1064,35 @@ fn duplicate_tool_call_and_rpc_error_preserve_trailing_prose_without_leaking_err
     prose_projector
         .project_notification(&agent_text("Line ending with newline\n"))
         .unwrap();
-    let flushed = prose_projector.project_notification(&tool).unwrap();
+    assert!(
+        prose_projector
+            .project_notification(&tool)
+            .unwrap()
+            .is_empty()
+    );
+    let flushed = prose_projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
     assert_eq!(flushed.len(), 1);
     assert_eq!(
         flushed[0]["message"]["content"][0]["text"],
         "Line ending with newline\n"
     );
 
-    // A duplicate tool_call must still keep a complete terminal error suppressed.
+    // A duplicate can arrive just after the newline or after the complete notice.
     let mut err_projector = EventProjector::new(MODEL, None);
     err_projector.begin_session(SESSION_ID.into());
     assert_eq!(err_projector.project_notification(&tool).unwrap().len(), 1);
     err_projector
+        .project_notification(&agent_text("\n"))
+        .unwrap();
+    assert!(
+        err_projector
+            .project_notification(&tool)
+            .unwrap()
+            .is_empty()
+    );
+    err_projector
         .project_notification(&agent_text(
-            "\n⚠ failed to construct executor: private-provider-detail\n",
+            "⚠ failed to construct executor: private-provider-detail\n",
         ))
         .unwrap();
     assert!(
