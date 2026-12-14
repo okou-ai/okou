@@ -79,5 +79,8 @@ export function connectorCallbackResultUrl(
       );
     }
   }
+  if (result.customConnectorId) {
+    url.searchParams.set("customConnectorId", result.customConnectorId);
+  }
   return url.toString();
 }
