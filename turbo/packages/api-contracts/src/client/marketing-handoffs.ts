@@ -7,63 +7,6 @@ import type { ClientDescriptor } from "./types";
 export const marketingHandoffsContract: ClientDescriptor<
   typeof OriginalMarketingHandoffsContract
 > = {
-  config: {
-    method: "GET",
-    path: "/api/marketing-handoffs/config",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      429: true,
-      500: true,
-      503: true,
-    },
-  },
-  session: {
-    method: "POST",
-    path: "/api/marketing-handoffs/session",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      429: true,
-      500: true,
-      503: true,
-    },
-  },
-  upload: {
-    method: "POST",
-    path: "/api/marketing-handoffs/files",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      429: true,
-      500: true,
-      503: true,
-    },
-  },
-  create: {
-    method: "POST",
-    path: "/api/marketing-handoffs",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      409: true,
-      429: true,
-      500: true,
-      503: true,
-    },
-  },
   resolve: {
     method: "POST",
     path: "/api/marketing-handoffs/:hash/resolve",

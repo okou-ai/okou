@@ -7,13 +7,11 @@ import { marketingContentGrants } from "@okouai/db/schema/marketing-content-gran
 import {
   MARKETING_HANDOFF_MAX_FILE_BYTES,
   marketingHandoffManifestSchema,
-  serializeMarketingHandoff,
   type MarketingHandoffManifest,
   type MarketingHandoffFile,
 } from "@okouai/api-contracts/contracts/marketing-handoffs";
 import { env } from "../../lib/env";
 import { nowDate } from "../../lib/time";
-import { conflict } from "../../lib/error";
 import { db$, writeDb$ } from "../external/db";
 import {
   downloadS3BufferWithMaxBytes,
@@ -27,7 +25,7 @@ import {
   privateArtifactRecord$,
 } from "./private-artifact-storage.service";
 
-export function marketingContentHash(content: string | Buffer): string {
+function marketingContentHash(content: string | Buffer): string {
   return createHash("sha256").update(content).digest("hex");
 }
 
@@ -46,43 +44,6 @@ export function marketingHandoffBucket(): string | undefined {
   }
   return bucket;
 }
-
-export const grantMarketingContent$ = command(
-  async (
-    { set },
-    args: {
-      resourceType: "manifest" | "file";
-      resourceHash: string;
-      subjects: readonly string[];
-    },
-    signal: AbortSignal,
-  ) => {
-    const sessionExpiry = new Date(
-      nowDate().getTime() + 7 * 24 * 60 * 60 * 1000,
-    );
-    await set(writeDb$)
-      .insert(marketingContentGrants)
-      .values(
-        args.subjects.map((subject) => {
-          return {
-            resourceType: args.resourceType,
-            resourceHash: args.resourceHash,
-            subject,
-            expiresAt: subject.startsWith("session:") ? sessionExpiry : null,
-          };
-        }),
-      )
-      .onConflictDoUpdate({
-        target: [
-          marketingContentGrants.resourceType,
-          marketingContentGrants.resourceHash,
-          marketingContentGrants.subject,
-        ],
-        set: { expiresAt: sql`excluded.expires_at` },
-      });
-    signal.throwIfAborted();
-  },
-);
 
 export const canReadMarketingContent$ = command(
   async (
@@ -160,79 +121,6 @@ export const claimMarketingManifest$ = command(
       throw new Error("Marketing authorization query returned no outcome");
     }
     return outcome.allowed;
-  },
-);
-
-const reserveMarketingManifestAddress$ = command(
-  async (
-    { get, set },
-    args: { bucket: string; hash: string; body: string },
-    signal: AbortSignal,
-  ) => {
-    const shortHash = args.hash.slice(0, 12);
-    await get(
-      putImmutableS3Object(
-        args.bucket,
-        `manifest/${shortHash}.json`,
-        args.body,
-        "application/json",
-        signal,
-      ),
-    );
-    signal.throwIfAborted();
-    const stored = await set(
-      readMarketingManifest$,
-      { bucket: args.bucket, hash: shortHash },
-      signal,
-    );
-    return stored?.hash === args.hash;
-  },
-);
-
-export const storeMarketingManifest$ = command(
-  async (
-    { get, set },
-    args: {
-      bucket: string;
-      manifest: MarketingHandoffManifest;
-      subjects: readonly string[];
-    },
-    signal: AbortSignal,
-  ) => {
-    const body = serializeMarketingHandoff(args.manifest);
-    const hash = marketingContentHash(body);
-    const shortHash = hash.slice(0, 12);
-    // Conditional writes reserve the short address; compare full digests before granting access.
-    const reserved = await set(
-      reserveMarketingManifestAddress$,
-      { bucket: args.bucket, hash, body },
-      signal,
-    );
-    if (!reserved) {
-      return conflict(
-        "This handoff address is already in use. Edit your request and try again.",
-      );
-    }
-    await get(
-      putImmutableS3Object(
-        args.bucket,
-        `manifest/${hash}.json`,
-        body,
-        "application/json",
-        signal,
-      ),
-    );
-    signal.throwIfAborted();
-    await set(
-      grantMarketingContent$,
-      {
-        resourceType: "manifest",
-        resourceHash: hash,
-        subjects: args.subjects,
-      },
-      signal,
-    );
-    return { hash, shortHash };
   },
 );
 
