@@ -1,6 +1,10 @@
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
+import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
+import { command } from "ccstate";
+import type { SQL } from "drizzle-orm";
 import type { ZodType } from "zod";
 
+import { db$ } from "../external/db";
 import { settle, tapError } from "../utils";
 
 export type GoogleWatchResult<T> =
@@ -41,6 +45,28 @@ export async function googleWatchResponse(
   throw result.error;
 }
 
+export async function googleWatchFetchNoContent(
+  source: string,
+  accessToken: string,
+  url: string,
+  init: RequestInit,
+): Promise<GoogleWatchResult<null>> {
+  const response = await tapError(
+    googleWatchResponse(accessToken, url, init, [204]),
+  );
+  if (!response) {
+    return { kind: "error", status: 0, message: `${source} request failed` };
+  }
+  if (!response.ok) {
+    return {
+      kind: "error",
+      status: response.status,
+      message: await response.text(),
+    };
+  }
+  return { kind: "ok", value: null };
+}
+
 function createWatchJsonReader(source: "Gmail" | "Google Calendar") {
   return async function fetchWatchJson<T>(
     schema: ZodType<T>,
@@ -74,3 +100,19 @@ function createWatchJsonReader(source: "Gmail" | "Google Calendar") {
 
 export const gmailFetchJson = createWatchJsonReader("Gmail");
 export const googleCalendarFetchJson = createWatchJsonReader("Google Calendar");
+
+export const hasEnabledWorkflowAutomationConsumer$ = command(
+  async (
+    { get },
+    where: SQL | undefined,
+    signal: AbortSignal,
+  ): Promise<boolean> => {
+    const [consumer] = await get(db$)
+      .select({ id: workflowAutomations.id })
+      .from(workflowAutomations)
+      .where(where)
+      .limit(1);
+    signal.throwIfAborted();
+    return consumer !== undefined;
+  },
+);

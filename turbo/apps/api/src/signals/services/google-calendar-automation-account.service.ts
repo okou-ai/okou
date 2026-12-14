@@ -1,9 +1,7 @@
-import { command } from "ccstate";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import { and, eq, inArray, not, sql } from "drizzle-orm";
 
 import {
-  readWorkflowAutomationConnectorAccount$,
   workflowAutomationBoundConnectorEligibleSql,
   workflowAutomationConnectorSelectionSql,
 } from "./workflow-automation-account.service";
@@ -62,19 +60,3 @@ export function googleCalendarAccountProjectionStatement(owner?: {
       AND ${workflowAutomations.eventConnectorId} IS DISTINCT FROM desired.connector_id
   `;
 }
-
-export const readGoogleCalendarAutomationConnectorId$ = command(
-  async (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly workflowId: string;
-    },
-  ): Promise<string | null> => {
-    return await set(readWorkflowAutomationConnectorAccount$, {
-      ...args,
-      connectorSlug: "google-calendar",
-    });
-  },
-);
