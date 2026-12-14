@@ -1,6 +1,11 @@
+import { AddNodeDialog } from "./computer-use-download-dialog.tsx";
+import {
+  computerDirectoryPath$,
+  computersEnabled$,
+} from "../../signals/computers.ts";
 import { NodeActions } from "./remote-node-actions.tsx";
 import {
-  nodeSidebarEnabled$,
+  computerSidebarEnabled$,
   dashboardConnection$,
 } from "../../signals/remote-node.ts";
 import { networkQuality } from "@okouai/core/node-tunnel/network-quality";
@@ -325,6 +330,8 @@ function RemoteDeviceConnectionRow({
   readonly connection: RemoteDeviceConnection;
   readonly highlighted?: boolean;
 }) {
+  const directoryPath =
+    useLastResolved(computerDirectoryPath$) ?? "/connectors";
   const { t } = useTranslation();
   const params = useGet(searchParams$);
   const navigate = useSet(updateSearchParams$);
@@ -388,7 +395,7 @@ function RemoteDeviceConnectionRow({
   return (
     <li className="flex items-center gap-1 px-1.5 py-1">
       <Link
-        pathname="/connectors"
+        pathname={directoryPath}
         options={{ searchParams: details }}
         className={rowClass}
         onClick={(event) => {
@@ -616,7 +623,7 @@ function DeviceOptions({ device, row }: DeviceOptionsProps) {
   const { t } = useTranslation();
   const signal = useGet(pageSignal$);
   const policy = useDevicePolicy(device);
-  const sidebar = useLastResolved(nodeSidebarEnabled$);
+  const sidebar = useLastResolved(computerSidebarEnabled$);
   const shortcuts = useDeviceLinks(device, true);
   const links = !sidebar && shortcuts;
   const hasActions =
@@ -888,6 +895,8 @@ function DeviceLink({
   readonly icon: LucideIcon;
   readonly menu: boolean;
 }) {
+  const directoryPath =
+    useLastResolved(computerDirectoryPath$) ?? "/connectors";
   const options = {
     searchParams: new URLSearchParams({
       ...directoryParams,
@@ -897,14 +906,14 @@ function DeviceLink({
   };
   return menu ? (
     <DropdownMenuItem
-      render={<Link pathname="/connectors" options={options} />}
+      render={<Link pathname={directoryPath} options={options} />}
     >
       <Icon aria-hidden />
       {label}
     </DropdownMenuItem>
   ) : (
     <Link
-      pathname="/connectors"
+      pathname={directoryPath}
       options={options}
       className={buttonVariants({ variant: "outline", size: "sm" })}
     >
@@ -1428,7 +1437,9 @@ function DeviceCardContent({
   row,
   showMenu,
 }: DeviceOptionsProps & { readonly showMenu: boolean }) {
-  const sidebar = useLastResolved(nodeSidebarEnabled$);
+  const directoryPath =
+    useLastResolved(computerDirectoryPath$) ?? "/connectors";
+  const sidebar = useLastResolved(computerSidebarEnabled$);
   const selected = useGet(dashboardConnection$);
   const paired =
     device.connections.find((c) => {
@@ -1458,7 +1469,7 @@ function DeviceCardContent({
         </OfflineNode>
       ) : sidebar && paired?.kind === "desktop" ? (
         <Link
-          pathname="/connectors"
+          pathname={directoryPath}
           options={{ searchParams: params }}
           aria-current={paired.id === selected ? "true" : undefined}
           className="flex min-w-0 flex-1 items-center rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
@@ -1481,7 +1492,7 @@ function DeviceCardContent({
               {(tab, Icon, label) => {
                 return (
                   <Link
-                    pathname="/connectors"
+                    pathname={directoryPath}
                     options={{
                       searchParams: new URLSearchParams({
                         ...directoryParams,
@@ -1552,7 +1563,7 @@ function DeviceEntry({
   readonly time: number;
 }) {
   const { t } = useTranslation();
-  const sidebar = useLastResolved(nodeSidebarEnabled$);
+  const sidebar = useLastResolved(computerSidebarEnabled$);
   const allowed = deviceAccessAllowed(device, time);
   const summary = device.services
     ? serviceSummary(
@@ -1615,14 +1626,67 @@ export function useDeviceExpiry(
   );
 }
 
-export function RemoteDeviceDirectory() {
+export function ComputerGroups({
+  devices,
+  children,
+  add = false,
+}: {
+  readonly devices: readonly RemoteDeviceDirectoryItem[];
+  readonly children: (device: RemoteDeviceDirectoryItem) => ReactNode;
+  readonly add?: boolean;
+}) {
   const { t } = useTranslation();
-  const sidebar = useLastResolved(nodeSidebarEnabled$);
+  return (
+    <div className="grid min-w-0 gap-6">
+      {[false, true].map((shared) => {
+        const group = devices.filter((device) => {
+          return Boolean(device.sharedWithMe) === shared;
+        });
+        return (
+          <section
+            key={shared ? "team" : "mine"}
+            className="grid min-w-0 gap-2"
+          >
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-semibold">
+                {t(($) => {
+                  return shared ? $.computers.team : $.computers.mine;
+                })}
+              </h2>
+              <span className="text-xs text-muted-foreground">
+                {group.length}
+              </span>
+              {add && !shared && <AddNodeDialog />}
+            </div>
+            {group.length ? (
+              <div className="min-w-0 divide-y divide-divider/50">
+                {group.map(children)}
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                {t(($) => {
+                  return shared
+                    ? $.computers.noneShared
+                    : $.remoteDevices.empty;
+                })}
+              </p>
+            )}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+export function RemoteDeviceDirectory() {
+  const computers = useLastResolved(computersEnabled$);
+  const { t } = useTranslation();
+  const sidebar = useLastResolved(computerSidebarEnabled$);
   const monitor = useSet(mountRemoteHostStatus$);
   const load = useLoadable(remoteDeviceDirectory$);
   const devices = useLastResolved(remoteDeviceDirectory$);
   const search = useGet(connectorsSearch$);
-  const term = sidebar ? "" : search.trim().toLocaleLowerCase();
+  const term = sidebar && !computers ? "" : search.trim().toLocaleLowerCase();
   const visible = devices?.filter((d) => {
     return matchesRemoteDevice(d, term);
   });
@@ -1651,6 +1715,16 @@ export function RemoteDeviceDirectory() {
         <Skeleton className="h-28 w-full" />
       ) : load.state === "hasError" ? (
         <RemoteDeviceLoadError />
+      ) : computers && visible && (visible.length || !term) ? (
+        <div ref={hasDesktop ? monitor : undefined}>
+          <ComputerGroups devices={visible} add>
+            {(device) => {
+              return (
+                <DeviceEntry key={device.id} device={device} time={time} />
+              );
+            }}
+          </ComputerGroups>
+        </div>
       ) : visible?.length ? (
         <div
           ref={hasDesktop ? monitor : undefined}

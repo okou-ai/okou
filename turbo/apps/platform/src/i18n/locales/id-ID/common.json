@@ -2718,6 +2718,32 @@
       "upOneLevel": "Folder induk"
     }
   },
+  "computers": {
+    "active": "Komputer Okou saya yang aktif",
+    "busy": "Semua komputer Okou sedang digunakan",
+    "buy": "Naikkan batas aktif · {{price}}/bulan",
+    "connect": "Hubungkan komputer",
+    "empty": "Tidak ada komputer Okou aktif",
+    "increase": "Naikkan batas aktif",
+    "limit": "Batas komputer Okou aktif",
+    "manage": "Kelola batas aktif",
+    "members": "Lihat penggunaan",
+    "mine": "Komputer saya",
+    "noneShared": "Belum ada komputer yang dibagikan kepada Anda",
+    "okou": "Komputer Okou",
+    "one": "Satu komputer aktif per tugas",
+    "others": "Anggota lain",
+    "plan": "Hingga {{slots}} komputer Okou aktif",
+    "purchase": "Jalankan lebih banyak tugas sekaligus di ruang kerja ini. Ditagih bulanan.",
+    "quantity_other": "{{count}} Komputer Okou",
+    "queued": "Tugas Anda dalam antrean dan akan dimulai otomatis saat ada komputer yang tersedia.",
+    "team": "Komputer tim",
+    "title": "Komputer",
+    "usage": "{{active}} / {{limit}} aktif di ruang kerja",
+    "view": "Lihat komputer",
+    "waiting": "Menunggu komputer Okou",
+    "you": "Anda"
+  },
   "connectorChatAccess": {
     "accountAccess": "Akses {{account}}",
     "manageAccounts": "Kelola akun",

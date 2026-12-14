@@ -2718,6 +2718,32 @@
       "upOneLevel": "親フォルダ"
     }
   },
+  "computers": {
+    "active": "使用中の Okou コンピューター",
+    "busy": "すべての Okou コンピューターが使用中です",
+    "buy": "同時使用の上限を増やす · {{price}}/月",
+    "connect": "コンピューターを接続",
+    "empty": "使用中の Okou コンピューターはありません",
+    "increase": "同時使用の上限を増やす",
+    "limit": "Okou コンピューターの同時使用上限",
+    "manage": "同時使用の上限を管理",
+    "members": "使用状況を見る",
+    "mine": "自分のコンピューター",
+    "noneShared": "共有されたコンピューターはありません",
+    "okou": "Okou コンピューター",
+    "one": "1 つのタスクで 1 台を使用します",
+    "others": "他のメンバー",
+    "plan": "Okou コンピューターを同時に最大 {{slots}} 台使用可能",
+    "purchase": "ワークスペースで同時に実行できるタスクを増やします。月ごとの請求です。",
+    "quantity_other": "{{count}} Okou コンピューター",
+    "queued": "タスクは待機中です。空きができると自動で開始します。",
+    "team": "チームのコンピューター",
+    "title": "コンピューター",
+    "usage": "ワークスペースで {{active}} / {{limit}} 台を使用中",
+    "view": "コンピューターを見る",
+    "waiting": "Okou コンピューターの空きを待っています",
+    "you": "自分"
+  },
   "connectorChatAccess": {
     "accountAccess": "{{account}} のアクセス",
     "manageAccounts": "アカウントを管理",

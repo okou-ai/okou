@@ -1,3 +1,4 @@
+import { computersEnabled$ } from "../../signals/computers.ts";
 import { useLastResolved } from "ccstate-react";
 import { nodeSidebarEnabled$ } from "../../signals/remote-node.ts";
 import type { ReactNode } from "react";
@@ -60,6 +61,7 @@ function ConnectionSetupActions({
   readonly onOpenAddDialog: () => void;
   readonly onOpenComputerUse: () => void;
 }) {
+  const computers = useLastResolved(computersEnabled$);
   const sidebar = useLastResolved(nodeSidebarEnabled$);
   const { t } = useTranslation();
   return (
@@ -76,20 +78,22 @@ function ConnectionSetupActions({
           </PopoverItem>
         }
       />
-      <PopoverClose
-        render={
-          <PopoverItem onClick={onOpenComputerUse}>
-            <span className="flex h-5 w-5 shrink-0 items-center justify-center text-muted-foreground">
-              <Monitor size={16} aria-hidden />
-            </span>
-            {t(($) => {
-              return sidebar
-                ? $.remoteDevices.addNode
-                : $.chat.computerUse.connectMyComputer;
-            })}
-          </PopoverItem>
-        }
-      />
+      {!computers && (
+        <PopoverClose
+          render={
+            <PopoverItem onClick={onOpenComputerUse}>
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center text-muted-foreground">
+                <Monitor size={16} aria-hidden />
+              </span>
+              {t(($) => {
+                return sidebar
+                  ? $.remoteDevices.addNode
+                  : $.chat.computerUse.connectMyComputer;
+              })}
+            </PopoverItem>
+          }
+        />
+      )}
     </div>
   );
 }

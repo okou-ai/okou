@@ -44,8 +44,7 @@ import { safeJsonParse, settle, tapError } from "../utils";
 import type { CanonicalInputAsset } from "./canonical-asset.service";
 import { createChatEventSourcePart } from "./chat-event-annotation.service";
 import { resolveEnqueuedChatInputModel$ } from "./chat-input-model.service";
-import { chatQueueWaitNotice } from "./chat-queue-wait-notice";
-import type { ChatQueueWaitReason } from "./chat-queue-wait-reason";
+import { chatQueueWaitNotice$ } from "./chat-queue-wait-notice";
 import {
   enqueuedChatQueueWaitReason$,
   notifyRunningChatRunOfPendingInput$,
@@ -1257,10 +1256,9 @@ const replyTelegramChatQueueWait$ = command(
       readonly chatId: string;
       readonly replyToMessageId: number;
     },
-    reason: ChatQueueWaitReason,
+    notice: string | null,
     signal: AbortSignal,
   ): Promise<void> => {
-    const notice = chatQueueWaitNotice(reason);
     if (notice) {
       await postTelegramMessage({ ...args, text: notice });
       signal.throwIfAborted();
@@ -1356,7 +1354,13 @@ const runAgentForTelegram$ = command(
                 chatId: args.chatId,
                 replyToMessageId: args.source.message.message_id,
               },
-              pick.reason,
+              await set(
+                chatQueueWaitNotice$,
+                pick.reason,
+                pick.orgId,
+                args.source.userLink.userId,
+                signal,
+              ),
               signal,
             );
           })(),

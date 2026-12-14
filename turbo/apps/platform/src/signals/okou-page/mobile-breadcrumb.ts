@@ -1,3 +1,4 @@
+import { computersEnabled$ } from "../computers.ts";
 import { computed } from "ccstate";
 import type { RoutePath } from "../route-paths";
 import { isWorkflowDetailRouteKey, ROUTES } from "../route-paths.ts";
@@ -73,6 +74,10 @@ export const mobileBreadcrumb$ = computed(
     get(locale$);
     const route = get(activeRoute$);
 
+    if (route === "computers" && !(await get(computersEnabled$))) {
+      return null;
+    }
+
     if (route === "workflows" || isWorkflowDetailRouteKey(route)) {
       return await get(workflowsBreadcrumb$);
     }
@@ -104,6 +109,12 @@ export const mobileBreadcrumb$ = computed(
           return $.appShell.sidebar.navigation.settings;
         }),
         path: ROUTES.settings,
+      },
+      computers: {
+        label: i18n.t(($) => {
+          return $.computers.title;
+        }),
+        path: ROUTES.computers,
       },
       connectors: {
         label: i18n.t(($) => {

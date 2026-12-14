@@ -2741,6 +2741,33 @@
       "upOneLevel": "Übergeordneter Ordner"
     }
   },
+  "computers": {
+    "active": "Meine aktiven Okou-Computer",
+    "busy": "Alle Okou-Computer sind belegt",
+    "buy": "Limit erhöhen · {{price}}/Monat",
+    "connect": "Computer verbinden",
+    "empty": "Keine aktiven Okou-Computer",
+    "increase": "Limit erhöhen",
+    "limit": "Limit aktiver Okou-Computer",
+    "manage": "Limit verwalten",
+    "members": "Nutzung anzeigen",
+    "mine": "Meine Computer",
+    "noneShared": "Keine Computer für dich freigegeben",
+    "okou": "Okou-Computer",
+    "one": "Ein aktiver Computer pro Aufgabe",
+    "others": "Andere Mitglieder",
+    "plan": "Bis zu {{slots}} aktive Okou-Computer",
+    "purchase": "Mehr Aufgaben gleichzeitig in diesem Arbeitsbereich ausführen. Monatliche Abrechnung.",
+    "quantity_one": "{{count}} Okou-Computer",
+    "quantity_other": "{{count}} Okou-Computer",
+    "queued": "Deine Aufgabe wartet und startet automatisch, sobald ein Computer frei ist.",
+    "team": "Teamcomputer",
+    "title": "Computer",
+    "usage": "{{active}} / {{limit}} im Arbeitsbereich aktiv",
+    "view": "Computer anzeigen",
+    "waiting": "Warten auf einen Okou-Computer",
+    "you": "Du"
+  },
   "connectorChatAccess": {
     "accountAccess": "Zugriff für {{account}}",
     "manageAccounts": "Konten verwalten",

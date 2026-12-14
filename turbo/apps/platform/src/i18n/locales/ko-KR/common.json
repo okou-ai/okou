@@ -2718,6 +2718,32 @@
       "upOneLevel": "상위 폴더"
     }
   },
+  "computers": {
+    "active": "사용 중인 내 Okou 컴퓨터",
+    "busy": "모든 Okou 컴퓨터가 사용 중입니다",
+    "buy": "동시 사용 한도 늘리기 · {{price}}/월",
+    "connect": "컴퓨터 연결",
+    "empty": "사용 중인 Okou 컴퓨터가 없습니다",
+    "increase": "동시 사용 한도 늘리기",
+    "limit": "Okou 컴퓨터 동시 사용 한도",
+    "manage": "동시 사용 한도 관리",
+    "members": "사용량 보기",
+    "mine": "내 컴퓨터",
+    "noneShared": "공유받은 컴퓨터가 없습니다",
+    "okou": "Okou 컴퓨터",
+    "one": "작업 하나당 컴퓨터 한 대 사용",
+    "others": "다른 멤버",
+    "plan": "Okou 컴퓨터 최대 {{slots}}대 동시 사용",
+    "purchase": "워크스페이스에서 동시에 실행할 수 있는 작업을 늘립니다. 매월 청구됩니다.",
+    "quantity_other": "{{count}} Okou 컴퓨터",
+    "queued": "작업이 대기 중이며 컴퓨터가 비면 자동으로 시작됩니다.",
+    "team": "팀 컴퓨터",
+    "title": "컴퓨터",
+    "usage": "워크스페이스에서 {{active}} / {{limit}}대 사용 중",
+    "view": "컴퓨터 보기",
+    "waiting": "Okou 컴퓨터 대기 중",
+    "you": "나"
+  },
   "connectorChatAccess": {
     "accountAccess": "{{account}} 접근",
     "manageAccounts": "계정 관리",

@@ -1,3 +1,6 @@
+import { activeRoute$ } from "../../signals/active-route.ts";
+import { computersEnabled$ } from "../../signals/computers.ts";
+import { Link } from "../router/link.tsx";
 import {
   useGet,
   useSet,
@@ -100,6 +103,7 @@ function formatConcurrencyMonthlyTotal(
 }
 
 function useUpgradePath(tier: string): UpgradePath | undefined {
+  const computers = useLastResolved(computersEnabled$);
   const { t } = useTranslation();
   const catalog = useLastLoadable(memberUsagePackOptionsAsync$);
   const starterPack =
@@ -165,7 +169,7 @@ function useUpgradePath(tier: string): UpgradePath | undefined {
           ]),
       t(
         ($) => {
-          return $.queue.concurrentRuns;
+          return computers ? $.computers.quantity : $.queue.concurrentRuns;
         },
         { count: base.concurrentRuns },
       ),
@@ -210,6 +214,7 @@ function CurrentPlanStatus({
   readonly tierColor: string;
   readonly tierLabel: string;
 }) {
+  const computers = useLastResolved(computersEnabled$);
   const { t } = useTranslation();
   const { memberUsage } = concurrency;
   const hasUsageDetails = memberUsage.length > 0;
@@ -217,7 +222,7 @@ function CurrentPlanStatus({
   const slotCountLabel = (count: number): string => {
     return t(
       ($) => {
-        return $.billing.concurrency.slot;
+        return computers ? $.computers.quantity : $.billing.concurrency.slot;
       },
       { count, value: numberFormat.format(count) },
     );
@@ -240,16 +245,26 @@ function CurrentPlanStatus({
         })}
       </div>
       <p className="text-lg font-medium text-foreground">
-        {t(
-          ($) => {
-            return $.queue.status.inUse;
-          },
-          {
-            active: concurrency.active,
-            count: concurrency.limit,
-            limit: concurrency.limit,
-          },
-        )}
+        {computers
+          ? t(
+              ($) => {
+                return $.computers.usage;
+              },
+              {
+                active: concurrency.active,
+                limit: concurrency.limit || "∞",
+              },
+            )
+          : t(
+              ($) => {
+                return $.queue.status.inUse;
+              },
+              {
+                active: concurrency.active,
+                count: concurrency.limit,
+                limit: concurrency.limit,
+              },
+            )}
       </p>
       <div className="mt-3">
         {hasUsageDetails && (
@@ -307,6 +322,7 @@ function UpgradeCard({
   readonly tierColor: string;
   readonly upgrade: UpgradePath;
 }) {
+  const computers = useLastResolved(computersEnabled$);
   const { t } = useTranslation();
   const currencyFormat = useGet(usdWholeFormat$);
   return (
@@ -326,7 +342,7 @@ function UpgradeCard({
       <p className="text-lg font-medium text-foreground mb-1">
         {t(
           ($) => {
-            return $.queue.concurrentRuns;
+            return computers ? $.computers.quantity : $.queue.concurrentRuns;
           },
           { count: upgrade.concurrentRuns },
         )}
@@ -486,6 +502,16 @@ function ConcurrencyQuantityControl({
   );
 }
 
+interface ConcurrencyPurchaseCardProps {
+  readonly loading: boolean;
+  readonly onCheckout: (newTab: boolean) => void;
+  readonly onQuantityChange: (quantity: number | null) => void;
+  readonly quantity: number | null;
+  readonly reviewingInApp: boolean;
+  readonly tierColor: string;
+  readonly unitAmountCents: number | undefined;
+}
+
 function ConcurrencyPurchaseCard({
   loading,
   onCheckout,
@@ -494,15 +520,8 @@ function ConcurrencyPurchaseCard({
   reviewingInApp,
   tierColor,
   unitAmountCents,
-}: {
-  readonly loading: boolean;
-  readonly onCheckout: (newTab: boolean) => void;
-  readonly onQuantityChange: (quantity: number | null) => void;
-  readonly quantity: number | null;
-  readonly reviewingInApp: boolean;
-  readonly tierColor: string;
-  readonly unitAmountCents: number | undefined;
-}) {
+}: ConcurrencyPurchaseCardProps) {
+  const computers = useLastResolved(computersEnabled$);
   const { t } = useTranslation();
   const usdFormat = useGet(usdFormat$);
   const usdWholeFormat = useGet(usdWholeFormat$);
@@ -518,7 +537,7 @@ function ConcurrencyPurchaseCard({
       <div className="flex items-start justify-between mb-2">
         <h3 className={`text-sm font-mono font-semibold ${tierColor}`}>
           {t(($) => {
-            return $.queue.purchase.title;
+            return computers ? $.computers.increase : $.queue.purchase.title;
           })}
         </h3>
         <Badge className="text-xs font-medium text-muted-foreground">
@@ -532,14 +551,18 @@ function ConcurrencyPurchaseCard({
       <p className="text-lg font-medium text-foreground mb-1">
         {t(
           ($) => {
-            return $.queue.purchase.subscription;
+            return computers
+              ? $.computers.quantity
+              : $.queue.purchase.subscription;
           },
           { count: effectiveQuantity },
         )}
       </p>
       <p className="text-[13px] font-light text-muted-foreground leading-relaxed mb-4">
         {t(($) => {
-          return $.queue.purchase.description;
+          return computers
+            ? $.computers.purchase
+            : $.queue.purchase.description;
         })}
       </p>
 
@@ -602,12 +625,14 @@ function ConcurrencyPurchaseCard({
             : monthlyTotal
               ? t(
                   ($) => {
-                    return $.queue.purchase.buy;
+                    return computers ? $.computers.buy : $.queue.purchase.buy;
                   },
                   { price: monthlyTotal },
                 )
               : t(($) => {
-                  return $.billing.concurrency.buyButton;
+                  return computers
+                    ? $.computers.increase
+                    : $.billing.concurrency.buyButton;
                 })}
         </Button>
       </div>
@@ -730,6 +755,9 @@ function ConcurrencyPurchaseCardMount({
 }
 
 function QueueDrawerContent() {
+  const close = useSet(setQueueDrawerOpen$);
+  const onComputers = useGet(activeRoute$) === "computers";
+  const computers = useLastResolved(computersEnabled$);
   const { t } = useTranslation();
   const dataLoadable = useLastLoadable(queueData$);
   const data = dataLoadable.state === "hasData" ? dataLoadable.data : null;
@@ -777,6 +805,19 @@ function QueueDrawerContent() {
         tierLabel={tierLabel}
       />
 
+      {computers && !onComputers && (
+        <Link
+          pathname="/computers"
+          onClick={() => {
+            close(false);
+          }}
+          className="self-start rounded-lg px-2 py-1 text-sm font-medium hover:bg-state-hover"
+        >
+          {t(($) => {
+            return $.computers.view;
+          })}
+        </Link>
+      )}
       {visibleUpgrade && (
         <UpgradeCard
           loading={planCheckoutLoading}
@@ -804,20 +845,37 @@ function QueueDrawerContent() {
 }
 
 function QueueDrawerHeader() {
+  const computers = useLastResolved(computersEnabled$);
   const { t } = useTranslation();
   const queue = useLastLoadable(queueData$);
+  const onComputers = useGet(activeRoute$) === "computers";
   const busy =
-    queue.state === "hasData" && queue.data.concurrency.available <= 0;
+    queue.state === "hasData" &&
+    (computers
+      ? !onComputers && queue.data.concurrency.available === 0
+      : queue.data.concurrency.available <= 0);
   return (
     <SheetHeader className="shrink-0">
       <SheetTitle>
         {t(($) => {
-          return busy ? $.queue.title : $.queue.usageTitle;
+          return computers
+            ? busy
+              ? $.computers.busy
+              : $.computers.okou
+            : busy
+              ? $.queue.title
+              : $.queue.usageTitle;
         })}
       </SheetTitle>
       <SheetDescription>
         {t(($) => {
-          return busy ? $.queue.description : $.queue.usageDescription;
+          return computers
+            ? busy
+              ? $.computers.queued
+              : $.computers.one
+            : busy
+              ? $.queue.description
+              : $.queue.usageDescription;
         })}
       </SheetDescription>
     </SheetHeader>

@@ -2718,6 +2718,32 @@
       "upOneLevel": "上一级文件夹"
     }
   },
+  "computers": {
+    "active": "我正在使用的 Okou 电脑",
+    "busy": "所有 Okou 电脑都在忙",
+    "buy": "提高活跃上限 · {{price}}/月",
+    "connect": "连接电脑",
+    "empty": "暂无活跃的 Okou 电脑",
+    "increase": "提高活跃上限",
+    "limit": "Okou 电脑活跃上限",
+    "manage": "管理活跃上限",
+    "members": "查看用量",
+    "mine": "我的电脑",
+    "noneShared": "还没有人向你共享电脑",
+    "okou": "Okou 电脑",
+    "one": "每项任务占用一台电脑",
+    "others": "其他成员",
+    "plan": "最多可同时使用 {{slots}} 台 Okou 电脑",
+    "purchase": "提高工作区可同时运行的任务数，按月计费。",
+    "quantity_other": "{{count}} 台 Okou 电脑",
+    "queued": "任务已排队，有空闲电脑时会自动开始。",
+    "team": "团队电脑",
+    "title": "电脑",
+    "usage": "工作区已用 {{active}} / {{limit}} 台",
+    "view": "查看电脑",
+    "waiting": "正在等待可用的 Okou 电脑",
+    "you": "我"
+  },
   "connectorChatAccess": {
     "accountAccess": "{{account}} 的访问权限",
     "manageAccounts": "管理账号",

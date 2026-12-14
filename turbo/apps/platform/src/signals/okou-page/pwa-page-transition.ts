@@ -12,11 +12,14 @@ interface PwaPageLocation {
 const matchChatPages = [ROUTES.home].map((path) => {
   return match(path);
 });
-const matchTabRoots = [ROUTES.connectors, ROUTES.artifacts, ROUTES.me].map(
-  (path) => {
-    return match(path);
-  },
-);
+const matchTabRoots = [
+  ROUTES.computers,
+  ROUTES.connectors,
+  ROUTES.artifacts,
+  ROUTES.me,
+].map((path) => {
+  return match(path);
+});
 
 // Only the four bottom tab destinations are root pages. A chat page URL that
 // opens its composer is a nested page, like every other route.

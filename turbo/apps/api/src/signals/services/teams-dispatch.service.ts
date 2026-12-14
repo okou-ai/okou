@@ -45,8 +45,7 @@ import { safeJsonParse, settle } from "../utils";
 import type { ApiDispatchTimingCollector } from "./api-dispatch-timing.service";
 import { createChatEventSourcePart } from "./chat-event-annotation.service";
 import { resolveEnqueuedChatInputModel$ } from "./chat-input-model.service";
-import { chatQueueWaitNotice } from "./chat-queue-wait-notice";
-import type { ChatQueueWaitReason } from "./chat-queue-wait-reason";
+import { chatQueueWaitNotice$ } from "./chat-queue-wait-notice";
 import {
   enqueuedChatQueueWaitReason$,
   notifyRunningChatRunOfPendingInput$,
@@ -1343,10 +1342,9 @@ const replyTeamsChatQueueWait$ = command(
   async (
     _,
     activity: TeamsMessageActivity,
-    reason: ChatQueueWaitReason,
+    notice: string | null,
     signal: AbortSignal,
   ): Promise<void> => {
-    const notice = chatQueueWaitNotice(reason);
     if (!notice) {
       return;
     }
@@ -1468,7 +1466,13 @@ const runAgentForTeams$ = command(
             await set(
               replyTeamsChatQueueWait$,
               args.activity,
-              pick.reason,
+              await set(
+                chatQueueWaitNotice$,
+                pick.reason,
+                pick.orgId,
+                args.connection.userId,
+                signal,
+              ),
               signal,
             );
           })(),

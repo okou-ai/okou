@@ -67,8 +67,7 @@ import {
 } from "./agentphone-shared.service";
 import { createChatEventSourcePart } from "./chat-event-annotation.service";
 import { resolveEnqueuedChatInputModel$ } from "./chat-input-model.service";
-import { chatQueueWaitNotice } from "./chat-queue-wait-notice";
-import type { ChatQueueWaitReason } from "./chat-queue-wait-reason";
+import { chatQueueWaitNotice$ } from "./chat-queue-wait-notice";
 import {
   enqueuedChatQueueWaitReason$,
   notifyRunningChatRunOfPendingInput$,
@@ -1443,10 +1442,9 @@ const replyAgentPhoneChatQueueWait$ = command(
   async (
     { set },
     event: AgentPhoneMessageEvent,
-    reason: ChatQueueWaitReason,
+    notice: string | null,
     signal: AbortSignal,
   ): Promise<void> => {
-    const notice = chatQueueWaitNotice(reason);
     if (notice) {
       await set(sendAgentPhoneText$, event, notice, signal);
     }
@@ -1537,7 +1535,13 @@ const runAgentForAgentPhone$ = command(
             await set(
               replyAgentPhoneChatQueueWait$,
               args.event,
-              pick.reason,
+              await set(
+                chatQueueWaitNotice$,
+                pick.reason,
+                pick.orgId,
+                args.userLink.userId,
+                signal,
+              ),
               signal,
             );
           })(),

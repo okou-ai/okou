@@ -10,6 +10,13 @@ import { onRef } from "./utils.ts";
 export const nodeSidebarEnabled$ = computed(async (get) => {
   return (await get(featureSwitches$))[FeatureSwitchKey.RemoteNodeSidebar];
 });
+export const computerSidebarEnabled$ = computed(async (get) => {
+  const features = await get(featureSwitches$);
+  return (
+    features[FeatureSwitchKey.RemoteNodeSidebar] ||
+    features[FeatureSwitchKey.Computers]
+  );
+});
 export const dashboardConnection$ = computed((get) => {
   return uuid().safeParse(get(searchParams$).get("node")).data;
 });
