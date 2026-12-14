@@ -5448,6 +5448,7 @@
         "label": "Utilizzo degli abbonamenti",
         "limitReached": "Limite raggiunto",
         "lowUsage": "Utilizzo degli abbonamenti: meno del 20% rimanente",
+        "modelWeeklyLimit": "Limite settimanale {{model}}",
         "resetTimeUnavailable": "Reimposta ora non disponibile",
         "usage": "{{provider}} utilizzo",
         "usageRemaining": "{{provider}} {{window}} rimanente",
@@ -5676,9 +5677,12 @@
         "status": {
           "connected": "Connesso",
           "fiveHour": "5 ore",
+          "fiveHourShort": "5h",
           "left": "{{percent}} rimanente",
+          "modelWeekly": "{{model}} settimanale",
           "stale": "Attenzione",
-          "week": "Settimana"
+          "week": "Settimana",
+          "weekShort": "S"
         },
         "useAccount": "Usa"
       },

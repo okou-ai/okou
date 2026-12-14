@@ -5373,6 +5373,7 @@
         "label": "Subscription usage",
         "limitReached": "Limit reached",
         "lowUsage": "Subscription usage: less than 20% remaining",
+        "modelWeeklyLimit": "{{model}} weekly limit",
         "resetTimeUnavailable": "Reset time unavailable",
         "usage": "{{provider}} usage",
         "usageRemaining": "{{provider}} {{window}} remaining",
@@ -5601,9 +5602,12 @@
         "status": {
           "connected": "Connected",
           "fiveHour": "5h",
+          "fiveHourShort": "5h",
           "left": "{{percent}} left",
+          "modelWeekly": "{{model}} weekly",
           "stale": "Attention",
-          "week": "Week"
+          "week": "Week",
+          "weekShort": "W"
         },
         "useAccount": "Use"
       },

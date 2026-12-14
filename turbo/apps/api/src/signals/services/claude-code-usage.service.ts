@@ -1,8 +1,18 @@
 import { accept } from "@okouai/connectors/accept";
-import { boolean, number, object, string, type infer as zInfer } from "zod";
+import {
+  array,
+  boolean,
+  number,
+  object,
+  string,
+  type infer as zInfer,
+} from "zod";
 
 import { now } from "../../lib/time";
-import type { SubscriptionUsageMetadata } from "./model-provider-subscription-usage.types";
+import type {
+  SubscriptionModelUsageWindowMetadata,
+  SubscriptionUsageMetadata,
+} from "./model-provider-subscription-usage.types";
 import {
   FIVE_HOUR_SECONDS,
   fixedWindowReset,
@@ -29,11 +39,34 @@ const usageWindowSchema = object({
   window_seconds: number().nullable().optional(),
 }).passthrough();
 
+const usageLimitEntrySchema = usageWindowSchema
+  .extend({
+    kind: string().nullable().optional(),
+    group: string().nullable().optional(),
+    percent: number().nullable().optional(),
+    is_active: boolean().nullable().optional(),
+    scope: object({
+      model: object({
+        id: string().nullable().optional(),
+        display_name: string().nullable().optional(),
+        displayName: string().nullable().optional(),
+      })
+        .passthrough()
+        .nullable()
+        .optional(),
+    })
+      .passthrough()
+      .nullable()
+      .optional(),
+  })
+  .passthrough();
+
 const usageRateLimitsSchema = object({
   five_hour: usageWindowSchema.nullable().optional(),
   seven_day: usageWindowSchema.nullable().optional(),
   seven_day_opus: usageWindowSchema.nullable().optional(),
   seven_day_sonnet: usageWindowSchema.nullable().optional(),
+  limits: array(usageLimitEntrySchema).nullable().optional(),
 }).passthrough();
 
 const usageResponseSchema = usageRateLimitsSchema
@@ -69,6 +102,7 @@ const profileResponseSchema = object({
 type ProfileResponse = zInfer<typeof profileResponseSchema>;
 type UsageResponse = zInfer<typeof usageResponseSchema>;
 type UsageWindow = zInfer<typeof usageWindowSchema>;
+type UsageLimitEntry = zInfer<typeof usageLimitEntrySchema>;
 
 interface ClaudeCodeSubscriptionMetadata {
   readonly externalAccountId?: string | null;
@@ -169,6 +203,26 @@ function subscriptionUsageWindowFromClaudeWindow(
   });
 }
 
+function subscriptionUsageWindowFromLimitEntry(
+  entry: UsageLimitEntry,
+  fallbackWindowSeconds: number,
+) {
+  return providerUsageWindow({
+    usedPercent:
+      entry.percent ??
+      entry.utilization ??
+      entry.used_percentage ??
+      entry.used_percent ??
+      entry.usedPercentage ??
+      entry.usedPercent,
+    resetAt: nextResetAtFromWindow(entry),
+    windowSeconds:
+      entry.limit_window_seconds ??
+      entry.window_seconds ??
+      fallbackWindowSeconds,
+  });
+}
+
 function directOrNestedWindow(
   usage: UsageResponse,
   key: "five_hour" | "seven_day" | "seven_day_opus" | "seven_day_sonnet",
@@ -176,11 +230,61 @@ function directOrNestedWindow(
   return usage.rate_limits?.[key] ?? usage[key];
 }
 
+function directOrNestedLimits(
+  usage: UsageResponse,
+): readonly UsageLimitEntry[] {
+  return usage.rate_limits?.limits ?? usage.limits ?? [];
+}
+
+function normalizedModelWindowKey(
+  id: string | null | undefined,
+  label: string,
+): string {
+  const source = nonEmptyString(id) ?? label;
+  const slug = source
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/gu, "-")
+    .replace(/^-+|-+$/gu, "");
+  return slug.length > 0 ? slug : source.toLowerCase();
+}
+
+function claudeFiveHourWindow(usage: UsageResponse, nowMs: number) {
+  const rawFiveHour = subscriptionUsageWindowFromClaudeWindow(
+    directOrNestedWindow(usage, "five_hour"),
+    FIVE_HOUR_SECONDS,
+  );
+  const limitSessionWindows = directOrNestedLimits(usage)
+    .filter((entry) => {
+      return entry.kind === "session";
+    })
+    .map((entry) => {
+      return subscriptionUsageWindowFromLimitEntry(entry, FIVE_HOUR_SECONDS);
+    })
+    .filter((window) => {
+      return window !== null;
+    });
+
+  return selectLiveWindow(
+    rawFiveHour ? [rawFiveHour, ...limitSessionWindows] : limitSessionWindows,
+    nowMs,
+  );
+}
+
 function claudeWeeklyWindow(usage: UsageResponse, nowMs: number) {
   const sevenDay = subscriptionUsageWindowFromClaudeWindow(
     directOrNestedWindow(usage, "seven_day"),
     WEEK_SECONDS,
   );
+  const limitWeeklyAllWindows = directOrNestedLimits(usage)
+    .filter((entry) => {
+      return entry.kind === "weekly_all";
+    })
+    .map((entry) => {
+      return subscriptionUsageWindowFromLimitEntry(entry, WEEK_SECONDS);
+    })
+    .filter((window) => {
+      return window !== null;
+    });
 
   const candidates = [
     subscriptionUsageWindowFromClaudeWindow(
@@ -204,26 +308,65 @@ function claudeWeeklyWindow(usage: UsageResponse, nowMs: number) {
   });
 
   return selectLiveWindow(
-    sevenDay ? [sevenDay, ...candidates] : candidates,
+    [...(sevenDay ? [sevenDay] : []), ...limitWeeklyAllWindows, ...candidates],
     nowMs,
   );
+}
+
+function claudeModelWindows(
+  usage: UsageResponse,
+  nowMs: number,
+): readonly SubscriptionModelUsageWindowMetadata[] {
+  const modelWindows: SubscriptionModelUsageWindowMetadata[] = [];
+  const seenKeys = new Set<string>();
+
+  for (const entry of directOrNestedLimits(usage)) {
+    // Anthropic can return `is_active: false` on live weekly_scoped entries
+    // (such as Fable) alongside valid `percent` and `resets_at` readings.
+    if (entry.kind !== "weekly_scoped") {
+      continue;
+    }
+    const label = nonEmptyString(
+      entry.scope?.model?.display_name ?? entry.scope?.model?.displayName,
+    );
+    if (!label) {
+      continue;
+    }
+    const rawWindow = subscriptionUsageWindowFromLimitEntry(
+      entry,
+      WEEK_SECONDS,
+    );
+    const live = rawWindow ? selectLiveWindow([rawWindow], nowMs) : null;
+    if (!live) {
+      continue;
+    }
+    const key = normalizedModelWindowKey(entry.scope?.model?.id, label);
+    if (seenKeys.has(key)) {
+      continue;
+    }
+    seenKeys.add(key);
+    modelWindows.push({ key, label, ...live });
+  }
+
+  return modelWindows;
 }
 
 function subscriptionUsageFromClaudeUsage(
   usage: UsageResponse,
   nowMs: number,
 ): SubscriptionUsageMetadata | null {
-  const rawFiveHour = subscriptionUsageWindowFromClaudeWindow(
-    directOrNestedWindow(usage, "five_hour"),
-    FIVE_HOUR_SECONDS,
-  );
-  const fiveHour = rawFiveHour ? selectLiveWindow([rawFiveHour], nowMs) : null;
+  const fiveHour = claudeFiveHourWindow(usage, nowMs);
   const weekly = claudeWeeklyWindow(usage, nowMs);
+  const modelWindows = claudeModelWindows(usage, nowMs);
 
-  if (!fiveHour && !weekly) {
+  if (!fiveHour && !weekly && modelWindows.length === 0) {
     return null;
   }
-  return { fiveHour, weekly };
+  return {
+    fiveHour,
+    weekly,
+    ...(modelWindows.length > 0 ? { modelWindows } : {}),
+  };
 }
 
 async function fetchClaudeCodeJson(

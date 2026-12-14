@@ -5345,6 +5345,7 @@
         "label": "Penggunaan langganan",
         "limitReached": "Batas tercapai",
         "lowUsage": "Penggunaan langganan: tersisa kurang dari 20%",
+        "modelWeeklyLimit": "Batas mingguan {{model}}",
         "resetTimeUnavailable": "Waktu reset tidak tersedia",
         "usage": "Penggunaan {{provider}}",
         "usageRemaining": "Sisa {{provider}} {{window}}",
@@ -5573,9 +5574,12 @@
         "status": {
           "connected": "Terhubung",
           "fiveHour": "5 jam",
+          "fiveHourShort": "5h",
           "left": "Sisa {{percent}}",
+          "modelWeekly": "{{model}} mingguan",
           "stale": "Perhatian",
-          "week": "Minggu"
+          "week": "Minggu",
+          "weekShort": "M"
         },
         "useAccount": "Gunakan"
       },

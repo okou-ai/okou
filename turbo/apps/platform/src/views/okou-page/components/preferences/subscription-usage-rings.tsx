@@ -13,7 +13,10 @@ import {
 import { useGet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 
-import { subscriptionUsageWindows } from "../../../../lib/subscription-usage-windows.ts";
+import {
+  subscriptionUsageDisplayWindows,
+  type SubscriptionUsageDisplayWindow,
+} from "../../../../lib/subscription-usage-windows.ts";
 import {
   numberFormat$,
   zonedDateTimeFormat$,
@@ -32,22 +35,22 @@ export function formatAccountUsageReset(
 ) {
   const liveUsage =
     provider.subscriptionUsage &&
-    subscriptionUsageWindows(provider.subscriptionUsage).length > 0
+    subscriptionUsageDisplayWindows(provider.subscriptionUsage).length > 0
       ? provider.subscriptionUsage
       : null;
   const resetAt =
     liveUsage !== null
-      ? (liveUsage.fiveHour?.resetAt ?? liveUsage.weekly?.resetAt ?? null)
+      ? (liveUsage.fiveHour?.resetAt ??
+        liveUsage.weekly?.resetAt ??
+        liveUsage.modelWindows?.[0]?.resetAt ??
+        null)
       : provider.needsReconnect
         ? null
         : (provider.subscriptionNextResetAt ?? null);
   return formatSubscriptionUsageReset(resetAt, dateFormat, numberFormat);
 }
 
-function unknownUsageWindows(): {
-  readonly kind: "fiveHour" | "week";
-  readonly window: SubscriptionUsageWindow;
-}[] {
+function unknownUsageWindows(): readonly SubscriptionUsageDisplayWindow[] {
   return [
     {
       kind: "fiveHour",
@@ -114,7 +117,7 @@ export function SubscriptionUsageRings({
   /** A card can expose full account details in a click/keyboard/touch popover. Settings retains its existing tooltips. */
   readonly details?: ReactNode;
 }) {
-  const knownWindows = subscriptionUsageWindows(usage);
+  const knownWindows = subscriptionUsageDisplayWindows(usage);
   const windows =
     showUnknown && knownWindows.length === 0
       ? unknownUsageWindows()
@@ -129,13 +132,12 @@ export function SubscriptionUsageRings({
         className,
       )}
     >
-      {windows.map(({ kind, window }) => {
+      {windows.map((item) => {
         return (
           <SubscriptionUsageRing
-            key={kind}
+            key={item.kind === "model" ? `model:${item.key}` : item.kind}
             identity={identity}
-            kind={kind}
-            window={window}
+            item={item}
             details={details}
           />
         );
@@ -144,27 +146,47 @@ export function SubscriptionUsageRings({
   );
 }
 
+function modelRingShortLabel(label: string): string {
+  const initial = [...label.trim()][0];
+  return initial ? initial.toUpperCase() : "?";
+}
+
 function SubscriptionUsageRing({
   identity,
-  kind,
-  window,
+  item,
   details,
 }: {
   readonly identity: string;
-  readonly kind: "fiveHour" | "week";
-  readonly window: SubscriptionUsageWindow;
+  readonly item: SubscriptionUsageDisplayWindow;
   readonly details?: ReactNode;
 }) {
   const { t } = useTranslation();
+  const { window } = item;
   const label =
-    kind === "week"
-      ? t(($) => {
-          return $.settings.models.personal.status.week;
-        })
-      : t(($) => {
-          return $.settings.models.personal.status.fiveHour;
-        });
-  const shortLabel = kind === "week" ? label.charAt(0) : label;
+    item.kind === "model"
+      ? t(
+          ($) => {
+            return $.settings.models.personal.status.modelWeekly;
+          },
+          { model: item.label },
+        )
+      : item.kind === "week"
+        ? t(($) => {
+            return $.settings.models.personal.status.week;
+          })
+        : t(($) => {
+            return $.settings.models.personal.status.fiveHour;
+          });
+  const shortLabel =
+    item.kind === "model"
+      ? modelRingShortLabel(item.label)
+      : item.kind === "week"
+        ? t(($) => {
+            return $.settings.models.personal.status.weekShort;
+          })
+        : t(($) => {
+            return $.settings.models.personal.status.fiveHourShort;
+          });
   const remaining =
     window.remainingPercent ??
     (window.usedPercent === null ? null : 100 - window.usedPercent);

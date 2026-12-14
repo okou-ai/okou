@@ -5375,6 +5375,7 @@
         "label": "Abonnementnutzung",
         "limitReached": "Limit erreicht",
         "lowUsage": "Abonnementnutzung: weniger als 20 % verbleibend",
+        "modelWeeklyLimit": "{{model}} Wochenlimit",
         "resetTimeUnavailable": "Rücksetzzeit nicht verfügbar",
         "usage": "{{provider}} Nutzung",
         "usageRemaining": "{{provider}} {{window}} übrig",
@@ -5603,9 +5604,12 @@
         "status": {
           "connected": "Verbunden",
           "fiveHour": "5h",
+          "fiveHourShort": "5h",
           "left": "{{percent}} übrig",
+          "modelWeekly": "{{model}} Woche",
           "stale": "Aufmerksamkeit",
-          "week": "Woche"
+          "week": "Woche",
+          "weekShort": "W"
         },
         "useAccount": "Verwenden"
       },

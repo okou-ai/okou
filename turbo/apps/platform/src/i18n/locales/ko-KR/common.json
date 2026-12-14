@@ -5345,6 +5345,7 @@
         "label": "구독 사용량",
         "limitReached": "한도에 도달했습니다",
         "lowUsage": "구독 사용량: 남은 한도 20% 미만",
+        "modelWeeklyLimit": "{{model}} 주간 한도",
         "resetTimeUnavailable": "재설정 시간 사용 불가",
         "usage": "{{provider}} 사용량",
         "usageRemaining": "{{provider}} {{window}} 남음",
@@ -5573,9 +5574,12 @@
         "status": {
           "connected": "연결됨",
           "fiveHour": "5시간",
+          "fiveHourShort": "5h",
           "left": "{{percent}} 남음",
+          "modelWeekly": "{{model}} 주간",
           "stale": "주의 필요",
-          "week": "주간"
+          "week": "주간",
+          "weekShort": "주"
         },
         "useAccount": "사용"
       },
