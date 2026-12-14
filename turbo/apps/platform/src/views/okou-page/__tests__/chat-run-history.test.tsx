@@ -339,7 +339,7 @@ test("live work history expands inline even when diagnostics are unavailable", a
   expect(requestedRun).toBeUndefined();
   await user.click(indicator);
   const panel = within(await screen.findByRole("dialog"));
-  expect(panel.getByText("Loading")).toBeInTheDocument();
+  expect(panel.getByRole("status", { name: "Loading" })).toBeInTheDocument();
   gate.resolve();
   await panel.findByText("Unavailable");
   expect(requestedRun).toBe(run);
@@ -569,6 +569,30 @@ test.each(["close", "finish", "navigate"])(
     expect(signal.aborted).toBeTruthy();
   },
 );
+
+test("the thinking popover keeps loading when the first snapshot lacks speed samples", async () => {
+  const run = crypto.randomUUID();
+  mockLiveDiagnostics({
+    usage: {
+      input: 200,
+      cacheRead: 0,
+      cacheCreation: 0,
+      output: 60,
+      requests: 1,
+      partial: true,
+    },
+  });
+  await show(
+    [input(run, 1, "Review order"), output(run, 2, "Reading order")],
+    [run],
+  );
+  const pane = transcript(await screen.findByText("Reading order"));
+  const user = userEvent.setup({ delay: null });
+  await user.click(await findEnabledButton("Thinking...", pane));
+  const panel = within(await screen.findByRole("dialog"));
+  expect(panel.queryByText("Unavailable")).not.toBeInTheDocument();
+  expect(panel.getByRole("status", { name: "Loading" })).toBeInTheDocument();
+});
 
 test("estimated speed appears only inside the thinking popover", async () => {
   const run = crypto.randomUUID();
