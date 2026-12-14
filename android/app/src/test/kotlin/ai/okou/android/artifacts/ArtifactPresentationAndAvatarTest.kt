@@ -64,6 +64,7 @@ import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -265,7 +266,10 @@ class ArtifactPresentationAndAvatarTest {
     @Test
     fun fileBackedPptxPresentationIsNotTreatedAsHostedSite() {
         val pptxType = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-        val item = ArtifactItem("pptx-1", "Board slides.pptx", ArtifactKind.Presentation, null)
+        val item = ArtifactItem("pptx-1", "Board slides.pptx", ArtifactKind.PresentationFile, null)
+        assertEquals(R.string.artifact_presentation, item.kind.label())
+        assertEquals(R.drawable.ic_slideshow, item.kind.icon())
+        assertEquals(ArtifactPreviewMode.Standard, item.kind.previewMode())
         val fileInfo =
             ArtifactInfo(
                 item,
@@ -294,17 +298,21 @@ class ArtifactPresentationAndAvatarTest {
             )
         for (source in linkIds) {
             val fileItem =
-                ArtifactItem(source, "Board slides.pptx", ArtifactKind.Presentation, null)
+                ArtifactItem(source, "Board slides.pptx", ArtifactKind.PresentationFile, null)
             val entry = ArtifactPreviewEntry(source, fileItem.title, item = fileItem)
             assertFalse(entry.isHostedPresentation)
             assertFalse(entry.isImage)
+            assertEquals(ArtifactPreviewMode.Standard, entry.previewMode)
             assertFalse(ArtifactPreviewState(source, fileItem).isHosted)
         }
 
         val hostedId = "10000000-1000-4000-8000-000000000088"
         val hostedItem = ArtifactItem(hostedId, "Quarterly deck", ArtifactKind.Presentation, null)
         val hostedEntry = ArtifactPreviewEntry(hostedId, hostedItem.title, item = hostedItem)
+        assertEquals(R.string.artifact_presentation, hostedItem.kind.label())
+        assertEquals(R.drawable.ic_slideshow, hostedItem.kind.icon())
         assertTrue(hostedEntry.isHostedPresentation)
+        assertEquals(ArtifactPreviewMode.Presentation, hostedEntry.previewMode)
         assertTrue(ArtifactPreviewState(hostedId, hostedItem).isHosted)
     }
 
@@ -351,8 +359,10 @@ class ArtifactPresentationAndAvatarTest {
             }
 
             val info = runBlocking { api.service.artifacts.info(pptxId) }
-            assertEquals(ArtifactKind.Presentation, info.item.kind)
-            assertTrue(info.item.fileBacked)
+            assertEquals(ArtifactKind.PresentationFile, info.item.kind)
+            assertEquals(R.string.artifact_presentation, info.item.kind.label())
+            assertEquals(R.drawable.ic_slideshow, info.item.kind.icon())
+            assertEquals(ArtifactPreviewMode.Standard, info.item.kind.previewMode())
             assertFalse(ArtifactPreviewState(pptxId, info.item, info = info).isHosted)
             val denied = ArtifactPreviewState(pptxId, info.item, problem = ArtifactProblem.Denied)
             assertFalse(denied.isHosted)
@@ -404,10 +414,9 @@ class ArtifactPresentationAndAvatarTest {
                     }
                 }
                 val loaded = checkNotNull(model.observePreview(pptxId).value)
-                assertEquals(ArtifactKind.Presentation, loaded.item?.kind)
-                assertTrue(loaded.item?.fileBacked == true)
+                assertEquals(ArtifactKind.PresentationFile, loaded.item?.kind)
                 assertFalse(loaded.isHosted)
-                assertFalse(model.knownHostedPresentation(pptxId))
+                assertEquals(ArtifactKind.PresentationFile, model.knownArtifactKind(pptxId))
                 compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
 
                 revokeDetail = true
@@ -421,11 +430,10 @@ class ArtifactPresentationAndAvatarTest {
                     }
                 }
                 val revoked = checkNotNull(model.observePreview(pptxId).value)
-                assertEquals(ArtifactKind.Presentation, revoked.item?.kind)
-                assertTrue(revoked.item?.fileBacked == true)
+                assertEquals(ArtifactKind.PresentationFile, revoked.item?.kind)
                 assertNull(revoked.info)
                 assertFalse(revoked.isHosted)
-                assertFalse(model.knownHostedPresentation(pptxId))
+                assertEquals(ArtifactKind.PresentationFile, model.knownArtifactKind(pptxId))
                 compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
             } finally {
                 compose.runOnUiThread { viewModels.clear() }
@@ -1009,22 +1017,20 @@ class ArtifactPresentationAndAvatarTest {
         }
 
         compose.onNodeWithContentDescription("Expand preview").performClick()
-        compose.waitUntil(5_000) { activeWebView()?.let { it !== initialView } == true }
-        val expandedView = checkNotNull(activeWebView())
+        compose.onNodeWithContentDescription("Collapse preview").assertIsDisplayed()
         compose.runOnIdle {
-            expandedView.webViewClient.onPageCommitVisible(expandedView, siteUrl.toString())
-            expandedView.webViewClient.onPageFinished(expandedView, siteUrl.toString())
+            val expandedView = checkNotNull(activeWebView())
+            assertSame(initialView, expandedView)
             assertEquals(120, expandedView.scrollY)
             expandedView.scrollTo(0, 240)
             assertEquals(240, expandedView.scrollY)
         }
 
         compose.onNodeWithContentDescription("Collapse preview").performClick()
-        compose.waitUntil(5_000) { activeWebView()?.let { it !== expandedView } == true }
-        val collapsedView = checkNotNull(activeWebView())
+        compose.onNodeWithContentDescription("Expand preview").assertIsDisplayed()
         compose.runOnIdle {
-            collapsedView.webViewClient.onPageCommitVisible(collapsedView, siteUrl.toString())
-            collapsedView.webViewClient.onPageFinished(collapsedView, siteUrl.toString())
+            val collapsedView = checkNotNull(activeWebView())
+            assertSame(initialView, collapsedView)
             assertEquals(240, collapsedView.scrollY)
         }
     }
@@ -1100,26 +1106,20 @@ class ArtifactPresentationAndAvatarTest {
                 }
 
                 compose.onNodeWithContentDescription("Expand preview").performClick()
-                compose.waitUntil(5_000) { activeWebView()?.let { it !== initialView } == true }
-                val expandedView = checkNotNull(activeWebView())
-                val expandedUrl =
-                    checkNotNull(compose.runOnIdle { shadowOf(expandedView).lastLoadedUrl })
+                compose.onNodeWithContentDescription("Collapse preview").assertIsDisplayed()
                 compose.runOnIdle {
-                    expandedView.webViewClient.onPageCommitVisible(expandedView, expandedUrl)
-                    expandedView.webViewClient.onPageFinished(expandedView, expandedUrl)
+                    val expandedView = checkNotNull(activeWebView())
+                    assertSame(initialView, expandedView)
                     assertEquals(120, expandedView.scrollY)
                     expandedView.scrollTo(0, 240)
                     assertEquals(240, expandedView.scrollY)
                 }
 
                 compose.onNodeWithContentDescription("Collapse preview").performClick()
-                compose.waitUntil(5_000) { activeWebView()?.let { it !== expandedView } == true }
-                val collapsedView = checkNotNull(activeWebView())
-                val collapsedUrl =
-                    checkNotNull(compose.runOnIdle { shadowOf(collapsedView).lastLoadedUrl })
+                compose.onNodeWithContentDescription("Expand preview").assertIsDisplayed()
                 compose.runOnIdle {
-                    collapsedView.webViewClient.onPageCommitVisible(collapsedView, collapsedUrl)
-                    collapsedView.webViewClient.onPageFinished(collapsedView, collapsedUrl)
+                    val collapsedView = checkNotNull(activeWebView())
+                    assertSame(initialView, collapsedView)
                     assertEquals(240, collapsedView.scrollY)
                 }
             }

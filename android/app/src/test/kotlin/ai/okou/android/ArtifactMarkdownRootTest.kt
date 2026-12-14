@@ -4,7 +4,6 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.plainDraftDocument
 import android.content.ClipboardManager
-import androidx.activity.ComponentDialog
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
@@ -54,7 +53,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowDialog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
@@ -86,16 +84,16 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         compose.onNode(image).performClick()
         val viewer = compose.onNodeWithTag("artifact_image_transform")
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_image_transform"), 10_000)
+        val viewport = compose.onNodeWithTag("artifact_preview_surface")
+        val paneWidth = viewport.getUnclippedBoundsInRoot().width
         val expand = compose.onNodeWithContentDescription("Expand image viewer")
         expand.performClick()
         compose.onNodeWithContentDescription("Collapse image viewer").assertIsDisplayed()
-        compose.runOnIdle {
-            (ShadowDialog.getLatestDialog() as ComponentDialog)
-                .onBackPressedDispatcher
-                .onBackPressed()
-        }
+        assertTrue(viewport.getUnclippedBoundsInRoot().width > paneWidth)
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         expand.assertIsDisplayed()
         viewer.assertIsDisplayed()
+        assertEquals(paneWidth, viewport.getUnclippedBoundsInRoot().width)
         val back = PredictiveBackGesture(compose)
         back.assertShrinks(compose.onNodeWithContentDescription("Back to artifact preview"))
         back.commit()

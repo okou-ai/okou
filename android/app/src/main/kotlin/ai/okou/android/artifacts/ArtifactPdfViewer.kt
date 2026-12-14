@@ -17,7 +17,6 @@ import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.rememberSystemAnimationScale
 import ai.okou.android.showFeedbackResult
-import ai.okou.android.state.rememberImageViewerExpanded
 import android.content.Context
 import android.net.Uri
 import android.os.Build
@@ -238,79 +237,6 @@ private data class PdfOpenRequest(
     val id: Int,
     val passwordAttempt: Boolean,
 )
-
-@Composable
-internal fun ArtifactPdfViewer(
-    preview: ArtifactPreviewState,
-    model: ArtifactCatalogModel,
-    wide: Boolean,
-    @StringRes backLabel: Int,
-    onBack: () -> Unit,
-    saveEnabled: Boolean,
-    onSave: (() -> Unit)?,
-    saveResult: ArtifactSaveResult?,
-    onShare: (() -> Unit)?,
-    sharing: Boolean,
-    shareSnackbar: SnackbarHostState,
-    links: ArtifactLinkActions?,
-    onSource: (() -> Unit)?,
-    restoreSourceFocus: Boolean,
-    onSourceFocusRestored: () -> Unit,
-    scopeTitle: String?,
-    startupLoading: Boolean? = null,
-    startupBackFocus: ArtifactPreviewBackFocus? = null,
-) {
-    var expanded by rememberImageViewerExpanded()
-    val animationScale = rememberSystemAnimationScale()
-    ImageViewerSurface(
-        wide,
-        expanded,
-        { expanded = it },
-        onBack,
-        toolbar = { fullWindow, toggle ->
-            ImageViewerToolbar(
-                backLabel,
-                onBack,
-                wide,
-                fullWindow,
-                toggle,
-                saveEnabled,
-                onSave,
-                onShare,
-                onSource,
-                links,
-                restoreSourceFocus,
-                onSourceFocusRestored,
-                scopeTitle = scopeTitle,
-                imageActions = false,
-                wideDetailInset = false,
-                startupBackFocus = startupBackFocus,
-            )
-        },
-    ) { modifier ->
-        PdfViewerPage(
-            preview = preview,
-            model = model,
-            description = preview.item?.title,
-            modifier = modifier,
-            active = true,
-            animationScale = animationScale,
-            preserveEntryFocus = { restoreSourceFocus || startupBackFocus?.isFocused == true },
-            onViewportFocusRestored =
-                onSourceFocusRestored.takeIf {
-                    restoreSourceFocus &&
-                        preview.hasReadResult &&
-                        onSave == null &&
-                        onSource == null &&
-                        links == null
-                },
-            saveResult = saveResult,
-            shareSnackbar = shareSnackbar,
-            sharing = sharing,
-            startupLoading = startupLoading,
-        )
-    }
-}
 
 @Composable
 internal fun ArtifactPdfStartupPlaceholder(loading: Boolean, modifier: Modifier) {

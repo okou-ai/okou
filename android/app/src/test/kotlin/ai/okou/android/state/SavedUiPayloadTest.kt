@@ -4,6 +4,7 @@ import ai.okou.android.CommittedSearchInput
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactFilter
 import ai.okou.android.artifacts.ArtifactKind
+import ai.okou.android.artifacts.ArtifactPreviewMode
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.chat.ComposerProjectNameInputLimit
 import ai.okou.android.chat.ConversationAnchor
@@ -56,10 +57,7 @@ class SavedUiPayloadTest {
                     ArtifactsDestination(
                         sourceId = "source",
                         searchResultId = "result",
-                        searchResultIsImage = true,
-                        searchResultIsVideo = true,
-                        searchResultIsPdf = true,
-                        searchResultIsPresentation = true,
+                        searchResultMode = ArtifactPreviewMode.Presentation,
                     ),
                 chatResourcesId = "resources",
                 chatArtifactLink = "https://example.com/" + "x".repeat(520),
@@ -198,7 +196,11 @@ class SavedUiPayloadTest {
                 SideEffect { page = state }
             }
         }
-        val opening = ArtifactCatalogOpening(ArtifactQuery(ArtifactFilter.Images, "diagram"), true)
+        val opening =
+            ArtifactCatalogOpening(
+                ArtifactQuery(ArtifactFilter.Images, "diagram"),
+                ArtifactPreviewMode.Image,
+            )
         compose.runOnIdle {
             page.filter = ArtifactFilter.Files
             page.selectedId = "video"
@@ -214,12 +216,12 @@ class SavedUiPayloadTest {
             assertEquals("source", page.restoreSourceArtifactId)
             assertEquals("picker", page.pickerArtifactId)
             assertEquals(DirectoryOpeningRow(5, 24), page.openingRow)
-            assertEquals(opening.copy(isImage = false, isVideo = true), page.catalogOpening)
+            assertEquals(opening.copy(mode = ArtifactPreviewMode.Video), page.catalogOpening)
         }
     }
 
     @Test
-    fun artifactPageResolvesAvatarAsVideoAndPreservesPresentationOpening() {
+    fun artifactPageResolvesAvatarAsVideoAndSeparatesHostedFromFilePresentations() {
         val restoration = StateRestorationTester(compose)
         lateinit var avatarPage: ArtifactPageState
         lateinit var presentationPage: ArtifactPageState
@@ -228,7 +230,7 @@ class SavedUiPayloadTest {
             ThroughParcel {
                 val avatar = rememberArtifactPageState { ArtifactKind.Avatar }
                 val presentation = rememberArtifactPageState { ArtifactKind.Presentation }
-                val pptxFile = rememberArtifactPageState { ArtifactKind.Presentation }
+                val pptxFile = rememberArtifactPageState { ArtifactKind.PresentationFile }
                 SideEffect {
                     avatarPage = avatar
                     presentationPage = presentation
@@ -239,27 +241,92 @@ class SavedUiPayloadTest {
         val query = ArtifactQuery(ArtifactFilter.All, "demo")
         compose.runOnIdle {
             avatarPage.selectedId = "avatar-1"
-            avatarPage.catalogOpening = ArtifactCatalogOpening(query, isImage = false)
+            avatarPage.catalogOpening = ArtifactCatalogOpening(query)
             presentationPage.selectedId = "slides-1"
-            presentationPage.catalogOpening =
-                ArtifactCatalogOpening(query, isImage = false, isPresentation = true)
+            presentationPage.catalogOpening = ArtifactCatalogOpening(query)
             pptxFilePage.selectedId = "pptx-1"
-            pptxFilePage.catalogOpening = ArtifactCatalogOpening(query, isImage = false)
+            pptxFilePage.catalogOpening =
+                ArtifactCatalogOpening(query, ArtifactPreviewMode.Presentation)
         }
         restoration.emulateSavedInstanceStateRestore()
         compose.runOnIdle {
             assertEquals(
-                ArtifactCatalogOpening(query, isImage = false, isVideo = true),
+                ArtifactCatalogOpening(query, ArtifactPreviewMode.Video),
                 avatarPage.catalogOpening,
             )
             assertEquals(
-                ArtifactCatalogOpening(query, isImage = false, isPresentation = true),
+                ArtifactCatalogOpening(query, ArtifactPreviewMode.Presentation),
                 presentationPage.catalogOpening,
             )
             assertEquals(
-                ArtifactCatalogOpening(query, isImage = false),
+                ArtifactCatalogOpening(query, ArtifactPreviewMode.Standard),
                 pptxFilePage.catalogOpening,
             )
+        }
+    }
+
+    @Test
+    fun legacyBooleanSavedBundlesRestorePreviewModes() {
+        val restoration = StateRestorationTester(compose)
+        val query = ArtifactQuery(ArtifactFilter.All, "demo")
+        lateinit var workspace: MutableState<WorkspaceNavigation>
+        lateinit var page: ArtifactPageState
+        var legacyNavKey: String? = null
+        var legacyPageKey: String? = null
+        restoration.setContent {
+            ThroughParcel(
+                transform = { saved ->
+                    if (saved is Map<*, *>) {
+                        val copy = HashMap<Any?, Any?>(saved)
+                        if (copy["hasArtifacts"] == true) {
+                            copy.remove("artifactOpening")
+                            legacyNavKey?.let { copy[it] = true }
+                        }
+                        if (copy["openingFilter"] != null) {
+                            copy.remove("openingMode")
+                            legacyPageKey?.let { copy[it] = true }
+                        }
+                        copy
+                    } else saved
+                },
+            ) {
+                val nav = rememberWorkspaceNavigation()
+                val artifactPage = rememberArtifactPageState()
+                SideEffect {
+                    workspace = nav
+                    page = artifactPage
+                }
+            }
+        }
+        val cases =
+            listOf(
+                Triple("artifactIsImage", "openingImage", ArtifactPreviewMode.Image),
+                Triple("artifactIsVideo", "openingVideo", ArtifactPreviewMode.Video),
+                Triple("artifactIsPdf", "openingPdf", ArtifactPreviewMode.Pdf),
+                Triple(
+                    "artifactIsPresentation",
+                    "openingPresentation",
+                    ArtifactPreviewMode.Presentation,
+                ),
+                Triple(null, null, ArtifactPreviewMode.Standard),
+            )
+        for ((navKey, pageKey, expected) in cases) {
+            compose.runOnIdle {
+                legacyNavKey = navKey
+                legacyPageKey = pageKey
+                workspace.value =
+                    WorkspaceNavigation(
+                        artifacts =
+                            ArtifactsDestination(sourceId = "source", searchResultId = "result"),
+                    )
+                page.selectedId = "result"
+                page.catalogOpening = ArtifactCatalogOpening(query)
+            }
+            restoration.emulateSavedInstanceStateRestore()
+            compose.runOnIdle {
+                assertEquals(expected, workspace.value.artifacts?.searchResultMode)
+                assertEquals(expected, page.catalogOpening?.mode)
+            }
         }
     }
 
@@ -384,7 +451,10 @@ class SavedUiPayloadTest {
     }
 
     @Composable
-    private fun ThroughParcel(content: @Composable () -> Unit) {
+    private fun ThroughParcel(
+        transform: (Any?) -> Any? = { it },
+        content: @Composable () -> Unit,
+    ) {
         val parent = checkNotNull(LocalSaveableStateRegistry.current)
         val registry =
             remember(parent) {
@@ -393,7 +463,7 @@ class SavedUiPayloadTest {
                         key: String,
                         valueProvider: () -> Any?,
                     ): SaveableStateRegistry.Entry =
-                        parent.registerProvider(key) { parcelRoundTrip(valueProvider()) }
+                        parent.registerProvider(key) { parcelRoundTrip(transform(valueProvider())) }
                 }
             }
         CompositionLocalProvider(LocalSaveableStateRegistry provides registry, content = content)

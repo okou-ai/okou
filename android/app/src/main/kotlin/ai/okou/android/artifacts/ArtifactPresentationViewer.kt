@@ -41,6 +41,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -78,6 +80,102 @@ import okhttp3.HttpUrl
 
 private const val PresentationSkeletonAspectRatio = 16f / 9f
 
+@Stable
+internal class ArtifactBrowserFocusController(
+    private val restoreReturnState: MutableState<Boolean>,
+) {
+    var restoreBrowserFocus: Boolean
+        get() = restoreReturnState.value
+        private set(value) {
+            restoreReturnState.value = value
+        }
+
+    var browserReturned by mutableStateOf(false)
+        private set
+
+    var actionFocused by mutableStateOf(false)
+        private set
+
+    fun onResume() {
+        browserReturned = restoreBrowserFocus
+    }
+
+    fun onPause() {
+        browserReturned = false
+    }
+
+    fun launch(context: Context, url: HttpUrl, onLaunchFailure: (() -> Unit)?) {
+        browserReturned = false
+        restoreBrowserFocus = true
+        if (!openInSystemBrowser(context, url)) {
+            restoreBrowserFocus = false
+            onLaunchFailure?.invoke()
+        }
+    }
+
+    fun onActionFocusChanged(focused: Boolean, actionAvailable: Boolean) {
+        // Losing the control on access loss still requires a focus handoff.
+        if (focused || actionAvailable) actionFocused = focused
+    }
+
+    fun onActionFocusRestored() {
+        if (browserReturned) {
+            browserReturned = false
+            restoreBrowserFocus = false
+        }
+    }
+
+    fun onFallbackFocusRestored() {
+        browserReturned = false
+        restoreBrowserFocus = false
+        actionFocused = false
+    }
+
+    fun reset() {
+        browserReturned = false
+        restoreBrowserFocus = false
+        actionFocused = false
+    }
+
+    fun shouldRestoreActionFocus(hasAction: Boolean): Boolean = browserReturned && hasAction
+
+    fun shouldFallbackFocus(
+        eligible: Boolean,
+        hasAction: Boolean,
+        readSettled: Boolean,
+        unavailable: Boolean,
+    ): Boolean =
+        eligible &&
+            !hasAction &&
+            ((browserReturned && readSettled) || (actionFocused && unavailable))
+}
+
+@Composable
+internal fun rememberArtifactBrowserFocusController(
+    enabled: Boolean,
+    hasBrowserUrl: Boolean,
+    observeLifecycle: Boolean = LocalDestinationInteractive.current,
+    resetKey: Any? = Unit,
+): ArtifactBrowserFocusController {
+    val restoreReturn = rememberArtifactBrowserFocusReturn()
+    val controller = remember(restoreReturn) { ArtifactBrowserFocusController(restoreReturn) }
+    var lastResetKey by remember { mutableStateOf(resetKey) }
+    if (lastResetKey != resetKey) {
+        lastResetKey = resetKey
+        controller.reset()
+    }
+    LaunchedEffect(enabled, controller.browserReturned, controller.restoreBrowserFocus) {
+        if (!enabled && (controller.browserReturned || controller.restoreBrowserFocus)) {
+            controller.reset()
+        }
+    }
+    if (observeLifecycle && (hasBrowserUrl || controller.restoreBrowserFocus)) {
+        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { controller.onResume() }
+        LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { controller.onPause() }
+    }
+    return controller
+}
+
 @Composable
 internal fun ArtifactPresentationViewer(
     preview: ArtifactPreviewState,
@@ -99,32 +197,26 @@ internal fun ArtifactPresentationViewer(
     val scrollPosition = rememberArtifactWebScroll()
     val animationScale = rememberSystemAnimationScale()
     val browserUrl = preview.info?.browserUrl.takeUnless { preview.problem.isImageUnavailable }
-    var restoreBrowserFocus by rememberArtifactBrowserFocusReturn()
-    var browserReturned by remember { mutableStateOf(false) }
-    var actionsFocused by remember { mutableStateOf(false) }
-    val focusActive = LocalDestinationInteractive.current
-    if (focusActive && (browserUrl != null || restoreBrowserFocus)) {
-        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { browserReturned = restoreBrowserFocus }
-        LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { browserReturned = false }
-    }
+    val browserFocus =
+        rememberArtifactBrowserFocusController(
+            enabled = true,
+            hasBrowserUrl = browserUrl != null,
+        )
     val onOpenInBrowser = browserUrl?.let { url ->
-        {
-            browserReturned = false
-            restoreBrowserFocus = true
-            if (!openInSystemBrowser(context, url)) {
-                restoreBrowserFocus = false
-                onBrowserLaunchFailure?.invoke()
-            }
-        }
+        { browserFocus.launch(context, url, onBrowserLaunchFailure) }
     }
     val hasActions = onOpenInBrowser != null || onSource != null || links != null
     val actionsAvailable by rememberUpdatedState(hasActions)
-    val restoreActionsFocus = restoreSourceFocus || (browserReturned && hasActions)
+    val restoreActionsFocus =
+        restoreSourceFocus || browserFocus.shouldRestoreActionFocus(hasActions)
     val restoreViewportForSource = restoreSourceFocus && preview.hasReadResult && !hasActions
     val restoreViewportForBrowser =
-        !hasActions &&
-            ((browserReturned && preview.hasReadResult) ||
-                (actionsFocused && preview.problem.isImageUnavailable))
+        browserFocus.shouldFallbackFocus(
+            eligible = true,
+            hasAction = hasActions,
+            readSettled = preview.hasReadResult,
+            unavailable = preview.problem.isImageUnavailable,
+        )
     ImageViewerSurface(
         wide,
         expanded,
@@ -145,10 +237,7 @@ internal fun ArtifactPresentationViewer(
                 restoreSourceFocus = restoreActionsFocus,
                 onSourceFocusRestored = {
                     if (restoreSourceFocus) onSourceFocusRestored()
-                    if (browserReturned) {
-                        browserReturned = false
-                        restoreBrowserFocus = false
-                    }
+                    browserFocus.onActionFocusRestored()
                 },
                 scopeTitle = scopeTitle,
                 imageActions = false,
@@ -156,8 +245,7 @@ internal fun ArtifactPresentationViewer(
                 startupBackFocus = startupBackFocus,
                 onOpenInBrowser = onOpenInBrowser,
                 onActionsFocusChanged = { focused ->
-                    // Losing the menu on access loss still requires a focus handoff.
-                    if (focused || actionsAvailable) actionsFocused = focused
+                    browserFocus.onActionFocusChanged(focused, actionsAvailable)
                 },
             )
         },
@@ -169,18 +257,16 @@ internal fun ArtifactPresentationViewer(
             active = true,
             animationScale = animationScale,
             preserveEntryFocus = {
-                restoreSourceFocus || restoreBrowserFocus || startupBackFocus?.isFocused == true
+                restoreSourceFocus ||
+                    browserFocus.restoreBrowserFocus ||
+                    startupBackFocus?.isFocused == true
             },
             onViewportFocusRestored =
                 if (!restoreViewportForSource && !restoreViewportForBrowser) null
                 else {
                     {
                         if (restoreViewportForSource) onSourceFocusRestored()
-                        if (restoreViewportForBrowser) {
-                            browserReturned = false
-                            restoreBrowserFocus = false
-                            actionsFocused = false
-                        }
+                        if (restoreViewportForBrowser) browserFocus.onFallbackFocusRestored()
                     }
                 },
             shareSnackbar = shareSnackbar,

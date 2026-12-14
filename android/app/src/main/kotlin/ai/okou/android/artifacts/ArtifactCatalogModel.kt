@@ -93,11 +93,7 @@ internal data class ArtifactPreviewState(
         get() = isImage || isVideo || isPdf
 
     val isHosted: Boolean
-        get() =
-            !isNonHostedArtifactSource(id) &&
-                item?.fileBacked != true &&
-                info?.resource !is ArtifactResource.File &&
-                item?.kind == ArtifactKind.Presentation
+        get() = item?.kind == ArtifactKind.Presentation
 
     val hasReadResult: Boolean
         get() = access != null || content != null || problem != null
@@ -1570,33 +1566,25 @@ internal constructor(
         service.parseArtifact(value)?.kind
 
     internal fun knownArtifactKind(value: String, threadId: String? = null): ArtifactKind? {
-        activePreviews[value]?.state?.info?.item?.kind?.let {
-            return it
+        activePreviews[value]?.state?.let { state ->
+            (state.info?.item ?: state.item)?.kind?.let {
+                return it
+            }
         }
-        previews.peekKey(value)?.state?.info?.item?.kind?.let {
-            return it
+        previews.peekKey(value)?.state?.let { state ->
+            (state.info?.item ?: state.item)?.kind?.let {
+                return it
+            }
         }
-        mountedPreviews[value]?.state?.info?.item?.kind?.let {
-            return it
+        mountedPreviews[value]?.state?.let { state ->
+            (state.info?.item ?: state.item)?.kind?.let {
+                return it
+            }
         }
         inlineImages.knownVisualKind(value, threadId)?.let {
             return it
         }
         return parseArtifactKind(value)
-    }
-
-    internal fun knownHostedPresentation(value: String): Boolean {
-        if (isNonHostedArtifactSource(value)) return false
-        activePreviews[value]?.state?.let {
-            return it.isHosted
-        }
-        previews.peekKey(value)?.state?.let {
-            return it.isHosted
-        }
-        mountedPreviews[value]?.state?.let {
-            return it.isHosted
-        }
-        return false
     }
 
     internal fun cachedThumbnail(url: String, item: ArtifactItem?): Bitmap? =
