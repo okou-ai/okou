@@ -6,7 +6,6 @@ import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSheet
-import ai.okou.android.SettingsSheetBackPreview
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.api.generated.MailDraftBatch
@@ -19,6 +18,7 @@ import ai.okou.android.connectors.ConnectorMark
 import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
 import ai.okou.android.rememberDestinationActivated
+import ai.okou.android.retainLivePageContent
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.updateFocusOutline
 import android.content.ActivityNotFoundException
@@ -105,6 +105,8 @@ private data class MailBatchConfirmation(
     val action: MailDraftModel.Write,
     val drafts: List<Pair<String, MailDraft>>,
 )
+
+private data class MailReviewPage(val draftId: String?)
 
 @Composable
 internal fun ObserveMailSwitches(model: MailDraftModel, reviewing: Boolean = false) {
@@ -726,41 +728,52 @@ internal fun MailReviewPanel(
             else -> null
         }
 
+    val reviewPage = MailReviewPage(id)
     SettingsSheet(
+        page = reviewPage,
+        pageKey = { it.draftId ?: review },
+        pageDepth = { if (batchLink == null) null else if (it.draftId == null) 0 else 1 },
+        backParent = MailReviewPage(null).takeIf { batchLink != null && id != null },
         title = title,
         onDismiss = { if (id == null || model.closeReconnect(id)) dismiss() },
         modifier = Modifier.testTag("mail-review-panel"),
         actions = writeActions,
         pinActions = true,
-        retainedScroll = batchScroll.takeIf { id == null },
-        contentKey = id ?: review,
+        pageRetainedScroll = { if (it.draftId == null) batchScroll else null },
         showBack = true,
         onBack = detailBack,
         backFocus = backFocus,
         animateSize = true,
-        navigationDepth = batchLink?.let { if (id == null) 0 else 1 },
-        backPreview = batchLink?.let { SettingsSheetBackPreview(review.takeIf { id != null }) },
         feedback = SettingsSheetFeedback(snackbar),
-    ) {
+    ) { entryPage ->
         if (batchLink != null && !focusedBatchOpen) {
             val inputMode = LocalInputModeManager.current
-            LaunchedEffect(review) {
+            LaunchedWhenInteractive(review) {
                 focusedBatchOpen = true
                 if (inputMode.inputMode == InputMode.Keyboard) backFocus.requestFocus()
             }
         }
-        if (id != null) {
+        val detailId = entryPage.draftId
+        if (detailId != null) {
+            val pageInteractive = LocalDestinationInteractive.current
             val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
-            LaunchedEffect(id) { if (keyboard) backFocus.requestFocus() }
+            LaunchedWhenInteractive(detailId) { if (keyboard) backFocus.requestFocus() }
+            val pageMember = retainLivePageContent(pageInteractive, memberById[detailId])
+            val pageEntry =
+                retainLivePageContent(
+                    pageInteractive,
+                    if (detailId in ids) entries[detailId] else Entry(unavailable = true),
+                )
             MailDraftDetails(
                 model,
-                id,
-                entry,
-                member,
+                detailId,
+                pageEntry,
+                pageMember,
                 showBounces = switches.bounceEnabled,
-                reconnect = { model.openReconnect(id, it) },
+                reconnect = { model.openReconnect(detailId, it) },
                 reconnectEnabled =
-                    !overlayBusy && reconnect?.let { it.draftId == id && !it.presented } != false,
+                    !overlayBusy &&
+                        reconnect?.let { it.draftId == detailId && !it.presented } != false,
                 openAttachment = { attachment = it },
                 openLink = openLink,
             )
@@ -768,7 +781,7 @@ internal fun MailReviewPanel(
             val pendingReturn = returnRow
             if (pendingReturn != null && pageMembers.none { it.mailDraftId == pendingReturn }) {
                 val inputMode = LocalInputModeManager.current
-                LaunchedEffect(pendingReturn) {
+                LaunchedWhenInteractive(pendingReturn) {
                     if (inputMode.inputMode == InputMode.Keyboard) backFocus.requestFocus()
                     returnRow = null
                 }
@@ -951,7 +964,7 @@ internal fun MailReviewPanel(
                         val rowFocus = remember(mailId) { FocusRequester() }
                         val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
                         if (selectedRow) {
-                            LaunchedEffect(mailId) {
+                            LaunchedWhenInteractive(mailId) {
                                 if (keyboard) rowFocus.requestFocus()
                                 returnRow = null
                             }
