@@ -141,7 +141,10 @@ final class ElicitationStore {
   func edit(_ field: ChatElicitation.Field, value: MessageJSON?) {
     guard canRespond, !isWorking else { return }
     update {
-      $0.values[field.id] = value
+      // Text fields return "" when cleared. Only an initially absent optional answer
+      // can drop that edit without losing a default override or an explicit empty answer.
+      let cleared = value == .string("") && !field.required && initialValues[field.id] == nil
+      $0.values[field.id] = cleared ? nil : value
       if !$0.issues.isEmpty { $0.issues = form.validate($0.values).issues }
       $0.error = nil
     }

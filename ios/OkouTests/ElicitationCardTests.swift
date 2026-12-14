@@ -14,21 +14,25 @@ final class ElicitationCardTests: XCTestCase {
   private let id = "09b9dff6-5539-44a8-bc04-0f35c1e8887d"
   private let web = URL(string: "https://app.okou.ai")!
 
-  private func link(
-    options: Int = 2, requestID: String? = nil, hasDefault: Bool = false
-  ) -> String {
+  private func link(options: Int = 2) -> String {
     let values = (1...options).map { "\"choice-\($0)\"" }.joined(separator: ",")
-    let initial = hasDefault ? #","default":"choice-1""# : ""
+    return link(
+      id,
+      schema: """
+        {"type":"object","properties":{"decision":{"type":"string","enum":[\(values)]}},
+         "required":["decision"]}
+        """)
+  }
+
+  private func link(_ requestID: String, schema: String) -> String {
     let payload = """
-      {"v":1,"source":"Example","message":"Pick one","requestedSchema":{
-        "type":"object","properties":{"decision":{"type":"string","enum":[\(values)]\(initial)}},
-        "required":["decision"]}}
+      {"v":1,"source":"Example","message":"Review","requestedSchema":\(schema)}
       """
     let encoded = Data(payload.utf8).base64EncodedString()
       .replacingOccurrences(of: "=", with: "")
       .replacingOccurrences(of: "/", with: "_")
       .replacingOccurrences(of: "+", with: "-")
-    return "\(web)/elicitation/\(requestID ?? id)?payload=\(encoded)&threadId=\(thread)"
+    return "\(web)/elicitation/\(requestID)?payload=\(encoded)&threadId=\(thread)"
   }
 
   func testAssistantMarkdownPromotesOnlyEligibleFormsAndKeepsSurroundingText() async throws {
@@ -94,12 +98,17 @@ final class ElicitationCardTests: XCTestCase {
 
   func testDraftsSurviveRowRecyclingAndProtectTheConversationUntilReset() throws {
     let scope = try setup()
+    let schema = """
+      {"type":"object","properties":{"decision":{
+        "type":"string","enum":["choice-1","choice-2"],"default":"choice-1"}},
+       "required":["decision"]}
+      """
     // Exceed the read cache without keeping any of the edited card stores alive here.
     let forms = try (0..<80).map { _ in
       try XCTUnwrap(
         ChatElicitation(
-          value: link(requestID: UUID().uuidString.lowercased(), hasDefault: true),
-          webURL: web, threadID: thread))
+          value: link(UUID().uuidString.lowercased(), schema: schema), webURL: web, threadID: thread
+        ))
     }
     for form in forms {
       let card = try XCTUnwrap(scope.registry.elicitation(form))
@@ -116,6 +125,35 @@ final class ElicitationCardTests: XCTestCase {
     }
     XCTAssertFalse(scope.registry.isBusy)
     XCTAssertTrue(scope.server.state.withLock { $0.prompts.isEmpty })
+  }
+
+  func testClearingBlankInputsReleasesTheDraftButClearingDefaultsPreservesTheEdit() throws {
+    let scope = try setup()
+    let schema = """
+      {"type":"object","properties":{
+        "note":{"type":"string"},"count":{"type":"number"},
+        "subject":{"type":"string","default":"Example"},
+        "answer":{"type":"string","minLength":0}},"required":["answer"]}
+      """
+    let url = link(UUID().uuidString.lowercased(), schema: schema)
+    let form = try XCTUnwrap(ChatElicitation(value: url, webURL: web, threadID: thread))
+    let card = try XCTUnwrap(scope.registry.elicitation(form))
+    for key in ["note", "count"] {
+      let field = try XCTUnwrap(form.fields.first { $0.id == key })
+      card.edit(field, value: .string("7"))
+      card.edit(field, value: .string(""))
+    }
+    XCTAssertEqual(card.current.values, form.initialValues)
+    XCTAssertFalse(scope.registry.isBusy)
+    for key in ["subject", "answer"] {
+      let field = try XCTUnwrap(form.fields.first { $0.id == key })
+      card.edit(field, value: .string(""))
+    }
+    scope.registry.deactivate()
+    XCTAssertTrue(scope.registry.isBusy)
+    scope.registry.activate()
+    XCTAssertEqual(card.current.values, ["subject": .string(""), "answer": .string("")])
+    XCTAssertTrue(form.validate(card.current.values).issues.isEmpty)
   }
 
   func testFeatureAndHistoryBlockFurtherRequests() async throws {
