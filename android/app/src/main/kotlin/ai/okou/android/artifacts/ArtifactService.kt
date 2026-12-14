@@ -510,13 +510,15 @@ internal constructor(
     }
 
     private fun rememberSessionUploadedVisual(fileId: String, cacheKey: String) {
-        synchronized(sessionUploadedVisuals) {
-            sessionUploadedVisuals.remove(fileId)
-            sessionUploadedVisuals[fileId] = cacheKey
-            if (sessionUploadedVisuals.size > MAX_SESSION_UPLOADED_VISUALS) {
-                sessionUploadedVisuals.remove(sessionUploadedVisuals.keys.first())
+        val evicted =
+            synchronized(sessionUploadedVisuals) {
+                sessionUploadedVisuals.remove(fileId)
+                sessionUploadedVisuals[fileId] = cacheKey
+                if (sessionUploadedVisuals.size > MAX_SESSION_UPLOADED_VISUALS) {
+                    sessionUploadedVisuals.remove(sessionUploadedVisuals.keys.first())
+                } else null
             }
-        }
+        if (evicted != null) images.removeMemoryPreview(evicted)
     }
 
     internal suspend fun cacheUploadedVisual(reference: ChatAttachmentReference, file: File) {
@@ -550,18 +552,15 @@ internal constructor(
         sessionUploadedVisualKey(source)?.let(images::uploadedPreviewKey)
 
     internal fun forgetUploadedVisual(source: String): Boolean {
-        val file = chatAttachment(source) ?: return false
+        val fileId =
+            chatAttachment(source)?.id
+                ?: (parseArtifact(source) as? MessageArtifact.AuthenticatedFile)?.fileId
+                ?: return false
         val removed =
-            synchronized(sessionUploadedVisuals) { sessionUploadedVisuals.remove(file.id) }
-        val cacheKey =
-            removed
-                ?: when (fileArtifactKind(file.contentType, file.filename)) {
-                    ArtifactKind.Image -> uploadedAttachmentImageKey(file.id)
-                    ArtifactKind.Video -> uploadedAttachmentVideoPosterKey(file.id)
-                    else -> null
-                }
-        if (cacheKey != null) images.removeMemoryPreview(cacheKey)
-        return removed != null
+            synchronized(sessionUploadedVisuals) { sessionUploadedVisuals.remove(fileId) }
+                ?: return false
+        images.removeMemoryPreview(removed)
+        return true
     }
 
     internal fun clearUploadedVisuals(): Boolean {

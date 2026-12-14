@@ -565,6 +565,60 @@ class InlineArtifactImagesTest {
         }
 
     @Test
+    fun revokingAuthenticatedFileLinkClearsMatchingSessionUploadedPreview() =
+        runTest(timeout = 15.seconds) {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val owners = ViewModelStore()
+            try {
+                ChatListApiFixture().use { api ->
+                    val png =
+                        Base64.decode(
+                            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4X28IAAQAAaCXWPbdAAAAAElFTkSuQmCC",
+                            Base64.DEFAULT,
+                        )
+                    val attachment =
+                        ChatAttachmentReference(
+                            id = "uploaded-auth-link-1",
+                            filename = "shared.png",
+                            contentType = "image/png",
+                            size = png.size.toLong(),
+                        )
+                    val staged = File(temporary.root, "staged-shared.png").apply { writeBytes(png) }
+                    api.service.artifacts.cacheUploadedVisual(attachment, staged)
+                    assertTrue(staged.delete())
+
+                    val model = ArtifactCatalogModel(api.service.artifacts) { throw it }
+                    owners.put("catalog", model)
+                    val images = model.inlineImages
+                    val request =
+                        InlineImageRequest(CHAT_PERSONAL, attachment.attachmentPreviewId(), 240)
+                    val cached =
+                        images
+                            .observeCached(request)
+                            .stateIn(backgroundScope, SharingStarted.Eagerly, null)
+                    assertNotNull(cached.first { it?.bitmap != null }?.bitmap)
+
+                    val authenticatedLink =
+                        checkNotNull(
+                            inlineImageSource(
+                                "/api/web/file-url?file_id=${attachment.id}&filename=${attachment.filename}",
+                            ),
+                        )
+                    images.revoke(authenticatedLink)
+                    testScheduler.runCurrent()
+
+                    assertNull(cached.first { it == null })
+                    assertNull(images.get(request))
+                    assertNull(images.thumbnail(CHAT_PERSONAL, request.source))
+                }
+            } finally {
+                backgroundScope.cancel()
+                owners.clear()
+                Dispatchers.resetMain()
+            }
+        }
+
+    @Test
     fun softCatalogInvalidationKeepsVisibleBitmapWhileRefreshingAndEvictsInactiveNames() =
         runTest(timeout = 15.seconds) {
             Dispatchers.setMain(StandardTestDispatcher(testScheduler))
