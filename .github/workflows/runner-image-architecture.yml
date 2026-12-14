@@ -109,16 +109,6 @@ jobs:
           r2-account-id: ${{ vars.R2_ACCOUNT_ID }}
           r2-bucket-name: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
 
-      - uses: ./.github/actions/r2-rust-cache
-        with:
-          workspaces: crates -> target
-          shared-key: ${{ matrix.cacheSuffix }}-release-${{ hashFiles('crates/Cargo.toml') }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          r2-access-key-id: ${{ secrets.R2_ACCESS_KEY_ID }}
-          r2-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          r2-account-id: ${{ vars.R2_ACCOUNT_ID }}
-          r2-bucket-name: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
-
       - name: Build runner binary
         id: build
         env:

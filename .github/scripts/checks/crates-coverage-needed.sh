@@ -39,7 +39,7 @@ while IFS= read -r -d '' path; do
     docker/toolchain/* | scripts/crate-changed.sh | \
     .github/workflows/crates.yml | .github/workflows/runner-image.yml | \
     .github/workflows/runner-image-architecture.yml | \
-    .github/actions/r2-rust-cache/* | .github/actions/setup-aws-cli/* | .github/actions/setup-r2-sccache/* | \
+    .github/actions/setup-aws-cli/* | .github/actions/setup-r2-sccache/* | \
     .github/actions/setup-ssh-tunnel/* | .github/actions/provision/* | \
     .github/actions/report-memory-peak/* | .github/scripts/* | ansible/*)
       coverage_needed=true

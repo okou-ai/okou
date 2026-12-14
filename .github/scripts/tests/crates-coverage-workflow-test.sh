@@ -51,7 +51,6 @@ with tempfile.TemporaryDirectory(prefix='coverage-inputs-', dir=target) as tempo
         'scripts/crate-changed.sh',
         '.github/workflows/crates.yml',
         '.github/workflows/runner-image-architecture.yml',
-        '.github/actions/r2-rust-cache/action.yml',
         '.github/actions/setup-r2-sccache/action.yml',
         '.github/actions/report-memory-peak/report.sh',
         'ansible/files/shared.py',
