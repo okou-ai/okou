@@ -309,7 +309,7 @@ internal fun ArtifactPresentationStartupPlaceholder(loading: Boolean, modifier: 
             ViewerLoadingSkeleton(
                 ratio = PresentationSkeletonAspectRatio,
                 animationScale = rememberSystemAnimationScale(),
-                announce = true,
+                announce = LocalDestinationInteractive.current,
                 loadingLabel = R.string.artifact_preview_loading,
                 tag = "artifact_preview_loading",
             )

@@ -2,11 +2,15 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.FakeMediaPlayerRegistry
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.state.ArtifactPageState
 import android.content.Intent
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHostState
@@ -14,6 +18,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -21,15 +28,21 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
@@ -257,19 +270,125 @@ class ArtifactPresentationAndAvatarTest {
     }
 
     @Test
-    fun presentationStartupPlaceholderStaysBlankBeforeLoadingAndShowsSkeletonWhenLoading() {
+    fun presentationStartupPlaceholderStaysBlankBeforeLoadingAndRespectsInteractivity() {
         val loading = mutableStateOf(false)
+        val interactive = mutableStateOf(true)
         compose.setContent {
-            OkouTheme(false) {
-                ArtifactPresentationStartupPlaceholder(
-                    loading = loading.value,
-                    modifier = Modifier.fillMaxSize(),
-                )
+            CompositionLocalProvider(LocalDestinationInteractive provides interactive.value) {
+                OkouTheme(false) {
+                    ArtifactPresentationStartupPlaceholder(
+                        loading = loading.value,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
         }
         compose.onNodeWithTag("artifact_preview_loading").assertDoesNotExist()
 
         compose.runOnIdle { loading.value = true }
-        compose.onNodeWithTag("artifact_preview_loading").assertIsDisplayed()
+        compose
+            .onNodeWithTag("artifact_preview_loading")
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion))
+
+        compose.runOnIdle { interactive.value = false }
+        compose
+            .onNodeWithTag("artifact_preview_loading")
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
+    }
+
+    @Test
+    fun failClosedPresentationInSequenceKeepsFullViewportPresentationViewer() {
+        ChatListApiFixture().use { api ->
+            val slidesId = "10000000-1000-4000-8000-000000000077"
+            val slides = ArtifactItem(slidesId, "Quarterly deck", ArtifactKind.Presentation, null)
+            val visit = ArtifactPreviewVisit("thread-1", listOf(slides.previewEntry()), start = 0)
+            val unavailable = MutableStateFlow(setOf("thread-1"))
+            val viewModels = ViewModelStore()
+            val model = compose.runOnUiThread {
+                ViewModelProvider.create(
+                        viewModels,
+                        viewModelFactory {
+                            initializer {
+                                ArtifactCatalogModel(
+                                    api.service.artifacts,
+                                    unavailableThreads = unavailable,
+                                ) {
+                                    throw AssertionError(it)
+                                }
+                            }
+                        },
+                    )[ArtifactCatalogModel::class]
+                    .apply {
+                        setActive(true, showCatalog = false)
+                        showArtifactVisit(visit)
+                    }
+            }
+            val page = ArtifactPageState(selectedId = slidesId)
+            try {
+                compose.setContent {
+                    OkouTheme(false) {
+                        val saveLauncher =
+                            rememberLauncherForActivityResult(
+                                ActivityResultContracts.StartActivityForResult(),
+                            ) {}
+                        ArtifactPreviewSequence(
+                            model = model,
+                            visit = visit,
+                            wide = false,
+                            onBack = {},
+                            backLabel = R.string.back,
+                            page = page,
+                            saveLauncher = saveLauncher,
+                        )
+                    }
+                }
+
+                compose.waitUntil(5_000) {
+                    compose
+                        .onAllNodes(hasText("Source unavailable"))
+                        .fetchSemanticsNodes()
+                        .isNotEmpty()
+                }
+                assertNull(model.observePreview(slidesId).value?.item)
+                compose.onNodeWithTag("artifact_preview_title").assertDoesNotExist()
+                val previewBounds =
+                    compose.onNodeWithTag("artifact_preview").getUnclippedBoundsInRoot()
+                val toolbarBounds =
+                    compose.onNodeWithTag("artifact_image_toolbar").getUnclippedBoundsInRoot()
+                val surfaceBounds =
+                    compose.onNodeWithTag("artifact_preview_surface").getUnclippedBoundsInRoot()
+                assertEquals(previewBounds.left, surfaceBounds.left)
+                assertEquals(previewBounds.right, surfaceBounds.right)
+                assertEquals(toolbarBounds.bottom, surfaceBounds.top)
+                assertEquals(previewBounds.bottom, surfaceBounds.bottom)
+            } finally {
+                compose.runOnUiThread { viewModels.clear() }
+            }
+        }
+    }
+
+    @Test
+    fun standaloneAvatarVideoUsesAvatarFallbackAccessibilityLabelWhenTitleBlank() {
+        val avatar = ArtifactItem("avatar-2", "", ArtifactKind.Avatar, null)
+        val preview = ArtifactPreviewState(avatar.id, avatar)
+        compose.setContent {
+            OkouTheme(false) {
+                VideoViewerPage(
+                    preview = preview,
+                    model = null,
+                    description = "",
+                    modifier = Modifier.fillMaxSize(),
+                    active = true,
+                    paging = false,
+                    autoPlay = false,
+                    focusForPaging = true,
+                )
+            }
+        }
+
+        compose.onNodeWithContentDescription("Avatar").assertExists()
+        compose.onNodeWithContentDescription("Video").assertDoesNotExist()
     }
 }
