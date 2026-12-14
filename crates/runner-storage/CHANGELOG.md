@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.34](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.33...runner-storage-v0.13.34) (2026-12-14)
+
+
+### Performance Improvements
+
+* **runner:** execute disjoint storage batches concurrently in guest ([#56139](https://github.com/okou-ai/okou/issues/56139)) ([783baac](https://github.com/okou-ai/okou/commit/783baac1eae2e05f0c332500afde8ebb9af819dd))
+
 ## [0.13.33](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.32...runner-storage-v0.13.33) (2026-12-13)
 
 
