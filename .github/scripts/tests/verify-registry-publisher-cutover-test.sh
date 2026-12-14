@@ -63,3 +63,17 @@ for origin in https://api.vm0.ai https://api.okou.ai; do
   grep -F "${origin} does not serve the native presentation reader" "$root/failed.err" >/dev/null
 done
 echo "PASS PPTX publication requires native-aware readers on both API domains without tightening HTML publication"
+
+run_gate "" "" "" website >"$root/website-success"
+for origin in https://api.vm0.ai https://api.okou.ai; do
+  if run_gate "$origin" "" "" website >"$root/failed.out" 2>"$root/failed.err"; then
+    echo "FAIL: website publication accepted an old reader on $origin" >&2
+    exit 1
+  fi
+  grep -F "${origin} does not serve the independent Registry reader" "$root/failed.err" >/dev/null
+done
+if run_gate "" "" "" pdf >"$root/failed.out" 2>"$root/failed.err"; then
+  echo "FAIL: publication accepted an unsupported format" >&2
+  exit 1
+fi
+echo "PASS website publication uses the independent reader floor and unknown formats are rejected"

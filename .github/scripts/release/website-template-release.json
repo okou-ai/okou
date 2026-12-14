@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "repository": "okou-ai/Template-artifact",
+    "ref": "main",
+    "directory": "Template-Website"
+  },
+  "deferredTemplates": [
+    "black-slabs",
+    "blueprint-grid",
+    "coastal-hotel",
+    "dot-matrix",
+    "frame-stack",
+    "frosted-scatter",
+    "gallery-wall",
+    "glass-bloom",
+    "serif-stack",
+    "sticker-pop",
+    "warm-cards"
+  ],
+  "templates": [
+    {
+      "slug": "culture-stickerbomb",
+      "resourceId": "template:culture-stickerbomb",
+      "storageId": "1e705452-a7b9-5263-a911-b22745f28cc9"
+    }
+  ]
+}
