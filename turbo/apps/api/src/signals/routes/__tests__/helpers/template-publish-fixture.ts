@@ -15,6 +15,7 @@ import type { TestContext } from "../../../../__tests__/test-context";
 import { nowDate } from "../../../../lib/time";
 import type { ApiTestUser } from "./api-bdd";
 import { createChatFilesBddApi } from "./api-bdd-chat-files";
+import { mockR2BundleSigning } from "./execution-content-bundle";
 
 /**
  * The S3 double and upload walk that publishing a compiled template needs.
@@ -99,6 +100,7 @@ export function tarGz(
 }
 
 export function installS3Fixture(context: TestContext) {
+  mockR2BundleSigning();
   const objects = new Map<string, StoredObject>();
   const multipartUploads = new Map<
     string,
