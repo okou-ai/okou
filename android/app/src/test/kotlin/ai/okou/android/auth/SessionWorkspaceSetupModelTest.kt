@@ -727,4 +727,58 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
             assertEquals(2, membershipCalls)
         }
     }
+
+    @Test
+    fun workspaceCreationForbiddenPersistsAcrossChooserRefreshAndSwitchUntilNewSignIn() {
+        val auth = TestAuthentication()
+        auth.canCreateWorkspaceValue = true
+        auth.createWorkspaceAction = { _, _, _ -> throw WorkspaceCreationForbiddenException() }
+        check(auth) { model, _ ->
+            runCurrent()
+            assertEquals(SessionStage.Ready, model.uiState.value.stage)
+            assertTrue(model.uiState.value.canCreateWorkspace)
+
+            model.createWorkspace(model.uiState.value.generation)
+            runCurrent()
+            assertFalse(model.uiState.value.canCreateWorkspace)
+
+            model.refreshWorkspaceChooser(model.uiState.value.generation)
+            runCurrent()
+            assertFalse(model.uiState.value.canCreateWorkspace)
+
+            model.chooseWorkspace("org-b", model.uiState.value.generation)
+            runCurrent()
+            assertEquals("org-b", model.uiState.value.ready?.identity?.workspaceId)
+            assertFalse(model.uiState.value.canCreateWorkspace)
+
+            auth.state.value = testAuthenticationState("user-a", "session-b", "org-a")
+            runCurrent()
+            assertEquals(SessionStage.Ready, model.uiState.value.stage)
+            assertTrue(model.uiState.value.canCreateWorkspace)
+        }
+    }
+
+    @Test
+    fun emptyEntryCheckReevaluatesWorkspaceCreationEligibilityAfterForbiddenAutoCreate() {
+        val auth = TestAuthentication(testAuthenticationState(workspace = null))
+        auth.available = emptyList()
+        auth.canCreateWorkspaceValue = true
+        auth.createWorkspaceAction = { _, _, _ -> throw WorkspaceCreationForbiddenException() }
+        check(auth) { model, _ ->
+            runCurrent()
+            val denied = model.uiState.value
+            assertEquals(SessionStage.ChooseWorkspace, denied.stage)
+            assertFalse(denied.canCreateWorkspace)
+
+            auth.refreshAction = { auth.canCreateWorkspaceValue = false }
+            model.retry(denied.generation)
+            runCurrent()
+            assertFalse(model.uiState.value.canCreateWorkspace)
+
+            auth.refreshAction = { auth.canCreateWorkspaceValue = true }
+            model.retry(model.uiState.value.generation)
+            runCurrent()
+            assertTrue(model.uiState.value.canCreateWorkspace)
+        }
+    }
 }
