@@ -48,7 +48,8 @@ import {
 } from "../okou-page/recent-workflows.ts";
 
 type WorkflowDetailActionDialog = "copy" | "delete" | null;
-export type WorkflowDetailTab = "automations" | "instructions" | "info";
+export type WorkflowDetailTab =
+  "automations" | "visualization" | "instructions" | "info";
 export type WorkflowFilter = "all" | "private" | "public";
 export type WorkflowAutomationFilter = "all" | "automated" | "without";
 export type WorkflowSortMode = "next-run" | "alphabetical" | "created";
@@ -140,6 +141,9 @@ function workflowDetailTabFromRoute(route: RouteKey | null): WorkflowDetailTab {
     case "workflowDetailAutomations": {
       return "automations";
     }
+    case "workflowDetailVisualization": {
+      return "visualization";
+    }
     case "workflowDetailInstructions": {
       return "instructions";
     }
@@ -156,11 +160,15 @@ function workflowDetailRouteForTab(
   tab: WorkflowDetailTab,
 ):
   | typeof ROUTES.workflowDetailAutomations
+  | typeof ROUTES.workflowDetailVisualization
   | typeof ROUTES.workflowDetailInstructions
   | typeof ROUTES.workflowDetailInfo {
   switch (tab) {
     case "automations": {
       return ROUTES.workflowDetailAutomations;
+    }
+    case "visualization": {
+      return ROUTES.workflowDetailVisualization;
     }
     case "instructions": {
       return ROUTES.workflowDetailInstructions;

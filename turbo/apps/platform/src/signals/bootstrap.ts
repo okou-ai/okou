@@ -372,6 +372,10 @@ const ROUTE_CONFIG = [
     setup: setupAuthSidebarPageWrapper(setupWorkflowDetailPage$),
   },
   {
+    path: ROUTES.workflowDetailVisualization,
+    setup: setupAuthSidebarPageWrapper(setupWorkflowDetailPage$),
+  },
+  {
     path: ROUTES.workflowDetailInstructions,
     setup: setupAuthSidebarPageWrapper(setupWorkflowDetailPage$),
   },

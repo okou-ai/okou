@@ -6798,11 +6798,13 @@
       "overridden": "Menggunakan versi pribadi Anda",
       "overrideHelp": "/{{name}} menggunakan salinan pribadi Anda. Anda sedang melihat definisi bersama.",
       "recapChanged": "Alur kerja telah berubah. Coba lagi.",
+      "recapEmpty": "Alur kerja ini belum memiliki ringkasan.",
       "recapFailed": "Gagal membuat ringkasan. Coba lagi.",
       "recapGenerate": "Buat ringkasan",
       "recapGenerating": "Membuat ringkasan…",
       "recapRegenerate": "Buat ulang ringkasan",
       "recapUnsaved": "Simpan atau batalkan perubahan terlebih dahulu.",
+      "recapVisualization": "Visualisasi",
       "sharedWith": "Dibagikan dengan {{workspace}}",
       "usedFor": "Digunakan untuk /{{name}}"
     }

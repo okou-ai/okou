@@ -7,7 +7,10 @@ import { screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { setupPage, click, fill } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import { findAction } from "../../okou-page/__tests__/connector-integrations-test-helpers.ts";
+import {
+  findAction,
+  queryAction,
+} from "../../okou-page/__tests__/connector-integrations-test-helpers.ts";
 import {
   completedMarkdownReply,
   createMarkdownChatFixture,
@@ -50,7 +53,7 @@ test("workflow-recap-001 renders the saved message with independent links and re
   const title = (await screen.findByText("Review requests")).closest("a");
   expect(title).toHaveAttribute(
     "href",
-    "/workflows/" + card.workflowId + "/instructions",
+    "/workflows/" + card.workflowId + "/visualization",
   );
   const gmail = screen.getAllByText("Gmail").flatMap((label) => {
     const link = label.closest("a");
@@ -188,14 +191,66 @@ test("workflow-recap-003 generates on demand and waits for unsaved instructions"
     path: "/workflows/" + work.id + "/instructions",
     featureSwitches: { [FeatureSwitchKey.WorkflowRecap]: true },
   });
+  await screen.findByLabelText("Workflow instruction");
+  expect(queryAction("button", "Generate recap")).toBeNull();
+  click(await findAction("tab", "Visualization"));
   const button = await findAction("button", "Generate recap");
+  expect(location.pathname).toBe("/workflows/" + work.id + "/visualization");
+  expect(screen.queryByLabelText("Workflow instruction")).toBeNull();
   expect(requests).toBe(0);
   click(button);
   await expect(screen.findByText("Draft replies")).resolves.toBeVisible();
   expect(requests).toBe(1);
-  await fill(screen.getByLabelText("Workflow instruction"), "Change the steps");
+  click(await findAction("tab", "Instructions"));
+  const editor = await screen.findByLabelText("Workflow instruction");
+  expect(screen.queryByText("Draft replies")).toBeNull();
+  expect(queryAction("button", "Regenerate recap")).toBeNull();
+  await fill(editor, "Change the steps");
+  click(await findAction("tab", "Visualization"));
   await expect(
     findAction("button", "Regenerate recap"),
   ).resolves.toBeDisabled();
   expect(screen.getByText("Save or discard your changes first.")).toBeVisible();
+  click(await findAction("tab", "Instructions"));
+  await expect(
+    screen.findByLabelText("Workflow instruction"),
+  ).resolves.toHaveTextContent("Change the steps");
+});
+
+test("workflow-recap-006 opens a saved visualization directly for a viewer without editing controls", async () => {
+  const work = salesWorkflow(context, { canManage: false, recap: card.recap });
+  serveWorkflows(context, () => {
+    return [work];
+  });
+  await setupPage({
+    context,
+    path: "/workflows/" + work.id + "/visualization",
+    featureSwitches: { [FeatureSwitchKey.WorkflowRecap]: true },
+  });
+  await screen.findByText("Draft replies");
+  await expect(findAction("tab", "Visualization")).resolves.toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  expect(queryAction("button", "Regenerate recap")).toBeNull();
+  expect(screen.queryByLabelText("Workflow instruction")).toBeNull();
+});
+
+test("workflow-recap-007 a visualization link still opens instructions when the switch is off", async () => {
+  const work = salesWorkflow(context, { recap: card.recap });
+  serveWorkflows(context, () => {
+    return [work];
+  });
+  await setupPage({
+    context,
+    path: "/workflows/" + work.id + "/visualization",
+    featureSwitches: { [FeatureSwitchKey.WorkflowRecap]: false },
+  });
+  await screen.findByLabelText("Workflow instruction");
+  await expect(findAction("tab", "Instructions")).resolves.toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  expect(queryAction("tab", "Visualization")).toBeNull();
+  expect(screen.queryByText("Draft replies")).toBeNull();
 });

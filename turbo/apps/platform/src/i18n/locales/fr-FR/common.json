@@ -6912,11 +6912,13 @@
       "overridden": "Remplacé pour vous",
       "overrideHelp": "/{{name}} utilise votre copie privée. Vous consultez la définition partagée.",
       "recapChanged": "Le workflow a changé. Réessayez.",
+      "recapEmpty": "Ce workflow n’a pas encore de résumé.",
       "recapFailed": "Impossible de générer le résumé. Réessayez.",
       "recapGenerate": "Générer un résumé",
       "recapGenerating": "Génération du résumé…",
       "recapRegenerate": "Régénérer le résumé",
       "recapUnsaved": "Enregistrez ou annulez d’abord vos modifications.",
+      "recapVisualization": "Visualisation",
       "sharedWith": "Partagé avec {{workspace}}",
       "usedFor": "Utilisé pour /{{name}}"
     }

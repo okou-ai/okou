@@ -6828,11 +6828,13 @@
       "overridden": "Overridden for you",
       "overrideHelp": "/{{name}} uses your private copy. You are viewing the shared definition.",
       "recapChanged": "The workflow changed. Please try again.",
+      "recapEmpty": "This workflow doesn’t have a recap yet.",
       "recapFailed": "Couldn’t generate the recap. Please try again.",
       "recapGenerate": "Generate recap",
       "recapGenerating": "Generating recap…",
       "recapRegenerate": "Regenerate recap",
       "recapUnsaved": "Save or discard your changes first.",
+      "recapVisualization": "Visualization",
       "sharedWith": "Shared with {{workspace}}",
       "usedFor": "Used for /{{name}}"
     }

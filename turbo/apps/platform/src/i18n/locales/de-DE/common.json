@@ -6830,11 +6830,13 @@
       "overridden": "Für dich überschrieben",
       "overrideHelp": "/{{name}} verwendet deine private Kopie. Du siehst die geteilte Definition.",
       "recapChanged": "Der Workflow wurde geändert. Bitte erneut versuchen.",
+      "recapEmpty": "Für diesen Workflow gibt es noch keine Zusammenfassung.",
       "recapFailed": "Zusammenfassung konnte nicht erstellt werden. Bitte erneut versuchen.",
       "recapGenerate": "Zusammenfassung erstellen",
       "recapGenerating": "Zusammenfassung wird erstellt…",
       "recapRegenerate": "Zusammenfassung neu erstellen",
       "recapUnsaved": "Änderungen zuerst speichern oder verwerfen.",
+      "recapVisualization": "Visualisierung",
       "sharedWith": "Mit {{workspace}} geteilt",
       "usedFor": "Verwendet für /{{name}}"
     }

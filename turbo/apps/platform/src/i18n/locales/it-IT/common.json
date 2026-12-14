@@ -6912,11 +6912,13 @@
       "overridden": "Sostituito per te",
       "overrideHelp": "/{{name}} usa la tua copia privata. Stai visualizzando la definizione condivisa.",
       "recapChanged": "Il flusso di lavoro è cambiato. Riprova.",
+      "recapEmpty": "Questo flusso di lavoro non ha ancora un riepilogo.",
       "recapFailed": "Impossibile generare il riepilogo. Riprova.",
       "recapGenerate": "Genera riepilogo",
       "recapGenerating": "Generazione in corso…",
       "recapRegenerate": "Rigenera riepilogo",
       "recapUnsaved": "Prima salva o annulla le modifiche.",
+      "recapVisualization": "Visualizzazione",
       "sharedWith": "Condiviso con {{workspace}}",
       "usedFor": "Usato per /{{name}}"
     }

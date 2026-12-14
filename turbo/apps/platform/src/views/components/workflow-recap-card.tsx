@@ -193,7 +193,7 @@ export function WorkflowRecapView({
     <ChatCard className="flex w-full min-w-0 flex-col gap-4 p-4 text-sm leading-5 wrap-anywhere text-foreground @sm:p-5">
       {source === "chat" && workflowId ? (
         <Link
-          pathname={ROUTES.workflowDetailInstructions}
+          pathname={ROUTES.workflowDetailVisualization}
           options={{ pathParams: { workflowId } }}
           className="flex items-center gap-3 text-foreground no-underline hover:text-primary"
         >
