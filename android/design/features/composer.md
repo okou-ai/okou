@@ -483,6 +483,36 @@ and the existing explicit system playback action unchanged.
 Other cards show file type, name and size and open appropriate preview or
 system video playback.
 
+### Pasting, IME media, and dropping attachments
+
+The shared chat composer accepts rich content across New Chat, existing chats,
+reply forks, and For You via Android `ReceiveContent`: long-press Paste
+(including media-only clips), hardware `Ctrl+V`, IME `commitContent` (such as
+stickers and GIFs), and Drag & Drop.
+
+- Accept external `content://` payloads (images, videos, audio, PDFs, and
+  documents) using the same external-URI boundary as system share. Reject
+  `file://` URIs, own-app providers, intents, unreadable providers, and
+  non-streamable cursor URIs that expose no concrete stream type.
+- Leave incoming content untouched whenever editing is locked or attachments
+  are unavailable for the current composer surface.
+- Leave plain text and `http(s)` links to normal text editing. For mixed clips
+  combining text with accepted files (multi-item clips or single items carrying
+  distinct text alongside a URI), attach the files and pass the remaining text
+  through to normal insertion. When all clip items are consumed as attachments,
+  preserve the existing draft text and selection.
+- Copy incoming attachment bytes into local staging immediately on IO,
+  independent of network upload concurrency, while holding the platform
+  transferable content until copying finishes so short-lived clipboard, IME,
+  and drag grants survive slow uploads or workspace preparation. Attachments
+  staged while the workspace is preparing automatically upload once workspace
+  readiness completes.
+- Resolve concrete MIME types from the provider (`getType`, `getStreamTypes`),
+  unambiguous clip metadata, zero-allocation image header inspection on staged
+  bytes when needed, or filename extension (falling back to
+  `application/octet-stream`), and safely normalize missing or mismatched
+  attachment filenames and extensions.
+
 A tap can open a preview only while the same draft remains interactive.
 If another page or Share selection takes over before the preview opens,
 discard the tap. Returning to the draft can restore an already open file
@@ -787,3 +817,14 @@ position throughout.
   that upload once workspace verification completes, deferred application when
   a first send inside or outside a Project is in flight, inline failure for
   oversized or unreadable external files, and safe no-op for empty or rejected shares.
+- In New Chat, an existing chat, a reply fork, and For You, paste a media-only
+  clipboard item, paste mixed text plus a file, insert media through an IME,
+  and drop external files onto the composer. Verify attached cards appear in
+  order, mixed text still inserts without leaking raw `content://` URIs,
+  media-only clips preserve existing text and selection, locked composers and
+  rejected URIs (`file://`, own-app providers, intents, non-streamable cursor
+  URIs) leave the draft unchanged, and items pasted during workspace
+  preparation stage locally and auto-upload once workspace readiness completes.
+  Verify inline `@mention` highlighting, boundary snapping, single-Backspace
+  deletion, `/` workflow suggestions, IME composition, and draft/selection
+  restoration retain parity under `TextFieldState`.

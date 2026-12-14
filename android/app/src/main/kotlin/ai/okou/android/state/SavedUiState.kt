@@ -1949,25 +1949,94 @@ private fun rememberRecentPageState(limit: Int, saveOnlyOpened: Boolean = false)
 }
 
 internal class JournalEditor(
-    val value: TextFieldValue,
-    private val updateNative: (TextFieldValue) -> Unit,
+    val state: TextFieldState,
 ) {
-    private var lastInputText = value.text
+    internal var attached = false
+    internal var hydrated = false
+    internal var externalRevision = 0
+        private set
 
-    fun replace(input: TextFieldValue) {
-        // The native field has not received this programmatic value yet. Pending selection
-        // and composing callbacks still carry the last native text, not a new text edit.
-        updateNative(input)
+    private var lastSyncedText: String? = null
+
+    val text: String
+        get() = state.text.toString()
+
+    val selection: TextRange
+        get() = state.selection
+
+    val composition: TextRange?
+        get() = state.composition
+
+    fun recordCommittedText(text: String) {
+        lastSyncedText = text
     }
 
-    fun edit(input: TextFieldValue): Boolean {
-        // Several input events can arrive before the next composition.
-        val changed = input.text != lastInputText
-        lastInputText = input.text
-        updateNative(input)
-        return changed
+    fun replace(text: String, selection: TextRange = TextRange(text.length)) {
+        val clamped = clampSelection(selection, text.length)
+        state.edit {
+            replace(0, length, text)
+            this.selection = clamped
+        }
+        lastSyncedText = text
     }
+
+    fun select(selection: TextRange) {
+        val clamped = clampSelection(selection, state.text.length)
+        if (state.selection == clamped) return
+        state.edit { this.selection = clamped }
+    }
+
+    internal fun hydrate(text: String, saved: IntArray?, replacementSelection: TextRange) {
+        if (hydrated) return
+        hydrated = true
+        lastSyncedText = text
+        val current = state.text.toString()
+        if (current == text && text.isNotEmpty()) return
+        val restored =
+            if (
+                saved != null &&
+                    saved.size == 4 &&
+                    saved[2] == text.length &&
+                    saved[3] == text.hashCode()
+            ) {
+                TextRange(
+                    saved[0].coerceIn(0, text.length),
+                    saved[1].coerceIn(0, text.length),
+                )
+            } else {
+                clampSelection(replacementSelection, text.length)
+            }
+        if (current != text || state.selection != restored) {
+            if (current != text) externalRevision++
+            state.edit {
+                replace(0, length, text)
+                selection = restored
+            }
+        }
+    }
+
+    internal fun adoptExternal(text: String, replacementSelection: TextRange) {
+        if (text == lastSyncedText) return
+        lastSyncedText = text
+        externalRevision++
+        if (state.text.toString() == text) return
+        val clamped = clampSelection(replacementSelection, text.length)
+        state.edit {
+            replace(0, length, text)
+            selection = clamped
+        }
+    }
+
+    private fun clampSelection(selection: TextRange, length: Int): TextRange =
+        TextRange(selection.start.coerceIn(0, length), selection.end.coerceIn(0, length))
 }
+
+private class SavedJournalSelection(
+    val state: TextFieldState,
+    var text: String,
+    var replacementSelection: TextRange,
+    val restored: IntArray?,
+)
 
 /** Wait for journal hydration before consuming the restored native selection. */
 @Composable
@@ -1976,45 +2045,46 @@ internal fun rememberJournalEditor(
     target: Any = Unit,
     replacementSelection: TextRange = TextRange(text?.length ?: 0),
 ): JournalEditor {
-    var openingInput by remember(target) { mutableStateOf(TextFieldValue()) }
-    if (text == null) return JournalEditor(openingInput) { openingInput = it }
-    var native by
+    val editor = remember(target) { JournalEditor(TextFieldState()) }
+    if (text == null) {
+        SideEffect { editor.attached = true }
+        return editor
+    }
+    val saved =
         rememberSaveable(
             target,
-            stateSaver =
-                listSaver<TextFieldValue, Int>(
-                    save = {
-                        val selection = if (it.text == text) it.selection else replacementSelection
-                        listOf(selection.start, selection.end, text.length, text.hashCode())
+            saver =
+                listSaver(
+                    save = { holder ->
+                        val current = holder.text
+                        val selection =
+                            if (holder.state.text.toString() == current) holder.state.selection
+                            else holder.replacementSelection
+                        listOf(selection.start, selection.end, current.length, current.hashCode())
                     },
-                    restore = {
-                        openingInput.takeIf { input -> input.text == text && text.isNotEmpty() }
-                            ?: if (
-                                it.size == 4 && it[2] == text.length && it[3] == text.hashCode()
-                            ) {
-                                TextFieldValue(
-                                    text,
-                                    TextRange(
-                                        it[0].coerceIn(0, text.length),
-                                        it[1].coerceIn(0, text.length),
-                                    ),
-                                )
-                            } else {
-                                TextFieldValue(text, replacementSelection)
-                            }
+                    restore = { ints ->
+                        SavedJournalSelection(
+                            editor.state,
+                            text,
+                            replacementSelection,
+                            ints.takeIf { it.size == 4 }?.toIntArray(),
+                        )
                     },
                 ),
         ) {
-            mutableStateOf(
-                openingInput.takeIf { it.text == text }
-                    ?: TextFieldValue(text, replacementSelection),
-            )
+            SavedJournalSelection(editor.state, text, replacementSelection, null)
         }
-    val presented = if (native.text == text) native else TextFieldValue(text, replacementSelection)
-    SideEffect {
-        if (native.text != text) native = presented
+    saved.text = text
+    saved.replacementSelection = replacementSelection
+    if (!editor.attached && !editor.hydrated) {
+        editor.hydrate(text, saved.restored, replacementSelection)
     }
-    return JournalEditor(presented) { native = it }
+    SideEffect {
+        editor.attached = true
+        if (!editor.hydrated) editor.hydrate(text, saved.restored, replacementSelection)
+        else editor.adoptExternal(text, replacementSelection)
+    }
+    return editor
 }
 
 @Composable

@@ -33,6 +33,7 @@ class ChatComposerModel(
     projectExpansion: ProjectExpansionModel? = null,
 ) : ViewModel() {
     internal val acceptsAttachments = service?.attachmentService != null
+    internal val canStageAttachments = service == null || service.attachmentService != null
     internal val mentionSource =
         chatList
             ?.uiState
@@ -186,6 +187,13 @@ class ChatComposerModel(
         file: File,
         filename: String,
     ): Boolean = owner.addCapturedPhoto(connection, draftKey, source, file, filename)
+
+    internal fun addAttachmentSources(
+        draftKey: String,
+        source: String,
+        incoming: List<IncomingAttachmentSource>,
+        replacing: String? = null,
+    ) = owner.addAttachmentSources(connection, draftKey, source, incoming, replacing)
 
     internal fun removeAttachment(key: String) = owner.removeAttachment(connection, key)
 
