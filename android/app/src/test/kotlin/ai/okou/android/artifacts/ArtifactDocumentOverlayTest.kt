@@ -77,6 +77,15 @@ class ArtifactDocumentOverlayTest {
             0,
         )
 
+    private fun createOverlayModel(
+        parent: ArtifactCatalogModel,
+        visit: ArtifactPreviewVisit,
+    ): ArtifactCatalogModel =
+        ViewModelProvider(
+            compose.activity,
+            viewModelFactory { initializer { parent.documentOverlayModel(visit) } },
+        )["document-overlay", ArtifactCatalogModel::class.java]
+
     private fun withLoadedSummary(
         markdown: String = "~~~kotlin\n${(1..16).joinToString("\n") { "val item$it = $it" }}\n~~~",
         block: (ArtifactCatalogModel, ArtifactApiFixture) -> Unit,
@@ -278,7 +287,7 @@ class ArtifactDocumentOverlayTest {
                         checklistVisit,
                     ),
                 )
-                rootModel.documentOverlayModel(checklistVisit).apply {
+                createOverlayModel(rootModel, checklistVisit).apply {
                     setActive(true, showCatalog = false)
                     select(fixture.checklist.id)
                 }
@@ -576,7 +585,7 @@ class ArtifactDocumentOverlayTest {
                     ?.markdown != null
             }
             val overlayModel = compose.runOnUiThread {
-                model.documentOverlayModel(documentVisit(fixture.checklist.id)).apply {
+                createOverlayModel(model, documentVisit(fixture.checklist.id)).apply {
                     setActive(true, showCatalog = false)
                     select(fixture.checklist.id, sourceChatId = CHAT_IN_PROJECT)
                 }
@@ -654,7 +663,7 @@ class ArtifactDocumentOverlayTest {
                 )
 
                 val overlayModel = compose.runOnUiThread {
-                    model.documentOverlayModel(documentVisit(fixture.checklist.id)).apply {
+                    createOverlayModel(model, documentVisit(fixture.checklist.id)).apply {
                         setActive(true, showCatalog = false)
                         select(fixture.checklist.id, sourceChatId = CHAT_IN_PROJECT)
                     }
