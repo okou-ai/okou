@@ -88,6 +88,7 @@ function ComposerDeviceRow({
         )}
       </div>
       {desktop &&
+        desktop.supportsRemoteDesktop !== false &&
         (device.ownerAccess ||
           deviceAccessAllowed(device, time, "desktop")) && (
           <PopoverClose

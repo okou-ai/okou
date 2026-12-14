@@ -77,7 +77,11 @@ const create$ = command(async ({ get, set }, signal: AbortSignal) => {
   const result = await set(
     mutateProject$,
     owner,
-    { kind: "created", ...body.data },
+    {
+      kind: "created",
+      ...body.data,
+      browserSession: owner.tokenType === "session",
+    },
     signal,
   );
   if (result !== "written") {

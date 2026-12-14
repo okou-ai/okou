@@ -916,7 +916,6 @@ function useDeviceLinks(device: RemoteDeviceDirectoryItem, menu = false) {
     return item.kind === "desktop" && item.supportsTerminal;
   });
   const desktopLink = desktop &&
-    !(menu && device.services && device.sharedWithMe) &&
     (device.ownerAccess || deviceAccessAllowed(device, now(), "desktop")) && (
       <DeviceLink
         menu={menu}

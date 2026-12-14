@@ -108,6 +108,8 @@ const sharedDevices$ = command(
         displayName: computerUseHosts.displayName,
         lastSeenAt: computerUseHosts.lastSeenAt,
         capabilities: computerUseHosts.supportedCapabilities,
+        sessionId: computerUseHosts.sessionId,
+        appVersion: computerUseHosts.appVersion,
         grant: remoteMemberGrants,
       })
       .from(computerUseHosts)
@@ -144,6 +146,7 @@ const sharedDevices$ = command(
           id: host.id,
           displayName: host.displayName,
           sharedWithMe: true,
+          ...(!runActive ? browserFeatures(host.capabilities) : {}),
           managed: true,
           services,
           accessAllowed: services.some((policy) => {
@@ -156,7 +159,10 @@ const sharedDevices$ = command(
               displayName: host.displayName,
               kind: "desktop",
               lastSeenAt: host.lastSeenAt.toISOString(),
-              supportsRemoteDesktop: false,
+              supportsRemoteDesktop:
+                !runActive &&
+                host.capabilities.includes(NODE_TUNNEL_CAPABILITY) &&
+                screenSharing(host.sessionId, host.appVersion),
               ...terminalFeatures(host.capabilities, runActive),
               sshDependencyIds: [],
             },
@@ -185,16 +191,14 @@ function terminalFeatures(
     : {};
 }
 
-function ownerFeatures(capabilities: readonly string[] | undefined) {
+function browserFeatures(capabilities: readonly string[] | undefined) {
   if (!capabilities?.includes(NODE_TUNNEL_CAPABILITY)) {
     return {};
   }
-  const supportsResources = capabilities.includes(NODE_RESOURCES_CAPABILITY);
-  // Earlier shareable nodes reject the owner bit on managed relays.
-  if (!supportsResources && capabilities.includes(REMOTE_SHARE_CAPABILITY)) {
-    return {};
-  }
-  return { ownerAccess: true, supportsResources };
+  return {
+    ownerAccess: true,
+    supportsResources: capabilities.includes(NODE_RESOURCES_CAPABILITY),
+  };
 }
 
 function directoryAccess(
@@ -243,7 +247,7 @@ function directoryDevice(
     supported === true && screenSharing(row.sessionId, row.appVersion);
   const node = row.sessionId && isNodeHostSessionId(row.sessionId);
   const managed = node && row.capabilities?.includes(REMOTE_SHARE_CAPABILITY);
-  const features = ownerFeatures(row.capabilities);
+  const features = browserFeatures(row.capabilities);
   const unified = node === false;
   const services =
     kind === "desktop"

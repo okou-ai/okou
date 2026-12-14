@@ -2995,9 +2995,6 @@
       "open": "打开工作流 {{title}}"
     },
     "workspace": {
-      "allowAccessPrompt": "批准 1 小时设备访问权限即可浏览文件夹。",
-      "allowForOneHour": "允许 1 小时",
-      "allowingAccess": "批准中…",
       "back": "返回",
       "browseFailed": "无法加载文件夹。",
       "browseTimeout": "读取文件夹超时。",
@@ -5297,7 +5294,7 @@
     "shared": "已分享",
     "shareDevice": "分享电脑",
     "sharedWithMe": "分享给我的",
-    "sharingHelp": "成员可自行授权自己的 Agent 在这台电脑上执行命令、访问文件和转发这台电脑能访问的任意 TCP 端口。只有你能管理分享。 成员可以打开本地 Shell，查看、接管或结束现有终端。 撤权后，所有聊天都无法新建连接。已有 WebRTC 直连可能继续保持。",
+    "sharingHelp": "成员可通过 VNC 查看并控制桌面。成员可自行授权自己的 Agent 在这台电脑上执行命令、访问文件和转发这台电脑能访问的任意 TCP 端口。只有你能管理分享。 成员可以打开本地 Shell，查看、接管或结束现有终端。 撤权后，所有聊天都无法新建连接。已有 WebRTC 直连可能继续保持。",
     "slow": "延迟高",
     "specificMembers": "指定成员",
     "title": "远程设备",

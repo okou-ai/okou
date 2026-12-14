@@ -1105,7 +1105,7 @@ test("the owner can select a workspace member without granting any service", asy
   ]);
 });
 
-async function setupSharedMachine(terminal: boolean) {
+async function setupSharedMachine(terminal: boolean, desktop = false) {
   context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
     return respond(200, { enabled: [FeatureSwitchKey.WebTerminal] });
   });
@@ -1119,6 +1119,7 @@ async function setupSharedMachine(terminal: boolean) {
           accessAllowed: false,
           accessExpiresAt: null,
           sharedWithMe: true,
+          ownerAccess: desktop,
           managed: true,
           services: [{ service: "exec", action: "ask", expiresAt: null }],
           connections: [
@@ -1127,7 +1128,7 @@ async function setupSharedMachine(terminal: boolean) {
               kind: "desktop",
               displayName: "Shared machine",
               lastSeenAt: null,
-              supportsRemoteDesktop: false,
+              supportsRemoteDesktop: desktop,
               supportsTerminal: terminal,
               sshDependencyIds: [],
             },
@@ -1161,6 +1162,19 @@ test("a shared machine with a terminal keeps only the terminal action in its men
   expect(items).toHaveLength(1);
   expect(items[0]).toHaveAccessibleName("Terminal");
   expect(within(menu).queryByRole("separator")).not.toBeInTheDocument();
+});
+
+test("a recipient can open the shared desktop and terminal without agent permissions", async () => {
+  const user = await setupSharedMachine(true, true);
+  await user.click(screen.getByLabelText("More options for Shared machine"));
+  const items = queryAllByRoleFast("menuitem", await screen.findByRole("menu"));
+  expect(items).toHaveLength(2);
+  expect(items[0]).toHaveAccessibleName("View desktop");
+  expect(items[0]).toHaveAttribute(
+    "href",
+    `/connectors?scope=remote-control&desktop=${deviceId}&sidebar=1`,
+  );
+  expect(items[1]).toHaveAccessibleName("Terminal");
 });
 
 function mockResourceDirectory() {
