@@ -4,6 +4,7 @@ import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.HISTORY_LAST_EVENT
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.api.ApiFailure
 import java.util.UUID
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -323,6 +324,69 @@ internal class ConversationHistoryKeyedObservationTest : ConversationHistoryTest
                     assertTrue(model.unavailableThreads.value.isEmpty())
                 } finally {
                     job.cancel()
+                }
+            } finally {
+                model.close()
+                lease.close()
+            }
+        }
+
+    @Test
+    fun switchingAwayFromInitialReadFailurePreservesInitialReadFailedForInactiveObserver() =
+        runTest(timeout = 15.seconds) {
+            val service =
+                Service().apply {
+                    rowsRead = { threadId, cursor ->
+                        if (threadId == CHAT_PERSONAL) {
+                            throw ApiFailure.Http(400, null, "bad request", null)
+                        } else if (cursor.seqId == 0L) {
+                            HistoryPage(
+                                listOf(
+                                    row(
+                                        id = HISTORY_LAST_EVENT,
+                                        seq = 37,
+                                        thread = threadId,
+                                        payload = """{"content":"reply-$threadId"}""",
+                                    ),
+                                ),
+                                HistoryCursor(HISTORY_LAST_EVENT, 37),
+                                false,
+                            )
+                        } else {
+                            HistoryPage(emptyList(), cursor, false)
+                        }
+                    }
+                }
+            val lease = cache().open(identity) { true }
+            val model =
+                ConversationHistoryModel(
+                    service,
+                    lease,
+                    backgroundScope,
+                    { true },
+                    {},
+                    {},
+                    StandardTestDispatcher(testScheduler),
+                )
+            try {
+                val firstStates = mutableListOf<ConversationUiState>()
+                val collectFirst =
+                    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                        model.observe(CHAT_PERSONAL).collect { firstStates += it }
+                    }
+                try {
+                    model.open(thread(CHAT_PERSONAL))
+                    model.observe(CHAT_PERSONAL).first { it.phase == HistoryPhase.Failed }
+                    assertTrue(firstStates.last().initialReadFailed)
+
+                    model.open(thread(CHAT_IN_PROJECT))
+                    model.observe(CHAT_IN_PROJECT).first { it.phase == HistoryPhase.Ready }
+                    runCurrent()
+
+                    assertEquals(HistoryPhase.Failed, firstStates.last().phase)
+                    assertTrue(firstStates.last().initialReadFailed)
+                } finally {
+                    collectFirst.cancel()
                 }
             } finally {
                 model.close()

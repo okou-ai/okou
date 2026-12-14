@@ -343,9 +343,9 @@ internal fun Modifier.artifactReturnRowFocus(
 ): Modifier =
     then(PreserveReturnRowPosition).focusRequester(requester).onFocusChanged {
         if (!it.hasFocus && request.refreshRow?.key == rowKey) {
-            val latest = model?.state?.value
+            val latest = model?.observeCatalog(query)?.value
             // A row removed by refresh still needs a focus handoff.
-            if (latest?.query == query && latest.page?.items?.any { it.id == rowKey } == true) {
+            if (latest?.page?.items?.any { it.id == rowKey } == true) {
                 returnFocus.finish(request)
             }
         }

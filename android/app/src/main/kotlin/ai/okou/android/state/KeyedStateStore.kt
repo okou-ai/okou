@@ -20,6 +20,8 @@ internal class KeyedStateStore<K, V>(private val snapshot: (K) -> V) {
 
     fun observe(key: K): StateFlow<V> = Observed(key)
 
+    fun mountedValue(key: K): V? = synchronized(lock) { entries[key]?.flow }?.value
+
     fun publish(key: K, value: V) {
         val flow = synchronized(lock) { entries[key]?.flow } ?: return
         flow.value = value

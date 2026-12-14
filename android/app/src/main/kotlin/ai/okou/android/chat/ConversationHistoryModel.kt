@@ -170,6 +170,7 @@ class ConversationHistoryModel(
                 if (state.detail != null && state.detailPhase == ChatReadPhase.Ready)
                     ChatReadPhase.Ready
                 else ChatReadPhase.Idle,
+            initialReadFailed = transcript == null && state.initialReadFailed,
         )
     }
 
