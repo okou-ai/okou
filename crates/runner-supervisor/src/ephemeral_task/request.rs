@@ -100,6 +100,13 @@ impl PreparedRequest {
 }
 
 fn prepare_rule(rule: RequestEgressRule) -> Result<EphemeralEgressRule, PreflightError> {
+    if rule.path_prefixes.as_ref().is_some_and(Vec::is_empty)
+        || rule.exact_paths.as_ref().is_some_and(Vec::is_empty)
+    {
+        return Err(PreflightError::Invalid);
+    }
+    let path_prefixes = rule.path_prefixes.unwrap_or_default();
+    let exact_paths = rule.exact_paths.unwrap_or_default();
     if !firewall_hostname_policy::is_canonical_dns_hostname(&rule.host)
         || rule.port == Some(0)
         || rule.methods.is_empty()
@@ -109,9 +116,11 @@ fn prepare_rule(rule: RequestEgressRule) -> Result<EphemeralEgressRule, Prefligh
                 || HeaderName::from_bytes(method.as_bytes()).is_err()
                 || matches!(method.as_str(), "CONNECT" | "TRACE" | "TRACK")
         })
-        || rule.path_prefixes.is_empty()
-        || !rule
-            .path_prefixes
+        || (path_prefixes.is_empty() && exact_paths.is_empty())
+        || !path_prefixes
+            .iter()
+            .all(|path| valid_ephemeral_egress_path(path))
+        || !exact_paths
             .iter()
             .all(|path| valid_ephemeral_egress_path(path))
     {
@@ -145,7 +154,8 @@ fn prepare_rule(rule: RequestEgressRule) -> Result<EphemeralEgressRule, Prefligh
         host: rule.host,
         port: rule.port,
         methods: rule.methods,
-        path_prefixes: rule.path_prefixes,
+        path_prefixes,
+        exact_paths,
         inject_headers,
         strip_headers,
     })

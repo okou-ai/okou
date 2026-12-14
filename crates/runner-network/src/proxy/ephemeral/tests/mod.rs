@@ -34,7 +34,7 @@ try:
     entry = registry.lookup('10.200.0.1')
     assert entry is not None
     assert registry.admit(entry, 'api.example.com', 'GET', '/v1/usage') == (True, 0)
-    registry.finish(entry.client_ip, entry.registration, 0, 401)
+    registry.finish(entry.client_ip, entry.registration, 0, 429, retry_after_seconds=45)
     assert registry.admit(entry, 'api.example.com', 'GET', '/v1/usage') == (True, 1)
     registry.deny(entry)
     print('observed')
@@ -74,6 +74,7 @@ finally:
         port: None,
         methods: vec!["GET".into()],
         path_prefixes: vec!["/v1/usage".into()],
+        exact_paths: vec!["/v1/exact".into()],
         inject_headers: BTreeMap::from([(
             "Authorization".into(),
             Zeroizing::new("Bearer fixture".into()),
@@ -107,15 +108,22 @@ finally:
     assert_eq!(
         summary,
         EphemeralEgressSummary {
-            requests: [Some(401), None]
-                .into_iter()
-                .map(|status| EphemeralEgressObservation {
+            requests: vec![
+                EphemeralEgressObservation {
                     host: "api.example.com".into(),
                     method: "GET".into(),
                     path: "/v1/usage".into(),
-                    status,
-                })
-                .collect(),
+                    status: Some(429),
+                    retry_after_seconds: Some(45),
+                },
+                EphemeralEgressObservation {
+                    host: "api.example.com".into(),
+                    method: "GET".into(),
+                    path: "/v1/usage".into(),
+                    status: None,
+                    retry_after_seconds: None,
+                },
+            ],
             requests_truncated: false,
             denied_count: 1,
         }

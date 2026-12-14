@@ -158,3 +158,102 @@ SH
       else true end
     ' <<<"$response" >/dev/null
 }
+
+@test "preview runner enforces exactPaths ephemeral egress rules without prefix matching" {
+    local host=postman-echo.com
+    local task_id guest_command request response
+
+    task_id=$(cat /proc/sys/kernel/random/uuid)
+    guest_command=$(cat <<'SH'
+probe() {
+    reply=$(curl --disable --silent --show-error --http1.1 --max-time 6 \
+      --cacert "${SSL_CERT_FILE:?Guest CA bundle is required}" \
+      --write-out '\n%{http_code}' "$@")
+    printf '%s\n' "$reply" | jq -cs '{status: .[1], error: (.[0].error // null)}'
+}
+
+origin=$1
+probe "$origin/get?exact=1"
+probe "$origin/get/child"
+probe "$origin/get:child"
+SH
+)
+    request=$(jq -nc --arg id "$task_id" --arg host "$host" --arg command "$guest_command" '{
+      taskId: $id,
+      limits: {timeoutMs: 30000},
+      workload: {argv: ["/bin/sh", "-ec", $command, "exact-path-probes", "https://" + $host]},
+      egress: {rules: [{
+        scheme: "https",
+        host: $host,
+        port: 443,
+        methods: ["GET"],
+        exactPaths: ["/get"]
+      }]}
+    }')
+    response=$(submit_ephemeral_task "$task_id" "$request")
+
+    jq -e --arg id "$task_id" --arg host "$host" '
+      if .taskId != $id or .status != "completed" or .exitCode != 0 or .stdoutTruncated != false then
+        error("Guest exact-path probes failed: status=\(.status), exitCode=\(.exitCode), stderr=\(.stderr | @json)")
+      else . end |
+      (.stdout | split("\n") | map(select(length > 0) | fromjson)) as $probes |
+      if ($probes | length) != 3 then
+        error("Expected three exact-path probe results")
+      elif $probes[0].status != 200 then
+        error("Exact path /get should have succeeded, got: \($probes[0])")
+      elif ($probes[1:] | map({status, error})) != [
+        {status: 403, error: "ephemeral_denied"},
+        {status: 403, error: "ephemeral_denied"}
+      ] then
+        error("Subpath and colon-suffixed paths must be denied by exactPaths: \($probes[1:])")
+      elif .egress != {
+        requests: [{host: $host, method: "GET", path: "/get", status: 200}],
+        requestsTruncated: false,
+        deniedCount: 2
+      } then
+        error("Unexpected Runner exact-path egress summary: \(.egress)")
+      else true end
+    ' <<<"$response" >/dev/null
+}
+
+@test "preview runner executes guest-agent subscription-usage codex inside an ephemeral task" {
+    local task_id request response
+
+    task_id=$(cat /proc/sys/kernel/random/uuid)
+    request=$(jq -nc --arg id "$task_id" '{
+      taskId: $id,
+      limits: {timeoutMs: 18000},
+      workload: {
+        argv: [
+          "/usr/local/bin/guest-agent",
+          "subscription-usage",
+          "codex",
+          "--account-id",
+          "acct-preview-e2e",
+          "--exclude-reset-credit-details",
+          "--timeout-ms",
+          "10000"
+        ]
+      },
+      egress: {rules: []},
+      capture: {stdoutMaxBytes: 65536, stderrMaxBytes: 4096}
+    }')
+    response=$(submit_ephemeral_task "$task_id" "$request")
+
+    jq -e --arg id "$task_id" '
+      if .taskId != $id or .status != "completed" or .exitCode != 1 or
+        .stdoutTruncated != false or .stderrTruncated != false then
+        error("Unexpected ephemeral task envelope for guest-agent probe: status=\(.status), exitCode=\(.exitCode)")
+      elif .egress == null or .egress.requests != [] or .egress.requestsTruncated != false then
+        error("Unexpected egress summary when egress rules are empty: \(.egress)")
+      else . end |
+      (.stdout | fromjson) as $guest |
+      if ($guest | keys | sort) != ["failure", "provider", "snapshot", "status"] then
+        error("Guest subscription-usage JSON keys must match strict contract without schemaVersion: \($guest | keys)")
+      elif $guest.provider != "codex" or $guest.status != "error" or $guest.snapshot != null then
+        error("Expected classified error envelope from blocked preview probe: \($guest)")
+      elif ($guest.failure.code | type) != "string" or ($guest.failure.code | length) == 0 then
+        error("Expected non-empty failure code: \($guest.failure)")
+      else true end
+    ' <<<"$response" >/dev/null
+}

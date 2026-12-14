@@ -377,6 +377,7 @@ fn task_response(
                     method: request.method,
                     path: request.path,
                     status: request.status.map(u64::from),
+                    retry_after_seconds: request.retry_after_seconds,
                 })
                 .collect(),
             requests_truncated: summary.requests_truncated,

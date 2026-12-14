@@ -88,6 +88,9 @@ def owner(monkeypatch: pytest.MonkeyPatch) -> ephemeral_registry.EphemeralRegist
         {"pathPrefixes": ["/v1/../usage"]},
         {"pathPrefixes": ["/v1%252fusage"]},
         {"pathPrefixes": ["/v1/usage?"]},
+        {"pathPrefixes": []},
+        {"exactPaths": []},
+        {"exactPaths": ["/v1/../usage"]},
         {"injectHeaders": {"Authorization": "value\r\nmore"}},
         {"injectHeaders": {"Header": "a", "header": "b"}},
         {"injectHeaders": {"Trailer": "x"}},
@@ -731,3 +734,218 @@ async def test_egress_observations_are_bounded_and_keep_connect_failures(
         {"host": _HOST, "method": "GET", "path": f"/v1/usage/{index}", "status": None}
         for index in range(32)
     ]
+
+
+def test_rule_without_path_prefixes_or_exact_paths_is_rejected(
+    tmp_path: Path, owner: ephemeral_registry.EphemeralRegistry
+) -> None:
+    rule = {k: v for k, v in _RULE.items() if k != "pathPrefixes"}
+    params = _IDENTITY | {"ttlMs": 1000, "egress": {"rules": [rule]}}
+    with running_control_server(
+        runner_control.ControlServer(tmp_path, "generation-1", ephemeral_owner=owner)
+    ):
+        actual = exchange(
+            tmp_path,
+            status_request() | {"method": "ephemeral.register", "params": params},
+        )
+    assert actual["code"] == "invalid_request"
+    assert owner.lookup(CLIENT_IP) is None
+
+
+async def test_exact_paths_enforce_literal_path_and_strip_conflicting_headers(
+    owner: ephemeral_registry.EphemeralRegistry,
+    real_flow,
+    headers,
+    mitm_ctx,
+) -> None:
+    owner.register(
+        _IDENTITY
+        | {
+            "ttlMs": 1000,
+            "egress": {
+                "rules": [
+                    {
+                        "scheme": "https",
+                        "host": "chatgpt.com",
+                        "methods": ["GET"],
+                        "exactPaths": ["/backend-api/wham/usage"],
+                        "injectHeaders": {
+                            "Authorization": "Bearer real-token",
+                            "ChatGPT-Account-Id": "acct-real",
+                        },
+                        "stripHeaders": ["Cookie"],
+                    },
+                    {
+                        "scheme": "https",
+                        "host": "chatgpt.com",
+                        "methods": ["GET"],
+                        "exactPaths": ["/backend-api/wham/rate-limit-reset-credits"],
+                        "injectHeaders": {
+                            "Authorization": "Bearer real-token",
+                            "ChatGPT-Account-Id": "acct-real",
+                        },
+                        "stripHeaders": ["Cookie"],
+                    },
+                ]
+            },
+        }
+    )
+
+    with mitm_ctx():
+        allowed = real_flow(
+            client_ip=CLIENT_IP,
+            host="203.0.113.10",
+            sni="chatgpt.com",
+            path="/backend-api/wham/usage?foo=1",
+            request_body=b"",
+            request_headers=headers(
+                ("Host", "chatgpt.com"),
+                ("Content-Length", "0"),
+                ("Authorization", "Bearer guest-spoof"),
+                ("ChatGPT-Account-Id", "acct-guest"),
+                ("Cookie", "session=guest"),
+            ),
+            with_response=False,
+        )
+        allowed.client_conn.timestamp_tls_setup = 1.0
+        allowed.server_conn.state = connection.ConnectionState.CLOSED
+        assert mitm_addon.requestheaders(allowed) is None
+        await mitm_addon.request(allowed)
+        assert allowed.response is None
+        assert allowed.request.headers.get_all("Authorization") == ["Bearer real-token"]
+        assert allowed.request.headers.get_all("ChatGPT-Account-Id") == ["acct-real"]
+        assert "Cookie" not in allowed.request.headers
+        allowed.response = http.Response.make(200)
+        mitm_addon.responseheaders(allowed)
+        assert allowed.response.stream is True
+        assert mitm_addon.response(allowed) is None
+
+        denied_cases = [
+            ("chatgpt.com", "GET", "/backend-api/wham/usage/foo"),
+            ("chatgpt.com", "GET", "/backend-api/wham/usage:bar"),
+            ("chatgpt.com", "GET", "/backend-api/wham/rate-limit-reset-credits/consume"),
+            ("chatgpt.com", "POST", "/backend-api/wham/rate-limit-reset-credits/consume"),
+            ("chatgpt.com", "POST", "/backend-api/wham/usage"),
+            ("auth.openai.com", "GET", "/backend-api/wham/usage"),
+        ]
+        for host, method, path in denied_cases:
+            denied = real_flow(
+                client_ip=CLIENT_IP,
+                host=host,
+                sni=host,
+                method=method,
+                path=path,
+                request_body=b"",
+                request_headers=headers(("Host", host), ("Content-Length", "0")),
+                with_response=False,
+            )
+            denied.client_conn.timestamp_tls_setup = 1.0
+            assert mitm_addon.requestheaders(denied) is None
+            await mitm_addon.request(denied)
+            assert denied.response is not None
+            assert denied.response.status_code == 403
+            assert denied.response.json()["reason"] == "egress_denied"
+            assert "Authorization" not in denied.request.headers
+            assert "ChatGPT-Account-Id" not in denied.request.headers
+
+    summary = owner.unregister(_IDENTITY)["egress"]
+    assert summary == {
+        "requests": [
+            {
+                "host": "chatgpt.com",
+                "method": "GET",
+                "path": "/backend-api/wham/usage",
+                "status": 200,
+            }
+        ],
+        "requestsTruncated": False,
+        "deniedCount": 6,
+    }
+
+
+@pytest.mark.parametrize(
+    ("status", "retry_after_headers", "expected_seconds"),
+    [
+        (429, [("Retry-After", "0")], 0),
+        (429, [("Retry-After", "120")], 120),
+        (503, [("Retry-After", "86400")], 86400),
+        (429, [("Retry-After", "86401")], None),
+        (429, [("Retry-After", "-5")], None),
+        (429, [("Retry-After", "1.5")], None),
+        (429, [("Retry-After", "invalid")], None),
+        (429, [("Retry-After", "60"), ("Retry-After", "120")], None),
+        (200, [("Retry-After", "60")], None),
+        (401, [("Retry-After", "60")], None),
+        (429, [("Retry-After", "Wed, 21 Oct 2026 00:02:00 GMT")], 120),
+        (429, [("Retry-After", "Wednesday, 21-Oct-26 00:01:30 GMT")], 90),
+        (429, [("Retry-After", "Wed Oct 21 00:00:45 2026")], 45),
+        (429, [("Retry-After", "Tue, 21 Oct 2026 00:02:00 GMT")], None),
+        (429, [("Retry-After", "Wed, 21 Oct 2026 00:00:00 GMT")], 0),
+        (429, [("Retry-After", "Wed, 21 Oct 2026 00:00:00 UTC")], None),
+        (429, [("Retry-After", "Tue, 20 Oct 2026 23:59:59 GMT")], None),
+    ],
+)
+async def test_ephemeral_observation_records_bounded_retry_after_seconds(
+    owner: ephemeral_registry.EphemeralRegistry,
+    real_flow,
+    headers,
+    mitm_ctx,
+    monkeypatch: pytest.MonkeyPatch,
+    status: int,
+    retry_after_headers: list[tuple[str, str]],
+    expected_seconds: int | None,
+) -> None:
+    # 2026-10-21T00:00:00Z = 1792540800.0
+    fixed_epoch = 1792540800.0
+    monkeypatch.setattr(
+        ephemeral_registry,
+        "time",
+        SimpleNamespace(monotonic=lambda: 10.0, time=lambda: fixed_epoch),
+    )
+    owner.register(
+        _IDENTITY
+        | {
+            "ttlMs": 1000,
+            "egress": {
+                "rules": [
+                    {
+                        "scheme": "https",
+                        "host": _HOST,
+                        "methods": ["GET"],
+                        "exactPaths": ["/v1/credits"],
+                    }
+                ]
+            },
+        }
+    )
+    flow = real_flow(
+        client_ip=CLIENT_IP,
+        host="203.0.113.10",
+        sni=_HOST,
+        path="/v1/credits",
+        request_body=b"",
+        request_headers=headers(("Host", _HOST), ("Content-Length", "0")),
+        with_response=False,
+    )
+    flow.client_conn.timestamp_tls_setup = 1.0
+    flow.server_conn.state = connection.ConnectionState.CLOSED
+    with mitm_ctx():
+        assert mitm_addon.requestheaders(flow) is None
+        await mitm_addon.request(flow)
+        assert flow.response is None
+        flow.response = http.Response.make(status, b"", headers(*retry_after_headers))
+        mitm_addon.responseheaders(flow)
+        assert mitm_addon.response(flow) is None
+    expected_entry: dict[str, object] = {
+        "host": _HOST,
+        "method": "GET",
+        "path": "/v1/credits",
+        "status": status,
+    }
+    if expected_seconds is not None:
+        expected_entry["retryAfterSeconds"] = expected_seconds
+    assert owner.unregister(_IDENTITY)["egress"] == {
+        "requests": [expected_entry],
+        "requestsTruncated": False,
+        "deniedCount": 0,
+    }

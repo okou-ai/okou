@@ -243,7 +243,11 @@ pub mod runners {
             /// Allowed uppercase HTTP methods.
             pub methods: Vec<String>,
             /// Allowed paths with component boundary matching.
-            pub path_prefixes: Vec<String>,
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub path_prefixes: Option<Vec<String>>,
+            /// Allowed paths matched literally without descendants.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub exact_paths: Option<Vec<String>>,
             /// Host-only headers injected into matched requests.
             #[serde(default, skip_serializing_if = "Option::is_none")]
             pub inject_headers:
@@ -329,6 +333,9 @@ pub mod runners {
             pub path: String,
             /// Observed HTTP status, or null without a response.
             pub status: Option<u64>,
+            /// Optional bounded Retry-After delay in whole seconds observed on 429 or 503 responses.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub retry_after_seconds: Option<u32>,
         }
 
         /// Bounded host-side proxy observations.
