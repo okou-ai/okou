@@ -62,6 +62,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Show a default prompt in the empty web chat composer.",
     enabled: true,
   },
+  [FeatureSwitchKey.ComposerProjectPicker]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Choose a project above the new chat composer and show its location beside the collapsed automation queue in existing chats.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.ComposerTrayCategories]: {
     maintainer: "bingjie@okou.ai",
     description:

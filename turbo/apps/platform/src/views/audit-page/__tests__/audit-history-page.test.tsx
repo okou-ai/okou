@@ -142,7 +142,14 @@ const SAMPLE_EVENTS: readonly AuditEvent[] = Object.freeze([
     sessionId: null,
     requestId: null,
     source: "api.remote_devices",
-    details: { displayName: "Yuma Mac", allowed: true },
+    details: {
+      displayName: "Yuma Mac",
+      allowed: true,
+      permissions: [
+        { permission: "exec", action: "allow", expiresAt: null },
+        { permission: "fs", action: "allow", expiresAt: null },
+      ],
+    },
     occurredAt: "2026-12-09T10:06:41.000Z",
   },
   {
@@ -540,6 +547,8 @@ test("opens one page sidebar for either resource type and returns focus on close
   expect(
     within(remoteDetails).getByRole("heading", { name: "Yuma Mac" }),
   ).toBeInTheDocument();
+  expect(remoteDetails).toHaveTextContent("exec (allow)");
+  expect(remoteDetails).toHaveTextContent("fs (allow)");
   expect(remoteDetails.closest("[data-audit-layout='resource']")).toBeNull();
   await userEvent.setup().keyboard("{Escape}");
   await waitFor(() => {

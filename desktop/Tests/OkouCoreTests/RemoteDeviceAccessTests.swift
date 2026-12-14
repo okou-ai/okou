@@ -158,6 +158,26 @@ final class RemoteDeviceAccessTests: XCTestCase {
       .object(["service": .string("mac"), "action": .string("allow"), "expiresIn": .string("7d")]))
   }
 
+  func testBatchAccessKeepsIndividualDeadlinesAndDenials() throws {
+    let json = """
+      {"devices":[{"id":"mac","displayName":"Mac","accessAllowed":true,"accessExpiresAt":null,
+      "batchAccess":true,
+      "connections":[{"id":"mac","kind":"desktop","displayName":"Mac","lastSeenAt":null,"sshDependencyIds":[]}],
+      "services":[{"service":"exec","action":"allow","expiresAt":"2030-01-01T00:00:00Z"},
+      {"service":"fs","action":"deny","expiresAt":null}],
+      "resourcePolicy":{"action":"allow","expiresAt":null}}]}
+      """
+    let directory = try JSONDecoder().decode(RemoteDeviceDirectory.self, from: Data(json.utf8))
+    let state = try XCTUnwrap(RemoteDeviceAccessState.from(directory: directory, hostId: "mac"))
+    let expiry = try XCTUnwrap(RemoteDeviceAccessState.parseISO8601("2030-01-01T00:00:00Z"))
+    XCTAssertEqual(state.menuItemTitle(at: expiry.addingTimeInterval(-60)), "Agent access · Custom · 2 of 3 allowed")
+    XCTAssertEqual(state.batchLabel(at: expiry), "Custom · 1 of 3 allowed")
+    XCTAssertEqual(ServiceAccessOption.deny.requestBody(for: .fs),
+      .object(["service": .string("fs"), "action": .string("deny")]))
+    XCTAssertEqual(ServiceAccessOption.hour.requestBody(for: .all),
+      .object(["service": .string("all"), "action": .string("allow"), "expiresIn": .string("1h")]))
+  }
+
   func testResourcePolicyIsIndependentOfFileAccess() throws {
     let json = """
       {"devices":[{"id":"mac","displayName":"Mac","accessAllowed":true,"accessExpiresAt":null,

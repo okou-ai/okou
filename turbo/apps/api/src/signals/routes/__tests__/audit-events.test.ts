@@ -311,7 +311,11 @@ describe("member audit history", () => {
         actorUserId: owner.userId,
         details: {
           displayName: "Production server",
-          permission: "mac",
+          permissions: ["desktop", "exec", "forward", "fs", "resources"].map(
+            (permission) => {
+              return { permission, action: "allow", expiresAt };
+            },
+          ),
           allowed: true,
           expiresAt,
         },
@@ -339,11 +343,19 @@ describe("member audit history", () => {
       { ...owner, email: "member@example.test", orgRole: "org:member" },
       { hostName: "Approval device" },
     );
+    await accept(
+      devices.setServiceAccess({
+        headers,
+        params: { deviceId },
+        body: { service: "exec", action: "allow", expiresIn: "always" },
+      }),
+      [204],
+    );
     const approve = () => {
       return devices.setServiceAccess({
         headers,
         params: { deviceId },
-        body: { service: "mac", action: "approve", threadId: thread.body.id },
+        body: { service: "all", action: "approve", threadId: thread.body.id },
       });
     };
     await accept(approve(), [204]);
@@ -352,14 +364,28 @@ describe("member audit history", () => {
       devices.setServiceAccess({
         headers,
         params: { deviceId },
-        body: { service: "mac", action: "approve", threadId: randomUUID() },
+        body: { service: "all", action: "approve", threadId: randomUUID() },
       }),
       [404],
     );
     const result = await accept(
-      history().list({ headers, query: { deviceId } }),
+      history().list({
+        headers,
+        query: { deviceId, threadId: thread.body.id },
+      }),
       [200],
     );
+    expect(
+      result.body.events[0]?.details.permissions?.map((grant) => {
+        return grant.permission;
+      }),
+    ).toStrictEqual(["desktop", "forward", "fs", "resources"]);
+    const directory = await accept(devices.list({ headers }), [200]);
+    expect(
+      directory.body.devices.find((item) => {
+        return item.id === deviceId;
+      })?.services,
+    ).toContainEqual({ service: "exec", action: "allow", expiresAt: null });
     expect(
       result.body.events.map((event) => {
         return {

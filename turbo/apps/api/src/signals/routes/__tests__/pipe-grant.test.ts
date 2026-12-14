@@ -551,7 +551,7 @@ describe("Node tunnel grants", () => {
       directory.body.devices.find((device) => {
         return device.id === directDevice.id;
       }),
-    ).toMatchObject({ unifiedAccess: true, accessAllowed: false });
+    ).toMatchObject({ batchAccess: true, accessAllowed: false });
     const openTerminal = () => {
       return tunnel.openTerminal({
         headers: agentHeaders,

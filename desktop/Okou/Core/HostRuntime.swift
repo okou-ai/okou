@@ -797,7 +797,7 @@ public actor HostRuntime {
     case .device(let option) where access.services == nil:
       route = ApiRoutes.remoteDeviceSetAccess(deviceId: access.deviceId)
       body = option.requestBody()
-    case .service(let service, let option) where access.services?.contains(where: { $0.service == service }) == true:
+    case .service(let service, let option) where (access.batchAccess && service == .all) || access.services?.contains(where: { $0.service == service }) == true:
       route = ApiRoutes.remoteDeviceSetServiceAccess(deviceId: access.deviceId)
       body = option.requestBody(for: service)
     default:

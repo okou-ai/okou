@@ -45,6 +45,8 @@ import { db$, type ReadonlyDb } from "../external/db";
 import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 import type { RouteEntry } from "../route-entry";
 
+const grantDetailsSchema = auditDetailsSchema.required({ permissions: true });
+
 function hasAllowedGrant(event: { readonly details: SQLWrapper }) {
   return sql`EXISTS (
     SELECT 1 FROM jsonb_array_elements(${event.details}->'permissions') AS grant_detail
@@ -77,8 +79,10 @@ function permissionBatch(db: ReadonlyDb) {
     .select({ id: member.id })
     .from(member)
     .where(and(sameBatch, gt(member.sequence, auditEvents.sequence)));
-  const decoder = zodDriverValueDecoder(
-    array(object({ id: uuid(), details: auditDetailsSchema })).nullable(),
+  const decoder = nullableDriverValueDecoder(
+    zodDriverValueDecoder(
+      array(object({ id: uuid(), details: grantDetailsSchema })),
+    ),
   );
   const earlier = db
     .select({
@@ -275,26 +279,25 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
     status: 200 as const,
     body: {
       events: page.map(({ earlier, ...row }) => {
-        const details = auditDetailsSchema.parse(row.details);
-        if (earlier) {
-          details.permissions = [
-            ...earlier.flatMap((event) => {
-              return event.details.permissions ?? [];
-            }),
-            ...(details.permissions ?? []),
-          ];
+        const entry = { ...row, occurredAt: row.occurredAt.toISOString() };
+        if (!earlier) {
+          return { ...entry, details: auditDetailsSchema.parse(row.details) };
         }
+        const details = grantDetailsSchema.parse(row.details);
         return {
-          ...row,
-          details,
-          ...(earlier
-            ? {
-                relatedEventIds: earlier.map((event) => {
-                  return event.id;
-                }),
-              }
-            : {}),
-          occurredAt: row.occurredAt.toISOString(),
+          ...entry,
+          details: {
+            ...details,
+            permissions: [
+              ...earlier.flatMap((event) => {
+                return event.details.permissions;
+              }),
+              ...details.permissions,
+            ],
+          },
+          relatedEventIds: earlier.map((event) => {
+            return event.id;
+          }),
         };
       }),
       nextCursor: rows.length > query.limit ? (page.at(-1)?.id ?? null) : null,

@@ -262,16 +262,19 @@ function AuditEventDetailExtras({ event }: { readonly event: AuditEvent }) {
           <span className="font-mono tabular-nums">{details.status}</span>
         </DetailRow>
       )}
-      {details.permission && (
-        <DetailRow
-          label={t(($) => {
-            return $.auditHistory.detail.permission;
-          })}
-        >
-          <span className="font-mono">{details.permission}</span>
-        </DetailRow>
-      )}
-
+      {details.permission &&
+        !(
+          event.action === "device.access_changed" &&
+          details.permission === "mac"
+        ) && (
+          <DetailRow
+            label={t(($) => {
+              return $.auditHistory.detail.permission;
+            })}
+          >
+            <span className="font-mono">{details.permission}</span>
+          </DetailRow>
+        )}
       {details.authMethod && (
         <DetailRow
           label={t(($) => {
@@ -500,7 +503,7 @@ export function AuditEventDetailPanel({
           key={event.id}
           className="mt-5 border-t border-divider/50 pt-4 text-xs"
         >
-          <summary className="cursor-pointer text-muted-foreground">
+          <summary className="cursor-default text-muted-foreground">
             {t(($) => {
               return $.auditHistory.detail.technicalDetails;
             })}

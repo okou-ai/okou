@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.126.2](https://github.com/okou-ai/okou/compare/guest-agent-v0.126.1...guest-agent-v0.126.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* **guest-agent:** classify antigravity opaque 404 notices ([#56185](https://github.com/okou-ai/okou/issues/56185)) ([b2f8d5e](https://github.com/okou-ai/okou/commit/b2f8d5e4100b2af63f650b4b381c328ddb84cc2a))
+
 ## [0.126.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.126.0...guest-agent-v0.126.1) (2026-12-13)
 
 

@@ -491,48 +491,54 @@ it("explains the desktop access and uncertain delivery checks before connecting"
   );
 });
 
-it("requests unified Mac access once, including when given a legacy service hint", async () => {
-  vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
-  vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
-  vi.stubEnv("OKOU_APP_URL", "https://app.okou.ai");
-  server.use(
-    http.get("http://localhost:3000/api/run/remote-devices/directory", () => {
-      return HttpResponse.json({
-        chatThreadId,
-        devices: [
-          {
-            ...devices[0],
-            unifiedAccess: true,
-            services: [
-              { service: "exec", action: "ask", expiresAt: null },
-              { service: "fs", action: "ask", expiresAt: null },
-            ],
-          },
-        ],
-      });
-    }),
-  );
-  const log = vi.spyOn(console, "log").mockImplementation(() => {});
-  for (const args of [[], ["--service", "fs"]]) {
-    await createRemoteCommand().parseAsync(
-      [
-        "request-access",
-        desktopConnectionId,
-        ...args,
-        "--reason",
-        "Build",
-        "--json",
-      ],
-      { from: "user" },
+it.each([true, false])(
+  "requests Mac access with batchAccess=%s",
+  async (batchAccess) => {
+    vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
+    vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
+    vi.stubEnv("OKOU_APP_URL", "https://app.okou.ai");
+    server.use(
+      http.get("http://localhost:3000/api/run/remote-devices/directory", () => {
+        return HttpResponse.json({
+          chatThreadId,
+          devices: [
+            {
+              ...devices[0],
+              unifiedAccess: !batchAccess,
+              batchAccess,
+              services: [
+                { service: "exec", action: "ask", expiresAt: null },
+                { service: "fs", action: "ask", expiresAt: null },
+              ],
+            },
+          ],
+        });
+      }),
     );
-    const action = JSON.parse(String(log.mock.lastCall?.[0])) as {
-      authorizationUrl: string;
-    };
-    const params = new URL(action.authorizationUrl).searchParams;
-    expect(params.get("remoteConnectionApproval")).toBe(desktopConnectionId);
-    expect(params.get("remoteService")).toBeNull();
-  }
-});
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    for (const args of [[], ["--service", "fs"]]) {
+      await createRemoteCommand().parseAsync(
+        [
+          "request-access",
+          desktopConnectionId,
+          ...args,
+          "--reason",
+          "Build",
+          "--json",
+        ],
+        { from: "user" },
+      );
+      const action = JSON.parse(String(log.mock.lastCall?.[0])) as {
+        authorizationUrl: string;
+      };
+      const params = new URL(action.authorizationUrl).searchParams;
+      expect(params.get("remoteConnectionApproval")).toBe(desktopConnectionId);
+      expect(params.get("remoteService")).toBe(
+        batchAccess && args.length ? "fs" : null,
+      );
+    }
+  },
+);
 
 it("binds a request to the exact service even when another service is allowed", async () => {
   vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
