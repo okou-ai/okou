@@ -2,9 +2,12 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.ArtifactApiFixture
 import ai.okou.android.ChatListApiFixture
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.chat.ConversationCodeTarget
 import android.os.Looper
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
@@ -232,6 +235,116 @@ class ArtifactDocumentOverlayTest {
                 model.select(fixture.checklist.id)
                 assertNull(model.documentOverlay)
                 assertNull(model.documentReturn)
+            }
+        }
+    }
+
+    @Test
+    fun clearOverlayReturnDropsOtherArtifactWithoutDisturbingRootReturn() {
+        withLoadedSummary { model, fixture ->
+            compose.runOnIdle {
+                val rev = "rev-1".encodeUtf8()
+                assertTrue(model.openDocumentChat(fixture.summary.id, rev, "link:root"))
+                model.clearOverlayReturn()
+                assertEquals("link:root", model.documentReturn?.openingFocus)
+
+                assertTrue(
+                    model.openDocumentVisit(
+                        fixture.summary.id,
+                        "link:checklist",
+                        documentVisit(fixture.checklist.id),
+                    ),
+                )
+                model.openDocumentSourceChat(fixture.checklist.id, inOverlay = true)
+                model.clearOverlayReturn(otherThanArtifactId = fixture.checklist.id)
+                assertNotNull(model.documentReturn)
+
+                model.clearOverlayReturn(otherThanArtifactId = fixture.site.id)
+                assertNull(model.documentReturn)
+            }
+        }
+    }
+
+    @Test
+    fun overlayLeafReturnIsNotShadowedByPendingSourceReturnOnRootOwner() {
+        withLoadedSummary { rootModel, fixture ->
+            val checklistVisit = documentVisit(fixture.checklist.id)
+            val overlayModel = compose.runOnIdle {
+                assertTrue(
+                    rootModel.openDocumentVisit(
+                        fixture.summary.id,
+                        "link:checklist",
+                        checklistVisit,
+                    ),
+                )
+                rootModel.documentOverlayModel(checklistVisit).apply {
+                    setActive(true, showCatalog = false)
+                    select(fixture.checklist.id)
+                }
+            }
+            try {
+                compose.waitUntil(5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    (overlayModel.state.value.preview?.content as? ArtifactContent.Text)
+                        ?.markdown != null
+                }
+                val checklistDoc =
+                    checkNotNull(
+                        (overlayModel.state.value.preview?.content as? ArtifactContent.Text)
+                            ?.markdown,
+                    )
+                var captured: ArtifactDocumentActions? = null
+                compose.setContent {
+                    CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                        captured =
+                            rememberDocumentActions(
+                                model = overlayModel,
+                                id = fixture.checklist.id,
+                                revision = checklistDoc.revision,
+                                expanded = false,
+                                export =
+                                    ArtifactExportControls(
+                                        enabled = false,
+                                        sharing = false,
+                                        snackbar = SnackbarHostState(),
+                                        result = null,
+                                        save = {},
+                                        share = null,
+                                        onLinkCopyFeedback = {},
+                                        onBrowserLaunchFailure = {},
+                                        leavePreview = {},
+                                    ),
+                                threads = emptyList(),
+                                onSource = null,
+                                active = true,
+                                returnOwner = rootModel,
+                                inOverlay = true,
+                            )
+                    }
+                }
+                compose.runOnIdle {
+                    rootModel.openDocumentSourceChat(fixture.checklist.id, inOverlay = true)
+                    assertNotNull(rootModel.documentReturn)
+
+                    // Opening a leaf viewer inside the overlay clears stale overlay source return.
+                    checkNotNull(captured?.media?.openPreview)
+                        .invoke(documentVisit("inline-image"), "image/document/0/0/image")
+                    assertNull(rootModel.documentReturn)
+                    assertTrue(overlayModel.documentOverlay is ArtifactDocumentOverlay.Visit)
+
+                    // Closing the leaf viewer restores focus even if root owner has a source
+                    // return.
+                    rootModel.openDocumentSourceChat(fixture.checklist.id, inOverlay = true)
+                    overlayModel.closeDocumentOverlay()
+                }
+                compose.runOnIdle {
+                    assertEquals("image/document/0/0/image", captured?.media?.restoreKey)
+                    captured?.media?.restored?.invoke()
+                    assertNull(overlayModel.documentReturn)
+                    assertNotNull(rootModel.documentReturn)
+                }
+            } finally {
+                compose.runOnIdle { overlayModel.setActive(false) }
             }
         }
     }

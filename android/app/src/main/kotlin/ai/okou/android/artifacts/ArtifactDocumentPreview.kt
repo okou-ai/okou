@@ -253,18 +253,28 @@ internal fun rememberDocumentActions(
     val interactive = active && LocalDestinationInteractive.current
     val latestInteractive by rememberUpdatedState(interactive)
     val latestExpanded by rememberUpdatedState(expanded)
-    val activeReturnOwner =
-        if (inOverlay && returnOwner.documentReturn?.inOverlay == true) returnOwner else model
-    val expectedInOverlay = activeReturnOwner !== model
-    val returning =
-        activeReturnOwner.documentReturn?.takeIf {
+    val localReturn =
+        model.documentReturn?.takeIf {
             interactive &&
                 !it.fromSourceButton &&
-                it.inOverlay == expectedInOverlay &&
+                !it.inOverlay &&
                 it.artifactId == id &&
                 it.revision == revision &&
                 it.openingFocus != null
         }
+    val overlayReturn =
+        if (inOverlay && returnOwner !== model) {
+            returnOwner.documentReturn?.takeIf {
+                interactive &&
+                    !it.fromSourceButton &&
+                    it.inOverlay &&
+                    it.artifactId == id &&
+                    it.revision == revision &&
+                    it.openingFocus != null
+            }
+        } else null
+    val returning = overlayReturn ?: localReturn
+    val returningOwner = if (overlayReturn != null) returnOwner else model
     val returningCode =
         model.documentReturn
             ?.takeIf {
@@ -279,10 +289,11 @@ internal fun rememberDocumentActions(
         export.onLinkCopyFeedback(CopyFeedbackNotice(message, isError = true))
     }
     val restore = returning?.openingFocus
-    val restored = { activeReturnOwner.finishDocumentReturn(returning) }
+    val restored = { returningOwner.finishDocumentReturn(returning) }
     fun open(visit: ArtifactPreviewVisit, focus: String) {
         if (!latestInteractive) return
         if (model.openDocumentVisit(id, focus, visit, latestExpanded)) {
+            if (inOverlay) returnOwner.clearOverlayReturn()
             export.leavePreview()
         } else {
             failure(R.string.artifact_link_unavailable)
@@ -320,6 +331,7 @@ internal fun rememberDocumentActions(
             openPreview = ::open,
             openInlineImage = { _, focus ->
                 if (latestInteractive && model.openDocumentImages(id, focus, latestExpanded)) {
+                    if (inOverlay) returnOwner.clearOverlayReturn()
                     export.leavePreview()
                 }
             },
@@ -328,6 +340,7 @@ internal fun rememberDocumentActions(
                     latestInteractive &&
                         model.openDocumentImages(id, focus, latestExpanded, autoPlay = true)
                 ) {
+                    if (inOverlay) returnOwner.clearOverlayReturn()
                     export.leavePreview()
                 }
             },
@@ -369,6 +382,7 @@ internal fun rememberDocumentActions(
                     latestInteractive &&
                         model.openDocumentFullCode(id, target, offset, latestExpanded)
                 ) {
+                    if (inOverlay) returnOwner.clearOverlayReturn()
                     export.leavePreview()
                 }
             },

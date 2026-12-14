@@ -334,6 +334,7 @@ private fun ArtifactPreviewSequenceContent(
     val currentStarted = current?.hasReadResult == true || revoked != null
     LaunchedWhenInteractive(model, visit, selectedEntry, settledPage) {
         if (page.restoreSourceArtifactId != selected) page.restoreSourceArtifactId = null
+        if (inOverlay) returnOwner.clearOverlayReturn(otherThanArtifactId = selected)
         visit.selectedIndex = settledPage
         model.select(selected, selectedEntry.item)
     }

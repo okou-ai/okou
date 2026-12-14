@@ -501,11 +501,22 @@ class ArtifactLinkAccessTest {
                     ) {
                         throw it
                     }
+                val documentOverlay =
+                    workspaceArtifacts.documentOverlayModel(
+                        ArtifactPreviewVisit(
+                            threadId = null,
+                            entries =
+                                listOf(ArtifactPreviewEntry(source = id, description = "Image")),
+                            start = 0,
+                        ),
+                    )
                 owners.put("chat-artifacts", chatArtifacts)
                 owners.put("artifacts", workspaceArtifacts)
+                owners.put("document-overlay", documentOverlay)
 
                 val chatEditor = chatArtifacts.linkEditor(source)
                 assertSame(chatEditor, workspaceArtifacts.linkEditor(source))
+                assertSame(chatEditor, documentOverlay.linkEditor(source))
 
                 chatEditor.refresh()
                 val ready =

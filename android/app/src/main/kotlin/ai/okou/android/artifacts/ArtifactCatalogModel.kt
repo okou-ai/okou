@@ -712,9 +712,23 @@ internal constructor(
                 current.artifactId == artifactId
         ) {
             documentReturn =
-                if (current.openingFocus != null || current.fromSourceButton)
+                if (
+                    current.openingFocus != null ||
+                        current.codeVisit != null ||
+                        current.fromSourceButton
+                )
                     current.copy(chatUnavailable = false)
                 else null
+        }
+    }
+
+    internal fun clearOverlayReturn(otherThanArtifactId: String? = null) {
+        val current = documentReturn ?: return
+        if (
+            current.inOverlay &&
+                (otherThanArtifactId == null || current.artifactId != otherThanArtifactId)
+        ) {
+            documentReturn = null
         }
     }
 
