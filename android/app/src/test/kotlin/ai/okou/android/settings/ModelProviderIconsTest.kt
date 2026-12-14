@@ -246,11 +246,10 @@ class ModelProviderIconsTest {
         }
         for (isDark in listOf(false, true)) {
             compose.runOnIdle { dark.value = isDark }
-            val boundsByLabel =
-                labels.map { label ->
-                    val node = compose.onNode(hasText(label) and isSelectable())
-                    label to node.getUnclippedBoundsInRoot()
-                }
+            val boundsByLabel = labels.map { label ->
+                val node = compose.onNode(hasText(label) and isSelectable())
+                label to node.getUnclippedBoundsInRoot()
+            }
             for (index in 1 until boundsByLabel.size) {
                 val (label, bounds) = boundsByLabel[index]
                 val previousBottom = boundsByLabel[index - 1].second.bottom
@@ -398,11 +397,10 @@ class ModelProviderIconsTest {
         }
         for (isDark in listOf(false, true)) {
             compose.runOnIdle { dark.value = isDark }
-            val boundsByTitle =
-                allProviders.map { title ->
-                    val node = compose.onNode(isHeading() and hasText(title))
-                    title to node.getUnclippedBoundsInRoot()
-                }
+            val boundsByTitle = allProviders.map { title ->
+                val node = compose.onNode(isHeading() and hasText(title))
+                title to node.getUnclippedBoundsInRoot()
+            }
             for (index in 1 until boundsByTitle.size) {
                 val (title, bounds) = boundsByTitle[index]
                 val previousBottom = boundsByTitle[index - 1].second.bottom
