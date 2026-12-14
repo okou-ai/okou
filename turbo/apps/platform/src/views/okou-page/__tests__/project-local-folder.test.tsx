@@ -33,7 +33,10 @@ const HOME_FOLDERS: ReadonlyMap<string, readonly string[]> = new Map([
   [`${HOME}/dev`, ["okou"]],
 ]);
 
-function installDesktopDevice(options?: { readonly accessAllowed?: boolean }) {
+function installDesktopDevice(options?: {
+  readonly accessAllowed?: boolean;
+  readonly sharedWithMe?: boolean;
+}) {
   const allowed = options?.accessAllowed ?? true;
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
@@ -42,6 +45,20 @@ function installDesktopDevice(options?: { readonly accessAllowed?: boolean }) {
           id: DEVICE_ID,
           displayName: "Ethan's MacBook Pro",
           accessAllowed: allowed,
+          ...(options?.sharedWithMe
+            ? {
+                sharedWithMe: true,
+                managed: true,
+                ownerAccess: true,
+                services: [
+                  {
+                    service: "fs" as const,
+                    action: "ask" as const,
+                    expiresAt: null,
+                  },
+                ],
+              }
+            : {}),
           accessExpiresAt: allowed ? "2099-01-01T00:00:00.000Z" : null,
           connections: [
             {
@@ -357,8 +374,8 @@ function installRelayNode(answersWake: (wake: number) => boolean): void {
   });
 }
 
-test("wakes a computer again through the relay when it misses the first wake", async () => {
-  installDesktopDevice();
+test("browses a shared computer without agent approval after a missed relay wake", async () => {
+  installDesktopDevice({ accessAllowed: false, sharedWithMe: true });
   installRelayNode((wake) => {
     return wake > 1;
   });

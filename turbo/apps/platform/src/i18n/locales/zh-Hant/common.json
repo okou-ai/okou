@@ -2996,9 +2996,6 @@
       "open": "開啟工作流 {{title}}"
     },
     "workspace": {
-      "allowAccessPrompt": "核准 1 小時裝置存取權限即可瀏覽資料夾。",
-      "allowForOneHour": "允許 1 小時",
-      "allowingAccess": "核准中…",
       "back": "返回",
       "browseFailed": "無法載入資料夾。",
       "browseTimeout": "讀取資料夾逾時。",
@@ -5297,7 +5294,7 @@
     "shared": "已分享",
     "shareDevice": "分享電腦",
     "sharedWithMe": "分享給我的",
-    "sharingHelp": "成員可自行授權自己的 Agent 在這台電腦上執行命令、存取檔案及轉送這台電腦可連線的任意 TCP 連接埠。只有你能管理分享。 成員可開啟本機 Shell，查看、接管或結束現有終端機。 撤銷後，所有聊天都無法建立新連線。現有 WebRTC 直連可能持續。",
+    "sharingHelp": "成員可透過 VNC 查看並控制桌面。成員可自行授權自己的 Agent 在這台電腦上執行命令、存取檔案及轉送這台電腦可連線的任意 TCP 連接埠。只有你能管理分享。 成員可開啟本機 Shell，查看、接管或結束現有終端機。 撤銷後，所有聊天都無法建立新連線。現有 WebRTC 直連可能持續。",
     "slow": "延遲高",
     "specificMembers": "指定成員",
     "title": "遠端裝置",

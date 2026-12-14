@@ -3019,9 +3019,6 @@
       "open": "Workflow öffnen {{title}}"
     },
     "workspace": {
-      "allowAccessPrompt": "Erlaube den Zugriff für 1 Stunde, um Ordner zu durchsuchen.",
-      "allowForOneHour": "Für 1 Stunde erlauben",
-      "allowingAccess": "Wird erlaubt…",
       "back": "Zurück",
       "browseFailed": "Ordner konnten nicht geladen werden.",
       "browseTimeout": "Zeitüberschreitung beim Lesen der Ordner.",
@@ -5326,7 +5323,7 @@
     "shared": "Geteilt",
     "shareDevice": "Computer teilen",
     "sharedWithMe": "Mit mir geteilt",
-    "sharingHelp": "Mitglieder können ihren Agenten erlauben, Befehle auszuführen, auf Dateien zuzugreifen und alle von diesem Computer erreichbaren TCP-Ports weiterzuleiten. Nur du verwaltest die Freigabe. Mitglieder können eine lokale Shell öffnen und bestehende Terminals ansehen, übernehmen oder beenden. Der Widerruf sperrt neue Zugriffe in allen Chats. Bestehende WebRTC-Verbindungen können offen bleiben.",
+    "sharingHelp": "Mitglieder können den Desktop über VNC sehen und steuern. Mitglieder können ihren Agenten erlauben, Befehle auszuführen, auf Dateien zuzugreifen und alle von diesem Computer erreichbaren TCP-Ports weiterzuleiten. Nur du verwaltest die Freigabe. Mitglieder können eine lokale Shell öffnen und bestehende Terminals ansehen, übernehmen oder beenden. Der Widerruf sperrt neue Zugriffe in allen Chats. Bestehende WebRTC-Verbindungen können offen bleiben.",
     "slow": "Hohe Latenz",
     "specificMembers": "Bestimmte Mitglieder",
     "title": "Remote-Geräte",

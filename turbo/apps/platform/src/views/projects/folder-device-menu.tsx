@@ -90,7 +90,6 @@ function DeviceMenuContent({ signals, device, threadId, connectionId }: Props) {
   const canTerminal = terminal && paired?.supportsTerminal;
   const canDesktop =
     paired?.supportsRemoteDesktop &&
-    !(device.services && device.sharedWithMe) &&
     (device.ownerAccess || deviceAccessAllowed(device, time, "desktop"));
   const individual = device.services && !device.unifiedAccess;
   const status = useAccessSummary(device, time);

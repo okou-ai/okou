@@ -1,3 +1,6 @@
+import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
+import { sharedConnection } from "./remote-audience";
+import { mayUseSharedHost$ } from "./remote-sharing";
 import { db$, rawSqlReadDb$, writeDb$ } from "../external/db";
 import { settle } from "../utils";
 import { command, computed } from "ccstate";
@@ -119,6 +122,7 @@ type ProjectMutation = {
   readonly recallAt?: Date;
   readonly fromThreadId?: string;
   readonly connectionId?: string;
+  readonly browserSession?: boolean;
   readonly path?: string;
   readonly targetId?: string;
   readonly side?: "before" | "after";
@@ -305,6 +309,7 @@ function projectMutationStatement(
 function projectMutationGates(
   owner: ProjectOwner,
   input: ProjectMutation,
+  shared: boolean,
 ): ProjectMutationGates {
   return {
     threadGate:
@@ -313,7 +318,11 @@ function projectMutationGates(
         : sql`EXISTS (SELECT 1 FROM chat_threads t WHERE t.id=${input.fromThreadId}::uuid AND t.user_id=${owner.userId} AND t.org_id=${owner.orgId})`,
     connectionGate:
       input.kind === "created" && input.connectionId !== undefined
-        ? sql`EXISTS (SELECT 1 FROM computer_use_hosts h WHERE h.id=${input.connectionId}::uuid AND h.user_id=${owner.userId} AND h.org_id=${owner.orgId} AND h.revoked_at IS NULL)`
+        ? sql`EXISTS (SELECT 1 FROM ${computerUseHosts}
+            WHERE ${computerUseHosts.id}=${input.connectionId}::uuid
+            AND ${computerUseHosts.orgId}=${owner.orgId}
+            AND ${computerUseHosts.revokedAt} IS NULL
+            AND ${shared ? sharedConnection(owner) : eq(computerUseHosts.userId, owner.userId)})`
         : sql`true`,
   };
 }
@@ -421,7 +430,30 @@ export const mutateProject$ = command(
     if (receipt) {
       return receiptMatches(owner, input, receipt) ? "written" : "conflict";
     }
-    const gates = projectMutationGates(owner, input);
+    let shared = false;
+    if (
+      input.kind === "created" &&
+      input.connectionId &&
+      input.browserSession
+    ) {
+      const [host] = await get(db$)
+        .select({ id: computerUseHosts.id })
+        .from(computerUseHosts)
+        .where(
+          and(
+            eq(computerUseHosts.id, input.connectionId),
+            sharedConnection(owner),
+          ),
+        );
+      signal.throwIfAborted();
+      if (host) {
+        if (!(await set(mayUseSharedHost$, owner, signal))) {
+          return "missing";
+        }
+        shared = true;
+      }
+    }
+    const gates = projectMutationGates(owner, input, shared);
     // Capture the ordering and its event fence together. The existing owner
     // sequence arbitrates publication; stale calculations never mutate rows.
     const captured = await get(

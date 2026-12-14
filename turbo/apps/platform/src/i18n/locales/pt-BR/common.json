@@ -3077,9 +3077,6 @@
       "open": "Abrir fluxo de trabalho {{title}}"
     },
     "workspace": {
-      "allowAccessPrompt": "Permita o acesso por 1 hora para navegar pelas pastas.",
-      "allowForOneHour": "Permitir por 1 hora",
-      "allowingAccess": "Permitindo…",
       "back": "Voltar",
       "browseFailed": "Não foi possível carregar as pastas.",
       "browseTimeout": "Tempo esgotado ao ler as pastas.",
@@ -5398,7 +5395,7 @@
     "shared": "Compartilhado",
     "shareDevice": "Compartilhar computador",
     "sharedWithMe": "Compartilhado comigo",
-    "sharingHelp": "Os membros podem autorizar seus agentes a executar comandos, acessar arquivos e encaminhar qualquer porta TCP acessível a partir deste computador. Só você gerencia o compartilhamento. Os membros podem abrir um shell local e ver, controlar ou encerrar terminais existentes. A revogação bloqueia novos acessos em todos os chats. As conexões WebRTC atuais podem continuar abertas.",
+    "sharingHelp": "Os membros podem visualizar e controlar a área de trabalho via VNC. Os membros podem autorizar seus agentes a executar comandos, acessar arquivos e encaminhar qualquer porta TCP acessível a partir deste computador. Só você gerencia o compartilhamento. Os membros podem abrir um shell local e ver, controlar ou encerrar terminais existentes. A revogação bloqueia novos acessos em todos os chats. As conexões WebRTC atuais podem continuar abertas.",
     "slow": "Latência alta",
     "specificMembers": "Membros específicos",
     "title": "Dispositivos remotos",
