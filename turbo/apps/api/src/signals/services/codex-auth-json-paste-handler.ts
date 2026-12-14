@@ -107,9 +107,8 @@ export const importCodexAuthJson$ = command(
                   }
                 : usageAuthRejected
                   ? {
-                      subscriptionUsageCache: codexInitialAuthRejectedCache(
-                        now(),
-                      ),
+                      subscriptionUsageCache:
+                        codexInitialAuthRejectedCache(now()),
                     }
                   : {}),
             },
