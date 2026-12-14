@@ -96,7 +96,6 @@ import { refundDuplicateSubscriptionInvoice } from "./billing-duplicate-subscrip
 
 import {
   expandedLatestInvoice,
-  invoiceLineAmount,
   invoiceLineDiscountTotal,
   resolvePurchasePromotion,
   purchaseDiscounts,
@@ -113,6 +112,7 @@ import {
 } from "./stripe-billing-helpers";
 import {
   activeOrgUsagePackSubscriptionWhere,
+  findSinglePositiveUsagePackInvoiceLine,
   loadUsagePackSubscriptionsWithAllocations,
   resolveUsagePackSubscriptionId,
   TERMINAL_USAGE_PACK_SUBSCRIPTION_STATUSES,
@@ -977,45 +977,6 @@ const createUsagePackCheckout$ = command(
   },
 );
 
-const createUsagePackCheckoutSession$ = command(
-  async (
-    { set },
-    args: CreateUsagePackCheckoutSessionArgs,
-    signal: AbortSignal,
-  ): Promise<StartUsagePackPurchaseResult> => {
-    const customerId = await set(
-      getOrCreateStripeCustomer$,
-      { orgId: args.orgId },
-      signal,
-    );
-    signal.throwIfAborted();
-
-    const prepared = await set(
-      prepareUsagePackPurchaseSnapshot$,
-      args,
-      customerId,
-      signal,
-    );
-    if (prepared.kind === "conflict") {
-      return { status: "conflict" };
-    }
-    if (prepared.kind === "redirect") {
-      return { status: "checkout", url: prepared.url };
-    }
-    return await set(
-      createUsagePackCheckout$,
-      args,
-      customerId,
-      prepared.usagePackSubscriptionId,
-      signal,
-    );
-  },
-);
-
-function safeInvoiceAmount(invoice: StripeInvoice, label: string): number {
-  return sharedSafeInvoiceAmount(invoice, `Stripe ${label} preview is invalid`);
-}
-
 interface UsagePackPurchasePreviewInput {
   readonly purchase: StartUsagePackPurchaseArgs;
   readonly customerId: string;
@@ -1149,13 +1110,13 @@ async function quoteUsagePackPurchase(
     throw new Error("Stripe usage pack purchase previews disagree on currency");
   }
   const amounts = {
-    immediateAmountCents: safeInvoiceAmount(
+    immediateAmountCents: sharedSafeInvoiceAmount(
       immediate,
-      "usage pack purchase immediate",
+      "Stripe usage pack purchase immediate preview is invalid",
     ),
-    nextRecurringAmountCents: safeInvoiceAmount(
+    nextRecurringAmountCents: sharedSafeInvoiceAmount(
       recurring,
-      "usage pack purchase recurring",
+      "Stripe usage pack purchase recurring preview is invalid",
     ),
     currency: immediate.currency,
   };
@@ -1300,9 +1261,6 @@ export const startUsagePackPurchase$ = command(
     args: StartUsagePackPurchaseArgs,
     signal: AbortSignal,
   ): Promise<StartUsagePackPurchaseResult> => {
-    if (!args.supportsInAppPreview) {
-      return await set(createUsagePackCheckoutSession$, args, signal);
-    }
     const customerId = await set(
       getOrCreateStripeCustomer$,
       { orgId: args.orgId },
@@ -1310,17 +1268,22 @@ export const startUsagePackPurchase$ = command(
     );
     signal.throwIfAborted();
 
-    const stripe = getStripeClient();
-    const route = await resolveBillingPurchaseRoute(
-      {
-        stripe,
-        supportsInAppPreview: true,
-        customerId,
-        subscriptionId: args.sourceSubscriptionId,
-      },
-      signal,
-    );
-    if (args.promotionCode && route.kind === "checkout") {
+    const route = args.supportsInAppPreview
+      ? await resolveBillingPurchaseRoute(
+          {
+            stripe: getStripeClient(),
+            supportsInAppPreview: true,
+            customerId,
+            subscriptionId: args.sourceSubscriptionId,
+          },
+          signal,
+        )
+      : { kind: "checkout" as const };
+    if (
+      args.supportsInAppPreview &&
+      args.promotionCode &&
+      route.kind === "checkout"
+    ) {
       return { status: "invalid_promotion" };
     }
     const prepared = await set(
@@ -2456,6 +2419,24 @@ function usagePackCheckoutPublicationValues(
   };
 }
 
+async function runPendingSnapshotGuardQuery<T>(
+  query: Promise<T>,
+  signal: AbortSignal,
+): Promise<T> {
+  const publication = await settleIncludingAbort(query);
+  signal.throwIfAborted();
+  if (!publication.ok) {
+    if (safeSqlStateCode(publication.error) === "22012") {
+      throw new UsagePackPendingSnapshotConflict(
+        "Usage pack pending snapshot count changed during publication",
+        { cause: publication.error },
+      );
+    }
+    throw publication.error;
+  }
+  return publication.value;
+}
+
 const publishUsagePackCheckoutState$ = command(
   async (
     { get, set },
@@ -2557,34 +2538,23 @@ const publishUsagePackCheckoutState$ = command(
         })
         .returning({ orgId: usagePackPendingSnapshotGuards.orgId }),
     );
-    const publication = await settleIncludingAbort(
-      (async () => {
-        // An aggregate emits even for a lost root. A lost count publication
-        // instead raises 22012 and rolls back the root and optional projection.
-        return await db
-          .with(published, projected, publishedCount)
-          .select({
-            roots: count(published.id),
-            guard:
-              sql`(CASE WHEN ${count(published.id)} = 0 THEN 1 ELSE 1 / ${count(publishedCount.orgId)} END)::int`.mapWith(
-                pgIntegerDecoder,
-              ),
-          })
-          .from(published)
-          .leftJoin(publishedCount, eq(publishedCount.orgId, args.orgId));
-      })(),
+    // An aggregate emits even for a lost root. A lost count publication
+    // instead raises 22012 and rolls back the root and optional projection.
+    const rows = await runPendingSnapshotGuardQuery(
+      db
+        .with(published, projected, publishedCount)
+        .select({
+          roots: count(published.id),
+          guard:
+            sql`(CASE WHEN ${count(published.id)} = 0 THEN 1 ELSE 1 / ${count(publishedCount.orgId)} END)::int`.mapWith(
+              pgIntegerDecoder,
+            ),
+        })
+        .from(published)
+        .leftJoin(publishedCount, eq(publishedCount.orgId, args.orgId)),
+      signal,
     );
-    signal.throwIfAborted();
-    if (!publication.ok) {
-      if (safeSqlStateCode(publication.error) === "22012") {
-        throw new UsagePackPendingSnapshotConflict(
-          "Usage pack pending snapshot count changed during publication",
-          { cause: publication.error },
-        );
-      }
-      throw publication.error;
-    }
-    if (publication.value[0]?.roots !== 1) {
+    if (rows[0]?.roots !== 1) {
       throw new Error("Usage pack snapshot changed during publication");
     }
   },
@@ -2888,35 +2858,13 @@ function prepareUsagePackPriceCredits(
   subscriptionQuantity: number,
   catalogItem: ValidatedUsagePackPrice,
 ): PreparedUsagePackPriceCredits {
-  const matchingLines = invoice.lines.data.filter((line) => {
-    const amount = invoiceLineAmount(line);
-    return (
-      invoiceLinePriceId(line) === priceId && amount !== null && amount > 0
-    );
+  const { line, amount } = findSinglePositiveUsagePackInvoiceLine({
+    lines: invoice.lines.data,
+    priceId,
+    expectedQuantity: subscriptionQuantity,
+    singleLineError: `Invoice ${invoice.id} must have one positive line for usage pack Price ${priceId}`,
+    quantityMismatchError: `Invoice ${invoice.id} quantity for ${priceId} does not match the subscription`,
   });
-  if (matchingLines.length !== 1) {
-    throw new Error(
-      `Invoice ${invoice.id} must have one positive line for usage pack Price ${priceId}`,
-    );
-  }
-  const line = matchingLines[0];
-  if (!line) {
-    throw new Error(
-      `Invoice ${invoice.id} is missing validated usage pack Price ${priceId}`,
-    );
-  }
-  const lineQuantity = line.quantity ?? 1;
-  if (lineQuantity !== subscriptionQuantity) {
-    throw new Error(
-      `Invoice ${invoice.id} quantity for ${priceId} does not match the subscription`,
-    );
-  }
-  const amount = invoiceLineAmount(line);
-  if (amount === null || amount <= 0) {
-    throw new Error(
-      `Invoice ${invoice.id} has an invalid amount for ${priceId}`,
-    );
-  }
   const sourceAmountCents = invoiceLineRefundableAmount(line);
   if (sourceAmountCents === null) {
     throw new Error(
@@ -3835,7 +3783,7 @@ const retireReconciledUsagePackSnapshot$ = command(
       .as(countWrite);
     // The aggregate also runs for an empty retirement. A lost count write raises
     // 22012, rolling back every CTE, including a newly bootstrapped zero guard.
-    const publication = await settleIncludingAbort(
+    await runPendingSnapshotGuardQuery(
       db
         .with(retired, deactivated, published)
         .select({
@@ -3845,17 +3793,8 @@ const retireReconciledUsagePackSnapshot$ = command(
             ),
         })
         .from(retired),
+      signal,
     );
-    signal.throwIfAborted();
-    if (!publication.ok) {
-      if (safeSqlStateCode(publication.error) === "22012") {
-        throw new UsagePackPendingSnapshotConflict(
-          "Usage pack pending snapshot count changed during publication",
-          { cause: publication.error },
-        );
-      }
-      throw publication.error;
-    }
   },
 );
 

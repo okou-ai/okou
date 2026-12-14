@@ -1,26 +1,14 @@
 import { computed, type Computed } from "ccstate";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import { creditExpiresRecord } from "@okouai/db/schema/credit-expires-record";
-import { orgConcurrencySubscriptions } from "@okouai/db/schema/org-concurrency-subscription";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
-import {
-  and,
-  asc,
-  desc,
-  eq,
-  gt,
-  isNotNull,
-  lte,
-  or,
-  sql,
-  sum,
-} from "drizzle-orm";
+import { and, desc, eq, gt, isNotNull, lte, or, sql, sum } from "drizzle-orm";
 
 import { pgIntegerDecoder } from "../../lib/db-structured-result";
 import { nowDate } from "../../lib/time";
 import { db$ } from "../external/db";
 import {
-  activeConcurrencySubscriptionPredicate,
+  selectActiveConcurrencySubscriptions,
   cappedBaseConcurrencyLimit,
   totalConcurrencyLimit,
   type ActiveConcurrencySubscription,
@@ -167,29 +155,44 @@ function isPayAsYouGoCreditSource(source: string): boolean {
   return source === "auto_recharge" || source === "credit_purchase";
 }
 
+function classifyCreditRecord(
+  record: Pick<ActiveCreditRecord, "source" | "amount">,
+): {
+  readonly category: CreditBreakdownCategory;
+  readonly label: string;
+  readonly tier?: PlanCreditTier;
+} | null {
+  if (record.source === "subscription_renewal") {
+    const planTier = planTierFromAmount(record.amount);
+    if (!planTier) {
+      return null;
+    }
+    return {
+      category: "plan",
+      label: planTier === "team" ? "Team plan" : "Pro plan",
+      tier: planTier,
+    };
+  }
+  if (record.source === "starter_grant" || record.source === "onboarding") {
+    return { category: "free", label: "Free plan" };
+  }
+  if (record.source === "one_time_purchase") {
+    return { category: "promotional", label: "Promotional" };
+  }
+  if (isPayAsYouGoCreditSource(record.source)) {
+    return { category: "payAsYouGo", label: "Pay as you go" };
+  }
+  return null;
+}
+
 function labelForCreditRecord(
   record: Pick<ActiveCreditRecord, "source" | "amount">,
 ): string {
-  if (record.source === "subscription_renewal") {
-    const planTier = planTierFromAmount(record.amount);
-    if (planTier === "team") {
-      return "Team plan";
-    }
-    if (planTier === "pro") {
-      return "Pro plan";
-    }
-    return "Plan credits";
+  const classified = classifyCreditRecord(record);
+  if (classified) {
+    return classified.label;
   }
-  if (record.source === "starter_grant" || record.source === "onboarding") {
-    return "Free plan";
-  }
-  if (record.source === "one_time_purchase") {
-    return "Promotional";
-  }
-  if (isPayAsYouGoCreditSource(record.source)) {
-    return "Pay as you go";
-  }
-  return "Credits";
+  return record.source === "subscription_renewal" ? "Plan credits" : "Credits";
 }
 
 function buildCreditBreakdown(args: {
@@ -200,16 +203,11 @@ function buildCreditBreakdown(args: {
 }): CreditBreakdownSegment[] {
   const { tier, displayedCredits, records } = args;
 
-  const segmentKey = (
-    category: CreditBreakdownCategory,
-    tierKey?: string,
-  ): string => {
-    return tierKey ? `${category}:${tierKey}` : category;
-  };
-
   const byKey = new Map<string, CreditBreakdownSegment>();
   const addSegment = (segment: CreditBreakdownSegment): void => {
-    const key = segmentKey(segment.category, segment.tier);
+    const key = segment.tier
+      ? `${segment.category}:${segment.tier}`
+      : segment.category;
     const existing = byKey.get(key);
     if (existing) {
       existing.credits += segment.credits;
@@ -220,40 +218,12 @@ function buildCreditBreakdown(args: {
 
   let trackedTotal = 0;
   for (const record of records) {
-    trackedTotal += record.remaining;
-    if (record.source === "subscription_renewal") {
-      const planTier = planTierFromAmount(record.amount);
-      if (!planTier) {
-        trackedTotal -= record.remaining;
-        continue;
-      }
-      addSegment({
-        category: "plan",
-        label: planTier === "team" ? "Team plan" : "Pro plan",
-        credits: record.remaining,
-        tier: planTier,
-      });
-    } else if (
-      record.source === "starter_grant" ||
-      record.source === "onboarding"
-    ) {
-      addSegment({
-        category: "free",
-        label: "Free plan",
-        credits: record.remaining,
-      });
-    } else if (record.source === "one_time_purchase") {
-      addSegment({
-        category: "promotional",
-        label: "Promotional",
-        credits: record.remaining,
-      });
-    } else if (isPayAsYouGoCreditSource(record.source)) {
-      addSegment({
-        category: "payAsYouGo",
-        label: "Pay as you go",
-        credits: record.remaining,
-      });
+    const classified = classifyCreditRecord(record);
+    if (classified) {
+      trackedTotal += record.remaining;
+      addSegment({ ...classified, credits: record.remaining });
+    } else if (record.source !== "subscription_renewal") {
+      trackedTotal += record.remaining;
     }
   }
 
@@ -347,34 +317,25 @@ function scheduledTargetTier(
 function scheduledBillingChange(
   org: BillingOrgRow,
 ): ScheduledBillingChange | null {
+  const effectiveDate =
+    org.pendingSubscriptionChangeAt?.toISOString() ??
+    org.currentPeriodEnd?.toISOString() ??
+    null;
   if (org.cancelAtPeriodEnd) {
     return {
       type: "cancel",
       targetTier: CANCELED_SUBSCRIPTION_TARGET_TIER,
-      effectiveDate:
-        org.pendingSubscriptionChangeAt?.toISOString() ??
-        org.currentPeriodEnd?.toISOString() ??
-        null,
+      effectiveDate,
     };
   }
-
   if (!org.pendingSubscriptionScheduleId) {
     return null;
   }
-
   const targetTier = scheduledTargetTier(org.pendingSubscriptionTargetTier);
   if (!targetTier) {
     return null;
   }
-
-  return {
-    type: "downgrade",
-    targetTier,
-    effectiveDate:
-      org.pendingSubscriptionChangeAt?.toISOString() ??
-      org.currentPeriodEnd?.toISOString() ??
-      null,
-  };
+  return { type: "downgrade", targetTier, effectiveDate };
 }
 
 function hasManageablePlanSubscription(org: BillingOrgRow): boolean {
@@ -476,23 +437,6 @@ function billingStatusResponse(args: {
   };
 }
 
-function billingPlanStatus(
-  capabilities: OrgPlanCapabilities | null,
-): OrgPlanCapabilities["status"] {
-  return capabilities?.status ?? "suspended";
-}
-
-function activeConcurrencySubscriptionSelection() {
-  return {
-    id: orgConcurrencySubscriptions.stripeSubscriptionId,
-    quantity: orgConcurrencySubscriptions.slots,
-    currentPeriodEnd: orgConcurrencySubscriptions.currentPeriodEnd,
-    cancelAtPeriodEnd: orgConcurrencySubscriptions.cancelAtPeriodEnd,
-    scheduledQuantity: orgConcurrencySubscriptions.scheduledSlots,
-    scheduledChangeAt: orgConcurrencySubscriptions.scheduledChangeAt,
-  };
-}
-
 function dbTimestamp(value: Date | string | null | undefined): Date | null {
   if (!value) {
     return null;
@@ -527,7 +471,7 @@ function billingCapabilityResponseFields(
     canBuyConcurrency: capabilities?.canBuyConcurrency ?? false,
     canBuyCredits: capabilities?.canBuyCredits ?? false,
     showUsagePack: capabilities?.showUsagePack === true,
-    status: billingPlanStatus(capabilities),
+    status: capabilities?.status ?? "suspended",
     autoRechargeAllowed: capabilities?.autoRechargeAllowed ?? false,
     restrictedBuiltInModels: capabilities?.restrictedBuiltInModels ?? false,
     workflowWebhookAutomationAllowed:
@@ -615,14 +559,11 @@ export function orgBillingStatus(
         )
         .orderBy(desc(creditExpiresRecord.createdAt)),
       (async () => {
-        const rows = await db
-          .select(activeConcurrencySubscriptionSelection())
-          .from(orgConcurrencySubscriptions)
-          .where(activeConcurrencySubscriptionPredicate(orgId, currentTime))
-          .orderBy(
-            asc(orgConcurrencySubscriptions.createdAt),
-            asc(orgConcurrencySubscriptions.stripeSubscriptionId),
-          );
+        const rows = await selectActiveConcurrencySubscriptions(
+          db,
+          orgId,
+          currentTime,
+        );
         return concurrencySubscriptionsFromRows(rows);
       })(),
     ]);

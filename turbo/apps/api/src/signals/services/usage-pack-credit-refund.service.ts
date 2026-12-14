@@ -16,9 +16,9 @@ import {
   type StripeCreditNote,
   type StripeCreditNoteParams,
   type StripeRefund,
-  type StripeRef,
 } from "../external/stripe-client";
 import { settle } from "../utils";
+import { stripeObjectId } from "./stripe-billing-helpers";
 
 const RECONCILIATION_LIMIT = 100;
 const MAX_REFUND_ATTEMPTS = 3;
@@ -150,7 +150,7 @@ function creditNoteRefundId(creditNote: StripeCreditNote): string | null {
 const markRefundSucceeded$ = command(async function markRefundSucceeded(
   { set },
   row: UsagePackCreditRefundRow,
-  stripeRefundId: string,
+  stripeRefundId: string | null,
   refundedAmountCents: number,
   stripeCreditNoteId: string | null = row.stripeCreditNoteId,
 ): Promise<void> {
@@ -163,26 +163,6 @@ const markRefundSucceeded$ = command(async function markRefundSucceeded(
       stripeCreditNoteId,
       stripeRefundId,
       refundedAmountCents,
-      failureReason: null,
-      refundedAt: at,
-      updatedAt: at,
-    })
-    .where(eq(usagePackCreditRefunds.creditGrantId, row.creditGrantId));
-});
-
-const markRefundNotRequired$ = command(async function markRefundNotRequired(
-  { set },
-  row: UsagePackCreditRefundRow,
-): Promise<void> {
-  const db = set(writeDb$);
-  const at = nowDate();
-  await db
-    .update(usagePackCreditRefunds)
-    .set({
-      status: "succeeded",
-      stripeCreditNoteId: null,
-      stripeRefundId: null,
-      refundedAmountCents: 0,
       failureReason: null,
       refundedAt: at,
       updatedAt: at,
@@ -246,19 +226,6 @@ const applyStripeRefundState$ = command(async function applyStripeRefundState(
   refundedAmountCents?: number,
 ): Promise<StripeRefundState> {
   const db = set(writeDb$);
-  if (refund.status === "succeeded") {
-    await db
-      .update(usagePackCreditRefunds)
-      .set({
-        status: "processing",
-        stripeRefundId: refund.id,
-        ...(refundedAmountCents === undefined ? {} : { refundedAmountCents }),
-        failureReason: null,
-        updatedAt: nowDate(),
-      })
-      .where(eq(usagePackCreditRefunds.creditGrantId, row.creditGrantId));
-    return "succeeded";
-  }
   if (refund.status === "failed" || refund.status === "canceled") {
     const failureReason = stripeRefundFailureReason(refund);
     const terminal = row.attempt >= MAX_REFUND_ATTEMPTS;
@@ -292,7 +259,7 @@ const applyStripeRefundState$ = command(async function applyStripeRefundState(
       updatedAt: nowDate(),
     })
     .where(eq(usagePackCreditRefunds.creditGrantId, row.creditGrantId));
-  return "waiting";
+  return refund.status === "succeeded" ? "succeeded" : "waiting";
 });
 
 const processPaymentIntentRefund$ = command(
@@ -353,13 +320,13 @@ const loadInvoiceRefundAmount$ = command(async function loadInvoiceRefundAmount(
   const db = set(writeDb$);
   let refundAmountCents = row.refundedAmountCents;
   if (refundAmountCents === 0) {
-    await set(markRefundNotRequired$, row);
+    await set(markRefundSucceeded$, row, null, 0, null);
     return null;
   }
   if (refundAmountCents === null) {
     const preview = await stripe.creditNotes.preview(creditNoteParams(row));
     if (preview.pre_payment_amount === 0 && preview.post_payment_amount === 0) {
-      await set(markRefundNotRequired$, row);
+      await set(markRefundSucceeded$, row, null, 0, null);
       return null;
     }
     if (preview.pre_payment_amount !== 0 || preview.post_payment_amount <= 0) {
@@ -375,13 +342,6 @@ const loadInvoiceRefundAmount$ = command(async function loadInvoiceRefundAmount(
   }
   return refundAmountCents;
 });
-
-function stripeRefId(ref: StripeRef | undefined): string | null {
-  if (!ref) {
-    return null;
-  }
-  return typeof ref === "string" ? ref : ref.id;
-}
 
 const loadRefundableInvoicePaymentIntentId$ = command(
   async function loadRefundableInvoicePaymentIntentId(
@@ -400,7 +360,7 @@ const loadRefundableInvoicePaymentIntentId$ = command(
     });
     const refundablePaymentIntentIds = new Set(
       (invoice.payments?.data ?? []).flatMap((payment) => {
-        const paymentIntentId = stripeRefId(payment.payment.payment_intent);
+        const paymentIntentId = stripeObjectId(payment.payment.payment_intent);
         return payment.status === "paid" &&
           payment.payment.type === "payment_intent" &&
           paymentIntentId &&
@@ -470,7 +430,7 @@ const reconcileAlreadyRefundedCharge$ = command(
         if (
           refund.status !== "succeeded" ||
           refund.amount !== amountCents ||
-          stripeRefId(refund.payment_intent) !== paymentIntentId ||
+          stripeObjectId(refund.payment_intent) !== paymentIntentId ||
           refund.metadata?.purpose !== "usage_pack_member_credit_refund" ||
           refund.metadata.creditGrantId !== row.creditGrantId ||
           refund.metadata.orgId !== row.orgId ||

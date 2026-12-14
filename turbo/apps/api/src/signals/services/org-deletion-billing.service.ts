@@ -18,6 +18,7 @@ import {
   type StripeRefund,
   type StripeSubscription,
 } from "../external/stripe-client";
+import { listCompleteInvoiceLines } from "./stripe-billing-helpers";
 import { settle } from "../utils";
 import {
   archivedSubscriptionHasSurvivingComponents,
@@ -436,36 +437,6 @@ function allocateInvoiceRefunds(
   return allocations.filter(({ amount }) => {
     return amount > 0;
   });
-}
-
-async function listCompleteInvoiceLines(
-  stripe: StripeClient,
-  invoice: StripeInvoice,
-  signal: AbortSignal,
-): Promise<readonly StripeInvoiceLine[]> {
-  if (!invoice.lines.has_more) {
-    return invoice.lines.data;
-  }
-  const lines: StripeInvoiceLine[] = [];
-  let startingAfter: string | undefined;
-  while (true) {
-    const page = await stripe.invoices.listLineItems(invoice.id, {
-      limit: STRIPE_PAGE_SIZE,
-      ...(startingAfter ? { starting_after: startingAfter } : {}),
-    });
-    signal.throwIfAborted();
-    lines.push(...page.data);
-    const last = page.data[page.data.length - 1];
-    if (!page.has_more) {
-      return lines;
-    }
-    if (!last?.id) {
-      throw new Error(
-        `Stripe invoice ${invoice.id} returned an incomplete line-item page`,
-      );
-    }
-    startingAfter = last.id;
-  }
 }
 
 function refundMetadata(args: {

@@ -77,6 +77,18 @@ export function unixDate(value: number | null | undefined): Date | null {
   return new Date(value * 1000);
 }
 
+export function stripeTimestampDate(
+  value: number | null | undefined,
+): Date | null {
+  return typeof value === "number" ? new Date(value * 1000) : null;
+}
+
+export function stripeSubscriptionCancelAt(subscription: {
+  readonly cancel_at?: number | null;
+}): Date | null {
+  return stripeTimestampDate(subscription.cancel_at);
+}
+
 export function stripeSubscriptionWillEnd(subscription: {
   readonly cancel_at_period_end?: boolean | null;
   readonly cancel_at?: number | null;
@@ -269,7 +281,7 @@ export function subscriptionPhaseDiscounts(
   });
 }
 
-function phaseWithDiscounts(
+export function phaseWithDiscounts(
   phase: StripeSchedulePhaseParam,
   discounts: readonly StripeSchedulePhaseDiscountParam[],
 ): StripeSchedulePhaseParam {

@@ -5,7 +5,7 @@ import {
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import { and, eq, inArray, notExists, notInArray, or, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
-import { orgPlanEntitlementValues } from "./org-plan-entitlements.service";
+import { usagePackSubscriptionEntitlementValues } from "./org-plan-entitlements.service";
 import type { CommitUsagePackFulfillmentArgs } from "./usage-pack-subscription.service";
 
 type Subscription = typeof usagePackSubscriptions.$inferSelect;
@@ -169,44 +169,15 @@ export function activationEntitlementValues(
   shape: Shape,
   owner: string | undefined,
 ) {
-  const duplicateOwner =
-    owner !== undefined && owner !== args.context.subscription.orgId;
-  const cancelAt =
-    typeof args.subscription.cancel_at === "number" &&
-    Number.isSafeInteger(args.subscription.cancel_at) &&
-    args.subscription.cancel_at > 0
-      ? new Date(args.subscription.cancel_at * 1000)
-      : args.subscription.cancel_at_period_end
-        ? shape.periodEnd
-        : null;
-  return {
-    ...orgPlanEntitlementValues(
-      {
-        orgId: args.context.subscription.orgId,
-        tier: shape.tier,
-        source: "stripe_subscription",
-        status: args.subscription.status,
-        stripeSubscriptionId: args.subscription.id,
-        stripePriceId: shape.planPriceId,
-        currentPeriodStart: shape.periodStart,
-        currentPeriodEnd: shape.periodEnd,
-        cancelAt,
-        expiresAt: cancelAt,
-        showUsagePack: true,
-      },
-      {
-        stripeSubscriptionId: duplicateOwner ? null : args.subscription.id,
-        sourceMetadata: duplicateOwner
-          ? {
-              stripeSubscriptionSnapshotSkipped:
-                "duplicate_stripe_subscription_id",
-            }
-          : {},
-      },
-    ),
-    stripeProductId: null,
-    metadataHash: null,
-  };
+  return usagePackSubscriptionEntitlementValues({
+    orgId: args.context.subscription.orgId,
+    tier: shape.tier,
+    planPriceId: shape.planPriceId,
+    periodStart: shape.periodStart,
+    periodEnd: shape.periodEnd,
+    subscription: args.subscription,
+    subscriptionOwner: owner,
+  });
 }
 
 /** The insert-select follows the table's full column order, retaining defaults. */

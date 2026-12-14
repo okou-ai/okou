@@ -19,7 +19,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
-import { orgPlanEntitlementValues } from "./org-plan-entitlements.service";
+import { usagePackSubscriptionEntitlementValues } from "./org-plan-entitlements.service";
 import {
   invoiceUsagePackCreditGrantSql,
   type InvoiceUsagePackCreditGrant,
@@ -272,45 +272,15 @@ export function fulfillmentPlanEntitlement(
   args: CommitUsagePackFulfillmentArgs,
   subscriptionOwner: string | undefined,
 ) {
-  const orgId = args.context.subscription.orgId;
-  const duplicateOwner =
-    subscriptionOwner !== undefined && subscriptionOwner !== orgId;
-  const cancelAt =
-    typeof args.subscription.cancel_at === "number" &&
-    Number.isSafeInteger(args.subscription.cancel_at) &&
-    args.subscription.cancel_at > 0
-      ? new Date(args.subscription.cancel_at * 1000)
-      : args.subscription.cancel_at_period_end
-        ? args.fulfillment.periodEnd
-        : null;
-  return {
-    ...orgPlanEntitlementValues(
-      {
-        orgId,
-        tier: args.shape.tier,
-        source: "stripe_subscription",
-        status: args.subscription.status,
-        stripeSubscriptionId: args.subscription.id,
-        stripePriceId: args.shape.planPriceId,
-        currentPeriodStart: args.fulfillment.periodStart,
-        currentPeriodEnd: args.fulfillment.periodEnd,
-        cancelAt,
-        expiresAt: cancelAt,
-        showUsagePack: true,
-      },
-      {
-        stripeSubscriptionId: duplicateOwner ? null : args.subscription.id,
-        sourceMetadata: duplicateOwner
-          ? {
-              stripeSubscriptionSnapshotSkipped:
-                "duplicate_stripe_subscription_id",
-            }
-          : {},
-      },
-    ),
-    stripeProductId: null,
-    metadataHash: null,
-  };
+  return usagePackSubscriptionEntitlementValues({
+    orgId: args.context.subscription.orgId,
+    tier: args.shape.tier,
+    planPriceId: args.shape.planPriceId,
+    periodStart: args.fulfillment.periodStart,
+    periodEnd: args.fulfillment.periodEnd,
+    subscription: args.subscription,
+    subscriptionOwner,
+  });
 }
 
 export function fulfillmentPreparedWrites(

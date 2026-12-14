@@ -20,58 +20,60 @@ interface BillingSubscriptionOrg {
   readonly stripeSubscriptionId: string | null;
 }
 
-function stripeObjectId(value: unknown): string | null {
+function unknownStripeObjectId(value: unknown): string | null {
   if (typeof value === "string") {
     return value;
   }
-  if (typeof value !== "object" || value === null || !("id" in value)) {
-    return null;
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    "id" in value &&
+    typeof value.id === "string"
+  ) {
+    return value.id;
   }
-
-  const record = value as { readonly id?: unknown };
-  return typeof record.id === "string" ? record.id : null;
+  return null;
 }
 
-function subscriptionPaymentMethods(subscription: unknown): {
+function readPaymentMethods(
+  target: unknown,
+  getDefaultPaymentMethod: (
+    record: Readonly<Record<string, unknown>>,
+  ) => unknown,
+): {
   readonly defaultPaymentMethodId: string | null;
   readonly defaultSourceId: string | null;
 } {
-  if (typeof subscription !== "object" || subscription === null) {
+  if (
+    typeof target !== "object" ||
+    target === null ||
+    ("deleted" in target && target.deleted === true)
+  ) {
     return { defaultPaymentMethodId: null, defaultSourceId: null };
   }
-  const record = subscription as {
-    readonly default_payment_method?: unknown;
-    readonly default_source?: unknown;
-  };
+  const record = target as Readonly<Record<string, unknown>>;
   return {
-    defaultPaymentMethodId: stripeObjectId(record.default_payment_method),
-    defaultSourceId: stripeObjectId(record.default_source),
-  };
-}
-
-function customerPaymentMethods(customer: unknown): {
-  readonly defaultPaymentMethodId: string | null;
-  readonly defaultSourceId: string | null;
-} {
-  if (typeof customer !== "object" || customer === null) {
-    return { defaultPaymentMethodId: null, defaultSourceId: null };
-  }
-  if ("deleted" in customer && customer.deleted === true) {
-    return { defaultPaymentMethodId: null, defaultSourceId: null };
-  }
-
-  const record = customer as {
-    readonly invoice_settings?: {
-      readonly default_payment_method?: unknown;
-    } | null;
-    readonly default_source?: unknown;
-  };
-  return {
-    defaultPaymentMethodId: stripeObjectId(
-      record.invoice_settings?.default_payment_method,
+    defaultPaymentMethodId: unknownStripeObjectId(
+      getDefaultPaymentMethod(record),
     ),
-    defaultSourceId: stripeObjectId(record.default_source),
+    defaultSourceId: unknownStripeObjectId(record.default_source),
   };
+}
+
+function subscriptionPaymentMethods(subscription: unknown) {
+  return readPaymentMethods(subscription, (record) => {
+    return record.default_payment_method;
+  });
+}
+
+function customerPaymentMethods(customer: unknown) {
+  return readPaymentMethods(customer, (record) => {
+    const settings = record.invoice_settings;
+    return typeof settings === "object" && settings !== null
+      ? (settings as { readonly default_payment_method?: unknown })
+          .default_payment_method
+      : null;
+  });
 }
 
 function subscriptionCustomerId(
@@ -81,11 +83,11 @@ function subscriptionCustomerId(
   if (org.stripeCustomerId) {
     return org.stripeCustomerId;
   }
-  if (typeof subscription !== "object" || subscription === null) {
-    return null;
-  }
-  const record = subscription as { readonly customer?: unknown };
-  return stripeObjectId(record.customer);
+  return typeof subscription === "object" && subscription !== null
+    ? unknownStripeObjectId(
+        (subscription as { readonly customer?: unknown }).customer,
+      )
+    : null;
 }
 
 export async function billingDefaultPaymentMethodStatus(args: {
@@ -313,6 +315,59 @@ export async function revalidateBillingPurchase(
     : { kind: "invalid_preview" };
 }
 
+export type RevalidatedBillingPaymentMethodPreview =
+  | { readonly kind: "invalid_preview" }
+  | {
+      readonly kind: "continue";
+      readonly paymentMethod?: BillingPurchasePaymentMethod;
+    };
+
+export async function revalidateBillingPaymentMethodPreview(
+  args: {
+    readonly stripe: ReturnType<typeof getStripeClient>;
+    readonly orgId: string;
+    readonly operation: BillingPaymentMethodPreviewToken["operation"];
+    readonly operationId: string;
+    readonly subscriptionId: string;
+    readonly expectedCustomerId?: string;
+    readonly token: string;
+  },
+  signal: AbortSignal,
+): Promise<RevalidatedBillingPaymentMethodPreview> {
+  const preview = parseBillingPaymentMethodPreviewToken(args.token);
+  if (
+    !preview ||
+    preview.operation !== args.operation ||
+    preview.operationId !== args.operationId ||
+    preview.orgId !== args.orgId ||
+    preview.subscriptionId !== args.subscriptionId ||
+    (args.expectedCustomerId !== undefined &&
+      preview.customerId !== args.expectedCustomerId) ||
+    new Date(preview.expiresAt) <= nowDate()
+  ) {
+    return { kind: "invalid_preview" };
+  }
+  const revalidated = await revalidateBillingPurchase(
+    {
+      stripe: args.stripe,
+      orgId: args.orgId,
+      customerId: preview.customerId,
+      subscriptionId: preview.subscriptionId,
+      paymentMethodId: preview.paymentMethodId,
+      operation: preview.operation,
+      operationId: preview.operationId,
+      returnUrl: preview.returnUrl,
+    },
+    signal,
+  );
+  if (revalidated.kind === "invalid_preview") {
+    return { kind: "invalid_preview" };
+  }
+  return revalidated.kind === "preview"
+    ? { kind: "continue", paymentMethod: revalidated }
+    : { kind: "continue" };
+}
+
 export const loadActiveUsagePackBilling$ = command(
   async (
     { get, set },
@@ -334,7 +389,7 @@ export const loadActiveUsagePackBilling$ = command(
           notInArray(usagePackSubscriptions.subscriptionStatus, [
             "canceled",
             "incomplete_expired",
-            "invalid",
+            "checkout_expired",
           ]),
         ),
       )
@@ -406,50 +461,27 @@ export const revalidateUsagePackPaymentPreview$ = command(
       readonly useWriteDb?: boolean;
     },
     signal: AbortSignal,
-  ): Promise<
-    | { readonly kind: "invalid_preview" }
-    | {
-        readonly kind: "continue";
-        readonly paymentMethod?: BillingPurchasePaymentMethod;
-      }
-  > => {
-    const preview = parseBillingPaymentMethodPreviewToken(args.token);
+  ): Promise<RevalidatedBillingPaymentMethodPreview> => {
     const billing = await set(
       loadActiveUsagePackBilling$,
       { orgId: args.orgId, useWriteDb: args.useWriteDb },
       signal,
     );
-    if (
-      !preview ||
-      !billing ||
-      preview.operation !== args.operation ||
-      preview.operationId !== args.operationId ||
-      preview.orgId !== args.orgId ||
-      preview.customerId !== billing.stripeCustomerId ||
-      preview.subscriptionId !== billing.stripeSubscriptionId ||
-      new Date(preview.expiresAt) <= nowDate()
-    ) {
+    if (!billing) {
       return { kind: "invalid_preview" };
     }
-    const revalidated = await revalidateBillingPurchase(
+    return await revalidateBillingPaymentMethodPreview(
       {
         stripe: getStripeClient(),
         orgId: args.orgId,
-        customerId: preview.customerId,
-        subscriptionId: preview.subscriptionId,
-        paymentMethodId: preview.paymentMethodId,
-        operation: preview.operation,
-        operationId: preview.operationId,
-        returnUrl: preview.returnUrl,
+        operation: args.operation,
+        operationId: args.operationId,
+        subscriptionId: billing.stripeSubscriptionId,
+        expectedCustomerId: billing.stripeCustomerId,
+        token: args.token,
       },
       signal,
     );
-    if (revalidated.kind === "invalid_preview") {
-      return { kind: "invalid_preview" };
-    }
-    return revalidated.kind === "preview"
-      ? { kind: "continue", paymentMethod: revalidated }
-      : { kind: "continue" };
   },
 );
 

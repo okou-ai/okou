@@ -40,7 +40,7 @@ import { QueryBuilder } from "drizzle-orm/pg-core";
 import { env } from "../../lib/env";
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
-import { db$, type ReadonlyDb, writeDb$ } from "../external/db";
+import { db$, type Db, type ReadonlyDb, writeDb$ } from "../external/db";
 import { command } from "ccstate";
 import {
   getStripeClient,
@@ -65,7 +65,6 @@ import {
   type UsagePackSubscriptionInput,
 } from "./usage-pack-subscription.service";
 import {
-  invoiceLineAmount,
   invoiceLineAmountWithTax as sharedInvoiceLineAmountWithTax,
   invoiceLineIsProration,
   invoiceLinePriceId,
@@ -78,6 +77,7 @@ import {
   stripeObjectId,
 } from "./stripe-billing-helpers";
 import {
+  findSinglePositiveUsagePackInvoiceLine,
   loadUsagePackSubscriptionsWithAllocations,
   packageQuantitiesMatch,
   parseUsagePackUsd,
@@ -103,6 +103,27 @@ const OPEN_MIGRATION_STATUSES = [
   "revising",
   "scheduled",
 ] as const;
+
+function expirePreviewedMigrations(db: Db, at: Date, migrationId?: string) {
+  return db
+    .update(usagePackSubscriptionMigrations)
+    .set({
+      status: "failed",
+      failureReason: "preview_expired",
+      completedAt: at,
+      updatedAt: at,
+    })
+    .where(
+      and(
+        ...(migrationId
+          ? [eq(usagePackSubscriptionMigrations.id, migrationId)]
+          : []),
+        eq(usagePackSubscriptionMigrations.status, "previewed"),
+        lte(usagePackSubscriptionMigrations.previewExpiresAt, at),
+      ),
+    )
+    .returning({ id: usagePackSubscriptionMigrations.id });
+}
 const RECONCILING_MIGRATION_STATUSES = [
   "applying",
   "revising",
@@ -237,21 +258,6 @@ interface UsagePackMigrationLifecycleOutcome {
   readonly orgId: string | null;
 }
 
-function safeInvoiceAmount(invoice: StripeInvoice, label: string): number {
-  return sharedSafeInvoiceAmount(
-    invoice,
-    `Stripe ${label} migration preview has an invalid amount`,
-  );
-}
-
-function migrationInvoiceLineAmountWithTax(line: StripeInvoiceLine): number {
-  return sharedInvoiceLineAmountWithTax(line, {
-    subtractDiscounts: true,
-    rejectNegative: true,
-    errorMessage: "Stripe migration preview line has an invalid amount",
-  });
-}
-
 function migrationItemQuantities(
   items: readonly StripeSchedulePhaseItemParam[],
 ): ReadonlyMap<string, number> {
@@ -295,7 +301,11 @@ function migrationFutureRecurringAmount(
       priceId,
       (actualQuantities.get(priceId) ?? 0) + quantity,
     );
-    amount += migrationInvoiceLineAmountWithTax(line);
+    amount += sharedInvoiceLineAmountWithTax(line, {
+      subtractDiscounts: true,
+      rejectNegative: true,
+      errorMessage: "Stripe migration preview line has an invalid amount",
+    });
   }
   const hasExactItems = [...expectedQuantities].every(([priceId, quantity]) => {
     return actualQuantities.get(priceId) === quantity;
@@ -852,22 +862,11 @@ export const getUsagePackMigrationState$ = command(
     ) {
       // Conditional expiry instead of a row lock. Zero rows means a
       // concurrent confirmation or preview moved it; read the current row.
-      const [expired] = await db
-        .update(usagePackSubscriptionMigrations)
-        .set({
-          status: "failed",
-          failureReason: "preview_expired",
-          completedAt: at,
-          updatedAt: at,
-        })
-        .where(
-          and(
-            eq(usagePackSubscriptionMigrations.id, loaded.migration.id),
-            eq(usagePackSubscriptionMigrations.status, "previewed"),
-            lte(usagePackSubscriptionMigrations.previewExpiresAt, at),
-          ),
-        )
-        .returning({ id: usagePackSubscriptionMigrations.id });
+      const [expired] = await expirePreviewedMigrations(
+        db,
+        at,
+        loaded.migration.id,
+      );
       signal.throwIfAborted();
       if (expired) {
         loaded = null;
@@ -1268,13 +1267,13 @@ export const previewUsagePackSubscriptionMigration$ = command(
         "Stripe migration previews returned different currencies",
       );
     }
-    const currentRecurringAmountCents = safeInvoiceAmount(
+    const currentRecurringAmountCents = sharedSafeInvoiceAmount(
       currentPreview,
-      "current recurring",
+      "Stripe current recurring migration preview has an invalid amount",
     );
-    const nextRecurringAmountCents = safeInvoiceAmount(
+    const nextRecurringAmountCents = sharedSafeInvoiceAmount(
       targetPreview,
-      "target recurring",
+      "Stripe target recurring migration preview has an invalid amount",
     );
     const recurringDifferenceCents =
       nextRecurringAmountCents - currentRecurringAmountCents;
@@ -1301,15 +1300,9 @@ export const previewUsagePackSubscriptionMigration$ = command(
     if (!migration) {
       return { status: "conflict" };
     }
-    const purchasedCredits = selections.reduce((total, selection) => {
-      return total + selection.purchasedCredits;
-    }, 0);
-    const bonusCredits = selections.reduce((total, selection) => {
-      return total + selection.bonusCredits;
-    }, 0);
     return {
       status: "ready",
-      preview: {
+      preview: migrationPreviewPayload({
         migrationId: migration.id,
         tier: migration.sourceTier,
         targetTier: migration.targetTier,
@@ -1317,15 +1310,47 @@ export const previewUsagePackSubscriptionMigration$ = command(
         nextRecurringAmountCents,
         recurringDifferenceCents,
         currency: migration.currency,
-        purchasedCredits,
-        bonusCredits,
-        totalCredits: purchasedCredits + bonusCredits,
-        effectiveAt: migration.effectiveAt.toISOString(),
-        expiresAt: migration.previewExpiresAt.toISOString(),
-      },
+        selections,
+        effectiveAt: migration.effectiveAt,
+        expiresAt: migration.previewExpiresAt,
+      }),
     };
   },
 );
+
+function migrationPreviewPayload(args: {
+  readonly migrationId: string;
+  readonly tier: SubscriptionCheckoutTier;
+  readonly targetTier: SubscriptionCheckoutTier;
+  readonly currentRecurringAmountCents: number;
+  readonly nextRecurringAmountCents: number;
+  readonly recurringDifferenceCents: number;
+  readonly currency: string;
+  readonly selections: readonly PreparedMigrationSelection[];
+  readonly effectiveAt: Date;
+  readonly expiresAt: Date;
+}): UsagePackMigrationPreviewResponse {
+  const purchasedCredits = args.selections.reduce((total, selection) => {
+    return total + selection.purchasedCredits;
+  }, 0);
+  const bonusCredits = args.selections.reduce((total, selection) => {
+    return total + selection.bonusCredits;
+  }, 0);
+  return {
+    migrationId: args.migrationId,
+    tier: args.tier,
+    targetTier: args.targetTier,
+    currentRecurringAmountCents: args.currentRecurringAmountCents,
+    nextRecurringAmountCents: args.nextRecurringAmountCents,
+    recurringDifferenceCents: args.recurringDifferenceCents,
+    currency: args.currency,
+    purchasedCredits,
+    bonusCredits,
+    totalCredits: purchasedCredits + bonusCredits,
+    effectiveAt: args.effectiveAt.toISOString(),
+    expiresAt: args.expiresAt.toISOString(),
+  };
+}
 
 interface PreparedMigrationRevision {
   readonly migration: MigrationRow;
@@ -1540,34 +1565,22 @@ export const previewUsagePackSubscriptionMigrationRevision$ = command(
       return result;
     }
     const { prepared } = result;
-    const purchasedCredits = prepared.desiredSelections.reduce(
-      (total, selection) => {
-        return total + selection.purchasedCredits;
-      },
-      0,
-    );
-    const bonusCredits = prepared.desiredSelections.reduce(
-      (total, selection) => {
-        return total + selection.bonusCredits;
-      },
-      0,
-    );
     return {
       status: "ready",
       preview: {
-        migrationId: prepared.migration.id,
-        tier: prepared.migration.targetTier,
-        targetTier: args.targetTier,
-        currentRecurringAmountCents:
-          prepared.migration.nextRecurringAmountCents,
-        nextRecurringAmountCents: prepared.nextRecurringAmountCents,
-        recurringDifferenceCents: prepared.revisionDifferenceCents,
-        currency: prepared.currency,
-        purchasedCredits,
-        bonusCredits,
-        totalCredits: purchasedCredits + bonusCredits,
-        effectiveAt: prepared.migration.effectiveAt.toISOString(),
-        expiresAt: prepared.expiresAt.toISOString(),
+        ...migrationPreviewPayload({
+          migrationId: prepared.migration.id,
+          tier: prepared.migration.targetTier,
+          targetTier: args.targetTier,
+          currentRecurringAmountCents:
+            prepared.migration.nextRecurringAmountCents,
+          nextRecurringAmountCents: prepared.nextRecurringAmountCents,
+          recurringDifferenceCents: prepared.revisionDifferenceCents,
+          currency: prepared.currency,
+          selections: prepared.desiredSelections,
+          effectiveAt: prepared.migration.effectiveAt,
+          expiresAt: prepared.expiresAt,
+        }),
         previewToken: createRevisionPreviewToken({
           version: 1,
           orgId: args.orgId,
@@ -1960,15 +1973,13 @@ function legacyMigrationShape(
   );
 }
 
-function paidInvoicePaymentIntent(invoice: StripeInvoice) {
-  return sharedPaidInvoicePaymentIntent(
-    invoice,
-    `Migration invoice ${invoice.id} has an invalid payment`,
-  );
-}
-
 function invoicePaymentIntentId(invoice: StripeInvoice): string | null {
-  return paidInvoicePaymentIntent(invoice)?.id ?? null;
+  return (
+    sharedPaidInvoicePaymentIntent(
+      invoice,
+      `Migration invoice ${invoice.id} has an invalid payment`,
+    )?.id ?? null
+  );
 }
 
 async function retrieveMigrationInvoice(
@@ -2453,28 +2464,13 @@ function selectionCreditsForInvoice(
   const quantities = packageQuantities(selections);
   const credits = new Map<string, SelectionCredits>();
   for (const [priceId, quantity] of quantities) {
-    const matching = invoice.lines.data.filter((line) => {
-      const amount = invoiceLineAmount(line);
-      return (
-        invoiceLinePriceId(line) === priceId && amount !== null && amount > 0
-      );
+    const { amount } = findSinglePositiveUsagePackInvoiceLine({
+      lines: invoice.lines.data,
+      priceId,
+      expectedQuantity: quantity,
+      singleLineError: `Migration invoice ${invoice.id} must have one positive line for ${priceId}`,
+      quantityMismatchError: `Migration invoice ${invoice.id} quantity for ${priceId} changed`,
     });
-    if (matching.length !== 1) {
-      throw new Error(
-        `Migration invoice ${invoice.id} must have one positive line for ${priceId}`,
-      );
-    }
-    const line = matching[0];
-    const amount = line ? invoiceLineAmount(line) : null;
-    if (!line || amount === null) {
-      throw new Error(`Migration invoice ${invoice.id} has an invalid line`);
-    }
-    const lineQuantity = line.quantity ?? 1;
-    if (lineQuantity !== quantity) {
-      throw new Error(
-        `Migration invoice ${invoice.id} quantity for ${priceId} changed`,
-      );
-    }
     const selected = selections.filter((selection) => {
       return selection.stripePriceId === priceId;
     });
@@ -2848,10 +2844,16 @@ const completeMigrationInvitations$ = command(
       );
     signal.throwIfAborted();
     const credits = selectionCreditsForInvoice(invoice, selections);
-    const payment = paidInvoicePaymentIntent(invoice);
+    const payment = sharedPaidInvoicePaymentIntent(
+      invoice,
+      `Migration invoice ${invoice.id} has an invalid payment`,
+    );
     const paymentIntentId = payment?.id ?? migration.stripePaymentIntentId;
     const paidAmounts = paidAmountsBySelection(
-      safeInvoiceAmount(invoice, "paid"),
+      sharedSafeInvoiceAmount(
+        invoice,
+        "Stripe paid migration preview has an invalid amount",
+      ),
       payment?.amountPaidCents ?? 0,
       selections,
       credits,
@@ -3617,20 +3619,7 @@ export const reconcileUsagePackSubscriptionMigrations$ = command(
   }> => {
     const db = set(writeDb$);
     const at = nowDate();
-    await db
-      .update(usagePackSubscriptionMigrations)
-      .set({
-        status: "failed",
-        failureReason: "preview_expired",
-        completedAt: at,
-        updatedAt: at,
-      })
-      .where(
-        and(
-          eq(usagePackSubscriptionMigrations.status, "previewed"),
-          lte(usagePackSubscriptionMigrations.previewExpiresAt, at),
-        ),
-      );
+    await expirePreviewedMigrations(db, at);
     signal.throwIfAborted();
     const staleBefore = new Date(at.getTime() - RECONCILIATION_DELAY_MS);
     const candidates = await db
