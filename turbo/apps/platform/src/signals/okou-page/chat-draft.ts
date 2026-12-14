@@ -55,7 +55,7 @@ export interface AttachmentFileInfo {
   size: number;
 }
 
-type AttachmentUploadSource =
+export type AttachmentUploadSource =
   | File
   | {
       readonly name: string;

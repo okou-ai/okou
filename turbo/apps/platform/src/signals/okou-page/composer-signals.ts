@@ -208,7 +208,7 @@ interface ComposerDraftSignals extends ReturnType<
   readonly setDraftInput$: Command<void, [string]>;
   readonly attachments$: Computed<ChatAttachment[]>;
   readonly attachmentUploadsReady$: Computed<Promise<boolean>>;
-  readonly uploadAttachment$: Command<Promise<void>, [File, AbortSignal]>;
+  readonly uploadAttachment$: DraftSignals["uploadAttachment$"];
   readonly restoreAttachments$: DraftSignals["restoreAttachments$"];
   readonly removeAttachment$: Command<void, [ChatAttachment]>;
   readonly voiceClipIds$: Computed<readonly string[]>;

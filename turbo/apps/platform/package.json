@@ -65,6 +65,7 @@
     "bs58": "6.0.0",
     "ccstate": "^6.1.0",
     "ccstate-react": "^6.1.0",
+    "client-zip": "^2.6.0",
     "css-tree": "3.1.0",
     "dompurify": "3.5.0",
     "fflate": "^0.8.3",
