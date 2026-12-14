@@ -5,6 +5,7 @@ import ai.okou.android.SettingsSheet
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.MaxChatAttachmentBytes
 import ai.okou.android.artifacts.artifactFileType
+import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import android.graphics.Color
 import android.graphics.Typeface
@@ -378,7 +379,7 @@ private fun MailInlineImage(
     val label = image.alt.ifBlank { stringResource(R.string.mail_review_inline_image) }
     val context = LocalContext.current
     val cacheKey = "mail/${model.inlineImageCacheScope}/$id/$revision/${image.partId}"
-    val allowNetwork = rememberDestinationResumed()
+    val allowNetwork = rememberDestinationActivated(model, cacheKey)
     if (!allowNetwork) {
         val cached =
             remember(context, cacheKey) {

@@ -76,7 +76,7 @@ RULES = (
             r"|\bimport\s+coil3\s*\.\s*compose\s*\.\s*\*"
         ),
         COIL_COMPOSABLE_ALLOWED,
-        "audit new Coil Compose image loaders and gate remote fetches on rememberDestinationResumed()",
+        "audit new Coil Compose image loaders and gate remote fetches on rememberDestinationActivated() or rememberDestinationResumed()",
     ),
 )
 

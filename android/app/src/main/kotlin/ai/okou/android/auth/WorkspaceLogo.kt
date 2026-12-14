@@ -1,7 +1,7 @@
 package ai.okou.android.auth
 
 import ai.okou.android.R
-import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.rememberDestinationActivated
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -53,7 +53,7 @@ internal fun WorkspaceLogo(
     if (uploadedImageUrl != null) {
         val colors = MaterialTheme.colorScheme
         val context = LocalPlatformContext.current
-        val allowNetwork = rememberDestinationResumed()
+        val allowNetwork = rememberDestinationActivated(uploadedImageUrl)
         val currentAllowNetwork by rememberUpdatedState(allowNetwork)
         var loadFailed by remember(uploadedImageUrl) { mutableStateOf(false) }
         val request =

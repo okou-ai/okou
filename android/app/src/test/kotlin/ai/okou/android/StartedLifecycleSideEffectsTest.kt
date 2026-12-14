@@ -10,8 +10,12 @@ import ai.okou.android.api.generated.SendMailDraftsResponse
 import ai.okou.android.api.generated.SendRequest
 import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.artifacts.ArtifactCatalogModel
+import ai.okou.android.artifacts.ArtifactContent
+import ai.okou.android.artifacts.ArtifactItem
+import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPage
 import ai.okou.android.artifacts.ArtifactPreviewEntry
+import ai.okou.android.artifacts.ArtifactPreviewState
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.ArtifactVisibilityLifecycle
 import ai.okou.android.artifacts.ChatArtifactSequence
@@ -19,9 +23,12 @@ import ai.okou.android.artifacts.ImageViewerGroup
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.LoadNextArtifactPage
+import ai.okou.android.artifacts.PresentationViewerPage
+import ai.okou.android.auth.WorkspaceChooser
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceLogo
+import ai.okou.android.auth.WorkspaceMembership
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ConversationActionBlock
@@ -63,9 +70,11 @@ import ai.okou.android.instructions.PersonalInstructionsModel
 import ai.okou.android.instructions.PersonalInstructionsSettings
 import android.graphics.Bitmap
 import android.os.Looper
+import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -82,10 +91,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
+import androidx.core.view.allViews
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -104,6 +115,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
@@ -111,6 +123,7 @@ import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -568,6 +581,11 @@ internal class StartedLifecycleSideEffectsTest {
             compose.waitForIdle()
             compose.onNodeWithContentDescription("Inline chart").assertIsDisplayed()
             assertEquals(1, partReads.get())
+
+            compose.runOnIdle { maxState = Lifecycle.State.RESUMED }
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription("Inline chart").assertIsDisplayed()
+            assertEquals(1, partReads.get())
         } finally {
             compose.runOnIdle { store.clear() }
         }
@@ -638,8 +656,8 @@ internal class StartedLifecycleSideEffectsTest {
                     }
                 }
             transport.server.start()
-            val iconUrl = transport.server.url("/icon.png")
-            val logoUrl = transport.server.url("/logo.png").toString()
+            var iconUrl by mutableStateOf(transport.server.url("/icon.png"))
+            var logoUrl by mutableStateOf(transport.server.url("/logo.png").toString())
             var maxState by mutableStateOf(Lifecycle.State.STARTED)
             compose.setContent {
                 MaterialTheme {
@@ -658,7 +676,147 @@ internal class StartedLifecycleSideEffectsTest {
 
             compose.runOnIdle { maxState = Lifecycle.State.RESUMED }
             awaitCondition { "/icon.png" in paths && "/logo.png" in paths }
+
+            compose.runOnIdle { maxState = Lifecycle.State.STARTED }
+            compose.waitForIdle()
+            compose.runOnIdle { maxState = Lifecycle.State.RESUMED }
+            compose.waitForIdle()
+            compose.runOnIdle {
+                assertEquals(1, paths.count { it == "/icon.png" })
+                assertEquals(1, paths.count { it == "/logo.png" })
+                maxState = Lifecycle.State.STARTED
+                iconUrl = transport.server.url("/icon-next.png")
+                logoUrl = transport.server.url("/logo-next.png").toString()
+            }
+            compose.waitForIdle()
+            compose.runOnIdle {
+                assertFalse("/icon-next.png" in paths)
+                assertFalse("/logo-next.png" in paths)
+                maxState = Lifecycle.State.RESUMED
+            }
+            awaitCondition { "/icon-next.png" in paths && "/logo-next.png" in paths }
         }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun workspaceLogoKeepsFailureFallbackAcrossPause() {
+        val paths = CopyOnWriteArrayList<String>()
+        FixtureHttpsServer().use { transport ->
+            transport.server.dispatcher =
+                object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest): MockResponse {
+                        paths += request.path.orEmpty()
+                        return MockResponse().setResponseCode(500)
+                    }
+                }
+            transport.server.start()
+            val logoUrl = transport.server.url("/broken-logo.png").toString()
+            var maxState by mutableStateOf(Lifecycle.State.STARTED)
+            compose.setContent {
+                MaterialTheme {
+                    ScopedEntryLifecycleOwner(maxState) {
+                        WorkspaceLogo("ws-failed", "Alpha", logoUrl, 32.dp)
+                    }
+                }
+            }
+
+            compose.waitForIdle()
+            compose.runOnIdle { assertEquals(0, paths.size) }
+            compose.onNodeWithText("A", useUnmergedTree = true).assertDoesNotExist()
+
+            compose.runOnIdle { maxState = Lifecycle.State.RESUMED }
+            awaitCondition { "/broken-logo.png" in paths }
+            compose.waitUntil(5_000) {
+                compose
+                    .onAllNodes(hasText("A"), useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            compose.onNodeWithText("A", useUnmergedTree = true).assertIsDisplayed()
+
+            compose.runOnIdle { maxState = Lifecycle.State.STARTED }
+            compose.waitForIdle()
+            compose.onNodeWithText("A", useUnmergedTree = true).assertIsDisplayed()
+            compose.runOnIdle { assertEquals(1, paths.count { it == "/broken-logo.png" }) }
+        }
+    }
+
+    @Test
+    fun workspaceChooserDefersRefreshWhileStartedAndRunsOnceOnResume() {
+        val workspaces = listOf(WorkspaceMembership("org-a", "Workspace A", "org:member"))
+        var maxState by mutableStateOf(Lifecycle.State.STARTED)
+        var opens = 0
+        compose.setContent {
+            MaterialTheme {
+                ScopedEntryLifecycleOwner(maxState) {
+                    WorkspaceChooser(
+                        currentId = "org-a",
+                        memberships = workspaces,
+                        workspaceSwitch = null,
+                        canSwitch = true,
+                        chooseWorkspace = {},
+                        dismiss = {},
+                        onOpen = { opens++ },
+                    )
+                }
+            }
+        }
+
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertEquals(0, opens)
+            maxState = Lifecycle.State.RESUMED
+        }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertEquals(1, opens)
+            maxState = Lifecycle.State.STARTED
+        }
+        compose.waitForIdle()
+        compose.runOnIdle { maxState = Lifecycle.State.RESUMED }
+        compose.waitForIdle()
+        compose.runOnIdle { assertEquals(1, opens) }
+    }
+
+    @Test
+    fun presentationViewerPageDefersWebViewMountWhileStartedAndRetainsAcrossPause() {
+        val item = ArtifactItem("slides-started", "Quarterly deck", ArtifactKind.Presentation, null)
+        val siteUrl = "https://slides.okou.app/started-deck".toHttpUrl()
+        val preview =
+            ArtifactPreviewState(
+                item.id,
+                item,
+                content = ArtifactContent.HostedPresentation(siteUrl, remainingRetries = 2),
+            )
+        var maxState by mutableStateOf(Lifecycle.State.STARTED)
+        compose.setContent {
+            MaterialTheme {
+                ScopedEntryLifecycleOwner(maxState) {
+                    PresentationViewerPage(
+                        preview = preview,
+                        description = item.title,
+                        modifier = Modifier.fillMaxSize(),
+                        active = true,
+                    )
+                }
+            }
+        }
+
+        fun mountedWebView(): WebView? = compose.runOnIdle {
+            compose.activity.window.decorView.allViews.filterIsInstance<WebView>().singleOrNull()
+        }
+
+        compose.waitForIdle()
+        assertNull(mountedWebView())
+
+        compose.runOnIdle { maxState = Lifecycle.State.RESUMED }
+        compose.waitUntil(5_000) { mountedWebView() != null }
+        val mounted = checkNotNull(mountedWebView())
+
+        compose.runOnIdle { maxState = Lifecycle.State.STARTED }
+        compose.waitForIdle()
+        assertSame(mounted, mountedWebView())
     }
 
     @Test

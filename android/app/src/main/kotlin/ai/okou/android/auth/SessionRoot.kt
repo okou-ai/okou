@@ -1123,7 +1123,7 @@ internal fun WorkspaceChooser(
     onOpen: () -> Unit = {},
 ) {
     val currentOnOpen by rememberUpdatedState(onOpen)
-    LaunchedEffect(canSwitch) { if (canSwitch) currentOnOpen() }
+    LaunchedWhenInteractive(canSwitch) { if (canSwitch) currentOnOpen() }
     var attemptedTarget by rememberWorkspaceSwitchTarget()
     val pending = workspaceSwitch?.failed == false
     val switchPendingDescription = stringResource(R.string.auth_switch_workspace_pending)

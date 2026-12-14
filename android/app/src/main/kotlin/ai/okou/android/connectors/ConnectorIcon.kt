@@ -3,7 +3,7 @@ package ai.okou.android.connectors
 import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.OkouMotion
 import ai.okou.android.artifacts.imageVersion
-import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberReducedMotion
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -67,7 +67,7 @@ internal fun ConnectorMark(icon: ConnectorBrandIcon?, size: Dp, modifier: Modifi
         if (icon != null)
             key(icon.url) {
                 val context = LocalPlatformContext.current
-                val allowNetwork = rememberDestinationResumed()
+                val allowNetwork = rememberDestinationActivated()
                 // Both surfaces use one decode sized for the 24dp detail mark at the maximum scale.
                 val edge = with(LocalDensity.current) { 72.dp.roundToPx() }
                 val request =
