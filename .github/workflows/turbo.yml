@@ -72,10 +72,6 @@ on:
         required: false
       R2_HOSTED_SITES_SECRET_ACCESS_KEY:
         required: false
-      R2_MARKETING_HANDOFF_ACCESS_KEY_ID_DEV:
-        required: false
-      R2_MARKETING_HANDOFF_SECRET_ACCESS_KEY_DEV:
-        required: false
       R2_PRIVATE_ARTIFACTS_ACCESS_KEY_ID_DEV:
         required: false
       R2_PRIVATE_ARTIFACTS_SECRET_ACCESS_KEY_DEV:

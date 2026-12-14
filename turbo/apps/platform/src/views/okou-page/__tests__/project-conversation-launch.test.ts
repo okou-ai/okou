@@ -19,7 +19,6 @@ import { clickComposerAddMenuItem } from "./chat-composer-add-menu-test-helpers.
 import userEvent from "@testing-library/user-event";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
-import { marketingHandoffsContract } from "@okouai/api-contracts/contracts/marketing-handoffs";
 import { accountModels } from "./chat-account-model-fixture.ts";
 import { textContinuityDraft } from "./chat-continuity-test-helpers.ts";
 
@@ -370,44 +369,6 @@ test("prompt-link-013 An unavailable requested model keeps the link and the visi
     Object.fromEntries(new URLSearchParams(location.search)),
   ).toStrictEqual({ model, prompt });
   expect(writes).toStrictEqual([]);
-});
-
-test("prompt-link-018 A file-only handoff opens a chat with the privately imported notes attachment", async () => {
-  const hash = "fc".repeat(32),
-    name = "notes.txt",
-    fileId = crypto.randomUUID();
-  const file = { filename: name, contentType: "text/plain", size: 12 };
-  context.mocks.api(
-    marketingHandoffsContract.resolve,
-    ({ params, respond }) => {
-      expect(params.hash).toBe(hash);
-      return respond(200, {
-        version: 1,
-        prompt: "",
-        options: {},
-        files: [{ ...file, hash: "ab".repeat(32) }],
-      });
-    },
-  );
-  context.mocks.api(marketingHandoffsContract.import, ({ params, respond }) => {
-    expect(params.hash).toBe(hash);
-    return respond(200, {
-      files: [
-        { ...file, id: fileId, url: "https://app.test/artifacts/" + fileId },
-      ],
-    });
-  });
-  const request = receivePrompt();
-  await setupPage({ context, path: "/prompt?handoff=" + hash });
-  const message = await request.sent;
-  expect(message.userMessage?.parts).toContainEqual(
-    expect.objectContaining({ type: "file", fileId, filenameSnapshot: name }),
-  );
-  await waitFor(() => {
-    return expect(location.pathname).toMatch(/^\/chats\//);
-  });
-  expect(location.search).toBe("");
-  await expect(screen.findByText(name)).resolves.toBeVisible();
 });
 
 test("the project picker keeps the draft and sends it to the selected cloud project", async () => {

@@ -5,7 +5,7 @@ import { uuidv4 } from "zod";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
-import { authenticatedSessionKey$ } from "../auth.ts";
+import { authenticatedSessionKey$, clerkUser$ } from "../auth.ts";
 import { pageVersion$ } from "../page-signal.ts";
 import { detachedNavigateTo$, searchParams$ } from "../route.ts";
 import { ROUTES } from "../route-paths.ts";
@@ -41,6 +41,7 @@ export const loadOnboardingPrefill$ = command(
     const id =
       values.length === 1 ? uuidv4().safeParse(values[0]).data : undefined;
     const owner = get(authenticatedSessionKey$);
+    const member = get(clerkUser$);
     const pageVersion = get(pageVersion$);
     const response = id
       ? await accept(
@@ -53,7 +54,7 @@ export const loadOnboardingPrefill$ = command(
         )
       : null;
     signal.throwIfAborted();
-    if (owner !== get(authenticatedSessionKey$)) {
+    if (owner !== get(authenticatedSessionKey$) || member !== get(clerkUser$)) {
       throw new DOMException("Session changed", "AbortError");
     }
     const prefill: OnboardingPrefill = {

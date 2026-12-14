@@ -258,8 +258,6 @@ BASE_REPO_VARS_JSON="$(jq -cn '{
   GOOGLE_WORKSPACE_EVENTS_PUBSUB_TOPIC_NAME: "projects/github/topics/google-workspace-events",
   GOOGLE_WORKSPACE_EVENTS_PUBSUB_PUSH_AUDIENCE: "https://api.github.test/api/webhooks/google-workspace-events",
   GOOGLE_WORKSPACE_EVENTS_PUBSUB_PUSH_SERVICE_ACCOUNT_EMAIL: "workspace-events-push@github.test",
-  R2_MARKETING_HANDOFF_BUCKET_NAME: "marketing-handoff-prod",
-  R2_MARKETING_HANDOFF_BUCKET_NAME_DEV: "marketing-handoff-dev",
   OKOU_PUBLIC_ARTIFACTS_BASE_URL: "https://cdn.okou.test",
   OKOU_PUBLIC_HOST_DOMAIN: "okou.app",
   OKOU_HOST_SCHEME: "https",
@@ -296,10 +294,6 @@ BASE_REPO_SECRETS_JSON="$(jq -cn '{
   VERCEL_AUTOMATION_BYPASS_SECRET: "github-vercel-bypass-secret",
   STRIPE_WEBHOOK_SECRET: "github-stripe-billing-webhook-secret",
   STRIPE_AUTOMATION_WEBHOOK_SECRET: "github-stripe-automation-webhook-secret",
-  R2_MARKETING_HANDOFF_ACCESS_KEY_ID: "handoff-prod-key",
-  R2_MARKETING_HANDOFF_SECRET_ACCESS_KEY: "handoff-prod-secret",
-  R2_MARKETING_HANDOFF_ACCESS_KEY_ID_DEV: "handoff-dev-key",
-  R2_MARKETING_HANDOFF_SECRET_ACCESS_KEY_DEV: "handoff-dev-secret",
   DISCORD_OAUTH_CLIENT_SECRET: "github-discord-oauth-secret",
   R2_STATIC_ACCESS_KEY_ID: "static-release-key",
   R2_STATIC_SECRET_ACCESS_KEY: "static-release-secret",
@@ -586,9 +580,6 @@ assert_env_value "$success_env_file" R2_STATIC_BUCKET_NAME "static-releases"
 assert_env_value "$success_env_file" R2_STATIC_ACCESS_KEY_ID "static-release-key"
 assert_env_value "$success_env_file" R2_STATIC_SECRET_ACCESS_KEY "static-release-secret"
 assert_not_contains "$success_output" "static-release-secret"
-assert_env_value "$success_env_file" R2_MARKETING_HANDOFF_BUCKET_NAME "marketing-handoff-dev"
-assert_env_value "$success_env_file" R2_MARKETING_HANDOFF_ACCESS_KEY_ID "handoff-dev-key"
-assert_env_value "$success_env_file" R2_MARKETING_HANDOFF_SECRET_ACCESS_KEY "handoff-dev-secret"
 assert_not_contains "$success_output" "handoff-dev-secret"
 assert_env_value "$success_env_file" R2_PRIVATE_ARTIFACTS_BUCKET_NAME "user-artifact-private-dev"
 assert_env_value "$success_env_file" R2_PRIVATE_ARTIFACTS_ACCESS_KEY_ID "private-dev-key"
@@ -804,9 +795,6 @@ assert_env_absent_value "$production_api_env_file" "github-preview-kms"
 assert_env_value "$production_api_env_file" OKOU_HOST_SCHEME "https"
 assert_debug_absent "$production_api_env_file"
 assert_google_fcm_config "$production_api_env_file" "fcm-prod@vm0-ai-488909.iam.gserviceaccount.com"
-assert_env_value "$production_api_env_file" R2_MARKETING_HANDOFF_BUCKET_NAME "marketing-handoff-prod"
-assert_env_value "$production_api_env_file" R2_MARKETING_HANDOFF_ACCESS_KEY_ID "handoff-prod-key"
-assert_env_value "$production_api_env_file" R2_MARKETING_HANDOFF_SECRET_ACCESS_KEY "handoff-prod-secret"
 assert_env_value "$production_api_env_file" R2_PRIVATE_ARTIFACTS_BUCKET_NAME "user-artifact-private-prod"
 assert_env_value "$production_api_env_file" R2_PRIVATE_ARTIFACTS_ACCESS_KEY_ID "private-prod-key"
 assert_env_value "$production_api_env_file" R2_PRIVATE_ARTIFACTS_SECRET_ACCESS_KEY "private-prod-secret"

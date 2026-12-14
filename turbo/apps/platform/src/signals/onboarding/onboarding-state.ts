@@ -1,9 +1,9 @@
-import type { MarketingHandoffFile } from "@okouai/api-contracts/contracts/marketing-handoffs";
+import type { PrefillManifest } from "@okouai/api-contracts/contracts/prefills";
 import {
-  MARKETING_HANDOFF_MAX_FILE_BYTES,
-  MARKETING_HANDOFF_MAX_FILES,
-  MARKETING_HANDOFF_PROMPT_MAX_CHARS,
-} from "@okouai/api-contracts/validators/marketing-handoffs";
+  PREFILL_MAX_FILE_BYTES,
+  PREFILL_MAX_FILES,
+  PREFILL_PROMPT_MAX_CHARS,
+} from "@okouai/api-contracts/validators/prefill-limits";
 import { command, computed, state } from "ccstate";
 import { i18n } from "../../i18n/index.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
@@ -24,7 +24,8 @@ import {
 } from "./onboarding-output-format.ts";
 
 export type OnboardingFile =
-  MarketingHandoffFile | (AttachmentFileInfo & { readonly filename: string });
+  | PrefillManifest["files"][number]
+  | (AttachmentFileInfo & { readonly filename: string });
 
 export function onboardingFileKey(file: OnboardingFile): string {
   return `${"id" in file ? file.id : file.hash}:${file.filename}`;
@@ -70,9 +71,7 @@ export const onboardingPromptCharacterCount$ = computed((get) => {
 });
 
 export const onboardingPromptTooLong$ = computed((get) => {
-  return (
-    get(onboardingPromptCharacterCount$) > MARKETING_HANDOFF_PROMPT_MAX_CHARS
-  );
+  return get(onboardingPromptCharacterCount$) > PREFILL_PROMPT_MAX_CHARS;
 });
 
 interface PastedFileUpload {
@@ -187,13 +186,13 @@ export const pasteOnboardingText$ = command(
     if (!file) {
       return null;
     }
-    if (file.size > MARKETING_HANDOFF_MAX_FILE_BYTES) {
+    if (file.size > PREFILL_MAX_FILE_BYTES) {
       set(pasteRejection$, { filename: file.name, reason: "size" });
       return null;
     }
     if (
       get(onboardingDraft$).files.length + get(pastedFileUploads$).length >=
-      MARKETING_HANDOFF_MAX_FILES
+      PREFILL_MAX_FILES
     ) {
       set(pasteRejection$, { filename: file.name, reason: "count" });
       return null;
@@ -257,10 +256,10 @@ export const hydrateOnboardingRoute$ = command(
   (
     { set },
     searchParams: URLSearchParams,
-    handoff?: { prompt: string; files: MarketingHandoffFile[] },
+    prefill?: Pick<PrefillManifest, "prompt" | "files">,
   ) => {
     set(resetOnboardingDraft$);
-    const prompt = handoff?.prompt ?? searchParams.get("prompt");
+    const prompt = prefill?.prompt ?? searchParams.get("prompt");
     if (prompt === null) {
       return;
     }
@@ -301,7 +300,7 @@ export const hydrateOnboardingRoute$ = command(
       prompt: task,
       outputs,
       multipleOutputs: preferred.length > 1,
-      files: handoff?.files ?? [],
+      files: prefill?.files ?? [],
     });
   },
 );

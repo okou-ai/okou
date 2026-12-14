@@ -1,10 +1,6 @@
 import { setupAmbientClips$ } from "./website-motion-preview.ts";
 import { resetProjectUi$ } from "../projects/project-ui.ts";
-import {
-  loadMarketingHandoff$,
-  createMarketingHandoffDraft$,
-  finishLegacyPrompt$,
-} from "../prompt-page/marketing-handoff.ts";
+import { discardRetiredTaskLink$ } from "../prompt-page/retired-task-link.ts";
 import { command } from "ccstate";
 import { createElement } from "react";
 import { HomeChatPage } from "../../views/okou-page/home-chat-page.tsx";
@@ -12,7 +8,7 @@ import { updateDocumentTitle$ } from "../document-title.ts";
 import { updatePage$ } from "../react-router.ts";
 import { searchParams$, updateSearchParams$ } from "../route.ts";
 
-import { setTalkDraft$, talkDraft$ } from "./chat-draft.ts";
+import { setTalkDraft$ } from "./chat-draft.ts";
 import { hideAppSkeleton$ } from "../app-skeleton.ts";
 import {
   resetChatPageModelSelection$,
@@ -33,49 +29,9 @@ import {
 import { i18n } from "../../i18n/index.ts";
 import { setAgentPhoneConnectDialogOpen$ } from "./agentphone.ts";
 
-const restoreHandoffWorkspaceDraft$ = command(
-  async (
-    { get, set },
-    workspaceDraft: WorkspaceDraftEntry,
-    signal: AbortSignal,
-  ) => {
-    const params = get(searchParams$);
-    const handoff = await set(loadMarketingHandoff$, signal);
-    if (!handoff) {
-      await set(workspaceDraft.load$, signal);
-      return;
-    }
-    const imported = await set(
-      createMarketingHandoffDraft$,
-      handoff.hash,
-      signal,
-    );
-    if (!imported) {
-      await set(workspaceDraft.load$, signal);
-      return;
-    }
-    const targetDraft = workspaceDraft.draft;
-    await set(
-      targetDraft.seed$,
-      {
-        content: handoff.manifest.prompt,
-        userMessage: null,
-        attachments: get(imported.attachments$),
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    await set(workspaceDraft.queueDraftSync$, signal);
-    signal.throwIfAborted();
-    set(finishLegacyPrompt$, handoff);
-    const next = new URLSearchParams(params);
-    next.delete("handoff");
-    set(updateSearchParams$, next);
-  },
-);
-
 export const setupHomeChatPage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
+    set(discardRetiredTaskLink$);
     const workspaceDraft: WorkspaceDraftEntry = await set(ensureDraft$, signal);
     set(setupAmbientClips$, signal);
     set(resetProjectUi$);
@@ -100,16 +56,13 @@ export const setupHomeChatPage$ = command(
     await set(checkUnifiedSettingsParam$, signal);
 
     const params = get(searchParams$);
-    const prompt = params.get("handoff") ? null : params.get("prompt");
-    if (params.get("handoff")) {
-      await set(restoreHandoffWorkspaceDraft$, workspaceDraft, signal);
-    }
+    const prompt = params.get("prompt");
     const queue = params.get("queue");
-    if (workspaceDraft && !prompt && !params.get("handoff")) {
+    if (!prompt) {
       await set(workspaceDraft.load$, signal);
     }
     if (prompt) {
-      const targetDraft = workspaceDraft?.draft ?? get(talkDraft$);
+      const targetDraft = workspaceDraft.draft;
       set(targetDraft.clear$);
       set(targetDraft.setInput$, prompt);
       set(get(workspaceChatComposerSignals$).editor.focus$);
