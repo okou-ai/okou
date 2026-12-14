@@ -137,6 +137,50 @@ describe("chat thread run estimates", () => {
   );
 
   it(
+    "chat-threads-estimates-003 ignores slide counts for a non-presentation deliverable",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      mockClassifier({
+        kind: "document",
+        pagesMin: 0,
+        pagesMax: 500,
+        images: 0,
+      });
+      const actor = await autoActor();
+      if (!actor.orgId) {
+        throw new Error("Expected the actor's workspace");
+      }
+      await updateFeatureSwitchesForUser(
+        context,
+        { userId: actor.userId, orgId: actor.orgId, orgRole: actor.orgRole },
+        { [FeatureSwitchKey.RunEstimate]: true },
+      );
+
+      const run = await fixture.sendChatRun(actor, {
+        prompt: "Write a 500-page handbook",
+        model: null,
+      });
+
+      const read = await accept(
+        readEstimates(actor, run.threadId, [run.runId]),
+        [200],
+      );
+      expect(read.body).toStrictEqual({
+        runs: [
+          {
+            runId: run.runId,
+            kind: "document",
+            pages: null,
+            images: 0,
+            estimatedSeconds: 300,
+            estimatedCredits: 100,
+          },
+        ],
+      });
+    },
+  );
+
+  it(
     "chat-threads-estimates-002 records nothing while the switch is off",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
