@@ -189,6 +189,16 @@ impl NodeContext {
         self.goaway.send_replace(Some(reason.to_string()));
     }
 
+    pub fn has_active_sessions(&self) -> bool {
+        self.goaway.receiver_count() > 0
+    }
+
+    pub fn shutdown(&self) {
+        self.desktops.clear();
+        self.terminals.clear();
+        self.shutdown.cancel();
+    }
+
     pub fn shutdown_token(&self) -> CancellationToken {
         self.shutdown.clone()
     }

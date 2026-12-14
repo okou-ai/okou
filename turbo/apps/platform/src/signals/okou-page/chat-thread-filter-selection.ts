@@ -11,7 +11,6 @@ import { currentRightThread$ } from "../chat-page/chat-thread-pane-state.ts";
 import { loadLeftThread$ } from "../chat-page/chat-thread-pane-navigation.ts";
 import { resetSignal } from "../utils.ts";
 import {
-  activeChatThreadFilter$,
   chatThreadFilter$,
   setChatThreadFilter$,
   type ChatThreadFilter,
@@ -36,17 +35,14 @@ export const selectChatThreadFilter$ = command(
       return;
     }
 
-    const [threadIds, activeFilter] = await Promise.all([
-      get(currentChatThreadListIds$),
-      get(activeChatThreadFilter$),
-    ]);
+    const threadIds = await get(currentChatThreadListIds$);
     signal.throwIfAborted();
 
     const currentThreadId = get(currentChatThreadId$);
     if (currentThreadId) {
       // All also contains Project chats, including children of folded Projects.
       const listed =
-        activeFilter === "all"
+        filter === "all"
           ? get(eventDrivenChatThreads$).some((thread) => {
               return thread.id === currentThreadId;
             })

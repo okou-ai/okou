@@ -7,12 +7,17 @@ import {
   type CustomConnectorAuthMode,
   type CustomConnectorMcpTransport,
 } from "@okouai/api-contracts/contracts/custom-connectors";
-import { connectorSlugSchema } from "@okouai/api-contracts/contracts/connector-identity";
-import type { ConnectorRuntimeAuthLookup } from "./connector-catalog-runtime.service";
 import {
-  builtinConnectorCredentialStorageIsCompatible,
-  resolveStoredBuiltinConnectorRuntimeMethod,
-} from "./builtin-connector-credential-access.service";
+  connectorCredentialReconnectReasonSchema,
+  type ConnectorCredentialReconnectReason,
+} from "@okouai/api-contracts/contracts/connector-schemas";
+import type { ConnectorRuntimeMethod } from "./connector-catalog-runtime.service";
+import type { StoredConnectorConnectionRow } from "./connector-connection-write.service";
+import { builtinConnectorCredentialStorageIsCompatible } from "./builtin-connector-credential-access.service";
+import {
+  builtinConnectorCredentialStatusWithMethod,
+  builtinConnectorCredentialReconnectReasonWithMethod,
+} from "./connector-credential-status.service";
 import {
   customConnectorAccountAuthMethodIsCompatible,
   customConnectorDefinitionFieldCompatibility,
@@ -20,21 +25,10 @@ import {
 } from "./custom-connector-credential-access.service";
 import type { infer as zInfer } from "zod";
 
-interface AccountSetupContract {
-  readonly id: string;
+interface CustomSetupInput {
   readonly authMethod: string;
-  readonly automaticAuthType: "none" | "oauth" | null;
   readonly storageVersion: number;
   readonly definitionStorageVersion: number | null;
-}
-
-interface ConnectorAccountFieldMarker extends AccountSetupContract {
-  readonly name: string;
-  readonly kind: "secret" | "variable";
-}
-
-interface AccountSetupInput extends AccountSetupContract {
-  readonly connectorSlug: string | null;
   readonly definitionAuthMode: CustomConnectorAuthMode | null;
   readonly definitionMcpTransport: CustomConnectorMcpTransport | null;
   readonly definitionFields: unknown;
@@ -75,140 +69,152 @@ export function connectorAccountStatus(
   };
 }
 
-export function connectorAccountSetupMarkerKey(
-  account: AccountSetupContract,
-): string {
-  return JSON.stringify([
-    account.id,
-    account.authMethod,
-    account.automaticAuthType,
-    account.storageVersion,
-    account.definitionStorageVersion,
-  ]);
+export function parseReconnectReason(
+  value: string | null,
+): ConnectorCredentialReconnectReason | null {
+  if (value === null) {
+    return null;
+  }
+  const parsed = connectorCredentialReconnectReasonSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
-export function connectorAccountSetup(
-  account: AccountSetupInput,
-  snapshot: ConnectorRuntimeAuthLookup | null,
+export function builtinAccountCredential(
+  row: StoredConnectorConnectionRow,
+  runtimeMethod: ConnectorRuntimeMethod | undefined,
+  now: Date,
+) {
+  const storageCompatible =
+    runtimeMethod !== undefined &&
+    builtinConnectorCredentialStorageIsCompatible({
+      runtimeMethod,
+      automaticAuthType: row.automaticAuthType,
+      storageVersion: row.storageVersion,
+    });
+  const check = runtimeMethod && {
+    method: runtimeMethod.method,
+    automaticAuthType: row.automaticAuthType,
+    storedNeedsReconnect: row.needsReconnect,
+    tokenExpiresAt: row.tokenExpiresAt,
+    now,
+  };
+  const available =
+    storageCompatible &&
+    check &&
+    builtinConnectorCredentialStatusWithMethod(check) === "available";
+  const credential: Pick<
+    ConnectorAccountConnection,
+    "connectionStatus" | "reconnectReason"
+  > = {
+    connectionStatus: available ? "connected" : "reconnect-required",
+    reconnectReason:
+      !available && storageCompatible && check
+        ? (parseReconnectReason(row.reconnectReason) ??
+          builtinConnectorCredentialReconnectReasonWithMethod(check))
+        : null,
+  };
+  return { credential, storageCompatible };
+}
+export function builtinAccountStatus(
+  row: StoredConnectorConnectionRow,
+  runtimeMethod: ConnectorRuntimeMethod | undefined,
+  now: Date,
   present: ReadonlySet<string>,
-): ConnectorAccountSetup {
-  let fields: readonly {
+) {
+  const { credential, storageCompatible } = builtinAccountCredential(
+    row,
+    runtimeMethod,
+    now,
+  );
+  const fields =
+    runtimeMethod?.method.grant.kind === "manual"
+      ? Object.entries(runtimeMethod.method.grant.fields).map(
+          ([privateName, field]) => {
+            return {
+              key: field.publicId,
+              privateName,
+              kind: field.storage ?? "secret",
+              required: field.required,
+            };
+          },
+        )
+      : [];
+
+  return connectorAccountStatus(
+    credential,
+    fieldSetup(fields, storageCompatible, present),
+  );
+}
+
+export function customAccountSetup(
+  account: CustomSetupInput,
+  present: ReadonlySet<string>,
+) {
+  const parsed = customConnectorFieldSchema
+    .array()
+    .safeParse(account.definitionFields);
+  let valid =
+    parsed.success &&
+    account.definitionAuthMode !== null &&
+    account.definitionStorageVersion !== null &&
+    customConnectorDefinitionFieldCompatibility({
+      authMode: account.definitionAuthMode,
+      kind: account.definitionMcpTransport === null ? "http" : "mcp",
+      fields: parsed.data,
+    }) === null &&
+    customConnectorAccountAuthMethodIsCompatible(
+      account.definitionAuthMode,
+      account.authMethod,
+    ) &&
+    customConnectorAccountStorageIsCompatible({
+      authMethod: account.authMethod,
+      mcpTransport: account.definitionMcpTransport,
+      storageVersion: account.storageVersion,
+      definitionStorageVersion: account.definitionStorageVersion,
+    });
+  const fields = parsed.success
+    ? parsed.data.map((field) => {
+        return { ...field, privateName: field.key };
+      })
+    : [];
+  if (
+    new Set(
+      fields.map((field) => {
+        return field.key;
+      }),
+    ).size !== fields.length
+  ) {
+    valid = false;
+  }
+
+  return fieldSetup(fields, valid, present);
+}
+function fieldSetup(
+  fields: readonly {
     readonly key: string;
     readonly privateName: string;
     readonly kind: "secret" | "variable";
     readonly required: boolean;
-  }[];
-  let valid: boolean;
-  if (account.connectorSlug !== null) {
-    const slug = connectorSlugSchema.safeParse(account.connectorSlug);
-    const runtimeMethod =
-      slug.success && snapshot
-        ? resolveStoredBuiltinConnectorRuntimeMethod({
-            snapshot,
-            stored: {
-              authMethodId: account.authMethod,
-              connectorId: account.id,
-              connectorSlug: slug.data,
-            },
-          })
-        : undefined;
-    valid =
-      runtimeMethod !== undefined &&
-      builtinConnectorCredentialStorageIsCompatible({
-        runtimeMethod,
-        automaticAuthType: account.automaticAuthType,
-        storageVersion: account.storageVersion,
-      });
-    fields =
-      runtimeMethod?.method.grant.kind === "manual"
-        ? Object.entries(runtimeMethod.method.grant.fields).map(
-            ([privateName, field]) => {
-              return {
-                key: field.publicId,
-                privateName,
-                kind: field.storage ?? "secret",
-                required: field.required,
-              };
-            },
-          )
-        : [];
-  } else {
-    const parsed = customConnectorFieldSchema
-      .array()
-      .safeParse(account.definitionFields);
-    valid =
-      parsed.success &&
-      account.definitionAuthMode !== null &&
-      account.definitionStorageVersion !== null &&
-      customConnectorDefinitionFieldCompatibility({
-        authMode: account.definitionAuthMode,
-        kind: account.definitionMcpTransport === null ? "http" : "mcp",
-        fields: parsed.data,
-      }) === null &&
-      customConnectorAccountAuthMethodIsCompatible(
-        account.definitionAuthMode,
-        account.authMethod,
-      ) &&
-      customConnectorAccountStorageIsCompatible({
-        authMethod: account.authMethod,
-        mcpTransport: account.definitionMcpTransport,
-        storageVersion: account.storageVersion,
-        definitionStorageVersion: account.definitionStorageVersion,
-      });
-    fields = parsed.success
-      ? parsed.data.map((field) => {
-          return { ...field, privateName: field.key };
-        })
-      : [];
-    if (
-      new Set(
-        fields.map((field) => {
-          return field.key;
-        }),
-      ).size !== fields.length
-    ) {
-      valid = false;
+  }[],
+  valid: boolean,
+  present: ReadonlySet<string>,
+): ConnectorAccountSetup {
+  const configuredFieldKeys: string[] = [];
+  const missingRequiredFields: string[] = [];
+  for (const field of fields) {
+    if (valid && present.has(`${field.kind}:${field.privateName}`)) {
+      configuredFieldKeys.push(field.key);
+    } else if (field.required) {
+      missingRequiredFields.push(field.key);
     }
   }
-  const configuredFieldKeys = fields
-    .filter((field) => {
-      return valid && present.has(`${field.kind}:${field.privateName}`);
-    })
-    .map((field) => {
-      return field.key;
-    })
-    .sort();
-  const missingRequiredFields = fields
-    .filter((field) => {
-      return (
-        field.required &&
-        (!valid || !present.has(`${field.kind}:${field.privateName}`))
-      );
-    })
-    .map((field) => {
-      return field.key;
-    })
-    .sort();
   return {
     reconnectReason: !valid
       ? "configuration_invalid"
       : missingRequiredFields.length > 0
         ? "configuration_incomplete"
         : null,
-    missingRequiredFields,
-    configuredFieldKeys,
+    missingRequiredFields: missingRequiredFields.sort(),
+    configuredFieldKeys: configuredFieldKeys.sort(),
   };
-}
-
-export function connectorAccountFieldMarkerKeys(
-  markers: readonly ConnectorAccountFieldMarker[],
-): ReadonlyMap<string, ReadonlySet<string>> {
-  const byAccount = new Map<string, Set<string>>();
-  for (const marker of markers) {
-    const key = connectorAccountSetupMarkerKey(marker);
-    const keys = byAccount.get(key) ?? new Set<string>();
-    keys.add(`${marker.kind}:${marker.name}`);
-    byAccount.set(key, keys);
-  }
-  return byAccount;
 }

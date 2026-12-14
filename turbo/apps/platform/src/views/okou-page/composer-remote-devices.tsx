@@ -1,5 +1,5 @@
 import { openThreadDesktop$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
-import { desktopEnabled$, desktopHref } from "../../signals/remote-desktop.ts";
+import { desktopHref } from "../../signals/remote-desktop.ts";
 import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
 import {
   Button,
@@ -52,7 +52,6 @@ function ComposerDeviceRow({
 }) {
   const { t } = useTranslation();
   const open = useSet(openThreadDesktop$);
-  const enabled = useLastResolved(desktopEnabled$);
   const desktop = device.connections.find((c) => {
     return c.kind === "desktop";
   });
@@ -88,8 +87,7 @@ function ComposerDeviceRow({
           </span>
         )}
       </div>
-      {enabled &&
-        desktop &&
+      {desktop &&
         (device.ownerAccess ||
           deviceAccessAllowed(device, time, "desktop")) && (
           <PopoverClose

@@ -1,8 +1,6 @@
 package ai.okou.android
 
-import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerJournalStore
-import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -22,7 +20,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
-import androidx.lifecycle.ViewModelProvider
 import java.util.concurrent.CountDownLatch
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.Dispatchers
@@ -34,7 +31,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -47,7 +43,7 @@ class ReplyForkTestApplication : TestOkouApplication() {
         disk.dispatch(EmptyCoroutineContext) { readDrafts.await() }
         journalStore = ComposerJournalStore(this, dispatcher = disk)
         DefaultModelApiFixture(fixture.chats)
-        SettingsApiFixture(fixture.chats).enabledFeatureSwitches = listOf("chatThreadFork")
+        SettingsApiFixture(fixture.chats)
         chatService = fixture.service
         recoveryService = fixture.service
         composerService = fixture.service
@@ -107,18 +103,10 @@ class ReplyForkRootTest {
 
     @Test
     fun forkUsesSelectedReplyAndStaysWithOriginalDraftUntilOpen() {
-        val session = compose.runOnIdle {
-            ViewModelProvider(compose.activity)[SessionModel::class.java]
-        }
         compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
         compose.onNodeWithText("Personal chat").performClick()
         val fork = hasContentDescription("Fork from here")
         compose.waitUntilExactlyOneExists(hasContentDescription("Copy reply"), 10_000)
-        compose.waitUntil("Reply fork switch enabled while drafts are loading", 10_000) {
-            // Polling StateFlow doesn't drain the main looper when the switch response arrives.
-            shadowOf(Looper.getMainLooper()).idle()
-            session.uiState.value.ready?.settings?.conversationSwitches?.value?.fork == true
-        }
         compose.onNode(fork).assertDoesNotExist()
         val editor = hasTestTag("message_input") and hasSetTextAction()
         compose.onNode(editor).performTextInput("Keep my notes")

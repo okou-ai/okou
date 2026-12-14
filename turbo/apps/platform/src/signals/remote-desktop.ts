@@ -1,11 +1,9 @@
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { command, computed, state } from "ccstate";
 import { uuid } from "zod";
 import { accept } from "../lib/accept.ts";
 import { now } from "../lib/time.ts";
 import { apiClient$ } from "./api-client.ts";
-import { featureSwitches$ } from "./external/feature-switch.ts";
 import {
   runDesktopClient,
   type DesktopClient,
@@ -14,11 +12,6 @@ import {
 import type { DesktopStats } from "./remote-desktop-stats.ts";
 import { searchParams$, updateSearchParams$ } from "./route.ts";
 import { onRef } from "./utils.ts";
-
-export const desktopEnabled$ = computed(async (get) => {
-  const switches = await get(featureSwitches$);
-  return switches[FeatureSwitchKey.BrowserRemoteDesktop];
-});
 
 export const standaloneDesktopId$ = computed((get) => {
   return uuid().safeParse(get(searchParams$).get("desktop")).data;

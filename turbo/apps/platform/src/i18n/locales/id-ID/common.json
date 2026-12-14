@@ -2579,21 +2579,17 @@
     "sidebar": {
       "all": "Semua",
       "archive": "Arsipkan",
-      "archived": "Diarsipkan",
       "chatThreads": "Thread chat",
       "deleteDescription": "Ini akan menghapus chat ini secara permanen. Setiap tugas yang sedang berjalan di chat ini akan dihentikan segera. Semua automasi yang ditautkan akan dijeda. Tindakan ini tidak dapat dibatalkan.",
       "deleteTitle": "Hapus chat?",
       "draft": "Draf",
       "empty": "Mulai percakapan dan percakapan itu akan muncul di sini",
       "filter": "Filter",
-      "inbox": "Kotak masuk",
-      "inboxEmpty": "Kotak masuk Anda kosong",
       "markUnread": "Tandai belum dibaca",
       "movePinDown": "Pindahkan ke bawah",
       "movePinUp": "Pindahkan ke atas",
       "mute": "Bisukan",
       "muted": "Dibisukan",
-      "noArchived": "Tidak ada chat yang diarsipkan",
       "noMuted": "Tidak ada chat yang dibisukan",
       "noUnarchived": "Tidak ada chat yang belum diarsipkan",
       "noUnread": "Tidak ada chat belum dibaca",
@@ -2604,7 +2600,6 @@
       "rename": "Ganti nama chat",
       "renameDescription": "Masukkan nama baru untuk thread chat ini.",
       "showAllChats": "Tampilkan semua chat",
-      "showArchivedChats": "Tampilkan chat yang diarsipkan",
       "titlePlaceholder": "Judul chat",
       "unarchive": "Batalkan pengarsipan",
       "unarchived": "Tidak diarsipkan",
@@ -2879,13 +2874,11 @@
       "copied": "Disalin",
       "deleted": "Chat dihapus",
       "muted": "Chat dibisukan. Balasan baru tidak akan ditandai belum dibaca atau mengirim notifikasi push.",
-      "unarchived": "Chat dipindahkan ke Kotak masuk",
       "undo": "Urungkan",
       "unmuted": "Notifikasi chat diaktifkan"
     },
     "voice": {
       "cleanupFailed": "Teks ditambahkan, tetapi rekaman yang tersimpan tidak dapat dihapus.",
-      "confirmRecording": "Selesai",
       "createRecordingFailed": "Draf suara tidak dapat dibuat.",
       "detectionFailed": "Deteksi ucapan tidak tersedia. Rekaman Anda tetap disimpan.",
       "discarding": "Menghapus draf suara...",
@@ -2907,14 +2900,12 @@
       "restoreFailed": "Draf suara Anda tidak dapat dimuat.",
       "starting": "Memulai input suara",
       "startRecordingFailed": "Perekaman tidak dapat dimulai.",
-      "stopRecording": "Berhenti merekam",
       "storageFailed": "Audio tidak dapat disimpan. Hanya audio yang sudah tersimpan di perangkat ini yang tersedia.",
       "textOption": "Transkripsikan",
       "timeLeft": "Sisa {{time}}",
       "transcribeToText": "Ubah menjadi teks yang dapat diedit",
       "transcribing": "Mentranskripsi",
       "uploadingRecording": "Mengunggah rekaman…",
-      "useRecording": "Gunakan rekaman",
       "voiceOption": "Lampirkan audio"
     },
     "walletAction": {
@@ -5192,9 +5183,6 @@
       "teamDescription": "Jalankan lebih banyak tugas secara paralel dengan Team."
     }
   },
-  "remoteAccessDirectory": {
-    "devices": "Perangkat"
-  },
   "remoteAccessGuide": {
     "bannerTitle": "Cara menggunakan akses jarak jauh"
   },
@@ -5309,21 +5297,14 @@
     "title": "Perangkat jarak jauh",
     "unavailable": "Perangkat ini tidak tersedia.",
     "usage": {
-      "cpu": "CPU menganggur",
       "cpuLabel": "CPU",
       "cpuUsage": "Penggunaan CPU",
-      "disk": "Disk kosong",
       "diskUsed": "Disk terpakai",
       "download": "↓ Unduh",
-      "gpu": "GPU menganggur",
       "load": "Beban",
-      "memory": "Memori tersedia",
       "memoryUsage": "Penggunaan memori",
       "memoryUsed": "Memori terpakai",
       "network": "Jaringan",
-      "node": "okou-node",
-      "processCpu": "CPU {{percent}}%",
-      "traffic": "↑ {{up}}/s · ↓ {{down}}/s",
       "unavailable": "Sumber daya tidak tersedia",
       "upload": "↑ Unggah"
     },

@@ -1,7 +1,4 @@
-import {
-  desktopEnabled$,
-  standaloneDesktopId$,
-} from "../../signals/remote-desktop.ts";
+import { standaloneDesktopId$ } from "../../signals/remote-desktop.ts";
 import {
   terminalConnection$,
   terminalEnabled$,
@@ -1162,14 +1159,13 @@ function RemoteAccessDialogs() {
 }
 
 export function ConnectorsPage() {
-  const desktopEnabled = useLastResolved(desktopEnabled$);
   const desktopId = useGet(standaloneDesktopId$);
   const terminalId = useGet(terminalConnection$);
   const terminalEnabled = useLastResolved(terminalEnabled$);
   if (terminalEnabled && terminalId) {
     return <StandaloneTerminal key={terminalId} connectionId={terminalId} />;
   }
-  if (desktopEnabled && desktopId) {
+  if (desktopId) {
     return <StandaloneDesktop key={desktopId} connectionId={desktopId} />;
   }
   return (

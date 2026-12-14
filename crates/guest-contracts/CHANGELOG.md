@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.42.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.41.0...guest-contracts-v0.42.0) (2026-12-13)
+
+
+### Features
+
+* **guest-agent:** add shared subscription usage helper for codex ([#56082](https://github.com/okou-ai/okou/issues/56082)) ([97e6e6c](https://github.com/okou-ai/okou/commit/97e6e6cb3e77624c566232de2b837767cfd62e2d))
+
 ## [0.41.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.40.2...guest-contracts-v0.41.0) (2026-12-13)
 
 

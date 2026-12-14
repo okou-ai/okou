@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_built_in_tools">Outils intégrés</string>
-    <string name="settings_tool_scope">Ces outils consomment des crédits. Les changements s’appliquent à vos prochaines exécutions dans « %1$s ». Les tâches préparées ou en cours peuvent conserver leurs anciens réglages.</string>
+    <string name="settings_tool_scope">S’applique dans «\u00A0%1$s\u00A0». Ces outils consomment des crédits.</string>
     <string name="settings_tool_web_search_detail">Utilisez la recherche intégrée à Okou pour explorer le Web.</string>
     <string name="settings_tool_image_generation_detail">Créez des images avec les modèles intégrés.</string>
     <string name="settings_tool_paid_plan_required">Abonnement payant requis</string>
@@ -145,7 +145,6 @@
     <string name="settings_system_updates">Mises à jour du système</string>
     <string name="settings_system_updates_detail">Recevez les annonces du système dans « Pour vous ».</string>
     <string name="settings_system_updates_save_failed">Impossible de confirmer la modification de « Mises à jour du système ».</string>
-    <string name="settings_for_you_sources_hint">Désactiver une source interrompt l’arrivée de ses nouvelles cartes et les alertes de cartes non lues. Les cartes existantes restent dans Pour vous.</string>
     <string name="settings_timezone_save_failed">Impossible de confirmer le changement de fuseau horaire.</string>
     <string name="settings_timezone_schedule_update_failed">Le fuseau horaire a été enregistré. Impossible de mettre à jour l’horaire du résumé matinal.</string>
     <string name="settings_model_catalog_refresh_failed">Impossible d’actualiser les modèles disponibles. La dernière liste chargée est affichée.</string>

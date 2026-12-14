@@ -14,11 +14,14 @@ import {
   FEISHU_PLATFORMS,
   type FeishuPlatform,
 } from "@okouai/core/feishu-platform";
+import { command } from "ccstate";
 import { eq } from "drizzle-orm";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
 
 import { apiBackendUrl } from "../../lib/api-backend-url";
 import { env } from "../../lib/env";
+import { db$, writeDb$ } from "../external/db";
+import { decryptPersistentSecretValue } from "./crypto.utils";
 
 export interface FeishuInstallationConfig {
   readonly id: string;
@@ -54,7 +57,7 @@ type FeishuInstallationConfigRow = Pick<
   | "callbackVerifiedAt"
 >;
 
-export function feishuInstallationConfigReadPlan(installationId: string) {
+function feishuInstallationConfigReadPlan(installationId: string) {
   return {
     columns: {
       id: feishuOrgInstallations.id,
@@ -241,3 +244,59 @@ export function isFeishuInstallationFeatureEnabled(
     context,
   );
 }
+
+export const isFeishuInstallationEnabled$ = command(
+  async (
+    { get, set },
+    installation: Parameters<typeof feishuInstallationAvailabilityReadPlan>[0],
+    signal?: AbortSignal,
+    options?: { readonly useWriteDb?: boolean },
+  ): Promise<boolean> => {
+    const plan = feishuInstallationAvailabilityReadPlan(installation);
+    if (plan.kind === "resolved") {
+      return plan.enabled;
+    }
+    const db = options?.useWriteDb ? set(writeDb$) : get(db$);
+    const rows = await db
+      .select(plan.columns)
+      .from(userFeatureSwitches)
+      .where(plan.condition);
+    signal?.throwIfAborted();
+    return feishuInstallationEnabledFromRows(plan.scope, rows);
+  },
+);
+
+export const loadFeishuInstallationConfig$ = command(
+  async (
+    { get, set },
+    installationId: string,
+    signal?: AbortSignal,
+    options?: { readonly useWriteDb?: boolean },
+  ): Promise<FeishuInstallationConfig | null> => {
+    const db = options?.useWriteDb ? set(writeDb$) : get(db$);
+    const plan = feishuInstallationConfigReadPlan(installationId);
+    const [installation] = await db
+      .select(plan.columns)
+      .from(feishuOrgInstallations)
+      .where(plan.condition)
+      .limit(1);
+    signal?.throwIfAborted();
+    if (
+      !installation ||
+      !(await set(isFeishuInstallationEnabled$, installation, signal, options))
+    ) {
+      return null;
+    }
+    const context = { orgId: installation.orgId };
+    const secrets = await Promise.all([
+      decryptPersistentSecretValue(installation.encryptedAppSecret, context),
+      decryptPersistentSecretValue(
+        installation.encryptedVerificationToken,
+        context,
+      ),
+      decryptPersistentSecretValue(installation.encryptedEncryptKey, context),
+    ]);
+    signal?.throwIfAborted();
+    return feishuInstallationConfigFromSecrets(installation, secrets);
+  },
+);

@@ -8,33 +8,10 @@ import {
   workflowAutomationConnectorSelectionSql,
 } from "./workflow-automation-account.service";
 
-export const GOOGLE_CALENDAR_EVENT_TYPES = [
-  "google-calendar-event-created",
-  "google-calendar-event-updated",
-  "google-calendar-event-cancelled",
-] as const;
-
+import { automationAccountEventTypes } from "./workflow-automation-account-classification.service";
+export const GOOGLE_CALENDAR_EVENT_TYPES =
+  automationAccountEventTypes("google-calendar");
 export const GOOGLE_CALENDAR_PRIMARY_ID = "primary";
-
-export function googleCalendarAutomationProjectionColumns() {
-  return {
-    id: workflowAutomations.id,
-    workflowId: workflowAutomations.workflowId,
-    eventConnectorId: workflowAutomations.eventConnectorId,
-  };
-}
-
-export function googleCalendarAutomationProjectionCondition(args: {
-  readonly orgId: string;
-  readonly userId: string;
-}) {
-  return and(
-    eq(workflowAutomations.orgId, args.orgId),
-    eq(workflowAutomations.ownerUserId, args.userId),
-    eq(workflowAutomations.kind, "event"),
-    inArray(workflowAutomations.eventType, [...GOOGLE_CALENDAR_EVENT_TYPES]),
-  );
-}
 
 /**
  * Publish the selected business source. No row locks: the desired account is

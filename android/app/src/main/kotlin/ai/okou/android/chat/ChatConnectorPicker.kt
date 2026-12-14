@@ -125,6 +125,7 @@ internal fun ChatConnectorOptionsButton(
     onConnectorFeedbackInSheet: (Boolean) -> Unit = {},
     attachmentPickerActive: Boolean = false,
     pickAttachment: ((photos: Boolean) -> Unit)? = null,
+    takePhoto: (() -> Unit)? = null,
     selectWorkflow: ((ComposerWorkflowsItem) -> Unit)? = null,
     buttonFocus: FocusRequester = remember { FocusRequester() },
     workspacePreparing: Boolean = false,
@@ -617,6 +618,19 @@ internal fun ChatConnectorOptionsButton(
                         icon = R.drawable.ic_image,
                         chevron = false,
                     )
+                    if (takePhoto != null) {
+                        ConnectorOptionRow(
+                            stringResource(R.string.chat_attachment_take_photo),
+                            onClick = {
+                                takePhoto()
+                                close()
+                            },
+                            modifier = Modifier.testTag("chat-options-camera"),
+                            enabled = canPickAttachments,
+                            icon = R.drawable.ic_photo_camera,
+                            chevron = false,
+                        )
+                    }
                     ConnectorOptionRow(
                         stringResource(R.string.chat_attachment_files),
                         onClick = {

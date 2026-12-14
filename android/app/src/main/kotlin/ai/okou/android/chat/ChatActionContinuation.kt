@@ -34,6 +34,60 @@ internal enum class FollowupDelivery {
     PrerequisiteLost,
 }
 
+internal enum class FollowupState {
+    Idle,
+    Checking,
+    CheckFailed,
+    Ready,
+    Sending,
+    Unconfirmed,
+    Sent,
+    Refused,
+    Rejected,
+    Revoked;
+
+    val isFinalReceipt: Boolean
+        get() = this == Rejected || this == Revoked
+
+    val isSettled: Boolean
+        get() = this == Sent || this == Refused || isFinalReceipt
+
+    val isInFlight: Boolean
+        get() = this == Checking || this == Sending
+
+    val isPending: Boolean
+        get() = isInFlight || this == Unconfirmed
+
+    val canCheckReceipt: Boolean
+        get() = this == Idle || this == Ready || this == CheckFailed
+
+    val needsRecovery: Boolean
+        get() = this == Sending || this == Unconfirmed || isSettled
+
+    fun toRecovery(): FollowupState = if (this == Sending) Unconfirmed else this
+
+    fun reconcile(recorded: FollowupDelivery?): FollowupState {
+        val mapped =
+            when (recorded) {
+                FollowupDelivery.Sent -> Sent
+                FollowupDelivery.Rejected -> Rejected
+                FollowupDelivery.Revoked -> Revoked
+                else -> null
+            }
+        return reconcileFollowup(mapped, Rejected, Revoked)
+    }
+}
+
+internal fun FollowupDelivery.toFollowupState(): FollowupState =
+    when (this) {
+        FollowupDelivery.Sent -> FollowupState.Sent
+        FollowupDelivery.Refused -> FollowupState.Refused
+        FollowupDelivery.Rejected -> FollowupState.Rejected
+        FollowupDelivery.Revoked -> FollowupState.Revoked
+        FollowupDelivery.Unconfirmed -> FollowupState.Unconfirmed
+        FollowupDelivery.PrerequisiteLost -> FollowupState.Ready
+    }
+
 /** A final disposition survives older queued evidence. A local refusal is not a receipt. */
 internal fun <T> T.reconcileFollowup(recorded: T?, rejected: T, revoked: T): T =
     if (this == rejected || this == revoked) this else recorded ?: this
@@ -51,8 +105,11 @@ internal class ChatActionContinuation(
     private fun ConversationUiState?.transcriptFor(threadId: String) =
         this?.takeIf { it.thread?.id == threadId }?.transcript
 
-    fun recorded(threadId: String, actionId: String): FollowupDelivery? =
-        history?.value.transcriptFor(threadId)?.inputReceipts?.get(actionId)
+    fun recorded(
+        threadId: String,
+        actionId: String,
+        state: ConversationUiState? = history?.value,
+    ): FollowupDelivery? = state.transcriptFor(threadId)?.inputReceipts?.get(actionId)
 
     // The visible conversation can change before a write returns. Keep only the matching
     // receipt for the lifetime of this delivery, including credential recovery and backoff.

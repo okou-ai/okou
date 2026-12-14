@@ -147,6 +147,7 @@
     <string name="chat_remote_service_forward">Alle erreichbaren TCP-Ports weiterleiten</string>
     <string name="chat_remote_service_desktop">Remotedesktop</string>
     <string name="chat_remote_service_resources">Ressourcen</string>
+    <string name="chat_remote_mac_access_scope">In allen deinen Chats kann der Agent Befehle ausführen, auf Dateien und das Netzwerk zugreifen, diesen Mac steuern und die Ressourcennutzung anzeigen.</string>
     <string name="chat_remote_authorization_unavailable">Dieser Fernzugriffslink ist nicht mehr gültig. Bitte Okou, den Fernzugriff auf das Gerät anzufordern.</string>
     <string name="chat_remote_allow">Für 1 Stunde erlauben</string>
     <string name="chat_remote_checking">Anfrage wird geprüft…</string>

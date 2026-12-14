@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.15.1](https://github.com/okou-ai/okou/compare/okou-node-v1.15.0...okou-node-v1.15.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **okou-node:** bound ws drain, outbound open timeout, and pipe wake dedup ring ([#56132](https://github.com/okou-ai/okou/issues/56132)) ([dd7304b](https://github.com/okou-ai/okou/commit/dd7304bfe349ac8047be31b12ba1dd24bec74725))
+* **okou-node:** fix ticket refresh, concurrency, lifecycle, and protocol edge cases ([#56115](https://github.com/okou-ai/okou/issues/56115)) ([a8bb82d](https://github.com/okou-ai/okou/commit/a8bb82d9ee5e2804dadf0e87c87a975a616c00be))
+
+## [1.15.0](https://github.com/okou-ai/okou/compare/okou-node-v1.14.0...okou-node-v1.15.0) (2026-12-13)
+
+
+### Features
+
+* add shared web terminals and direct node tunnels ([#56095](https://github.com/okou-ai/okou/issues/56095)) ([db12e6e](https://github.com/okou-ai/okou/commit/db12e6e25526725623acc09a1d9fed33a8e7960d))
+* delegate revocable service-scoped node pipes and enable webrtc in beta ([#56085](https://github.com/okou-ai/okou/issues/56085)) ([26cf15b](https://github.com/okou-ai/okou/commit/26cf15bf054c2ea904d8734c84633cf69b219382))
+
 ## [1.14.0](https://github.com/okou-ai/okou/compare/okou-node-v1.13.0...okou-node-v1.14.0) (2026-12-13)
 
 

@@ -2,19 +2,22 @@ import { randomUUID } from "node:crypto";
 
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
+import { cronSnapshotChatEventsContract } from "@okouai/api-contracts/contracts/cron";
 import { sharedThreadVisibilityContract } from "@okouai/api-contracts/contracts/shared-thread-visibility";
 import { sharedThreadsContract } from "@okouai/api-contracts/contracts/shared-threads";
 import { welcomeChatThreadsContract } from "@okouai/api-contracts/contracts/welcome-chat-threads";
 import { createStore } from "ccstate";
 import { http } from "msw";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { mockEnv } from "../../../lib/env";
+import { env, mockEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
+import { flushWaitUntilForTest } from "../../context/wait-until";
 import { artifactCatalogRoutes } from "../artifact-catalog";
 import { chatThreadRoutes } from "../chat-threads";
+import { cronSnapshotChatEventsRoutes } from "../cron-snapshot-chat-events";
 import { sharedThreadRoutes } from "../shared-threads";
 import { welcomeChatThreadRoutes } from "../welcome-chat-threads";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -124,6 +127,40 @@ function setupVisibilityStorage() {
   mockEnv("R2_HOSTED_SITES_BUCKET_NAME", "test-hosted-sites");
   installSharedThreadStorage(context);
 }
+
+test("shares a selected message from archived history with an anonymous reader", async () => {
+  const operator = await setupApp({
+    context,
+    routes: cronSnapshotChatEventsRoutes,
+    isolatePg: true,
+  });
+  setupVisibilityStorage();
+  const owner = createBddApi(context).user();
+  const { threadId, eventId, content } = await threadWithMessage(owner);
+  await flushWaitUntilForTest();
+  const archived = await accept(
+    operator(cronSnapshotChatEventsContract).snapshot({
+      headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+    }),
+    [200],
+  );
+  expect(archived.body.snapshots).toBe(1);
+
+  // A missing ID makes the reader reconcile the snapshot with the live tail.
+  const created = await accept(
+    shares.create({
+      headers: signIn(owner),
+      params: { threadId },
+      body: { eventIds: [eventId, randomUUID()] },
+    }),
+    [201],
+  );
+  const read = await accept(
+    shares.get({ headers: signIn(null), params: { id: created.body.id } }),
+    [200],
+  );
+  expect(read.body.messages).toMatchObject([{ content }]);
+});
 
 describe("conversation share visibility", () => {
   it("shared-threads-015 (1/2) creates a private snapshot without exposing content or title anonymously", async () => {

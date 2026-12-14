@@ -13,10 +13,10 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 use crate::directories::DirectoryBrowser;
 use crate::node::context::{NodeContext, NodeContextOptions, NodeKind, Permissions, Workspace};
+use crate::node::server;
 use crate::node::session::PROTOCOL_VERSION;
 use crate::node::ticket::TicketKeys;
-use crate::node::{link_relay, server};
-use crate::pipe_host::parse_pipe_wake_payload;
+use crate::node::wake::{self, WakeDispatcher};
 const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
 /// Lets cancelled exec streams finish SIGTERM → SIGKILL before the process exits.
 const EXEC_TERMINATION_GRACE: Duration = Duration::from_millis(2500);
@@ -84,7 +84,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
         .map_err(|err| format!("Could not report readiness: {err}"))?;
     stdout.flush().await.map_err(|err| err.to_string())?;
 
-    let mut seen_pipes: HashSet<String> = HashSet::new();
+    let mut wakes = WakeDispatcher::new(ctx.clone(), false);
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     while let Ok(Some(line)) = lines.next_line().await {
         if line.trim().is_empty() {
@@ -112,7 +112,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                 });
             }
             ControlMessage::PipeWake { payload } => {
-                start_pipe(&ctx, &payload, &mut seen_pipes);
+                wakes.dispatch(&payload);
             }
             ControlMessage::AgentAccessRevoked => {
                 ctx.revoke_agents();
@@ -128,35 +128,15 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     // stdin closed: Desktop quit or crashed.
     ctx.send_goaway("shutdown");
     tokio::time::sleep(SHUTDOWN_DRAIN).await;
-    ctx.shutdown_token().cancel();
-    tokio::time::sleep(EXEC_TERMINATION_GRACE).await;
+    ctx.shutdown();
+    let grace_deadline = tokio::time::Instant::now() + EXEC_TERMINATION_GRACE;
+    wakes.drain_and_abort(EXEC_TERMINATION_GRACE).await;
+    tokio::time::sleep_until(grace_deadline).await;
     server_task.abort();
     Ok(())
 }
 
 /// Starts a relay tunnel.
 pub fn start_pipe(ctx: &Arc<NodeContext>, payload: &serde_json::Value, seen: &mut HashSet<String>) {
-    let mut request = match parse_pipe_wake_payload(payload) {
-        Ok(request) => request,
-        Err(err) => {
-            tracing::warn!(error = %err, "Ignoring invalid pipeWake payload");
-            return;
-        }
-    };
-    if !seen.insert(request.pipe_id.clone()) {
-        return;
-    }
-    if let Some(pairing) = request.desktop.take() {
-        ctx.desktops.register(pairing);
-    }
-    if seen.len() > 1024 {
-        seen.clear();
-        seen.insert(request.pipe_id.clone());
-    }
-    let ctx = ctx.clone();
-    let cancel = ctx.session_token();
-    tokio::spawn(async move {
-        let reason = link_relay::run_woken_tunnel(request, ctx, cancel).await;
-        tracing::info!(%reason, "Relay tunnel session closed");
-    });
+    wake::start_detached_pipe(ctx, payload, seen);
 }

@@ -1,6 +1,4 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { Computed } from "ccstate";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { isTextPreviewKind } from "../../signals/text-preview.ts";
 import { useCardReceipt } from "./use-card-receipt.ts";
 import { useTranslation } from "react-i18next";
@@ -459,13 +457,8 @@ function ArtifactCardView({
     );
   };
   const display = useLastResolved(signals.descriptor$) ?? signals;
-  const directDownloadEnabled =
-    useLastResolved(featureSwitches$)?.[
-      FeatureSwitchKey.ChatDirectDownloadUnsupportedFiles
-    ] === true;
-  const resolvedPreviewSupported =
+  const previewSupported =
     useLastResolved(signals.previewSupported$) ?? signals.previewSupported;
-  const previewSupported = !directDownloadEnabled || resolvedPreviewSupported;
   if (display.kind === "image" || display.kind === "video") {
     return (
       <MessageMediaPreview

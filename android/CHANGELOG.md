@@ -1,5 +1,44 @@
 # Changelog
 
+## [0.138.0](https://github.com/okou-ai/okou/compare/android-v0.137.0...android-v0.138.0) (2026-12-13)
+
+
+### Features
+
+* **android:** support camera photo capture in chat composer attachments ([#56096](https://github.com/okou-ai/okou/issues/56096)) ([9511b1e](https://github.com/okou-ai/okou/commit/9511b1ef41b56c21b031cf24a0bd5be90e49ae66))
+
+
+### Bug Fixes
+
+* **android:** support unified mac access and simplify remote device action model ([#56130](https://github.com/okou-ai/okou/issues/56130)) ([6018470](https://github.com/okou-ai/okou/commit/601847030199ec17016f899b0bcd8c13db9725a3))
+* **android:** use breathing ring with exhale ripple for chat list running indicator ([#56118](https://github.com/okou-ai/okou/issues/56118)) ([62576d0](https://github.com/okou-ai/okou/commit/62576d03cd18e06d7b0c1f26265fd87fab362c7d))
+
+
+### Refactoring
+
+* make 17 chat, model and remote features permanent ([#56097](https://github.com/okou-ai/okou/issues/56097)) ([759a6a7](https://github.com/okou-ai/okou/commit/759a6a74f5960e8663214832346cce9d9b83b458))
+
+## [0.137.0](https://github.com/okou-ai/okou/compare/android-v0.136.0...android-v0.137.0) (2026-12-13)
+
+
+### Features
+
+* add shared web terminals and direct node tunnels ([#56095](https://github.com/okou-ai/okou/issues/56095)) ([db12e6e](https://github.com/okou-ai/okou/commit/db12e6e25526725623acc09a1d9fed33a8e7960d))
+* unify agent access on mac desktop across chats and device settings ([#56098](https://github.com/okou-ai/okou/issues/56098)) ([228e2fa](https://github.com/okou-ai/okou/commit/228e2fa8e485ec794a726713b30bea7d373abb33))
+
+
+### Bug Fixes
+
+* **android:** keep archive swipes smooth at project and pin boundaries ([#55929](https://github.com/okou-ai/okou/issues/55929)) ([72d9d46](https://github.com/okou-ai/okou/commit/72d9d46dfe18c1bad33bf00542b7f671ff3ab0bc))
+* **android:** retire the legacy computer-use authorization handoff ([#56087](https://github.com/okou-ai/okou/issues/56087)) ([7d2a2e9](https://github.com/okou-ai/okou/commit/7d2a2e9957add1dfde72b5cffab081b640681d24))
+* **android:** support remote connection and per-service device approvals ([#56060](https://github.com/okou-ai/okou/issues/56060)) ([185f93b](https://github.com/okou-ai/okou/commit/185f93b260955869ec47d23a46d64c395e5aba6c))
+
+
+### Refactoring
+
+* **android:** render live detail and tool pages during predictive back ([#55972](https://github.com/okou-ai/okou/issues/55972)) ([7a386ca](https://github.com/okou-ai/okou/commit/7a386caf19fe253511e50fda779615a06cf7e242))
+* **android:** unify omnibox hub feedback, cache expiry, skeletons, and detail chrome ([#56062](https://github.com/okou-ai/okou/issues/56062)) ([513f963](https://github.com/okou-ai/okou/commit/513f963a0f41fad989fffe23adc559102bab1591))
+
 ## [0.136.0](https://github.com/okou-ai/okou/compare/android-v0.135.0...android-v0.136.0) (2026-12-13)
 
 

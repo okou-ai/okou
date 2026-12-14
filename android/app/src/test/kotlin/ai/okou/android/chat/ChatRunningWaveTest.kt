@@ -38,9 +38,7 @@ import androidx.lifecycle.testing.TestLifecycleOwner
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.pow
 import kotlin.math.roundToInt
-import kotlin.math.sin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -73,21 +71,21 @@ class ChatRunningWaveTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun chatListRipplesContrastWithOrdinaryAndSelectedRowsThroughoutTheCycle() {
+    fun chatListBreathingIndicatorContrastsWithOrdinaryAndSelectedRowsThroughoutTheCycle() {
         val frames =
             longArrayOf(
                 STATIC_RUNNING_FRAME,
                 0L,
-                220_000_000L,
-                500_000_000L,
-                550_000_000L,
-                770_000_000L,
-                1_099_999_999L,
-                1_100_000_000L,
-                1_600_000_000L,
-                1_650_000_000L,
-                2_199_999_999L,
-                2_200_000_000L,
+                504_000_000L,
+                864_000_000L,
+                1_008_000_000L,
+                1_200_000_000L,
+                1_560_000_000L,
+                2_040_000_000L,
+                2_256_000_000L,
+                2_280_000_000L,
+                2_399_999_999L,
+                2_400_000_000L,
             )
         for (palette in UserPreferencesColorTheme.entries) {
             for (dark in listOf(false, true)) {
@@ -100,8 +98,8 @@ class ChatRunningWaveTest {
                     for (frame in frames) {
                         val context = "$palette dark=$dark background=$background at ${frame}ns"
                         val pixels = renderRipple(frame, colors, background)
-                        val (sampleRadius, expectedAlpha) = strongestRippleSample(frame)
-                        assertRippleContrast(
+                        val (sampleRadius, expectedAlpha) = expectedInnerRingSample(frame)
+                        assertBreathingContrast(
                             pixels,
                             sampleRadius,
                             expectedAlpha,
@@ -116,28 +114,27 @@ class ChatRunningWaveTest {
         }
     }
 
-    private fun expectedRippleAlpha(u: Float): Float {
-        val halfPi = (PI / 2.0).toFloat()
-        return when {
-            u < 0.35f -> sin((u / 0.35f).coerceIn(0f, 1f) * halfPi)
-            u <= 0.58f -> 1f
-            else -> cos(((u - 0.58f) / 0.42f).coerceIn(0f, 1f) * halfPi).coerceAtLeast(0f)
-        }
+    private fun expectedBreathEnvelope(u: Float): Float {
+        val pi = PI.toFloat()
+        val raw =
+            if (u < 0.42f) {
+                0.5f - 0.5f * cos((u / 0.42f).coerceIn(0f, 1f) * pi)
+            } else {
+                0.5f + 0.5f * cos(((u - 0.42f) / 0.58f).coerceIn(0f, 1f) * pi)
+            }
+        return raw.coerceIn(0f, 1f)
     }
 
-    private fun strongestRippleSample(frame: Long): Pair<Int, Float> {
+    private fun expectedInnerRingSample(frame: Long): Pair<Int, Float> {
         if (frame == STATIC_RUNNING_FRAME) return (3.2f * 4f).roundToInt() to 1f
         val phase = runningWavePhase(frame, row = 0)
-        val u0 = if (phase >= 1f) phase - 1f else phase
-        val u1 = (phase + 0.5f).let { if (it >= 1f) it - 1f else it }
-        val a0 = expectedRippleAlpha(u0)
-        val a1 = expectedRippleAlpha(u1)
-        val (activeU, activeAlpha) = if (a0 >= a1) u0 to a0 else u1 to a1
-        val ease = 1f - (1f - activeU).pow(1.35f)
-        return ((1.9f + 5.5f * ease) * 4f).roundToInt() to activeAlpha
+        val breath = expectedBreathEnvelope(phase)
+        val radiusPx = ((2.95f + 0.80f * breath) * 4f).roundToInt()
+        val alpha = 0.88f + 0.12f * breath
+        return radiusPx to alpha
     }
 
-    private fun assertRippleContrast(
+    private fun assertBreathingContrast(
         pixels: PixelMap,
         sampleRadius: Int,
         expectedAlpha: Float,
@@ -162,12 +159,12 @@ class ChatRunningWaveTest {
             )
         if (expectedAlpha == 1f) {
             for (sample in ringSamples) {
-                assertEquals("$context active plateau ring", primary, sample)
+                assertEquals("$context peak breathing ring", primary, sample)
             }
         } else {
             val expected = primary.copy(alpha = expectedAlpha).compositeOver(background)
             for (sample in ringSamples) {
-                assertColorClose("$context active crossover ring", expected, sample)
+                assertColorClose("$context breathing ring", expected, sample)
             }
         }
         assertContrastWithStateLayers(pixels[32 + sampleRadius, 32], background, content, context)
@@ -186,48 +183,69 @@ class ChatRunningWaveTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun chatListRipplesExpandWithClearRingGapAndWrapSmoothly() {
-        val start = renderRipple(0L)
-        val earlyRise = renderRipple(220_000_000L)
-        val crossover = renderRipple(500_000_000L)
-        val risePeak = renderRipple(770_000_000L)
-        val half = renderRipple(1_100_000_000L)
-        val secondCrossover = renderRipple(1_600_000_000L)
-        val wrap = renderRipple(2_200_000_000L)
+    fun chatListBreathingRingExpandsAndEmitsExhaleRippleWithCleanRestAndWrap() {
+        val trough = renderRipple(0L)
+        val midInhale = renderRipple(504_000_000L)
+        val rippleLaunch = renderRipple(864_000_000L)
+        val inhalePeak = renderRipple(1_008_000_000L)
+        val exhaleRipplePeak = renderRipple(1_560_000_000L)
+        val lateExhale = renderRipple(2_040_000_000L)
+        val rest = renderRipple(2_280_000_000L)
+        val wrap = renderRipple(2_400_000_000L)
 
-        // t=0: ring 0 launches transparently (0% alpha, no pop-in), ring 1 sits at r=21px (100%
-        // alpha), with a strictly hollow center (r=0) and a clear empty gap at r=15px.
-        assertEquals(0f, start[32, 32].alpha, 0f)
-        assertEquals(0f, start[40, 32].alpha, 0f)
-        assertEquals(0f, start[47, 32].alpha, 0f)
-        assertEquals(1f, start[53, 32].alpha, 0f)
+        // t=0 (u=0.0, inhale trough): hollow center, inner ring at r=11.8px (88% alpha), quiet
+        // outer space with no exhale ripple.
+        assertEquals(0f, trough[32, 32].alpha, 0f)
+        assertEquals(0f, trough[38, 32].alpha, 0f)
+        assertTrue(trough[44, 32].alpha in 0.86f..0.90f)
+        assertEquals(0f, trough[50, 32].alpha, 0f)
+        assertEquals(0f, trough[57, 32].alpha, 0f)
 
-        // t=0.22s (u0=0.10, u1=0.60): ring 0 smoothly fades in (~43% alpha) at r=10.5px while
-        // ring 1 holds near-full opacity (~99.7% alpha) at r=23.2px, separated by an empty gap.
-        assertEquals(0f, earlyRise[32, 32].alpha, 0f)
-        assertTrue(earlyRise[42, 32].alpha in 0.38f..0.48f)
-        assertEquals(0f, earlyRise[50, 32].alpha, 0f)
-        assertTrue(earlyRise[55, 32].alpha >= 0.95f)
+        // t=0.504s (u=0.21, mid-inhale): inner ring swells to r=13.4px (94% alpha), still no outer
+        // ripple during inhale.
+        assertEquals(0f, midInhale[32, 32].alpha, 0f)
+        assertTrue(midInhale[45, 32].alpha in 0.92f..0.96f)
+        assertEquals(0f, midInhale[52, 32].alpha, 0f)
+        assertEquals(0f, midInhale[57, 32].alpha, 0f)
 
-        // t=0.50s (weakest handoff crossover, u0≈0.227, u1≈0.727): both rings sit above 80%
-        // (~85.2% alpha) with a clean empty gap at r=20px.
-        assertEquals(0f, crossover[32, 32].alpha, 0f)
-        assertTrue(crossover[46, 32].alpha in 0.80f..0.90f)
-        assertEquals(0f, crossover[52, 32].alpha, 0f)
-        assertTrue(crossover[58, 32].alpha in 0.80f..0.90f)
+        // t=0.864s (u=0.36, exhale ripple launch): ripple starts at 0% alpha (no pop-in), inner
+        // ring near peak (~99.4% alpha) at r=14.8px.
+        assertEquals(0f, rippleLaunch[32, 32].alpha, 0f)
+        assertTrue(rippleLaunch[47, 32].alpha >= 0.98f)
+        assertEquals(0f, rippleLaunch[56, 32].alpha, 0f)
 
-        // t=0.77s (u0=0.35, u1=0.85): ring 0 reaches 100% plateau at r=17.3px while ring 1
-        // decays smoothly (~53% alpha) at r=27.9px.
-        assertEquals(0f, risePeak[32, 32].alpha, 0f)
-        assertEquals(1f, risePeak[49, 32].alpha, 0f)
-        assertEquals(0f, risePeak[55, 32].alpha, 0f)
-        assertTrue(risePeak[60, 32].alpha in 0.48f..0.58f)
+        // t=1.008s (u=0.42, inhale peak): inner ring reaches r=15.0px at full 100% opacity.
+        assertEquals(0f, inhalePeak[32, 32].alpha, 0f)
+        assertEquals(1f, inhalePeak[47, 32].alpha, 0f)
+        assertEquals(1f, inhalePeak[17, 32].alpha, 0f)
 
-        // Half-cycle (1.1s) swaps the two staggered rings identically, and 2.2s wraps cleanly.
-        for (x in listOf(32, 40, 46, 47, 52, 53, 58)) {
-            assertEquals("half swap at x=$x", start[x, 32], half[x, 32])
-            assertEquals("crossover swap at x=$x", crossover[x, 32], secondCrossover[x, 32])
-            assertEquals("cycle wrap at x=$x", start[x, 32], wrap[x, 32])
+        // t=1.560s (u=0.65, exhale ripple peak p=0.5): inner ring breathes back to r=13.9px (~96%
+        // alpha), separated by a clean empty gap (r=20px) from the outer ripple peaking at 46%
+        // alpha (r=24.9px).
+        assertEquals(0f, exhaleRipplePeak[32, 32].alpha, 0f)
+        assertTrue(exhaleRipplePeak[46, 32].alpha in 0.94f..0.98f)
+        assertEquals(0f, exhaleRipplePeak[52, 32].alpha, 0f)
+        assertTrue(exhaleRipplePeak[57, 32].alpha in 0.44f..0.48f)
+        assertEquals(0f, exhaleRipplePeak[63, 32].alpha, 0f)
+
+        // t=2.040s (u=0.85, late exhale): inner ring contracts to r=12.3px (~90% alpha) while the
+        // outer ripple fades smoothly (~21.5% alpha) at r=28.9px without clipping the outer border.
+        assertEquals(0f, lateExhale[32, 32].alpha, 0f)
+        assertTrue(lateExhale[44, 32].alpha in 0.88f..0.92f)
+        assertEquals(0f, lateExhale[52, 32].alpha, 0f)
+        assertTrue(lateExhale[61, 32].alpha in 0.19f..0.24f)
+        assertEquals(0f, lateExhale[63, 32].alpha, 0f)
+
+        // t=2.280s (u=0.95, quiet rest): outer ripple completely gone, inner ring back near trough.
+        assertEquals(0f, rest[32, 32].alpha, 0f)
+        assertTrue(rest[44, 32].alpha in 0.86f..0.90f)
+        assertEquals(0f, rest[52, 32].alpha, 0f)
+        assertEquals(0f, rest[57, 32].alpha, 0f)
+        assertEquals(0f, rest[61, 32].alpha, 0f)
+
+        // Full 2.4s cycle wraps cleanly back to trough.
+        for (x in listOf(32, 38, 44, 50, 57, 61)) {
+            assertEquals("cycle wrap at x=$x", trough[x, 32], wrap[x, 32])
         }
     }
 

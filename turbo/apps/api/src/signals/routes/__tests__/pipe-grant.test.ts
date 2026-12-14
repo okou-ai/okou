@@ -141,10 +141,6 @@ describe("Node tunnel grants", () => {
       return fn();
     });
     // A Sandbox publisher can run without Remote Device approval.
-    await updateFeatureSwitchesForUser(context, memberIdentity, {
-      [FeatureSwitchKey.LiveAgentContext]: true,
-      [FeatureSwitchKey.SandboxNode]: true,
-    });
     const unprivilegedLaunch = await chatFixture.sendChatRun(member, {
       prompt: "No computer selected",
       model: null,
@@ -244,15 +240,6 @@ describe("Node tunnel grants", () => {
       openContext({ authorization: "Bearer " + cliToken.token }),
       [403],
     );
-    await updateFeatureSwitchesForUser(context, memberIdentity, {
-      [FeatureSwitchKey.SandboxNode]: true,
-      [FeatureSwitchKey.LiveAgentContext]: false,
-    });
-    await accept(openContext(), [404]);
-    await updateFeatureSwitchesForUser(context, memberIdentity, {
-      [FeatureSwitchKey.SandboxNode]: true,
-      [FeatureSwitchKey.LiveAgentContext]: true,
-    });
     const stream = await accept(openContext(), [200]);
     expect(stream.body.authorization.ticketExp).toBeLessThanOrEqual(
       stream.body.grant.exp,
@@ -297,20 +284,6 @@ describe("Node tunnel grants", () => {
     );
     activeRuns.delete(unprivilegedLaunch.runId);
 
-    // Device access does not grant Sandbox publication rights.
-    await updateFeatureSwitchesForUser(context, memberIdentity, {
-      [FeatureSwitchKey.SandboxNode]: false,
-    });
-    const unsupportedHost = await hosts.start(
-      member,
-      (fn) => {
-        return fn();
-      },
-      {
-        hostName: "Unsupported Mac",
-        supportedCapabilities: [],
-      },
-    );
     const directHost = await hosts.start(
       member,
       (fn) => {
@@ -345,7 +318,6 @@ describe("Node tunnel grants", () => {
       }
       return device;
     };
-    const unsupportedDevice = findDevice(unsupportedHost.hostId);
     const directDevice = findDevice(directHost.hostId);
 
     const authorizedLaunch = await chatFixture.sendChatRun(member, {
@@ -371,13 +343,6 @@ describe("Node tunnel grants", () => {
     // The node tunnel routes follow the same rule: before approval an agent
     // gets neither a ticket nor a relay pipe.
     const agentHeaders = { authorization: `Bearer ${authorizedToken}` };
-    await accept(
-      tunnel.offerSandbox({
-        headers: agentHeaders,
-        body: { nodeId: randomUUID(), targets },
-      }),
-      [403],
-    );
     const tunnelTicketBody: {
       readonly connectionId: string;
       readonly services: NodeTunnelService[];
@@ -413,45 +378,19 @@ describe("Node tunnel grants", () => {
       expect(unapproved.body.error.code).toBe("REMOTE_DEVICE_ACCESS_REQUIRED");
     }
 
-    // Grant access to both devices.
-    mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
-    await Promise.all([
-      accept(
-        remoteDevices.setAccess({
-          headers: { authorization: "Bearer clerk-session" },
-          params: { deviceId: unsupportedDevice.id },
-          body: { mode: "always" },
-        }),
-        [200],
-      ),
-      accept(
-        remoteDevices.setAccess({
+    const grant = async (expiresIn: "always" | "1h" | null) => {
+      await accept(
+        remoteDevices.setServiceAccess({
           headers: { authorization: "Bearer clerk-session" },
           params: { deviceId: directDevice.id },
-          body: { mode: "always" },
+          body: expiresIn
+            ? { service: "mac", action: "allow", expiresIn }
+            : { service: "mac", action: "deny" },
         }),
-        [200],
-      ),
-    ]);
-
-    for (const unsupported of await Promise.all([
-      accept(
-        tunnel.createTicket({
-          headers: agentHeaders,
-          body: { ...tunnelTicketBody, connectionId: unsupportedHost.hostId },
-        }),
-        [409],
-      ),
-      accept(
-        tunnel.createPipe({
-          headers: agentHeaders,
-          body: { connectionId: unsupportedHost.hostId },
-        }),
-        [409],
-      ),
-    ])) {
-      expect(unsupported.body.error.code).toBe("HOST_UNSUPPORTED");
-    }
+        [204],
+      );
+    };
+    await grant("always");
     // A connection the user does not have is refused like an unapproved one.
     const unknownConnection = await accept(
       tunnel.createTicket({
@@ -529,17 +468,9 @@ describe("Node tunnel grants", () => {
     // A time-limited approval caps both lifetimes, so neither a ticket nor a
     // relay pipe outlives it.
     mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
-    await accept(
-      remoteDevices.setAccess({
-        headers: { authorization: "Bearer clerk-session" },
-        params: { deviceId: directDevice.id },
-        body: {
-          mode: "until",
-          expiresAt: new Date(grantTimeMs + 120_000).toISOString(),
-        },
-      }),
-      [200],
-    );
+    await withMockNowForTest(grantTimeMs - 3_480_000, () => {
+      return grant("1h");
+    });
     const cappedTicket = await withMockNowForTest(grantTimeMs, () => {
       return accept(
         tunnel.createTicket({
@@ -560,9 +491,6 @@ describe("Node tunnel grants", () => {
     );
     expect(cappedPipe.body.exp).toBe(Math.floor(grantTimeMs / 1000) + 120);
 
-    await updateFeatureSwitchesForUser(context, memberIdentity, {
-      [FeatureSwitchKey.NodeWebRtc]: true,
-    });
     const delegated = await withMockNowForTest(grantTimeMs, () => {
       return accept(
         tunnel.delegate({ headers: agentHeaders, body: tunnelTicketBody }),
@@ -578,14 +506,7 @@ describe("Node tunnel grants", () => {
 
     // Revoking Remote Device access immediately blocks subsequent pipe grants and wakes.
     mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
-    await accept(
-      remoteDevices.setAccess({
-        headers: { authorization: "Bearer clerk-session" },
-        params: { deviceId: directDevice.id },
-        body: { mode: "denied" },
-      }),
-      [200],
-    );
+    await grant(null);
     // The same revocation ends the agent's node tunnel access.
     for (const revoked of await Promise.all([
       accept(
@@ -607,27 +528,21 @@ describe("Node tunnel grants", () => {
       expect(revoked.body.error.code).toBe("REMOTE_DEVICE_ACCESS_REQUIRED");
     }
 
-    // Approved again but stopped, the host is offline for the agent.
-    mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
-    await accept(
-      remoteDevices.setAccess({
-        headers: { authorization: "Bearer clerk-session" },
-        params: { deviceId: directDevice.id },
-        body: { mode: "always" },
-      }),
-      [200],
-    );
     await updateFeatureSwitchesForUser(context, memberIdentity, {
-      [FeatureSwitchKey.RemoteServicePermissions]: true,
       [FeatureSwitchKey.WebTerminal]: true,
     });
-    mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
     const request = {
       headers: { authorization: "Bearer clerk-session" },
       params: { deviceId: directDevice.id },
     };
-    // An old blanket grant did not include resources. Ask again before
-    // allowing the full Mac, even when the existing grant was permanent.
+    // Reset the denied Mac to ask before approving it from the chat.
+    await accept(
+      remoteDevices.setServiceAccess({
+        ...request,
+        body: { service: "mac", action: "ask" },
+      }),
+      [204],
+    );
     const directory = await accept(
       remoteDevices.list({ headers: request.headers }),
       [200],
@@ -688,11 +603,6 @@ describe("Node tunnel grants", () => {
       tunnel.createTicket({ headers: agentHeaders, body: tunnelTicketBody }),
       [403],
     );
-    await updateFeatureSwitchesForUser(context, memberIdentity, {
-      [FeatureSwitchKey.NodeOwnerAccess]: true,
-      [FeatureSwitchKey.RemoteServicePermissions]: true,
-      [FeatureSwitchKey.WebTerminal]: true,
-    });
     mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
     const resources = () => {
       return tunnel.createTicket({

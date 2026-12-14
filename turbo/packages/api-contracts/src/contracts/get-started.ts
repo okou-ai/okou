@@ -60,8 +60,7 @@ export const getStartedStatusSchema = object({
   claimedToday: boolean(),
   /** Consecutive UTC days the user has checked in, counting back from today. */
   checkinStreak: number().int().nonnegative(),
-  /** Absent on older APIs that left installation checks to the client. */
-  progress: progressSchema.optional(),
+  progress: progressSchema,
   quests: array(
     object({
       key: getStartedQuestKeySchema,
@@ -69,7 +68,7 @@ export const getStartedStatusSchema = object({
       rewardAmount: number().int().nonnegative(),
       rewardTarget: zEnum(["user", "org"]),
       claimedCount: number().int().nonnegative(),
-      completedCount: number().int().nonnegative().optional(),
+      completedCount: number().int().nonnegative(),
       limit: number().int().positive().nullable(),
       earnedCredits: number().int().nonnegative(),
       canEarnMore: boolean(),
@@ -96,7 +95,6 @@ export const getStartedContract = c.router({
       200: progressSchema,
       401: apiErrorSchema,
       403: apiErrorSchema,
-      404: apiErrorSchema,
     },
     summary: "Read the number of completed and visible Get started steps",
   },

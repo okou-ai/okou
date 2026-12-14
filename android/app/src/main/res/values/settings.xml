@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_built_in_tools">Built-in tools</string>
-    <string name="settings_tool_scope">These tools use credits. Changes apply to your future runs in “%1$s”. Prepared or running tasks may keep earlier settings.</string>
+    <string name="settings_tool_scope">Applies in “%1$s”. These tools use credits.</string>
     <string name="settings_tool_web_search_detail">Search the web with Okou’s built-in search.</string>
     <string name="settings_tool_image_generation_detail">Create images with built-in models.</string>
     <string name="settings_tool_paid_plan_required">Requires a paid plan</string>
@@ -150,7 +150,6 @@
     <string name="settings_system_updates">System updates</string>
     <string name="settings_system_updates_detail">Receive system announcements in For You.</string>
     <string name="settings_system_updates_save_failed">Couldn’t confirm the change to System updates.</string>
-    <string name="settings_for_you_sources_hint">Turning off a card source stops new cards and unread alerts from that source. Existing cards stay in For You.</string>
     <string name="settings_timezone_save_failed">Couldn’t confirm the time zone change.</string>
     <string name="settings_timezone_schedule_update_failed">Time zone saved. Couldn’t update the Morning Brief schedule.</string>
     <string name="settings_model_catalog_refresh_failed">Couldn’t refresh available models. Showing the last loaded list.</string>

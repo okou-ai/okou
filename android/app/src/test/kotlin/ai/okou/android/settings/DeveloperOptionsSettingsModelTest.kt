@@ -98,7 +98,7 @@ class DeveloperOptionsSettingsModelTest {
         try {
             ChatListApiFixture().use { api ->
                 val fixture = SettingsApiFixture(api)
-                fixture.enabledFeatureSwitches = listOf("_debug", "chatThreadFork")
+                fixture.enabledFeatureSwitches = listOf("_debug")
                 val cacheFile = temporary.newFolder().resolve("settings.preferences_pb")
                 val cache = WorkspaceSettingsCache.create(backgroundScope) { cacheFile }
 
@@ -135,7 +135,7 @@ class DeveloperOptionsSettingsModelTest {
                 val restored =
                     reopened.uiState.first { it.conversationOptions.value?.debug == true }
                 assertEquals(
-                    ConversationSwitches(debug = true, fork = true),
+                    ConversationSwitches(debug = true),
                     restored.conversationOptions.value,
                 )
                 assertFalse(restored.conversationOptions.initialFailure)

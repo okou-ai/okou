@@ -11,6 +11,73 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.37.2](https://github.com/okou-ai/okou/compare/api-v3.37.1...api-v3.37.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* **api:** restore one-hour computer approvals for installed ios clients ([#56148](https://github.com/okou-ai/okou/issues/56148)) ([e3a0eff](https://github.com/okou-ai/okou/commit/e3a0eff90fdda571a756eb80f4ecc669a42736b2))
+
+
+### Refactoring
+
+* **api:** unify message selection for live and archived shares ([#56129](https://github.com/okou-ai/okou/issues/56129)) ([7e687dd](https://github.com/okou-ai/okou/commit/7e687dd5f499f17f760a20195c4cda6a277467c7))
+* remove the node webrtc feature switch ([#56147](https://github.com/okou-ai/okou/issues/56147)) ([fde1216](https://github.com/okou-ai/okou/commit/fde1216a2b93f4b3d1233e82f760ed07a4ab1679))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.957.2
+    * @okouai/db bumped to 3.17.3
+    * @okouai/pi-agent-runtime bumped to 1.55.14
+
+## [3.37.1](https://github.com/okou-ai/okou/compare/api-v3.37.0...api-v3.37.1) (2026-12-13)
+
+
+### Refactoring
+
+* **api:** unify channel delivery callbacks, Feishu client context, and connector default projection ([#56128](https://github.com/okou-ai/okou/issues/56128)) ([db48dff](https://github.com/okou-ai/okou/commit/db48dff3622c329bcaf8e4950b339b180e0fdfe8))
+* make 17 chat, model and remote features permanent ([#56097](https://github.com/okou-ai/okou/issues/56097)) ([759a6a7](https://github.com/okou-ai/okou/commit/759a6a74f5960e8663214832346cce9d9b83b458))
+* remove expired deployment compatibility ([#56146](https://github.com/okou-ai/okou/issues/56146)) ([d05d19f](https://github.com/okou-ai/okou/commit/d05d19f420b854cef3db8d0b7f3bef2b66f84bb0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.33.1
+    * @okouai/core bumped to 8.957.1
+    * @okouai/db bumped to 3.17.2
+    * @okouai/pi-agent-runtime bumped to 1.55.13
+
+## [3.37.0](https://github.com/okou-ai/okou/compare/api-v3.36.0...api-v3.37.0) (2026-12-13)
+
+
+### Features
+
+* add shared web terminals and direct node tunnels ([#56095](https://github.com/okou-ai/okou/issues/56095)) ([db12e6e](https://github.com/okou-ai/okou/commit/db12e6e25526725623acc09a1d9fed33a8e7960d))
+* **cli:** show remote host status, latency and sharing details ([#56102](https://github.com/okou-ai/okou/issues/56102)) ([fbcf2bb](https://github.com/okou-ai/okou/commit/fbcf2bb53b06dfd44f0a04ede12f155ff5ed24d0))
+* delegate revocable service-scoped node pipes and enable webrtc in beta ([#56085](https://github.com/okou-ai/okou/issues/56085)) ([26cf15b](https://github.com/okou-ai/okou/commit/26cf15bf054c2ea904d8734c84633cf69b219382))
+* unify agent access on mac desktop across chats and device settings ([#56098](https://github.com/okou-ai/okou/issues/56098)) ([228e2fa](https://github.com/okou-ai/okou/commit/228e2fa8e485ec794a726713b30bea7d373abb33))
+
+
+### Refactoring
+
+* **api:** simplify workflow event activation and delivery ([#56101](https://github.com/okou-ai/okou/issues/56101)) ([2cab51c](https://github.com/okou-ai/okou/commit/2cab51c923ee83fe3de26892ab6ae4b00f5ccc3f))
+* **api:** streamline workflow sharing, copying and connector account updates ([#56111](https://github.com/okou-ai/okou/issues/56111)) ([ce8f7cf](https://github.com/okou-ai/okou/commit/ce8f7cf4967680875b58a30377b6d66330aacb5f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.33.0
+    * @okouai/core bumped to 8.957.0
+    * @okouai/db bumped to 3.17.1
+    * @okouai/pi-agent-runtime bumped to 1.55.12
+
 ## [3.36.0](https://github.com/okou-ai/okou/compare/api-v3.35.0...api-v3.36.0) (2026-12-13)
 
 

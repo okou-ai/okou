@@ -1,3 +1,4 @@
+import { reconcileAccountBoundAutomationWatches$ } from "./automation-event-watch-lifecycle.service";
 import { auditEventPayloadSql } from "./audit-event-sql";
 import { connectorConnectionPrincipalValue } from "./connector-account-mutation.service";
 import { connectEmailFromMailAccount$ } from "./email-connection.service";
@@ -15,12 +16,10 @@ import {
   connectorSlugSchema,
   type ConnectorSlug,
 } from "@okouai/api-contracts/contracts/connector-identity";
-import {
-  connectorCredentialReconnectReasonSchema,
-  type BuiltinConnectorListResponse,
-  type BuiltinConnectorResponse,
-  type ConnectorCredentialReconnectReason,
-  type ScopeDiffResponse,
+import type {
+  BuiltinConnectorListResponse,
+  BuiltinConnectorResponse,
+  ScopeDiffResponse,
 } from "@okouai/api-contracts/contracts/connector-schemas";
 import type { BuiltinConnectorSearchItem } from "@okouai/api-contracts/contracts/connectors";
 import { revokeConnectorAuthMethodAccessTokenWithMethod } from "@okouai/connectors/auth-providers";
@@ -62,7 +61,6 @@ import { nowDate, nowDateSql } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { bestEffort, settle, settleIncludingAbort } from "../utils";
 import {
-  builtinConnectorCredentialStorageIsCompatible,
   prepareBuiltinTokenRevoke,
   builtinTokenRevokeFromRows,
   type BuiltinConnectorPendingTokenRevokeArgs,
@@ -70,13 +68,12 @@ import {
   resolveStoredBuiltinConnectorRuntimeMethod,
 } from "./builtin-connector-credential-access.service";
 import {
-  connectorAccountFieldMarkers,
+  connectorAccountFieldKeys,
   type PreparedConnectorAccountDeletion,
 } from "./connector-account-lifecycle.service";
 import {
-  connectorAccountSetup,
-  connectorAccountSetupMarkerKey,
-  connectorAccountStatus,
+  builtinAccountStatus,
+  builtinAccountCredential,
 } from "./connector-account-setup";
 import { connectorAccountReconciliationIdentity as connectionIdentity } from "./connector-account-state.service";
 import { normalizeManualGrantSubmittedValuesWithMethod } from "./connector-catalog-form-fields.service";
@@ -107,10 +104,6 @@ import {
   type ConnectorConnectionWriteArgs,
 } from "./connector-connection-write.service";
 import {
-  builtinConnectorCredentialReconnectReasonWithMethod,
-  builtinConnectorCredentialStatusWithMethod,
-} from "./connector-credential-status.service";
-import {
   type PreparedBuiltinConnectorTokenState,
   manualGrantConnectionMetadata,
   manualGrantCredentialArgs,
@@ -123,25 +116,21 @@ import {
   userFeatureSwitchContext,
   userFeatureSwitchOverrides,
 } from "./feature-switches.service";
-import { reconcileGmailWatchesForUser$ } from "./gmail-automation-watch.service";
 import {
   prepareGoogleCalendarWatchStopForConnector$,
   stopPreparedGoogleCalendarWatches,
   type PendingGoogleCalendarWatchStop,
-  reconcileGoogleCalendarWatchesForUser$,
 } from "./google-calendar-automation-watch.service";
 
 import {
   prepareGoogleFormsWatchStopForConnector$,
   stopPreparedGoogleFormsWatches,
   type PendingGoogleFormsWatchStop,
-  reconcileGoogleFormsWatchesForUser$,
 } from "./google-forms-automation-watch.service";
 
 import {
   deletePreparedGoogleMeetSubscriptionIfUnadopted$,
   prepareGoogleMeetSubscriptionDeleteForConnector$,
-  reconcileGoogleMeetSubscriptionsForUser$,
   type PendingGoogleMeetSubscriptionDelete,
 } from "./google-meet-automation-watch.service";
 
@@ -345,37 +334,16 @@ function parseOauthScopes(value: string | null): string[] | null {
   return value ? oauthScopesSchema.parse(JSON.parse(value)) : null;
 }
 
-function parseStoredReconnectReason(
-  value: string | null,
-): ConnectorCredentialReconnectReason | null {
-  if (value === null) {
-    return null;
-  }
-  const parsed = connectorCredentialReconnectReasonSchema.safeParse(value);
-  return parsed.success ? parsed.data : null;
-}
-
 function storedBuiltinConnectorRowToResponse(
   row: StoredConnectorRow,
   runtimeMethod: ConnectorRuntimeMethod,
   now: Date,
+  fieldKeys?: readonly string[],
 ): BuiltinConnectorResponse {
-  const storageCompatible = builtinConnectorCredentialStorageIsCompatible({
-    runtimeMethod,
-    automaticAuthType: row.automaticAuthType,
-    storageVersion: row.storageVersion,
-  });
-  const credentialStatus = builtinConnectorCredentialStatusWithMethod({
-    method: runtimeMethod.method,
-    automaticAuthType: row.automaticAuthType,
-    storedNeedsReconnect: row.needsReconnect,
-    tokenExpiresAt: row.tokenExpiresAt,
-    now,
-  });
-  const connectionStatus =
-    !storageCompatible || credentialStatus === "reconnect-required"
-      ? "reconnect-required"
-      : "connected";
+  const { connectionStatus, reconnectReason } =
+    fieldKeys === undefined
+      ? builtinAccountCredential(row, runtimeMethod, now).credential
+      : builtinAccountStatus(row, runtimeMethod, now, new Set(fieldKeys));
   return {
     id: row.id,
     slug: runtimeMethod.connectorSlug,
@@ -385,18 +353,7 @@ function storedBuiltinConnectorRowToResponse(
     externalEmail: row.externalEmail,
     oauthScopes: parseOauthScopes(row.oauthGrantedScopes),
     connectionStatus,
-    reconnectReason: !storageCompatible
-      ? null
-      : connectionStatus === "reconnect-required"
-        ? (parseStoredReconnectReason(row.reconnectReason) ??
-          builtinConnectorCredentialReconnectReasonWithMethod({
-            method: runtimeMethod.method,
-            automaticAuthType: row.automaticAuthType,
-            storedNeedsReconnect: row.needsReconnect,
-            tokenExpiresAt: row.tokenExpiresAt,
-            now,
-          }))
-        : null,
+    reconnectReason,
     tokenExpiresAt: row.tokenExpiresAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -408,6 +365,7 @@ function storedBuiltinConnectorRowWithRuntimeMethod(args: {
   readonly now: Date;
   readonly row: StoredConnectorRow;
   readonly snapshot: ConnectorRuntimeLookup;
+  readonly fieldKeys?: readonly string[];
 }): BuiltinConnectorWithRuntimeMethod | null {
   const runtimeMethod = resolveStoredBuiltinConnectorRuntimeMethod({
     snapshot: args.snapshot,
@@ -425,36 +383,10 @@ function storedBuiltinConnectorRowWithRuntimeMethod(args: {
       args.row,
       runtimeMethod,
       args.now,
+      args.fieldKeys,
     ),
     runtimeMethod,
     oauthRequestedScopes: parseOauthScopes(args.row.oauthScopes),
-  };
-}
-
-function builtinConnectorAccountResponse(
-  connector: BuiltinConnectorWithRuntimeMethod,
-  row: StoredConnectorRow,
-  snapshot: ConnectorRuntimeLookup | null,
-  markers: ReadonlyMap<string, ReadonlySet<string>>,
-): BuiltinConnectorResponse {
-  const account = {
-    ...row,
-    connectorSlug: connector.runtimeMethod.connectorSlug,
-    definitionAuthMode: null,
-    definitionMcpTransport: null,
-    definitionStorageVersion: null,
-    definitionFields: [],
-  };
-  const setup = connectorAccountSetup(
-    account,
-    snapshot,
-    markers.get(connectorAccountSetupMarkerKey(account)) ?? new Set(),
-  );
-  const status = connectorAccountStatus(connector.response, setup);
-  return {
-    ...connector.response,
-    connectionStatus: status.connectionStatus,
-    reconnectReason: status.reconnectReason,
   };
 }
 
@@ -637,25 +569,11 @@ export function builtinConnectorList(args: {
     const db = get(db$);
     return await db
       .select({
-        id: connectors.id,
+        ...storedBuiltinConnectorColumns(),
         connectorSlug: sql`${connectors.connectorSlug}`
           .mapWith(pgTextDecoder)
           .as("connector_slug"),
-        authMethod: connectors.authMethod,
-        automaticAuthType: connectors.automaticAuthType,
-        displayName: connectors.displayName,
-        isDefault: connectors.isDefault,
-        externalId: connectors.externalId,
-        externalUsername: connectors.externalUsername,
-        externalEmail: connectors.externalEmail,
-        oauthScopes: connectors.oauthScopes,
-        oauthGrantedScopes: connectors.oauthGrantedScopes,
-        needsReconnect: connectors.needsReconnect,
-        reconnectReason: connectors.reconnectReason,
-        storageVersion: connectors.storageVersion,
-        tokenExpiresAt: connectors.tokenExpiresAt,
-        createdAt: connectors.createdAt,
-        updatedAt: connectors.updatedAt,
+        fieldKeys: connectorAccountFieldKeys(args),
       })
       .from(connectors)
       .where(
@@ -667,15 +585,6 @@ export function builtinConnectorList(args: {
         ),
       );
   });
-  const markerScope$ = computed(async (get) => {
-    return {
-      ...args,
-      connectionIds: (await get(storedRows$)).map((row) => {
-        return row.id;
-      }),
-    };
-  });
-  const markers$ = connectorAccountFieldMarkers(markerScope$);
   const catalogInput$ = computed(async (get) => {
     const storedRows = await get(storedRows$);
     const requestedConnectorSlugs = storedRows
@@ -695,31 +604,20 @@ export function builtinConnectorList(args: {
     const storedRows = await get(storedRows$);
     const snapshot = await get(snapshot$);
     const now = nowDate();
-    const storedConnectors =
-      snapshot === null
-        ? []
-        : storedRows.flatMap((row) => {
-            const connector = storedBuiltinConnectorRowWithRuntimeMethod({
-              connectorSlug: row.connectorSlug,
-              now,
-              row,
-              snapshot,
-            });
-            return connector === null ? [] : [{ ...connector, storedRow: row }];
-          });
-    const markers =
-      storedConnectors.length > 0
-        ? await get(markers$)
-        : new Map<string, ReadonlySet<string>>();
     return {
-      connectors: storedConnectors.map((connector) => {
-        return builtinConnectorAccountResponse(
-          connector,
-          connector.storedRow,
-          snapshot,
-          markers,
-        );
-      }),
+      connectors:
+        snapshot === null
+          ? []
+          : storedRows.flatMap((row) => {
+              const connector = storedBuiltinConnectorRowWithRuntimeMethod({
+                connectorSlug: row.connectorSlug,
+                now,
+                row,
+                snapshot,
+                fieldKeys: row.fieldKeys,
+              });
+              return connector === null ? [] : [connector.response];
+            }),
     };
   });
 }
@@ -825,40 +723,6 @@ async function revokePendingConnectorToken(
     ),
   );
 }
-const reconcileAccountBoundAutomationWatches$ = command(
-  async (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly connectorSlug: string;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    if (args.connectorSlug === "gmail") {
-      await bestEffort(
-        set(reconcileGmailWatchesForUser$, { ...args }, signal),
-        signal,
-      );
-    } else if (args.connectorSlug === "google-calendar") {
-      await bestEffort(
-        set(reconcileGoogleCalendarWatchesForUser$, { ...args }, signal),
-        signal,
-      );
-    } else if (args.connectorSlug === "google-forms") {
-      await bestEffort(
-        set(reconcileGoogleFormsWatchesForUser$, { ...args }, signal),
-        signal,
-      );
-    } else if (args.connectorSlug === "google-meet") {
-      await bestEffort(
-        set(reconcileGoogleMeetSubscriptionsForUser$, { ...args }, signal),
-        signal,
-      );
-    }
-  },
-);
-
 type DeleteBuiltinConnectorLocalStateResult =
   | "missing"
   | {
@@ -1096,46 +960,7 @@ const finalizeBuiltinConnectorLocalDeletion$ = command(
       },
       signal,
     );
-    if (args.connectorSlug === "gmail") {
-      await bestEffort(
-        set(
-          reconcileGmailWatchesForUser$,
-          { orgId: args.orgId, userId: args.userId },
-          signal,
-        ),
-        signal,
-      );
-    }
-    if (args.connectorSlug === "google-calendar") {
-      await bestEffort(
-        set(
-          reconcileGoogleCalendarWatchesForUser$,
-          { orgId: args.orgId, userId: args.userId },
-          signal,
-        ),
-        signal,
-      );
-    }
-    if (args.connectorSlug === "google-forms") {
-      await bestEffort(
-        set(
-          reconcileGoogleFormsWatchesForUser$,
-          { orgId: args.orgId, userId: args.userId },
-          signal,
-        ),
-        signal,
-      );
-    }
-    if (args.connectorSlug === "google-meet") {
-      await bestEffort(
-        set(
-          reconcileGoogleMeetSubscriptionsForUser$,
-          { orgId: args.orgId, userId: args.userId },
-          signal,
-        ),
-        signal,
-      );
-    }
+    await set(reconcileAccountBoundAutomationWatches$, args, signal);
     signal.throwIfAborted();
     return {
       kind: "deleted",

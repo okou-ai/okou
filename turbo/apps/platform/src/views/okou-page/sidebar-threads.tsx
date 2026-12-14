@@ -29,7 +29,6 @@ import {
   useLastLoadable,
   useSet,
   useLastResolved,
-  useResolved,
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
@@ -81,8 +80,6 @@ import {
   DialogFooter,
 } from "@okouai/ui/components/ui/dialog";
 import { Skeleton } from "@okouai/ui/components/ui/skeleton";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { forkChatThread$ } from "../../signals/chat-page/chat-thread-fork.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { rootSignal$ } from "../../signals/root-signal.ts";
@@ -104,7 +101,6 @@ import { ForYouChatListRow, OkouChatListRow } from "./sidebar-okou-row.tsx";
 import { useTitleReveal } from "./use-title-reveal.ts";
 import { currentChatThreadId$ } from "../../signals/chat-thread-list.ts";
 import {
-  activeChatThreadFilter$,
   chatThreadFilter$,
   type ChatThreadFilter,
 } from "../../signals/okou-page/chat-thread-filter.ts";
@@ -465,8 +461,6 @@ function ChatThreadMenuItems({
   const move = useSet(openProjectMembership$);
   const fork = useSet(forkChatThread$);
   const pageSignal = useGet(pageSignal$);
-  const forkEnabled =
-    useResolved(featureSwitches$)?.[FeatureSwitchKey.ChatThreadFork];
 
   return (
     <>
@@ -474,18 +468,16 @@ function ChatThreadMenuItems({
       <ChatThreadMarkUnreadMenuItem signals={signals} />
       <ChatThreadMuteMenuItem signals={signals} />
       <ChatThreadArchiveMenuSection signals={signals} />
-      {forkEnabled && (
-        <DropdownMenuItem
-          onClick={() => {
-            detach(fork(signals.threadId, pageSignal), Reason.DomCallback);
-          }}
-        >
-          <GitFork size={16} />
-          {t(($) => {
-            return $.chat.fork.action;
-          })}
-        </DropdownMenuItem>
-      )}
+      <DropdownMenuItem
+        onClick={() => {
+          detach(fork(signals.threadId, pageSignal), Reason.DomCallback);
+        }}
+      >
+        <GitFork size={16} />
+        {t(($) => {
+          return $.chat.fork.action;
+        })}
+      </DropdownMenuItem>
       <ChatThreadRenameMenuItem signals={signals} />
       <DropdownMenuItem
         onClick={() => {
@@ -1066,7 +1058,7 @@ function InboxEmptyState({
   listSignals: SidebarChatThreadListSignals;
 }) {
   const { t } = useTranslation();
-  const { emptyUnarchivedLabel, showWithArchived } = useChatListFilterOptions();
+  const { emptyUnarchivedLabel, showAll } = useChatListFilterOptions();
   const hasHiddenArchivedThreads =
     useLastResolved(listSignals.hasHiddenArchivedThreads$) ?? false;
 
@@ -1074,7 +1066,7 @@ function InboxEmptyState({
     return (
       <ChatThreadListEmptyState
         message={emptyUnarchivedLabel}
-        action={showWithArchived}
+        action={showAll}
       />
     );
   }
@@ -1117,7 +1109,7 @@ function ChatThreads({
   listSignals: SidebarChatThreadListSignals;
 }) {
   const { t } = useTranslation();
-  const filter = useResolved(activeChatThreadFilter$);
+  const filter = useGet(chatThreadFilter$);
   const { showAll } = useChatListFilterOptions();
   const rowCount = useLastResolved(listSignals.count$);
   if (rowCount === undefined) {
@@ -1130,16 +1122,6 @@ function ChatThreads({
         <ChatThreadListEmptyState
           message={t(($) => {
             return $.chat.sidebar.noMuted;
-          })}
-          action={showAll}
-        />
-      );
-    }
-    if (filter === "archived") {
-      return (
-        <ChatThreadListEmptyState
-          message={t(($) => {
-            return $.chat.sidebar.noArchived;
           })}
           action={showAll}
         />
@@ -1211,7 +1193,7 @@ function MarkAllReadMenuItem({
 function ChatThreadFilterMenuItems() {
   const { t } = useTranslation();
   const filter = useGet(chatThreadFilter$);
-  const { unarchivedLabel, withArchivedLabel } = useChatListFilterOptions();
+  const { unarchivedLabel, allLabel } = useChatListFilterOptions();
   const selectFilter = useSelectChatThreadFilter();
 
   return (
@@ -1252,8 +1234,8 @@ function ChatThreadFilterMenuItems() {
           })}
           <DropdownMenuRadioItemIndicator />
         </DropdownMenuRadioItem>
-        <DropdownMenuRadioItem value="withArchived" closeOnClick>
-          {withArchivedLabel}
+        <DropdownMenuRadioItem value="all" closeOnClick>
+          {allLabel}
           <DropdownMenuRadioItemIndicator />
         </DropdownMenuRadioItem>
       </DropdownMenuRadioGroup>
@@ -1300,7 +1282,7 @@ export function ChatThreadsListMenu({ touch = false }: { touch?: boolean }) {
 /** Only non-default filters add a label to the chat list title. */
 export function useChatThreadsFilterLabel(): string | null {
   const { t } = useTranslation();
-  const { withArchivedLabel } = useChatListFilterOptions();
+  const { allLabel } = useChatListFilterOptions();
   const filter = useGet(chatThreadFilter$);
   switch (filter) {
     case "unread": {
@@ -1308,8 +1290,8 @@ export function useChatThreadsFilterLabel(): string | null {
         return $.chat.sidebar.unreadOnly;
       });
     }
-    case "withArchived": {
-      return withArchivedLabel;
+    case "all": {
+      return allLabel;
     }
     case "muted": {
       return t(($) => {

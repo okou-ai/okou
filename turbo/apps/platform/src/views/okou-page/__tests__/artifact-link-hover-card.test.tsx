@@ -3,7 +3,6 @@ import { test, expect } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
@@ -21,18 +20,6 @@ import {
 import { findAction } from "./connector-integrations-test-helpers.ts";
 
 const context = testContext();
-const staffOrgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
-
-function workspaceAuth(orgId: string) {
-  return {
-    user: { id: "hover-card-tester", fullName: "Test member" },
-    organization: {
-      activeOrg: { id: orgId, name: "Test workspace" },
-      memberships: [{ id: orgId }],
-    },
-  };
-}
-
 /** `artifactFile` fixtures are 1024 bytes, created 2026-03-10T00:00:01Z. */
 function fixtureCreatedAt(): string {
   // Testing Library collapses the narrow space Intl puts before AM/PM.
@@ -53,8 +40,6 @@ function compactSubtitle(format: string): string {
 async function hoverCardConversation(
   options: NonNullable<Parameters<typeof mockAttachmentChat>[1]>,
   config?: {
-    readonly orgId?: string;
-    readonly featureSwitches?: Partial<Record<FeatureSwitchKey, boolean>>;
     /** Holds artifact metadata back until it resolves. */
     readonly metadata?: Promise<void>;
   },
@@ -71,8 +56,6 @@ async function hoverCardConversation(
     context,
     path: "/chats/" + ATTACHMENT_THREAD_ID,
     host: "app.okou.ai",
-    auth: workspaceAuth(config?.orgId ?? staffOrgId),
-    featureSwitches: config?.featureSwitches,
   });
 }
 
@@ -301,53 +284,3 @@ test("artifact-link-hover-card-006 a site's subtitle is its update time", async 
     within(card).findByText(`Updated at ${fixtureCreatedAt()}`),
   ).resolves.toBeInTheDocument();
 });
-
-test.each([
-  {
-    workspace: "staff with the switch disabled",
-    orgId: staffOrgId,
-    featureSwitches: { [FeatureSwitchKey.ArtifactLinkHoverCard]: false },
-  },
-  {
-    workspace: "non-staff by default",
-    orgId: "org_customer",
-    featureSwitches: undefined,
-  },
-])(
-  "artifact-link-hover-card-004 preserves plain link behavior for $workspace",
-  async ({ orgId, featureSwitches }) => {
-    const user = userEvent.setup();
-    const image = attachment("architecture-diagram.png", "image/png");
-    serveReference(context, image);
-    await hoverCardConversation(
-      {
-        chatEvents: [
-          assistantRow("[Architecture diagram](" + image.path + ")"),
-        ],
-        artifacts: [
-          artifactFile(image.filename, {
-            id: image.id,
-            url: image.path,
-            contentType: image.contentType,
-          }),
-        ],
-      },
-      { orgId, featureSwitches },
-    );
-
-    const link = await findAction("link", "Architecture diagram");
-    expect(link).not.toHaveAttribute("data-slot", "hover-card-trigger");
-
-    await user.hover(link);
-    expect(screen.queryByTestId("artifact-link-hover-card")).toBeNull();
-    expect(
-      document.querySelector('[data-slot="hover-card-content"]'),
-    ).toBeNull();
-
-    click(link);
-    const sidebar = await screen.findByTestId("artifact-sidebar");
-    await waitFor(() => {
-      expect(sidebar.querySelector("img")).toHaveAttribute("src", image.url);
-    });
-  },
-);

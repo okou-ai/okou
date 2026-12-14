@@ -159,6 +159,7 @@ internal constructor(
     private val snapshotClock: TimeSource = MemorySnapshotClock,
     private val onCatalogDenied: () -> Unit = {},
     sharedInlineImages: InlineArtifactImages? = null,
+    sharedLinkEditors: ArtifactLinkCache? = null,
     private val sessionFailure: (Exception) -> Unit,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(ArtifactCatalogState())
@@ -195,6 +196,9 @@ internal constructor(
     )
 
     private val previews = LinkedHashMap<String, RecentPreview>(3, 0.75f, true)
+    internal val linkEditors =
+        sharedLinkEditors
+            ?: ArtifactLinkCache(service.links, viewModelScope, ::handleSessionFailure)
 
     private data class ThumbnailKey(val url: String, val item: String?, val revision: String?)
 
@@ -1143,6 +1147,8 @@ internal constructor(
         lostAccess: ArtifactProblem? = null,
     ) {
         if (lostAccess != null) {
+            evictLinkEditor(mutable.value.preview(id)?.linkSource)
+            evictLinkEditor(previews[id]?.state?.linkSource)
             revokeChatImage(id, lostAccess)
             previewJobs.remove(id)?.cancel()
         } else previews[id]?.let { previews[id] = it.copy(state = it.state.withoutSave()) }
@@ -1507,10 +1513,15 @@ internal constructor(
     ) {
         val query = ArtifactQuery(chatThreadId = threadId)
         catalogs.remove(query)
-        (previews.values.map { it.state } +
+        val trackedPreviews =
+            previews.values.map { it.state } +
                 listOfNotNull(mutable.value.preview) +
                 mutable.value.adjacentPreviews.values +
-                mutable.value.stackPreviews.values)
+                mutable.value.stackPreviews.values
+        trackedPreviews
+            .filter { it.info?.sourceChatId == threadId }
+            .forEach { evictLinkEditor(it.linkSource) }
+        trackedPreviews
             .filter { it.isFullScreenMedia && it.info?.sourceChatId == threadId }
             .distinctBy { it.id }
             .forEach(::forgetImage)
@@ -1528,6 +1539,9 @@ internal constructor(
         if (catalogVisible) {
             cancelPreviewReads()
             val state = mutable.value
+            evictLinkEditor(state.preview?.linkSource)
+            state.adjacentPreviews.values.forEach { evictLinkEditor(it.linkSource) }
+            state.stackPreviews.values.forEach { evictLinkEditor(it.linkSource) }
             invalidateDocuments(
                 state.adjacentPreviews.keys +
                     state.stackPreviews.keys +
@@ -1565,7 +1579,11 @@ internal constructor(
         workflowRefresh.cancel()
         previewVisit?.denyAccess()
         sourceReturnVisit?.denyAccess()
+        sourceReturnRootId = null
+        sourceReturnStack?.clear()
+        sourceReturnStack = null
         cancelPreviewReads()
+        clearLinkEditors()
         catalogs.clear()
         previews.clear()
         thumbnails.evictAll()
@@ -1668,6 +1686,8 @@ internal constructor(
             val revoked =
                 errorType == ArtifactProblem.Denied || errorType == ArtifactProblem.Missing
             if (revoked) {
+                evictLinkEditor(mutable.value.preview(id)?.linkSource)
+                evictLinkEditor(previews[id]?.state?.linkSource)
                 previewJobs.remove(id)?.cancel()
                 updatePreview(id) {
                     if (isInCurrentVisit(id)) {
@@ -1782,7 +1802,13 @@ internal constructor(
                                     else this.info?.resource == info.resource
                                 if (!sameResource) {
                                     previews.remove(id)
+                                    evictLinkEditor(this.linkSource)
                                     if (identified) forgetImage(this)
+                                } else if (
+                                    this.info?.linkSource != null &&
+                                        this.info.linkSource != info.linkSource
+                                ) {
+                                    evictLinkEditor(this.info.linkSource)
                                 }
                                 copy(
                                     item = info.item,
@@ -1810,6 +1836,13 @@ internal constructor(
                                         val displayed = previous?.content.takeIf { sameFile }
                                         updatePreview(id) {
                                             revokedPreviews.remove(id)
+                                            if (
+                                                this.access?.linkSource != null &&
+                                                    this.access.linkSource !=
+                                                        initialAccess.linkSource
+                                            ) {
+                                                evictLinkEditor(this.access.linkSource)
+                                            }
                                             if (fullScreenMedia && !sameFile) {
                                                 previews.remove(id)
                                                 if (replaced) forgetImage(this)
@@ -1941,6 +1974,10 @@ internal constructor(
                         val revoked =
                             errorType == ArtifactProblem.Denied ||
                                 errorType == ArtifactProblem.Missing
+                        if (revoked) {
+                            evictLinkEditor(failedPreview?.linkSource)
+                            evictLinkEditor(previews[id]?.state?.linkSource)
+                        }
                         if (
                             revoked &&
                                 failedPreview?.isFullScreenMedia == true &&
@@ -2095,8 +2132,16 @@ internal constructor(
         if (error.isWorkspaceSessionFailure()) sessionFailure(error)
     }
 
-    internal fun linkEditor(source: ArtifactLinkSource) =
-        ArtifactLinkEditor(source, service.links, viewModelScope, ::handleSessionFailure)
+    internal fun linkEditor(source: ArtifactLinkSource): ArtifactLinkEditor =
+        linkEditors.editor(source)
+
+    private fun evictLinkEditor(source: ArtifactLinkSource?) {
+        linkEditors.evict(source)
+    }
+
+    private fun clearLinkEditors() {
+        linkEditors.clear()
+    }
 }
 
 /** Coalesces invalidations into one follow-up for the current resource scope. */

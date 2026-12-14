@@ -35,7 +35,7 @@ export const setupProjectPage$ = command(
     set(get(workspaceChatComposerSignals$).setup$, signal);
     set(setTalkDraft$, workspaceDraft.draft);
     set(resetChatPageModelSelection$);
-    set(updatePage$, createElement(HomeChatPage, { project: true }), "sidebar");
+    set(updatePage$, createElement(HomeChatPage, { project: true }), "chat");
     set(setupProjectPageKeyboardShortcuts$, projectId, signal);
     await set(hideAppSkeleton$, signal);
     signal.throwIfAborted();

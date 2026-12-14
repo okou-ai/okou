@@ -152,11 +152,6 @@ final class WorkspaceResources {
     try features.retryFailed(in: store)
     return try store.get(configuration)
   }
-  func availableFeatureSwitches() async throws -> SidebarFeatureSwitches {
-    try features.retryFailed(in: store)
-    return try await featureSnapshot.available(whileRefreshing: store.get(features.value))
-  }
-
   func loadForYou() async throws -> [ForYouCard] {
     try store.set(feedItems.reload)
     return try await store.get(feedItems.value).value

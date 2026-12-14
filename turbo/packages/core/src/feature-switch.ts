@@ -76,81 +76,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.ComposerVoiceMessages]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Use recordings as chat attachments instead of dictation for everyone in this workspace.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.RemoteSharing]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Share standalone nodes with workspace members and manage per-member access.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.WebTerminal]: {
     maintainer: "ethan@okou.ai",
     description:
       "Open persistent local shells on computers you own or that are shared with you.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.NodeOwnerAccess]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Let owners connect to their computers and inspect live resources independently of agent permissions.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.NodeWebRtc]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Race a direct WebRTC connection with Pipe for authorized node tunnels.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.RemoteServicePermissions]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Manage computer permissions separately for each remote service.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.RemoteHostStatus]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Show computer availability and Ably latency in Remote access.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.BrowserRemoteDesktop]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "View and control the desktop of an approved computer from the browser.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.LiveAgentContext]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Show tokens, generation speed and context beside the thinking indicator during a run. Requires Sandbox nodes.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.SandboxNode]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Register this Sandbox as a node with an Agent service and selected local ports.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.MarkdownTableReader]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Expand wide Markdown tables into a dialog that can also show them as nested bullet lists.",
-    enabled: true,
   },
   [FeatureSwitchKey.ArtifactThreePointTiming]: {
     maintainer: "bingjie@okou.ai",
@@ -202,35 +133,9 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.ChatFollowupV2]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Use tail-preserving context extraction, structured turn signals, explicit none suppression, and JSON-schema output for chat follow-up suggestions.",
-    enabled: true,
-  },
-  [FeatureSwitchKey.ChatThreadFork]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Start a new chat from a conversation menu or a specific reply.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.HideEmptyForYou]: {
     maintainer: "ethan@okou.ai",
     description: "Show For you in the chat list only when the feed has cards.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.ChatListAllFilter]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Show unarchived chats by default and include archived Projects and chats in All.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.ProjectArchive]: {
-    maintainer: "ethan@okou.ai",
-    description: "Archive and restore Projects from their row menu.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -252,20 +157,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "bingjie@okou.ai",
     description:
       "Render Markdown footnote references and definitions in chats, document previews, and PDF exports.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.ArtifactLinkHoverCard]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Show an upward hover card with quick preview, copy, share, and download actions on chat artifact links.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.ChatDirectDownloadUnsupportedFiles]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Download unsupported chat files and ZIP archives directly on click instead of opening the sidebar.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -376,12 +267,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.CodexSubscriptionUltrafast]: {
-    maintainer: "ethan@okou.ai",
-    description: "Offer Ultrafast on supported personal Codex routes.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.LarkIntegration]: {
     maintainer: "yuma@okou.ai",
     description: "Enable Lark bot setup, account connections, and messaging.",
@@ -420,12 +305,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Rename Credit usage to Usage and show personal subscription token usage charts.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.StrictModelProviderFirewall]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Restrict Codex and Antigravity sandbox proxy rules to minimal runtime endpoint allowlists.",
-    enabled: true,
   },
 };
 

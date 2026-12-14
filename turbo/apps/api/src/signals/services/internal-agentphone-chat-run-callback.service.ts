@@ -4,9 +4,8 @@ import { sendPendingAgentPhoneContactCard$ } from "./agentphone-contact-card.ser
 import type { RunFailureReasonToken } from "@okouai/api-contracts/contracts/run-failure-reasons";
 import { agentphoneChatThreadRoutes } from "@okouai/db/schema/agentphone-chat-thread-route";
 import { chatEvents } from "@okouai/db/schema/chat-event";
-import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { command } from "ccstate";
-import { and, eq, isNotNull } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { logger } from "../../lib/log";
 import {
   sendAgentPhoneMessage$,
@@ -17,14 +16,9 @@ import {
   type WhatsappCompletedTask,
   loadWhatsappCompletedTask$,
 } from "./whatsapp-task-notification.service";
-import { recordSandboxOperation } from "../external/sandbox-op-log";
-import { now } from "../../lib/time";
 import { isClerkResourceNotFound, clerk$ } from "../external/clerk";
 import { settle, tapError } from "../utils";
-import {
-  agentphoneChatCallbackPayloadSchema,
-  type AgentPhoneDeliveryTarget,
-} from "./agentphone-chat-callback-payload";
+import type { AgentPhoneDeliveryTarget } from "./agentphone-chat-callback-payload";
 import {
   agentPhoneReplyDestination,
   agentPhoneRouteLinkColumn,
@@ -36,13 +30,15 @@ import {
   resolveAgentPhoneConversationVisibilityRecipients$,
   storeOutboundAgentPhoneMessage$,
 } from "./agentphone-shared.service";
-import { chatEventTypeIn } from "./chat-event-type.service";
 import {
   canonicalChatEventContent,
-  canonicalChatEventDeliveryContent,
   canonicalChatEventError,
-  canonicalChatEventRunFailureId,
 } from "./canonical-chat-event-read.service";
+import {
+  admissionFailureEventCondition,
+  loadChannelChatDeliveryRunAndEvent$,
+  runChannelChatDeliveryDispatch,
+} from "./channel-chat-delivery.service";
 
 const L = logger("InternalCallbacksAgentPhoneChat");
 
@@ -101,39 +97,14 @@ const formatAgentPhoneMessageContent$ = command(
   },
 );
 
-interface ClaimedAgentPhoneChatDelivery {
-  readonly runId: string;
-  readonly payload: unknown;
-}
-
-interface AgentPhoneChatRunContext {
-  readonly userId: string;
-  readonly orgId: string;
-  readonly chatThreadId: string;
-}
-
-function recordDelivery(args: {
-  readonly runId: string;
-  readonly startedAt: number;
-  readonly success: boolean;
-  readonly outcome: "delivered" | "failed" | "skipped_revoked";
-}): void {
-  recordSandboxOperation({
-    sandboxType: "chat",
-    actionType: "agentphone_chat_delivery",
-    durationMs: Math.max(0, now() - args.startedAt),
-    success: args.success,
-    runId: args.runId,
-    dimensions: { outcome: args.outcome },
-  });
-}
-
 const loadAgentPhoneRouteBinding$ = command(
   async (
     { get },
     args: {
       readonly target: AgentPhoneDeliveryTarget;
-      readonly run: AgentPhoneChatRunContext;
+      readonly userId: string;
+      readonly orgId: string;
+      readonly chatThreadId: string;
     },
     signal: AbortSignal,
   ): Promise<{ readonly userLinkId: string } | undefined> => {
@@ -155,9 +126,9 @@ const loadAgentPhoneRouteBinding$ = command(
             agentphoneChatThreadRoutes.rootMessageId,
             args.target.rootMessageId,
           ),
-          eq(agentphoneChatThreadRoutes.chatThreadId, args.run.chatThreadId),
-          eq(links.userId, args.run.userId),
-          eq(links.orgId, args.run.orgId),
+          eq(agentphoneChatThreadRoutes.chatThreadId, args.chatThreadId),
+          eq(links.userId, args.userId),
+          eq(links.orgId, args.orgId),
         ),
       )
       .limit(1);
@@ -166,106 +137,33 @@ const loadAgentPhoneRouteBinding$ = command(
   },
 );
 
-const loadAgentPhoneChatDeliveryContext$ = command(
-  async (
-    { get, set },
-    args: {
-      readonly callback: ClaimedAgentPhoneChatDelivery;
-    },
-    signal: AbortSignal,
-  ) => {
-    const payload = agentphoneChatCallbackPayloadSchema.parse(
-      args.callback.payload,
-    );
-    const [run] = await get(db$)
-      .select({
-        userId: chatEvents.userId,
-        orgId: chatEvents.orgId,
-        chatThreadId: chatEvents.chatThreadId,
-      })
-      .from(chatEvents)
-      .innerJoin(
-        chatThreads,
-        and(
-          eq(chatThreads.id, chatEvents.chatThreadId),
-          eq(chatThreads.orgId, chatEvents.orgId),
-          eq(chatThreads.userId, chatEvents.userId),
-        ),
-      )
-      .where(
-        and(
-          eq(chatEvents.id, args.callback.runId),
-          eq(chatEvents.contextType, "agentphone"),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!run?.chatThreadId) {
-      throw new Error("AgentPhone chat delivery run context is unavailable");
-    }
-    const runContext: AgentPhoneChatRunContext = {
-      userId: run.userId,
-      orgId: run.orgId,
-      chatThreadId: run.chatThreadId,
-    };
-
-    const [event] = await get(db$)
-      .select({
-        content: canonicalChatEventDeliveryContent(),
-        error: canonicalChatEventError(),
-        runFailureId: canonicalChatEventRunFailureId(),
-        failureReason: chatEvents.failureReason,
-      })
-      .from(chatEvents)
-      .where(
-        and(
-          eq(chatEvents.id, payload.chatEventId),
-          eq(chatEvents.runId, args.callback.runId),
-          eq(chatEvents.chatThreadId, run.chatThreadId),
-          chatEventTypeIn([
-            "output.message",
-            "output.error",
-            "run.failed",
-            "run.cancelled",
-          ]),
-          isNotNull(canonicalChatEventDeliveryContent()),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!event?.content) {
-      throw new Error("AgentPhone chat delivery message is unavailable");
-    }
-
-    const binding = await set(
-      loadAgentPhoneRouteBinding$,
-      {
-        target: payload,
-        run: runContext,
-      },
-      signal,
-    );
-    return {
-      payload,
-      run: runContext,
-      messageContent: event.content,
-      messageError: event.error,
-      runFailureId: event.runFailureId,
-      failureReason: event.failureReason,
-      binding,
-    };
-  },
-);
-
-interface AgentPhoneChatSendResult {
-  readonly messages: readonly {
-    readonly message: AgentPhoneSentMessage;
-    readonly body: string;
-  }[];
+function outboundAgentPhoneDeliveryValues(args: {
+  readonly target: AgentPhoneDeliveryTarget;
+  readonly message: AgentPhoneSentMessage;
   readonly visibilityRecipients: readonly AgentPhoneMessageVisibilityRecipient[];
+  readonly body: string;
+}) {
+  return {
+    agentphoneMessageId: args.message.id,
+    conversationId: args.target.conversationId,
+    groupId: args.target.isGroup ? args.target.groupId : null,
+    agentphoneAgentId: args.target.agentphoneAgentId,
+    userLinkId: args.target.userLinkId,
+    phoneHandle: args.target.phoneHandle,
+    fromNumber: args.target.isGroup
+      ? args.target.toNumber
+      : (args.message.fromNumber ?? args.target.toNumber),
+    toNumber: args.message.toNumber,
+    body: args.body,
+    channel: args.target.isGroup
+      ? args.target.channel
+      : (args.message.channel ?? args.target.channel),
+    userChannel: args.target.channel,
+    visibilityRecipients: args.visibilityRecipients,
+  };
 }
 
-const sendAgentPhoneReply$ = command(
+const sendAndRecordAgentPhoneReply$ = command(
   async (
     { set },
     args: {
@@ -275,7 +173,7 @@ const sendAgentPhoneReply$ = command(
       readonly completedTask?: WhatsappCompletedTask;
     },
     signal: AbortSignal,
-  ): Promise<AgentPhoneChatSendResult> => {
+  ): Promise<"delivered"> => {
     const toNumber = agentPhoneReplyDestination({
       isGroup: args.target.isGroup,
       groupId: args.target.groupId,
@@ -342,7 +240,8 @@ const sendAgentPhoneReply$ = command(
           storeOutboundAgentPhoneMessage$,
           outboundAgentPhoneDeliveryValues({
             target: args.target,
-            sent: { message, visibilityRecipients },
+            message,
+            visibilityRecipients,
             body: part.body,
           }),
         );
@@ -353,95 +252,78 @@ const sendAgentPhoneReply$ = command(
         break;
       }
     }
-    return { messages, visibilityRecipients };
+    if (args.target.channel !== "whatsapp") {
+      // Durable recording of completed provider effects, not another send.
+      for (const part of messages) {
+        await set(
+          storeOutboundAgentPhoneMessage$,
+          outboundAgentPhoneDeliveryValues({
+            target: args.target,
+            message: part.message,
+            visibilityRecipients,
+            body: part.body,
+          }),
+        );
+      }
+    }
+    return "delivered";
   },
 );
 
-function outboundAgentPhoneDeliveryValues(args: {
-  readonly target: AgentPhoneDeliveryTarget;
-  readonly sent: {
-    readonly message: AgentPhoneSentMessage;
-    readonly visibilityRecipients: AgentPhoneChatSendResult["visibilityRecipients"];
-  };
-  readonly body: string;
-}) {
-  return {
-    agentphoneMessageId: args.sent.message.id,
-    conversationId: args.target.conversationId,
-    groupId: args.target.isGroup ? args.target.groupId : null,
-    agentphoneAgentId: args.target.agentphoneAgentId,
-    userLinkId: args.target.userLinkId,
-    phoneHandle: args.target.phoneHandle,
-    fromNumber: args.target.isGroup
-      ? args.target.toNumber
-      : (args.sent.message.fromNumber ?? args.target.toNumber),
-    toNumber: args.sent.message.toNumber,
-    body: args.body,
-    channel: args.target.isGroup
-      ? args.target.channel
-      : (args.sent.message.channel ?? args.target.channel),
-    userChannel: args.target.channel,
-    visibilityRecipients: args.sent.visibilityRecipients,
-  };
-}
-
-// This is durable recording of a completed provider effect, not another send.
-const recordAgentPhoneChatDelivery$ = command(
-  async (
-    { set },
-    values: ReturnType<typeof outboundAgentPhoneDeliveryValues>,
-  ) => {
-    await set(storeOutboundAgentPhoneMessage$, values);
-    return "delivered" as const;
-  },
-);
-
-const deliverClaimedAgentPhoneChatCallback$ = command(
+const deliverAgentPhoneChatReply$ = command(
   async (
     { set },
     args: {
-      readonly callback: ClaimedAgentPhoneChatDelivery;
+      readonly runId: string;
+      readonly chatEventId: string;
+      readonly target: AgentPhoneDeliveryTarget;
       readonly status: "completed" | "failed";
     },
     signal: AbortSignal,
   ): Promise<"delivered" | "skipped_revoked"> => {
-    const {
-      payload,
-      run,
-      messageContent,
-      messageError,
-      runFailureId,
-      failureReason,
-      binding,
-    } = await set(loadAgentPhoneChatDeliveryContext$, args, signal);
+    const { run, messageContent, messageError, runFailureId, failureReason } =
+      await set(
+        loadChannelChatDeliveryRunAndEvent$,
+        {
+          channelLabel: "AgentPhone",
+          contextType: "agentphone",
+          runId: args.runId,
+          chatEventId: args.chatEventId,
+        },
+        signal,
+      );
+    const binding = await set(
+      loadAgentPhoneRouteBinding$,
+      { ...run, target: args.target },
+      signal,
+    );
     if (!binding) {
       return "skipped_revoked";
     }
-    const mainText = await set(
+    const body = await set(
       formatAgentPhoneMessageContent$,
       {
         orgId: run.orgId,
         userId: run.userId,
-        isGroup: payload.isGroup,
+        isGroup: args.target.isGroup,
         content: messageContent,
         error: messageError,
         runFailureId,
         failureReason,
-        chatEventId: payload.chatEventId,
+        chatEventId: args.chatEventId,
       },
       signal,
     );
     signal.throwIfAborted();
-    const body = mainText;
     const completedTask =
-      payload.channel === "whatsapp" &&
-      !payload.isGroup &&
+      args.target.channel === "whatsapp" &&
+      !args.target.isGroup &&
       args.status === "completed" &&
       !messageError
         ? await set(
             loadWhatsappCompletedTask$,
             {
-              runId: args.callback.runId,
+              runId: args.runId,
               userId: run.userId,
               orgId: run.orgId,
               chatThreadId: run.chatThreadId,
@@ -449,30 +331,16 @@ const deliverClaimedAgentPhoneChatCallback$ = command(
             signal,
           )
         : undefined;
-    const sent = await set(
-      sendAgentPhoneReply$,
+    return await set(
+      sendAndRecordAgentPhoneReply$,
       {
-        target: payload,
+        target: args.target,
         body,
         chatThreadId: run.chatThreadId,
         completedTask,
       },
       signal,
     );
-    for (const part of payload.channel === "whatsapp" ? [] : sent.messages) {
-      await set(
-        recordAgentPhoneChatDelivery$,
-        outboundAgentPhoneDeliveryValues({
-          target: payload,
-          sent: {
-            message: part.message,
-            visibilityRecipients: sent.visibilityRecipients,
-          },
-          body: part.body,
-        }),
-      );
-    }
-    return "delivered";
   },
 );
 
@@ -487,49 +355,29 @@ export const dispatchAgentPhoneChatDeliveryOnce$ = command(
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    const startedAt = now();
     signal.throwIfAborted();
-    const payload = { ...args.target, chatEventId: args.chatEventId };
-    const delivery = await settle(
-      set(
-        deliverClaimedAgentPhoneChatCallback$,
-        {
-          callback: { runId: args.runId, payload },
-          status: args.status,
-        },
-        signal,
-      ),
-      signal,
-    );
-    signal.throwIfAborted();
-    if (!delivery.ok) {
-      recordDelivery({
-        runId: args.runId,
-        startedAt,
-        success: false,
-        outcome: "failed",
-      });
-      L.warn("Canonical AgentPhone delivery failed", {
+    const outcome = await runChannelChatDeliveryDispatch(
+      {
+        actionType: "agentphone_chat_delivery",
+        channelName: "AgentPhone",
         runId: args.runId,
         chatEventId: args.chatEventId,
-        error: delivery.error,
-      });
-      return;
-    }
-    recordDelivery({
-      runId: args.runId,
-      startedAt,
-      success: true,
-      outcome: delivery.value,
-    });
-    signal.throwIfAborted();
+        log: L,
+      },
+      set(deliverAgentPhoneChatReply$, args, signal),
+      signal,
+    );
     if (
       args.status === "completed" &&
-      delivery.value === "delivered" &&
+      outcome === "delivered" &&
       args.target.channel !== "whatsapp"
     ) {
       await tapError(
-        set(sendPendingAgentPhoneContactCard$, payload, signal),
+        set(
+          sendPendingAgentPhoneContactCard$,
+          { ...args.target, chatEventId: args.chatEventId },
+          signal,
+        ),
         (error) => {
           L.warn("AgentPhone contact card follow-up failed", { error });
         },
@@ -538,18 +386,16 @@ export const dispatchAgentPhoneChatDeliveryOnce$ = command(
   },
 );
 
-interface AgentPhoneChatAdmissionFailureArgs {
-  readonly chatThreadId: string;
-  readonly userId: string;
-  readonly orgId: string;
-  readonly target: AgentPhoneDeliveryTarget;
-  readonly chatEventId: string;
-}
-
 export const deliverAgentPhoneChatAdmissionFailure$ = command(
   async (
     { get, set },
-    args: AgentPhoneChatAdmissionFailureArgs,
+    args: {
+      readonly chatThreadId: string;
+      readonly userId: string;
+      readonly orgId: string;
+      readonly target: AgentPhoneDeliveryTarget;
+      readonly chatEventId: string;
+    },
     signal: AbortSignal,
   ): Promise<void> => {
     const [event] = await get(db$)
@@ -558,32 +404,14 @@ export const deliverAgentPhoneChatAdmissionFailure$ = command(
         error: canonicalChatEventError(),
       })
       .from(chatEvents)
-      .where(
-        and(
-          eq(chatEvents.id, args.chatEventId),
-          eq(chatEvents.chatThreadId, args.chatThreadId),
-          chatEventTypeIn(["output.error"]),
-          isNotNull(canonicalChatEventContent()),
-        ),
-      )
+      .where(admissionFailureEventCondition(args))
       .limit(1);
     signal.throwIfAborted();
     if (!event?.content) {
       return;
     }
 
-    const binding = await set(
-      loadAgentPhoneRouteBinding$,
-      {
-        target: args.target,
-        run: {
-          userId: args.userId,
-          orgId: args.orgId,
-          chatThreadId: args.chatThreadId,
-        },
-      },
-      signal,
-    );
+    const binding = await set(loadAgentPhoneRouteBinding$, args, signal);
     if (!binding) {
       return;
     }
@@ -603,8 +431,8 @@ export const deliverAgentPhoneChatAdmissionFailure$ = command(
       signal,
     );
     signal.throwIfAborted();
-    const sent = await set(
-      sendAgentPhoneReply$,
+    await set(
+      sendAndRecordAgentPhoneReply$,
       {
         target: args.target,
         body,
@@ -612,20 +440,5 @@ export const deliverAgentPhoneChatAdmissionFailure$ = command(
       },
       signal,
     );
-    for (const part of args.target.channel === "whatsapp"
-      ? []
-      : sent.messages) {
-      await set(
-        storeOutboundAgentPhoneMessage$,
-        outboundAgentPhoneDeliveryValues({
-          target: args.target,
-          sent: {
-            message: part.message,
-            visibilityRecipients: sent.visibilityRecipients,
-          },
-          body: part.body,
-        }),
-      );
-    }
   },
 );

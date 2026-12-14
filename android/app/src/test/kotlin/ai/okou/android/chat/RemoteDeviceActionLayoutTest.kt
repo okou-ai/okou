@@ -4,6 +4,7 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.RemoteDeviceAccessTarget
 import ai.okou.android.api.RemoteDeviceService
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.RemoteDevice
@@ -20,10 +21,11 @@ import ai.okou.android.resolvePalette
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.toPixelMap
@@ -42,12 +44,14 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.net.ConnectException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -110,7 +114,7 @@ class RemoteDeviceActionLayoutTest {
 
                 override suspend fun approveRemoteDeviceService(
                     deviceId: String,
-                    service: RemoteDeviceService,
+                    target: RemoteDeviceAccessTarget,
                     threadId: String,
                 ): Nothing = error("Passive refresh must not approve")
             }
@@ -189,21 +193,18 @@ class RemoteDeviceActionLayoutTest {
 
                 override suspend fun approveRemoteDeviceService(
                     deviceId: String,
-                    service: RemoteDeviceService,
+                    target: RemoteDeviceAccessTarget,
                     threadId: String,
                 ): Nothing = error("The grant is already active")
             }
         val request =
             RemoteDeviceRequest(threadId, deviceId, actionId, "Check the desktop", "Continue task")
-        val receipts = mutableStateOf<Map<String, FollowupDelivery>>(emptyMap())
+        val history = MutableStateFlow(ConversationUiState())
         compose.setContent {
             val model = viewModel {
-                RemoteDeviceActionModel(service, composer, emptyFlow(), {}, {})
+                RemoteDeviceActionModel(service, composer, emptyFlow(), {}, {}, history = history)
             }
-            CompositionLocalProvider(
-                LocalRemoteDeviceActions provides model,
-                LocalConversationInputReceipts provides receipts.value,
-            ) {
+            CompositionLocalProvider(LocalRemoteDeviceActions provides model) {
                 OkouTheme(dark = false) { RemoteDeviceApprovalCard(request) }
             }
         }
@@ -213,11 +214,17 @@ class RemoteDeviceActionLayoutTest {
         val initial = if (refused) "Follow-up rejected" else "Follow-up sent"
         compose.onNodeWithText(initial).assertIsDisplayed()
         compose.onNodeWithText("Continue").assertDoesNotExist()
-        compose.runOnIdle { receipts.value = mapOf(deviceId to FollowupDelivery.Revoked) }
+        compose.runOnIdle {
+            history.value = historyWithInput(threadId, deviceId, FollowupDelivery.Revoked)
+        }
         compose.onNodeWithText(initial).assertIsDisplayed()
-        compose.runOnIdle { receipts.value = mapOf(actionId to FollowupDelivery.Sent) }
+        compose.runOnIdle {
+            history.value = historyWithInput(threadId, actionId, FollowupDelivery.Sent)
+        }
         compose.onNodeWithText("Follow-up sent").assertIsDisplayed()
-        compose.runOnIdle { receipts.value = mapOf(actionId to FollowupDelivery.Rejected) }
+        compose.runOnIdle {
+            history.value = historyWithInput(threadId, actionId, FollowupDelivery.Rejected)
+        }
         compose.onNodeWithText("Follow-up rejected").assertIsDisplayed()
         compose.onNodeWithText("Follow-up sent").assertDoesNotExist()
         compose.onNodeWithText("Continue").assertDoesNotExist()
@@ -254,7 +261,7 @@ class RemoteDeviceActionLayoutTest {
 
                 override suspend fun approveRemoteDeviceService(
                     deviceId: String,
-                    service: RemoteDeviceService,
+                    target: RemoteDeviceAccessTarget,
                     threadId: String,
                 ): Nothing = error("Connection approval must not call service access")
             }
@@ -314,7 +321,7 @@ class RemoteDeviceActionLayoutTest {
 
                 override suspend fun approveRemoteDeviceService(
                     deviceId: String,
-                    service: RemoteDeviceService,
+                    target: RemoteDeviceAccessTarget,
                     threadId: String,
                 ) = error("The grant must stay disabled while reading")
             }
@@ -379,7 +386,7 @@ class RemoteDeviceActionLayoutTest {
 
                 override suspend fun approveRemoteDeviceService(
                     deviceId: String,
-                    service: RemoteDeviceService,
+                    target: RemoteDeviceAccessTarget,
                     threadId: String,
                 ): Nothing = error("Unexpected service grant")
             }
@@ -432,7 +439,7 @@ class RemoteDeviceActionLayoutTest {
 
                 override suspend fun approveRemoteDeviceService(
                     deviceId: String,
-                    service: RemoteDeviceService,
+                    target: RemoteDeviceAccessTarget,
                     threadId: String,
                 ): Nothing = error("The grant must stay disabled")
             }
@@ -558,7 +565,7 @@ class RemoteDeviceActionLayoutTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun serviceScopedApprovalShowsServiceLabelDuringLoadAndApprovesService() {
         val reading = CompletableDeferred<RemoteDeviceDirectory>()
-        val serviceGrants = mutableListOf<Triple<String, RemoteDeviceService, String>>()
+        val serviceGrants = mutableListOf<Triple<String, RemoteDeviceAccessTarget, String>>()
         var execAction = RemoteDeviceDirectoryDevicesItemServicesItemAction.ASK
         val service =
             object : RemoteDeviceActionService {
@@ -602,10 +609,10 @@ class RemoteDeviceActionLayoutTest {
 
                 override suspend fun approveRemoteDeviceService(
                     deviceId: String,
-                    service: RemoteDeviceService,
+                    target: RemoteDeviceAccessTarget,
                     threadId: String,
                 ) {
-                    serviceGrants += Triple(deviceId, service, threadId)
+                    serviceGrants += Triple(deviceId, target, threadId)
                     execAction = RemoteDeviceDirectoryDevicesItemServicesItemAction.ALLOW
                 }
             }
@@ -676,7 +683,10 @@ class RemoteDeviceActionLayoutTest {
         compose.onNodeWithText("Access allowed").assertIsDisplayed()
         compose.onNodeWithText("Run commands").assertIsDisplayed()
         cancel.assertDoesNotExist()
-        assertEquals(listOf(Triple(deviceId, RemoteDeviceService.EXEC, threadId)), serviceGrants)
+        assertEquals(
+            listOf(Triple(deviceId, RemoteDeviceAccessTarget.EXEC, threadId)),
+            serviceGrants,
+        )
     }
 
     @Test
@@ -714,7 +724,7 @@ class RemoteDeviceActionLayoutTest {
 
                 override suspend fun approveRemoteDeviceService(
                     deviceId: String,
-                    service: RemoteDeviceService,
+                    target: RemoteDeviceAccessTarget,
                     threadId: String,
                 ): Nothing = error("Denied service must not approve")
             }
@@ -774,7 +784,7 @@ class RemoteDeviceActionLayoutTest {
 
     @Test
     fun resourcesScopedApprovalShowsResourcesLabelAndApprovesResourcePolicy() {
-        val serviceGrants = mutableListOf<Triple<String, RemoteDeviceService, String>>()
+        val serviceGrants = mutableListOf<Triple<String, RemoteDeviceAccessTarget, String>>()
         var resourceAction = RemoteDeviceDirectoryDevicesItemResourcePolicyAction.ASK
         val service =
             object : RemoteDeviceActionService {
@@ -804,10 +814,10 @@ class RemoteDeviceActionLayoutTest {
 
                 override suspend fun approveRemoteDeviceService(
                     deviceId: String,
-                    service: RemoteDeviceService,
+                    target: RemoteDeviceAccessTarget,
                     threadId: String,
                 ) {
-                    serviceGrants += Triple(deviceId, service, threadId)
+                    serviceGrants += Triple(deviceId, target, threadId)
                     resourceAction = RemoteDeviceDirectoryDevicesItemResourcePolicyAction.ALLOW
                 }
             }
@@ -836,7 +846,108 @@ class RemoteDeviceActionLayoutTest {
         compose.onNodeWithText("Allow for 1 hour").performClick()
         compose.onNodeWithText("Access allowed").assertIsDisplayed()
         assertEquals(
-            listOf(Triple(deviceId, RemoteDeviceService.RESOURCES, threadId)),
+            listOf(Triple(deviceId, RemoteDeviceAccessTarget.RESOURCES, threadId)),
+            serviceGrants,
+        )
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun unifiedMacApprovalShowsScopeAboveReasonAndApprovesMac() {
+        val serviceGrants = mutableListOf<Triple<String, RemoteDeviceAccessTarget, String>>()
+        var serviceAction = RemoteDeviceDirectoryDevicesItemServicesItemAction.ASK
+        var resourceAction = RemoteDeviceDirectoryDevicesItemResourcePolicyAction.ASK
+        val service =
+            object : RemoteDeviceActionService {
+                override suspend fun remoteDeviceDirectory() =
+                    RemoteDeviceDirectory(
+                        listOf(
+                            RemoteDeviceDirectoryDevicesItem(
+                                deviceId,
+                                "Build Mac",
+                                false,
+                                null,
+                                emptyList(),
+                                services =
+                                    listOf(
+                                        RemoteDeviceDirectoryDevicesItemServicesItem(
+                                            RemoteDeviceDirectoryDevicesItemServicesItemService
+                                                .EXEC,
+                                            serviceAction,
+                                            null,
+                                        ),
+                                        RemoteDeviceDirectoryDevicesItemServicesItem(
+                                            RemoteDeviceDirectoryDevicesItemServicesItemService.FS,
+                                            serviceAction,
+                                            null,
+                                        ),
+                                    ),
+                                resourcePolicy =
+                                    RemoteDeviceDirectoryDevicesItemResourcePolicy(
+                                        resourceAction,
+                                        null,
+                                    ),
+                                unifiedAccess = true,
+                            ),
+                        ),
+                    )
+
+                override suspend fun approveRemoteConnection(
+                    threadId: String,
+                    deviceId: String,
+                ): Nothing = error("Unified Mac approval must use service access")
+
+                override suspend fun approveRemoteDeviceService(
+                    deviceId: String,
+                    target: RemoteDeviceAccessTarget,
+                    threadId: String,
+                ) {
+                    serviceGrants += Triple(deviceId, target, threadId)
+                    serviceAction = RemoteDeviceDirectoryDevicesItemServicesItemAction.ALLOW
+                    resourceAction = RemoteDeviceDirectoryDevicesItemResourcePolicyAction.ALLOW
+                }
+            }
+        compose.setContent {
+            val model = viewModel {
+                RemoteDeviceActionModel(service, TestChatComposerService(), emptyFlow(), {}, {})
+            }
+            CompositionLocalProvider(
+                LocalRemoteDeviceActions provides model,
+                LocalDensity provides Density(1f, 2f),
+            ) {
+                OkouTheme(dark = true) {
+                    Box(Modifier.width(272.dp).verticalScroll(rememberScrollState())) {
+                        HistoryMarkdown(
+                            source = approval,
+                            style = MaterialTheme.typography.bodyLarge,
+                            artifacts = null,
+                            messageId = "remote-unified-mac",
+                            artifactTurnKey = "remote-unified-mac",
+                            actionContext = ConversationActionContext(threadId),
+                        )
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("Build Mac").assertIsDisplayed()
+        val scope =
+            compose
+                .onNodeWithText(
+                    "Across all your chats, the agent can run commands, access files and the network, control this Mac and view resource usage.",
+                )
+                .assertIsDisplayed()
+        val reason = compose.onNodeWithText("Check the desktop").assertIsDisplayed()
+        assertTrue(scope.getUnclippedBoundsInRoot().bottom <= reason.getUnclippedBoundsInRoot().top)
+        val allow = compose.onNodeWithText("Allow for 1 hour").performScrollTo().assertIsDisplayed()
+        val cancel = compose.onNodeWithText("Cancel").performScrollTo().assertIsDisplayed()
+        assertTrue(allow.getUnclippedBoundsInRoot().right <= 272.dp)
+        assertTrue(cancel.getUnclippedBoundsInRoot().right <= 272.dp)
+
+        allow.performScrollTo().performClick()
+        compose.onNodeWithText("Access allowed").performScrollTo().assertIsDisplayed()
+        cancel.assertDoesNotExist()
+        assertEquals(
+            listOf(Triple(deviceId, RemoteDeviceAccessTarget.MAC, threadId)),
             serviceGrants,
         )
     }

@@ -22,7 +22,7 @@
     <string name="connector_connect">连接账号</string>
     <string name="connector_add">添加账号</string>
     <string name="connector_permissions">权限</string>
-    <string name="connector_permissions_scope">这些权限适用于此工作区内使用该连接器的所有账号和聊天。</string>
+    <string name="connector_permissions_scope">适用于当前工作区该连接器的所有账号和聊天。</string>
     <string name="connector_permissions_read_only">连接账号后即可编辑这些权限。</string>
     <string name="connector_permissions_search">搜索权限</string>
     <string name="connector_permissions_other">其他</string>

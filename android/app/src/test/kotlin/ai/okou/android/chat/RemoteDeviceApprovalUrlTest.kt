@@ -56,6 +56,7 @@ class RemoteDeviceApprovalUrlTest {
                 "$base&remoteService",
                 "$base&remoteService=ssh",
                 "$base&remoteService=vnc",
+                "$base&remoteService=mac",
                 "$base&remoteService=EXEC",
                 "$base&remoteService=+exec",
                 "$base&remoteService=exec&remoteService=fs",

@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.269.4](https://github.com/okou-ai/okou/compare/runner-rs-v0.269.3...runner-rs-v0.269.4) (2026-12-14)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.269.3](https://github.com/okou-ai/okou/compare/runner-rs-v0.269.2...runner-rs-v0.269.3) (2026-12-13)
+
+
+### Bug Fixes
+
+* **guest-agent:** classify antigravity stream error notices ([#56116](https://github.com/okou-ai/okou/issues/56116)) ([6558ae5](https://github.com/okou-ai/okou/commit/6558ae555eaebfbf6f9d9a21d8cd812cceec4556))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.269.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.269.1...runner-rs-v0.269.2) (2026-12-13)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.269.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.269.0...runner-rs-v0.269.1) (2026-12-13)
 
 ### Release Dependencies

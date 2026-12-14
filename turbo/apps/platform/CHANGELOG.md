@@ -14,6 +14,71 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1280.0](https://github.com/okou-ai/okou/compare/app-v0.1279.1...app-v0.1280.0) (2026-12-14)
+
+
+### Features
+
+* **app:** manage permissions directly from remote device cards ([#56151](https://github.com/okou-ai/okou/issues/56151)) ([45edf0c](https://github.com/okou-ai/okou/commit/45edf0c789328631888f6dd25a3641cfb3886db0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.957.2
+    * @okouai/ui bumped to 1.29.14
+
+## [0.1279.1](https://github.com/okou-ai/okou/compare/app-v0.1279.0...app-v0.1279.1) (2026-12-13)
+
+
+### Refactoring
+
+* make 17 chat, model and remote features permanent ([#56097](https://github.com/okou-ai/okou/issues/56097)) ([759a6a7](https://github.com/okou-ai/okou/commit/759a6a74f5960e8663214832346cce9d9b83b458))
+* remove expired deployment compatibility ([#56146](https://github.com/okou-ai/okou/issues/56146)) ([d05d19f](https://github.com/okou-ai/okou/commit/d05d19f420b854cef3db8d0b7f3bef2b66f84bb0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.33.1
+    * @okouai/core bumped to 8.957.1
+    * @okouai/ui bumped to 1.29.13
+
+## [0.1279.0](https://github.com/okou-ai/okou/compare/app-v0.1278.0...app-v0.1279.0) (2026-12-13)
+
+
+### Features
+
+* add shared web terminals and direct node tunnels ([#56095](https://github.com/okou-ai/okou/issues/56095)) ([db12e6e](https://github.com/okou-ai/okou/commit/db12e6e25526725623acc09a1d9fed33a8e7960d))
+* **app:** preview device resources in remote access rows ([#56100](https://github.com/okou-ai/okou/issues/56100)) ([34cc970](https://github.com/okou-ai/okou/commit/34cc9704adaef8f736d7e4404e19769cb9b39437))
+* **cli:** show remote host status, latency and sharing details ([#56102](https://github.com/okou-ai/okou/issues/56102)) ([fbcf2bb](https://github.com/okou-ai/okou/commit/fbcf2bb53b06dfd44f0a04ede12f155ff5ed24d0))
+* unify agent access on mac desktop across chats and device settings ([#56098](https://github.com/okou-ai/okou/issues/56098)) ([228e2fa](https://github.com/okou-ai/okou/commit/228e2fa8e485ec794a726713b30bea7d373abb33))
+
+
+### Bug Fixes
+
+* **app:** align remote device rows and permission controls in chat ([#56089](https://github.com/okou-ai/okou/issues/56089)) ([072e65d](https://github.com/okou-ai/okou/commit/072e65d69f42bf5c82eea5b73827ddf5665a7a06))
+* **app:** remove device access summaries from the connections sidebar ([#56093](https://github.com/okou-ai/okou/issues/56093)) ([f8dd614](https://github.com/okou-ai/okou/commit/f8dd6144864de8407aad0b1ef88b22aabf347685))
+* **app:** separate folder selection from project creation and open the new project ([#56103](https://github.com/okou-ai/okou/issues/56103)) ([eda4379](https://github.com/okou-ai/okou/commit/eda437993a07a90c88ebe0ece1380798afb2777e))
+* **platform:** scope the chat list to chat pages and share optional sidebars ([#56109](https://github.com/okou-ai/okou/issues/56109)) ([7753dce](https://github.com/okou-ai/okou/commit/7753dcea5541d634c668ae01461a3f78ef769a9e))
+
+
+### Refactoring
+
+* **app:** prioritize desktop and terminal in the remote device menu ([#56108](https://github.com/okou-ai/okou/issues/56108)) ([6797c7e](https://github.com/okou-ai/okou/commit/6797c7e92e8d9273bc234945e9d121daf11b6af1))
+* **app:** simplify thread resources and activity inspection ([#56094](https://github.com/okou-ai/okou/issues/56094)) ([5db5596](https://github.com/okou-ai/okou/commit/5db5596ad47eedaac3c198c8b9da699a7f5abc54))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.33.0
+    * @okouai/core bumped to 8.957.0
+    * @okouai/ui bumped to 1.29.12
+
 ## [0.1278.0](https://github.com/okou-ai/okou/compare/app-v0.1277.0...app-v0.1278.0) (2026-12-13)
 
 

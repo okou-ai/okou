@@ -218,7 +218,6 @@ internal fun ProactiveSettingsPage(
         if (suggestions.readFailed && suggestions.confirmed == null) {
             ProactiveDetail(stringResource(R.string.settings_proactive_read_failed))
         }
-        ProactiveDetail(stringResource(R.string.settings_for_you_sources_hint))
     }
 }
 

@@ -105,7 +105,6 @@ export async function readVoiceDraftRecording(
 export async function createVoiceDraftRecording(
   key: string,
   id: string,
-  asVoiceMessage = false,
 ): Promise<VoiceDraftRecordingRecord> {
   const database = await openVoiceDraftRecordingDatabase();
   // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
@@ -126,7 +125,7 @@ export async function createVoiceDraftRecording(
         }
         const recording = {
           id,
-          ...(asVoiceMessage ? { asVoiceMessage } : {}),
+          asVoiceMessage: true,
           sampleCount: 0,
           chunkCount: 0,
         };

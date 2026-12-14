@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_built_in_tools">組み込みツール</string>
-    <string name="settings_tool_scope">内蔵ツールはクレジットを消費します。変更は「%1$s」での今後の実行に適用されます。準備済みまたは実行中のタスクでは以前の設定が使われる場合があります。</string>
+    <string name="settings_tool_scope">「%1$s」に適用されます。内蔵ツールはクレジットを消費します。</string>
     <string name="settings_tool_web_search_detail">Okou の内蔵検索でウェブ上の情報を探します。</string>
     <string name="settings_tool_image_generation_detail">組み込みモデルで画像を生成します。</string>
     <string name="settings_tool_paid_plan_required">有料プランが必要です</string>
@@ -145,7 +145,6 @@
     <string name="settings_system_updates">システム更新</string>
     <string name="settings_system_updates_detail">「あなたへ」でシステムのお知らせを受け取ります。</string>
     <string name="settings_system_updates_save_failed">「システム更新」の設定変更を確認できませんでした。</string>
-    <string name="settings_for_you_sources_hint">ソースをオフにすると、そのソースからの新しいカードと未読通知が停止します。既存のカードは「あなたへ」に残ります。</string>
     <string name="settings_timezone_save_failed">タイムゾーンの変更を確認できませんでした。</string>
     <string name="settings_timezone_schedule_update_failed">タイムゾーンを保存しました。朝のブリーフィングの配信時刻は更新できませんでした。</string>
     <string name="settings_model_catalog_refresh_failed">利用可能なモデルを更新できませんでした。前回読み込んだ一覧を表示しています。</string>

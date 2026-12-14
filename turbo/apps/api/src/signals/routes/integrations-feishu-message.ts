@@ -14,12 +14,12 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import {
+  deliverFeishuMessage$,
   FeishuApiError,
   type FeishuOutboundMessage,
   type FeishuSentMessage,
 } from "../external/feishu-client";
 import { db$ } from "../external/db";
-import { deliverFeishuMessage$ } from "../services/feishu-message-delivery.service";
 import type { RouteEntry } from "../route-entry";
 import { settle } from "../utils";
 import { requireFeishuConversationAccess$ } from "../services/feishu-conversation-access.service";

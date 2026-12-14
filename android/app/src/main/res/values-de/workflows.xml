@@ -98,7 +98,6 @@
     <string name="workflow_resume_provider">Verbinde %1$s, um diese Regel fortzusetzen.</string>
     <string name="workflow_refresh_failed">Aktualisierung fehlgeschlagen. Die zuletzt geladenen Daten werden angezeigt.</string>
     <string name="workflow_rule_paused">Pausiert</string>
-    <string name="workflow_rule_stays_enabled">Die Regel bleibt beim Speichern aktiv.</string>
     <string name="workflow_rule_stays_paused">Die Regel bleibt pausiert, bis du sie aktivierst.</string>
     <string name="workflow_rule_timezone">Zeitzone · %1$s</string>
     <string name="workflow_save">Speichern</string>

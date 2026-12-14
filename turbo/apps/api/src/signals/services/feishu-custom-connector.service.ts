@@ -6,18 +6,11 @@ import {
 } from "./feishu-account-owner";
 import { LARK_OFFICIAL_SKILL_MARKDOWN } from "./lark-official-skill";
 import { LARK_OFFICIAL_OAUTH_SCOPES } from "@okouai/api-contracts/validators/lark-official";
-import { decryptPersistentSecretValue } from "./crypto.utils";
-import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
 import {
   FEISHU_PLATFORMS,
   type FeishuPlatform,
 } from "@okouai/core/feishu-platform";
-import {
-  feishuInstallationConfigReadPlan,
-  feishuInstallationConfigFromSecrets,
-  feishuInstallationAvailabilityReadPlan,
-  feishuInstallationEnabledFromRows,
-} from "./feishu-config";
+import { loadFeishuInstallationConfig$ } from "./feishu-config";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { command } from "ccstate";
@@ -45,7 +38,7 @@ import { orgCustomConnectorOauthConfigs } from "@okouai/db/schema/org-custom-con
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import { secrets } from "@okouai/db/schema/secret";
 import { nowDate } from "../../lib/time";
-import { db$, writeDb$ } from "../external/db";
+import { writeDb$ } from "../external/db";
 import {
   prepareCustomConnectorSkillBundle$,
   type PreparedCustomConnectorSkill,
@@ -307,46 +300,6 @@ interface PreparedFeishuCustomConnectorSkill {
   readonly connectorId: string;
   readonly skill: PreparedCustomConnectorSkill;
 }
-const loadFeishuConnectorConfig$ = command(
-  async ({ get }, args: EnsureFeishuCustomConnectorArgs) => {
-    const db = get(db$);
-    return await (async () => {
-      const plan = feishuInstallationConfigReadPlan(args.installationId);
-      const [installation] = await db
-        .select(plan.columns)
-        .from(feishuOrgInstallations)
-        .where(plan.condition)
-        .limit(1);
-      if (
-        !installation ||
-        !(await (async () => {
-          const availability =
-            feishuInstallationAvailabilityReadPlan(installation);
-          if (availability.kind === "resolved") {
-            return availability.enabled;
-          }
-          const rows = await db
-            .select(availability.columns)
-            .from(userFeatureSwitches)
-            .where(availability.condition);
-          return feishuInstallationEnabledFromRows(availability.scope, rows);
-        })())
-      ) {
-        return null;
-      }
-      const context = { orgId: installation.orgId };
-      const secrets = await Promise.all([
-        decryptPersistentSecretValue(installation.encryptedAppSecret, context),
-        decryptPersistentSecretValue(
-          installation.encryptedVerificationToken,
-          context,
-        ),
-        decryptPersistentSecretValue(installation.encryptedEncryptKey, context),
-      ]);
-      return feishuInstallationConfigFromSecrets(installation, secrets);
-    })();
-  },
-);
 function feishuSkillBundleArgs(
   args: EnsureFeishuCustomConnectorArgs,
   connectorId: string,
@@ -856,7 +809,11 @@ export const ensureManagedFeishuConnector$ = command(
     signal: AbortSignal,
   ): Promise<string | null> => {
     const db = set(writeDb$);
-    const installation = await set(loadFeishuConnectorConfig$, args);
+    const installation = await set(
+      loadFeishuInstallationConfig$,
+      args.installationId,
+      signal,
+    );
     signal.throwIfAborted();
     if (!installation) {
       return null;

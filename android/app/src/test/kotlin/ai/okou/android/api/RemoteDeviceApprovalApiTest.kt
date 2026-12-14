@@ -49,6 +49,7 @@ class RemoteDeviceApprovalApiTest {
                               ],
                               "ownerAccess": true,
                               "supportsResources": true,
+                              "unifiedAccess": true,
                               "services": [
                                 {"service": "exec", "action": "allow", "expiresAt": "$expiry"},
                                 {"service": "fs", "action": "ask", "expiresAt": null},
@@ -111,6 +112,7 @@ class RemoteDeviceApprovalApiTest {
                     )
                     assertEquals(true, desktop.ownerAccess)
                     assertEquals(true, desktop.supportsResources)
+                    assertEquals(true, desktop.unifiedAccess)
                     assertEquals(
                         RemoteDeviceDirectoryDevicesItemResourcePolicy(
                             RemoteDeviceDirectoryDevicesItemResourcePolicyAction.ASK,
@@ -120,6 +122,7 @@ class RemoteDeviceApprovalApiTest {
                     )
                     val phone = directory.devices[1]
                     assertEquals(phoneId, phone.id)
+                    assertNull(phone.unifiedAccess)
                     assertNull(phone.services)
                     assertNull(phone.resourcePolicy)
                 }
@@ -160,18 +163,19 @@ class RemoteDeviceApprovalApiTest {
     fun approveRemoteDeviceServicePutsCanonicalApprovePayloadForEveryService() = runTest {
         val cases =
             listOf(
-                RemoteDeviceService.EXEC to "exec",
-                RemoteDeviceService.FS to "fs",
-                RemoteDeviceService.FORWARD to "forward",
-                RemoteDeviceService.DESKTOP to "desktop",
-                RemoteDeviceService.RESOURCES to "resources",
+                RemoteDeviceAccessTarget.EXEC to "exec",
+                RemoteDeviceAccessTarget.FS to "fs",
+                RemoteDeviceAccessTarget.FORWARD to "forward",
+                RemoteDeviceAccessTarget.DESKTOP to "desktop",
+                RemoteDeviceAccessTarget.RESOURCES to "resources",
+                RemoteDeviceAccessTarget.MAC to "mac",
             )
         MockWebServer().use { server ->
             repeat(cases.size) { server.enqueue(MockResponse().setResponseCode(204)) }
             ApiClient(server.url("/"), WorkspaceTokenProvider { "test-token" }, version = "0.1.0")
                 .use { api ->
-                    for ((service, wireValue) in cases) {
-                        api.approveRemoteDeviceService(deviceId, service, threadId)
+                    for ((target, wireValue) in cases) {
+                        api.approveRemoteDeviceService(deviceId, target, threadId)
                         val recorded = server.takeRequest()
                         assertEquals("PUT", recorded.method)
                         assertEquals("/api/remote-devices/$deviceId/service-access", recorded.path)

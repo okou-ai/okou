@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.R
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.MaxChatAttachmentBytes
 import ai.okou.android.api.continuousRetryDelayMillis
 import ai.okou.android.api.generated.CanonicalInteger1
 import ai.okou.android.api.generated.CanonicalOptional
@@ -40,6 +41,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
@@ -50,6 +52,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -97,6 +100,9 @@ internal class ChatComposerOwner(
             val feedback = mutableFirstSendFeedback.value
             mutableFirstSendFeedback.value = feedback.copy(failures = feedback.failures - receipt)
         }
+
+        val hasRemoteService: Boolean
+            get() = remoteService != null
 
         val service
             get() = checkNotNull(remoteService)
@@ -377,7 +383,7 @@ internal class ChatComposerOwner(
                 .forEach {
                     it.chatList?.retainAcceptedNewChats(accepted, restored = true)
                 }
-            if (saved != null)
+            if (saved != null) {
                 store.pruneAttachmentCache(
                     identity,
                     (restored.drafts.values +
@@ -385,6 +391,8 @@ internal class ChatComposerOwner(
                         .flatMap { draft -> draft.attachments.map { it.key } }
                         .toSet(),
                 )
+                store.pruneCameraCaptures()
+            }
             synchronizeOpeningThreadDrafts()
             connections.firstOrNull { it.canUseRemote() }?.let(::resumeSends)
             connections
@@ -865,7 +873,10 @@ internal class ChatComposerOwner(
                     restoring?.join()
                     val selected =
                         if (contentUris.isEmpty()) emptyList()
-                        else store.readAttachmentMetadata(contentUris)
+                        else
+                            store.readAttachmentMetadataSources(
+                                contentUris.map { IncomingAttachmentSource(it) },
+                            )
                     if (selection != null) {
                         uiState.first { state ->
                             val key = selection.destination(state.journal)
@@ -884,7 +895,7 @@ internal class ChatComposerOwner(
                             draft.text.isBlankWebDraft() -> sharedText
                             else -> "${draft.text}\n\n$sharedText"
                         }
-                    val freshAttachments = selected.map { it.second }
+                    val freshAttachments = selected.map { it.second.attachment }
                     val mergedAttachments = draft.attachments + freshAttachments
                     val updatedDraft =
                         draft.copy(
@@ -904,9 +915,22 @@ internal class ChatComposerOwner(
                             .firstOrNull { it.canUseRemote() }
                             ?.let { draftSynchronizer.synchronize(it, ServerDraftTarget()) }
                     }
-                    selected.forEach { (uri, attachment) ->
-                        if (remote != null) attachmentUploads.start(remote, attachment, uri)
-                        else attachmentUploads.stage(attachment, uri)
+                    selected.forEach { (incomingSource, resolved) ->
+                        if (remote != null)
+                            attachmentUploads.start(
+                                remote,
+                                resolved.attachment,
+                                incomingSource.uri,
+                                incomingSource.permissionRetainer,
+                                resolved.sniffStagedImage,
+                            )
+                        else
+                            attachmentUploads.stage(
+                                resolved.attachment,
+                                incomingSource.uri,
+                                incomingSource.permissionRetainer,
+                                resolved.sniffStagedImage,
+                            )
                     }
                 } finally {
                     if (selection != null) {
@@ -931,60 +955,251 @@ internal class ChatComposerOwner(
         source: String,
         uris: List<Uri>,
         replacing: String? = null,
+    ) =
+        addAttachmentSources(
+            connection,
+            draftKey,
+            source,
+            uris.map { IncomingAttachmentSource(it) },
+            replacing,
+        )
+
+    fun addAttachmentSources(
+        connection: Connection,
+        draftKey: String,
+        source: String,
+        incoming: List<IncomingAttachmentSource>,
+        replacing: String? = null,
     ) {
-        if (!connection.canUseRemote() || connection.service.attachmentService == null) return
-        val contentUris = uris.filter { it.scheme.equals("content", ignoreCase = true) }
-        if (contentUris.isEmpty()) return
+        if (!connection.current()) return
+        val preparingLocal = !connection.hasRemoteService
+        if (
+            !preparingLocal &&
+                (!connection.canUseRemote() || connection.service.attachmentService == null)
+        )
+            return
+        val contentSources = incoming.filter { it.uri.scheme.equals("content", ignoreCase = true) }
+        if (contentSources.isEmpty()) return
         val selection = PendingAttachmentSelection(draftKey, source)
-        connection.scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            val initial = mutable.value
-            mutable.value =
-                initial.copy(
-                    readingAttachmentSelections = initial.readingAttachmentSelections + selection,
-                )
-            try {
-                restoreJournal()
-                restoring?.join()
-                if (!connection.current()) return@launch
-                val selected = store.readAttachmentMetadata(contentUris)
-                // Publish picker results for the same draft in selection order.
-                uiState.first { state ->
-                    val key = selection.destination(state.journal)
-                    state.readingAttachmentSelections.firstOrNull {
-                        it.destination(state.journal) == key
-                    } === selection
-                }
-                if (!connection.current()) return@launch
-                val journal = mutable.value.journal ?: return@launch
-                val key = selection.destination(journal)
-                if (
-                    key.startsWith(ForkDraftPrefix) &&
-                        (key !in journal.drafts || journal.entries[key]?.pending != null)
-                )
-                    return@launch
-                val draft = journal.drafts[key] ?: EditableComposerDraft()
-                val old = draft.attachments
-                val fresh = selected.map { it.second }
-                val attachments =
-                    if (replacing == null) old + fresh
-                    else {
-                        val index = old.indexOfFirst { it.key == replacing }
-                        if (index < 0) return@launch
-                        old.take(index) + fresh + old.drop(index + 1)
-                    }
-                putAttachments(connection, key, draft.copy(source = source), attachments)
-                replacing?.let(attachmentUploads::discard)
-                selected.forEach { (uri, attachment) ->
-                    attachmentUploads.start(connection, attachment, uri)
-                }
-            } finally {
-                val state = mutable.value
+        val scope = if (preparingLocal) localScope else connection.scope
+        val work =
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                val self = checkNotNull(currentCoroutineContext()[Job])
+                val initial = mutable.value
                 mutable.value =
-                    state.copy(
-                        readingAttachmentSelections = state.readingAttachmentSelections - selection,
+                    initial.copy(
+                        readingAttachmentSelections =
+                            initial.readingAttachmentSelections + selection,
                     )
+                try {
+                    restoreJournal()
+                    restoring?.join()
+                    if (!preparingLocal && !connection.current()) return@launch
+                    val selected = store.readAttachmentMetadataSources(contentSources)
+                    // Publish attachment results for the same draft in selection order.
+                    uiState.first { state ->
+                        val key = selection.destination(state.journal)
+                        state.readingAttachmentSelections.firstOrNull {
+                            it.destination(state.journal) == key
+                        } === selection
+                    }
+                    if (!preparingLocal && !connection.current()) return@launch
+                    if (
+                        preparingLocal &&
+                            connections.isNotEmpty() &&
+                            connections.all {
+                                it.hasRemoteService && it.service.attachmentService == null
+                            }
+                    )
+                        return@launch
+                    val journal = mutable.value.journal ?: return@launch
+                    val key = selection.destination(journal)
+                    if (
+                        key.startsWith(ForkDraftPrefix) &&
+                            (key !in journal.drafts || journal.entries[key]?.pending != null)
+                    )
+                        return@launch
+                    val draft = journal.drafts[key] ?: EditableComposerDraft()
+                    val old = draft.attachments
+                    val fresh = selected.map { it.second.attachment }
+                    val attachments =
+                        if (replacing == null) old + fresh
+                        else {
+                            val index = old.indexOfFirst { it.key == replacing }
+                            if (index < 0) return@launch
+                            old.take(index) + fresh + old.drop(index + 1)
+                        }
+                    val remote =
+                        connection.takeIf { it.canUseRemote() }
+                            ?: connections.firstOrNull { it.canUseRemote() }
+                    putAttachments(remote, key, draft.copy(source = source), attachments)
+                    replacing?.let(attachmentUploads::discard)
+                    selected.forEach { (incomingSource, resolved) ->
+                        attachmentUploads.stage(
+                            resolved.attachment,
+                            incomingSource.uri,
+                            incomingSource.permissionRetainer,
+                            resolved.sniffStagedImage,
+                        )
+                    }
+                } finally {
+                    val state = mutable.value
+                    mutable.value =
+                        state.copy(
+                            readingAttachmentSelections =
+                                state.readingAttachmentSelections - selection,
+                        )
+                    if (preparingLocal) releaseLocalWork(self)
+                }
             }
+        if (preparingLocal && !work.isCompleted) retainLocalWork(work)
+    }
+
+    fun addCapturedPhoto(
+        connection: Connection,
+        draftKey: String,
+        source: String,
+        file: File,
+        filename: String,
+    ): Boolean {
+        if (!connection.current()) return false
+        fun deleteTempCapture() {
+            val captureDir =
+                try {
+                    val capturesRoot = cameraCapturesRoot(store.cacheDir).canonicalFile
+                    file.parentFile?.takeIf { it.canonicalFile.parentFile == capturesRoot }
+                } catch (_: IOException) {
+                    null
+                }
+            if (captureDir != null) captureDir.deleteRecursively() else file.delete()
         }
+        val safeFilename =
+            requireNotNull(validCameraCaptureFilename(filename)) {
+                "Invalid camera capture filename"
+            }
+        val selection = PendingAttachmentSelection(draftKey, source)
+        val initial = mutable.value
+        mutable.value =
+            initial.copy(
+                readingAttachmentSelections = initial.readingAttachmentSelections + selection,
+            )
+        val work =
+            localScope.launch(start = CoroutineStart.LAZY) {
+                val self = checkNotNull(currentCoroutineContext()[Job])
+                var stagedKey: String? = null
+                try {
+                    restoreJournal()
+                    restoring?.join()
+                    uiState.first { state ->
+                        val key = selection.destination(state.journal)
+                        state.readingAttachmentSelections.firstOrNull {
+                            it.destination(state.journal) == key
+                        } === selection
+                    }
+                    val journal = mutable.value.journal ?: return@launch
+                    val key = selection.destination(journal)
+                    if (
+                        key.startsWith(ForkDraftPrefix) &&
+                            (key !in journal.drafts || journal.entries[key]?.pending != null)
+                    )
+                        return@launch
+                    val rawSize =
+                        withContext(store.dispatcher) {
+                            if (!file.isFile) -1L else file.length()
+                        }
+                    if (rawSize <= 0L) return@launch
+                    val attachmentKey = UUID.randomUUID().toString()
+                    val attachment =
+                        if (rawSize > MaxChatAttachmentBytes) {
+                            DraftChatAttachment(
+                                attachmentKey,
+                                safeFilename,
+                                "image/jpeg",
+                                rawSize,
+                                staged = false,
+                                failure = AttachmentFailure.TooLarge,
+                            )
+                        } else {
+                            val destination = attachmentUploads.file(attachmentKey)
+                            try {
+                                val size =
+                                    moveCapturedAttachment(file, destination, store.dispatcher)
+                                stagedKey = attachmentKey
+                                DraftChatAttachment(
+                                    attachmentKey,
+                                    safeFilename,
+                                    "image/jpeg",
+                                    size,
+                                    staged = true,
+                                )
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: AttachmentTooLarge) {
+                                DraftChatAttachment(
+                                    attachmentKey,
+                                    safeFilename,
+                                    "image/jpeg",
+                                    rawSize,
+                                    staged = false,
+                                    failure = AttachmentFailure.TooLarge,
+                                )
+                            } catch (_: AttachmentSourceUnavailable) {
+                                return@launch
+                            } catch (_: IOException) {
+                                DraftChatAttachment(
+                                    attachmentKey,
+                                    safeFilename,
+                                    "image/jpeg",
+                                    rawSize,
+                                    staged = false,
+                                    failure = AttachmentFailure.SourceUnavailable,
+                                )
+                            }
+                        }
+                    val latestJournal = mutable.value.journal ?: return@launch
+                    val latestKey = selection.destination(latestJournal)
+                    if (
+                        latestKey.startsWith(ForkDraftPrefix) &&
+                            (latestKey !in latestJournal.drafts ||
+                                latestJournal.entries[latestKey]?.pending != null)
+                    )
+                        return@launch
+                    val draft = latestJournal.drafts[latestKey] ?: EditableComposerDraft()
+                    val remote = connections.firstOrNull {
+                        it.canUseRemote() && it.service.attachmentService != null
+                    }
+                    putAttachments(
+                        remote,
+                        latestKey,
+                        draft.copy(source = source),
+                        draft.attachments + attachment,
+                    )
+                    stagedKey = null
+                    if (attachment.failure == null && remote != null) {
+                        attachmentUploads.start(remote, attachment)
+                    }
+                } finally {
+                    val orphanStagedKey = stagedKey
+                    try {
+                        withContext(NonCancellable + store.dispatcher) {
+                            deleteTempCapture()
+                            orphanStagedKey?.let { attachmentUploads.file(it).delete() }
+                        }
+                    } finally {
+                        val state = mutable.value
+                        mutable.value =
+                            state.copy(
+                                readingAttachmentSelections =
+                                    state.readingAttachmentSelections - selection,
+                            )
+                        releaseLocalWork(self)
+                    }
+                }
+            }
+        retainLocalWork(work)
+        restoreJournal()
+        work.start()
+        return true
     }
 
     fun removeAttachment(connection: Connection, key: String) {

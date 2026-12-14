@@ -560,6 +560,23 @@ if mode == "executor-overloaded":
     finish(session)
     sys.exit(0)
 
+if mode == "executor-stream-error":
+    for chunk in (
+        "\n⚠ agent executor error: generating and executing: "
+        "A response attempt was discarded due to a generation error: provider-private-marker\n",
+        "Output retries exhausted after 4 attempts\n",
+    ):
+        send_update(
+            session,
+            {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": chunk},
+            },
+        )
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    finish(session)
+    sys.exit(0)
+
 if mode == "steer":
     send_update(
         session,

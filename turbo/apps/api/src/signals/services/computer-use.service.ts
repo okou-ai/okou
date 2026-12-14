@@ -14,7 +14,6 @@ import type { RemoteService } from "@okouai/api-contracts/validators/remote-devi
 import {
   computerAccessAllowed,
   serviceDeadline$,
-  hasServiceGrants,
 } from "./remote-service-access";
 import { randomUUID } from "node:crypto";
 import { trace } from "@opentelemetry/api";
@@ -31,7 +30,6 @@ import {
   nodeMinimumSupportedVersion,
 } from "../../lib/desktop-compatibility";
 import { desktopVersionIsSupported } from "../../lib/desktop-version";
-import { pgBooleanDecoder } from "../../lib/db-structured-result";
 import { providerUnavailable } from "../../lib/error";
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
@@ -969,7 +967,6 @@ interface NodeAccessParams {
   readonly userId: string;
   readonly targetHostId: string;
   readonly services: readonly RemoteService[];
-  readonly servicePermissions: boolean;
   readonly requiredCapability: string;
 }
 
@@ -1067,66 +1064,6 @@ export const resolveGrantedNodeAccess$ = command(
   },
 );
 
-/**
- * Access for a browser on the same machine as the user's own host. The same
- * machine is trusted, so it needs no Remote Device approval; the ticket it
- * backs is honored only on the node's loopback link, which only a browser on
- * that machine can reach.
- */
-export const resolveLoopbackNodeAccess$ = command(
-  async (
-    { get, set },
-    params: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly targetHostId: string;
-      readonly requiredCapability: string;
-    },
-    signal: AbortSignal,
-  ): Promise<
-    | {
-        readonly status: "allowed";
-        readonly hostId: string;
-        readonly localPort: number;
-      }
-    | { readonly status: "unavailable" }
-  > => {
-    const [host] = await get(db$)
-      .select()
-      .from(computerUseHosts)
-      .where(
-        and(
-          eq(computerUseHosts.id, params.targetHostId),
-          eq(computerUseHosts.orgId, params.orgId),
-          eq(computerUseHosts.userId, params.userId),
-          isNull(computerUseHosts.revokedAt),
-          isNotNull(computerUseHosts.localPort),
-          sql`NOT ${hasServiceGrants()}`,
-          sql`NOT (${computerUseHosts.supportedCapabilities} @> jsonb_build_array(${REMOTE_SHARE_CAPABILITY}::text))`,
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!host?.localPort) {
-      return { status: "unavailable" };
-    }
-    const { online } = await set(
-      computerUseHostAvailability$,
-      host,
-      nowDate(),
-      signal,
-    );
-    signal.throwIfAborted();
-    if (!online) {
-      return { status: "unavailable" };
-    }
-    if (!host.supportedCapabilities.includes(params.requiredCapability)) {
-      return { status: "unavailable" };
-    }
-    return { status: "allowed", hostId: host.id, localPort: host.localPort };
-  },
-);
-
 function supportsBrowserService(
   host: ComputerUseHostRow,
   params: {
@@ -1159,7 +1096,6 @@ export const resolveBrowserNodeAccess$ = command(
     { get, set },
     params: NodeAccessParams & {
       readonly remoteDesktop?: boolean;
-      readonly ownerSession: boolean;
     },
     signal: AbortSignal,
   ): Promise<
@@ -1184,10 +1120,6 @@ export const resolveBrowserNodeAccess$ = command(
     const [existing] = await get(db$)
       .select({
         id: computerUseHosts.id,
-        deviceAllowed:
-          sql`(${computerAccessAllowed()} OR ${sharedConnection(params)})`.mapWith(
-            pgBooleanDecoder,
-          ),
       })
       .from(computerUseHosts)
       .where(
@@ -1206,17 +1138,13 @@ export const resolveBrowserNodeAccess$ = command(
     if (!existing) {
       return { status: "not_found" };
     }
-    if (!params.ownerSession && !existing.deviceAllowed) {
-      return { status: "device_access_required" };
-    }
-
     const { onlineHosts } = await set(
       availableCommandHosts$,
       {
         orgId: params.orgId,
         userId: params.userId,
         targetHostId: params.targetHostId,
-        ownerSession: params.ownerSession,
+        ownerSession: true,
       },
       now,
       signal,
@@ -1241,11 +1169,10 @@ export const resolveBrowserNodeAccess$ = command(
       return { status: "not_found" };
     }
     const ownerSession =
-      params.ownerSession &&
-      (params.terminal === true ||
-        (host.userId === params.userId &&
-          (!hostTransport(host).managed ||
-            host.supportedCapabilities.includes(NODE_RESOURCES_CAPABILITY))));
+      params.terminal === true ||
+      (host.userId === params.userId &&
+        (!hostTransport(host).managed ||
+          host.supportedCapabilities.includes(NODE_RESOURCES_CAPABILITY)));
     const device = ownerSession
       ? { accessExpiresAt: null }
       : await set(serviceDeadline$, params, host.connectionGeneration, signal);

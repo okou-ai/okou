@@ -22,7 +22,7 @@
     <string name="connector_connect">खाता कनेक्ट करें</string>
     <string name="connector_add">खाता जोड़ें</string>
     <string name="connector_permissions">अनुमतियाँ</string>
-    <string name="connector_permissions_scope">ये अनुमतियाँ इस वर्कस्पेस में इस कनेक्टर के सभी खातों और चैट पर लागू होती हैं।</string>
+    <string name="connector_permissions_scope">इस वर्कस्पेस में इस कनेक्टर के सभी खातों और चैट पर लागू।</string>
     <string name="connector_permissions_read_only">इन अनुमतियों में बदलाव करने के लिए कोई खाता कनेक्ट करें।</string>
     <string name="connector_permissions_search">अनुमतियाँ खोजें</string>
     <string name="connector_permissions_other">अन्य</string>

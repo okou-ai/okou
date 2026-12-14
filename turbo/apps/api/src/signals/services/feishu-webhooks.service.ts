@@ -1,5 +1,3 @@
-import { decryptPersistentSecretValue } from "./crypto.utils";
-import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
 import {
   verifyFeishuEventSignature,
   decryptFeishuEventPayload,
@@ -42,9 +40,7 @@ import {
 import { deliverChannelSharingInvitations$ } from "./artifact-channel-grants.service";
 import {
   fetchFeishuBotInfo,
-  FeishuApiError,
-  resolveFeishuRequestCredentials$,
-  feishuTokenUpdateValues,
+  loadFeishuInstallationContext$,
 } from "../external/feishu-client";
 import { writeDb$ } from "../external/db";
 import { publishUserSignal } from "../external/realtime";
@@ -61,10 +57,7 @@ import { processCanonicalFeishuIngress$ } from "./canonical-feishu-ingress-proce
 import { admitFeishuChatEvent$ } from "./feishu-chat-ingress.service";
 import { handleFeishuModelRecovery$ } from "./feishu-model-recovery.service";
 import {
-  feishuInstallationConfigReadPlan,
-  feishuInstallationConfigFromSecrets,
-  feishuInstallationAvailabilityReadPlan,
-  feishuInstallationEnabledFromRows,
+  loadFeishuInstallationConfig$,
   type FeishuInstallationConfig,
 } from "./feishu-config";
 import type { FeishuInboundMessage } from "./feishu-dispatch.service";
@@ -263,54 +256,15 @@ const ensureInboundBotIdentity$ = command(
     }
     const bot = await tapError(
       (async () => {
-        const inboundInstallationId = args.config.id;
-        const inboundContextSignal = signal;
-        const inboundContextRead = (async () => {
-          const [installation] = await db
-            .select()
-            .from(feishuOrgInstallations)
-            .where(eq(feishuOrgInstallations.id, inboundInstallationId))
-            .limit(1);
-          inboundContextSignal.throwIfAborted();
-          if (!installation) {
-            throw new Error("Bot installation not found");
-          }
-          if (
-            !(await (async () => {
-              const plan = feishuInstallationAvailabilityReadPlan(installation);
-              if (plan.kind === "resolved") {
-                return plan.enabled;
-              }
-              const rows = await db
-                .select(plan.columns)
-                .from(userFeatureSwitches)
-                .where(plan.condition);
-              return feishuInstallationEnabledFromRows(plan.scope, rows);
-            })())
-          ) {
-            throw new FeishuApiError("Lark integration is not enabled", 403);
-          }
-          const credentials = await set(
-            resolveFeishuRequestCredentials$,
-            installation,
-            inboundContextSignal,
-          );
-          if (credentials.refreshedToken) {
-            await db
-              .update(feishuOrgInstallations)
-              .set(feishuTokenUpdateValues(credentials.refreshedToken))
-              .where(eq(feishuOrgInstallations.id, inboundInstallationId));
-            inboundContextSignal.throwIfAborted();
-          }
-          return credentials.context;
-        })();
-        const tenantAccessToken = await (async () => {
-          return (await inboundContextRead).token;
-        })();
+        const { token } = await set(
+          loadFeishuInstallationContext$,
+          { installationId: args.config.id, useWriteDb: true },
+          signal,
+        );
         return await fetchFeishuBotInfo(
           {
             platform: args.config.platform,
-            tenantAccessToken,
+            tenantAccessToken: token,
           },
           signal,
         );
@@ -412,48 +366,6 @@ function validatedFeishuEventEnvelope(
   }
   return { envelope: v2.data };
 }
-
-const loadFeishuWebhookConfig$ = command(
-  async ({ set }, installationId: string, signal: AbortSignal) => {
-    const db = set(writeDb$);
-    const plan = feishuInstallationConfigReadPlan(installationId);
-    const [installation] = await db
-      .select(plan.columns)
-      .from(feishuOrgInstallations)
-      .where(plan.condition)
-      .limit(1);
-    signal.throwIfAborted();
-    if (
-      !installation ||
-      !(await (async () => {
-        const availability =
-          feishuInstallationAvailabilityReadPlan(installation);
-        if (availability.kind === "resolved") {
-          return availability.enabled;
-        }
-        const rows = await db
-          .select(availability.columns)
-          .from(userFeatureSwitches)
-          .where(availability.condition);
-        signal.throwIfAborted();
-        return feishuInstallationEnabledFromRows(availability.scope, rows);
-      })())
-    ) {
-      return null;
-    }
-    const context = { orgId: installation.orgId };
-    const secrets = await Promise.all([
-      decryptPersistentSecretValue(installation.encryptedAppSecret, context),
-      decryptPersistentSecretValue(
-        installation.encryptedVerificationToken,
-        context,
-      ),
-      decryptPersistentSecretValue(installation.encryptedEncryptKey, context),
-    ]);
-    signal.throwIfAborted();
-    return feishuInstallationConfigFromSecrets(installation, secrets);
-  },
-);
 
 const processFeishuArtifactAction$ = command(
   async ({ set }, input: FeishuArtifactSharingAction, signal: AbortSignal) => {
@@ -743,9 +655,10 @@ export const handleFeishuEvents$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<Response> => {
     const params = get(pathParamsOf(feishuEventsContract.post));
     const config = await set(
-      loadFeishuWebhookConfig$,
+      loadFeishuInstallationConfig$,
       params.installationId,
       signal,
+      { useWriteDb: true },
     );
     if (!config || config.installationType === "official") {
       return jsonResponse({ error: "Feishu installation not found" }, 404);

@@ -445,7 +445,7 @@ it("supports --stdin on remote exec and rejects ambiguous or empty input", async
   expect(process.exitCode).toBe(0);
 });
 
-it("shows and manages one Node by its registration ID while ignoring a draining API's group grant", async () => {
+it("shows and manages one Node by its registration ID", async () => {
   vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
   vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
   const root = "http://localhost:3000/api";
@@ -455,14 +455,7 @@ it("shows and manages one Node by its registration ID while ignoring a draining 
     http.get(root + "/run/remote-devices/directory", () => {
       return HttpResponse.json({
         chatThreadId,
-        devices: [
-          ...devices,
-          {
-            ...devices[0],
-            id: "b0000000-0000-4000-8000-000000000001",
-            accessAllowed: true,
-          },
-        ],
+        devices,
       });
     }),
     http.patch(node, async ({ request }) => {

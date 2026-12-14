@@ -28,7 +28,7 @@ import {
   ArtifactCatalogError,
   ArtifactCatalogGrid,
   ArtifactCatalogSkeleton,
-} from "../artifacts-page/artifact-catalog-page.tsx";
+} from "../artifacts-page/artifact-catalog-grid.tsx";
 import { BrowserSessionSidebar } from "./browser-session-sidebar.tsx";
 import { BrowserPresence } from "./browser-presence.tsx";
 import { MailDraftPanel } from "./mail-draft-panel.tsx";
@@ -47,7 +47,7 @@ import { ArtifactDiagramLightbox } from "../components/artifact-diagram-lightbox
 // ---------------------------------------------------------------------------
 // Thread-owned utility sidebar content.
 //
-// The outer ChatThreadSidebarShell owns width, resize, and the responsive
+// The outer PageLayout owns width, resize, and the responsive
 // split. This module chooses among the mutually exclusive bodies and
 // routes Close/Back/fullscreen into the owning thread's `sidebar` signals.
 // ---------------------------------------------------------------------------

@@ -4,14 +4,12 @@ import type { SharedMessage } from "@okouai/api-contracts/contracts/shared-threa
 import { joinAll, onRejection, settle } from "../utils";
 import type { ChatEventRow } from "@okouai/api-contracts/contracts/chat-event-rows";
 import { artifacts } from "@okouai/db/schema/artifact";
-import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { sharedThreads } from "@okouai/db/schema/shared-thread";
 import type { SharedThreadMessageAttachments } from "@okouai/db/jsonb-contracts/shared-thread";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { command, state } from "ccstate";
 
-import { pgBooleanDecoder } from "../../lib/db-structured-result";
 import { isUniqueViolation } from "../../lib/pg-errors";
 import { nowDate } from "../../lib/time";
 import {
@@ -28,20 +26,17 @@ import {
   publishSharedThreadAttachments$,
   type SharedThreadAttachmentCopy,
 } from "./shared-thread-attachments.service";
-import { visibleChatEventPredicate } from "./chat-event-visibility.service";
 import { generateSharedThreadTitle } from "./chat-title.service";
 import {
   projectUserMessageForPublicShare,
   type PublicShareSegment,
 } from "./chat-user-message.service";
 import {
-  canonicalArchivedChatEventContent,
-  canonicalArchivedChatEventError,
-  canonicalArchivedChatEventUserMessage,
-  canonicalChatEventContent,
-  canonicalChatEventUserMessage,
+  canonicalChatEventRowContent,
+  canonicalChatEventRowError,
+  canonicalChatEventRowUserMessage,
 } from "./canonical-chat-event-read.service";
-import { readSharedThreadChatEventHistory$ } from "./chat-event-history.service";
+import { readSelectedThreadEvents$ } from "./chat-event-history.service";
 import {
   type SharedThreadArtifactInput,
   type SharedThreadArtifactPlan,
@@ -82,9 +77,7 @@ type CreateSharedThreadResult =
 interface SharedThreadSourceRow {
   readonly eventType: ChatEventRow["eventType"];
   readonly content: string | null;
-  readonly userMessage: ReturnType<
-    typeof canonicalArchivedChatEventUserMessage
-  >;
+  readonly userMessage: ReturnType<typeof canonicalChatEventRowUserMessage>;
   readonly runId: string | null;
 }
 
@@ -96,53 +89,6 @@ function isShareableEventType(row: ChatEventRow): row is ChatEventRow & {
     row.eventType === "input.automation" ||
     row.eventType === "output.message"
   );
-}
-
-function archivedEventIsVisible(
-  row: ChatEventRow,
-  revokedEventIds: ReadonlySet<string>,
-): boolean {
-  if (revokedEventIds.has(row.id)) {
-    return false;
-  }
-  if (
-    (row.eventType === "input.prompt" ||
-      row.eventType === "input.automation") &&
-    row.runId === null &&
-    row.revokesEventId !== null &&
-    canonicalArchivedChatEventError(row) === null
-  ) {
-    return false;
-  }
-  return true;
-}
-
-function archivedSharedThreadRows(
-  history: readonly ChatEventRow[],
-  selectedEventIds: ReadonlySet<string>,
-): readonly SharedThreadSourceRow[] {
-  const revokedEventIds = new Set(
-    history.flatMap((row) => {
-      return row.revokesEventId === null ? [] : [row.revokesEventId];
-    }),
-  );
-  return history.flatMap((row) => {
-    if (
-      !selectedEventIds.has(row.id) ||
-      !isShareableEventType(row) ||
-      !archivedEventIsVisible(row, revokedEventIds)
-    ) {
-      return [];
-    }
-    return [
-      {
-        eventType: row.eventType,
-        content: canonicalArchivedChatEventContent(row),
-        userMessage: canonicalArchivedChatEventUserMessage(row),
-        runId: row.runId,
-      },
-    ];
-  });
 }
 
 function localIndex(
@@ -163,60 +109,32 @@ function localIndex(
 
 export const loadSelectedChatMessageRows$ = command(
   async (
-    { get, set },
+    { set },
     args: {
       readonly threadId: string;
       readonly selectedEventIds: readonly string[];
     },
     signal: AbortSignal,
   ): Promise<readonly SharedThreadSourceRow[]> => {
-    const database = get(db$);
-    const { threadId, selectedEventIds } = args;
-    const hotSelectedRows = await database
-      .select({
-        id: chatEvents.id,
-        eventType: chatEvents.eventType,
-        content: canonicalChatEventContent(),
-        userMessage: canonicalChatEventUserMessage(),
-        runId: chatEvents.runId,
-        isVisible: sql`COALESCE(
-        ${visibleChatEventPredicate()},
-        false
-      )`.mapWith(pgBooleanDecoder),
-      })
-      .from(chatEvents)
-      .where(
-        and(
-          eq(chatEvents.chatThreadId, threadId),
-          inArray(chatEvents.id, [...selectedEventIds]),
-        ),
-      )
-      .orderBy(asc(chatEvents.seqId));
+    const rows = await set(readSelectedThreadEvents$, args, signal);
     signal.throwIfAborted();
-
-    if (hotSelectedRows.length !== selectedEventIds.length) {
-      const history = await set(
-        readSharedThreadChatEventHistory$,
-        threadId,
-        signal,
-      );
-      return archivedSharedThreadRows(history, new Set(selectedEventIds));
-    }
-
-    return hotSelectedRows.flatMap((row) => {
+    return rows.flatMap((row) => {
+      if (!isShareableEventType(row)) {
+        return [];
+      }
       if (
-        !row.isVisible ||
-        (row.eventType !== "input.prompt" &&
-          row.eventType !== "input.automation" &&
-          row.eventType !== "output.message")
+        row.eventType !== "output.message" &&
+        row.runId === null &&
+        row.revokesEventId !== null &&
+        canonicalChatEventRowError(row) === null
       ) {
         return [];
       }
       return [
         {
           eventType: row.eventType,
-          content: row.content,
-          userMessage: row.userMessage,
+          content: canonicalChatEventRowContent(row),
+          userMessage: canonicalChatEventRowUserMessage(row),
           runId: row.runId,
         },
       ];

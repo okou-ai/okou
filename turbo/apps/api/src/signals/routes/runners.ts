@@ -151,7 +151,7 @@ const heartbeatInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   // retain an earlier observation; stale messages retain the whole row.
   const runnerHostname = body.data.runnerHostname ?? null;
   const currentDate = nowDate();
-  const ingressServiceActive = body.data.ingressServiceActive === true;
+  const { ingressServiceActive } = body.data;
   const snapshotOrder = {
     generation: body.data.snapshotGeneration,
     sequence: body.data.snapshotSequence,

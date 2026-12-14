@@ -870,7 +870,7 @@ Creation, uncertain write recovery, access and confirmed link actions follow
 
 ### Fork from here
 
-When the active workspace enables `chatThreadFork`, show Fork from here on
+Show Fork from here on
 the last persisted text answer of each display turn. While the composer
 restores local drafts, hide Fork and keep other reply actions available.
 Exclude streaming answers, errors and status-only turns. A follow-up during
@@ -878,7 +878,7 @@ a Run starts a separate turn. Keep the original output as the boundary even
 if more messages arrive. Open the [fork composer](composer.md#reply-forks).
 
 Show the verified source above the new chat's first message as
-`Forked from <chat title>` with `fork_right`, even with creation off. Use
+`Forked from <chat title>` with `fork_right`. Use
 the existing trigger style and access rules. Open the exact output and
 highlight it. Keep an unavailable source as a label. Ordinary forwarded
 messages still link to the originating Run.
@@ -997,20 +997,19 @@ contract. Preserve the remaining selection when an event becomes unavailable.
 Preview, Link created, and Manage access follow the shared
 [visibility scope and confirmed link](../shared/components.md#visibility-scope-and-confirmed-link)
 contract used for [artifact sharing and access](artifacts-and-sharing.md#sharing-and-access).
-Preview places Who can view first, followed by the snapshot explanation and
-the selected messages in their conversation order, with sender and readable
-attachment labels. Default to Only me, which allows the snapshot
+Preview places Who can view first, followed by a concise snapshot summary
+(selected messages, attachments, and linked artifacts; new messages are not
+included) and the selected messages in their conversation order, with sender
+and readable attachment labels. Default to Only me, which allows the snapshot
 owner to open the link. Workspace members refers to the source workspace.
 Anyone with the link allows viewing without signing in. Create link publishes
 only the selected content. Future messages never join it.
 
-In Share conversation and Share reply, explain that workspace mentions
-contribute path and skill name text without uploading workspace files.
-Viewers get copies of attachments and eligible artifact files linked anywhere
-in the shared text. Other links stay links. In prompts and feedback notes,
-keep workspace paths and skill names literal. A link inside a workspace
-label or formed by joining the label to adjacent text does not trigger the
-incomplete-preview warning.
+In Share conversation and Share reply, keep workspace paths and skill names
+literal in prompts and feedback notes (workspace files are not uploaded), and
+copy eligible attachments and linked artifact files while keeping other links
+as links. A link inside a workspace label or formed by joining the label to
+adjacent text does not trigger the incomplete-preview warning.
 
 The snapshot encloses chat, project, artifact and template titles in brackets
 and can rewrite links inside them. Keep native titles unadorned and check
@@ -1096,7 +1095,7 @@ created with the [shared compact panel transition](../shared/components.md#motio
 - Use fixtures to compare selection, Preview and Share reply with the public
   projection. Check a reference-only prompt and a mixed prompt with a long
   directory path, skill, quoted note, attachment, linked artifact and ordinary
-  URL. Verify the copy explanation, literal labels and Only me default. At
+  URL. Verify the snapshot summary, literal labels and Only me default. At
   320dp and 200% text in light and dark, check wrapping and scroll access,
   one accessible checkbox per message and no nested link actions.
 - Share a trigger with a long email subject. Check that its final words wrap
@@ -1111,10 +1110,10 @@ created with the [shared compact panel transition](../shared/components.md#motio
   path and as the directory mention `@Reports/artifacts` followed by the text
   `/ab12cd34ef.pdf`. Verify the literal text without a warning in a prompt
   and in a quoted note. Insert an attachment between the prompt parts and
-  check that its filename and the copy explanation remain visible.
+  check that its filename and the snapshot summary remain visible.
 - Put a skill immediately after an uploaded file URL ending in `#`. Check
   that `/review` remains visible without a warning, including in a quoted
-  note. Include a separate artifact link and verify the copy explanation.
+  note. Include a separate artifact link and verify the snapshot summary.
 - Place a project named `Reports/artifacts/ab12cd34ef.pdf` next to a workspace
   label. Check for a warning in both the prompt and a quoted note. Repeat
   with an upload URL containing `/./` and an R2 URL with no port, `:443`
@@ -1633,33 +1632,40 @@ Show a trusted remote-device approval request for this chat in a
 from the current workspace directory, the requested service scope when a
 specific computer service (`Run commands`, `Access files`,
 `Forward any reachable TCP port`, `Remote desktop`, or `Resources`) is
-requested, and the request reason as wrapping text.
-Show the service scope immediately below the device name or loading skeleton so
-the card layout stays stable while the directory loads.
+requested, or the unified Mac access scope summary when the device uses
+unified Mac access, and the request reason as wrapping text.
+Show a URL-declared service scope immediately below the device name or loading
+skeleton so the card layout stays stable while the directory loads; show the
+unified Mac access scope summary above the request reason once the directory
+identifies unified Mac access.
 Show `Allow for 1 hour` and `Cancel` in
 that order. Let actions wrap onto separate rows at narrow widths and large
 font scales. Keep a known device name visible during refresh. During the first
 read, use the shared skeleton delay. Show the failure in the card and read
 again on reopening, foreground return or a device access change.
-Use `Action unavailable` when the device is absent, the requested service is
-denied or unsupported on that device, a connection-level request targets a
-service-scoped device, a service-scoped request targets a device without
-service policies, the request parameters are invalid, or the link uses the
-retired legacy remote-device approval format.
+Use `Action unavailable` when the device is absent, the requested service or
+any unified Mac policy is denied, the requested service is unsupported on that
+device, a connection-level request targets a per-service device, a
+service-scoped request targets a unified Mac device or a device without
+service policies, the request parameters are invalid (including
+`remoteService=mac`), or the link uses the retired legacy remote-device
+approval format.
 Refresh the directory on return to the foreground and when device access
-changes while a card is visible. Evaluate active grants and expiries per
-requested service when service policies exist, or at the connection level
+changes while a card is visible. Evaluate active grants and expiries across
+all unified policies when a device uses unified Mac access, per requested
+service when per-service policies exist, or at the connection level
 otherwise. Use the current grant and expiry to show `Access allowed` or restore
 the approval controls when that grant expires, even while the card stays
-visible; changing a denied service back to ask or allow on another client
+visible; changing a denied policy back to ask or allow on another client
 restores the card on refresh without requiring a reload.
 
 Disable actions while submitting. `Cancel` ends this request in the current
-workspace session. Show `Access allowed` after the server confirms the grant
-and refresh the directory for per-service approvals to reconcile the
-authoritative expiry. When a per-service approval races with an external grant
-or policy change, reconcile against the current directory instead of locking an
-already-allowed request as unavailable.
+workspace session. Keep submitting state active for per-service and unified
+Mac approvals until the authoritative directory refresh settles after
+approval, then show `Access allowed` or send the optional follow-up from
+server truth. When a per-service or unified Mac approval races with an
+external grant or policy change, reconcile against the current directory
+instead of locking an already-allowed request as unavailable.
 Send the optional follow-up in the same chat. When the card finds an existing
 grant and an unsent follow-up, offer `Continue`. Confirm that the matching
 grant is still active before sending. If access expires while checking

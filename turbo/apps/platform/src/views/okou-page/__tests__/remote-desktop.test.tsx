@@ -1,7 +1,5 @@
 import { createCipheriv, createECDH, hkdfSync } from "node:crypto";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   TestNode,
   type TestStream,
@@ -77,11 +75,6 @@ function arrangeDesktop() {
   const nodeId = crypto.randomUUID();
   const ticketExp = Math.floor(now() / 1000) + 300;
   const ready = context.mocks.deferred<() => void>();
-  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-    return respond(200, {
-      enabled: [FeatureSwitchKey.BrowserRemoteDesktop],
-    });
-  });
   context.mocks.api(nodeTunnelContract.openDesktop, ({ respond }) => {
     return respond(200, {
       authorization: {

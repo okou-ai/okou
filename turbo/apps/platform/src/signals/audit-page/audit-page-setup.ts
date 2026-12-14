@@ -35,7 +35,7 @@ export const setupAuditPage$ = command(
       await set(initializeAuditPageFromRoute$, routeSearchParams, signal);
     };
     detach(initialLoad(), Reason.Entrance, "load audit history");
-    set(updatePage$, createElement(AuditHistoryPage), "sidebar");
+    set(updatePage$, createElement(AuditHistoryPage), "custom");
     set(
       updateDocumentTitle$,
       i18n.t(($) => {

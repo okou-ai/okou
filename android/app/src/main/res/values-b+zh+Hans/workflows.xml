@@ -98,7 +98,6 @@
     <string name="workflow_resume_provider">连接 %1$s 后恢复触发。</string>
     <string name="workflow_refresh_failed">未能刷新，继续显示已加载内容。</string>
     <string name="workflow_rule_paused">已暂停</string>
-    <string name="workflow_rule_stays_enabled">保存后沿用当前启用状态。</string>
     <string name="workflow_rule_stays_paused">保存后保持暂停，可以再启用。</string>
     <string name="workflow_rule_timezone">时区 · %1$s</string>
     <string name="workflow_save">保存</string>

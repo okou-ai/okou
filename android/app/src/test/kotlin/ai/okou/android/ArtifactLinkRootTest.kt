@@ -34,6 +34,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.MockResponse
@@ -74,10 +75,11 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
 
         openArtifact(fixture, fixture.checklist.title)
         fixture.checklistBody.lines().forEach { awaitText(it.substringAfter(". ")) }
-        assertEquals(emptyList<String>(), reads)
         try {
+            compose.waitUntil(5_000) { reads == listOf(fixture.checklist.id) }
             compose.onNodeWithContentDescription("More actions").performClick()
-            compose.waitUntil(5_000) { reads.isNotEmpty() }
+            awaitText("Checking access…")
+            assertEquals(listOf(fixture.checklist.id), reads)
             compose.onNodeWithTag("workspace_popup").performKeyInput { pressKey(Key.Escape) }
             compose.onNodeWithContentDescription("Back to artifacts").performClick()
             awaitText(fixture.image.title)
@@ -506,10 +508,6 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         val siteAddress = "https://launch.example.com/"
         app.fixture.commandResponse = { request ->
             when (request.requestUrl?.encodedPath) {
-                "/api/org" ->
-                    jsonResponse(
-                        """{"id":"$workspaceId","name":"Launch team"}""",
-                    )
                 "/api/host/sites/fixture/url" -> {
                     assertEquals("fixture.okou.app", request.requestUrl?.queryParameter("hostname"))
                     val siteId = if (reassigned.get()) fixture.slides.id else fixture.site.id
@@ -642,6 +640,74 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithContentDescription("More actions").performClick()
         awaitText("Copy link")
         compose.onNodeWithText("Manage access").assertDoesNotExist()
+    }
+
+    @Test
+    fun reopeningMenuAndPreviewShowsConfirmedActionsWithoutLoadingWhileRevalidating() {
+        val fixture = ArtifactApiFixture(app.fixture).apply { install() }
+        val previous = app.fixture.commandResponse
+        val reads = AtomicInteger()
+        val releaseSecond = CountDownLatch(1)
+        val releaseThird = CountDownLatch(1)
+        app.fixture.commandResponse = { request ->
+            if (request.path == "/api/artifacts/${fixture.checklist.id}/visibility") {
+                assertEquals("GET", request.method)
+                when (reads.incrementAndGet()) {
+                    1 -> policy(fixture.checklist.id, "private")
+                    2 -> {
+                        check(releaseSecond.await(15, TimeUnit.SECONDS))
+                        policy(fixture.checklist.id, "public")
+                    }
+                    else -> {
+                        check(releaseThird.await(15, TimeUnit.SECONDS))
+                        MockResponse().setResponseCode(404)
+                    }
+                }
+            } else previous(request)
+        }
+
+        try {
+            openArtifact(fixture, fixture.checklist.title)
+            fixture.checklistBody.lines().forEach { awaitText(it.substringAfter(". ")) }
+            compose.waitUntil(5_000) { reads.get() == 1 }
+            compose.waitForIdle()
+
+            // First menu open reuses the prefetched access without a duplicate read.
+            compose.onNodeWithContentDescription("More actions").performClick()
+            awaitText("Copy link")
+            compose.onNodeWithText("Manage access").assertIsDisplayed()
+            compose.onNodeWithText("Checking access…").assertDoesNotExist()
+            assertEquals(1, reads.get())
+            compose.onNodeWithTag("workspace_popup").performKeyInput { pressKey(Key.Escape) }
+
+            // Reopening the menu keeps confirmed actions usable while revalidating in the
+            // background.
+            compose.onNodeWithContentDescription("More actions").performClick()
+            compose.waitUntil(5_000) { reads.get() == 2 }
+            compose.onNodeWithText("Copy link").assertIsDisplayed()
+            compose.onNodeWithText("Checking access…").assertDoesNotExist()
+            releaseSecond.countDown()
+            awaitText("Share link")
+            compose.onNodeWithTag("workspace_popup").performKeyInput { pressKey(Key.Escape) }
+
+            // Leaving and reopening the preview keeps confirmed access while revalidating.
+            compose.onNodeWithContentDescription("Back to artifacts").performClick()
+            awaitText(fixture.checklist.title)
+            compose.onNodeWithText(fixture.checklist.title).performClick()
+            compose.waitUntil(5_000) { reads.get() == 3 }
+            compose.onNodeWithContentDescription("More actions").performClick()
+            compose.onNodeWithText("Share link").assertIsDisplayed()
+            compose.onNodeWithText("Checking access…").assertDoesNotExist()
+
+            // Background revocation clears stale actions immediately.
+            releaseThird.countDown()
+            awaitText("Link access is unavailable.")
+            compose.onNodeWithText("Copy link").assertDoesNotExist()
+            compose.onNodeWithText("Share link").assertDoesNotExist()
+        } finally {
+            releaseSecond.countDown()
+            releaseThird.countDown()
+        }
     }
 
     private fun openArtifact(fixture: ArtifactApiFixture, title: String) {

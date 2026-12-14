@@ -15,10 +15,7 @@ import { mapConcurrent } from "../../lib/map-concurrent";
 import { db$, writeDb$ } from "../external/db";
 import { clerk$ } from "../external/clerk";
 import { findClerkUser } from "../external/clerk-users";
-import {
-  resolveFeishuRequestCredentials$,
-  feishuTokenUpdateValues,
-} from "../external/feishu-client";
+import { resolveFeishuInstallationCredentials$ } from "../external/feishu-client";
 import {
   fetchFeishuArtifactMembers,
   sendFeishuArtifactPrompt,
@@ -121,19 +118,7 @@ export const feishuArtifactSharingCredentials$ = command(
     if (!installation) {
       return null;
     }
-    const credentials = await set(
-      resolveFeishuRequestCredentials$,
-      installation,
-      signal,
-    );
-    if (credentials.refreshedToken) {
-      await set(writeDb$)
-        .update(feishuOrgInstallations)
-        .set(feishuTokenUpdateValues(credentials.refreshedToken))
-        .where(eq(feishuOrgInstallations.id, installation.id));
-      signal.throwIfAborted();
-    }
-    return credentials.context;
+    return set(resolveFeishuInstallationCredentials$, installation, signal);
   },
 );
 

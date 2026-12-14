@@ -113,25 +113,29 @@ so the following rows stay in phase.
 
 ### Running pulse
 
-Use two staggered expanding hollow `Primary` ripples inside the 16 × 16dp slot
-so the running indicator stays visually distinct from the solid 8dp unread dot
-(with no center dot). Maintain at least 3:1 contrast against the adjacent row
-across every frame.
+Use a breathing hollow `Primary` ring with a soft exhale-only outer ripple
+inside the 16 × 16dp slot so the running indicator stays calm and visually
+distinct from the solid 8dp unread dot (with no center dot). Maintain at least
+3:1 contrast against the adjacent row across every frame.
 
-- Run a 2.2s cycle, launching a second ring half a cycle (1.1s) after the
-  first. For each ring's normalized progress `u ∈ [0, 1)`, compute
-  `ease = 1 - (1 - u)^1.35`, expand the radius from 1.9dp to 7.4dp, and taper
-  the stroke width from 1.65dp to 0.85dp.
-- Ramp ring opacity from 0% to 100% over `u ∈ [0, 0.35)` via
-  `sin((u / 0.35) * π / 2)` (770ms), hold full 100% `Primary` opacity across
-  the plateau `u ∈ [0.35, 0.58]` (506ms), and decay from 100% to 0% over
-  `u ∈ (0.58, 1)` via `cos(((u - 0.58) / 0.42) * π / 2)` (924ms). At the
-  weakest handoff crossover (`u ≈ 0.227` / `0.727`), at least one ring remains
-  above 85% `Primary` opacity with clear radial separation and a hollow center
-  on every frame.
+- Run a 2.4s cycle driven by an asymmetric cosine breathing envelope `b(u)` for
+  normalized progress `u ∈ [0, 1)`: inhale over `u ∈ [0, 0.42)` (1008ms) via
+  `0.5 - 0.5 * cos((u / 0.42) * π)` and exhale over `u ∈ [0.42, 1)` (1392ms)
+  via `0.5 + 0.5 * cos(((u - 0.42) / 0.58) * π)`.
+- Draw the always-visible inner hollow ring on top, breathing its radius
+  between 2.95dp and 3.75dp (`2.95 + 0.80 * b`) with a 1.58dp stroke and
+  modulating `Primary` opacity between 88% and 100% (`0.88 + 0.12 * b`). This
+  keeps the center strictly hollow and maintains at least 3:1 contrast across
+  every palette and row state on every frame.
+- During the exhale window `u ∈ [0.36, 0.94)` (1392ms), emit one soft outer
+  hollow ripple beneath the inner ring for `p = (u - 0.36) / 0.58` and
+  `ease = 1 - (1 - p)^1.6`: expand the radius from 3.80dp to 7.40dp, taper the
+  stroke from 1.15dp to 0.73dp, and fade opacity `0% → 46% → 0%` via
+  `0.46 * sin(p * π)`. Leave `u ∈ [0, 0.36)` and `u ∈ [0.94, 1)` free of any
+  outer ripple so each breath includes a quiet inhale and rest interval.
 
-Use a shared 2.2s clock, offset adjacent rows by 200ms and repeat the phase
-every 11 rows. Play while the app is in foreground and the mark in view.
+Use a shared 2.4s clock, offset adjacent rows by 200ms and repeat the phase
+every 12 rows. Play while the app is in foreground and the mark in view.
 Scrolling and refresh keep the clock and row geometry. Reduced motion shows two
 static concentric hollow `Primary` rings (inner 3.2dp radius, 1.60dp stroke at
 100% opacity; outer 6.1dp radius, 1.15dp stroke at 50% opacity) with no center
@@ -618,18 +622,19 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
   remains reachable from More when Update takes the first slot.
 - Start a Run in a chat with an unread result. Verify the running chat
   leaves Unread and can reappear when the next eligible result arrives.
-- Compare adjacent running and unread chats. Check that the expanding hollow
-  concentric `Primary` ripples stay visibly distinct from the solid unread dot
-  throughout the 2.2s cycle, with no center dot and clean ring separation.
-  Verify the same indicator on a collapsed Project with only running chats, and
-  verify that the active conversation row keeps the hollow four-petal Okou
-  mark.
-- Check the chat-list running ripples on ordinary and selected rows in every
+- Compare adjacent running and unread chats. Check that the breathing hollow
+  `Primary` ring and its exhale-only outer ripple stay visibly distinct from
+  the solid unread dot throughout the 2.4s cycle, with no center dot, a quiet
+  inhale and rest interval without an outer ripple, and clean ring separation
+  during exhale. Verify the same indicator on a collapsed Project with only
+  running chats, and verify that the active conversation row keeps the hollow
+  four-petal Okou mark.
+- Check the chat-list running indicator on ordinary and selected rows in every
   light and dark palette, including hover and press feedback. Measure at least
-  3:1 contrast on the strongest active ring against the adjacent row across
-  ring birth, handoff crossover, plateau, half-cycle swap, and 2.2s cycle wrap.
-  With reduced motion, verify the two static concentric hollow rings stay still
-  with a hollow center.
+  3:1 contrast on the inner breathing ring against the adjacent row across
+  inhale trough, mid-inhale, exhale ripple launch, inhale peak, exhale ripple
+  peak, rest, and 2.4s cycle wrap. With reduced motion, verify the two static
+  concentric hollow rings stay still with a hollow center.
 - Use Mark all read with an eligible unread chat in a collapsed Project.
   Verify a single workspace submission, an updated list after refresh,
   and one failure message if the workspace write fails.

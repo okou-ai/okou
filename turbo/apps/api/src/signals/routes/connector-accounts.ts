@@ -1,3 +1,4 @@
+import { reconcileAccountBoundAutomationWatches$ } from "../services/automation-event-watch-lifecycle.service";
 import { command, computed } from "ccstate";
 import {
   connectorAccountTargetKey,
@@ -14,7 +15,7 @@ import { writeDb$ } from "../external/db";
 import { setResHeader$ } from "../context/hono";
 import { connectorOAuthCompletionReceipt } from "../services/connector-oauth-completion.service";
 import type { RouteEntry } from "../route-entry";
-import { bestEffort, settle } from "../utils";
+import { settle } from "../utils";
 import {
   connectorAccount,
   connectorAccountDeletionImpact,
@@ -23,7 +24,6 @@ import {
   connectorAccountsByIds,
   renameConnectorAccount$,
   setDefaultConnectorAccount$,
-  setDefaultGoogleFormsAccount$,
 } from "../services/connector-account-lifecycle.service";
 import { publishConnectorRuntimeSyncWakeups$ } from "../services/connector-runtime-wakeup.service";
 import {
@@ -31,10 +31,6 @@ import {
   deleteBuiltinConnectorAccountAndPublish$,
 } from "../services/connector-data.service";
 import { deleteCustomConnectorAccountAndPublish$ } from "../services/custom-connector.service";
-import { reconcileGmailWatchesForUser$ } from "../services/gmail-automation-watch.service";
-import { reconcileGoogleCalendarWatchesForUser$ } from "../services/google-calendar-automation-watch.service";
-import { reconcileGoogleFormsWatchesForUser$ } from "../services/google-forms-automation-watch.service";
-import { reconcileGoogleMeetSubscriptionsForUser$ } from "../services/google-meet-automation-watch.service";
 
 function targetFromQuery(
   query: ConnectorAccountTarget,
@@ -317,19 +313,7 @@ const setDefaultInner$ = command(
       return notFound("Connector account not found");
     }
     set(writeDb$);
-    const updatedAt =
-      request.target.kind === "builtin" &&
-      request.target.connectorSlug === "google-forms"
-        ? await set(
-            setDefaultGoogleFormsAccount$,
-            {
-              orgId: request.orgId,
-              userId: request.userId,
-              connectionId: request.connectionId,
-            },
-            signal,
-          )
-        : await set(setDefaultConnectorAccount$, request, signal);
+    const updatedAt = await set(setDefaultConnectorAccount$, request, signal);
     if (updatedAt instanceof Date) {
       await set(
         publishConnectorRuntimeSyncWakeups$,
@@ -347,40 +331,18 @@ const setDefaultInner$ = command(
     if (!updatedAt) {
       return notFound("Connector account not found");
     }
-    if (
-      body.data.target.kind === "builtin" &&
-      (body.data.target.connectorSlug === "gmail" ||
-        body.data.target.connectorSlug === "google-calendar" ||
-        body.data.target.connectorSlug === "google-forms" ||
-        body.data.target.connectorSlug === "google-meet")
-    ) {
-      await bestEffort(
-        body.data.target.connectorSlug === "gmail"
-          ? set(
-              reconcileGmailWatchesForUser$,
-              { orgId: auth.orgId, userId: auth.userId },
-              signal,
-            )
-          : body.data.target.connectorSlug === "google-calendar"
-            ? set(
-                reconcileGoogleCalendarWatchesForUser$,
-                { orgId: auth.orgId, userId: auth.userId },
-                signal,
-              )
-            : body.data.target.connectorSlug === "google-forms"
-              ? set(
-                  reconcileGoogleFormsWatchesForUser$,
-                  { orgId: auth.orgId, userId: auth.userId },
-                  signal,
-                )
-              : set(
-                  reconcileGoogleMeetSubscriptionsForUser$,
-                  { orgId: auth.orgId, userId: auth.userId },
-                  signal,
-                ),
+    if (body.data.target.kind === "builtin") {
+      await set(
+        reconcileAccountBoundAutomationWatches$,
+        {
+          orgId: auth.orgId,
+          userId: auth.userId,
+          connectorSlug: body.data.target.connectorSlug,
+        },
         signal,
       );
     }
+
     return {
       status: 200 as const,
       body: {

@@ -5,7 +5,8 @@ import { gunzip } from "node:zlib";
 import type { ChatEventRow } from "@okouai/api-contracts/contracts/chat-event-rows";
 import { CURRENT_CHAT_EVENT_SCHEMA_VERSION } from "@okouai/api-contracts/contracts/chat-event-schema-version";
 import { command } from "ccstate";
-import { and, asc, eq, gt, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatEventSnapshots } from "@okouai/db/schema/chat-event-snapshot";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
@@ -21,8 +22,24 @@ import { chatEventRowFromDbRow } from "./chat-event-row-read.service";
 
 const gunzipAsync = promisify(gunzip);
 
+const chatEventRowSelection = {
+  id: chatEvents.id,
+  chatThreadId: chatEvents.chatThreadId,
+  runId: chatEvents.runId,
+  revokesEventId: chatEvents.revokesEventId,
+  eventType: chatEvents.eventType,
+  payload: chatEvents.payload,
+  failureReason: chatEvents.failureReason,
+  contextType: chatEvents.contextType,
+  contextId: chatEvents.contextId,
+  runEventSequenceNumber: chatEvents.runEventSequenceNumber,
+  runEventId: chatEvents.runEventId,
+  seqId: chatEvents.seqId,
+  createdAt: chatEvents.createdAt,
+} as const;
+
 /** Shared-thread reader: capture the SQL snapshot before downloading immutable bytes. */
-export const readSharedThreadChatEventHistory$ = command(
+const readSharedThreadChatEventHistory$ = command(
   async (
     { get },
     chatThreadId: string,
@@ -55,21 +72,7 @@ export const readSharedThreadChatEventHistory$ = command(
       .limit(1)
       .as("shared_history_head");
     const tail = db
-      .select({
-        id: chatEvents.id,
-        chatThreadId: chatEvents.chatThreadId,
-        runId: chatEvents.runId,
-        revokesEventId: chatEvents.revokesEventId,
-        eventType: chatEvents.eventType,
-        payload: chatEvents.payload,
-        failureReason: chatEvents.failureReason,
-        contextType: chatEvents.contextType,
-        contextId: chatEvents.contextId,
-        runEventSequenceNumber: chatEvents.runEventSequenceNumber,
-        runEventId: chatEvents.runEventId,
-        seqId: chatEvents.seqId,
-        createdAt: chatEvents.createdAt,
-      })
+      .select(chatEventRowSelection)
       .from(chatEvents)
       .where(
         and(
@@ -132,6 +135,59 @@ export const readSharedThreadChatEventHistory$ = command(
       },
     );
     return [...snapshot, ...captured.tail];
+  },
+);
+
+const revoker = alias(chatEvents, "revoker");
+
+export const readSelectedThreadEvents$ = command(
+  async (
+    { get, set },
+    {
+      threadId,
+      selectedEventIds,
+    }: {
+      readonly threadId: string;
+      readonly selectedEventIds: readonly string[];
+    },
+    signal: AbortSignal,
+  ) => {
+    // A revocation can be outside the selection. Each event has at most one
+    // revoker, so this join preserves the count used to detect missing rows.
+    const selected = await get(db$)
+      .select({ row: chatEventRowSelection, revokedBy: revoker.id })
+      .from(chatEvents)
+      .leftJoin(revoker, eq(revoker.revokesEventId, chatEvents.id))
+      .where(
+        and(
+          eq(chatEvents.chatThreadId, threadId),
+          inArray(chatEvents.id, [...selectedEventIds]),
+        ),
+      )
+      .orderBy(asc(chatEvents.seqId));
+    signal.throwIfAborted();
+    if (selected.length === selectedEventIds.length) {
+      return selected.flatMap(({ row, revokedBy }) => {
+        return revokedBy === null ? [chatEventRowFromDbRow(row)] : [];
+      });
+    }
+
+    const history = await set(
+      readSharedThreadChatEventHistory$,
+      threadId,
+      signal,
+    );
+    signal.throwIfAborted();
+    const requested = new Set(selectedEventIds);
+    const revoked = new Set<string>();
+    for (const row of history) {
+      if (row.revokesEventId !== null) {
+        revoked.add(row.revokesEventId);
+      }
+    }
+    return history.filter((row) => {
+      return requested.has(row.id) && !revoked.has(row.id);
+    });
   },
 );
 

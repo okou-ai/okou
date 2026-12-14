@@ -56,16 +56,6 @@ const antigravityAiCodeShadowPermission = {
   description: "Use Antigravity AI Code shadow read endpoints.",
 } as const;
 
-const STRICT_DENIED_MODEL_PROVIDER_PERMISSIONS = {
-  antigravity: [
-    antigravityCloudCodeExtendedPermission.name,
-    antigravityAiCodeShadowPermission.name,
-  ],
-  "codex-oauth-token": ["codex:api-broad"],
-  "claude-code-oauth-token": [],
-  "openrouter-codex": [],
-} as const satisfies Record<FirewallSupportedProvider, readonly string[]>;
-
 const MODEL_PROVIDER_FIREWALL_PROVIDER_CONFIGS = {
   "claude-code-oauth-token": {
     framework: "claude-code",
@@ -214,15 +204,19 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
         ],
       },
     ],
-    defaultPolicies: { unknownPolicy: "deny" },
+    defaultPolicies: {
+      unknownPolicy: "deny",
+      deny: [
+        antigravityCloudCodeExtendedPermission.name,
+        antigravityAiCodeShadowPermission.name,
+      ],
+    },
     placeholders: {
       [ANTIGRAVITY_FIREWALL_SECRET]:
         MODEL_PROVIDER_ENV_PLACEHOLDERS.ANTIGRAVITY_ACCESS_TOKEN,
     },
   },
-  // Personal ChatGPT subscription: codex:api covers the minimal Codex runtime
-  // allowlist; codex:api-broad preserves legacy GET/POST backend-api access
-  // unless strictModelProviderFirewall denies it per run.
+  // Only minimal runtime requests are allowed. Explicit denials also cover older Runner catalogs.
   "codex-oauth-token": {
     name: "model-provider:codex-oauth-token",
     apis: [
@@ -264,9 +258,7 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
         permissions: [],
       },
     ],
-    defaultPolicies: {
-      unknownPolicy: "deny",
-    },
+    defaultPolicies: { deny: ["codex:api-broad"], unknownPolicy: "deny" },
     placeholders: {
       CHATGPT_ACCESS_TOKEN:
         MODEL_PROVIDER_ENV_PLACEHOLDERS.CHATGPT_ACCESS_TOKEN,
@@ -281,15 +273,6 @@ function isFirewallSupported(
   type: ModelProviderType,
 ): type is FirewallSupportedProvider {
   return type in MODEL_PROVIDER_FIREWALL_CONFIGS;
-}
-
-export function getStrictDeniedModelProviderPermissions(
-  type: ModelProviderType,
-): readonly string[] {
-  if (!isFirewallSupported(type)) {
-    return [];
-  }
-  return STRICT_DENIED_MODEL_PROVIDER_PERMISSIONS[type];
 }
 
 /**

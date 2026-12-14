@@ -2,6 +2,8 @@
 <resources>
     <string name="chat_attachments">Anhänge</string>
     <string name="chat_attachment_photos">Fotos und Videos</string>
+    <string name="chat_attachment_take_photo">Foto aufnehmen</string>
+    <string name="chat_attachment_camera_unavailable">Kamera-App konnte nicht geöffnet werden</string>
     <string name="chat_attachment_files">Dateien</string>
     <string name="chat_attachment_count">Anzahl der Anhänge %1$d</string>
     <string name="chat_attachment_done">Fertig</string>

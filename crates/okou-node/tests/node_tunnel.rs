@@ -1438,3 +1438,227 @@ async fn managed_direct_sessions_bind_member_and_service_on_open_http_and_renewa
     assert!(client.closed().await);
     assert_eq!(task.await.unwrap(), "access_revoked");
 }
+
+#[tokio::test]
+async fn loopback_only_ticket_is_rejected_on_relay_and_webrtc_http_requests() {
+    use okou_node::node::session::{self, LinkKind};
+
+    let node = start_node().await;
+    let remote_ticket = ticket(&["svc:meta"]);
+    let loopback_ticket = link_ticket(&["svc:meta"], "loopback");
+
+    for kind in [
+        LinkKind::Relay {
+            managed: None,
+            colo: None,
+            country: None,
+        },
+        LinkKind::WebRtc { managed: None },
+    ] {
+        let (io, peer) = tokio::io::duplex(65536);
+        let task = tokio::spawn(session::run(peer, node.ctx.clone(), kind));
+        let mut client = Client::over(io).await;
+        assert!(matches!(
+            client.hello(&remote_ticket, "cli").await,
+            Control::Welcome { .. }
+        ));
+
+        let denied = client
+            .http(
+                "svc:meta",
+                format!("GET /v1/meta HTTP/1.1\r\nAuthorization: Bearer {loopback_ticket}\r\n\r\n"),
+            )
+            .await;
+        assert!(denied.starts_with("HTTP/1.1 403"), "{denied}");
+        assert!(denied.contains("policy_denied"), "{denied}");
+
+        let allowed = client
+            .http(
+                "svc:meta",
+                format!("GET /v1/meta HTTP/1.1\r\nAuthorization: Bearer {remote_ticket}\r\n\r\n"),
+            )
+            .await;
+        assert!(allowed.starts_with("HTTP/1.1 200"), "{allowed}");
+
+        drop(client);
+        let _ = task.await;
+    }
+}
+
+#[tokio::test]
+async fn fs_read_flushes_416_and_rejects_fifo_without_hanging() {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+
+    let node = start_node().await;
+    let dir = tempfile::tempdir().unwrap();
+    let file_path = dir.path().join("sample.txt");
+    std::fs::write(&file_path, b"hello").unwrap();
+    let fs_ticket = ticket(&["svc:fs"]);
+
+    let unsatisfiable = direct_http(
+        node.port,
+        &format!(
+            "GET /v1/fs/read?path={} HTTP/1.1\r\nAuthorization: Bearer {fs_ticket}\r\nRange: bytes=99-100\r\n\r\n",
+            file_path.display()
+        ),
+    )
+    .await;
+    assert!(unsatisfiable.starts_with("HTTP/1.1 416"), "{unsatisfiable}");
+    assert!(
+        unsatisfiable.contains("Content-Range: bytes */5"),
+        "{unsatisfiable}"
+    );
+
+    let fifo_path = dir.path().join("pipe.fifo");
+    let c_fifo = CString::new(fifo_path.as_os_str().as_bytes()).unwrap();
+    // SAFETY: `c_fifo` is a valid NUL-terminated path for creating a test FIFO.
+    assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
+
+    let fifo_resp = tokio::time::timeout(
+        Duration::from_secs(2),
+        direct_http(
+            node.port,
+            &format!(
+                "GET /v1/fs/read?path={} HTTP/1.1\r\nAuthorization: Bearer {fs_ticket}\r\n\r\n",
+                fifo_path.display()
+            ),
+        ),
+    )
+    .await
+    .expect("fs_read must not hang on a FIFO");
+    assert!(fifo_resp.starts_with("HTTP/1.1 400"), "{fifo_resp}");
+    assert!(fifo_resp.contains("Path is not a file"), "{fifo_resp}");
+}
+
+#[tokio::test]
+async fn http_handlers_return_400_and_413_for_malformed_or_oversized_bodies() {
+    let node = start_node().await;
+    let dir = tempfile::tempdir().unwrap();
+    let write_path = dir.path().join("out.bin");
+    let all_ticket = ticket(&["svc:meta", "svc:fs", "svc:exec"]);
+
+    let bad_len = direct_http(
+        node.port,
+        &format!(
+            "PUT /v1/meta/workspaces HTTP/1.1\r\nAuthorization: Bearer {all_ticket}\r\nContent-Length: nope\r\n\r\n"
+        ),
+    )
+    .await;
+    assert!(bad_len.starts_with("HTTP/1.1 400"), "{bad_len}");
+
+    let too_large_meta = direct_http(
+        node.port,
+        &format!(
+            "PUT /v1/meta/workspaces HTTP/1.1\r\nAuthorization: Bearer {all_ticket}\r\nContent-Length: 99999999\r\n\r\n"
+        ),
+    )
+    .await;
+    assert!(
+        too_large_meta.starts_with("HTTP/1.1 413"),
+        "{too_large_meta}"
+    );
+
+    let too_large_exec = direct_http(
+        node.port,
+        &format!(
+            "POST /v1/exec HTTP/1.1\r\nAuthorization: Bearer {all_ticket}\r\nUpgrade: okou-exec/1\r\nConnection: Upgrade\r\nContent-Length: 99999999\r\n\r\n"
+        ),
+    )
+    .await;
+    assert!(
+        too_large_exec.starts_with("HTTP/1.1 413"),
+        "{too_large_exec}"
+    );
+
+    for bad_chunked in ["+5\r\nhello\r\n0\r\n\r\n", "5\r\nhelloJUNK\r\n0\r\n\r\n"] {
+        let resp = direct_http(
+            node.port,
+            &format!(
+                "PUT /v1/fs/write?path={} HTTP/1.1\r\nAuthorization: Bearer {all_ticket}\r\nTransfer-Encoding: chunked\r\n\r\n{bad_chunked}",
+                write_path.display()
+            ),
+        )
+        .await;
+        assert!(resp.starts_with("HTTP/1.1 400"), "{resp}");
+    }
+    assert!(!write_path.exists());
+}
+
+#[tokio::test]
+async fn argv_exec_timeout_and_backpressured_stdin_complete_cleanly() {
+    let node = start_node().await;
+    let exec_ticket = ticket(&["svc:exec"]);
+    let mut client = Client::connect(node.port).await;
+    client.hello(&exec_ticket, "cli").await;
+
+    // 1. Timeout sends SIGTERM and reports timed_out cleanly.
+    let pending = start_exec(
+        &mut client,
+        &exec_ticket,
+        json!({ "argv": ["/bin/sh", "-c", "sleep 10"], "timeoutMs": 150 }),
+    )
+    .await;
+    let messages = tokio::time::timeout(
+        Duration::from_secs(5),
+        read_exec_messages(&mut client, pending),
+    )
+    .await
+    .expect("timed-out argv exec should exit promptly");
+    let exit: exec_codec::ExitPayload =
+        serde_json::from_slice(&messages.last().unwrap().1).unwrap();
+    assert!(exit.timed_out);
+    assert_eq!(exit.signal.as_deref(), Some("TERM"));
+
+    // 2. Streaming > STDIN_BUFFER_BYTES (1 MiB) through `cat` must not deadlock on backpressure.
+    let pending = start_exec(&mut client, &exec_ticket, json!({ "argv": ["/bin/cat"] })).await;
+    let stream = client.active.take().unwrap();
+    let (mut reader, mut writer) = tokio::io::split(stream);
+    let total_chunks = 48usize;
+    let chunk_len = 32 * 1024usize;
+    let total_bytes = total_chunks * chunk_len;
+
+    let writer_task = tokio::spawn(async move {
+        for i in 0..total_chunks {
+            let chunk = vec![(i % 251) as u8; chunk_len];
+            let frame = exec_codec::encode(exec_codec::STDIN, &chunk);
+            writer.write_all(&frame).await.unwrap();
+        }
+        writer
+            .write_all(&exec_codec::encode(exec_codec::STDIN_EOF, b""))
+            .await
+            .unwrap();
+        writer.flush().await.unwrap();
+    });
+
+    let mut decoder = exec_codec::Decoder::default();
+    decoder.push(&pending);
+    let mut received = 0usize;
+    let mut exit_payload = None;
+    let mut buf = vec![0u8; 64 * 1024];
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            while let Some((msg_type, payload)) = decoder.next_message().unwrap() {
+                match msg_type {
+                    exec_codec::STDOUT => received += payload.len(),
+                    exec_codec::EXIT => {
+                        exit_payload = Some(
+                            serde_json::from_slice::<exec_codec::ExitPayload>(&payload).unwrap(),
+                        );
+                        return;
+                    }
+                    _ => {}
+                }
+            }
+            let n = reader.read(&mut buf).await.unwrap();
+            assert_ne!(n, 0, "unexpected EOF before EXIT");
+            decoder.push(&buf[..n]);
+        }
+    })
+    .await
+    .expect("large backpressured stdin exec should complete without deadlock");
+
+    writer_task.await.unwrap();
+    assert_eq!(received, total_bytes);
+    assert_eq!(exit_payload.unwrap().code, Some(0));
+}

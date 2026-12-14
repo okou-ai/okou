@@ -2,8 +2,6 @@ import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-di
 import { mockRelayNode } from "../../../__tests__/node-tunnel-fixture.ts";
 import userEvent from "@testing-library/user-event";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import {
@@ -137,14 +135,6 @@ test("chat-run-history-003 an active answer has one work label and thinking cont
 });
 test("live work history expands inline even when diagnostics are unavailable", async () => {
   const run = crypto.randomUUID();
-  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-    return respond(200, {
-      enabled: [
-        FeatureSwitchKey.LiveAgentContext,
-        FeatureSwitchKey.SandboxNode,
-      ],
-    });
-  });
   let requestedRun: string | undefined;
   context.mocks.api(
     nodeTunnelContract.openAgentContext,
@@ -342,14 +332,6 @@ test("chat-run-history-023 the submitted markup is literal text next to its answ
 });
 
 function mockLiveDiagnostics(diagnostics: LiveRunDiagnostics) {
-  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-    return respond(200, {
-      enabled: [
-        FeatureSwitchKey.LiveAgentContext,
-        FeatureSwitchKey.SandboxNode,
-      ],
-    });
-  });
   mockRelayNode(context, {
     nodeId: crypto.randomUUID(),
     fs: () => {

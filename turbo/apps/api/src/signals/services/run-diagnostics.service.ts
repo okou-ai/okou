@@ -1,39 +1,16 @@
 import { RUN_DIAGNOSTICS_RETENTION_MS } from "@okouai/api-contracts/validators/run-diagnostics";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { runDiagnostics } from "@okouai/db/schema/run-diagnostic";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { command } from "ccstate";
 import { and, eq, gt, inArray, lte } from "drizzle-orm";
 import { now } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
-import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
-
-export const diagnosticsEnabled$ = command(
-  async ({ set }, orgId: string, userId: string, signal: AbortSignal) => {
-    const switches = await set(
-      loadUserFeatureSwitchContext$,
-      orgId,
-      userId,
-      signal,
-    );
-    signal.throwIfAborted();
-    return (
-      isFeatureEnabled(FeatureSwitchKey.LiveAgentContext, switches) &&
-      isFeatureEnabled(FeatureSwitchKey.SandboxNode, switches)
-    );
-  },
-);
-
 export const readDiagnostics$ = command(
   async (
-    { get, set },
+    { get },
     args: { orgId: string; userId: string; threadId: string; runIds: string[] },
     signal: AbortSignal,
   ) => {
-    if (!(await set(diagnosticsEnabled$, args.orgId, args.userId, signal))) {
-      return null;
-    }
     signal.throwIfAborted();
     const runs = await get(db$)
       .select({

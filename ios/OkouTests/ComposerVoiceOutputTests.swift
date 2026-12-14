@@ -10,18 +10,17 @@ final class ComposerVoiceOutputTests: XCTestCase {
   func testSendRecordingSubmitsVoiceClipWithExistingDraft() async throws {
     let clipRead = expectation(description: "The uploaded clip file URL was delivered")
     let fixture = VoiceComposerFixture(clipRead: clipRead)
-    fixture.state.value.withLock { $0.recordAsMessage = true }
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let capture = VoiceCaptureFixture()
-    let composer = fixture.composer(root: root, capture: capture)
+    let composer = fixture.composer(root: root, capture: capture, allowsVoiceMessages: true)
     defer { composer.close() }
     composer.text = "Existing draft"
     let window = try await mountVoiceEditor(composer)
     defer { unmount(window) }
 
     let voice = try XCTUnwrap(composer.voice)
-    await voice.start(choosesOutput: true)
+    await voice.start()
     capture.speak(seconds: 16)
     var submitted: ChatDraftDocument?
     await voice.finish(asAudio: true) { submitted = composer.document }

@@ -1,5 +1,49 @@
 # Changelog
 
+## [11.21.2](https://github.com/okou-ai/okou/compare/cli-v11.21.1...cli-v11.21.2) (2026-12-14)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/core bumped to 8.957.2
+    * @okouai/pi-agent-runtime bumped to 1.55.14
+
+## [11.21.1](https://github.com/okou-ai/okou/compare/cli-v11.21.0...cli-v11.21.1) (2026-12-13)
+
+
+### Refactoring
+
+* remove expired deployment compatibility ([#56146](https://github.com/okou-ai/okou/issues/56146)) ([d05d19f](https://github.com/okou-ai/okou/commit/d05d19f420b854cef3db8d0b7f3bef2b66f84bb0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.33.1
+    * @okouai/core bumped to 8.957.1
+    * @okouai/pi-agent-runtime bumped to 1.55.13
+
+## [11.21.0](https://github.com/okou-ai/okou/compare/cli-v11.20.0...cli-v11.21.0) (2026-12-13)
+
+
+### Features
+
+* **cli:** show remote host status, latency and sharing details ([#56102](https://github.com/okou-ai/okou/issues/56102)) ([fbcf2bb](https://github.com/okou-ai/okou/commit/fbcf2bb53b06dfd44f0a04ede12f155ff5ed24d0))
+* delegate revocable service-scoped node pipes and enable webrtc in beta ([#56085](https://github.com/okou-ai/okou/issues/56085)) ([26cf15b](https://github.com/okou-ai/okou/commit/26cf15bf054c2ea904d8734c84633cf69b219382))
+* unify agent access on mac desktop across chats and device settings ([#56098](https://github.com/okou-ai/okou/issues/56098)) ([228e2fa](https://github.com/okou-ai/okou/commit/228e2fa8e485ec794a726713b30bea7d373abb33))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.33.0
+    * @okouai/core bumped to 8.957.0
+    * @okouai/pi-agent-runtime bumped to 1.55.12
+
 ## [11.20.0](https://github.com/okou-ai/okou/compare/cli-v11.19.0...cli-v11.20.0) (2026-12-13)
 
 

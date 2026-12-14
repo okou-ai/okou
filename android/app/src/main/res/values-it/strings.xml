@@ -148,6 +148,7 @@
     <string name="chat_remote_service_forward">Inoltra qualsiasi porta TCP raggiungibile</string>
     <string name="chat_remote_service_desktop">Desktop remoto</string>
     <string name="chat_remote_service_resources">Risorse</string>
+    <string name="chat_remote_mac_access_scope">In tutte le tue chat, l’agente può eseguire comandi, accedere ai file e alla rete, controllare questo Mac e vedere l’utilizzo delle risorse.</string>
     <string name="chat_remote_authorization_unavailable">Questo link di accesso remoto non è più valido. Chiedi a Okou di richiedere l’accesso al dispositivo remoto.</string>
     <string name="chat_remote_allow">Consenti per 1 ora</string>
     <string name="chat_remote_checking">Verifica della richiesta…</string>

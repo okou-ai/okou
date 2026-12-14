@@ -115,8 +115,8 @@ mode to the app and system bars.
   for primary text and `OnSurfaceVariant` for supporting copy. Use `Primary`
   for unread, running, update-available, upload, and loading indicators.
   The [chat-list running pulse](../features/inbox.md#running-pulse) shares the
-  `Primary` role with the unread dot and uses expanding hollow concentric
-  ripples to distinguish the two states, while the
+  `Primary` role with the unread dot and uses a breathing hollow ring with an
+  exhale ripple to distinguish the two states, while the
   [conversation activity row](../features/conversation.md#activity-and-stop)
   uses a hollow four-petal Okou mark. Use
   `Error` for actionable account or authorization errors, field or upload
@@ -699,7 +699,7 @@ visible label or parent semantics.
 | Use                                                                            | Symbol                                                                                       |
 | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
 | Filter, Search, Settings, More                                                 | `filter_list`, `search`, `settings`, `more_horiz`                                            |
-| Insert, Photo/video, File, Remove                                              | `add`, `image`, `folder`, `close`                                                            |
+| Insert, Photo/video, Take photo, File, Remove                                  | `add`, `image`, `photo_camera`, `folder`, `close`                                            |
 | Back, New chat, Send, Latest, Source chat                                      | `arrow_back`, `edit_square`, `arrow_upward`, `arrow_downward`, `arrow_forward`               |
 | Archive/Unarchive, Pin/Unpin, Mute/Unmute, Mark all read                       | `archive`, `unarchive`, `keep`, `keep_off`, `notifications_off`, `notifications`, `done_all` |
 | Read and unread actions                                                        | `mark_chat_read`, `mark_chat_unread`                                                         |

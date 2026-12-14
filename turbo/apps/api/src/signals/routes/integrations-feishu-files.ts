@@ -23,7 +23,6 @@ import {
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatFeishuContext } from "@okouai/db/schema/chat-feishu-context";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
-import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
 
 import { sanitizeArtifactFilename } from "../../lib/file-url";
 import { inferMimetype } from "../../lib/mimetype";
@@ -31,20 +30,17 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, queryOf } from "../context/request";
 import {
+  deliverFeishuMessage$,
   downloadFeishuMessageResource$,
   FeishuApiError,
   feishuFileUploadForm,
-  feishuTokenUpdateValues,
+  loadFeishuInstallationContext$,
   parseFeishuFileUploadResponse,
   readFeishuResponseJson,
-  resolveFeishuRequestCredentials$,
+  type FeishuMessageDelivery,
   type FeishuOutboundMessage,
 } from "../external/feishu-client";
-import { db$, writeDb$ } from "../external/db";
-import {
-  deliverFeishuMessage$,
-  type FeishuMessageDelivery,
-} from "../services/feishu-message-delivery.service";
+import { db$ } from "../external/db";
 import {
   downloadS3Buffer,
   generatePresignedPutUrl,
@@ -54,10 +50,6 @@ import {
   allocateUploadedArtifact$,
   materializeUploadedArtifact$,
 } from "../services/uploaded-artifact.service";
-import {
-  feishuInstallationAvailabilityReadPlan,
-  feishuInstallationEnabledFromRows,
-} from "../services/feishu-config";
 import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 import type { RouteEntry } from "../route-entry";
 import { safeUriComponentDecode, settle } from "../utils";
@@ -529,52 +521,11 @@ const uploadFeishuFile$ = command(
     signal: AbortSignal,
   ): Promise<string> => {
     return (async () => {
-      const db = set(writeDb$);
-      const uploadContextArgs = args;
-      const uploadContextSignal = signal;
-      const { token, apiOrigin, providerName } = await (async () => {
-        const [installation] = await db
-          .select()
-          .from(feishuOrgInstallations)
-          .where(
-            eq(feishuOrgInstallations.id, uploadContextArgs.installationId),
-          )
-          .limit(1);
-        uploadContextSignal.throwIfAborted();
-        if (!installation) {
-          throw new Error("Bot installation not found");
-        }
-        if (
-          !(await (async () => {
-            const plan = feishuInstallationAvailabilityReadPlan(installation);
-            if (plan.kind === "resolved") {
-              return plan.enabled;
-            }
-            const rows = await db
-              .select(plan.columns)
-              .from(userFeatureSwitches)
-              .where(plan.condition);
-            return feishuInstallationEnabledFromRows(plan.scope, rows);
-          })())
-        ) {
-          throw new FeishuApiError("Lark integration is not enabled", 403);
-        }
-        const credentials = await set(
-          resolveFeishuRequestCredentials$,
-          installation,
-          uploadContextSignal,
-        );
-        if (credentials.refreshedToken) {
-          await db
-            .update(feishuOrgInstallations)
-            .set(feishuTokenUpdateValues(credentials.refreshedToken))
-            .where(
-              eq(feishuOrgInstallations.id, uploadContextArgs.installationId),
-            );
-          uploadContextSignal.throwIfAborted();
-        }
-        return credentials.context;
-      })();
+      const { token, apiOrigin, providerName } = await set(
+        loadFeishuInstallationContext$,
+        { installationId: args.installationId, useWriteDb: true },
+        signal,
+      );
       const form = feishuFileUploadForm(args);
       const response = fetch(`${apiOrigin}/open-apis/im/v1/files`, {
         method: "POST",

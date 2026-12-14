@@ -1,11 +1,5 @@
 import { registerRemotePipe$ } from "../services/remote-pipes";
-import {
-  remoteSharingEnabled$,
-  nodeOwnerAccessEnabled$,
-  nodeWebRtcEnabled$,
-  webTerminalEnabled$,
-  servicePermissionsEnabled$,
-} from "../services/remote-service-feature";
+import { webTerminalEnabled$ } from "../services/remote-service-feature";
 import type { RemoteService } from "@okouai/api-contracts/validators/remote-device-approval";
 import { randomBytes, randomUUID } from "node:crypto";
 import { sandboxNodeRoutes } from "./sandbox-node";
@@ -28,7 +22,6 @@ import {
 import { notFound } from "../../lib/error";
 import {
   resolveBrowserNodeAccess$,
-  resolveLoopbackNodeAccess$,
   resolveGrantedNodeAccess$,
   resolveRunThreadContext$,
 } from "../services/computer-use.service";
@@ -111,12 +104,6 @@ type NodeAccess =
       /** The calling run, for agent tokens. */
       readonly runId: string | null;
     }
-  /** Unapproved own host: a ticket for the loopback link only, no relay pipe. */
-  | {
-      readonly status: "loopback";
-      readonly hostId: string;
-      readonly localPort: number;
-    }
   | { readonly status: "denied"; readonly response: NodeAccessDenied };
 
 type NodeAccessDenied =
@@ -125,60 +112,20 @@ type NodeAccessDenied =
   | typeof hostUnsupported
   | ReturnType<typeof notFound>;
 
-// Only legacy, unscoped hosts can issue an unapproved loopback ticket.
-const legacyLoopback$ = command(
-  async (
-    { get, set },
-    connectionId: string,
-    services: readonly RemoteService[],
-    signal: AbortSignal,
-  ): Promise<NodeAccess> => {
-    const auth = get(organizationAuthContext$);
-    if (
-      services.includes("resources") ||
-      services.includes("desktop") ||
-      (await get(servicePermissionsEnabled$))
-    ) {
-      return { status: "denied", response: deviceAccessRequired };
-    }
-    signal.throwIfAborted();
-    const local = await set(
-      resolveLoopbackNodeAccess$,
-      {
-        orgId: auth.orgId,
-        userId: auth.userId,
-        targetHostId: connectionId,
-        requiredCapability: NODE_TUNNEL_CAPABILITY,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (local.status === "allowed") {
-      return {
-        status: "loopback",
-        hostId: local.hostId,
-        localPort: local.localPort,
-      };
-    }
-    return { status: "denied", response: deviceAccessRequired };
-  },
-);
-
-const resolveTransport$ = command(
+const resolveNodeAccess$ = command(
   async (
     { get, set },
     connectionId: string,
     signal: AbortSignal,
-    services: readonly RemoteService[],
-    {
-      enabled,
-      terminal,
-      requiredCapability,
-    }: { enabled: boolean; terminal: boolean; requiredCapability: string },
+    services: readonly RemoteService[] = [],
+    purpose?: "terminal" | "delegate",
   ): Promise<NodeAccess> => {
     const auth = get(organizationAuthContext$);
-    const servicePermissions = await get(servicePermissionsEnabled$);
-    signal.throwIfAborted();
+    const terminal = purpose === "terminal";
+    const requiredCapability =
+      purpose === "delegate"
+        ? NODE_DELEGATE_CAPABILITY
+        : NODE_TUNNEL_CAPABILITY;
     if (
       auth.tokenType === "session" &&
       requiredCapability !== NODE_DELEGATE_CAPABILITY
@@ -189,9 +136,7 @@ const resolveTransport$ = command(
           orgId: auth.orgId,
           userId: auth.userId,
           targetHostId: connectionId,
-          ownerSession: terminal || enabled,
           terminal,
-          servicePermissions,
           requiredCapability: NODE_TUNNEL_CAPABILITY,
           remoteDesktop: services.includes("desktop"),
           services: services.length ? services : ["fs"],
@@ -207,10 +152,7 @@ const resolveTransport$ = command(
           };
         }
         case "device_access_required": {
-          if (terminal) {
-            return { status: "denied", response: deviceAccessRequired };
-          }
-          return set(legacyLoopback$, connectionId, services, signal);
+          return { status: "denied", response: deviceAccessRequired };
         }
         case "host_offline": {
           return { status: "denied", response: hostOffline };
@@ -252,7 +194,6 @@ const resolveTransport$ = command(
         runId,
         terminal,
         services,
-        servicePermissions,
         targetHostId,
         requiredCapability,
       },
@@ -281,46 +222,6 @@ const resolveTransport$ = command(
         };
       }
     }
-  },
-);
-
-const resolveNodeAccess$ = command(
-  async (
-    { get, set },
-    connectionId: string,
-    signal: AbortSignal,
-    services: readonly RemoteService[] = [],
-    purpose?: "terminal" | "delegate",
-  ): Promise<NodeAccess> => {
-    const actor = get(organizationAuthContext$);
-    const enabled = await get(nodeOwnerAccessEnabled$);
-    signal.throwIfAborted();
-    if (!enabled && services.includes("resources")) {
-      return { status: "denied", response: deviceAccessRequired };
-    }
-    const access = await set(
-      resolveTransport$,
-      connectionId,
-      signal,
-      services,
-      {
-        enabled,
-        terminal: purpose === "terminal",
-        requiredCapability:
-          purpose === "delegate"
-            ? NODE_DELEGATE_CAPABILITY
-            : NODE_TUNNEL_CAPABILITY,
-      },
-    );
-    signal.throwIfAborted();
-    if (
-      access.status === "allowed" &&
-      access.ownerId !== actor.userId &&
-      !(await get(remoteSharingEnabled$))
-    ) {
-      return { status: "denied", response: deviceAccessRequired };
-    }
-    return access;
   },
 );
 
@@ -386,7 +287,6 @@ const createTicketInner$ = command(
       return access.response;
     }
 
-    const loopbackOnly = access.status === "loopback";
     const runId = access.status === "allowed" ? access.runId : null;
     const thread =
       runId && !managedPort(access)
@@ -403,10 +303,9 @@ const createTicketInner$ = command(
       userId: auth.userId,
       scope: body.data.services,
       managedPort: managedPort(access),
-      ownerSession: !loopbackOnly && access.ownerSession === true,
-      maxTtlSeconds: loopbackOnly ? undefined : access.maxTtlSeconds,
-      accessDeadline: loopbackOnly ? undefined : access.accessDeadline,
-      loopbackOnly,
+      ownerSession: access.ownerSession === true,
+      maxTtlSeconds: access.maxTtlSeconds,
+      accessDeadline: access.accessDeadline,
     });
     return {
       status: 200 as const,
@@ -456,10 +355,7 @@ const createPipeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return access.response;
   }
   // The relay reaches the node over the network, which needs approval.
-  if (
-    access.status === "loopback" ||
-    (access.managed && !access.services.length)
-  ) {
+  if (access.managed && !access.services.length) {
     return deviceAccessRequired;
   }
 
@@ -491,9 +387,6 @@ function pairedService(terminal: boolean) {
     if (access.status === "denied") {
       return access.response;
     }
-    if (access.status !== "allowed") {
-      return deviceAccessRequired;
-    }
 
     const auth = get(organizationAuthContext$);
     const ticketId = randomUUID();
@@ -508,7 +401,6 @@ function pairedService(terminal: boolean) {
       ticketId,
       maxTtlSeconds: access.maxTtlSeconds,
       accessDeadline: access.accessDeadline,
-      loopbackOnly: false,
     });
     const pipe = await set(wakePipe$, access, { ticketId, pairingKey }, signal);
     signal.throwIfAborted();
@@ -542,10 +434,6 @@ const delegateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
-  if (!(await get(nodeWebRtcEnabled$))) {
-    return notFound("Node delegation unavailable");
-  }
-  signal.throwIfAborted();
   const { connectionId, services } = body.data;
   const access = await set(
     resolveNodeAccess$,
@@ -576,7 +464,6 @@ const delegateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
       orgId: auth.orgId,
       userId: auth.userId,
       scope: services,
-      loopbackOnly: false,
       delegation: pipe.body,
       accessDeadline: pipe.body.exp,
     }),
@@ -655,9 +542,7 @@ const wakePipe$ = command(
         return deviceAccessRequired;
       }
     }
-    const useWebRtc = access.webRtc && (await get(nodeWebRtcEnabled$));
-    signal.throwIfAborted();
-    const rtc = useWebRtc
+    const rtc = access.webRtc
       ? await createNodeWebRtcTokens(grant.pipeId, grant.exp)
       : undefined;
     signal.throwIfAborted();

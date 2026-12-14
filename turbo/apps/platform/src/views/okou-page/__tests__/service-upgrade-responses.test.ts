@@ -80,7 +80,7 @@ test("shared-database-browser-005 The indicator service reloads the page when an
   );
   const opening = await startPage({
     context,
-    path: "/workflows",
+    path: "/",
   });
   await opening.content;
   click(await findButton("Open chat list menu"));

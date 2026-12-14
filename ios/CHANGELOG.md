@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.94.4](https://github.com/okou-ai/okou/compare/ios-v0.94.3...ios-v0.94.4) (2026-12-13)
+
+
+### Refactoring
+
+* make 17 chat, model and remote features permanent ([#56097](https://github.com/okou-ai/okou/issues/56097)) ([759a6a7](https://github.com/okou-ai/okou/commit/759a6a74f5960e8663214832346cce9d9b83b458))
+
 ## [0.94.3](https://github.com/okou-ai/okou/compare/ios-v0.94.2...ios-v0.94.3) (2026-12-13)
 
 

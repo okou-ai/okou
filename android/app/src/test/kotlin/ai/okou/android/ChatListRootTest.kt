@@ -2059,7 +2059,7 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun forkSourceOpensTheExactOutputWithCreationDisabledAndKeepsUnavailableLabels() {
+    fun forkSourceOpensTheExactOutputAndKeepsUnavailableLabels() {
         val app = compose.activity.application as ChatListApplication
         val output = "e2251dc3-3333-4333-8333-333333333333"
         val first = "e2251dc3-4444-4444-8444-444444444444"
@@ -2107,7 +2107,6 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
         compose.onNode(source).performClick()
         compose.waitUntilExactlyOneExists(hasTestTag("conversation_find_hit"), 10_000)
         compose.onNodeWithText("Selected answer").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Fork from here").assertDoesNotExist()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.waitUntilExactlyOneExists(source, 10_000)
     }

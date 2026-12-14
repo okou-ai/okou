@@ -10,10 +10,9 @@ import { formatChatEffort } from "./components/chat-effort-controls.tsx";
 import { ConnectorPermissionsDialog } from "./components/settings/connector-permissions-dialog.tsx";
 import { DocumentTemplatePreviewPage } from "./document-template-preview-page.tsx";
 
-import {
-  composerVoiceMessagesEnabled$,
-  type ComposerVoiceInputStatus,
-  type ComposerVoicePendingAction,
+import type {
+  ComposerVoiceInputStatus,
+  ComposerVoicePendingAction,
 } from "../../signals/okou-page/composer-voice-input.ts";
 import { MAX_VOICE_MESSAGE_SAMPLES } from "../../signals/external/voice-draft-store.ts";
 import type { VoiceLevelSample } from "../../signals/voice-io/voice-draft-capture.ts";
@@ -2216,22 +2215,18 @@ function VoiceDraftActionButtons({
 
 function VoiceDraftRecordedTray({
   recordingAvailable,
-  voiceMessagesEnabled,
   voiceMessage,
   textActionFailed,
   onDiscard,
   onFinishVoice,
   onFinishText,
-  onFinishDefault,
 }: {
   recordingAvailable: boolean;
-  voiceMessagesEnabled: boolean;
   voiceMessage: string | undefined;
   textActionFailed: boolean;
   onDiscard: () => void;
   onFinishVoice: () => void;
   onFinishText: () => void;
-  onFinishDefault: () => void;
 }) {
   const { t } = useTranslation();
   const textDisabled =
@@ -2270,28 +2265,12 @@ function VoiceDraftRecordedTray({
           <Trash2 size={16} />
         </Button>
       )}
-      {voiceMessagesEnabled ? (
-        <VoiceDraftActionButtons
-          voiceDisabled={!recordingAvailable}
-          textDisabled={textDisabled}
-          onVoice={onFinishVoice}
-          onText={onFinishText}
-        />
-      ) : (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="min-w-14 shrink-0 bg-background"
-          data-composer-voice-toggle
-          disabled={textDisabled}
-          onClick={onFinishDefault}
-        >
-          {t(($) => {
-            return $.chat.voice.useRecording;
-          })}
-        </Button>
-      )}
+      <VoiceDraftActionButtons
+        voiceDisabled={!recordingAvailable}
+        textDisabled={textDisabled}
+        onVoice={onFinishVoice}
+        onText={onFinishText}
+      />
     </div>
   );
 }
@@ -2337,11 +2316,9 @@ function VoiceDraftLiveTray({
   startedAt,
   recordedDurationMs,
   samples,
-  voiceMessagesEnabled,
   onDiscard,
   onFinishVoice,
   onFinishText,
-  onStop,
 }: {
   phase: VoiceDraftLivePhase;
   /** The live clock's origin; null until the microphone delivers audio. */
@@ -2349,11 +2326,9 @@ function VoiceDraftLiveTray({
   /** What the clock holds once recording has stopped. */
   recordedDurationMs: number;
   samples: readonly VoiceLevelSample[];
-  voiceMessagesEnabled: boolean;
   onDiscard: () => void;
   onFinishVoice: () => void;
   onFinishText: () => void;
-  onStop: () => void;
 }) {
   const { t } = useTranslation();
   const recording = phase === "recording";
@@ -2414,9 +2389,7 @@ function VoiceDraftLiveTray({
       />
       {recording && startedAt !== null ? (
         <ElapsedTime startTime={startedAt} className={clockClassName}>
-          {voiceMessagesEnabled
-            ? formatVoiceMessageClock
-            : formatVoiceRecordingDuration}
+          {formatVoiceMessageClock}
         </ElapsedTime>
       ) : (
         <time
@@ -2443,32 +2416,12 @@ function VoiceDraftLiveTray({
           )}
           inert={handling}
         >
-          {voiceMessagesEnabled ? (
-            <VoiceDraftActionButtons
-              voiceDisabled={!recording}
-              textDisabled={!recording}
-              onVoice={onFinishVoice}
-              onText={onFinishText}
-            />
-          ) : (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="min-w-14 shrink-0 bg-background"
-              aria-label={t(($) => {
-                return $.chat.voice.stopRecording;
-              })}
-              data-composer-voice-toggle
-              aria-keyshortcuts={COMPOSER_VOICE_INPUT_ARIA_KEY_SHORTCUTS}
-              disabled={!recording}
-              onClick={onStop}
-            >
-              {t(($) => {
-                return $.chat.voice.confirmRecording;
-              })}
-            </Button>
-          )}
+          <VoiceDraftActionButtons
+            voiceDisabled={!recording}
+            textDisabled={!recording}
+            onVoice={onFinishVoice}
+            onText={onFinishText}
+          />
         </div>
         <div
           role="status"
@@ -2519,8 +2472,6 @@ function VoiceDraftFooter({
 }) {
   const capture = useGet(signals.voice.capture$);
   const pendingAction = useGet(signals.voice.pendingAction$);
-  const voiceMessagesEnabled =
-    useLastResolved(composerVoiceMessagesEnabled$) ?? false;
   const [operation, runVoice] = useLoadableSet(signals.voice.run$);
   const status = operation.state === "loading" ? "transcribing" : draftStatus;
 
@@ -2534,7 +2485,6 @@ function VoiceDraftFooter({
     return (
       <VoiceDraftRecordedTray
         recordingAvailable={recordingAvailable}
-        voiceMessagesEnabled={voiceMessagesEnabled}
         voiceMessage={voiceMessage}
         textActionFailed={
           operation.state === "hasError" && pendingAction === "transcribing"
@@ -2548,9 +2498,6 @@ function VoiceDraftFooter({
         onFinishText={() => {
           detach(runVoice("finish-text", signal), Reason.DomCallback);
         }}
-        onFinishDefault={() => {
-          detach(runVoice("finish", signal), Reason.DomCallback);
-        }}
       />
     );
   }
@@ -2561,7 +2508,6 @@ function VoiceDraftFooter({
       startedAt={capture?.startedAt ?? null}
       recordedDurationMs={recordedDurationMs}
       samples={voiceLevelSamples}
-      voiceMessagesEnabled={voiceMessagesEnabled}
       onDiscard={() => {
         detach(runVoice("discard", signal), Reason.DomCallback);
       }}
@@ -2570,9 +2516,6 @@ function VoiceDraftFooter({
       }}
       onFinishText={() => {
         detach(runVoice("finish-text", signal), Reason.DomCallback);
-      }}
-      onStop={() => {
-        detach(runVoice("toggle", signal), Reason.DomCallback);
       }}
     />
   );

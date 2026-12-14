@@ -10,59 +10,45 @@ import { and, eq, inArray } from "drizzle-orm";
 
 import { nowDate } from "../../lib/time";
 
-const NOTION_EVENT_TYPES = [
-  "notion-child-page-created",
-  "notion-database-item-created",
-  "notion-page-content-updated",
-] as const;
-
 export const NOTION_ACCOUNT_CHANGED_SKIP_REASON =
   "Notion account selection changed before the event was processed";
 const NOTION_ACCOUNT_RECONNECTED_SKIP_REASON =
   "Notion account identity changed before the event was processed";
+export function parsedNotionConfig(
+  eventType: string | null,
+  eventConfig: unknown,
+) {
+  switch (eventType) {
+    case "notion-child-page-created": {
+      return notionChildPageCreatedEventConfigSchema.safeParse(eventConfig)
+        .data;
+    }
+    case "notion-database-item-created": {
+      return notionDatabaseItemCreatedEventConfigSchema.safeParse(eventConfig)
+        .data;
+    }
+    case "notion-page-content-updated": {
+      return notionPageContentUpdatedEventConfigSchema.safeParse(eventConfig)
+        .data;
+    }
+    default: {
+      return undefined;
+    }
+  }
+}
 export function notionConfigWithConnectorId(
   eventType: string | null,
   eventConfig: unknown,
   connectorId: string,
 ): WorkflowAutomationEventConfig | null {
-  if (eventType === "notion-child-page-created") {
-    const config =
-      notionChildPageCreatedEventConfigSchema.safeParse(eventConfig);
-    return config.success ? { ...config.data, connectorId } : null;
-  }
-  if (eventType === "notion-database-item-created") {
-    const config =
-      notionDatabaseItemCreatedEventConfigSchema.safeParse(eventConfig);
-    return config.success ? { ...config.data, connectorId } : null;
-  }
-  if (eventType === "notion-page-content-updated") {
-    const config =
-      notionPageContentUpdatedEventConfigSchema.safeParse(eventConfig);
-    return config.success ? { ...config.data, connectorId } : null;
-  }
-  return null;
+  const config = parsedNotionConfig(eventType, eventConfig);
+  return config ? { ...config, connectorId } : null;
 }
-
 export function notionConfigConnectorId(
   eventType: string | null,
   eventConfig: unknown,
-): string | null {
-  if (eventType === "notion-child-page-created") {
-    const config =
-      notionChildPageCreatedEventConfigSchema.safeParse(eventConfig);
-    return config.success ? config.data.connectorId : null;
-  }
-  if (eventType === "notion-database-item-created") {
-    const config =
-      notionDatabaseItemCreatedEventConfigSchema.safeParse(eventConfig);
-    return config.success ? config.data.connectorId : null;
-  }
-  if (eventType === "notion-page-content-updated") {
-    const config =
-      notionPageContentUpdatedEventConfigSchema.safeParse(eventConfig);
-    return config.success ? config.data.connectorId : null;
-  }
-  return null;
+) {
+  return parsedNotionConfig(eventType, eventConfig)?.connectorId ?? null;
 }
 
 export function notionPendingEventsSkipWrite(
@@ -92,28 +78,6 @@ export function notionPendingEventsReconnectScope(connectorId: string) {
   };
 }
 
-export function notionAutomationProjectionColumns() {
-  return {
-    id: workflowAutomations.id,
-    workflowId: workflowAutomations.workflowId,
-    eventType: workflowAutomations.eventType,
-    eventConfig: workflowAutomations.eventConfig,
-    eventConnectorId: workflowAutomations.eventConnectorId,
-  };
-}
-
-export function notionAutomationProjectionCondition(args: {
-  readonly orgId: string;
-  readonly userId: string;
-}) {
-  return and(
-    eq(workflowAutomations.orgId, args.orgId),
-    eq(workflowAutomations.ownerUserId, args.userId),
-    eq(workflowAutomations.kind, "event"),
-    inArray(workflowAutomations.eventType, [...NOTION_EVENT_TYPES]),
-  );
-}
-
 export function notionAutomationProjectionValues(
   automation: Pick<
     typeof workflowAutomations.$inferSelect,
@@ -121,24 +85,21 @@ export function notionAutomationProjectionValues(
   >,
   eventConnectorId: string | null,
 ) {
+  const config =
+    eventConnectorId === null
+      ? undefined
+      : parsedNotionConfig(automation.eventType, automation.eventConfig);
   if (
     automation.eventConnectorId === eventConnectorId &&
-    (eventConnectorId === null ||
-      notionConfigConnectorId(automation.eventType, automation.eventConfig) ===
-        eventConnectorId)
+    (eventConnectorId === null || config?.connectorId === eventConnectorId)
   ) {
     return null;
   }
   const eventConfig =
     eventConnectorId === null
       ? automation.eventConfig
-      : notionConfigWithConnectorId(
-          automation.eventType,
-          automation.eventConfig,
-          eventConnectorId,
-        );
-  return {
-    eventConnectorId,
-    ...(eventConfig === null ? {} : { eventConfig }),
-  };
+      : config
+        ? { ...config, connectorId: eventConnectorId }
+        : null;
+  return { eventConnectorId, ...(eventConfig === null ? {} : { eventConfig }) };
 }

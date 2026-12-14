@@ -635,6 +635,26 @@ fn terminal_executor_notices_use_existing_failure_reasons_and_safe_messages() {
             Some(FailureReason::SafetyPolicyRefusal),
         ),
         (
+            "A response attempt was discarded due to a generation error\nOutput retries exhausted after 4 attempts",
+            Some(FailureReason::ProviderStreamError),
+        ),
+        (
+            "A response attempt was discarded due to a generation error: upstream detail\nOutput retries exhausted after 4 attempts",
+            Some(FailureReason::ProviderStreamError),
+        ),
+        (
+            "A response attempt was discarded due to an unspecified provider stop reason\nOutput retries exhausted after 4 attempts",
+            Some(FailureReason::ProviderStreamError),
+        ),
+        (
+            "A response attempt was discarded due to a generation errorness\nOutput retries exhausted after 4 attempts",
+            None,
+        ),
+        (
+            "A response attempt was discarded due to an unspecified provider stop reasoning\nOutput retries exhausted after 4 attempts",
+            None,
+        ),
+        (
             "A response attempt was discarded because it contained an improperly formatted function call\nOutput retries exhausted after 4 attempts",
             None,
         ),
@@ -805,6 +825,25 @@ fn terminal_non_executor_and_multichunk_prompt_errors_fail_without_leaking() {
             expected_partial: Some("Partial answer."),
             expected_reason: Some(FailureReason::OutputTokenLimit),
             expected_message: "Antigravity exceeded the model output token limit",
+        },
+        PromptErrorCase {
+            chunks: &[
+                "\n⚠ A response attempt was discarded due to a generation error\n",
+                "Output retries exhausted after 4 attempts\n",
+            ],
+            expected_partial: None,
+            expected_reason: Some(FailureReason::ProviderStreamError),
+            expected_message: "Antigravity's model provider reported a stream error",
+        },
+        PromptErrorCase {
+            chunks: &[
+                "Partial answer.\n⚠ agent executor error: generating and executing: A response attempt was discarded due to an unspecified provider stop reason: private-provider-detail\n",
+                "Output retries ",
+                "exhausted after 4 attempts\n",
+            ],
+            expected_partial: Some("Partial answer."),
+            expected_reason: Some(FailureReason::ProviderStreamError),
+            expected_message: "Antigravity's model provider reported a stream error",
         },
         PromptErrorCase {
             chunks: &[
@@ -2885,6 +2924,36 @@ fn pending_terminal_notice_and_orphaned_latch_preserve_safe_prose_and_classifica
         Some(FailureReason::ProviderServerError)
     );
     assert!(!latched.failure.disk_full_signal(&[]));
+
+    // 5. Orphaned generation-error and unspecified-stop-reason notices latch as
+    //    ProviderStreamError with CliDiskProbe::Never and ignore stderr disk text.
+    for notice in [
+        "\n⚠ agent executor error: generating and executing: A response attempt was discarded due to a generation error\nOutput retries exhausted after 4 attempts\n",
+        "\n⚠ agent executor error: generating and executing: A response attempt was discarded due to an unspecified provider stop reason: private-detail\nOutput retries exhausted after 4 attempts\n",
+    ] {
+        let mut projector = EventProjector::new(MODEL, None);
+        projector.begin_session(SESSION_ID.into());
+        projector.project_notification(&agent_text(notice)).unwrap();
+        let latched = projector
+            .latch_orphaned_terminal_notice()
+            .expect("provider stream notice must latch");
+        assert_eq!(
+            latched.failure.details(),
+            (
+                Some(FailureReason::ProviderStreamError),
+                "Antigravity's model provider reported a stream error",
+            )
+        );
+        assert_eq!(
+            latched.failure.disk_probe_policy(),
+            crate::error::CliDiskProbe::Never
+        );
+        assert!(
+            !latched
+                .failure
+                .disk_full_signal(&["No space left on device".to_string()])
+        );
+    }
 }
 
 #[test]

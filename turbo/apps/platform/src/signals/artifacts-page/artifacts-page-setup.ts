@@ -2,7 +2,7 @@ import { command } from "ccstate";
 import { createElement } from "react";
 import { i18n } from "../../i18n/index.ts";
 
-import { ArtifactCatalogPage } from "../../views/artifacts-page/artifact-catalog-page.tsx";
+import { ArtifactLibraryPage } from "../../views/artifacts-page/artifact-library-page.tsx";
 import { hideAppSkeleton$ } from "../app-skeleton.ts";
 import { updateDocumentTitle$ } from "../document-title.ts";
 import { updatePage$ } from "../react-router.ts";
@@ -68,8 +68,10 @@ export const setupArtifactsPage$ = command(
       artifactCatalogScrollTargetFromHistoryState(get(historyState$));
     set(
       updatePage$,
-      createElement(ArtifactCatalogPage, { scrollToArtifactId }),
-      "sidebar",
+      createElement(ArtifactLibraryPage, {
+        scrollTargetId: scrollToArtifactId,
+      }),
+      "custom",
     );
     set(
       updateDocumentTitle$,

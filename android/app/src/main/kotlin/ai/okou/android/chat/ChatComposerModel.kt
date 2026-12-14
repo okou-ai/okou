@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import java.io.File
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -32,6 +33,7 @@ class ChatComposerModel(
     projectExpansion: ProjectExpansionModel? = null,
 ) : ViewModel() {
     internal val acceptsAttachments = service?.attachmentService != null
+    internal val canStageAttachments = service == null || service.attachmentService != null
     internal val mentionSource =
         chatList
             ?.uiState
@@ -44,9 +46,10 @@ class ChatComposerModel(
         chatList?.uiState?.value?.let { composerMentionSource(it.projects, it.confirmedThreads) }
             ?: ComposerMentionSource()
 
+    internal val workspaceStorageKey = identity.workspaceStorageKey()
     internal val attachmentPickerKey =
         scopeHash(
-            listOf(identity.workspaceStorageKey(), identity.sessionId, identity.authorizationScope),
+            listOf(workspaceStorageKey, identity.sessionId, identity.authorizationScope),
         )
     internal val workflowCatalog =
         service?.composerWorkflowService?.let {
@@ -177,6 +180,20 @@ class ChatComposerModel(
         uris: List<Uri>,
         replacing: String? = null,
     ) = owner.addAttachments(connection, draftKey, source, uris, replacing)
+
+    internal fun addCapturedPhoto(
+        draftKey: String,
+        source: String,
+        file: File,
+        filename: String,
+    ): Boolean = owner.addCapturedPhoto(connection, draftKey, source, file, filename)
+
+    internal fun addAttachmentSources(
+        draftKey: String,
+        source: String,
+        incoming: List<IncomingAttachmentSource>,
+        replacing: String? = null,
+    ) = owner.addAttachmentSources(connection, draftKey, source, incoming, replacing)
 
     internal fun removeAttachment(key: String) = owner.removeAttachment(connection, key)
 

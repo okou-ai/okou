@@ -2,6 +2,8 @@
 <resources>
     <string name="chat_attachments">Pièces jointes</string>
     <string name="chat_attachment_photos">Photos et vidéos</string>
+    <string name="chat_attachment_take_photo">Prendre une photo</string>
+    <string name="chat_attachment_camera_unavailable">Impossible d’ouvrir une application d’appareil photo</string>
     <string name="chat_attachment_files">Fichiers</string>
     <string name="chat_attachment_count">Nombre de pièces jointes %1$d</string>
     <string name="chat_attachment_done">Terminé</string>

@@ -2,6 +2,8 @@
 <resources>
     <string name="chat_attachments">附件</string>
     <string name="chat_attachment_photos">照片和视频</string>
+    <string name="chat_attachment_take_photo">拍照</string>
+    <string name="chat_attachment_camera_unavailable">未能打开相机应用</string>
     <string name="chat_attachment_files">文件</string>
     <string name="chat_attachment_count">%1$d 个附件</string>
     <string name="chat_attachment_done">完成</string>

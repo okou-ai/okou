@@ -445,7 +445,7 @@ test("project-order-003 the project shortcut ignores composition, repeat and Met
   fireEvent.keyDown(panel, { key: "ArrowDown" });
   await check(reordered);
 });
-test("project-order-006 filtering to Unread prevents Research from moving out of its canonical Inbox position", async () => {
+test("project-order-006 filtering to Unread prevents Research from moving out of its canonical Unarchived position", async () => {
   await start("home");
   await filter("Unread");
   await check(["Research"]);
@@ -457,7 +457,7 @@ test("project-order-006 filtering to Unread prevents Research from moving out of
   const trigger = await orderedProject();
   trigger.focus();
   shortcut(trigger, "ArrowUp");
-  await filter("Inbox");
+  await filter("Unarchived");
   await check(canon);
   click(await menu());
   const item = await within(await screen.findByRole("menu")).findByText(
