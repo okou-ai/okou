@@ -56,19 +56,28 @@ import { permissionDurationLabel } from "../okou-page/components/settings/permis
 interface Props {
   readonly signals: ComposerSignals["folderAccess"];
   readonly device: RemoteDeviceDirectoryItem;
-  readonly threadId: string;
+  readonly threadId: string | undefined;
   readonly connectionId: string;
 }
 
 export function FolderDeviceMenu({
   children,
+  compact,
   ...props
-}: Props & { readonly children: ReactNode }) {
+}: Props & { readonly children: ReactNode; readonly compact?: boolean }) {
   return (
     <Popover>
-      <TooltipTrigger render={<PopoverTrigger className="group rounded-lg" />}>
-        {children}
-      </TooltipTrigger>
+      {compact ? (
+        <PopoverTrigger className="flex min-w-0 items-center gap-1 rounded-lg p-1 hover:bg-state-hover data-[popup-open]:bg-state-hover">
+          {children}
+        </PopoverTrigger>
+      ) : (
+        <TooltipTrigger
+          render={<PopoverTrigger className="group rounded-lg" />}
+        >
+          {children}
+        </TooltipTrigger>
+      )}
       <PopoverContent
         side="top"
         align="start"
@@ -119,7 +128,7 @@ function DeviceMenuContent({ signals, device, threadId, connectionId }: Props) {
     <div ref={mount}>
       {expiry}
       <div ref={monitor} className="mb-1 border-b border-divider p-2">
-        <DeviceIdentity device={device} paired={paired} />
+        <DeviceIdentity device={device} paired={paired} listRow={sidebar} />
       </div>
       {pane === "actions" ? (
         <>

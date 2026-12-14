@@ -201,7 +201,7 @@ function FolderNode({
     <CommandItem
       value={option}
       disabled={offline}
-      className={cn(MENU_ROW_HEIGHT_CLASS,"gap-2 px-3")}
+      className={cn(MENU_ROW_HEIGHT_CLASS, "gap-2 px-3")}
       onClick={needsGrant ? undefined : onSelect}
     >
       <DeviceIdentity
@@ -228,7 +228,11 @@ function FolderNode({
   );
   return (
     <Dialog>
-      {needsGrant && !offline ? <DialogTrigger nativeButton={false} render={button} /> : button}
+      {needsGrant && !offline ? (
+        <DialogTrigger nativeButton={false} role="option" render={button} />
+      ) : (
+        button
+      )}
       <ServiceDialogContent
         device={device}
         selectFolder={offline ? undefined : onSelect}
@@ -247,9 +251,13 @@ function DeviceListStep({
   const { t } = useTranslation();
   const sidebar = useLastResolved(nodeSidebarEnabled$);
   const monitor = useSet(mountRemoteHostStatus$);
-  const expiry = useDeviceExpiry(sidebar ? options.map((item) => {
-    return item.device;
-  }) : undefined);
+  const expiry = useDeviceExpiry(
+    sidebar
+      ? options.map((item) => {
+          return item.device;
+        })
+      : undefined,
+  );
   const search = t(($) => {
     return $.chat.workspace.searchComputers;
   });
@@ -264,7 +272,10 @@ function DeviceListStep({
       }}
     >
       <CommandInput autoFocus aria-label={search} placeholder={search} />
-      <div ref={sidebar ? monitor : undefined} className="-mx-3 flex h-68 flex-col border-t border-divider pt-2">
+      <div
+        ref={sidebar ? monitor : undefined}
+        className="-mx-3 flex h-68 flex-col border-t border-divider pt-2"
+      >
         {expiry}
         <CommandEmpty className="empty:py-0">
           {options.length === 0

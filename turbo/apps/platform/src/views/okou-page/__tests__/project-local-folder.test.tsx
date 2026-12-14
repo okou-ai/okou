@@ -780,7 +780,11 @@ test("a project waits for the selected node's file grant before browsing", async
   click(await findFastControl("button", "Create Project"));
   const editor = await screen.findByRole("dialog", { name: "Create Project" });
   click(await findFastControl("button", "Local folder (optional)", editor));
-  await within(editor).findByRole("option", {name:/Build Mac/});
+  await fill(
+    await within(editor).findByPlaceholderText("Search computers…"),
+    "build",
+  );
+  await within(editor).findByRole("option", { name: /Build Mac/ });
   await userEvent.keyboard("{Enter}");
   const permissions = await screen.findByRole("dialog", { name: "Build Mac" });
   const proceed = await findFastControl("button", "Select folder", permissions);
@@ -795,3 +799,62 @@ test("a project waits for the selected node's file grant before browsing", async
   click(proceed);
   await within(editor).findByText("Documents");
 });
+
+test.each(["project", "chat"])(
+  "the project picker opens the bound node from a %s without leaving the page",
+  async (entry) => {
+    const local = {
+      ...project("Build"),
+      connectionId: CONNECTION_ID,
+      path: "/Users/ethan/dev/site",
+    };
+    const thread = chatListThread(905, "Edit site", { projectId: local.id });
+    mockChatLifecycle(context, { threadId: thread.id });
+    context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+      return respond(200, {
+        enabled: [
+          FeatureSwitchKey.RemoteNodeSidebar,
+          FeatureSwitchKey.ComposerProjectPicker,
+        ],
+      });
+    });
+    context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+      return respond(200, {
+        devices: [
+          {
+            id: DEVICE_ID,
+            displayName: "Build Mac",
+            ownerAccess: true,
+            supportsResources: true,
+            accessAllowed: true,
+            accessExpiresAt: null,
+            connections: [
+              {
+                id: CONNECTION_ID,
+                kind: "desktop",
+                displayName: "Build Mac",
+                lastSeenAt: TIMESTAMP,
+                sshDependencyIds: [],
+              },
+            ],
+          },
+        ],
+      });
+    });
+    context.mocks.api(nodeTunnelContract.createTicket, ({ respond }) => {
+      return respond(409, {
+        error: { code: "HOST_OFFLINE", message: "Offline" },
+      });
+    });
+    const path =
+      entry === "chat" ? "/chats/" + thread.id : "/projects/" + local.id;
+    await projectEditor(context, [local], { threads: [thread], path });
+    click(await findFastControl("button", /Build Mac.*site/));
+    click(await screen.findByText("Dashboard"));
+    const node = await screen.findByRole("region", { name: "Build Mac" });
+    await expect(
+      findFastControl("button", "Dashboard", node),
+    ).resolves.toHaveAttribute("aria-pressed", "true");
+    expect(location.pathname).toBe(path);
+  },
+);

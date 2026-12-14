@@ -422,7 +422,7 @@ function PendingItemsStrip({
         </Collapsible.Panel>
       )}
       <div className="flex min-w-0 items-center gap-1 px-2 py-1">
-        <ComposerProjectRow project={active} picker={signals.project} />
+        <ComposerProjectRow project={active} signals={signals} />
         {queued && (
           <Collapsible.Trigger
             render={<Button variant="quiet" size="sm" />}

@@ -89,7 +89,7 @@ export function NodeShortcut({
       : "flex flex-1 min-w-0 items-center text-left rounded-md hover:bg-state-hover";
     const label = desktop ? title : undefined;
     const content = desktop ? <Monitor size={16} aria-hidden /> : identity;
-    const button = threadId ? (
+    const button = (
       <button
         type="button"
         aria-label={label}
@@ -100,27 +100,8 @@ export function NodeShortcut({
       >
         {content}
       </button>
-    ) : (
-      <Link
-        pathname="/connectors"
-        options={{
-          searchParams: new URLSearchParams({
-            ...directoryParams,
-            [desktop ? "desktop" : "node"]: paired.id,
-            sidebar: "1",
-          }),
-        }}
-        aria-label={label}
-        className={className}
-      >
-        {content}
-      </Link>
     );
-    return popover ? (
-      <PopoverClose nativeButton={!!threadId} render={button} />
-    ) : (
-      button
-    );
+    return popover ? <PopoverClose render={button} /> : button;
   };
   return (
     <div className="flex min-w-0 items-center gap-1 px-2">

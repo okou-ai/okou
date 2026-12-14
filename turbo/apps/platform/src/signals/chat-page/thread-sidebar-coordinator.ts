@@ -1,4 +1,5 @@
-import { command, computed } from "ccstate";
+import type { NodeTab } from "../remote-node.ts";
+import { command, computed, state } from "ccstate";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import {
@@ -16,7 +17,7 @@ import type {
   ThreadSidebarOpenTarget,
   ThreadSidebarTarget,
 } from "./thread-sidebar.ts";
-import { pageSignal$ } from "../page-signal.ts";
+import { pageSignal$, pageVersion$ } from "../page-signal.ts";
 import { detach, onDomEventFn, onRef, Reason, resetSignal } from "../utils.ts";
 import {
   mountWorkspaceLayout$,
@@ -485,14 +486,38 @@ export const openThreadMailDraft$ = command(
   },
 );
 
+// Project and new-chat composers have no thread to own their sidebar.
+const workspaceRemote$ = state<{
+  page: number;
+  connectionId: string;
+  name: string;
+  type: NodeTab;
+} | null>(null);
+export const workspaceRemoteTarget$ = computed((get) => {
+  const target = get(workspaceRemote$);
+  return target?.page === get(pageVersion$) ? target : null;
+});
+export const closeWorkspaceRemote$ = command(({ set }) => {
+  set(workspaceRemote$, null);
+});
+
 export const openThreadRemote$ = command(
   (
     { get, set },
-    threadId: string,
+    threadId: string | undefined,
     connectionId: string,
     name: string,
-    kind: "desktop" | "terminal" | "dashboard",
+    kind: NodeTab,
   ) => {
+    if (!threadId) {
+      set(workspaceRemote$, {
+        page: get(pageVersion$),
+        connectionId,
+        name,
+        type: kind,
+      });
+      return;
+    }
     const thread = [get(currentLeftThread$), get(currentRightThread$)].find(
       (candidate) => {
         return candidate?.threadId === threadId;

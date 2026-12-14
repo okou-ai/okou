@@ -84,3 +84,4 @@ export function createNodeSidebar() {
 }
 export type NodeSidebarSignals = ReturnType<typeof createNodeSidebar>;
 export const directoryNode = createNodeSidebar();
+export const workspaceNode = createNodeSidebar();
