@@ -418,6 +418,8 @@ test("bare URLs roll back unclosed brackets and stop before backslashes, emojis,
       String.raw`https://example.com/formula\(x+1\) and https://example.com/escaped\*literal\*`,
       "",
       "https://example.com/pr/1🎉已合并 and https://example.com/pr/2→查看 and https://example.com/page～欢迎 and https://example.com/entity&#39;说明",
+      "",
+      "https://example.com:说明 and https://example.com:8080:说明 and https://example.com--说明 and https://example.com_说明 and www.example.com:官网 and https://[2001:db8::1]:说明 and https://中文-测试.example.com/路径（IDN） and https://中文.example.com:说明 and https://中文.example.com-说明 and https://www.中文.com/path and https://example.com.说明 and 前**https://例子.测试**后 and https://example.com/c++",
     ].join("\n"),
   );
 
@@ -451,6 +453,15 @@ test("bare URLs roll back unclosed brackets and stop before backslashes, emojis,
     ["https://example.com/pr/2", "https://example.com/pr/2"],
     ["https://example.com/page", "https://example.com/page"],
     ["https://example.com/entity", "https://example.com/entity"],
+    ["https://example.com:8080", "https://example.com:8080"],
+    ["https://[2001:db8::1]", "https://[2001:db8::1]"],
+    [
+      "https://中文-测试.example.com/路径",
+      "https://%E4%B8%AD%E6%96%87-%E6%B5%8B%E8%AF%95.example.com/%E8%B7%AF%E5%BE%84",
+    ],
+    ["https://www.中文.com/path", "https://www.%E4%B8%AD%E6%96%87.com/path"],
+    ["https://例子.测试", "https://%E4%BE%8B%E5%AD%90.%E6%B5%8B%E8%AF%95"],
+    ["https://example.com/c++", "https://example.com/c++"],
   ]) {
     const link = queryAllByRoleFast("link").find((candidate) => {
       return (
@@ -464,6 +475,18 @@ test("bare URLs roll back unclosed brackets and stop before backslashes, emojis,
   expect(
     queryAllByRoleFast("link").filter((link) => {
       return link.getAttribute("href") === "https://example.com";
+    }),
+  ).toHaveLength(6);
+  expect(
+    queryAllByRoleFast("link").filter((link) => {
+      return (
+        link.getAttribute("href") === "https://%E4%B8%AD%E6%96%87.example.com"
+      );
+    }),
+  ).toHaveLength(2);
+  expect(
+    queryAllByRoleFast("link").filter((link) => {
+      return link.getAttribute("href") === "http://www.example.com";
     }),
   ).toHaveLength(2);
 
@@ -484,4 +507,13 @@ test("bare URLs roll back unclosed brackets and stop before backslashes, emojis,
   expect(symbolLink.closest("p")?.textContent).toBe(
     "https://example.com/pr/1🎉已合并 and https://example.com/pr/2→查看 and https://example.com/page～欢迎 and https://example.com/entity'说明",
   );
+
+  const portLink = await findAction("link", "https://example.com:8080");
+  expect(portLink.closest("p")?.textContent).toBe(
+    "https://example.com:说明 and https://example.com:8080:说明 and https://example.com--说明 and https://example.com_说明 and www.example.com:官网 and https://[2001:db8::1]:说明 and https://中文-测试.example.com/路径（IDN） and https://中文.example.com:说明 and https://中文.example.com-说明 and https://www.中文.com/path and https://example.com.说明 and 前https://例子.测试后 and https://example.com/c++",
+  );
+  expect(
+    (await findAction("link", "https://例子.测试")).closest("strong")
+      ?.textContent,
+  ).toBe("https://例子.测试");
 });

@@ -29,9 +29,15 @@ const EXCLUDED_BODY_DELIMITERS: ReadonlySet<string> = new Set(
 // or halfwidth CJK punctuation (including `（）［］｛｝，；：！？～`).
 const EXCLUDED_BODY_SYMBOL =
   /[\p{So}\u200B\u2060\u2190-\u21FF\uFEFF\uFF01-\uFF0F\uFF1A-\uFF20\uFF3B-\uFF40\uFF5B-\uFF64]/u;
+const MAX_HTML_ENTITY_LENGTH = 64;
 const TRAILING_HTML_ENTITY =
-  /^&(?:#(?:\d{1,7}|[xX][0-9a-fA-F]{1,6})|[A-Za-z0-9]+);$/u;
-const TRAILING_PUNCTUATION = /[?!.,:;*_~]$/u;
+  /&(?:#(?:\d{1,7}|[xX][0-9a-fA-F]{1,6})|[A-Za-z0-9]{1,62});$/u;
+const TRAILING_PUNCTUATION: ReadonlySet<string> = new Set("?!.,:;*_~");
+const AUTHORITY_TRAILING_PUNCTUATION: ReadonlySet<string> = new Set(
+  "?!.,:;*_~+-",
+);
+const AUTHORITY_IDN_LABEL_CHAR = /^[\p{L}\p{N}-]$/u;
+const AUTHORITY_LABEL_START = /^[\p{L}\p{N}]$/u;
 const MAX_BRACKET_DEPTH = 32;
 const WWW_DOMAIN_LABEL = /^[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?$/u;
 const HOSTNAME_LABEL = /^[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?$/u;
@@ -129,7 +135,63 @@ function isExcludedBodyCharacter(
   );
 }
 
-function shouldStopBeforeCjkLetter(
+function hasContinuingAuthorityDot(source: string, offset: number): boolean {
+  let index = offset;
+  let sawLabelChar = false;
+  while (index < source.length) {
+    const codePoint = source.codePointAt(index);
+    if (codePoint === undefined) {
+      return false;
+    }
+    const character = String.fromCodePoint(codePoint);
+    if (character === ".") {
+      if (!sawLabelChar) {
+        return false;
+      }
+      const nextCodePoint = source.codePointAt(index + 1);
+      return (
+        nextCodePoint !== undefined &&
+        AUTHORITY_LABEL_START.test(String.fromCodePoint(nextCodePoint))
+      );
+    }
+    if (!AUTHORITY_IDN_LABEL_CHAR.test(character)) {
+      return false;
+    }
+    sawLabelChar = true;
+    index += character.length;
+  }
+  return false;
+}
+
+interface BodyScanState {
+  inAuthority: boolean;
+  sawNonAscii: boolean;
+  previousAuthorityLabelSawNonAscii: boolean;
+  previous: string;
+  end: number;
+}
+
+function shouldStopBeforeAuthorityCjkLetter(
+  source: string,
+  state: Readonly<BodyScanState>,
+  isWww: boolean,
+): boolean {
+  if (isWww) {
+    return true;
+  }
+  if (state.previous === "/" || state.previous === "@") {
+    return false;
+  }
+  if (state.previous === ".") {
+    return (
+      !state.previousAuthorityLabelSawNonAscii &&
+      !hasContinuingAuthorityDot(source, state.end)
+    );
+  }
+  return !(state.sawNonAscii && AUTHORITY_IDN_LABEL_CHAR.test(state.previous));
+}
+
+function shouldStopBeforePathCjkLetter(
   previous: string,
   sawNonAscii: boolean,
 ): boolean {
@@ -140,6 +202,43 @@ function shouldStopBeforeCjkLetter(
     previous === "~" ||
     (!sawNonAscii && !URI_STRUCTURAL_DELIMITER.test(previous))
   );
+}
+
+function advanceScanCharacterState(
+  source: string,
+  character: string,
+  codePoint: number,
+  isWww: boolean,
+  state: BodyScanState,
+): boolean {
+  if (codePoint > 0x7f) {
+    if (
+      CJK_LETTER.test(character) &&
+      (state.inAuthority
+        ? shouldStopBeforeAuthorityCjkLetter(source, state, isWww)
+        : shouldStopBeforePathCjkLetter(state.previous, state.sawNonAscii))
+    ) {
+      return false;
+    }
+    if (state.inAuthority && !AUTHORITY_IDN_LABEL_CHAR.test(character)) {
+      state.previousAuthorityLabelSawNonAscii = false;
+      state.sawNonAscii = false;
+    } else {
+      state.sawNonAscii = true;
+    }
+    return true;
+  }
+  if (!state.inAuthority) {
+    return true;
+  }
+  if (character === ".") {
+    state.previousAuthorityLabelSawNonAscii = state.sawNonAscii;
+    state.sawNonAscii = false;
+  } else if (!AUTHORITY_IDN_LABEL_CHAR.test(character)) {
+    state.previousAuthorityLabelSawNonAscii = false;
+    state.sawNonAscii = false;
+  }
+  return true;
 }
 
 interface OpenBracket {
@@ -173,23 +272,27 @@ function updateOpenBrackets(
   character: string,
   offset: number,
   openBrackets: OpenBracket[],
-): "continue" | "handled" | "stop" {
+): boolean {
   if (OPEN_BRACKETS.has(character)) {
     if (openBrackets.length >= MAX_BRACKET_DEPTH) {
-      return "stop";
+      return false;
     }
     openBrackets.push({ opener: character, offset });
-    return "handled";
+    return true;
   }
   const expectedOpener = MATCHING_OPEN_BRACKET.get(character);
   if (expectedOpener === undefined) {
-    return "continue";
+    return true;
   }
   if (openBrackets.at(-1)?.opener !== expectedOpener) {
-    return "stop";
+    return false;
   }
   openBrackets.pop();
-  return "handled";
+  return true;
+}
+
+function isAuthorityTerminator(character: string): boolean {
+  return character === "/" || character === "?" || character === "#";
 }
 
 function scanBareUrlBody(
@@ -198,90 +301,90 @@ function scanBareUrlBody(
   isWww: boolean,
 ): string {
   const openBrackets: OpenBracket[] = [];
-  let inAuthority = true;
-  let sawNonAscii = false;
-  let previous = source[prefixLength - 1] ?? "";
-  let end = prefixLength;
+  const state: BodyScanState = {
+    inAuthority: true,
+    sawNonAscii: false,
+    previousAuthorityLabelSawNonAscii: false,
+    previous: source[prefixLength - 1] ?? "",
+    end: prefixLength,
+  };
 
   for (const character of source.slice(prefixLength)) {
     const codePoint = character.codePointAt(0) ?? 0;
-    if (isExcludedBodyCharacter(character, codePoint, source[end + 1])) {
+    if (isExcludedBodyCharacter(character, codePoint, source[state.end + 1])) {
       break;
     }
-    if (
-      inAuthority &&
-      (character === "/" || character === "?" || character === "#")
-    ) {
-      inAuthority = false;
+    if (state.inAuthority && isAuthorityTerminator(character)) {
+      state.inAuthority = false;
+      state.sawNonAscii = false;
+      state.previousAuthorityLabelSawNonAscii = false;
       if (
         openBrackets.length > 0 ||
-        !hasValidAuthority(source.slice(0, end), prefixLength, isWww)
+        !hasValidAuthority(source.slice(0, state.end), prefixLength, isWww)
       ) {
         break;
       }
     }
     if (
-      inAuthority &&
+      state.inAuthority &&
       isDisallowedAuthorityBracket(
         character,
         isWww,
-        end,
+        state.end,
         prefixLength,
-        previous,
+        state.previous,
       )
     ) {
       break;
     }
-    const bracketState = updateOpenBrackets(character, end, openBrackets);
-    if (bracketState === "stop") {
+    if (
+      !updateOpenBrackets(character, state.end, openBrackets) ||
+      !advanceScanCharacterState(source, character, codePoint, isWww, state)
+    ) {
       break;
     }
-    if (bracketState === "continue" && codePoint > 0x7f) {
-      if (
-        CJK_LETTER.test(character) &&
-        shouldStopBeforeCjkLetter(previous, sawNonAscii)
-      ) {
-        break;
-      }
-      sawNonAscii = true;
-    }
 
-    previous = character;
-    end += character.length;
+    state.previous = character;
+    state.end += character.length;
   }
 
-  return source.slice(0, openBrackets[0]?.offset ?? end);
+  return source.slice(0, openBrackets[0]?.offset ?? state.end);
 }
 
 function trimTrailingPunctuation(
   candidate: string,
+  prefixLength: number,
   options?: BareUrlMatchOptions,
 ): string {
-  let trimmed = candidate;
-  let previous = "";
-  while (trimmed !== previous) {
-    previous = trimmed;
-    if (trimmed.endsWith(";")) {
-      const ampersand = trimmed.lastIndexOf("&");
-      if (
-        ampersand !== -1 &&
-        TRAILING_HTML_ENTITY.test(trimmed.slice(ampersand))
-      ) {
-        trimmed = trimmed.slice(0, ampersand);
+  const authorityOnly = !/[/?#]/u.test(candidate.slice(prefixLength));
+  const trailingPunctuation = authorityOnly
+    ? AUTHORITY_TRAILING_PUNCTUATION
+    : TRAILING_PUNCTUATION;
+  let end = candidate.length;
+  while (end > 0) {
+    const lastCharacter = candidate[end - 1] ?? "";
+    if (lastCharacter === ";") {
+      const tailStart = Math.max(0, end - MAX_HTML_ENTITY_LENGTH);
+      const entityMatch = TRAILING_HTML_ENTITY.exec(
+        candidate.slice(tailStart, end),
+      );
+      if (entityMatch) {
+        end = tailStart + entityMatch.index;
         continue;
       }
     }
-    if (TRAILING_PUNCTUATION.test(trimmed)) {
-      if (
-        trimmed.endsWith("_") &&
-        options?.keepTrailingUnderscore?.(trimmed) === true
-      ) {
-        break;
-      }
-      trimmed = trimmed.slice(0, -1);
+    if (!trailingPunctuation.has(lastCharacter)) {
+      break;
     }
+    if (
+      lastCharacter === "_" &&
+      options?.keepTrailingUnderscore?.(candidate.slice(0, end)) === true
+    ) {
+      break;
+    }
+    end -= 1;
   }
-  return trimmed;
+  return candidate.slice(0, end);
 }
 
 function isValidUrlHostname(hostname: string): boolean {
@@ -371,7 +474,7 @@ export function matchBareUrl(
   }
   const isWww = prefixMatch[0] === "www.";
   const scanned = scanBareUrlBody(source, prefixMatch[0].length, isWww);
-  const text = trimTrailingPunctuation(scanned, options);
+  const text = trimTrailingPunctuation(scanned, prefixMatch[0].length, options);
   if (
     text.length <= prefixMatch[0].length ||
     !hasValidAuthority(text, prefixMatch[0].length, isWww)
