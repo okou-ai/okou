@@ -581,9 +581,7 @@ internal constructor(
                 }
                 val conflict = error is ApiFailure.Http && error.status == 409
                 val rejected =
-                    conflict ||
-                        error.definitivelyRejectedWrite() ||
-                        error.canRetryUnexecutedWrite()
+                    conflict || error.definitivelyRejectedWrite() || error.canRetryUnexecutedWrite()
                 update(request) {
                     it.copy(
                         editor = null,

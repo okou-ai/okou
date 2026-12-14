@@ -328,8 +328,7 @@ internal constructor(
                                         onAccepted(threadId)
                                     }
                                 } else if (
-                                    settleUnconfirmed &&
-                                        previous == FollowupState.Unconfirmed
+                                    settleUnconfirmed && previous == FollowupState.Unconfirmed
                                 ) {
                                     // Checking on entry or on demand settles an unrecorded send so
                                     // the next Continue reuses the original idempotent input IDs.

@@ -524,7 +524,7 @@ class BrowserUserActionCardTest {
             compose.onNodeWithText("Cancel").assertIsDisplayed().assertIsEnabled()
 
             api.readFailure = null
-            api.response = api.response.copy(state = ActionState.APPLYING)
+            api.response = api.response.copy(state = BrowserUserActionResponseState.APPLYING)
             assertTrue(
                 changes.tryEmit(
                     ChatChanges(browserUserActionThreads = setOf(browserInputRequest.threadId)),
