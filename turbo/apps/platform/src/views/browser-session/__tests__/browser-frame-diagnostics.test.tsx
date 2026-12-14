@@ -433,18 +433,14 @@ test("browser-frame-diagnostics-05 a stalled image decode exhausts in accepted-i
   vi.spyOn(globalThis, "createImageBitmap").mockImplementation(
     async (source: ImageBitmapSource) => {
       const image = await decode(source);
-      await releaseDecode.promise;
+      try {
+        await releaseDecode.promise;
+      } catch (error) {
+        image.close();
+        throw error;
+      }
       return image;
     },
-  );
-  context.signal.addEventListener(
-    "abort",
-    () => {
-      if (!releaseDecode.settled()) {
-        releaseDecode.resolve();
-      }
-    },
-    { once: true },
   );
 
   for (const [attemptIndex, backoff] of [1000, 2000, 4000].entries()) {
