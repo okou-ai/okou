@@ -8,6 +8,7 @@ import ai.okou.android.api.generated.MailDraftBatchDraftsItemStatus
 import ai.okou.android.api.generated.MailDraftResponseMailDraftAccessStatus
 import ai.okou.android.api.generated.MailDraftResponseMailDraftBouncesItem
 import ai.okou.android.api.generated.MailDraftResponseMailDraftBouncesItemReason
+import ai.okou.android.auth.WorkspaceFeatureSwitches
 import androidx.lifecycle.ViewModelStore
 import java.io.File
 import java.io.IOException
@@ -662,7 +663,9 @@ class MailDraftModelTest {
         fun newOwner(recovered: Map<String, MailDraftModel.PendingWrite>) =
             MailDraftModel(
                     this,
-                    { listOf("mailBatchSend") },
+                    WorkspaceFeatureSwitches({ setOf("mailBatchSend") }).also {
+                        store.put("switches-$next", it)
+                    },
                     { throw AssertionError(it) },
                     changes = changes,
                     recoveredWrites = recovered,

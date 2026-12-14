@@ -1422,8 +1422,6 @@ internal fun ConversationRoute(
                                                     }
                                                 CompositionLocalProvider(
                                                     LocalConversationCopy provides copyActions,
-                                                    LocalConversationInputReceipts provides
-                                                        transcript?.inputReceipts.orEmpty(),
                                                     LocalMarkdownTimeFormat provides
                                                         markdownTimeFormat,
                                                     LocalBeforeMathResize provides
