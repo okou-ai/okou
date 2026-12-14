@@ -89,7 +89,7 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
 
     private fun checkSaveConfirmation(
         openAttachmentList: Boolean,
-        fileName: String = "draft.pdf",
+        fileName: String = "archive.zip",
         previewText: String? = null,
     ) {
         val app = compose.activity.application as ComposerRootApplication
@@ -104,7 +104,7 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
             } else respond(request)
         }
         app.contextGate.countDown()
-        val contents = previewText ?: "PDF bytes"
+        val contents = previewText ?: "Archive bytes"
         val authority = "${app.packageName}.chat-attachments"
         checkNotNull(app.contentResolver.acquireContentProviderClient(authority)).close()
         val directory = File(app.cacheDir, "chat-attachments").apply { mkdirs() }

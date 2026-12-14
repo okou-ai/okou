@@ -128,4 +128,19 @@
     <string name="artifact_preview_collapse">Contraer vista previa</string>
     <string name="artifact_audio">Audio</string>
     <string name="artifact_pause">Pausar</string>
+    <string name="artifact_pdf">PDF</string>
+    <string name="artifact_pdf_loading">Cargando PDF…</string>
+    <string name="artifact_pdf_load_failed">No se pudo cargar el PDF</string>
+    <string name="artifact_pdf_open_failed">No se pudo abrir el PDF</string>
+    <string name="artifact_pdf_unavailable">PDF no disponible</string>
+    <string name="artifact_pdf_password_title">Se requiere contraseña</string>
+    <string name="artifact_pdf_password_message">Introduce la contraseña para abrir este PDF.</string>
+    <string name="artifact_pdf_password_label">Contraseña</string>
+    <string name="artifact_pdf_password_incorrect">Contraseña incorrecta. Inténtalo de nuevo.</string>
+    <string name="artifact_pdf_password_unlock">Desbloquear</string>
+    <string name="artifact_pdf_password_locked">Este PDF está protegido con contraseña</string>
+    <string name="artifact_pdf_password_unsupported">Este dispositivo no admite PDF protegidos con contraseña</string>
+    <string name="artifact_pdf_link_title">¿Abrir enlace?</string>
+    <string name="artifact_pdf_link_open">Abrir</string>
+    <string name="artifact_pdf_link_unsupported">No se pudo abrir este enlace.</string>
 </resources>

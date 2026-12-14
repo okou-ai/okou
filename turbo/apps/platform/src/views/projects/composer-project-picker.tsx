@@ -19,7 +19,6 @@ import {
   Check,
   ChevronDown,
   CircleDashed,
-  Cloud,
   Folder,
   FolderPlus,
   Laptop,
@@ -29,6 +28,10 @@ import { useTranslation } from "react-i18next";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import type { ComposerProjectSignals } from "../../signals/projects/composer-project.ts";
+import {
+  formatDisplayPath,
+  projectHomes$,
+} from "../../signals/projects/project-path.ts";
 import { openProjectEditor$ } from "../../signals/projects/project-ui.ts";
 import { projects$ } from "../../signals/projects/projects.ts";
 import {
@@ -46,65 +49,81 @@ export function useProjectPicker() {
   );
 }
 
-function ProjectLocation({
-  project,
-  device,
-  compact = false,
+// Both labels share one line when the preferred text fits. It takes all
+// spare space, leaving the fallback zero width. Otherwise it wraps out of
+// view and the fallback has the whole line. No viewport breakpoints.
+function FittingLabel({
+  preferred,
+  children,
 }: {
-  project: Project;
-  device: string | undefined;
-  compact?: boolean;
+  preferred: string;
+  children: React.ReactNode;
 }) {
-  const { t } = useTranslation();
-  const local = project.connectionId && project.path;
-  const Icon = local ? Laptop : Cloud;
-  const location = local
-    ? [device, local].filter(Boolean).join(" · ")
-    : t(($) => {
-        return $.projects.cloud;
-      });
+  return (
+    <span className="flex h-lh min-w-0 flex-wrap text-left overflow-hidden whitespace-nowrap">
+      <span className="w-0 flex-1 truncate">{children}</span>
+      <span className="w-max min-w-full shrink-0">{preferred}</span>
+    </span>
+  );
+}
+
+function ProjectLocation({
+  path,
+  device,
+}: {
+  path: string;
+  device: string | undefined;
+}) {
+  const folder = folderBasename(path) || "/";
+  const location = device ? `${device} · ${path}` : path;
   return (
     <span
       className="flex min-w-0 items-center gap-1 text-muted-foreground"
       title={location}
     >
-      <Icon size={14} className="shrink-0" aria-hidden />
-      {compact && local ? (
-        <>
-          {device && <span className="max-w-[45%] truncate">{device}</span>}
-          {device && <span aria-hidden>·</span>}
-          <span className="hidden truncate composer-wide:inline">{local}</span>
-          <span className="truncate composer-wide:hidden">
-            {folderBasename(local)}
-          </span>
-        </>
-      ) : (
-        <span className="break-all">{location}</span>
-      )}
+      <Laptop size={14} className="shrink-0" aria-hidden />
+      <span className="sr-only">{location}</span>
+      <span className="min-w-0" aria-hidden>
+        <FittingLabel preferred={location}>
+          {device ? (
+            <FittingLabel preferred={`${device} · ${folder}`}>
+              {folder}
+            </FittingLabel>
+          ) : (
+            folder
+          )}
+        </FittingLabel>
+      </span>
     </span>
   );
 }
 
 function BoundLocation({
-  project,
+  connectionId,
+  path,
   signals,
 }: {
-  project: Project;
   signals?: ComposerSignals;
+  connectionId: string;
+  path: string;
 }) {
   const devices = useLastResolved(remoteDeviceDirectory$);
+  const homes = useLastResolved(projectHomes$);
   const mount = useSet(mountRemoteDeviceDirectory$);
-  const device = projectDevice(devices, project.connectionId);
+  const device = projectDevice(devices, connectionId);
   const location = (
-    <ProjectLocation project={project} compact device={device?.displayName} />
+    <ProjectLocation
+      path={formatDisplayPath(path, homes?.[connectionId])}
+      device={device?.displayName}
+    />
   );
   return (
     <span className="flex min-w-0" ref={mount}>
-      {signals && device && project.connectionId ? (
+      {signals && device ? (
         <FolderDeviceMenu
           signals={signals.folderAccess}
           threadId={signals.threadId}
-          connectionId={project.connectionId}
+          connectionId={connectionId}
           device={device}
           compact
         >
@@ -125,20 +144,23 @@ function ProjectSummary({
   project: Project;
   nameOnly?: boolean;
 }) {
+  const { connectionId, path } = project;
   return (
     <>
       <ProjectFolderIcon name={project.name} />
-      <span className={nameOnly ? "truncate" : "max-w-[40%] shrink-0 truncate"}>
+      <span
+        className={
+          !nameOnly && connectionId && path
+            ? "max-w-[50%] shrink-0 truncate"
+            : "truncate"
+        }
+      >
         {projectNameParts(project.name).text}
       </span>
-      {!nameOnly && (
+      {!nameOnly && connectionId && path && (
         <>
           <span aria-hidden className="h-4 w-px shrink-0 bg-divider" />
-          {project.connectionId ? (
-            <BoundLocation project={project} />
-          ) : (
-            <ProjectLocation project={project} device={undefined} />
-          )}
+          <BoundLocation connectionId={connectionId} path={path} />
         </>
       )}
     </>
@@ -148,6 +170,7 @@ function ProjectSummary({
 function ProjectOptions({ picker }: { picker: ComposerProjectSignals }) {
   const { t } = useTranslation();
   const projects = useGet(projects$);
+  const homes = useLastResolved(projectHomes$);
   const devices = useLastResolved(remoteDeviceDirectory$);
   const mount = useSet(mountRemoteDeviceDirectory$);
   const search = useGet(picker.search$);
@@ -161,10 +184,14 @@ function ProjectOptions({ picker }: { picker: ComposerProjectSignals }) {
   const query = search.trim().toLocaleLowerCase();
   const matches = projects.flatMap((project) => {
     const device = projectDevice(devices, project.connectionId)?.displayName;
-    return [project.name, device, project.path].some((value) => {
+    const displayPath =
+      project.connectionId && project.path
+        ? formatDisplayPath(project.path, homes?.[project.connectionId])
+        : null;
+    return [project.name, device, project.path, displayPath].some((value) => {
       return value?.toLocaleLowerCase().includes(query);
     })
-      ? [{ project, device }]
+      ? [{ project, device, displayPath }]
       : [];
   });
   return (
@@ -205,7 +232,7 @@ function ProjectOptions({ picker }: { picker: ComposerProjectSignals }) {
             {!picker.projectId && <Check className="ml-auto" aria-hidden />}
           </PopoverClose>
         )}
-        {matches.map(({ project, device }) => {
+        {matches.map(({ project, device, displayPath }) => {
           const current = picker.projectId === project.id;
           return (
             <PopoverClose
@@ -225,9 +252,11 @@ function ProjectOptions({ picker }: { picker: ComposerProjectSignals }) {
                 <span className="truncate">
                   {projectNameParts(project.name).text}
                 </span>
-                <span className="text-xs">
-                  <ProjectLocation project={project} device={device} />
-                </span>
+                {displayPath && (
+                  <span className="text-xs">
+                    <ProjectLocation path={displayPath} device={device} />
+                  </span>
+                )}
               </span>
               {current && <Check aria-hidden />}
             </PopoverClose>
@@ -288,7 +317,7 @@ function ProjectPicker({
           <Button
             size="sm"
             variant="quiet"
-            className="min-w-0 gap-2 px-2 text-foreground data-[popup-open]:bg-state-hover"
+            className="min-w-0 justify-start gap-2 px-2 text-foreground data-[popup-open]:bg-state-hover"
           />
         }
       >
@@ -336,7 +365,11 @@ export function ComposerProjectRow({
           )}
         </span>
         <span aria-hidden className="h-4 w-px shrink-0 bg-divider" />
-        <BoundLocation project={project} signals={signals} />
+        <BoundLocation
+          connectionId={project.connectionId}
+          path={project.path}
+          signals={signals}
+        />
       </div>
     );
   }

@@ -128,4 +128,19 @@
     <string name="artifact_preview_collapse">Perkecil pratinjau</string>
     <string name="artifact_audio">Audio</string>
     <string name="artifact_pause">Jeda</string>
+    <string name="artifact_pdf">PDF</string>
+    <string name="artifact_pdf_loading">Memuat PDF…</string>
+    <string name="artifact_pdf_load_failed">PDF tidak dapat dimuat</string>
+    <string name="artifact_pdf_open_failed">PDF tidak dapat dibuka</string>
+    <string name="artifact_pdf_unavailable">PDF tidak tersedia</string>
+    <string name="artifact_pdf_password_title">Kata sandi diperlukan</string>
+    <string name="artifact_pdf_password_message">Masukkan kata sandi untuk membuka PDF ini.</string>
+    <string name="artifact_pdf_password_label">Kata sandi</string>
+    <string name="artifact_pdf_password_incorrect">Kata sandi salah. Coba lagi.</string>
+    <string name="artifact_pdf_password_unlock">Buka kunci</string>
+    <string name="artifact_pdf_password_locked">PDF ini dilindungi kata sandi</string>
+    <string name="artifact_pdf_password_unsupported">PDF yang dilindungi kata sandi tidak didukung di perangkat ini</string>
+    <string name="artifact_pdf_link_title">Buka tautan?</string>
+    <string name="artifact_pdf_link_open">Buka</string>
+    <string name="artifact_pdf_link_unsupported">Tautan ini tidak dapat dibuka.</string>
 </resources>

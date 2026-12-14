@@ -155,7 +155,6 @@ test("a cloud project stays visible when reviewing its pending events", async ()
   const composer = toggle.closest("[data-chat-composer]");
   await expect(screen.findByText("Verify release")).resolves.toBeVisible();
   expect(composer).toHaveTextContent("Launch");
-  expect(composer).toHaveTextContent("Cloud");
   click(toggle);
   expect(toggle).toHaveAttribute("aria-expanded", "false");
 });

@@ -11,6 +11,34 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.40.0](https://github.com/okou-ai/okou/compare/api-v3.39.0...api-v3.40.0) (2026-12-14)
+
+
+### Features
+
+* simplify activity history and group permission grants by request ([#56201](https://github.com/okou-ai/okou/issues/56201)) ([8acc391](https://github.com/okou-ai/okou/commit/8acc391b685816c90edb8e066f0f175351ac7cc1))
+
+
+### Bug Fixes
+
+* **api:** extend antigravity 403 usage backoff to 60 minutes ([#56195](https://github.com/okou-ai/okou/issues/56195)) ([9ac9603](https://github.com/okou-ai/okou/commit/9ac96037a105eb4fa9f2f56a3b13cfa35902b934))
+* **browser:** retain live session on revalidation and simplify frame diagnostics ([#56174](https://github.com/okou-ai/okou/issues/56174)) ([46b85c4](https://github.com/okou-ai/okou/commit/46b85c48a5f39de4ae53bc79aedd3574e5328395))
+
+
+### Refactoring
+
+* **api:** simplify mail and workflow automation services ([#56210](https://github.com/okou-ai/okou/issues/56210)) ([839ce0d](https://github.com/okou-ai/okou/commit/839ce0d30ee1fe8782f1bee702f9dca3049ac53c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.36.0
+    * @okouai/core bumped to 8.959.1
+    * @okouai/db bumped to 3.19.0
+    * @okouai/pi-agent-runtime bumped to 1.55.18
+
 ## [3.39.0](https://github.com/okou-ai/okou/compare/api-v3.38.1...api-v3.39.0) (2026-12-14)
 
 

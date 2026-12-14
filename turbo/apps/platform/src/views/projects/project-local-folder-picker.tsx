@@ -6,6 +6,7 @@ import {
   useDeviceExpiry,
 } from "../okou-page/remote-device-directory.tsx";
 import { ServiceDialogContent } from "../okou-page/remote-service-permissions.tsx";
+import { formatDisplayPath } from "../../signals/projects/project-path.ts";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
@@ -694,6 +695,7 @@ function SelectedLocalFolderCard({
   readonly onClear: () => void;
 }) {
   const { t } = useTranslation();
+  const displayPath = formatDisplayPath(folder.path, folder.homePath);
   return (
     <div className="flex min-w-0 items-start gap-1 rounded-lg border border-border px-2 py-2">
       <Folder size={15} className="mt-2 shrink-0 text-muted-foreground" />
@@ -702,11 +704,11 @@ function SelectedLocalFolderCard({
           {folderBasename(folder.path) || "/"}
         </p>
         <p className="text-xs text-muted-foreground">{deviceName}</p>
-        {folder.path.length > 45 ? (
+        {displayPath.length > 45 ? (
           <details className="group text-xs text-muted-foreground">
             <summary className="block py-1 hover:text-foreground">
               <span className="mb-1 line-clamp-2 font-mono group-open:hidden">
-                {folder.path}
+                {displayPath}
               </span>
               <span className="group-open:hidden">
                 {t(($) => {
@@ -719,11 +721,11 @@ function SelectedLocalFolderCard({
                 })}
               </span>
             </summary>
-            <p className="font-mono">{folder.path}</p>
+            <p className="font-mono">{displayPath}</p>
           </details>
         ) : (
           <p className="font-mono text-xs text-muted-foreground">
-            {folder.path}
+            {displayPath}
           </p>
         )}
       </div>
@@ -855,6 +857,14 @@ function ActiveFolderPickerStep({
       />
     );
   }
+  const connectionId = selectedDeviceOption.connection.id;
+  function confirmPath(path: string) {
+    onConfirm({
+      connectionId,
+      path,
+      homePath: activeBrowseListing(browse, connectionId)?.homePath,
+    });
+  }
   if (step === "folders") {
     return (
       <FolderListStep
@@ -886,12 +896,7 @@ function ActiveFolderPickerStep({
           );
         }}
         onOpenPathInput={openPathInput}
-        onConfirmFolder={(selectedPath) => {
-          onConfirm({
-            connectionId: selectedDeviceOption.connection.id,
-            path: selectedPath,
-          });
-        }}
+        onConfirmFolder={confirmPath}
       />
     );
   }
@@ -904,12 +909,7 @@ function ActiveFolderPickerStep({
         onBack={() => {
           setStep("folders");
         }}
-        onConfirm={(selectedPath) => {
-          onConfirm({
-            connectionId: selectedDeviceOption.connection.id,
-            path: selectedPath,
-          });
-        }}
+        onConfirm={confirmPath}
       />
     );
   }

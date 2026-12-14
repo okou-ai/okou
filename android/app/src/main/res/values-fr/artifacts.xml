@@ -128,4 +128,19 @@
     <string name="artifact_preview_collapse">Réduire l’aperçu</string>
     <string name="artifact_audio">Audio</string>
     <string name="artifact_pause">Mettre en pause</string>
+    <string name="artifact_pdf">PDF</string>
+    <string name="artifact_pdf_loading">Chargement du PDF…</string>
+    <string name="artifact_pdf_load_failed">Impossible de charger le PDF</string>
+    <string name="artifact_pdf_open_failed">Impossible d’ouvrir le PDF</string>
+    <string name="artifact_pdf_unavailable">PDF indisponible</string>
+    <string name="artifact_pdf_password_title">Mot de passe requis</string>
+    <string name="artifact_pdf_password_message">Saisissez le mot de passe pour ouvrir ce PDF.</string>
+    <string name="artifact_pdf_password_label">Mot de passe</string>
+    <string name="artifact_pdf_password_incorrect">Mot de passe incorrect. Réessayez.</string>
+    <string name="artifact_pdf_password_unlock">Déverrouiller</string>
+    <string name="artifact_pdf_password_locked">Ce PDF est protégé par mot de passe</string>
+    <string name="artifact_pdf_password_unsupported">Les PDF protégés par mot de passe ne sont pas pris en charge sur cet appareil</string>
+    <string name="artifact_pdf_link_title">Ouvrir le lien ?</string>
+    <string name="artifact_pdf_link_open">Ouvrir</string>
+    <string name="artifact_pdf_link_unsupported">Impossible d’ouvrir ce lien.</string>
 </resources>

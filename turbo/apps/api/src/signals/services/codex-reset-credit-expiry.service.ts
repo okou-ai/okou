@@ -224,10 +224,7 @@ async function load(
   }
 }
 
-/** Capture before credential resolution so invalidation also fences readers
- * still awaiting credentials. The returned accessor rechecks at serialization,
- * after the independent main usage GET/body may have finished much later. */
-export function prepareCodexResetCreditExpiryRead(
+function acquireEntry(
   expiryOwner: CodexExpiryOwner,
   source:
     | "connect"
@@ -280,7 +277,161 @@ export function prepareCodexResetCreditExpiryRead(
     };
   }
   cache.set(key, entry);
+  return { cache, key, entry };
+}
+
+/** Capture before credential resolution so invalidation also fences readers
+ * still awaiting credentials. The returned accessor rechecks at serialization,
+ * after the independent main usage GET/body may have finished much later. */
+export function prepareCodexResetCreditExpiryRead(
+  expiryOwner: CodexExpiryOwner,
+  source:
+    | "connect"
+    | {
+        readonly id: string;
+        readonly subscriptionUsageCache: ModelProviderSubscriptionUsageCache | null;
+      },
+) {
+  const { cache, key, entry } = acquireEntry(expiryOwner, source);
   return readerForEntry(cache, key, entry);
+}
+
+export interface EphemeralResetCreditDetailsObservation {
+  readonly status: number | null;
+  readonly retryAfterSeconds?: number;
+}
+
+export interface EphemeralResetCreditAfterDispatchInput {
+  readonly excludeDetails: boolean;
+  readonly detailsStatus?: "fetched" | "excluded" | "unavailable";
+  readonly nextExpiresAt?: string | null;
+  readonly availableCount?: number | null;
+  readonly egressObservation?: EphemeralResetCreditDetailsObservation | null;
+}
+
+function parseFutureExpiry(value: string | null | undefined): Date | null {
+  if (!value) {
+    return null;
+  }
+  const parsed = new Date(value);
+  return !Number.isNaN(parsed.getTime()) && parsed.getTime() > now()
+    ? parsed
+    : null;
+}
+
+/** Coordinate warm-instance reset-credit expiry caching and upstream cooldowns
+ * across EphemeralTask launches for one winning DB-claimed Codex account read. */
+export function prepareCodexEphemeralResetCreditExpiry(
+  expiryOwner: CodexExpiryOwner,
+  account: {
+    readonly id: string;
+    readonly subscriptionUsageCache: ModelProviderSubscriptionUsageCache | null;
+  },
+) {
+  const { cache, key, entry } = acquireEntry(expiryOwner, account);
+  let version = entry.version;
+  const current = () => {
+    return cache.get(key) === entry && entry.version === version;
+  };
+  const cachedValue = () => {
+    return current() &&
+      entry.trustedUntil > now() &&
+      entry.expiresAt &&
+      entry.expiresAt.getTime() > now()
+      ? entry.expiresAt
+      : null;
+  };
+
+  return {
+    beforeDispatch(args: Credentials): { readonly excludeDetails: boolean } {
+      if (!current()) {
+        return { excludeDetails: true };
+      }
+      const credentialKey = digest([args.accountId, args.accessToken]);
+      if (entry.credentialKey !== credentialKey) {
+        if (entry.credentialKey !== undefined) {
+          invalidate(entry);
+          version = entry.version;
+        }
+        entry.credentialKey = credentialKey;
+        entry.accountKey = digest([args.accountId]);
+      }
+      const nowMs = now();
+      if (entry.cooldownUntil > nowMs) {
+        record("cooldown");
+        return { excludeDetails: true };
+      }
+      if (
+        entry.trustedUntil > nowMs &&
+        (entry.expiresAt === null || entry.expiresAt.getTime() > nowMs)
+      ) {
+        record("cached");
+        return { excludeDetails: true };
+      }
+      return { excludeDetails: false };
+    },
+
+    afterDispatch(input: EphemeralResetCreditAfterDispatchInput): Date | null {
+      if (!current()) {
+        return null;
+      }
+      if (input.availableCount === 0) {
+        entry.expiresAt = null;
+        entry.trustedUntil = 0;
+      }
+      const observation = input.egressObservation;
+      if (observation) {
+        if (observation.status === 429) {
+          const retryMs =
+            observation.retryAfterSeconds !== undefined &&
+            observation.retryAfterSeconds > 0
+              ? observation.retryAfterSeconds * 1000
+              : COOLDOWN_MS;
+          entry.cooldownUntil = now() + retryMs;
+          record("rate_limited");
+          return null;
+        }
+        if (observation.status === 503) {
+          entry.cooldownUntil = now() + COOLDOWN_MS;
+          record("unavailable");
+          return null;
+        }
+        if (observation.status === 401) {
+          entry.cooldownUntil = now() + COOLDOWN_MS;
+          record("unauthorized");
+          return null;
+        }
+        if (observation.status !== 200) {
+          record("unexpected_failure");
+          return null;
+        }
+      }
+      if (input.availableCount === 0) {
+        if (input.detailsStatus === "fetched" && observation?.status === 200) {
+          record("success");
+        }
+        return null;
+      }
+      if (input.excludeDetails) {
+        return cachedValue();
+      }
+      if (input.detailsStatus === "fetched") {
+        if (observation?.status !== 200) {
+          record("unexpected_failure");
+          return null;
+        }
+        entry.expiresAt = parseFutureExpiry(input.nextExpiresAt);
+        entry.trustedUntil = now() + TTL_MS;
+        record("success");
+        return entry.expiresAt;
+      }
+      if (input.detailsStatus === "unavailable") {
+        record("unexpected_failure");
+        return null;
+      }
+      return null;
+    },
+  };
 }
 
 function readerForEntry(cache: Map<string, Entry>, key: string, entry: Entry) {

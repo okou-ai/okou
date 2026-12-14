@@ -1,3 +1,4 @@
+import { rememberProjectHome$ } from "./project-path.ts";
 import { createOptimisticEdits } from "../chat-database/optimistic-edits.ts";
 import { createProjectOperationId } from "@okouai/core/project-operation-id";
 import {
@@ -399,6 +400,15 @@ export const createProject$ = command(
       ];
     });
     set(expandProject$, eventId);
+    if (folder?.homePath) {
+      await set(
+        rememberProjectHome$,
+        folder.connectionId,
+        folder.homePath,
+        signal,
+      );
+      signal.throwIfAborted();
+    }
     const thread = get(eventDrivenChatThreads$).find((item) => {
       return item.id === fromThreadId;
     });

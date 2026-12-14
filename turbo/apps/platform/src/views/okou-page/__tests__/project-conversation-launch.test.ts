@@ -421,7 +421,7 @@ test("the project picker keeps the draft and sends it to the selected cloud proj
   await fill(await findComposerEditor(), message);
   click(await findFastControl("button", "Project"));
   const picker = await screen.findByRole("dialog", { name: "Select project" });
-  click(await findFastControl("button", /Campaign.*Cloud/, picker));
+  click(await findFastControl("button", "Campaign", picker));
   await waitFor(() => {
     expect(location.pathname).toBe("/projects/" + campaign.id);
   });

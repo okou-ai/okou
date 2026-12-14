@@ -43,6 +43,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 enum class ArtifactKind {
     File,
+    Pdf,
     Website,
     Image,
     Presentation,
@@ -126,9 +127,9 @@ internal data class ArtifactInfo(
     val thumbnailUrl: String?
         get() = item.thumbnail ?: (resource as? ArtifactResource.File)?.cover
 
-    val imageFileId: String?
+    val mediaFileId: String?
         get() =
-            if (item.kind == ArtifactKind.Image)
+            if (item.kind == ArtifactKind.Image || item.kind == ArtifactKind.Pdf)
                 resolvedAccess?.fileId ?: (resource as? ArtifactResource.File)?.fileId
             else null
 }
@@ -162,6 +163,12 @@ internal sealed interface ArtifactContent {
         val fallback: Bitmap? = null,
         val prepared: Boolean = false,
     ) : ArtifactContent
+
+    data object PreparedPdf : ArtifactContent
+
+    data object LocalPdf : ArtifactContent
+
+    data class Pdf(val source: ArtifactPdfFile, val prepared: Boolean = false) : ArtifactContent
 
     data class WebsiteCover(val image: Image?) : ArtifactContent {
         val bitmap: Bitmap?
@@ -212,6 +219,9 @@ internal data class ArtifactAccess(
             val mime = artifactFileType(type, name.fileExtension())
             return url != null && mime.startsWith("image/") && mime != "image/svg+xml"
         }
+
+    val isPdf: Boolean
+        get() = url != null && artifactFileType(type, name.fileExtension()) == "application/pdf"
 }
 
 class ArtifactService
@@ -223,6 +233,7 @@ internal constructor(
 ) {
     internal val links = ArtifactLinkAccess(api)
     internal val images = ArtifactImageFiles(imageContext, transfers)
+    internal val pdfs = ArtifactPdfFiles(imageContext, transfers)
 
     private val usesProductionImageTransforms =
         listOf(apiOrigin, BuildConfig.WEB_ORIGIN).any {
@@ -329,12 +340,13 @@ internal constructor(
         chatAttachment(id)?.let { file ->
             val grant = resolveChatUpload(file)
             val kind = fileArtifactKind(file.contentType, file.filename)
+            val saveType = artifactFileType(file.contentType, file.filename.fileExtension())
             val access =
                 ArtifactAccess(
                     artifactHttpsUrl(grant.url),
                     file.contentType,
                     file.filename,
-                    save = ArtifactSave(id, file.filename, file.contentType),
+                    save = ArtifactSave(id, file.filename, saveType),
                     fileId = file.id,
                 )
             return ArtifactInfo(
@@ -477,13 +489,14 @@ internal constructor(
         if (resolved.target.kind != ArtifactReferenceTargetKind.FILE) {
             return ArtifactAccess(null, file.type, file.name)
         }
+        val saveType = artifactFileType(resolved.contentType, resolved.filename.fileExtension())
         return ArtifactAccess(
             artifactHttpsUrl(resolved.url),
             resolved.contentType,
             resolved.filename,
             save =
                 if (resolved.downloadAllowed == false) null
-                else ArtifactSave(reference, resolved.filename, resolved.contentType),
+                else ArtifactSave(reference, resolved.filename, saveType),
             previewOnly = resolved.downloadAllowed == false,
             linkSource =
                 if (resolved.sharedThreadSnapshot == null && resolved.artifactId != null)
@@ -586,7 +599,9 @@ internal constructor(
         if (
             resolvedType?.startsWith("video/") == true ||
                 resolvedType?.startsWith("audio/") == true ||
-                externalVideoMimeType(url) != null
+                resolvedType == "application/pdf" ||
+                externalVideoMimeType(url) != null ||
+                url.pathSegments.lastOrNull()?.fileExtension() == "pdf"
         ) {
             return ArtifactThumbnailRead(version)
         }
@@ -877,11 +892,11 @@ internal constructor(
         try {
             api.resolveChatUpload(file.id)
         } catch (error: ApiFailure.Http) {
-            val visual =
+            val fullViewportMedia =
                 fileArtifactKind(file.contentType, file.filename).let {
-                    it == ArtifactKind.Image || it == ArtifactKind.Video
+                    it == ArtifactKind.Image || it == ArtifactKind.Video || it == ArtifactKind.Pdf
                 }
-            if (visual && error.forbiddenOrMissing) throw ChatAttachmentAccessLost(error)
+            if (fullViewportMedia && error.forbiddenOrMissing) throw ChatAttachmentAccessLost(error)
             throw error
         }
 
@@ -899,6 +914,11 @@ internal fun isChatAttachmentImage(id: String): Boolean =
 internal fun isChatAttachmentVideo(id: String): Boolean =
     chatAttachment(id)?.let {
         fileArtifactKind(it.contentType, it.filename) == ArtifactKind.Video
+    } == true
+
+internal fun isChatAttachmentPdf(id: String): Boolean =
+    chatAttachment(id)?.let {
+        fileArtifactKind(it.contentType, it.filename) == ArtifactKind.Pdf
     } == true
 
 internal fun isChatAttachmentVisual(id: String): Boolean =
@@ -998,6 +1018,7 @@ private val mediaExtensionTypes =
         "aac" to "audio/aac",
         "flac" to "audio/flac",
         "opus" to "audio/opus",
+        "pdf" to "application/pdf",
     )
 
 internal fun externalVideoMimeType(url: HttpUrl): String? {
@@ -1035,6 +1056,7 @@ internal fun fileArtifactKind(contentType: String, filename: String): ArtifactKi
         type.startsWith("image/") -> ArtifactKind.Image
         type.startsWith("video/") -> ArtifactKind.Video
         type.startsWith("audio/") -> ArtifactKind.Audio
+        type == "application/pdf" -> ArtifactKind.Pdf
         extension == "pptx" -> ArtifactKind.Presentation
         else -> ArtifactKind.File
     }

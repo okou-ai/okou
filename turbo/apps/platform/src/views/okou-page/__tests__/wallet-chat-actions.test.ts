@@ -610,3 +610,20 @@ test("wallet-action-card-019 A new purchase notification after reconnect updates
   await screen.findByText("Purchase request continued");
   expect(queryFastControl("button", "Status recorded")).toBeDisabled();
 });
+
+test("a bare Link wallet URL ending in an underscore keeps its signature beside CJK punctuation", async () => {
+  const signedState = "sig_abc_123_";
+  const signedAuthorization = `https://login.link.com/auth?scope=userinfo%3Aread&state=${signedState}`;
+  context.mocks.api(walletUserContract.connectStatus, ({ body, respond }) => {
+    return respond(
+      200,
+      body.state === signedState
+        ? { status: "pending" }
+        : { status: "unavailable" },
+    );
+  });
+  await readConversation(`请授权：${signedAuthorization}（完成后继续）`);
+  const authorize = await findFastControl("link", "Authorize Link wallet");
+  safeAction(authorize, signedAuthorization);
+  expect(screen.getByText(/（完成后继续）/)).toBeInTheDocument();
+});

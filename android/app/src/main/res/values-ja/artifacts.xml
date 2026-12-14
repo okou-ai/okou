@@ -128,4 +128,19 @@
     <string name="artifact_preview_collapse">プレビューを縮小</string>
     <string name="artifact_audio">音声</string>
     <string name="artifact_pause">一時停止</string>
+    <string name="artifact_pdf">PDF</string>
+    <string name="artifact_pdf_loading">PDF を読み込み中…</string>
+    <string name="artifact_pdf_load_failed">PDF を読み込めませんでした</string>
+    <string name="artifact_pdf_open_failed">PDF を開けませんでした</string>
+    <string name="artifact_pdf_unavailable">PDF を利用できません</string>
+    <string name="artifact_pdf_password_title">パスワードが必要です</string>
+    <string name="artifact_pdf_password_message">この PDF を開くにはパスワードを入力してください。</string>
+    <string name="artifact_pdf_password_label">パスワード</string>
+    <string name="artifact_pdf_password_incorrect">パスワードが正しくありません。もう一度お試しください。</string>
+    <string name="artifact_pdf_password_unlock">ロック解除</string>
+    <string name="artifact_pdf_password_locked">この PDF はパスワードで保護されています</string>
+    <string name="artifact_pdf_password_unsupported">このデバイスではパスワード保護された PDF に対応していません</string>
+    <string name="artifact_pdf_link_title">リンクを開きますか？</string>
+    <string name="artifact_pdf_link_open">開く</string>
+    <string name="artifact_pdf_link_unsupported">このリンクを開けませんでした。</string>
 </resources>

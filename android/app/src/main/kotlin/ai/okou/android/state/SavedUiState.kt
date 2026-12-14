@@ -374,6 +374,11 @@ internal fun rememberDraftImageSaveTarget(): MutableState<String?> = rememberSav
 }
 
 @Composable
+internal fun rememberDraftPdfSaveTarget(): MutableState<String?> = rememberSaveable {
+    mutableStateOf(null)
+}
+
+@Composable
 internal fun rememberDraftAttachmentsOpen(): MutableState<Boolean> = rememberSaveable {
     mutableStateOf(false)
 }
@@ -912,6 +917,7 @@ internal data class ArtifactsDestination(
     val searchResultId: String? = null,
     val searchResultIsImage: Boolean = false,
     val searchResultIsVideo: Boolean = false,
+    val searchResultIsPdf: Boolean = false,
 )
 
 internal data class ConversationLinkReturn(
@@ -975,6 +981,7 @@ private fun WorkspaceNavigation.savedFields(): HashMap<String, Any> {
         "artifactIsImage" to artifacts?.searchResultIsImage?.takeIf { it },
         "settingsReturnDirectly" to settingsReturnDirectly.takeIf { it },
         "artifactIsVideo" to artifacts?.searchResultIsVideo?.takeIf { it },
+        "artifactIsPdf" to artifacts?.searchResultIsPdf?.takeIf { it },
     )
 }
 
@@ -996,6 +1003,7 @@ private fun restoreWorkspaceNavigation(fields: Map<*, *>): WorkspaceNavigation {
                 searchResultId = (fields["artifactResult"] as? String)?.ifEmpty { null },
                 searchResultIsImage = fields["artifactIsImage"] == true,
                 searchResultIsVideo = fields["artifactIsVideo"] == true,
+                searchResultIsPdf = fields["artifactIsPdf"] == true,
             )
         } else null
     val searchMessageAnchor =
@@ -1350,6 +1358,7 @@ internal data class ArtifactCatalogOpening(
     val query: ArtifactQuery,
     val isImage: Boolean,
     val isVideo: Boolean = false,
+    val isPdf: Boolean = false,
 )
 
 internal class ArtifactPageState(
@@ -1398,6 +1407,9 @@ internal fun rememberArtifactPageState(
                     val openingVideo = opening?.let {
                         resolvedKind?.let { kind -> kind == ArtifactKind.Video } ?: it.isVideo
                     }
+                    val openingPdf = opening?.let {
+                        resolvedKind?.let { kind -> kind == ArtifactKind.Pdf } ?: it.isPdf
+                    }
                     savedRecord(
                         "filter" to page.filter.name,
                         "selectedId" to page.selectedId,
@@ -1409,6 +1421,7 @@ internal fun rememberArtifactPageState(
                         "openingImage" to openingImage,
                         "openingOffset" to savedOpeningRow?.offset,
                         "openingVideo" to openingVideo,
+                        "openingPdf" to openingPdf,
                     )
                 },
                 restore = { fields ->
@@ -1435,6 +1448,7 @@ internal fun rememberArtifactPageState(
                                     ),
                                     fields["openingImage"] as Boolean,
                                     fields["openingVideo"] == true,
+                                    fields["openingPdf"] == true,
                                 )
                             },
                     )

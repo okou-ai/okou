@@ -2446,7 +2446,7 @@
       "animation": "Animationen hinzufügen",
       "notes": "Sprechernotizen hinzufügen",
       "video": "In Video umwandeln",
-      "videoPrompt": "Erstelle aus dieser PPTX ein Video mit gesprochenem Kommentar. Verwende dafür die von mir angegebene Sprache. Falls ich keine angegeben habe, verwende die Sprache unseres bisherigen Gesprächs. Suche in den Sprechernotizen und in diesem Chat nach einem geeigneten Vortragstext. Wenn du einen findest, nutze ihn als Kommentar und stimme jede Folie darauf ab. Andernfalls frag mich, ob du einen Text für jede Folie schreiben sollst. Erstelle das Video erst, wenn ich den neuen Text freigegeben habe."
+      "videoPrompt": "Erstelle aus dieser PPTX ein Video mit gesprochenem Kommentar. Erstelle Untertitel nur, wenn ich ausdrücklich darum bitte. Verwende dafür die von mir angegebene Sprache. Falls ich keine angegeben habe, verwende die Sprache unseres bisherigen Gesprächs. Suche in den Sprechernotizen und in diesem Chat nach einem geeigneten Vortragstext. Wenn du einen findest, nutze ihn als Kommentar und stimme jede Folie darauf ab. Andernfalls frag mich, ob du einen Text für jede Folie schreiben sollst. Erstelle das Video erst, wenn ich den neuen Text freigegeben habe."
     },
     "promptDocumentTitle": "Prompt",
     "queue": {
@@ -5108,7 +5108,6 @@
     "back": "Back",
     "clearLocalFolder": "Ordner entfernen",
     "close": "Close",
-    "cloud": "Cloud",
     "collapse": "Einklappen",
     "confirmDeleteThreads": "Permanently delete",
     "create": "Create Project",
