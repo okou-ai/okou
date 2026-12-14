@@ -1,6 +1,5 @@
 package ai.okou.android.auth
 
-import ai.okou.android.BuildConfig
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.retryAfter
 import android.content.Context
@@ -40,7 +39,8 @@ import kotlinx.coroutines.withContext
 import okhttp3.Response
 
 /** Application-lifetime SDK adapter. Its encrypted storage is the only credential owner. */
-class ClerkAuthentication(private val context: Context) : Authentication {
+class ClerkAuthentication(private val context: Context, private val publishableKey: String) :
+    Authentication {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val setupFailed = MutableStateFlow(false)
     private val cachedInvitations =
@@ -102,7 +102,7 @@ class ClerkAuthentication(private val context: Context) : Authentication {
             }
             Clerk.initialize(
                 context,
-                BuildConfig.CLERK_PUBLISHABLE_KEY,
+                publishableKey,
                 ClerkConfigurationOptions(telemetryEnabled = false, enableDebugMode = false),
             )
         } catch (_: IllegalArgumentException) {
@@ -312,7 +312,7 @@ class ClerkAuthentication(private val context: Context) : Authentication {
     }
 }
 
-internal suspend fun awaitClerkWorkspaceSelection(
+suspend fun awaitClerkWorkspaceSelection(
     expected: NativeSession,
     workspaceId: String,
     selectedWorkspace: Flow<String?>,

@@ -44,6 +44,7 @@ play-services-base = "18.11.1"
 ktfmt = { module = "org.jetbrains.kotlinx:ktfmt", version = "0.65.1" }
 appcompat = { module = "androidx.appcompat:appcompat", version.ref = "appcompat" }
 browser = { module = "androidx.browser:browser", version.ref = "browser" }
+clerk-api = { module = "com.clerk:clerk-android-api", version.ref = "clerk" }
 clerk-ui = { module = "com.clerk:clerk-android-ui", version.ref = "clerk" }
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
 coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }

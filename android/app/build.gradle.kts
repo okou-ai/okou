@@ -623,6 +623,7 @@ dependencies {
         exclude(group = "com.google.firebase", module = "firebase-messaging")
     }
     implementation(project(":core:api"))
+    implementation(project(":core:auth"))
     implementation(project(":core:database"))
     implementation(libs.datastore.preferences.core)
     testImplementation(libs.junit)

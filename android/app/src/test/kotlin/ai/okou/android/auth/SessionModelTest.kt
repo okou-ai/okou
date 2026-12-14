@@ -44,7 +44,6 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.test.core.app.ApplicationProvider
-import com.clerk.api.network.serialization.ClerkResult
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -61,9 +60,6 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
-import okhttp3.Protocol
-import okhttp3.Request
-import okhttp3.Response
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -612,28 +608,11 @@ class SessionEntryModelTest : SessionModelTestFixture() {
     @Test
     fun clerkMembershipFailuresHonorRetryAfterAndPublishOnlyAConfirmedResult() {
         val auth = TestAuthentication(testAuthenticationState(workspace = null))
-        val request =
-            Request.Builder()
-                .url("https://clerk.example.test/v1/me/organization_memberships")
-                .build()
-        fun rejected(status: Int, header: String): List<WorkspaceMembership> {
-            val response =
-                Response.Builder()
-                    .request(request)
-                    .protocol(Protocol.HTTP_1_1)
-                    .code(status)
-                    .message("Fixture rejection")
-                    .header("Retry-After", header)
-                    .build()
-            val result: ClerkResult<List<WorkspaceMembership>, Unit> =
-                ClerkResult.httpFailure<Unit>(status).withTags(mapOf(Response::class to response))
-            return result.required()
-        }
         var attempts = 0
         auth.membershipsAction = {
             when (++attempts) {
-                1 -> rejected(429, "1")
-                2 -> rejected(503, "-1")
+                1 -> throw ApiFailure.Http(429, null, null, 1L)
+                2 -> throw ApiFailure.Http(503, null, null, -1L)
                 3 -> throw ApiFailure.Http(503, null, null, null)
                 else -> auth.available
             }
