@@ -225,9 +225,7 @@ describe("run estimate calibration", () => {
       });
       expect(predictRunEstimate(image, rates, 80).estimatedCredits).toBe(175);
     }
-    expect(
-      runEstimateMinuteRange({ kind: "image", estimatedSeconds: 210 }),
-    ).toEqual({ low: 2.5, high: 4.5 });
+    expect(runEstimateMinuteRange(210)).toEqual({ low: 3, high: 5 });
   });
 
   it("does not publish a new image rate for credit changes alone", () => {
@@ -249,11 +247,7 @@ describe("run estimate calibration", () => {
   });
 
   it("scores against the rounded chat interval, including the short-task upper bound", () => {
-    expect(
-      runEstimateMinuteRange({ kind: "presentation", estimatedSeconds: 40 }),
-    ).toEqual({ low: 0, high: 2 });
-    expect(
-      runEstimateMinuteRange({ kind: "presentation", estimatedSeconds: 320 }),
-    ).toEqual({ low: 5, high: 7 });
+    expect(runEstimateMinuteRange(40)).toEqual({ low: 0, high: 2 });
+    expect(runEstimateMinuteRange(320)).toEqual({ low: 5, high: 7 });
   });
 });
