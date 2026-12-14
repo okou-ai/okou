@@ -20,14 +20,18 @@ final class ElicitationStore {
   let form: ChatElicitation
   let graph: CCState.Store
   let presentation: Computed<Presentation>
-  let receipt: Computed<Task<Bool, Error>>
+  private(set) lazy var receipt = makeReceipt()
   private let model: CCState.State<Presentation>
+  private let active: Computed<Bool>
+  private let answered: Computed<Bool>
+  private let revision = CCState.State(0)
   private let reload: Command<Void, Void>
   private let commands: ChatCommands
   private let didFail: @MainActor (Error) -> Void
   private let didContinue: @MainActor () async -> Void
   private let retain: @MainActor (ElicitationStore) -> Void
   private let release: @MainActor () -> Void
+  private var readTask: Task<Bool, Error>?
   private var operation: Task<Void, Never>?
   private var closed = false
 
@@ -48,38 +52,44 @@ final class ElicitationStore {
     self.release = release
     let model = CCState.State(Presentation(values: form.initialValues))
     self.model = model
-    let active = Computed { get in try get(model).active && get(enabled) }
+    active = Computed { get in try get(model).active && get(enabled) }
     let answered = Computed { get in
       if try get(model).submitted { return true }
       guard let persistedEventIDs else { return false }
       return try get(persistedEventIDs).contains(form.requestID)
     }
+    self.answered = answered
     presentation = Computed { get in
       var state = try get(model)
       state.enabled = try get(enabled)
       state.submitted = try get(answered)
       return state
     }
-    let revision = CCState.State(0)
+    let revision = revision
     reload = Command { context in try context.set(revision, update: { $0 + 1 }) }
-    receipt = Computed { get, options in
-      guard try get(active) else { throw CancellationError() }
+  }
+
+  private func makeReceipt() -> Computed<Task<Bool, Error>> {
+    Computed { [weak self] get, options in
+      guard let self, !closed, try get(active) else { throw CancellationError() }
       let submitted = try get(answered)
       _ = try get(revision)
       let signal = options.signal
-      let task = Task<Bool, Error> { @MainActor in
+      let client = commands.approvalClient
+      let task = Task<Bool, Error> { @MainActor [weak self, form] in
         if submitted { return true }
         do {
           try Task.checkCancellation()
-          let result = try await commands.approvalClient.hasSubmittedResponse(form)
+          let result = try await client.hasSubmittedResponse(form)
           try Task.checkCancellation()
           try signal.checkCancellation()
           return result
         } catch {
-          if !signal.isCancelled && !Task.isCancelled { didFail(error) }
+          if let self, !closed, !signal.isCancelled, !Task.isCancelled { didFail(error) }
           throw error
         }
       }
+      readTask = task
       signal.onCancel { task.cancel() }
       return task
     }
@@ -104,17 +114,26 @@ final class ElicitationStore {
   }
 
   func deactivate() {
+    // An unmounted row can still have a cached task with no graph observer to invalidate it.
+    readTask?.cancel()
+    readTask = nil
     operation?.cancel()
     operation = nil
     update {
       $0.active = false
       $0.working = false
     }
+    do { try graph.set(reload) } catch { didFail(error) }
   }
 
   func close() {
     closed = true
     deactivate()
+    update {
+      $0.values = [:]
+      $0.issues = [:]
+      $0.error = nil
+    }
   }
 
   func edit(_ field: ChatElicitation.Field, value: MessageJSON?) {
@@ -227,5 +246,8 @@ final class ElicitationStore {
     }
   }
 
-  isolated deinit { operation?.cancel() }
+  isolated deinit {
+    readTask?.cancel()
+    operation?.cancel()
+  }
 }

@@ -141,6 +141,25 @@ final class ElicitationCardTests: XCTestCase {
     XCTAssertTrue(scope.server.state.withLock { $0.prompts.isEmpty })
   }
 
+  func testClosingConversationCancelsAnUnobservedReceiptAndRejectsLateResponses() async throws {
+    let started = expectation(description: "Receipt request started")
+    let cancelled = expectation(description: "Underlying receipt request cancelled")
+    let gate = HTTPResponseGate()
+    let scope = try setup { await gate.wait(started: started, cancelled: cancelled) }
+    let pending = try scope.card.graph.get(scope.card.receipt)
+    addTeardownBlock {
+      gate.open()
+      _ = await pending.result
+    }
+    await fulfillment(of: [started], timeout: 3)
+    scope.registry.close()
+    await fulfillment(of: [cancelled], timeout: 3)
+    gate.open()
+    _ = await pending.result
+    await scope.card.respond(.cancel)
+    XCTAssertTrue(scope.server.state.withLock { $0.prompts.isEmpty })
+  }
+
   func testLostWriteResponseReconcilesAndNeverAutomaticallyRetries() async throws {
     for accepted in [false, true] {
       let scope = try setup()
