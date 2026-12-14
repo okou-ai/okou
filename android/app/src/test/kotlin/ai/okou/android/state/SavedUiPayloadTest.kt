@@ -276,7 +276,7 @@ class SavedUiPayloadTest {
         var legacyPageKey: String? = null
         var transformedNav = false
         var transformedPage = false
-        fun rewriteLegacyMap(saved: Map<*, *>): HashMap<Any?, Any?> {
+        fun rewriteLegacyMap(saved: Map<*, *>): Map<Any?, Any?> {
             val copy = HashMap<Any?, Any?>(saved)
             if (copy["hasArtifacts"] == true) {
                 copy.remove("artifactOpening")
