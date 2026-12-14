@@ -1,10 +1,10 @@
 import { accept } from "@okouai/connectors/accept";
 import {
-  array,
   boolean,
   number,
   object,
   string,
+  unknown as zUnknown,
   type infer as zInfer,
 } from "zod";
 
@@ -12,6 +12,7 @@ import { now } from "../../lib/time";
 import type {
   SubscriptionModelUsageWindowMetadata,
   SubscriptionUsageMetadata,
+  SubscriptionUsageWindowMetadata,
 } from "./model-provider-subscription-usage.types";
 import {
   FIVE_HOUR_SECONDS,
@@ -66,7 +67,9 @@ const usageRateLimitsSchema = object({
   seven_day: usageWindowSchema.nullable().optional(),
   seven_day_opus: usageWindowSchema.nullable().optional(),
   seven_day_sonnet: usageWindowSchema.nullable().optional(),
-  limits: array(usageLimitEntrySchema).nullable().optional(),
+  // Parse optional limits entries individually so an unrecognized entry cannot
+  // discard valid quotas.
+  limits: zUnknown().optional(),
 }).passthrough();
 
 const usageResponseSchema = usageRateLimitsSchema
@@ -230,10 +233,27 @@ function directOrNestedWindow(
   return usage.rate_limits?.[key] ?? usage[key];
 }
 
+function parseLimitEntries(raw: unknown): readonly UsageLimitEntry[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const entries: UsageLimitEntry[] = [];
+  for (const item of raw) {
+    const parsed = usageLimitEntrySchema.safeParse(item);
+    if (parsed.success) {
+      entries.push(parsed.data);
+    }
+  }
+  return entries;
+}
+
 function directOrNestedLimits(
   usage: UsageResponse,
 ): readonly UsageLimitEntry[] {
-  return usage.rate_limits?.limits ?? usage.limits ?? [];
+  if (Array.isArray(usage.rate_limits?.limits)) {
+    return parseLimitEntries(usage.rate_limits.limits);
+  }
+  return parseLimitEntries(usage.limits);
 }
 
 function normalizedModelWindowKey(
@@ -317,8 +337,10 @@ function claudeModelWindows(
   usage: UsageResponse,
   nowMs: number,
 ): readonly SubscriptionModelUsageWindowMetadata[] {
-  const modelWindows: SubscriptionModelUsageWindowMetadata[] = [];
-  const seenKeys = new Set<string>();
+  const candidatesByKey = new Map<
+    string,
+    { label: string; candidates: SubscriptionUsageWindowMetadata[] }
+  >();
 
   for (const entry of directOrNestedLimits(usage)) {
     // Anthropic can return `is_active: false` on live weekly_scoped entries
@@ -336,16 +358,24 @@ function claudeModelWindows(
       entry,
       WEEK_SECONDS,
     );
-    const live = rawWindow ? selectLiveWindow([rawWindow], nowMs) : null;
-    if (!live) {
+    if (!rawWindow) {
       continue;
     }
     const key = normalizedModelWindowKey(entry.scope?.model?.id, label);
-    if (seenKeys.has(key)) {
-      continue;
+    const existing = candidatesByKey.get(key);
+    if (existing) {
+      existing.candidates.push(rawWindow);
+    } else {
+      candidatesByKey.set(key, { label, candidates: [rawWindow] });
     }
-    seenKeys.add(key);
-    modelWindows.push({ key, label, ...live });
+  }
+
+  const modelWindows: SubscriptionModelUsageWindowMetadata[] = [];
+  for (const [key, group] of candidatesByKey) {
+    const live = selectLiveWindow(group.candidates, nowMs);
+    if (live) {
+      modelWindows.push({ key, label: group.label, ...live });
+    }
   }
 
   return modelWindows;

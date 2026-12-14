@@ -42,7 +42,9 @@ export function formatAccountUsageReset(
     liveUsage !== null
       ? (liveUsage.fiveHour?.resetAt ??
         liveUsage.weekly?.resetAt ??
-        liveUsage.modelWindows?.[0]?.resetAt ??
+        liveUsage.modelWindows?.find((window) => {
+          return window.resetAt !== null;
+        })?.resetAt ??
         null)
       : provider.needsReconnect
         ? null

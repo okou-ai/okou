@@ -2465,6 +2465,20 @@ describe("DB-backed subscription usage cache", () => {
                   is_active: true,
                 },
                 {
+                  kind: "extra_usage",
+                  scope: "organization",
+                  percent: "n/a",
+                  resets_at: 1_900_000_000,
+                },
+                {
+                  kind: "weekly_scoped",
+                  group: "weekly",
+                  percent: null,
+                  is_active: false,
+                  resets_at: fableReset,
+                  scope: { model: { id: null, display_name: "Fable" } },
+                },
+                {
                   kind: "weekly_scoped",
                   group: "weekly",
                   percent: 65,
@@ -2507,8 +2521,9 @@ describe("DB-backed subscription usage cache", () => {
       [201],
     );
 
-    // 1. Live read parses Fable even when `is_active: false` and `scope.model.id: null`,
-    //    deduplicates repeated keys, and drops expired weekly_scoped rows.
+    // 1. Live read skips unrecognized heterogeneous limits[] entries, parses
+    //    Fable even when `is_active: false` and `scope.model.id: null`, prefers
+    //    measured over reset-only duplicates, and drops expired weekly_scoped rows.
     const first = await firstSubscription();
     expect(claudeUsageCalls).toBe(1);
     expect(first?.subscriptionUsage).toStrictEqual({
