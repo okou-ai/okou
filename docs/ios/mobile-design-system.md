@@ -549,6 +549,10 @@ Textual Markdown uses `OkouMarkdownStyle` for links, code surfaces, headings, qu
   budget across request states. The card keeps its title, secondary label, and
   status in two lines at standard sizes and reserves a separate status line at
   accessibility sizes. The native sheet owns the full details and review actions.
+- **Forms on cards** keep confirmations and short required choices inline with
+  an explicit submit button. Longer choices and mixed forms use the summary and
+  approval sheet. Preserve the draft on dismissal and keep the close control
+  separate from actions that send a response.
 - **Card actions** use `ChatCardButtonStyle`: the web's small outline button (`gray-400`
   hairline on the background fill, 8 pt corner, the pressed state laid over the fill),
   `.primary` for the card's single committing action, `.detail` for a bare text action. A
@@ -1142,9 +1146,6 @@ Quick Look covers of a generated deck and document.
 `ChatCardsGallery`, which renders all native chat approval, action, and ZIP artifact
 cards with their Scheme A detail sheets against an isolated `.chat-cards.invalid` fixture;
 in Debug and Staging builds, `--chat-cards` opens this gallery directly without signing in.
-The MCP examples cover confirmation, a short inline choice, a longer choice and a
-mixed form. The last two open the shared approval sheet. Closing it keeps the draft
-without sending a response.
 **Components ▸ Content** also includes standalone `ChatCardSummary` and `OkouApprovalSheet`
 specimens.
 

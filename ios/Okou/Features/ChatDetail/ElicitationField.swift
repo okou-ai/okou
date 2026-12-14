@@ -23,7 +23,7 @@ struct ElicitationField: View {
       }
       control
       if let issue = state.issues[field.id] {
-        Text(issue.message)
+        Text(issue.message, tableName: "ElicitationFeedback")
           .font(.okou(.footnote))
           .foregroundStyle(OkouColor.destructive)
       }

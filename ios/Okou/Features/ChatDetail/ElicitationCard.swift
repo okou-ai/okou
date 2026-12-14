@@ -160,8 +160,11 @@ private struct ElicitationReview: View {
         if let source = form.source { OkouApprovalDetailRow(title: "Source", value: source) }
         prompt
       } footer: {
-        Text("Responses are sent in this chat. Don’t enter passwords or other secrets.")
-          .okouSectionNote()
+        Text(
+          "Responses are sent in this chat. Don’t enter passwords or other secrets.",
+          tableName: "ElicitationFeedback"
+        )
+        .okouSectionNote()
       }
       if pending {
         ForEach(form.fields) { field in
@@ -174,7 +177,8 @@ private struct ElicitationReview: View {
         if let error = state.error {
           Text(verbatim: error).foregroundStyle(OkouColor.destructive)
         } else if !state.issues.isEmpty {
-          Text("Check the highlighted fields.").foregroundStyle(OkouColor.destructive)
+          Text("Check the highlighted fields.", tableName: "ElicitationFeedback").foregroundStyle(
+            OkouColor.destructive)
         }
         Button("Submit") { respond(.accept) }
           .buttonStyle(OkouButtonStyle(isPrimary: true, isCapsule: true))
@@ -213,9 +217,11 @@ private struct ElicitationReview: View {
     } else {
       VStack(spacing: OkouSpace.sm) {
         if state.unconfirmed {
-          Text("Couldn’t confirm your response. Check status before trying again.")
+          Text(
+            "Couldn’t confirm your response. Check status before trying again.",
+            tableName: "ElicitationFeedback")
         } else {
-          Text("Couldn’t check this request.")
+          Text("Couldn’t check this request.", tableName: "ElicitationFeedback")
         }
         Button("Check status") { store.refresh() }
       }
