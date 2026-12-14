@@ -2240,7 +2240,8 @@ original version clears an older thumbnail and keeps the action to open
 the authorized original.
 
 For inline videos and sent video attachments, load local extracted video frames
-(when a readable local attachment file exists) or independent poster art via the
+(when a readable local attachment file exists or retained from upload in the
+shared image cache) or independent poster art via the
 persistent image cache; never fetch original remote video bytes during transcript
 scrolling. Render a centered circular Material 3 Play badge over available poster
 art, or a playable fallback video tile (`videocam` / Play badge, description, and
@@ -2249,7 +2250,9 @@ video tile (without an overriding outer link) or a sent video attachment tile
 opens the shared [video viewer](artifacts-and-sharing.md#video-and-audio-playback)
 and starts playback immediately for that initially opened video. Sent video and
 audio attachments with a readable local file play directly from local storage
-without redundant network transfers.
+without redundant network transfers. Realtime chat artifact catalog updates
+refresh actively visible inline and attachment images in place without flashing
+placeholders when their confirmed version is unchanged.
 
 | Status                      | Frame body and action                                                                                                                                           |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |

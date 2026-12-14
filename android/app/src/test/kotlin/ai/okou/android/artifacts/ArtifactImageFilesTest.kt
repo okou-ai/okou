@@ -3,11 +3,14 @@ package ai.okou.android.artifacts
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.testImageContext
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.util.Base64
 import coil3.SingletonImageLoader
 import coil3.annotation.DelicateCoilApi
 import coil3.disk.DiskCache
 import coil3.imageLoader
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -30,6 +33,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
@@ -347,4 +351,199 @@ class ArtifactImageFilesTest {
             }
         }
     }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun retainedUploadedImageBytesServeThumbnailsAndOriginalsWithoutDownloading() = runBlocking {
+        // 4x2 landscape PNG so Scale.FIT decoding preserves the 2:1 aspect ratio.
+        val png =
+            ByteArrayOutputStream()
+                .apply {
+                    val source = Bitmap.createBitmap(4, 2, Bitmap.Config.ARGB_8888)
+                    source.eraseColor(Color.RED)
+                    assertTrue(source.compress(Bitmap.CompressFormat.PNG, 100, this))
+                }
+                .toByteArray()
+        val local = temporary.newFile("uploaded.png").apply { writeBytes(png) }
+        val uploadedKey = uploadedAttachmentImageKey("file-uploaded-1")
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody(Buffer().write(png)))
+            val originalUrl = server.url("/signed/uploaded.png?X-Amz-Signature=sig1")
+            val resizedUrl = server.url("/cdn-cgi/image/width=240/signed/uploaded.png")
+            val version = imageVersion("file-uploaded-1", originalUrl)
+            SignedTransferClient().use { transfers ->
+                ArtifactImageFiles(::testImageContext, transfers).use { files ->
+                    assertTrue(files.retainLocalFile(uploadedKey, local))
+                    assertTrue(local.delete())
+                    assertNotNull(files.cachedBitmap(files.uploadedPreviewKey(uploadedKey)))
+
+                    val thumb =
+                        checkNotNull(
+                            files.bitmap(
+                                resizedUrl,
+                                "$version/thumb/240",
+                                240,
+                                fallbackCacheKey = uploadedKey,
+                            ),
+                        )
+                    assertTrue(thumb.width in 1..240)
+                    assertTrue(thumb.height in 1..240)
+                    assertTrue(thumb.width > thumb.height)
+                    assertEquals(0, server.requestCount)
+
+                    assertArrayEquals(
+                        png,
+                        files.withFile(
+                            originalUrl,
+                            version,
+                            cachedOnly = true,
+                            fallbackCacheKey = uploadedKey,
+                        ) {
+                            it.file.readBytes()
+                        },
+                    )
+                    assertEquals(0, server.requestCount)
+
+                    // Evicting the disk fallback falls back cleanly to the network.
+                    assertTrue(
+                        checkNotNull(testImageContext().imageLoader.diskCache).remove(uploadedKey),
+                    )
+                    assertNull(
+                        files.withFile(
+                            originalUrl,
+                            version,
+                            cachedOnly = true,
+                            fallbackCacheKey = uploadedKey,
+                        ) {
+                            it.file
+                        },
+                    )
+                    assertArrayEquals(
+                        png,
+                        files.withFile(originalUrl, version, fallbackCacheKey = uploadedKey) {
+                            it.file.readBytes()
+                        },
+                    )
+                    assertEquals(1, server.requestCount)
+                }
+            }
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun unreadableRetainedUploadedBytesEvictFallbackAndRecoverFromNetwork() = runBlocking {
+        val png =
+            Base64.decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4X28IAAQAAaCXWPbdAAAAAElFTkSuQmCC",
+                Base64.DEFAULT,
+            )
+        val corrupt = temporary.newFile("corrupt.png").apply { writeText("not a png") }
+        val uploadedKey = uploadedAttachmentImageKey("file-corrupt-1")
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody(Buffer().write(png)))
+            val url = server.url("/signed/healthy.png")
+            val version = imageVersion("file-corrupt-1", url)
+            SignedTransferClient().use { transfers ->
+                ArtifactImageFiles(::testImageContext, transfers).use { files ->
+                    assertTrue(files.retainLocalFile(uploadedKey, corrupt))
+                    assertNull(
+                        files.bitmap(url, version, 120, fallbackCacheKey = uploadedKey),
+                    )
+                    assertEquals(0, server.requestCount)
+                    assertNull(
+                        files.withFile(
+                            url,
+                            version,
+                            cachedOnly = true,
+                            fallbackCacheKey = uploadedKey,
+                        ) {
+                            it.file
+                        },
+                    )
+                    assertNotNull(
+                        files.bitmap(url, version, 120, fallbackCacheKey = uploadedKey),
+                    )
+                    assertEquals(1, server.requestCount)
+                }
+            }
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun oversizedUploadedImageWarmsMemoryPreviewWithoutRetainingDiskBytes() = runBlocking {
+        val png =
+            ByteArrayOutputStream()
+                .apply {
+                    val source = Bitmap.createBitmap(4, 2, Bitmap.Config.ARGB_8888)
+                    source.eraseColor(Color.BLUE)
+                    assertTrue(source.compress(Bitmap.CompressFormat.PNG, 100, this))
+                }
+                .toByteArray()
+        val local = temporary.newFile("oversized.png").apply { writeBytes(png) }
+        val uploadedKey = uploadedAttachmentImageKey("file-oversized-1")
+        SignedTransferClient().use { transfers ->
+            ArtifactImageFiles(::testImageContext, transfers).use { files ->
+                assertFalse(
+                    files.retainLocalFile(
+                        uploadedKey,
+                        local,
+                        maxDiskBytes = (png.size - 1).toLong(),
+                    ),
+                )
+                assertNotNull(files.cachedBitmap(files.uploadedPreviewKey(uploadedKey)))
+                assertNull(
+                    checkNotNull(testImageContext().imageLoader.diskCache)
+                        .openSnapshot(uploadedKey),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun invalidLocalVideoPosterExtractionFailsGracefullyWithoutThrowing() = runBlocking {
+        val invalidVideo = temporary.newFile("invalid.mp4").apply { writeText("not a video") }
+        SignedTransferClient().use { transfers ->
+            ArtifactImageFiles(::testImageContext, transfers).use { files ->
+                assertFalse(
+                    files.retainLocalVideoPoster(
+                        uploadedAttachmentVideoPosterKey("video-invalid-1"),
+                        invalidVideo,
+                    ),
+                )
+            }
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun removeMemoryPreviewClearsWarmedAndDiskDecodedUploadKeysWithoutTouchingAuthorizedThumbnails() =
+        runBlocking {
+            val png =
+                Base64.decode(
+                    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4X28IAAQAAaCXWPbdAAAAAElFTkSuQmCC",
+                    Base64.DEFAULT,
+                )
+            val local = temporary.newFile("evict-memory.png").apply { writeBytes(png) }
+            val uploadedKey = uploadedAttachmentImageKey("file-evict-memory-1")
+            val url = "https://storage.test/uploaded/evict-memory.png".toHttpUrl()
+            val version = imageVersion("file-evict-memory-1", url)
+            SignedTransferClient().use { transfers ->
+                ArtifactImageFiles(::testImageContext, transfers).use { files ->
+                    assertTrue(files.retainLocalFile(uploadedKey, local))
+                    assertNotNull(files.cachedBitmap(files.uploadedPreviewKey(uploadedKey)))
+                    assertNotNull(files.cachedBitmapFromDisk(uploadedKey, uploadedKey, 120))
+                    assertNotNull(files.cachedBitmap(uploadedKey, 120))
+                    assertNotNull(files.bitmap(url, version, 120, fallbackCacheKey = uploadedKey))
+                    assertNotNull(files.cachedBitmap(version, 120))
+
+                    files.removeMemoryPreview(uploadedKey)
+
+                    assertNull(files.cachedBitmap(files.uploadedPreviewKey(uploadedKey)))
+                    assertNull(files.cachedBitmap(uploadedKey, 120))
+                    assertNotNull(files.cachedBitmap(version, 120))
+                }
+            }
+        }
 }

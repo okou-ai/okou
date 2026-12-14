@@ -435,16 +435,20 @@ class CanonicalWorkspaceSession(
         file: File,
         attachment: DraftChatAttachment,
         progress: (Long) -> Unit,
-    ) =
-        uploadChatAttachment(
-            api,
-            transfers,
-            file,
-            attachment.filename,
-            attachment.contentType,
-            checkNotNull(attachment.size),
-            progress,
-        )
+    ): ChatAttachmentReference {
+        val uploaded =
+            uploadChatAttachment(
+                api,
+                transfers,
+                file,
+                attachment.filename,
+                attachment.contentType,
+                checkNotNull(attachment.size),
+                progress,
+            )
+        artifacts.cacheUploadedVisual(uploaded, file)
+        return uploaded
+    }
 
     override suspend fun sendInput(request: SendRequestVariant1) = api.sendInput(request)
 
@@ -709,6 +713,7 @@ class CanonicalWorkspaceSession(
         }
 
     override fun close() {
+        artifacts.clearUploadedVisuals()
         artifacts.images.close()
         artifacts.pdfs.close()
         try {
