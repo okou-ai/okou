@@ -312,7 +312,7 @@ private fun ArtifactPreviewSequenceContent(
     val video = current?.item?.kind?.let { it.isVideoKind } ?: selectedEntry.isVideo
     val pdf = current?.item?.kind?.let { it == ArtifactKind.Pdf } ?: selectedEntry.isPdf
     val presentation =
-        if (current?.item != null) current.isHosted else selectedEntry.isHostedPresentation
+        current?.takeIf { it.item != null }?.isHosted ?: selectedEntry.isHostedPresentation
     val fullScreenMedia = image || video || pdf
     val fullViewport = fullScreenMedia || presentation
     val context = LocalContext.current
@@ -503,7 +503,7 @@ private fun ArtifactPreviewSequenceContent(
             val entryIsVideo = preview?.item?.kind?.let { it.isVideoKind } ?: entry.isVideo
             val entryIsPdf = preview?.item?.kind?.let { it == ArtifactKind.Pdf } ?: entry.isPdf
             val entryIsPresentation =
-                if (preview?.item != null) preview.isHosted else entry.isHostedPresentation
+                preview?.takeIf { it.item != null }?.isHosted ?: entry.isHostedPresentation
             savedPages.SaveableStateProvider(index) {
                 Box(modifier) {
                     if (entryIsImage) {
