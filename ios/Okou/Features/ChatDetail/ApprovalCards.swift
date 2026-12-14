@@ -24,7 +24,7 @@ final class ApprovalCardRegistry {
 
   private enum LifecycleState { case inactive, active, closed }
 
-  /// Advisory read retention with weak live lookup and explicit retention for active mutations.
+  /// Reads are disposable. Drafts and active mutations survive cache eviction.
   @MainActor
   private struct RetainedCards<Key: Hashable, Card: AnyObject> {
     private let cache: NSCache<KeyBox<Key>, Card> = {
@@ -33,7 +33,7 @@ final class ApprovalCardRegistry {
       return cache
     }()
     private var live: [Key: WeakBox<Card>] = [:]
-    private var interactions: [Key: Card] = [:]
+    private(set) var interactions: [Key: Card] = [:]
 
     mutating func resolve(
       _ key: Key, state: LifecycleState,
@@ -94,6 +94,8 @@ final class ApprovalCardRegistry {
 
   var stateStore: CCState.Store { graph }
   let mailBatchEnabled: Computed<Bool>
+  private let elicitationEnabled: Computed<Bool>
+  private let persistedEventIDs: Computed<Set<String>>?
   // Every draft card of this conversation reads within one mailbox budget, matching Web.
   private let mailDraftReads = MailDraftReadLimit(maxConcurrent: 8)
   private var mailDrafts = RetainedCards<String, MailDraftCardStore>()
@@ -109,6 +111,7 @@ final class ApprovalCardRegistry {
     ChatBrowserUserActionLink, BrowserUserActionStore
   >()
   private var bankingCards = RetainedCards<ChatBankingAction, BankingActionStore>()
+  private var elicitations = RetainedCards<String, ElicitationStore>()
   private var walletCards = RetainedCards<ChatWalletAction, WalletActionStore>()
   private var subscriptionResets = RetainedCards<
     ChatSubscriptionResetAction, SubscriptionResetStore
@@ -121,6 +124,7 @@ final class ApprovalCardRegistry {
   init(
     thread: ChatThread, commands: ChatCommands, sync: ChatSync, graph: CCState.Store,
     featureSwitches: Computed<WorkspaceFeatureSwitches.Confirmed>? = nil,
+    persistedEventIDs: Computed<Set<String>>? = nil,
     remoteDevices: RemoteDeviceResources? = nil,
     didFail: @escaping @MainActor (Error) -> Void,
     didContinue: @escaping @MainActor () async -> Void
@@ -133,6 +137,11 @@ final class ApprovalCardRegistry {
     self.didFail = didFail
     self.client = commands.approvalClient
     self.didContinue = didContinue
+    self.persistedEventIDs = persistedEventIDs
+    elicitationEnabled = Computed { get in
+      guard let featureSwitches else { return false }
+      return try get(featureSwitches).switches?.isEnabled("mcpFormElicitation") == true
+    }
     mailBatchEnabled = Computed { get in
       guard let featureSwitches else { return false }
       return try get(featureSwitches).switches?.isEnabled("mailBatchSend") == true
@@ -142,6 +151,31 @@ final class ApprovalCardRegistry {
   var isBusy: Bool {
     mailDraftBatches.liveCards().contains(where: \.isWorking)
       || mailDrafts.liveCards().contains(where: \.isWorking)
+      || !elicitations.interactions.isEmpty
+  }
+
+  /// A reply from another device can settle a draft even while its row is offscreen.
+  func reconcileElicitationDrafts() {
+    for card in elicitations.interactions.values where card.current.submitted {
+      card.confirmReceipt()
+    }
+  }
+
+  func elicitation(_ form: ChatElicitation) -> ElicitationStore? {
+    guard form.threadID == thread.id.lowercased() else { return nil }
+    let key = form.requestID
+    let card = elicitations.resolve(
+      key, state: lifecycleState,
+      make: {
+        ElicitationStore(
+          form: form, commands: commands, graph: graph, enabled: elicitationEnabled,
+          persistedEventIDs: persistedEventIDs, didFail: didFail, didContinue: didContinue,
+          retain: { [weak self] card in self?.elicitations.retain(card, for: key) },
+          release: { [weak self] in self?.elicitations.release(key) })
+      },
+      activate: { $0.activate() }, close: { $0.close() })
+    // One event ID cannot safely stand for two different prompts.
+    return card.form == form ? card : nil
   }
 
   private var lifecycleState: LifecycleState {
@@ -317,6 +351,7 @@ final class ApprovalCardRegistry {
     browserSessions.forEachLive { $0.activate() }
     browserUserActions.forEachLive { $0.activate() }
     bankingCards.forEachLive { $0.activate() }
+    elicitations.forEachLive { $0.activate() }
     walletCards.forEachLive { $0.activate() }
     subscriptionResets.forEachLive { $0.activate() }
     planUpgrades.forEachLive { $0.activate() }
@@ -332,6 +367,8 @@ final class ApprovalCardRegistry {
     browserSessions.forEachLive { $0.deactivate() }
     browserUserActions.forEachLive { $0.deactivate() }
     bankingCards.forEachLive { $0.deactivate() }
+    // Cancelling a preflight can release the card from interactions.
+    for card in elicitations.liveCards() { card.deactivate() }
     walletCards.forEachLive { $0.deactivate() }
     subscriptionResets.forEachLive { $0.deactivate() }
     planUpgrades.forEachLive { $0.deactivate() }
@@ -357,6 +394,7 @@ final class ApprovalCardRegistry {
     browserSessions.closeAll { $0.close() }
     browserUserActions.closeAll { $0.close() }
     bankingCards.closeAll { $0.close() }
+    elicitations.closeAll { $0.close() }
     walletCards.closeAll { $0.close() }
     subscriptionResets.closeAll { $0.close() }
     planUpgrades.closeAll { $0.close() }
