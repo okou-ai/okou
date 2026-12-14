@@ -67,6 +67,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -625,6 +627,122 @@ internal class OkouLiveTransitionEffectsTest {
             assertTrue(observedStarted.isNotEmpty())
             assertFalse(Lifecycle.State.INITIALIZED in observedStarted)
             assertEquals(Lifecycle.State.STARTED, observedStarted.first())
+        }
+    }
+
+    @Test
+    fun scopedEntryLifecycleOwnerSynchronizesResumedHelpersOnSameFrameAsMaxStateChange() {
+        var maxState by mutableStateOf(Lifecycle.State.STARTED)
+        var resumedNow = true
+        var activated = true
+        var oneShotRuns = 0
+        var nestedLifecycle: Lifecycle? = null
+        val resumedStatesWhileInteractive = mutableListOf<Boolean>()
+        val resumedStatesWhilePausedAfterCommit = mutableListOf<Boolean>()
+        var committed = false
+        compose.setContent {
+            val currentMax = maxState
+            ScopedEntryLifecycleOwner(currentMax) {
+                CompositionLocalProvider(
+                    LocalDestinationInteractive provides (currentMax == Lifecycle.State.RESUMED),
+                ) {
+                    ScopedEntryLifecycleOwner(Lifecycle.State.RESUMED) {
+                        nestedLifecycle = LocalLifecycleOwner.current.lifecycle
+                        val interactive = LocalDestinationInteractive.current
+                        resumedNow = rememberDestinationResumed()
+                        activated = rememberDestinationActivated(Unit)
+                        if (interactive) {
+                            resumedStatesWhileInteractive += resumedNow
+                        } else if (committed) {
+                            resumedStatesWhilePausedAfterCommit += resumedNow
+                        }
+                        LaunchedWhenInteractive(Unit) { oneShotRuns++ }
+                    }
+                }
+            }
+        }
+
+        compose.runOnIdle {
+            assertFalse(resumedNow)
+            assertFalse(activated)
+            assertEquals(0, oneShotRuns)
+            assertEquals(Lifecycle.State.STARTED, nestedLifecycle?.currentState)
+        }
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle {
+                committed = true
+                maxState = Lifecycle.State.RESUMED
+            }
+            var frames = 0
+            while (frames < 5 && nestedLifecycle?.currentState != Lifecycle.State.RESUMED) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+                frames++
+            }
+            assertEquals(Lifecycle.State.RESUMED, nestedLifecycle?.currentState)
+            assertTrue(resumedStatesWhileInteractive.isNotEmpty())
+            assertTrue(resumedStatesWhileInteractive.all { it })
+            assertTrue(resumedNow)
+            assertTrue(activated)
+            assertEquals(1, oneShotRuns)
+
+            compose.runOnIdle { maxState = Lifecycle.State.STARTED }
+            frames = 0
+            while (frames < 5 && nestedLifecycle?.currentState != Lifecycle.State.STARTED) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+                frames++
+            }
+            assertEquals(Lifecycle.State.STARTED, nestedLifecycle?.currentState)
+            assertTrue(resumedStatesWhilePausedAfterCommit.isNotEmpty())
+            assertTrue(resumedStatesWhilePausedAfterCommit.none { it })
+            assertFalse(resumedNow)
+            assertTrue(activated)
+            assertEquals(1, oneShotRuns)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun customLocalLifecycleOwnerOverridesOuterScopedEntryLifecycleState() {
+        val startedOverride =
+            object : LifecycleOwner {
+                override val lifecycle =
+                    LifecycleRegistry(this).apply { currentState = Lifecycle.State.STARTED }
+            }
+        val resumedOverride =
+            object : LifecycleOwner {
+                override val lifecycle =
+                    LifecycleRegistry(this).apply { currentState = Lifecycle.State.RESUMED }
+            }
+        var insideResumedOuter = true
+        var insideStartedOuter = false
+        compose.setContent {
+            ScopedEntryLifecycleOwner(Lifecycle.State.RESUMED) {
+                CompositionLocalProvider(LocalLifecycleOwner provides startedOverride) {
+                    insideResumedOuter = rememberDestinationResumed()
+                }
+            }
+            ScopedEntryLifecycleOwner(Lifecycle.State.STARTED) {
+                CompositionLocalProvider(LocalLifecycleOwner provides resumedOverride) {
+                    insideStartedOuter = rememberDestinationResumed()
+                }
+            }
+        }
+
+        compose.runOnIdle {
+            assertFalse(insideResumedOuter)
+            assertTrue(insideStartedOuter)
+            startedOverride.lifecycle.currentState = Lifecycle.State.RESUMED
+            resumedOverride.lifecycle.currentState = Lifecycle.State.STARTED
+        }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertTrue(insideResumedOuter)
+            assertFalse(insideStartedOuter)
         }
     }
 

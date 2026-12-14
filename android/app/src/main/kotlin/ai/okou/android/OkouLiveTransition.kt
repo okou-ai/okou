@@ -56,12 +56,26 @@ import kotlinx.coroutines.CoroutineScope
 
 internal val LocalDestinationInteractive = compositionLocalOf { true }
 
+private data class ScopedLifecycleState(val lifecycle: Lifecycle, val state: Lifecycle.State)
+
+private val LocalScopedLifecycleState = compositionLocalOf<ScopedLifecycleState?> { null }
+
+@Composable
+private fun rememberEffectiveLifecycleState(): Lifecycle.State {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val scoped = LocalScopedLifecycleState.current
+    return if (scoped != null && scoped.lifecycle === lifecycle) {
+        scoped.state
+    } else {
+        lifecycle.currentStateAsState().value
+    }
+}
+
 /** True while this destination is both interactive and at least [Lifecycle.State.RESUMED]. */
 @Composable
-internal fun rememberDestinationResumed(): Boolean {
-    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    return LocalDestinationInteractive.current && lifecycle.isAtLeast(Lifecycle.State.RESUMED)
-}
+internal fun rememberDestinationResumed(): Boolean =
+    LocalDestinationInteractive.current &&
+        rememberEffectiveLifecycleState().isAtLeast(Lifecycle.State.RESUMED)
 
 /** Defer the first load during a Back preview, then keep the same resource through its exit. */
 @Composable
@@ -147,7 +161,9 @@ private class EntryLifecycleOwner(initialState: Lifecycle.State) : LifecycleOwne
 @Composable
 internal fun ScopedEntryLifecycleOwner(maxState: Lifecycle.State, content: @Composable () -> Unit) {
     val parent = LocalLifecycleOwner.current.lifecycle
-    val owner = remember(parent) { EntryLifecycleOwner(minOf(parent.currentState, maxState)) }
+    val parentState = rememberEffectiveLifecycleState()
+    val effectiveState = minOf(parentState, maxState)
+    val owner = remember(parent) { EntryLifecycleOwner(effectiveState) }
     DisposableEffect(parent, owner) {
         onDispose { owner.moveTo(Lifecycle.State.DESTROYED) }
     }
@@ -159,7 +175,11 @@ internal fun ScopedEntryLifecycleOwner(maxState: Lifecycle.State, content: @Comp
         owner.moveTo(minOf(parent.currentState, maxState))
         onDispose { parent.removeObserver(observer) }
     }
-    CompositionLocalProvider(LocalLifecycleOwner provides owner, content = content)
+    CompositionLocalProvider(
+        LocalLifecycleOwner provides owner,
+        LocalScopedLifecycleState provides ScopedLifecycleState(owner.lifecycle, effectiveState),
+        content = content,
+    )
 }
 
 private class FocusPresence {
