@@ -1,5 +1,4 @@
 import { buildCurrentThreadContext } from "./chat-thread-prompt";
-import { CONVERSATION_GUIDANCE } from "../../lib/conversation-guidance";
 import type {
   ChatRunSourceAnnotation,
   UserMessageReferences,
@@ -19,9 +18,7 @@ export interface WebChatTurnPromptContext {
 
 function buildWebChatPrompt(integrationNote: string): string {
   return [
-    CONVERSATION_GUIDANCE,
     "# Current Integration\nYou are currently running inside: Web",
-    "You are communicating with the user through the web chat UI.",
     integrationNote,
   ]
     .filter((part) => {

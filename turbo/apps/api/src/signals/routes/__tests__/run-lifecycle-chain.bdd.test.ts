@@ -1049,14 +1049,9 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         "Honor the user's explicitly requested delivery format.",
       );
       expect(prompt).toContain(
-        "Otherwise, choose the format based on how the user will use the result. Use HTML when charts, spatial relationships, side-by-side layouts, or necessary interactions materially improve understanding, comparison, exploration, or presentation.",
+        "Markdown for linear reading or editing and HTML for visual comparisons",
       );
-      expect(prompt).toContain(
-        "Use Markdown for linear reading, copying or editing, or when headings, lists, and simple tables are sufficient.",
-      );
-      expect(prompt).toContain(
-        "Keep Markdown as the source of truth and let the user export DOCX or PDF from the artifact actions when they need those formats.",
-      );
+      expect(prompt).toContain("export Markdown to DOCX or PDF");
       if (htmlEnabled) {
         expect(prompt).toContain(
           "Markdown reports support closed `html-preview` fenced blocks",
@@ -1084,9 +1079,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         launched.execution.platformEnvironment.OKOU_TOKEN,
       );
 
-      expect(prompt).toContain(
-        "- Current Run usage: use `okou run usage --json` to inspect observed provider-token usage for the currently assigned Run.",
-      );
+      expect(prompt).toContain("okou run usage --json");
       expect(capabilities).toContain("run-usage:read");
     },
   );
@@ -1102,8 +1095,8 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         model: CLAUDE_MODEL,
       });
       const firstPrompt = beforeEnable.execution.appendSystemPrompt ?? "";
-      expect(firstPrompt).not.toContain("okou lark");
-      expect(firstPrompt).toContain("okou feishu message send --help");
+      expect(firstPrompt).not.toContain("lark");
+      expect(firstPrompt).toContain("imessage, feishu");
       await setup.cancelAndFinishRun(beforeEnable);
 
       await setFeatureSwitches(setup.actor, {
@@ -1115,10 +1108,8 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         model: CLAUDE_MODEL,
       });
       const secondPrompt = afterEnable.execution.appendSystemPrompt ?? "";
-      expect(secondPrompt).toContain(
-        "- Lark messages: when the task explicitly asks to send or post to Lark, use `okou lark message send --help` for chats, DMs, and replies.",
-      );
-      expect(secondPrompt).toContain("okou lark message send --help");
+      expect(secondPrompt).toContain("okou <channel> --help");
+      expect(secondPrompt).toContain(", lark)");
     },
   );
 

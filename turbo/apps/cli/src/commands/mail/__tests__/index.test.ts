@@ -1,3 +1,4 @@
+import { commandHelp } from "../../__tests__/helpers/command-help";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -86,6 +87,18 @@ describe("okou mail", () => {
       expect(mockConsoleLog).not.toHaveBeenCalled();
     },
   );
+
+  it("routes web mail through review and provider verification", () => {
+    const help = commandHelp(mailCommand);
+    expect(help).toContain("Web email is draft-only");
+    expect(help).toContain("okou mail link --help");
+    expect(help).toContain("reuse its review link");
+    const link = commandHelp(mailCommand, "link");
+    expect(link).toContain("users/me/settings/sendAs");
+    expect(link).toContain("SENT on the message");
+    expect(link).toContain('IdType="ImmutableId"');
+    expect(link).toContain("isDraft=false and sentDateTime");
+  });
 
   it("lists the exact mail account used by the run and keeps unadmitted mail unavailable", async () => {
     server.use(

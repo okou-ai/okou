@@ -70,6 +70,8 @@ Examples:
 ${examples.join("\n")}
 
 Routing:
+  - For Word, PDF or spreadsheet authoring without a selected template, follow https://github.com/okou-ai/okou-skills/blob/main/office/SKILL.md. For event flyers use https://github.com/okou-ai/okou-skills/blob/main/event-flyer-pack/SKILL.md.
+  - For a reusable presentation template from an uploaded deck run okou resource pull skill:presentation-reverse-template --dir ./generated/resources and follow ./generated/resources/reverse-template/SKILL.md. For ordered page images use okou presentation screenshot --help.
   - If the task includes an attached generation template, follow that template's exact commands and resources. Do not run generic provider discovery unless the template names it as a fallback.
   - When the type is known, run "okou generate <type> --help" directly before execution and reuse help already read for the same CLI version and context. Do not unconditionally chain root, group, and leaf help; flags differ by command.
   - Run this root help only when the type is unknown. Run "okou generate <type>" without generation input only when provider or registry discovery is needed. If the user named a provider, use --provider <name> directly when the type supports it instead of listing every provider.
