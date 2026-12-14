@@ -10,6 +10,7 @@ import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.currentSettingsSheetBodyHeight
 import ai.okou.android.hasPendingSearchText
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.searchClearAction
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -169,7 +170,7 @@ internal fun ComposerSuggestionPopup(
     tag: String,
     content: @Composable () -> Unit,
 ) {
-    if (!LocalDestinationInteractive.current) return
+    if (!rememberDestinationResumed()) return
     val density = LocalDensity.current
     val gap = with(density) { 8.dp.roundToPx() }
     val shape = RoundedCornerShape(12.dp)

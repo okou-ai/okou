@@ -53,6 +53,19 @@ class CheckComposeEffectsTest(unittest.TestCase):
             )
             self.assertEqual([], MODULE.violations(root))
 
+    def test_rejects_raw_navigation_back_handler_outside_allowlist(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/ExampleNavBack.kt",
+                "import androidx.navigationevent.compose.*\n"
+                "fun Screen() { NavigationBackHandler(state, onBackCompleted = {}) }\n",
+            )
+            findings = MODULE.violations(root)
+            self.assertEqual(2, len(findings))
+            self.assertTrue(all("NavigationBackHandler" in item for item in findings))
+
     def test_rejects_started_lifecycle_apis_outside_allowlist(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -65,10 +78,11 @@ class CheckComposeEffectsTest(unittest.TestCase):
                 "    l.repeatOnLifecycle(\n"
                 "        Lifecycle.State.STARTED\n"
                 "    ) {}\n"
+                "    l.repeatOnLifecycle(state = Lifecycle.State.STARTED) {}\n"
                 "}\n",
             )
             findings = MODULE.violations(root)
-            self.assertEqual(3, len(findings))
+            self.assertEqual(4, len(findings))
             self.assertTrue(all("Lifecycle.State.RESUMED" in item for item in findings))
 
     def test_allows_started_lifecycle_apis_in_local_only_allowlist(self) -> None:
@@ -127,11 +141,12 @@ class CheckComposeEffectsTest(unittest.TestCase):
             self.write_source(
                 root,
                 "app/src/main/kotlin/ai/okou/android/Backtick.kt",
+                'val quoted = """ends with quote""""\n'
                 "fun sneak() { `BackHandler` {} }\n",
             )
             findings = MODULE.violations(root)
             self.assertEqual(1, len(findings))
-            self.assertIn("Backtick.kt:1", findings[0])
+            self.assertIn("Backtick.kt:2", findings[0])
 
 
 if __name__ == "__main__":

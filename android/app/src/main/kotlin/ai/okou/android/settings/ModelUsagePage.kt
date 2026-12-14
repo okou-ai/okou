@@ -8,6 +8,8 @@ import ai.okou.android.WorkspaceFilterRow
 import ai.okou.android.api.generated.UsageSubscriptionTokensModelsItem
 import ai.okou.android.api.generated.UsageSubscriptionTokensTotals
 import ai.okou.android.rememberContentPresentationSkeleton
+import ai.okou.android.rememberDestinationActivated
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.settingsDetailsStacked
 import ai.okou.android.settingsRowRipple
 import ai.okou.android.updateFocusOutline
@@ -51,10 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.compose.currentStateAsState
 import java.util.Locale
 
 @get:StringRes
@@ -75,17 +74,19 @@ internal fun ModelUsagePage(
     timezone: String,
     startupReadFailed: Boolean = false,
 ) {
-    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val active = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
-    DisposableEffect(model) {
-        model.show(timezone = timezone, foreground = active)
-        onDispose { model.hide() }
+    val activated = rememberDestinationActivated(model)
+    val active = rememberDestinationResumed()
+    if (activated) {
+        DisposableEffect(model) {
+            model.show(timezone = timezone, foreground = active)
+            onDispose { model.hide() }
+        }
+        DisposableEffect(model, active) {
+            model.setForeground(active)
+            onDispose { model.setForeground(false) }
+        }
+        LaunchedEffect(model, timezone) { model.setTimezone(timezone) }
     }
-    DisposableEffect(model, active) {
-        model.setForeground(active)
-        onDispose { model.setForeground(false) }
-    }
-    LaunchedEffect(model, timezone) { model.setTimezone(timezone) }
     val state by model.state.collectAsStateWithLifecycle()
     ModelUsageContent(
         workspaceName = workspaceName,

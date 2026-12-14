@@ -1,8 +1,10 @@
 package ai.okou.android
 
+import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.ChatArchive
+import ai.okou.android.api.generated.CustomConnectorAuthMode
 import ai.okou.android.api.generated.HistorySnapshot
 import ai.okou.android.api.generated.MailDraftBatch
 import ai.okou.android.api.generated.ReadState
@@ -63,11 +65,25 @@ import ai.okou.android.chat.visibleImageState
 import ai.okou.android.connectors.ConnectorBrandIcon
 import ai.okou.android.connectors.ConnectorMark
 import ai.okou.android.connectors.ConnectorModel
+import ai.okou.android.connectors.ConnectorProblem
+import ai.okou.android.connectors.ConnectorService
+import ai.okou.android.connectors.CustomConnectorAuthorization
+import ai.okou.android.connectors.CustomConnectorAuthorizationSheet
+import ai.okou.android.connectors.CustomConnectorAuthorizationStep
+import ai.okou.android.connectors.CustomConnectorDefinition
 import ai.okou.android.connectors.DirectConnectorDetailScreen
 import ai.okou.android.instructions.InstructionsPhase
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.instructions.PersonalInstructionsModel
 import ai.okou.android.instructions.PersonalInstructionsSettings
+import ai.okou.android.settings.BuiltInToolsPage
+import ai.okou.android.settings.BuiltInToolsService
+import ai.okou.android.settings.BuiltInToolsSettings
+import ai.okou.android.settings.DataToolFamily
+import ai.okou.android.settings.FeatureSwitchPage
+import ai.okou.android.settings.FeatureSwitchSettings
+import ai.okou.android.settings.ModelUsagePage
+import ai.okou.android.settings.ModelUsageSettings
 import android.graphics.Bitmap
 import android.os.Looper
 import android.webkit.WebView
@@ -80,7 +96,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -100,6 +118,7 @@ import androidx.core.view.allViews
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.viewModelScope
 import androidx.navigationevent.DirectNavigationEventInput
@@ -122,6 +141,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -146,12 +166,17 @@ internal class StartedLifecycleSideEffectsTest {
         var mounted = false
         var mountCount = 0
         var backCalls = 0
+        var dismissCalls = 0
         val input = DirectNavigationEventInput()
         compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
         compose.setContent {
             MaterialTheme {
                 ScopedEntryLifecycleOwner(maxState) {
-                    SettingsModal(onDismiss = {}, fullScreen = true, onBack = { backCalls++ }) {
+                    SettingsModal(
+                        onDismiss = { dismissCalls++ },
+                        fullScreen = true,
+                        onBack = { backCalls++ },
+                    ) {
                         DisposableEffect(Unit) {
                             mountCount++
                             mounted = true
@@ -169,6 +194,7 @@ internal class StartedLifecycleSideEffectsTest {
             input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
             input.backCompleted()
             assertEquals(0, backCalls)
+            assertEquals(0, dismissCalls)
             maxState = Lifecycle.State.RESUMED
         }
         compose.waitForIdle()
@@ -186,6 +212,7 @@ internal class StartedLifecycleSideEffectsTest {
             input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
             input.backCompleted()
             assertEquals(0, backCalls)
+            assertEquals(0, dismissCalls)
         }
     }
 
@@ -938,6 +965,358 @@ internal class StartedLifecycleSideEffectsTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun confirmationDialogAndWorkspaceMenuDeferWhileStartedAndStopBackWhenPaused() {
+        var maxState by mutableStateOf(Lifecycle.State.STARTED)
+        var showMenu by mutableStateOf(true)
+        var showDialog by mutableStateOf(true)
+        var menuBackCalls = 0
+        var dialogMountCount = 0
+        val input = DirectNavigationEventInput()
+        compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
+        compose.setContent {
+            OkouTheme {
+                ScopedEntryLifecycleOwner(maxState) {
+                    if (showMenu) {
+                        WorkspaceMenu(
+                            items = listOf(WorkspaceMenuItem("Reset action") {}),
+                            close = {},
+                            back = { menuBackCalls++ },
+                        )
+                    }
+                    if (showDialog) {
+                        OkouConfirmationDialog(
+                            title = "Delete item?",
+                            confirm = "Delete",
+                            onDismiss = {},
+                            onConfirm = {},
+                        ) {
+                            DisposableEffect(Unit) {
+                                dialogMountCount++
+                                onDispose {}
+                            }
+                            Text("Confirm body")
+                        }
+                    }
+                }
+            }
+        }
+
+        compose.waitForIdle()
+        compose.onNodeWithText("Reset action").assertDoesNotExist()
+        compose.onNodeWithText("Delete item?").assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(0, dialogMountCount)
+            input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
+            input.backCompleted()
+            assertEquals(0, menuBackCalls)
+            maxState = Lifecycle.State.RESUMED
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Reset action").assertIsDisplayed()
+        compose.onNodeWithText("Delete item?").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(1, dialogMountCount)
+            showDialog = false
+        }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
+            input.backCompleted()
+            assertEquals(1, menuBackCalls)
+            maxState = Lifecycle.State.STARTED
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Reset action").assertDoesNotExist()
+        compose.runOnIdle {
+            input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
+            input.backCompleted()
+            assertEquals(1, menuBackCalls)
+            showMenu = false
+            showDialog = true
+            maxState = Lifecycle.State.RESUMED
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Delete item?").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(2, dialogMountCount)
+            maxState = Lifecycle.State.STARTED
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Delete item?").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(2, dialogMountCount) }
+    }
+
+    @Test
+    fun settingsPagesDeferOwnershipWhileStartedAndClaimOnResume() {
+        ChatListApiFixture().use { api ->
+            val fixture = SettingsApiFixture(api)
+            val toolsReads = AtomicInteger()
+            val toolsService =
+                object : BuiltInToolsService {
+                    override suspend fun catalog(): List<DataToolFamily> {
+                        toolsReads.incrementAndGet()
+                        return emptyList()
+                    }
+
+                    override suspend fun disabledTools(): Set<String> {
+                        toolsReads.incrementAndGet()
+                        return emptySet()
+                    }
+
+                    override suspend fun setEnabled(id: String, enabled: Boolean): Boolean = enabled
+
+                    override suspend fun imageModel(): String? {
+                        toolsReads.incrementAndGet()
+                        return null
+                    }
+
+                    override suspend fun selectImageModel(id: String): String? = id
+
+                    override suspend fun paidImageModelsAvailable(): Boolean {
+                        toolsReads.incrementAndGet()
+                        return true
+                    }
+                }
+            val scope = CoroutineScope(Job() + Dispatchers.Main.immediate)
+            val identity =
+                WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member")
+            val builtInTools =
+                BuiltInToolsSettings(
+                    scope = scope,
+                    service = toolsService,
+                    identity = identity,
+                    cache = null,
+                    authorized = { true },
+                    onSessionFailure = { throw it },
+                    notice = {},
+                )
+            val featureSwitches =
+                FeatureSwitchSettings(
+                    scope = scope,
+                    service = api.service,
+                    authorized = { true },
+                    onSessionFailure = { throw it },
+                    notice = {},
+                    onEffective = {},
+                )
+            val modelUsage =
+                ModelUsageSettings(
+                    scope = scope,
+                    service = api.service,
+                    authorized = { true },
+                    onSessionFailure = { throw it },
+                    onSwitchDisabled = {},
+                )
+            val toolsSnackbar = SnackbarHostState()
+            var maxState by mutableStateOf(Lifecycle.State.STARTED)
+            try {
+                compose.setContent {
+                    OkouTheme {
+                        ScopedEntryLifecycleOwner(maxState) {
+                            Box(Modifier.size(400.dp, 800.dp)) {
+                                Column {
+                                    BuiltInToolsPage(
+                                        workspace = "My Space",
+                                        model = builtInTools,
+                                        snackbar = toolsSnackbar,
+                                        onFeedbackInOverlay = {},
+                                    )
+                                    FeatureSwitchPage(
+                                        model = featureSwitches,
+                                        actionsEnabled = true,
+                                        viewportHeight = 200.dp,
+                                    )
+                                    ModelUsagePage(
+                                        workspaceName = "My Space",
+                                        model = modelUsage,
+                                        timezone = "Asia/Tokyo",
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                compose.waitForIdle()
+                compose.runOnIdle {
+                    assertEquals(0, toolsReads.get())
+                    assertEquals(0, fixture.featureSwitchReads.get())
+                    assertTrue(fixture.modelUsageReads.isEmpty())
+                    assertNull(modelUsage.state.value.timezone)
+                    maxState = Lifecycle.State.RESUMED
+                }
+                awaitCondition {
+                    builtInTools.state.value.catalog.value != null &&
+                        builtInTools.state.value.disabled != null &&
+                        builtInTools.state.value.paidImageModelsAvailable != null &&
+                        featureSwitches.state.value.catalog.value != null &&
+                        modelUsage.state.value.data.value != null &&
+                        modelUsage.state.value.timezone == "Asia/Tokyo"
+                }
+                val afterFirstTools = toolsReads.get()
+                val afterFirstFeature = fixture.featureSwitchReads.get()
+                val afterFirstUsage = fixture.modelUsageReads.size
+
+                compose.runOnIdle { maxState = Lifecycle.State.STARTED }
+                compose.waitForIdle()
+                compose.runOnIdle { maxState = Lifecycle.State.RESUMED }
+                awaitCondition {
+                    toolsReads.get() > afterFirstTools &&
+                        fixture.featureSwitchReads.get() > afterFirstFeature &&
+                        fixture.modelUsageReads.size > afterFirstUsage
+                }
+            } finally {
+                scope.cancel()
+            }
+        }
+    }
+
+    @Test
+    fun customConnectorAuthorizationSheetDefersBrowserLaunchWhileStarted() {
+        FixtureHttpsServer().use { transport ->
+            transport.server.dispatcher =
+                object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest): MockResponse =
+                        if (
+                            request.requestUrl?.encodedPath ==
+                                "/api/custom-connectors/custom-1/oauth2/start" &&
+                                request.method == "POST"
+                        ) {
+                            MockResponse()
+                                .setHeader("Content-Type", "application/json")
+                                .setBody(
+                                    """{"result":"authorization","authorizationUrl":"https://provider.example/auth","oauthAttemptId":"attempt-1"}""",
+                                )
+                        } else {
+                            MockResponse().setResponseCode(404)
+                        }
+                }
+            transport.server.start()
+            val api = ApiClient(transport.server.url("/"), { "connector-test" }, version = "0.1.0")
+            val scope = CoroutineScope(Job() + Dispatchers.Main.immediate)
+            val authorization =
+                CustomConnectorAuthorization(
+                    ConnectorService(api),
+                    scope,
+                    onSessionFailure = { throw it },
+                )
+            val connector =
+                CustomConnectorDefinition(
+                    id = "custom-1",
+                    slug = "_crm",
+                    displayName = "CRM",
+                    iconDataUrl = null,
+                    authMode = CustomConnectorAuthMode.OAUTH,
+                    fields = emptyList(),
+                    integrationManaged = false,
+                    managedStatus = null,
+                )
+            var maxState by mutableStateOf(Lifecycle.State.STARTED)
+            try {
+                compose.setContent {
+                    OkouTheme {
+                        ScopedEntryLifecycleOwner(maxState) {
+                            val current by authorization.state.collectAsStateWithLifecycle()
+                            current?.let { state ->
+                                CustomConnectorAuthorizationSheet(
+                                    authorization = authorization,
+                                    state = state,
+                                    cancel = {},
+                                )
+                            }
+                        }
+                    }
+                }
+                compose.runOnIdle {
+                    authorization.open(connector, account = null, connectionId = null)
+                    authorization.startOAuth()
+                }
+                awaitCondition {
+                    authorization.state.value?.step is CustomConnectorAuthorizationStep.Browser
+                }
+
+                compose.waitForIdle()
+                compose.runOnIdle {
+                    assertEquals(false, authorization.state.value?.browserOpened)
+                    assertNull(authorization.state.value?.problem)
+                    assertNull(shadowOf(compose.activity).peekNextStartedActivity())
+                    maxState = Lifecycle.State.RESUMED
+                }
+                awaitCondition {
+                    val state = authorization.state.value
+                    state != null &&
+                        (state.browserOpened ||
+                            state.problem == ConnectorProblem.BrowserUnavailable)
+                }
+            } finally {
+                compose.runOnUiThread { authorization.clear() }
+                scope.cancel()
+            }
+        }
+    }
+
+    @Test
+    fun paneFeedbackAndCommittedSearchInputDeferWhileStarted() {
+        val announcements = PaneReadAnnouncements().apply { dismiss(42L) }
+        val snackbar = SnackbarHostState()
+        val input = TextFieldState("alpha")
+        val committed = mutableListOf<String>()
+        var resultReceipt by mutableStateOf<FeedbackReceipt<String>?>(FeedbackReceipt("Copied"))
+        var maxState by mutableStateOf(Lifecycle.State.STARTED)
+        compose.setContent {
+            OkouTheme {
+                ScopedEntryLifecycleOwner(maxState) {
+                    val readSnackbar =
+                        rememberPaneReadFeedback(
+                            announcements = announcements,
+                            notices = emptyList(),
+                        )
+                    WorkspaceFeedbackHost(readSnackbar, Modifier, manageTimeout = false)
+                    PaneFeedback(
+                        errors = emptyList(),
+                        result = {
+                            resultReceipt?.let { receipt ->
+                                PaneFeedbackResult(snackbar, receipt, receipt.value) {
+                                    resultReceipt = null
+                                }
+                            }
+                        },
+                    )
+                    WorkspaceFeedbackHost(snackbar, Modifier)
+                    ObserveCommittedSearchInput(input) { committed += it }
+                }
+            }
+        }
+
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertTrue(announcements.contains(42L))
+            assertTrue(committed.isEmpty())
+            assertNotNull(resultReceipt)
+        }
+        compose.onNodeWithText("Copied").assertDoesNotExist()
+
+        compose.runOnIdle { maxState = Lifecycle.State.RESUMED }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertFalse(announcements.contains(42L))
+            assertEquals(listOf("alpha"), committed)
+        }
+        compose.onNodeWithText("Copied").assertIsDisplayed()
+
+        compose.runOnIdle { maxState = Lifecycle.State.STARTED }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(6_000)
+        compose.onNodeWithText("Copied").assertIsDisplayed()
+
+        compose.runOnIdle { maxState = Lifecycle.State.RESUMED }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(5_500)
+        compose.onNodeWithText("Copied").assertDoesNotExist()
+        compose.runOnIdle { assertNull(resultReceipt) }
     }
 
     private fun awaitCondition(condition: () -> Boolean) {

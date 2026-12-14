@@ -13,6 +13,8 @@ import ai.okou.android.WorkspacePageDirection
 import ai.okou.android.WorkspacePageMotion
 import ai.okou.android.WorkspacePageTransition
 import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.rememberDestinationActivated
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.rememberSystemAnimationScale
 import ai.okou.android.state.ArtifactImageViewerState
@@ -135,13 +137,19 @@ internal fun ImageViewerSurface(
             content(Modifier.weight(1f))
         }
     }
-    val interactive = LocalDestinationInteractive.current
+    val interactive = LocalDestinationInteractive.current && rememberDestinationActivated()
+    val resumed = rememberDestinationResumed()
     if (overlayStart != null) {
         if (!interactive) return
         Dialog(
             onDismissRequest = { if (fullWindow) setExpanded(false) else onBack() },
             properties =
-                DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+                DialogProperties(
+                    dismissOnBackPress = resumed,
+                    dismissOnClickOutside = false,
+                    usePlatformDefaultWidth = false,
+                    decorFitsSystemWindows = false,
+                ),
         ) {
             val window = (LocalView.current.parent as? DialogWindowProvider)?.window
             val lightSystemBars = !LocalOkouDarkMode.current

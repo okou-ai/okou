@@ -1,5 +1,6 @@
 package ai.okou.android.connectors
 
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFieldSupport
 import ai.okou.android.OkouFormLayout
@@ -17,7 +18,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -96,7 +96,7 @@ internal fun CustomConnectorAuthorizationSheet(
     val context = LocalContext.current
     val continueInBrowser = { authorization.openBrowser { openWebLink(context, it) } }
     if (step is CustomConnectorAuthorizationStep.Browser) {
-        LaunchedEffect(step, canContinue, browserOpened, state.problem) {
+        LaunchedWhenInteractive(step, canContinue, browserOpened, state.problem) {
             if (canContinue && !browserOpened && state.problem == null) continueInBrowser()
         }
     }

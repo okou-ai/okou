@@ -28,6 +28,7 @@ import ai.okou.android.openWebLink
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.memberPreferenceSaveError
 import ai.okou.android.rememberContentPresentationSkeleton
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.settingsDetailsStacked
 import ai.okou.android.settingsRowRipple
 import ai.okou.android.showFeedbackFailure
@@ -193,8 +194,7 @@ internal fun WorkspaceSettingsFeedback(
     snackbar: SnackbarHostState,
     destination: SettingsDestination,
 ) {
-    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    if (!lifecycle.isAtLeast(Lifecycle.State.RESUMED)) return
+    if (!rememberDestinationResumed()) return
 
     val state by model.uiState.collectAsStateWithLifecycle()
     val defaultModel by model.defaultModel.state.collectAsStateWithLifecycle()

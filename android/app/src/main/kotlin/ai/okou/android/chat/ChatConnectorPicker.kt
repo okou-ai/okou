@@ -39,6 +39,7 @@ import ai.okou.android.isFreshMemorySnapshot
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.paneReadError
 import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.settings.ModelPickerContent
@@ -174,7 +175,8 @@ internal fun ChatConnectorOptionsButton(
     val connectorSnackbar = remember(options, target.key) { SnackbarHostState() }
     val interactive = LocalDestinationInteractive.current
     val page = if (editAvailable) presentation.page else ComposerOptionsPage.Closed
-    val open = interactive && page != ComposerOptionsPage.Closed
+    val activated = rememberDestinationActivated(page != ComposerOptionsPage.Closed)
+    val open = interactive && page != ComposerOptionsPage.Closed && activated
     val routeFeedback by rememberUpdatedState(onOptionsFeedbackInOverlay)
     val routeConnectorFeedback by rememberUpdatedState(onConnectorFeedbackInSheet)
     if (open) {

@@ -1,6 +1,7 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.ContentReadFeedback
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFieldSupport
 import ai.okou.android.OkouFormLabel
@@ -222,7 +223,7 @@ internal fun ConnectorAuthorizationSheet(
     val browserOpened = action?.browserOpened == true
     val canContinue = idle && action?.reconciling != true
     if (step is ConnectorAuthorization.Browser) {
-        LaunchedEffect(step, canContinue, browserOpened, action?.problem) {
+        LaunchedWhenInteractive(step, canContinue, browserOpened, action?.problem) {
             if (canContinue && !browserOpened && action?.problem == null) continueInBrowser()
         }
     }

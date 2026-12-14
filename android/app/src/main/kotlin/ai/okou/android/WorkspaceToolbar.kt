@@ -643,7 +643,7 @@ internal fun WorkspaceMenu(
     showSelectedOnOpen: Boolean = false,
     back: () -> Unit = close,
 ) {
-    if (items.isEmpty() || !LocalDestinationInteractive.current) return
+    if (items.isEmpty() || !rememberDestinationResumed()) return
     val window = currentWindowSizeDp()
     val density = LocalDensity.current
     val position =

@@ -94,6 +94,7 @@ internal fun SettingsModal(
     content: @Composable (centered: Boolean) -> Unit,
 ) {
     if (!LocalDestinationInteractive.current || !rememberDestinationActivated()) return
+    val resumed = rememberDestinationResumed()
     val window = currentWindowSizeDp()
     val securePolicy = if (secure) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit
     if (fullScreen || isWidePanelWindow(window.width)) {
@@ -101,7 +102,7 @@ internal fun SettingsModal(
             onDismissRequest = { if (confirmDismiss?.invoke() != false) onDismiss() },
             properties =
                 DialogProperties(
-                    dismissOnBackPress = dismissible,
+                    dismissOnBackPress = dismissible && resumed,
                     dismissOnClickOutside = dismissible && !fullScreen,
                     usePlatformDefaultWidth = false,
                     decorFitsSystemWindows = !fullScreen,
@@ -206,7 +207,7 @@ internal fun SettingsModal(
             properties =
                 ModalBottomSheetProperties(
                     shouldDismissOnBackPress =
-                        dismissible && confirmDismiss == null && onBack == null,
+                        dismissible && resumed && confirmDismiss == null && onBack == null,
                     shouldDismissOnClickOutside = dismissible,
                     securePolicy = securePolicy,
                 ),

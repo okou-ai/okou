@@ -14,6 +14,7 @@ import ai.okou.android.connectors.ConnectorAccountTarget
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.isShortWindowHeight
+import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.ComposerDestinationPanel
@@ -1445,7 +1446,7 @@ private fun ComposerSuggestionSheet(
     dismiss: () -> Unit,
     content: @Composable (ComposerSuggestionPickerState) -> Unit,
 ) {
-    if (!LocalDestinationInteractive.current) return
+    if (!LocalDestinationInteractive.current || !rememberDestinationActivated()) return
     val feedback = snackbar?.let {
         val routeFeedback by rememberUpdatedState(onFeedbackInOverlay)
         DisposableEffect(it) {

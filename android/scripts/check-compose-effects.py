@@ -17,6 +17,14 @@ BACK_HANDLER_ALLOWED = frozenset(
     }
 )
 
+NAVIGATION_BACK_HANDLER_ALLOWED = frozenset(
+    {
+        Path("app/src/main/kotlin/ai/okou/android/WorkspacePageMotion.kt"),
+        Path("app/src/main/kotlin/ai/okou/android/WorkspaceSearchMotion.kt"),
+        Path("app/src/main/kotlin/ai/okou/android/WorkspaceToolbar.kt"),
+    }
+)
+
 # Local-only STARTED lifecycle users (clocks, animations, activity/lifecycle plumbing) that do not
 # trigger network reads, disk downloads, or shared model ownership claims.
 STARTED_LIFECYCLE_ALLOWED = frozenset(
@@ -62,9 +70,17 @@ RULES = (
     ),
     (
         re.compile(
+            r"\bNavigationBackHandler\b"
+            r"|\bimport\s+androidx\s*\.\s*navigationevent\s*\.\s*compose\s*\.\s*\*"
+        ),
+        NAVIGATION_BACK_HANDLER_ALLOWED,
+        "gate NavigationBackHandler on rememberDestinationResumed() and audit it in check-compose-effects.py",
+    ),
+    (
+        re.compile(
             r"\bLifecycleStartEffect\b"
             r"|\bON_START\b"
-            r"|\brepeatOnLifecycle\s*\(\s*(?:Lifecycle\s*\.\s*State\s*\.\s*)?STARTED\b"
+            r"|\brepeatOnLifecycle\s*\(\s*(?:state\s*=\s*)?(?:Lifecycle\s*\.\s*State\s*\.\s*)?STARTED\b"
             r"|\bimport\s+androidx\s*\.\s*lifecycle\s*\.\s*compose\s*\.\s*\*"
         ),
         STARTED_LIFECYCLE_ALLOWED,
@@ -104,7 +120,12 @@ def code_only(source: str) -> str:
                     i += 1
         elif source.startswith('"""', i):
             end = source.find('"""', i + 3)
-            i = len(source) if end < 0 else end + 3
+            if end < 0:
+                i = len(source)
+            else:
+                i = end + 3
+                while i < len(source) and source[i] == '"':
+                    i += 1
         elif source[i] in ('"', "'"):
             quote = source[i]
             i += 1
