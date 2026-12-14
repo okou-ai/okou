@@ -95,7 +95,7 @@ describe("okou mail", () => {
     expect(help).toContain("reuse its review link");
     const link = commandHelp(mailCommand, "link");
     expect(link).toContain("users/me/settings/sendAs");
-    expect(link).toContain("SENT on the message");
+    expect(link).toContain("the SENT label on the message");
     expect(link).toContain('IdType="ImmutableId"');
     expect(link).toContain("isDraft=false and sentDateTime");
   });
