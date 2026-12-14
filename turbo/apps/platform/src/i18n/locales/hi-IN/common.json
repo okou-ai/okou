@@ -2009,8 +2009,10 @@
     },
     "documentTitle": "चैट",
     "elicitation": {
+      "cancelRequest": "अनुरोध रद्द करें",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "अस्वीकार करें",
+      "declineAnswer": "जवाब देने से मना करें",
       "defaultTitle": "कार्रवाई आवश्यक है",
       "loadFailed": "यह अनुरोध लोड नहीं हो सका।",
       "openConversation": "वार्तालाप खोलें",

@@ -2009,8 +2009,10 @@
     },
     "documentTitle": "Chat",
     "elicitation": {
+      "cancelRequest": "Cancel request",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "Decline",
+      "declineAnswer": "Decline to answer",
       "defaultTitle": "Action required",
       "loadFailed": "Could not load this request.",
       "openConversation": "Open conversation",

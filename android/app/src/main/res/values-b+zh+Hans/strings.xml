@@ -239,6 +239,8 @@
     <string name="elicitation_title">需要操作</string>
     <string name="elicitation_answer">回答</string>
     <string name="elicitation_decline">拒绝</string>
+    <string name="elicitation_decline_answer">拒绝回答</string>
+    <string name="elicitation_cancel_request">取消请求</string>
     <string name="elicitation_submit">提交</string>
     <string name="elicitation_submitted">已提交回复</string>
     <string name="elicitation_submitting">正在提交…</string>

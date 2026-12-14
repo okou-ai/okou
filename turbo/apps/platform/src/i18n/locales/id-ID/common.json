@@ -2001,8 +2001,10 @@
     },
     "documentTitle": "Chat",
     "elicitation": {
+      "cancelRequest": "Batalkan permintaan",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "Tolak",
+      "declineAnswer": "Tolak menjawab",
       "defaultTitle": "Tindakan diperlukan",
       "loadFailed": "Tidak dapat memuat permintaan ini.",
       "openConversation": "Buka percakapan",

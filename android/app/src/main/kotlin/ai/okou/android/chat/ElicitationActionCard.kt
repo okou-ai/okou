@@ -6,6 +6,7 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -83,7 +84,14 @@ internal fun ElicitationActionCard(
         return
     }
 
-    val form = request.payload.schema.fields.isNotEmpty()
+    val schema = request.payload.schema
+    val form = schema.fields.isNotEmpty()
+    val choice = schema.inlineChoice
+    val opensSheet = form && choice == null
+    var answer by
+        remember(request, source) {
+            mutableStateOf(if (choice == null) emptyMap() else initialElicitationDraft(schema))
+        }
     FailureFeedbackCard(
         R.string.elicitation_title,
         modifier,
@@ -99,29 +107,54 @@ internal fun ElicitationActionCard(
         }
         if (state.editor == null) {
             when (entry.receipt) {
-                ElicitationReceipt.Pending ->
+                ElicitationReceipt.Pending -> {
+                    if (choice != null) {
+                        ElicitationActionField(
+                            key = choice.key,
+                            field = choice.value,
+                            value = answer[choice.key],
+                            text = null,
+                            required = true,
+                            enabled = entry.canRespond,
+                            issue = null,
+                            change = { value ->
+                                answer =
+                                    if (value == null) emptyMap() else mapOf(choice.key to value)
+                            },
+                            toggleOption = { _, _ -> },
+                        )
+                    }
                     ConversationActionButtons {
                         Button(
                             onClick = {
-                                if (!form) model.submit(request, source)
+                                if (!opensSheet) model.submit(request, source, answer)
                                 else if (model.open(request, source)) {
                                     returnFocus = inputMode.inputMode == InputMode.Keyboard
                                 }
                             },
                             modifier = Modifier.focusRequester(focus),
-                            enabled = entry.canRespond,
+                            enabled = entry.canRespond && (choice == null || answer.isNotEmpty()),
                         ) {
                             Text(
                                 stringResource(
-                                    if (form) R.string.elicitation_answer
+                                    if (opensSheet) R.string.elicitation_answer
                                     else R.string.elicitation_submit,
                                 ),
                             )
                         }
                         OutlinedButton({ model.decline(request) }, enabled = entry.canRespond) {
-                            Text(stringResource(R.string.elicitation_decline))
+                            Text(
+                                stringResource(
+                                    if (form) R.string.elicitation_decline_answer
+                                    else R.string.elicitation_decline,
+                                ),
+                            )
+                        }
+                        TextButton({ model.cancelRequest(request) }, enabled = entry.canRespond) {
+                            Text(stringResource(R.string.elicitation_cancel_request))
                         }
                     }
+                }
                 ElicitationReceipt.Unconfirmed ->
                     ConversationActionButtons {
                         Button(

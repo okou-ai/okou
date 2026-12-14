@@ -2041,8 +2041,10 @@
     },
     "documentTitle": "Chat",
     "elicitation": {
+      "cancelRequest": "Cancelar solicitud",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "Rechazar",
+      "declineAnswer": "Rechazar responder",
       "defaultTitle": "Acción requerida",
       "loadFailed": "No se pudo cargar esta solicitud.",
       "openConversation": "Abrir conversación",

@@ -2041,8 +2041,10 @@
     },
     "documentTitle": "Discussion",
     "elicitation": {
+      "cancelRequest": "Annuler la demande",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "Refuser",
+      "declineAnswer": "Refuser de répondre",
       "defaultTitle": "Action requise",
       "loadFailed": "Impossible de charger cette demande.",
       "openConversation": "Ouvrir la conversation",

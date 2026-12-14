@@ -28,7 +28,8 @@ class McpElicitationValidationTest {
             """{"choice":"once","tags":["home","work"],"include":false,"limit":10,"reference":"urn:isbn:9780140327243","when":"2026-12-07T12:00:00+08:00"}""",
             result.content.toString(),
         )
-        val wire = formatElicitationIntentMessage(request, result.content)
+        val wire =
+            formatElicitationIntentMessage(request, ElicitationResponse.Accept(result.content))
         assertTrue(
             wire.startsWith(
                 "Submitted response for \"Review request\": Access: Allow once; tags: Home, Work; include: false; limit: 10",
@@ -40,7 +41,7 @@ class McpElicitationValidationTest {
             ),
             json(wire.lines()[3]),
         )
-        val decline = formatElicitationIntentMessage(request, null)
+        val decline = formatElicitationIntentMessage(request, ElicitationResponse.Decline)
         assertTrue(decline.startsWith("Declined \"Review request\"."))
         assertEquals(
             json("""{"elicitationId":"$ElicitationTestId","action":"decline"}"""),
@@ -227,7 +228,7 @@ class McpElicitationValidationTest {
         val wire =
             formatElicitationIntentMessage(
                 request,
-                json("""{"snippet":"line1\n```js\nalert(1)\n```"}"""),
+                ElicitationResponse.Accept(json("""{"snippet":"line1\n```js\nalert(1)\n```"}""")),
             )
         assertTrue(
             wire.startsWith(

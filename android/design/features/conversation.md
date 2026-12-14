@@ -1998,7 +1998,13 @@ unavailable for invalid, cross-conversation or disabled requests. Show the
 request title, source when supplied, and message.
 
 For a confirmation without fields, use Submit and Decline on the card. For a
-form with fields, use Answer and Decline. Answer opens a
+single required choice with up to four options, show the labeled native radio
+rows directly on the card in server order. Start from the supplied default or
+no selection. Keep Submit disabled until an answer is selected. Changing the
+selection only edits the answer. Submit sends the selected value, including
+when the option itself says “Don't allow”.
+
+For other forms, Answer opens a
 [mixed form sheet](../shared/components.md#mixed-form-sheets) with Cancel and
 Submit. Show field labels, descriptions, required indicators and defaults. Use
 native choice rows or a menu for a single choice, checkboxes for multiple
@@ -2008,15 +2014,19 @@ date and time. A local time skipped by a clock change advances by the gap.
 Manually typed date-time values include an explicit offset.
 
 Show validation beside the affected field after the first submit attempt.
-Keep the draft in memory while the sheet is open. Cancel closes the sheet and
-returns keyboard focus to Answer. Decline answers the request without form
-values. Both responses answer the same original request. Show Response
+Keep the draft in memory while the sheet is open. The sheet's Cancel closes
+the editor and returns keyboard focus to Answer without sending a response.
+On the card, use Decline to answer for forms and Decline for confirmations.
+Offer Cancel request as a separate text button on every pending card.
+Declining explicitly refuses the request. Cancelling dismisses it without
+making a choice. Neither sends any field values. Show Response
 submitted after a receipt or matching transcript event, including answers from
-another client. When delivery is unknown, lock both responses and offer Check
+another client. When delivery is unknown, lock all responses and offer Check
 status. An ordinary read failure recovers automatically when the conversation
 is revisited or refreshed. Preserve a known request during refresh.
 
-Verify both responses, field validation, a response from another client,
+Verify editing a choice before submission, refusal and cancellation with an
+unfinished draft, local sheet dismissal, field validation, a response from another client,
 and an unconfirmed response next to the footer's Check status action. In light
 and dark themes, verify that long labels wrap and that every field and action remains
 reachable at 320dp and 200% font scale and in compact height.

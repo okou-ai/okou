@@ -2001,8 +2001,10 @@
     },
     "documentTitle": "聊天",
     "elicitation": {
+      "cancelRequest": "取消請求",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "拒絕",
+      "declineAnswer": "拒絕回答",
       "defaultTitle": "需要操作",
       "loadFailed": "無法載入此請求。",
       "openConversation": "開啟對話",

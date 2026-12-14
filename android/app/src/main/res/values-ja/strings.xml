@@ -239,6 +239,8 @@
     <string name="elicitation_title">入力が必要です</string>
     <string name="elicitation_answer">回答</string>
     <string name="elicitation_decline">拒否</string>
+    <string name="elicitation_decline_answer">回答を拒否</string>
+    <string name="elicitation_cancel_request">リクエストをキャンセル</string>
     <string name="elicitation_submit">送信</string>
     <string name="elicitation_submitted">回答を送信しました</string>
     <string name="elicitation_submitting">送信中…</string>

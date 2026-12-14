@@ -241,6 +241,8 @@
     <string name="elicitation_title">Azione richiesta</string>
     <string name="elicitation_answer">Rispondi</string>
     <string name="elicitation_decline">Rifiuta</string>
+    <string name="elicitation_decline_answer">Rifiuta di rispondere</string>
+    <string name="elicitation_cancel_request">Annulla richiesta</string>
     <string name="elicitation_submit">Invia</string>
     <string name="elicitation_submitted">Risposta inviata</string>
     <string name="elicitation_submitting">Invio…</string>
