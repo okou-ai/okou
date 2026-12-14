@@ -1361,9 +1361,9 @@ Describe the status in text and announce changes politely.
 
 Leave 8dp before the inline action row and 8dp between controls on both axes.
 Place the filled Material 3 `Button` first and the secondary `OutlinedButton`
-(for example, `Cancel`) after it in reading order. A sole primary action,
-including `Continue authorization`, is filled. Retain the native 48dp minimum
-touch targets and allow labels and controls to wrap.
+(for example, `Cancel`) after it in reading order. A sole primary action is
+filled. Retain the native 48dp minimum touch targets and allow labels and
+controls to wrap.
 
 Use the shared adaptive [panel and form
 actions](../shared/components.md#menus-panels-and-confirmation-dialogs) for a

@@ -893,6 +893,73 @@ class CustomConnectorConversationModelTest {
             }
         }
 
+    @Test
+    fun integrationManagedDefaultAccountMismatchSurvivesRefreshWhileConnectedAndClearsWhenDisconnected() =
+        runTest(timeout = 10.seconds) {
+            val api =
+                CustomApi(
+                    authMode = "manual",
+                    providerAdapter = "feishu",
+                    managedConnected = false,
+                    managedConnectedAccountId = connectionId,
+                    switchManagedAccountOnListCount = 3 to secondConnectionId,
+                )
+            val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 4)
+            val sent = CopyOnWriteArrayList<SendRequestVariant1>()
+            withCustomModel(
+                api,
+                send = {
+                    sent += it
+                    AcceptedInput(threadId)
+                },
+                invalidations = changes,
+            ) { model, _ ->
+                val id = "feishu-followup-mismatch"
+                model.activate(
+                    id,
+                    ConnectorConversationRequest(
+                        threadId,
+                        "Continue",
+                        ConnectorConversationAction.CustomConnect("_crm"),
+                    ),
+                )
+                val ready = model.state.first { it.entries[id]?.phase == Phase.Ready }
+                val entry = ready.entries.getValue(id)
+                model.openCustomAuthorization(id, entry.customConnector, entry.customAccount)
+                model.customAuthorization.state.first { it != null }
+                model.customAuthorization.submitValues(mapOf("api_token" to "secret-value"))
+
+                val mismatched =
+                    model.state.first {
+                        val current = it.entries[id]
+                        current?.phase == Phase.Ready &&
+                            current.followup == FollowupState.Idle &&
+                            current.defaultAccountMismatch
+                    }
+                assertTrue(mismatched.entries.getValue(id).defaultAccountMismatch)
+                assertTrue(sent.isEmpty())
+
+                val readsBeforeConnectedRefresh = api.listReadCount.get()
+                changes.tryEmit(ChatChanges(connectorSlugs = setOf("_crm")))
+                val afterConnectedRefresh =
+                    model.state.first {
+                        api.listReadCount.get() > readsBeforeConnectedRefresh &&
+                            it.entries[id]?.phase == Phase.Ready
+                    }
+                assertTrue(afterConnectedRefresh.entries.getValue(id).defaultAccountMismatch)
+
+                val readsBeforeDisconnectRefresh = api.listReadCount.get()
+                api.managedConnected = false
+                changes.tryEmit(ChatChanges(connectorSlugs = setOf("_crm")))
+                val afterDisconnectedRefresh =
+                    model.state.first {
+                        api.listReadCount.get() > readsBeforeDisconnectRefresh &&
+                            it.entries[id]?.phase == Phase.Ready
+                    }
+                assertFalse(afterDisconnectedRefresh.entries.getValue(id).defaultAccountMismatch)
+            }
+        }
+
     private suspend fun kotlinx.coroutines.test.TestScope.withCustomModel(
         apiFixture: CustomApi,
         send: (SendRequestVariant1) -> AcceptedInput = { AcceptedInput(threadId) },
@@ -979,7 +1046,8 @@ class CustomConnectorConversationModelTest {
         private val iconDataUrl: String? = null,
         private val providerAdapter: String? = null,
         @Volatile var managedConnected: Boolean = false,
-        private val managedConnectedAccountId: String = connectionId,
+        @Volatile var managedConnectedAccountId: String = connectionId,
+        private val switchManagedAccountOnListCount: Pair<Int, String>? = null,
         private val managedMissingRequiredFields: List<String> = emptyList(),
         private val managedConfiguredFieldKeys: List<String> = emptyList(),
         private val accountTargetConnectorId: String = customId,
@@ -998,6 +1066,7 @@ class CustomConnectorConversationModelTest {
         val oauthStartNativeCallbackHeaders = CopyOnWriteArrayList<String?>()
         val oauthCompletionRequests = AtomicInteger()
         val connectionsReadCount = AtomicInteger()
+        val listReadCount = AtomicInteger()
         private var valuesWritten = false
         private var readAfterWriteCount = 0
 
@@ -1026,6 +1095,10 @@ class CustomConnectorConversationModelTest {
                 path == "/api/custom-connectors" && request.method == "GET" -> {
                     failListStatus?.let {
                         return MockResponse().setResponseCode(it)
+                    }
+                    val count = listReadCount.incrementAndGet()
+                    switchManagedAccountOnListCount?.let { (threshold, switchedId) ->
+                        if (count > threshold) managedConnectedAccountId = switchedId
                     }
                     json("""{"connectors":[${connectorObjectJson()}]}""")
                 }

@@ -463,14 +463,15 @@ internal constructor(
                                     if (connector == null) {
                                         entry.copy(phase = Phase.Unavailable)
                                     } else if (connector.integrationManaged) {
-                                        connector.requireManagedStatus()
+                                        val status = connector.requireManagedStatus()
                                         entry.copy(
                                             phase = Phase.Ready,
                                             label = connector.displayName,
                                             customIconDataUrl = connector.iconDataUrl,
                                             customConnector = connector,
                                             customAccount = null,
-                                            defaultAccountMismatch = false,
+                                            defaultAccountMismatch =
+                                                entry.defaultAccountMismatch && status.connected,
                                         )
                                     } else {
                                         val account =
