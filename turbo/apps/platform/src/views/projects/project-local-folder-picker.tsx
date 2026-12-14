@@ -1,3 +1,11 @@
+import { nodeSidebarEnabled$ } from "../../signals/remote-node.ts";
+import { now } from "../../lib/time.ts";
+import {
+  DeviceIdentity,
+  useDeviceHost,
+  useDeviceExpiry,
+} from "../okou-page/remote-device-directory.tsx";
+import { ServiceDialogContent } from "../okou-page/remote-service-permissions.tsx";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
@@ -16,7 +24,7 @@ import type {
   RemoteDeviceDirectoryItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import type { Project } from "@okouai/api-contracts/validators/projects";
-import { Button, Input } from "@okouai/ui";
+import { Button, Input, Dialog, DialogTrigger } from "@okouai/ui";
 import type {
   WorkspaceDirectoryBrowseErrorCode,
   WorkspaceDirectoryBrowseState,
@@ -31,6 +39,8 @@ import {
 } from "../../signals/projects/project-ui.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
+  currentServiceAction,
+  mountRemoteHostStatus$,
   mountRemoteDeviceDirectory$,
   remoteDeviceDirectory$,
 } from "../../signals/remote-devices.ts";
@@ -177,6 +187,125 @@ function CancelFolderPicker() {
   );
 }
 
+function FolderNode({
+  option,
+  onSelect,
+}: {
+  readonly option: DesktopDeviceOption;
+  readonly onSelect: () => void;
+}) {
+  const { t } = useTranslation();
+  const { device, connection } = option;
+  const offline = useDeviceHost(connection)?.status === "offline";
+  const policy = device.services?.find((item) => {
+    return item.service === "fs";
+  });
+  const action = policy && currentServiceAction(policy, now());
+  const needsGrant = action && action !== "allow";
+  const button = (
+    <Button
+      type="button"
+      variant="quiet"
+      disabled={offline}
+      className="w-full h-auto py-2 gap-2 text-left text-foreground"
+      onClick={needsGrant ? undefined : onSelect}
+    >
+      <DeviceIdentity
+        listRow
+        device={device}
+        paired={connection}
+        className="flex-1 min-w-0"
+      />
+      <span className="text-xs text-muted-foreground">
+        {t(($) => {
+          return offline
+            ? $.remoteDevices.offline
+            : action === "ask"
+              ? $.remoteDevices.ask
+              : action === "deny"
+                ? $.connectors.permissions.actions.deny
+                : action === "allow"
+                  ? $.auditHistory.detail.accessAllowed
+                  : $.projects.selectFolder;
+        })}
+      </span>
+      <ChevronRight size={14} />
+    </Button>
+  );
+  return (
+    <Dialog>
+      {needsGrant ? <DialogTrigger render={button} /> : button}
+      <ServiceDialogContent
+        device={device}
+        selectFolder={offline ? undefined : onSelect}
+      />
+    </Dialog>
+  );
+}
+
+function FolderNodes({
+  options,
+  onSelectDevice,
+}: {
+  readonly options: readonly DesktopDeviceOption[];
+  readonly onSelectDevice: (option: DesktopDeviceOption) => void;
+}) {
+  const { t } = useTranslation();
+  const monitor = useSet(mountRemoteHostStatus$);
+  const query = useGet(projectEditorFolderBrowser.search$);
+  const change = useSet(projectEditorFolderBrowser.setSearch$);
+  const match = options.filter((item) => {
+    return item.device.displayName
+      .toLocaleLowerCase()
+      .includes(query.trim().toLocaleLowerCase());
+  });
+  const expiry = useDeviceExpiry(
+    options.map((item) => {
+      return item.device;
+    }),
+  );
+  const label = t(($) => {
+    return $.remoteDevices.find;
+  });
+  return (
+    <div ref={monitor} className="grid min-w-0 gap-2">
+      {expiry}
+      <Input
+        type="search"
+        value={query}
+        aria-label={label}
+        placeholder={label}
+        onChange={(event) => {
+          change(event.currentTarget.value);
+        }}
+      />
+      <div className="max-h-64 overflow-y-auto divide-y divide-divider">
+        {match.map((option) => {
+          return (
+            <FolderNode
+              key={option.connection.id}
+              option={option}
+              onSelect={() => {
+                onSelectDevice(option);
+              }}
+            />
+          );
+        })}
+        {!match.length && (
+          <p className="p-2 text-sm text-muted-foreground">
+            {t(($) => {
+              return $.remoteDevices.noMatches;
+            })}
+          </p>
+        )}
+      </div>
+      <div className="flex justify-end">
+        <CancelFolderPicker />
+      </div>
+    </div>
+  );
+}
+
 function DeviceListStep({
   options,
   onSelectDevice,
@@ -185,6 +314,10 @@ function DeviceListStep({
   readonly onSelectDevice: (option: DesktopDeviceOption) => void;
 }) {
   const { t } = useTranslation();
+  const sidebar = useLastResolved(nodeSidebarEnabled$);
+  if (sidebar && options.length) {
+    return <FolderNodes options={options} onSelectDevice={onSelectDevice} />;
+  }
   return (
     <>
       {options.length === 0 ? (

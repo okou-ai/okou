@@ -5255,6 +5255,10 @@
     "watching": "Nur Ansicht"
   },
   "remoteDevices": {
+    "addNode": "Node hinzufügen",
+    "copyCommand": "Befehl kopieren",
+    "mac": "Mac",
+    "linux": "Linux",
     "accessImmediateHelp": "Der Widerruf sperrt neue Zugriffe in allen Chats. Bestehende WebRTC-Verbindungen können offen bleiben.",
     "accessOff": "Zugriff aus",
     "accessScope": "Der Widerruf sperrt neue Zugriffe in allen Chats. Bestehende WebRTC-Verbindungen können offen bleiben.",

@@ -5255,6 +5255,10 @@
     "watching": "सिर्फ़ देखें"
   },
   "remoteDevices": {
+    "addNode": "नोड जोड़ें",
+    "copyCommand": "कमांड कॉपी करें",
+    "mac": "Mac",
+    "linux": "Linux",
     "accessImmediateHelp": "अनुमति हटाने से सभी चैट में नई पहुँच रुकती है। मौजूदा WebRTC कनेक्शन खुले रह सकते हैं।",
     "accessOff": "ऐक्सेस बंद",
     "accessScope": "अनुमति हटाने से सभी चैट में नई पहुँच रुकती है। मौजूदा WebRTC कनेक्शन खुले रह सकते हैं।",

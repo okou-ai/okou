@@ -3,6 +3,8 @@ import {
   Button,
   Dialog,
   DialogContent,
+  DialogTrigger,
+  IconButton,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -11,7 +13,7 @@ import {
 } from "@okouai/ui";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { Laptop } from "lucide-react";
+import { Laptop, ArrowUpRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -234,6 +236,30 @@ function RemoteDeviceApprovalLayout({
         />
         {actions && (
           <div className="flex w-full shrink-0 flex-wrap justify-end gap-2 @[640px]:w-auto @[640px]:max-w-[45%]">
+            <Dialog>
+              <DialogTrigger
+                render={
+                  <IconButton
+                    aria-label={t(($) => {
+                      return $.remoteDevices.approval;
+                    })}
+                  />
+                }
+              >
+                {" "}
+                <ArrowUpRight size={16} />
+              </DialogTrigger>
+              <DialogContent maxWidth="md">
+                <DialogHeader>
+                  <DialogTitle>{title}</DialogTitle>
+                </DialogHeader>
+                <DialogDescription className="whitespace-pre-line break-words">
+                  {reason}
+                </DialogDescription>
+                {status}
+                <DialogFooter>{actions}</DialogFooter>
+              </DialogContent>
+            </Dialog>
             {actions}
           </div>
         )}
@@ -341,7 +367,20 @@ export function RemoteDeviceApprovalLinkDialog() {
         }}
       >
         <DialogContent maxWidth="md">
-          {signals?.action.originalUrl === link.originalUrl ? (
+          {"invalid" in link ? (
+            <DialogHeader>
+              <DialogTitle>
+                {t(($) => {
+                  return $.remoteDevices.approval;
+                })}
+              </DialogTitle>
+              <DialogDescription>
+                {t(($) => {
+                  return $.authorization.permissionBatch.invalid;
+                })}
+              </DialogDescription>
+            </DialogHeader>
+          ) : signals?.action.originalUrl === link.originalUrl ? (
             <RemoteDeviceApprovalCard
               signals={signals}
               onCancel={close}

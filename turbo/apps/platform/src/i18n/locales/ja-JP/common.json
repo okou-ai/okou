@@ -5225,6 +5225,10 @@
     "watching": "表示のみ"
   },
   "remoteDevices": {
+    "addNode": "ノードを追加",
+    "copyCommand": "コマンドをコピー",
+    "mac": "Mac",
+    "linux": "Linux",
     "accessImmediateHelp": "取り消し後は全チャットで新規アクセスが停止します。既存の WebRTC 接続は続く場合があります。",
     "accessOff": "アクセスなし",
     "accessScope": "取り消し後は全チャットで新規アクセスが停止します。既存の WebRTC 接続は続く場合があります。",

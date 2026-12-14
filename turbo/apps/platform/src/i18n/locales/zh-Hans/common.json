@@ -5225,6 +5225,10 @@
     "watching": "只读"
   },
   "remoteDevices": {
+    "addNode": "添加节点",
+    "copyCommand": "复制命令",
+    "mac": "Mac",
+    "linux": "Linux",
     "accessImmediateHelp": "撤权后，所有聊天都无法新建连接。已有 WebRTC 直连可能继续保持。",
     "accessOff": "访问已关闭",
     "accessScope": "撤权后，所有聊天都无法新建连接。已有 WebRTC 直连可能继续保持。",

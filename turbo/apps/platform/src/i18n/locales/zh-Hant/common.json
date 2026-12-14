@@ -5225,6 +5225,10 @@
     "watching": "唯讀"
   },
   "remoteDevices": {
+    "addNode": "新增節點",
+    "copyCommand": "複製指令",
+    "mac": "Mac",
+    "linux": "Linux",
     "accessImmediateHelp": "撤銷後，所有聊天都無法建立新連線。現有 WebRTC 直連可能持續。",
     "accessOff": "存取已關閉",
     "accessScope": "撤銷後，所有聊天都無法建立新連線。現有 WebRTC 直連可能持續。",

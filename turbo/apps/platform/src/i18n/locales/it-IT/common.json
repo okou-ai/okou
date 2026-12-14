@@ -5327,6 +5327,10 @@
     "watching": "Sola lettura"
   },
   "remoteDevices": {
+    "addNode": "Aggiungi nodo",
+    "copyCommand": "Copia comando",
+    "mac": "Mac",
+    "linux": "Linux",
     "accessImmediateHelp": "La revoca blocca i nuovi accessi in tutte le chat. Le connessioni WebRTC attive possono restare aperte.",
     "accessOff": "Accesso disattivato",
     "accessScope": "La revoca blocca i nuovi accessi in tutte le chat. Le connessioni WebRTC attive possono restare aperte.",

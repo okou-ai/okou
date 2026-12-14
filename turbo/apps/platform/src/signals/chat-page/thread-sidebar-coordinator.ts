@@ -491,7 +491,7 @@ export const openThreadRemote$ = command(
     threadId: string,
     connectionId: string,
     name: string,
-    kind: "desktop" | "terminal",
+    kind: "desktop" | "terminal" | "dashboard",
   ) => {
     const thread = [get(currentLeftThread$), get(currentRightThread$)].find(
       (candidate) => {

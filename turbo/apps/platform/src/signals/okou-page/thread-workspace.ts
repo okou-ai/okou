@@ -45,6 +45,8 @@ export type WorkspaceDirectoryBrowseState =
     };
 
 export interface DesktopFolderBrowserSignals {
+  readonly search$: Computed<string>;
+  readonly setSearch$: Command<void, [string]>;
   readonly step$: Computed<DesktopFolderPickerStep>;
   readonly selectedConnectionId$: Computed<string | null>;
   readonly pathDraft$: Computed<string>;
@@ -173,6 +175,7 @@ function createBrowseDirectoryCommand(
 }
 
 export function createDesktopFolderBrowserSignals(): DesktopFolderBrowserSignals {
+  const search$ = state("");
   const stepState$ = state<DesktopFolderPickerStep>("closed");
   const selectedConnectionState$ = state<string | null>(null);
   const pathDraftState$ = state("");
@@ -198,6 +201,12 @@ export function createDesktopFolderBrowserSignals(): DesktopFolderBrowserSignals
   );
 
   return {
+    search$: computed((get) => {
+      return get(search$);
+    }),
+    setSearch$: command(({ set }, query: string) => {
+      set(search$, query);
+    }),
     step$: computed((get) => {
       return get(stepState$);
     }),
@@ -213,6 +222,7 @@ export function createDesktopFolderBrowserSignals(): DesktopFolderBrowserSignals
     reset$: command(({ set }) => {
       set(resetBrowseSignal$);
       set(stepState$, "closed");
+      set(search$, "");
       set(selectedConnectionState$, null);
       set(pathDraftState$, "");
       set(browseState$, { status: "idle" });

@@ -1489,3 +1489,65 @@ test("devices only request resource tickets when selected, including when the en
   await screen.findByText("Resources unavailable");
   expect(tickets).toStrictEqual([deviceId]);
 });
+
+test("Add node provides a direct Mac download and copies the Linux installer verbatim", async () => {
+  const clipboard = context.mocks.browser.clipboardWriteText();
+  await setupPage({
+    context,
+    path: "/connectors?scope=remote-control",
+    featureSwitches: { [FeatureSwitchKey.RemoteNodeSidebar]: true },
+  });
+  click(await findFastControl("button", "Add node"));
+  const dialog = await screen.findByRole("dialog", { name: "Add node" });
+  await expect(
+    findFastControl("link", "Download for macOS", dialog),
+  ).resolves.toHaveAttribute(
+    "href",
+    expect.stringContaining("/api/desktop/updates/stable/darwin/arm64/dmg"),
+  );
+  const command = "curl -fsSL https://node.okou.ai | sh";
+  expect(within(dialog).getByText(command)).toBeInTheDocument();
+  click(await findFastControl("button", "Copy command", dialog));
+  await waitFor(() => {
+    expect(clipboard.writes).toStrictEqual([command]);
+  });
+});
+
+test("an offline node opens last seen information and its history stays scoped to that device", async () => {
+  mockResourceDirectory();
+  const offline = mockResourceHost();
+  await setupPage({
+    context,
+    path: "/connectors?scope=remote-control&keywords=other",
+    featureSwitches: {
+      [FeatureSwitchKey.RemoteNodeSidebar]: true,
+      [FeatureSwitchKey.AuditEvents]: true,
+    },
+  });
+  await findFastControl("link", /Build Mac.*Online/);
+  offline();
+  click(await findFastControl("button", /Build Mac.*Offline/));
+  const dialog = await screen.findByRole("dialog", { name: "Build Mac" });
+  expect(within(dialog).getByText(/Last seen/)).toBeInTheDocument();
+  click(await findFastControl("button", "Close", dialog));
+  click(await screen.findByLabelText("More options for Build Mac"));
+  await expect(
+    findFastControl("menuitem", "Activity history"),
+  ).resolves.toHaveAttribute(
+    "href",
+    "/audit?type=remote_device&resource=remote_device%3A" + deviceId,
+  );
+});
+
+test("a malformed device approval URL explains why access cannot be granted", async () => {
+  installMessageExperienceChat({
+    threadId: context.resourceId,
+    chatEvents: [],
+  });
+  const url = new URL(authorizationLink("bad-id"));
+  await setupPage({ context, path: url.pathname + url.search });
+  const dialog = await screen.findByRole("dialog");
+  expect(
+    within(dialog).getByText("This permission link is invalid or unavailable."),
+  ).toBeInTheDocument();
+});

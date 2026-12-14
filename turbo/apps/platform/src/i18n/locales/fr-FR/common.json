@@ -5327,6 +5327,10 @@
     "watching": "Lecture seule"
   },
   "remoteDevices": {
+    "addNode": "Ajouter un nœud",
+    "copyCommand": "Copier la commande",
+    "mac": "Mac",
+    "linux": "Linux",
     "accessImmediateHelp": "La révocation bloque les nouveaux accès dans tous les chats. Les connexions WebRTC en cours peuvent rester ouvertes.",
     "accessOff": "Accès désactivé",
     "accessScope": "La révocation bloque les nouveaux accès dans tous les chats. Les connexions WebRTC en cours peuvent rester ouvertes.",

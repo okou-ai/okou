@@ -717,3 +717,65 @@ test("starts a project with a device folder from the new chat picker", async () 
   click(await findFastControl("button", "Ethan's MacBook Pro", dialog));
   await expect(within(dialog).findByText("Documents")).resolves.toBeVisible();
 });
+
+test("a project waits for the selected node's file grant before browsing", async () => {
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, { enabled: [FeatureSwitchKey.RemoteNodeSidebar] });
+  });
+  let allowed = false;
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: DEVICE_ID,
+          displayName: "Build Mac",
+          accessAllowed: allowed,
+          accessExpiresAt: null,
+          services: [
+            {
+              service: "fs",
+              action: allowed ? "allow" : "ask",
+              expiresAt: null,
+            },
+          ],
+          connections: [
+            {
+              id: CONNECTION_ID,
+              kind: "desktop",
+              displayName: "Build Mac",
+              lastSeenAt: TIMESTAMP,
+              sshDependencyIds: [],
+            },
+          ],
+        },
+      ],
+    });
+  });
+  const changes: unknown[] = [];
+  context.mocks.api(
+    remoteDevicesContract.setServiceAccess,
+    ({ respond, body }) => {
+      changes.push(body);
+      allowed = true;
+      return respond(204);
+    },
+  );
+  mockLoopbackNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
+  await projectEditor(context, [], { path: "chat" });
+  click(await findFastControl("button", "Create Project"));
+  const editor = await screen.findByRole("dialog", { name: "Create Project" });
+  click(await findFastControl("button", "Local folder (optional)", editor));
+  click(await findFastControl("button", /Build Mac/, editor));
+  const permissions = await screen.findByRole("dialog", { name: "Build Mac" });
+  const proceed = await findFastControl("button", "Select folder", permissions);
+  expect(proceed).toBeDisabled();
+  click(await findFastControl("button", "Allow", permissions));
+  await waitFor(() => {
+    expect(proceed).toBeEnabled();
+  });
+  expect(changes).toStrictEqual([
+    { service: "fs", action: "allow", expiresIn: "1h" },
+  ]);
+  click(proceed);
+  await within(editor).findByText("Documents");
+});

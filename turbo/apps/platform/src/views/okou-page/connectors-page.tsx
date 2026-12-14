@@ -1,3 +1,4 @@
+import { AddNodeDialog } from "./computer-use-download-dialog.tsx";
 import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
 import { SplitPane } from "./page-frame.tsx";
 import {
@@ -239,6 +240,8 @@ function ConnectorsScopeSegment() {
  * built.
  */
 function ConnectorsDirectoryToolbar() {
+  const sidebar = useLastResolved(nodeSidebarEnabled$);
+  const remote = isRemoteAccessScope(useGet(connectorsScope$));
   return (
     // The controls stay reachable by standing above the scroll region rather
     // than being pinned inside it: nothing scrolls beneath them, so they paint
@@ -247,8 +250,11 @@ function ConnectorsDirectoryToolbar() {
     // clearance; below `md` the header hides and this padding owns all of it.
     <div className="shrink-0 px-4 pt-6 sm:px-6">
       <div className="mx-auto flex w-full max-w-[900px] flex-col gap-3">
-        <div className="min-w-0 overflow-x-auto">
-          <ConnectorsScopeSegment />
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 overflow-x-auto">
+            <ConnectorsScopeSegment />
+          </div>
+          {remote && sidebar && <AddNodeDialog />}
         </div>
         <DirectoryControlsPresence />
       </div>
@@ -812,6 +818,7 @@ function ConnectorCatalogHeader() {
   const count = useLastLoadable(connectorDirectoryPageSignals.catalogCount$);
   const connectorCatalogCount = count.state === "hasData" ? count.data : null;
   const remote = isRemoteAccessScope(useGet(connectorsScope$));
+  const sidebar = useLastResolved(nodeSidebarEnabled$);
   const catalogDescription =
     connectorCatalogCount !== null
       ? t(
@@ -835,22 +842,24 @@ function ConnectorCatalogHeader() {
             })}
           </h1>
           {/* Both descriptions size the row so translated text can wrap without shifting the toolbar. */}
-          <p className="mt-0.5 grid text-sm text-muted-foreground">
-            <span
-              aria-hidden={remote}
-              className="col-start-1 row-start-1 aria-hidden:invisible"
-            >
-              {catalogDescription}
-            </span>
-            <span
-              aria-hidden={!remote}
-              className="col-start-1 row-start-1 aria-hidden:invisible"
-            >
-              {t(($) => {
-                return $.remoteControlSetup.catalogDescription;
-              })}
-            </span>
-          </p>
+          {!(sidebar && remote) && (
+            <p className="mt-0.5 grid text-sm text-muted-foreground">
+              <span
+                aria-hidden={remote}
+                className="col-start-1 row-start-1 aria-hidden:invisible"
+              >
+                {catalogDescription}
+              </span>
+              <span
+                aria-hidden={!remote}
+                className="col-start-1 row-start-1 aria-hidden:invisible"
+              >
+                {t(($) => {
+                  return $.remoteControlSetup.catalogDescription;
+                })}
+              </span>
+            </p>
+          )}
         </div>
       </div>
     </header>

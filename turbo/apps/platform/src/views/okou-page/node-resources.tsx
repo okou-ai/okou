@@ -79,9 +79,17 @@ function UsageMeter({
   );
 }
 
-export function ResourceDetails({ data }: { readonly data: ResourceSample }) {
+export function ResourceDetails({
+  data,
+  name,
+}: {
+  readonly data: ResourceSample;
+  readonly name: string;
+}) {
   const { t } = useTranslation();
-  const system = [data.os, data.host].filter(Boolean).join(" · ");
+  const system = [data.os, data.host === name ? null : data.host]
+    .filter(Boolean)
+    .join(" · ");
   const { transport, country, colo } = data.link;
   const route =
     transport === "Relay" ? [country, colo].filter(Boolean) : [transport];
@@ -236,7 +244,7 @@ function NodeResources({
           })}
         </p>
       ) : (
-        <ResourceDetails data={data} />
+        <ResourceDetails data={data} name={name} />
       )}
     </section>
   );

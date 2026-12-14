@@ -5225,6 +5225,10 @@
     "watching": "Hanya lihat"
   },
   "remoteDevices": {
+    "addNode": "Tambahkan node",
+    "copyCommand": "Salin perintah",
+    "mac": "Mac",
+    "linux": "Linux",
     "accessImmediateHelp": "Pencabutan memblokir akses baru di semua obrolan. Koneksi WebRTC yang aktif mungkin tetap terbuka.",
     "accessOff": "Akses nonaktif",
     "accessScope": "Pencabutan memblokir akses baru di semua obrolan. Koneksi WebRTC yang aktif mungkin tetap terbuka.",

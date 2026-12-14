@@ -1,3 +1,4 @@
+import { nodeSidebarEnabled$ } from "../../signals/remote-node.ts";
 import { Collapsible } from "@base-ui/react/collapsible";
 import { now } from "../../lib/time.ts";
 import { ServiceDialogContent } from "./remote-service-permissions.tsx";
@@ -11,7 +12,7 @@ import {
   buttonVariants,
   cn,
 } from "@okouai/ui";
-import { useGet, useSet } from "ccstate-react";
+import { useGet, useSet, useLastResolved } from "ccstate-react";
 import {
   ChevronDown,
   ChevronRight,
@@ -22,7 +23,10 @@ import {
 import { useTranslation } from "react-i18next";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 import { openThreadRemote$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
-import { deviceAccessAllowed } from "../../signals/remote-devices.ts";
+import {
+  mountRemoteHostStatus$,
+  deviceAccessAllowed,
+} from "../../signals/remote-devices.ts";
 import { remoteResourceSearchParams } from "../../signals/remote-resource-detail.ts";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
 import { Link } from "../router/link.tsx";
@@ -30,7 +34,10 @@ import {
   PermissionsAction,
   SidebarConnectors,
 } from "./chat-connector-menu.tsx";
-import { useComposerDevices } from "./composer-remote-devices.tsx";
+import {
+  NodeShortcut,
+  useComposerDevices,
+} from "./composer-remote-devices.tsx";
 import {
   connectionIcons,
   connectionKindLabel,
@@ -222,6 +229,8 @@ function DeviceList({
   const { t } = useTranslation();
   const { mount, devices, load, expiry, time } = useComposerDevices();
   const panel = thread.composer.connector.chatAccess.panel;
+  const sidebar = useLastResolved(nodeSidebarEnabled$);
+  const monitor = useSet(mountRemoteHostStatus$);
   const id = useGet(panel.deviceId$);
   const toggle = useSet(panel.toggleDevice$);
   const term = search.trim().toLocaleLowerCase();
@@ -261,8 +270,26 @@ function DeviceList({
         </p>
       )}
       {matches.length > 0 && (
-        <div className="min-w-0 divide-y divide-divider rounded-xl border border-divider bg-card">
+        <div
+          ref={sidebar ? monitor : undefined}
+          className="min-w-0 divide-y divide-divider rounded-xl border border-divider bg-card"
+        >
           {matches.map((device) => {
+            if (
+              sidebar &&
+              device.connections.some((c) => {
+                return c.kind === "desktop";
+              })
+            ) {
+              return (
+                <NodeShortcut
+                  key={device.id}
+                  device={device}
+                  threadId={thread.threadId}
+                  time={time}
+                />
+              );
+            }
             return (
               <DeviceRow
                 key={device.id}
@@ -294,6 +321,7 @@ export function ConnectionsPanel({
   const connectorsRef = useSet(panel.connectorsRef$);
   const search = useGet(panel.search$);
   const change = useSet(panel.searchConnections$);
+  const sidebar = useLastResolved(nodeSidebarEnabled$);
   const add = useSet(signals.connector.openAddConnectorsDialog$);
   const connect = useSet(signals.computer.setComputerUseDownloadDialogOpen$);
   const trigger = useSet(signals.connector.setTriggerRef$);
@@ -340,7 +368,9 @@ export function ConnectionsPanel({
           >
             <Monitor size={16} />
             {t(($) => {
-              return $.chat.computerUse.connectMyComputer;
+              return sidebar
+                ? $.remoteDevices.addNode
+                : $.chat.computerUse.connectMyComputer;
             })}
           </Button>
         )}

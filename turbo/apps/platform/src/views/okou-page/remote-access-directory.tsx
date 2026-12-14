@@ -82,16 +82,16 @@ export function RemoteAccessDirectory() {
   const { t } = useTranslation();
   return session ? (
     <div key={session} className="@container grid min-w-0 gap-4">
-      <div className="flex min-w-0 flex-wrap items-center gap-3">
-        {!sidebar && (
+      {!sidebar && (
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
           <p className="text-xs text-muted-foreground">
             {t(($) => {
               return $.remoteDevices.accessScope;
             })}
           </p>
-        )}
-        <ResourceControls />
-      </div>
+          <ResourceControls />
+        </div>
+      )}
       <RemoteControlPanel />
     </div>
   ) : null;

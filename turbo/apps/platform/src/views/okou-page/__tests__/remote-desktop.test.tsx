@@ -57,14 +57,13 @@ async function pairStream(stream: TestStream, purpose: string) {
     const cipher = createCipheriv("aes-256-gcm", key.subarray(32), iv);
     const size = Buffer.alloc(2);
     size.writeUInt16BE(payload.length + 16);
-    stream.send(
-      Buffer.concat([
-        size,
-        cipher.update(payload),
-        cipher.final(),
-        cipher.getAuthTag(),
-      ]),
-    );
+    const record = Buffer.concat([
+      size,
+      cipher.update(payload),
+      cipher.final(),
+      cipher.getAuthTag(),
+    ]);
+    stream.send(record);
   }
   send(Buffer.alloc(0));
   return { reader, send, receiveKey: key.subarray(0, 32) };

@@ -5225,6 +5225,10 @@
     "watching": "보기 전용"
   },
   "remoteDevices": {
+    "addNode": "노드 추가",
+    "copyCommand": "명령어 복사",
+    "mac": "Mac",
+    "linux": "Linux",
     "accessImmediateHelp": "취소하면 모든 채팅에서 새 접근이 차단됩니다. 기존 WebRTC 연결은 유지될 수 있습니다.",
     "accessOff": "접근 꺼짐",
     "accessScope": "취소하면 모든 채팅에서 새 접근이 차단됩니다. 기존 WebRTC 연결은 유지될 수 있습니다.",

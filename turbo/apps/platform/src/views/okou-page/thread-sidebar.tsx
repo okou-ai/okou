@@ -547,12 +547,12 @@ function ThreadRemotePanel({
   readonly thread: ChatPanelSignals;
   readonly target: Extract<
     ThreadSidebarTarget,
-    { type: "desktop" | "terminal" }
+    { type: "desktop" | "terminal" | "dashboard" }
   >;
 }) {
   const close = useSet(thread.sidebar.close$);
   const enabled = useLastResolved(nodeSidebarEnabled$);
-  if (enabled) {
+  if (enabled || target.type === "dashboard") {
     return (
       <RemoteNodeSidebar
         connectionId={target.connectionId}
@@ -687,6 +687,7 @@ export function ThreadSidebarSlot({
         />
       );
     }
+    case "dashboard":
     case "terminal":
     case "desktop": {
       return (

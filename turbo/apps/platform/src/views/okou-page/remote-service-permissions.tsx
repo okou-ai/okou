@@ -17,6 +17,8 @@ import {
   DialogTitle,
   DialogDescription,
   DialogBody,
+  DialogFooter,
+  DialogClose,
 } from "@okouai/ui";
 import { SlidersHorizontal } from "lucide-react";
 import { useGet } from "ccstate-react";
@@ -27,6 +29,7 @@ import { i18n } from "../../i18n/index.ts";
 import { now } from "../../lib/time.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
+  deviceAccessAllowed,
   currentServiceAction,
   remoteDeviceAccessPending$,
   updateRemoteDeviceAccess$,
@@ -188,7 +191,9 @@ function ServiceRow({
 
 export function ServiceDialogContent({
   device,
+  selectFolder,
 }: {
+  readonly selectFolder?: () => void;
   readonly device: RemoteDeviceDirectoryItem;
 }) {
   const { t } = useTranslation();
@@ -261,6 +266,27 @@ export function ServiceDialogContent({
           </p>
         )}
       </DialogBody>
+      {selectFolder && (
+        <DialogFooter>
+          <DialogClose render={<Button variant="outline" />}>
+            {t(($) => {
+              return $.chat.workspace.back;
+            })}
+          </DialogClose>
+          <DialogClose
+            render={
+              <Button
+                disabled={pending || !deviceAccessAllowed(device, now(), "fs")}
+                onClick={selectFolder}
+              />
+            }
+          >
+            {t(($) => {
+              return $.projects.selectFolder;
+            })}
+          </DialogClose>
+        </DialogFooter>
+      )}
     </DialogContent>
   );
 }
@@ -268,9 +294,7 @@ export function ServiceDialogContent({
 export function ServicePermissionButton({
   device,
   summary,
-  showSummary,
 }: {
-  readonly showSummary?: boolean;
   readonly device: RemoteDeviceDirectoryItem;
   readonly summary: string;
 }) {
@@ -285,7 +309,7 @@ export function ServicePermissionButton({
                 render={
                   <Button
                     variant="quiet"
-                    size={showSummary ? "sm" : "icon-xs"}
+                    size="icon-xs"
                     disabled={!device.services?.length}
                     aria-label={t(
                       ($) => {
@@ -298,9 +322,6 @@ export function ServicePermissionButton({
                 }
               >
                 <SlidersHorizontal size={15} aria-hidden />
-                {showSummary && (
-                  <span className="hidden text-xs @sm:inline">{summary}</span>
-                )}
               </DialogTrigger>
             }
           />

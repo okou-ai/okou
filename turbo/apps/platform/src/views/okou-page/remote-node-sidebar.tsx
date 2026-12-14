@@ -216,10 +216,12 @@ function NodeStats({
 }
 
 function Dashboard({
+  name,
   signals,
   supported,
 }: {
   readonly signals: TerminalSignals;
+  readonly name: string;
   readonly supported: boolean;
 }) {
   const { t } = useTranslation();
@@ -233,7 +235,7 @@ function Dashboard({
           })}
         </p>
       ) : data ? (
-        <ResourceDetails data={data} />
+        <ResourceDetails data={data} name={name} />
       ) : (
         <Skeleton className="h-36" />
       )}
@@ -241,7 +243,7 @@ function Dashboard({
   );
 }
 
-function useNode(connectionId: string, initial: NodeTab, name?: string) {
+function useNode(connectionId: string, name?: string) {
   const { t } = useTranslation();
   const devices = useLastResolved(remoteDeviceDirectory$);
   const device = devices?.find((item) => {
@@ -253,13 +255,11 @@ function useNode(connectionId: string, initial: NodeTab, name?: string) {
     return c.id === connectionId;
   });
   const enabled = useLastResolved(terminalEnabled$);
-  const terminal =
-    enabled && (initial === "terminal" || connection?.supportsTerminal);
+  const terminal = enabled && connection?.supportsTerminal;
   const desktop =
-    initial === "desktop" ||
-    (connection?.supportsRemoteDesktop &&
-      device &&
-      (device.ownerAccess || deviceAccessAllowed(device, now(), "desktop")));
+    connection?.supportsRemoteDesktop &&
+    device &&
+    (device.ownerAccess || deviceAccessAllowed(device, now(), "desktop"));
   const title =
     device?.displayName ??
     name ??
@@ -296,18 +296,19 @@ export function RemoteNodeSidebar({
   readonly onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const { title, terminal, desktop, device } = useNode(
-    connectionId,
-    initial,
-    name,
-  );
+  const { title, terminal, desktop, device } = useNode(connectionId, name);
   const mount = useSet(panel.mount$);
   // A keyed replacement renders before the previous panel releases its refs.
   // Never carry a live desktop into a different node's initial render.
   const owner = initial + connectionId;
   const current = useGet(panel.owner$) === owner;
   const selected = useGet(panel.tab$);
-  const tab = current && selected ? selected : initial;
+  const requested = current && selected ? selected : initial;
+  const tab =
+    (requested === "desktop" && !desktop) ||
+    (requested === "terminal" && !terminal)
+      ? "dashboard"
+      : requested;
   const select = useSet(panel.select$);
   const disconnect = useSet(panel.disconnect$);
   const desktopOpen = useGet(panel.desktopOpen$) && current;
@@ -369,6 +370,7 @@ export function RemoteNodeSidebar({
       </div>
       {tab === "dashboard" && (
         <Dashboard
+          name={title}
           signals={panel.terminal}
           supported={!!device?.supportsResources}
         />

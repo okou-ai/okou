@@ -1,3 +1,5 @@
+import { auditEventsEnabled$ } from "../../signals/audit-page/audit-enabled.ts";
+import { encodeResourceKey } from "../../signals/audit-page/audit-page-model.ts";
 import {
   nodeSidebarEnabled$,
   dashboardConnection$,
@@ -57,6 +59,7 @@ import {
 import { useLoadableSet } from "ccstate-react/experimental";
 import {
   type LucideIcon,
+  History,
   CheckCircle2,
   Info,
   MoreHorizontal,
@@ -71,7 +74,7 @@ import {
   Smartphone,
   Trash2,
 } from "lucide-react";
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 import { i18n } from "../../i18n/index.ts";
 import { useTranslation } from "react-i18next";
 import {
@@ -610,12 +613,41 @@ function ShareDeviceMenuItem({
   );
 }
 
+function useManagementLinks(device: RemoteDeviceDirectoryItem) {
+  const { t } = useTranslation();
+  // Resolve terminal availability before the popup mounts so Base UI focuses the first visible action.
+  const shortcuts = useDeviceLinks(device, true);
+  const sidebar = useLastResolved(nodeSidebarEnabled$);
+  const audit = useLastResolved(auditEventsEnabled$);
+  return sidebar
+    ? audit && (
+        <DropdownMenuItem
+          render={
+            <Link
+              pathname="/audit"
+              options={{
+                searchParams: new URLSearchParams({
+                  type: "remote_device",
+                  resource: encodeResourceKey("remote_device", device.id),
+                }),
+              }}
+            />
+          }
+        >
+          <History aria-hidden />
+          {t(($) => {
+            return $.auditHistory.title;
+          })}
+        </DropdownMenuItem>
+      )
+    : shortcuts;
+}
+
 function DeviceOptions({ device, row }: DeviceOptionsProps) {
   const { t } = useTranslation();
   const signal = useGet(pageSignal$);
   const policy = useDevicePolicy(device);
-  // Resolve terminal availability before the popup mounts so Base UI focuses the first visible action.
-  const links = useDeviceLinks(device, true);
+  const links = useManagementLinks(device);
   const hasActions =
     !device.services || !device.sharedWithMe || !!device.sharing;
   const openRename = useSet(openRemoteDeviceRename$);
@@ -1171,7 +1203,7 @@ function SharingLabel({
   );
 }
 
-function useDeviceHost(paired: RemoteDeviceConnection | undefined) {
+export function useDeviceHost(paired: RemoteDeviceConnection | undefined) {
   const hosts = useLastLoadable(remoteHostStatus$);
   return paired?.kind === "desktop" && hosts.state === "hasData"
     ? hosts.data?.get(paired.id)
@@ -1181,30 +1213,39 @@ function useDeviceHost(paired: RemoteDeviceConnection | undefined) {
 function DeviceStatus({
   device,
   paired,
+  listRow,
 }: {
   readonly device: RemoteDeviceDirectoryItem;
   readonly paired: RemoteDeviceConnection | undefined;
+  readonly listRow: boolean;
 }) {
   const { t } = useTranslation();
   const relative = useGet(relativeTimeFormat$);
   const date = useGet(monthDayTimeFormat$);
   const host = useDeviceHost(paired);
-  const sidebar = useLastResolved(nodeSidebarEnabled$);
   const online = host?.status === "online";
   const lastSeen = host?.lastSeenAt ?? paired?.lastSeenAt;
-  if (sidebar && online) {
+  if (listRow) {
+    if (!host) {
+      return null;
+    }
     return (
-      <span className="col-start-1 row-start-1 size-2 place-self-end rounded-full bg-emerald-500 ring-2 ring-background">
+      <span
+        className={cn(
+          "col-start-1 row-start-1 size-2 place-self-end rounded-full ring-2 ring-background",
+          online ? "bg-emerald-500" : "bg-muted-foreground",
+        )}
+      >
         <span className="sr-only">
           {t(($) => {
-            return $.remoteDevices.online;
+            return online ? $.remoteDevices.online : $.remoteDevices.offline;
           })}
         </span>
       </span>
     );
   }
   const latency =
-    !sidebar && online && host.ablyLatencyMs !== undefined ? (
+    online && host.ablyLatencyMs !== undefined ? (
       <NetworkQuality ms={host.ablyLatencyMs} />
     ) : null;
   return (
@@ -1216,7 +1257,7 @@ function DeviceStatus({
           })}
         </span>
       )}
-      {!sidebar && device.supportsResources && host?.status !== "offline" ? (
+      {device.supportsResources && host?.status !== "offline" ? (
         <ResourcePreview id={device.id} name={device.displayName}>
           {latency}
         </ResourcePreview>
@@ -1267,18 +1308,61 @@ export function DeviceIdentity({
       </span>
       <div className="flex min-w-0 items-center gap-2.5">
         <span
-          className="min-w-0 flex-1 truncate text-sm font-medium"
+          className="min-w-0 truncate text-sm font-medium"
           title={device.displayName}
         >
           {device.displayName}
         </span>
         <SharingLabel device={device} />
       </div>
-      <DeviceStatus device={device} paired={paired} />
+      <DeviceStatus device={device} paired={paired} listRow={listRow} />
     </div>
   );
 }
 
+export function OfflineNode({
+  name,
+  lastSeen,
+  children,
+}: {
+  readonly name: string;
+  readonly lastSeen?: string | null;
+  readonly children: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const relative = useGet(relativeTimeFormat$);
+  const date = useGet(monthDayTimeFormat$);
+  return (
+    <Dialog>
+      <DialogTrigger className="flex min-w-0 flex-1 items-center rounded-md text-left">
+        {children}
+      </DialogTrigger>
+      <DialogContent maxWidth="sm">
+        <DialogHeader>
+          <DialogTitle>{name}</DialogTitle>
+        </DialogHeader>
+        <DialogBody>
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="size-2 rounded-full bg-muted-foreground" />
+            {t(($) => {
+              return $.remoteDevices.offline;
+            })}
+            {lastSeen && (
+              <span className="ml-auto text-xs text-muted-foreground">
+                {t(
+                  ($) => {
+                    return $.remoteDevices.lastSeen;
+                  },
+                  { time: formatRelativeTimestamp(lastSeen, relative, date) },
+                )}
+              </span>
+            )}
+          </div>
+        </DialogBody>
+      </DialogContent>
+    </Dialog>
+  );
+}
 function DeviceCardContent({
   device,
   row,
@@ -1286,7 +1370,6 @@ function DeviceCardContent({
 }: DeviceOptionsProps & { readonly showMenu: boolean }) {
   const sidebar = useLastResolved(nodeSidebarEnabled$);
   const selected = useGet(dashboardConnection$);
-  const search = useGet(connectorsSearch$);
   const paired =
     device.connections.find((c) => {
       return c.kind === "desktop";
@@ -1301,14 +1384,19 @@ function DeviceCardContent({
       }
     />
   );
-  const params = deviceLink(undefined, search).searchParams;
+  const host = useDeviceHost(paired);
+  const params = deviceLink().searchParams;
   if (paired) {
     params.set("node", paired.id);
   }
   params.set("sidebar", "1");
   return (
     <>
-      {sidebar && paired?.kind === "desktop" ? (
+      {sidebar && host?.status === "offline" ? (
+        <OfflineNode name={device.displayName} lastSeen={host.lastSeenAt}>
+          {identity}
+        </OfflineNode>
+      ) : sidebar && paired?.kind === "desktop" ? (
         <Link
           pathname="/connectors"
           options={{ searchParams: params }}
@@ -1327,11 +1415,7 @@ function DeviceCardContent({
         )}
       >
         {device.services ? (
-          <ServicePermissionButton
-            device={device}
-            summary={row.summary}
-            showSummary={sidebar}
-          />
+          <ServicePermissionButton device={device} summary={row.summary} />
         ) : (
           <DevicePolicySummary device={device} row={row} />
         )}
@@ -1450,7 +1534,7 @@ export function RemoteDeviceDirectory() {
   const load = useLoadable(remoteDeviceDirectory$);
   const devices = useLastResolved(remoteDeviceDirectory$);
   const search = useGet(connectorsSearch$);
-  const term = search.trim().toLocaleLowerCase();
+  const term = sidebar ? "" : search.trim().toLocaleLowerCase();
   const visible = devices?.filter((d) => {
     return matchesRemoteDevice(d, term);
   });

@@ -252,7 +252,7 @@ export type ThreadSidebarArtifactSource =
 
 export type ThreadSidebarTarget =
   | {
-      readonly type: "terminal" | "desktop";
+      readonly type: "terminal" | "desktop" | "dashboard";
       readonly connectionId: string;
       readonly name: string;
     }

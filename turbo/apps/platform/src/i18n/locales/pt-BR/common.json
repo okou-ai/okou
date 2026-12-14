@@ -5327,6 +5327,10 @@
     "watching": "Só visualizar"
   },
   "remoteDevices": {
+    "addNode": "Adicionar nó",
+    "copyCommand": "Copiar comando",
+    "mac": "Mac",
+    "linux": "Linux",
     "accessImmediateHelp": "A revogação bloqueia novos acessos em todos os chats. As conexões WebRTC atuais podem continuar abertas.",
     "accessOff": "Sem acesso",
     "accessScope": "A revogação bloqueia novos acessos em todos os chats. As conexões WebRTC atuais podem continuar abertas.",
