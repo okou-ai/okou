@@ -66,7 +66,6 @@ class ModelAccountQuotaTest {
                     remaining = 45.0,
                     resetAt = Instant.parse(fableReset),
                     windowSeconds = 604_800.0,
-                    modelKey = "fable",
                     modelLabel = "Fable",
                 ),
                 ModelAccountQuota(
@@ -74,7 +73,6 @@ class ModelAccountQuotaTest {
                     remaining = 70.0,
                     resetAt = Instant.parse(sonnetReset),
                     windowSeconds = 604_800.0,
-                    modelKey = "sonnet",
                     modelLabel = "Sonnet",
                 ),
             ),
@@ -220,7 +218,6 @@ class ModelAccountQuotaTest {
             listOf(QuotaPeriod.Short, QuotaPeriod.Week, QuotaPeriod.ModelWeek),
             quotas.map { it.period },
         )
-        assertEquals("fable", quotas[2].modelKey)
         assertEquals("Fable", quotas[2].modelLabel)
         assertEquals(65.0, quotas[2].remaining)
     }

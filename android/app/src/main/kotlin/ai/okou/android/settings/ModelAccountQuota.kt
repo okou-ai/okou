@@ -17,7 +17,6 @@ internal data class ModelAccountQuota(
     val remaining: Double?,
     val resetAt: Instant?,
     val windowSeconds: Double? = null,
-    val modelKey: String? = null,
     val modelLabel: String? = null,
 )
 
@@ -81,7 +80,6 @@ internal fun RecoverySubscriptionsSubscriptionsItem.quotas(): List<ModelAccountQ
                         remaining = if (weekRemaining == 0.0) 0.0 else remaining,
                         resetAt = reset,
                         windowSeconds = model.windowSeconds,
-                        modelKey = model.key.trim().takeIf(String::isNotEmpty),
                         modelLabel = label,
                     ),
                 )
