@@ -324,11 +324,11 @@ variables shown above. The job intentionally has no `environment: production`,
 so compiler caching uses the test/development R2 bucket shared with CI rather
 than the production-scoped user-storage bucket.
 
-This is separate from the downstream `resolve-image-cache` handoff. Production
-host image builds require `environment: production`, so that resolver reads the
-repo-level image-cache configuration outside the environment and transfers the
-encrypted credentials into the environment-bound job. Release-asset compilation
-must not replace or redirect that handoff.
+The downstream `resolve-r2-cache-credentials` job serves production host
+image builds and Android releases. It reads the repository settings outside
+`production` and passes encrypted credentials to the protected jobs. Both
+consumers mask the keys after decryption. Runner exports them for subsequent
+deployment steps. Android passes them only to its dependency restore command.
 
 The production release job retains its separate guest and embedded Runner
 compilation phases together with the existing release creation, asset upload,

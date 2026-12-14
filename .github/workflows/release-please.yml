@@ -514,24 +514,198 @@ jobs:
                   text: "*Browser Extension* ❌ Publish failed\n📦 Version: `${{ needs.release-please.outputs.browser_extension_version }}`\n⏱️ `${{ steps.duration.outputs.text }}`\n🔗 <${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ needs.release-please.outputs.browser_extension_tag }}|View Release>\n🔗 <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Logs>"
 
   publish-android:
-    needs: release-please
+    needs: [release-please, resolve-r2-cache-credentials]
     if: ${{ needs.release-please.outputs.android_release_created == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
     permissions:
       contents: write
-    # Bind the Rust CI bucket and credentials here, before production overrides their names.
-    uses: ./.github/workflows/android-publish.yml
-    with:
-      release-target: ${{ needs.release-please.outputs.release_target }}
-      android-version: ${{ needs.release-please.outputs.android_version }}
-      android-tag: ${{ needs.release-please.outputs.android_tag }}
-      cache-bucket: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
-      cache-account: ${{ vars.R2_ACCOUNT_ID }}
-    secrets:
-      CACHE_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-      CACHE_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-      CI_SLACK_BOT_TOKEN: ${{ secrets.CI_SLACK_BOT_TOKEN }}
-      R2_STATIC_ACCESS_KEY_ID: ${{ secrets.R2_STATIC_ACCESS_KEY_ID }}
-      R2_STATIC_SECRET_ACCESS_KEY: ${{ secrets.R2_STATIC_SECRET_ACCESS_KEY }}
+    env:
+      ANDROID_VERSION: ${{ needs.release-please.outputs.android_version }}
+      ANDROID_TAG: ${{ needs.release-please.outputs.android_tag }}
+      ANDROID_RELEASE_SOURCE_SHA: ${{ needs.release-please.outputs.release_target }}
+    steps:
+      - name: Notify Slack - Starting
+        id: slack-start
+        if: ${{ vars.SLACK_RELEASE_CHANNEL_ID != '' }}
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
+        with:
+          method: chat.postMessage
+          token: ${{ secrets.CI_SLACK_BOT_TOKEN }}
+          payload: |
+            channel: ${{ vars.SLACK_RELEASE_CHANNEL_ID }}
+            text: "*Android* building and publishing APK..."
+            blocks:
+              - type: section
+                text:
+                  type: mrkdwn
+                  text: "*Android* building and publishing APK...\n📦 Version: `${{ needs.release-please.outputs.android_version }}`\n🔗 <${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ needs.release-please.outputs.android_tag }}|View Release>"
+
+      - name: Record start time
+        id: timer
+        run: echo "start=$(date +%s)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-please.outputs.release_target }}
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Fetch complete history for the release source
+        run: >-
+          git -c protocol.version=2 fetch --no-tags --no-recurse-submodules
+          --unshallow --filter=tree:0 origin "$ANDROID_RELEASE_SOURCE_SHA"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-provider: external
+      - name: Restore trusted Android dependency checksum
+        id: gradle-checksum
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/android-r2.sha256
+          key: android-gradle-r2-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: android-gradle-r2-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties') }}-
+      - name: Restore verified Android dependencies from the development bucket
+        id: gradle-r2
+        if: steps.gradle-checksum.outputs.cache-matched-key != ''
+        env:
+          R2_BUCKET_NAME: ${{ needs.resolve-r2-cache-credentials.outputs.r2-bucket }}
+          R2_ACCOUNT_ID: ${{ needs.resolve-r2-cache-credentials.outputs.r2-account-id }}
+          PASSPHRASE: ${{ secrets.GRAFANA_CLOUD_API_KEY }}
+          ENCRYPTED_ACCESS_KEY_ID: ${{ needs.resolve-r2-cache-credentials.outputs.r2-access-key-id }}
+          ENCRYPTED_SECRET_ACCESS_KEY: ${{ needs.resolve-r2-cache-credentials.outputs.r2-secret-access-key }}
+          GRADLE_INPUTS: ${{ hashFiles('android/**/*.gradle', 'android/**/*.gradle.kts', 'android/**/gradle.properties', 'android/gradle/**/*.toml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+        run: bash .github/scripts/release/r2-cache-credentials.sh run python3 -I android/scripts/gradle-cache.py restore
+      - name: Install Android SDK
+        run: |
+          export ANDROID_HOME="${ANDROID_HOME:-$HOME/.local/share/android-sdk}"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          bash android/scripts/setup-sdk.sh --accept-licenses
+      - name: Build unsigned Android APK
+        env:
+          SENTRY_DSN_ANDROID: ${{ vars.SENTRY_DSN_ANDROID }}
+          # R8 and Release lint share the Gradle JVM on the hosted runner.
+          GRADLE_OPTS: >-
+            -Dorg.gradle.jvmargs='-Xmx4g -Dfile.encoding=UTF-8'
+        run: |
+          : "${SENTRY_DSN_ANDROID:?Set the public Android Sentry DSN}"
+          test "$(git rev-parse HEAD)" = "$ANDROID_RELEASE_SOURCE_SHA"
+          bash .github/scripts/artifacts/build-okou-android-apk.sh "$ANDROID_VERSION" "$RUNNER_TEMP/android-release"
+      - name: Sign and verify Android APK
+        env:
+          ANDROID_RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+          ANDROID_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
+          ANDROID_RELEASE_KEY_ALIAS: ${{ vars.ANDROID_RELEASE_KEY_ALIAS }}
+        run: |
+          bash .github/scripts/artifacts/sign-okou-android-apk.sh "$ANDROID_VERSION" \
+            "$RUNNER_TEMP/android-release/okou-android-$ANDROID_VERSION-unsigned.apk" \
+            "$RUNNER_TEMP/android-release/okou-android-$ANDROID_VERSION.apk"
+      - name: Verify Android release tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [ "$ANDROID_TAG" = "android-v$ANDROID_VERSION" ] || {
+            echo 'Unexpected Android release tag' >&2
+            exit 1
+          }
+          tag_source=$(gh api "repos/$GITHUB_REPOSITORY/commits/$ANDROID_TAG" --jq '.sha')
+          [ "$tag_source" = "$ANDROID_RELEASE_SOURCE_SHA" ] || {
+            echo 'Android release tag does not match the checked-out source' >&2
+            exit 1
+          }
+      - name: Archive Android release mapping
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 .github/scripts/release/archive-android-mapping.py "$ANDROID_TAG" \
+            "$RUNNER_TEMP/android-release/okou-android-$ANDROID_VERSION-mapping.txt.gz"
+      - name: Install verified Android Sentry CLI
+        run: |
+          bash .github/scripts/download-verified.sh \
+            https://github.com/getsentry/sentry-cli/releases/download/2.58.5/sentry-cli-Linux-x86_64 \
+            48eb3b98cbe1cc2331b6d04591c22fa9c0d948d0b3da33164bb76f038f290750 \
+            "$RUNNER_TEMP/sentry-cli"
+          chmod +x "$RUNNER_TEMP/sentry-cli"
+      - name: Upload Android R8 mapping to Sentry
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_PROJECT: android
+        run: |
+          python3 android/scripts/upload-sentry-mapping.py \
+            "$RUNNER_TEMP/android-release/okou-android-$ANDROID_VERSION.apk" \
+            "$RUNNER_TEMP/android-release/okou-android-$ANDROID_VERSION-mapping.txt.gz" \
+            --cli "$RUNNER_TEMP/sentry-cli"
+      - name: Publish verified Android update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_STATIC_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_STATIC_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_BUCKET_NAME: ${{ vars.R2_STATIC_BUCKET_NAME }}
+        run: |
+          python3 .github/scripts/release/publish-android-update.py "$ANDROID_VERSION" \
+            "$RUNNER_TEMP/android-release/okou-android-$ANDROID_VERSION.apk"
+
+      - name: Publish APK on the Android Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release upload "$ANDROID_TAG" \
+            "$RUNNER_TEMP/android-release/okou-android-$ANDROID_VERSION.apk" \
+            --repo "$GITHUB_REPOSITORY"
+
+      - name: Calculate duration
+        id: duration
+        if: ${{ always() && steps.timer.outputs.start }}
+        run: |
+          set -euo pipefail
+          elapsed=$(( $(date +%s) - ${{ steps.timer.outputs.start }} ))
+          h=$((elapsed / 3600)) m=$(( (elapsed % 3600) / 60 )) s=$((elapsed % 60))
+          if [ $h -gt 0 ]; then text="${h}h ${m}m ${s}s"
+          elif [ $m -gt 0 ]; then text="${m}m ${s}s"
+          else text="${s}s"; fi
+          echo "text=$text" >> "$GITHUB_OUTPUT"
+
+      - name: Notify Slack - Success
+        if: ${{ success() && steps.slack-start.outputs.ts }}
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
+        with:
+          method: chat.update
+          token: ${{ secrets.CI_SLACK_BOT_TOKEN }}
+          payload: |
+            channel: ${{ vars.SLACK_RELEASE_CHANNEL_ID }}
+            ts: "${{ steps.slack-start.outputs.ts }}"
+            text: "*Android* ✅ APK published"
+            blocks:
+              - type: section
+                text:
+                  type: mrkdwn
+                  text: "*Android* ✅ APK published\n📦 Version: `${{ needs.release-please.outputs.android_version }}`\n⏱️ `${{ steps.duration.outputs.text }}`\n🔗 <${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ needs.release-please.outputs.android_tag }}|View Release>"
+
+      - name: Notify Slack - Failure
+        if: ${{ failure() && steps.slack-start.outputs.ts }}
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
+        with:
+          method: chat.update
+          token: ${{ secrets.CI_SLACK_BOT_TOKEN }}
+          payload: |
+            channel: ${{ vars.SLACK_RELEASE_CHANNEL_ID }}
+            ts: "${{ steps.slack-start.outputs.ts }}"
+            text: "*Android* ❌ APK publish failed"
+            blocks:
+              - type: section
+                text:
+                  type: mrkdwn
+                  text: "*Android* ❌ APK publish failed\n📦 Version: `${{ needs.release-please.outputs.android_version }}`\n⏱️ `${{ steps.duration.outputs.text }}`\n🔗 <${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ needs.release-please.outputs.android_tag }}|View Release>\n🔗 <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Logs>"
 
   publish-ios-testflight:
     name: publish-ios-testflight
@@ -1615,7 +1789,7 @@ jobs:
       - runner-production-host-groups
       - build-runner-production
       - sbom
-      - resolve-image-cache
+      - resolve-r2-cache-credentials
       - prepare-runner-cli
     # Use always() so this job runs even when upstream build jobs are skipped.
     # !cancelled() is insufficient — it still propagates "skipped" from needs
@@ -1632,7 +1806,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo "$NEEDS_JSON" | jq .
+          echo "$NEEDS_JSON" | jq 'map_values(.result)'
           # "skipped" is acceptable for component-conditional build jobs.
           failures=$(echo "$NEEDS_JSON" | jq -r '
             to_entries[]
@@ -2510,47 +2684,35 @@ jobs:
 
           echo "Recorded release target $RELEASE_TARGET in rollback dashboard #${ISSUE_NUMBER}"
 
-  # Resolve repo-level R2 vars for the shared image cache bucket.
-  # Must run WITHOUT `environment:` so vars/secrets resolve to repo-level
-  # (dev bucket), not the production-scoped user-storage bucket.
-  resolve-image-cache:
+  # Resolve the same development bucket as CI before production overrides its credentials.
+  resolve-r2-cache-credentials:
+    needs: release-please
+    if: >-
+      needs.release-please.outputs.runner_rs_release_created == 'true' ||
+      needs.release-please.outputs.android_release_created == 'true'
     runs-on: ubuntu-latest
-    needs: [release-please]
-    if: needs.release-please.outputs.runner_rs_release_created == 'true'
+    timeout-minutes: 5
+    permissions:
+      contents: read
     outputs:
       r2-account-id: ${{ steps.resolve.outputs.r2-account-id }}
       r2-access-key-id: ${{ steps.resolve.outputs.r2-access-key-id }}
       r2-secret-access-key: ${{ steps.resolve.outputs.r2-secret-access-key }}
       r2-bucket: ${{ steps.resolve.outputs.r2-bucket }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts/release
+          persist-credentials: false
       - id: resolve
         env:
           R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          R2_BUCKET: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
-          # Borrow an existing repo-level-only secret as the symmetric
-          # encryption passphrase.  GRAFANA_CLOUD_API_KEY exists at repo
-          # level but NOT in the "production" environment, so both this
-          # job (no environment) and build-runner-production /
-          # promote-runner-production (environment: production, falls
-          # back to repo level) resolve it to the same
-          # value.  Because it is a registered secret GitHub masks it as
-          # *** in all logs, keeping the passphrase invisible.
+          # The existing passphrase has repository scope in both jobs.
           PASSPHRASE: ${{ secrets.GRAFANA_CLOUD_API_KEY }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          # GitHub redacts raw secret values AND their base64 encodings
-          # from job outputs, so we AES-encrypt them before writing.
-          # The ciphertext does not match any registered secret and
-          # passes through unredacted.
-          {
-            echo "r2-account-id=$R2_ACCOUNT_ID"
-            echo "r2-access-key-id=$(echo -n "$R2_ACCESS_KEY_ID" | openssl enc -aes-128-cbc -pbkdf2 -pass "pass:$PASSPHRASE" -a -A)"
-            echo "r2-secret-access-key=$(echo -n "$R2_SECRET_ACCESS_KEY" | openssl enc -aes-128-cbc -pbkdf2 -pass "pass:$PASSPHRASE" -a -A)"
-            echo "r2-bucket=$R2_BUCKET"
-          } >> "$GITHUB_OUTPUT"
+        run: bash .github/scripts/release/r2-cache-credentials.sh resolve
 
   # Both architectures embed the same verified private CLI input retained
   # by prepare-runner-cli, without a second CLI compilation.
@@ -2864,7 +3026,7 @@ jobs:
     needs:
       [
         release-please,
-        resolve-image-cache,
+        resolve-r2-cache-credentials,
         build-runner-release-assets,
         runner-production-host-groups,
       ]
@@ -2955,35 +3117,13 @@ jobs:
           printf 'url=%s\nchecksum=%s\n' \
             "$(runner_release_asset_url "$TAG" "$ASSET_NAME")" "$ASSET_CHECKSUM" >> "$GITHUB_OUTPUT"
 
-      # Decrypt R2 secrets from resolve-image-cache.  The secrets were
-      # AES-encrypted with GRAFANA_CLOUD_API_KEY (a repo-level-only
-      # secret) to bypass GitHub's job-output redaction.  The same
-      # secret is available here because the "production" environment
-      # does not define it, so GitHub falls back to the repo-level
-      # value.  The passphrase appears as *** in logs (registered
-      # secret); the ciphertext is visible but useless without it.
-      - name: Decrypt R2 image cache credentials
+      - name: Decrypt R2 cache credentials
         env:
-          _PASSPHRASE: ${{ secrets.GRAFANA_CLOUD_API_KEY }}
-          _ENC_AK: ${{ needs.resolve-image-cache.outputs.r2-access-key-id }}
-          _ENC_SK: ${{ needs.resolve-image-cache.outputs.r2-secret-access-key }}
+          PASSPHRASE: ${{ secrets.GRAFANA_CLOUD_API_KEY }}
+          ENCRYPTED_ACCESS_KEY_ID: ${{ needs.resolve-r2-cache-credentials.outputs.r2-access-key-id }}
+          ENCRYPTED_SECRET_ACCESS_KEY: ${{ needs.resolve-r2-cache-credentials.outputs.r2-secret-access-key }}
         shell: bash
-        run: |
-          set -euo pipefail
-          AK=$(echo -n "$_ENC_AK" | openssl enc -aes-128-cbc -pbkdf2 -pass "pass:$_PASSPHRASE" -d -a -A)
-          SK=$(echo -n "$_ENC_SK" | openssl enc -aes-128-cbc -pbkdf2 -pass "pass:$_PASSPHRASE" -d -a -A)
-          if [ -z "$AK" ] || [ -z "$SK" ]; then
-            echo "::error::R2 credential decryption produced empty values"
-            exit 1
-          fi
-          # Decryption does not register these values with this job's masker.
-          # Mask before GITHUB_ENV exposes them in subsequent step logs.
-          printf '::add-mask::%s\n' "$AK"
-          printf '::add-mask::%s\n' "$SK"
-          {
-            echo "R2_ACCESS_KEY_ID=$AK"
-            echo "R2_SECRET_ACCESS_KEY=$SK"
-          } >> "$GITHUB_ENV"
+        run: bash .github/scripts/release/r2-cache-credentials.sh export
 
       # Provision runner + monitoring. The action skips both playbooks when
       # the remote host's ~/.vm0-provision-hash matches the current
@@ -3009,12 +3149,9 @@ jobs:
           RUNNER_ASSET_URL: ${{ steps.runner-asset.outputs.url }}
           RUNNER_ASSET_CHECKSUM: ${{ steps.runner-asset.outputs.checksum }}
           API_URL: ${{ vars.OKOU_API_BACKEND_URL }}
-          # R2 image cache credentials — from resolve-image-cache job (repo-level,
-          # not production-scoped) so the runner uses the same bucket as CI.
-          # R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY come from $GITHUB_ENV
-          # (decoded in previous step).
-          R2_ACCOUNT_ID: ${{ needs.resolve-image-cache.outputs.r2-account-id }}
-          R2_USER_STORAGES_BUCKET_NAME: ${{ needs.resolve-image-cache.outputs.r2-bucket }}
+          # The previous step masked and exported the repository R2 keys.
+          R2_ACCOUNT_ID: ${{ needs.resolve-r2-cache-credentials.outputs.r2-account-id }}
+          R2_USER_STORAGES_BUCKET_NAME: ${{ needs.resolve-r2-cache-credentials.outputs.r2-bucket }}
         run: |
           cd ansible
           ansible-playbook \

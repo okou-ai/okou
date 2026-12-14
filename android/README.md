@@ -661,11 +661,12 @@ as Rust sccache. Cache steps use the existing repository variables
 `android-gradle-dependencies/v1/<os>-<arch>/<wrapper-hash>/`. Gradle resolves
 additional dependencies online when build scripts change.
 
-Both APK callers bind the repository values to `cache-bucket`, `cache-account`,
-`CACHE_ACCESS_KEY_ID` and `CACHE_SECRET_ACCESS_KEY` before invoking their
-reusable workflows. The `production` environment overrides the original R2
-names for user storage. Only the restore step uses the cache aliases. Signing
-and update publication keep their own credentials.
+Both APK workflows run `resolve-r2-cache-credentials` outside `production`
+to read the repository settings before the environment overrides them.
+The resolver passes the account, bucket and encrypted keys through job
+outputs. Release Please shares this job with Runner image builds. The
+Android restore step decrypts and masks both keys before starting the cache
+client. Signing and update publication keep their own credentials.
 
 Only instrumentation shard 0 on a successful main push refreshes the Wrapper,
 Maven files and metadata. A conditional upload protects a concurrent winner.
@@ -749,10 +750,9 @@ Use the APK and mapping from the same build. The command uses the R8 bundled
 with this checkout's AGP, rejects mismatches and preserves the original input.
 
 When the normal release PR is merged, `release-please.yml` creates the
-`android-vX.Y.Z` release. It calls `android-publish.yml` for one production
-job that checks out the exact release target, builds an unsigned APK, signs
-and verifies it, and archives the versioned gzip mapping in the GitHub Release
-before publishing the update to R2.
+`android-vX.Y.Z` release. Its single `publish-android` job checks out the exact
+release target, builds an unsigned APK, signs and verifies it, and archives the
+versioned gzip mapping in the GitHub Release before publishing the update to R2.
 The archive step verifies GitHub's SHA-256 asset digest, accepts an identical
 existing map, and reads back uncertain uploads without repeating them. Missing
 or conflicting mappings block update discovery. The job then uploads
@@ -762,9 +762,9 @@ of this distribution path.
 
 For ad-hoc device testing of `main` without triggering a full release, run the
 manual `.github/workflows/android-release-apk.yml` workflow (`workflow_dispatch`
-on `main`). It calls `android-build-release-apk.yml` for one job with
-`production` approval and read-only repository permissions. The job reuses the
-same build, durable signing, shared Gradle cache, and Sentry ProGuard mapping
+on `main`). After resolving cache credentials, the build runs in a single
+`production`-approved job with read-only repository permissions. It reuses the
+same build, durable signing, shared Gradle cache and Sentry ProGuard mapping
 upload steps (indexed by the build's unique mapping UUID). It uploads only
 the verified signed APK and `.txt.gz` R8 mapping as separate unarchived 1-day
 Actions artifacts. It does not create tags or
