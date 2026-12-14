@@ -26,7 +26,10 @@ if os.getenv("DENY"):
 if args[2] == "get-object":
     if not blob.exists():
         sys.exit("An error occurred (NoSuchKey) when calling the GetObject operation")
-    shutil.copyfile(blob, args[-1])
+    end = int(option("--range").removeprefix("bytes=0-"))
+    data = blob.read_bytes()[:end + 1]
+    pathlib.Path(args[-1]).write_bytes(data)
+    pathlib.Path("download-size").write_text(str(len(data)))
     print(meta.read_text())
 elif args[2] == "put-object":
     if blob.exists():
@@ -71,7 +74,8 @@ class CacheTest(unittest.TestCase):
         output.write_text("")
         env = dict(PATH=f"{self.root}:{os.environ['PATH']}", GRADLE_USER_HOME=str(home),
                    RUNNER_OS="Linux", RUNNER_ARCH="X64", GITHUB_OUTPUT=str(output),
-                   GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/main", SHARD_INDEX="0",
+                   GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/main",
+                   GITHUB_JOB="instrumentation", SHARD_INDEX="0",
                    R2_ACCOUNT_ID="1" * 32, R2_BUCKET_NAME="dependencies-dev",
                    AWS_ACCESS_KEY_ID="id", AWS_SECRET_ACCESS_KEY="private-diagnostic", GRADLE_INPUTS="base")
         trusted = home / "android-r2.sha256"
@@ -124,6 +128,21 @@ class CacheTest(unittest.TestCase):
                 self.assertFalse(self.invoke("publish", self.home, status=1, REFRESH="missing", **settings))
                 self.assertFalse((self.root / "aws-called").exists())
 
+    def test_unusable_refresh_preserves_the_previous_seed(self):
+        blob = self.seed()
+        previous = json.loads(blob.with_suffix(".json").read_text())["ETag"]
+        (self.home / self.library).write_text("replacement")
+        link = self.home / self.library.with_name("alias.jar")
+        link.symlink_to(self.library.name)
+        self.assertFalse(self.invoke("publish", self.home, REFRESH=previous))
+        link.unlink()
+        # Only excluded gc.properties remains in the metadata directory.
+        (self.home / self.metadata).unlink()
+        self.assertFalse(self.invoke("publish", self.home, REFRESH=previous))
+        reader = self.root / "reader"
+        self.assertFalse(self.invoke("restore", reader, GITHUB_EVENT_NAME="pull_request"))
+        self.assertEqual((reader / self.library).read_text(), "seed")
+
     def test_unavailable_cache_and_untrusted_writers(self):
         self.assertFalse(self.invoke("restore", self.root / "cold", DENY="1"))
         for settings in (dict(GITHUB_EVENT_NAME="pull_request"), dict(SHARD_INDEX="1"),
@@ -138,9 +157,12 @@ class CacheTest(unittest.TestCase):
         self.checksum.unlink()
         cold = self.root / "cold"
         self.assertFalse(self.invoke("restore", cold, GITHUB_EVENT_NAME="pull_request"))
+        self.assertFalse(self.invoke("restore", cold, GITHUB_JOB="build-test"))
+        self.assertFalse((self.root / "download-size").exists())
         self.assertFalse(any(cold.iterdir()))
         etag = json.loads(blob.with_suffix(".json").read_text())["ETag"]
         self.assertEqual(self.invoke("restore", cold), etag)
+        self.assertEqual((self.root / "download-size").read_text(), "1")
         self.assertFalse(any(cold.iterdir()))
         self.assertEqual(self.invoke("publish", self.home, REFRESH=etag), "published=true")
         self.assertFalse(self.invoke("restore", cold, GITHUB_EVENT_NAME="pull_request"))

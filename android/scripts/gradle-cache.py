@@ -55,10 +55,11 @@ def transfer(operation, *args):
     return json.loads(result.stdout)
 
 
-def unpack(archive, stage):
-    # Install only complete, verified downloads. Never extract links or honor
-    # archive ownership, device nodes or modes beyond the executable bit.
+def read_archive(archive, stage=None):
+    # Apply the same checks before replacing a working seed and on restore.
+    # Only readers need a copy of the expanded files on disk.
     remaining = MAX_EXPANDED
+    contents = set()
     with subprocess.Popen(["zstd", "-qdc", archive], stdout=subprocess.PIPE) as decoder:
         try:
             with tarfile.open(fileobj=decoder.stdout, mode="r|") as entries:
@@ -70,11 +71,18 @@ def unpack(archive, stage):
                             or member.size > remaining or path.name.endswith((".lock", ".lck"))
                             or path.name == "gc.properties"):
                         raise ValueError("invalid archive entry")
-                    if not (path.is_relative_to(DISTS) or path.is_relative_to(MODULES / "files-2.1")
-                            or (path.is_relative_to(MODULES) and len(path.parts) >= 4
-                                and path.parts[2].startswith("metadata-"))):
+                    if DISTS in path.parents:
+                        contents.add("wrapper")
+                    elif MODULES / "files-2.1" in path.parents:
+                        contents.add("files")
+                    elif (path.is_relative_to(MODULES) and len(path.parts) >= 4
+                          and path.parts[2].startswith("metadata-")):
+                        contents.add("metadata")
+                    else:
                         raise ValueError("unexpected cache path")
                     remaining -= member.size
+                    if stage is None:
+                        continue
                     target = stage / path
                     target.parent.mkdir(parents=True, exist_ok=True)
                     with entries.extractfile(member) as source, target.open("xb") as output:
@@ -86,9 +94,12 @@ def unpack(archive, stage):
                 raise ValueError("invalid compressed archive")
         finally:
             decoder.stdout.close()
-    if (not (stage / DISTS).is_dir() or not (stage / MODULES / "files-2.1").is_dir()
-            or not any((stage / MODULES).glob("metadata-*"))):
+    if contents != {"wrapper", "files", "metadata"}:
         raise ValueError("incomplete archive")
+
+
+def unpack(archive, stage):
+    read_archive(archive, stage)
     for root in (MODULES, DISTS):
         (HOME / root).parent.mkdir(parents=True, exist_ok=True)
     for root in (MODULES, DISTS):
@@ -103,9 +114,8 @@ def refresh_if(etag):
 
 
 def is_writer():
-    return (os.getenv("GITHUB_EVENT_NAME"), os.getenv("GITHUB_REF"), os.getenv("SHARD_INDEX")) == (
-        "push", "refs/heads/main", "0"
-    )
+    return (os.getenv("GITHUB_EVENT_NAME") == "push" and os.getenv("GITHUB_REF") == "refs/heads/main"
+            and os.getenv("GITHUB_JOB") == "instrumentation" and os.getenv("SHARD_INDEX") == "0")
 
 
 def restore(archive, inputs):
@@ -118,13 +128,18 @@ def restore(archive, inputs):
     if not expected and not is_writer():
         print("Android dependencies: no trusted checksum")
         return
-    result = transfer("get-object", "--range", f"bytes=0-{MAX_ARCHIVE}", archive)
+    # Without a checksum the writer needs only the ETag for a conditional refresh.
+    result = transfer("get-object", "--range", f"bytes=0-{MAX_ARCHIVE if expected else 0}", archive)
     if result is None:
         refresh_if("missing")
         print("Android dependencies: no R2 seed")
         return
+    if not expected:
+        refresh_if(result["ETag"])
+        print("Android dependencies: no trusted checksum")
+        return
     try:
-        if not expected or archive.stat().st_size > MAX_ARCHIVE or digest(archive) != expected:
+        if archive.stat().st_size > MAX_ARCHIVE or digest(archive) != expected:
             raise ValueError("invalid archive")
         unpack(archive, archive.parent)
     except (ValueError, tarfile.TarError):
@@ -152,6 +167,7 @@ def publish(archive, inputs):
     )
     if archive.stat().st_size > MAX_ARCHIVE:
         raise ValueError("archive too large")
+    read_archive(archive)
     checksum = digest(archive)
     transfer("put-object", *condition, "--body", archive, "--metadata", f"inputs={inputs}")
     CHECKSUM.write_text(checksum + "\n", encoding="ascii")

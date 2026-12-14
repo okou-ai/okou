@@ -669,7 +669,10 @@ Android restore step decrypts and masks both keys before starting the cache
 client. Signing and update publication keep their own credentials.
 
 Only instrumentation shard 0 on a successful main push refreshes the Wrapper,
-Maven files and metadata. A conditional upload protects a concurrent winner.
+Maven files and metadata. It validates the archive with the same checks as
+readers before replacing the previous seed. A conditional upload protects a
+concurrent winner. Without a trusted checksum, only the writer probes R2
+for the ETag with a one-byte range request.
 After a successful upload, the job saves just the SHA-256 in GitHub Actions
 cache. Readers verify that independent checksum before extracting anything
 from the shared bucket. Until a checksum is available, CI and screenshots
