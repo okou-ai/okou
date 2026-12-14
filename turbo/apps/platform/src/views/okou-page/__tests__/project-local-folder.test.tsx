@@ -34,14 +34,18 @@ function installDesktopDevice(options?: {
   readonly accessAllowed?: boolean;
   readonly sharedWithMe?: boolean;
 }) {
-  const allowed = options?.accessAllowed ?? true;
+  const fileAccess = {
+    expiresAt:
+      (options?.accessAllowed ?? true) ? "2099-01-01T00:00:00.000Z" : null,
+  };
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    const { expiresAt } = fileAccess;
     return respond(200, {
       devices: [
         {
           id: DEVICE_ID,
           displayName: "Ethan's MacBook Pro",
-          accessAllowed: allowed,
+          accessAllowed: expiresAt !== null,
           ...(options?.sharedWithMe
             ? {
                 sharedWithMe: true,
@@ -50,13 +54,13 @@ function installDesktopDevice(options?: {
                 services: [
                   {
                     service: "fs" as const,
-                    action: "ask" as const,
-                    expiresAt: null,
+                    action: expiresAt ? ("allow" as const) : ("ask" as const),
+                    expiresAt,
                   },
                 ],
               }
             : {}),
-          accessExpiresAt: allowed ? "2099-01-01T00:00:00.000Z" : null,
+          accessExpiresAt: expiresAt,
           connections: [
             {
               id: CONNECTION_ID,
@@ -70,6 +74,7 @@ function installDesktopDevice(options?: {
       ],
     });
   });
+  return fileAccess;
 }
 
 function folderListing(path: string, names: readonly string[]) {
@@ -855,7 +860,11 @@ test.each(["project", "chat"])(
 );
 
 test("the project menu manages this user's permissions on the bound shared computer", async () => {
-  installDesktopDevice({ sharedWithMe: true, accessAllowed: false });
+  const user = userEvent.setup();
+  const fileAccess = installDesktopDevice({
+    sharedWithMe: true,
+    accessAllowed: false,
+  });
   const local = {
     ...project("Build"),
     connectionId: CONNECTION_ID,
@@ -864,24 +873,38 @@ test("the project menu manages this user's permissions on the bound shared compu
   context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
     return respond(200, { enabled: [FeatureSwitchKey.RemoteNodeSidebar] });
   });
-  const changes: unknown[] = [];
   context.mocks.api(
     remoteDevicesContract.setServiceAccess,
     ({ body, params, respond }) => {
-      changes.push([params.deviceId, body]);
+      if (
+        params.deviceId === DEVICE_ID &&
+        body.service === "fs" &&
+        body.action === "allow" &&
+        body.expiresIn === "1h"
+      ) {
+        fileAccess.expiresAt = new Date(now() + 3_600_000).toISOString();
+      }
       return respond(204);
     },
   );
   await projectEditor(context, [local], { path: "chat" });
-  click(await findFastControl("button", "Options for Build"));
-  click(await findFastControl("menuitem", "Device permissions"));
+  const trigger = await findFastControl("button", "Options for Build");
+  trigger.focus();
+  await user.keyboard("{Enter}");
+  const permissions = await findFastControl("menuitem", "Device permissions");
+  await user.keyboard("{ArrowDown}");
+  expect(permissions).toHaveFocus();
+  await user.keyboard("{Enter}");
   const dialog = await screen.findByRole("dialog", {
     name: "Ethan's MacBook Pro",
   });
-  click(await findFastControl("button", "Allow", dialog));
+  const group = await within(dialog).findByRole("group", {
+    name: "Access files",
+  });
+  await user.click(await findFastControl("button", "Allow", group));
+  await within(group).findByText("1 hour");
+  await user.keyboard("{Escape}");
   await waitFor(() => {
-    expect(changes).toStrictEqual([
-      [DEVICE_ID, { service: "fs", action: "allow", expiresIn: "1h" }],
-    ]);
+    expect(trigger).toHaveFocus();
   });
 });
