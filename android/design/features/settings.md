@@ -208,7 +208,7 @@ an open picker available until the user dismisses it.
 
 | Area             | Native component and values                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Model options    | Shared panel or compact full screen, fixed heading and one scrollable body. Use 56dp or 72dp minimum row height for one or two lines, 12dp corners, shared [ListItem padding](../shared/components.md#list-rows), and a 12dp icon gap. Name is `bodyLarge` (16/24sp, weight 400) with `bodyMedium` (14/20sp) supporting text. Trailing default Material 3 `RadioButton` uses a 20dp mark and row-owned single action. Unselected is `OnSurfaceVariant`, selected mark theme accent, disabled 38% `OnSurface` with selection retained. Use shared selected background and independent 2dp focus. |
+| Model options    | Shared panel or compact full screen, fixed heading and one scrollable body. Use 56dp or 72dp minimum row height for one or two lines, 12dp corners, shared [ListItem padding](../shared/components.md#list-rows), a leading 20dp monochrome provider brand mark (`Okou`, `OpenAI`, `Anthropic`, `Google Gemini`), and a 12dp icon gap. Keep the flat ungrouped radio-row layout. The decorative mark inherits the row supporting content color (`OnSurfaceVariant` unselected, `OnSecondaryContainer` selected, 38% `OnSurface` disabled). Name is `bodyLarge` (16/24sp, weight 400) with `bodyMedium` (14/20sp) supporting text. Trailing default Material 3 `RadioButton` uses a 20dp mark and row-owned single action. Unselected is `OnSurfaceVariant`, selected mark theme accent, disabled 38% `OnSurface` with selection retained. Use shared selected background and independent 2dp focus. |
 | Advanced group   | 8dp after model rows, 1dp theme divider, 8dp inner top. Omit the group and divider for `Okou`. Preserve focus and selected row on model change. Adjust height from the same bottom or center using shared motion only when needed. Compact fills the same frame, and reduced motion updates immediately.                                                                                                                                                                                                                                                               |
 | Reasoning effort | Default discrete Compose Material 3 `Slider`, reusing thumb, track, ticks, color and state/keyboard interaction. Reference 16dp track, 44dp tall × 4dp resting thumb and at least 48dp touch height. Active `Primary`, inactive `SecondaryContainer`, ticks use the opposite segment role. Steps reflect only supported effort values. Two values are endpoints only. One value shows a label without slider.                                                                                                                                                          |
 | Slider labels    | `Reasoning effort` start and current value end above the track, first and last values below. Preview value during drag and apply once on release or new-point tap. Keyboard and accessibility actions commit each discrete adjustment, announcing its name. Failure restores latest confirmed effort with focus on slider.                                                                                                                                                                                                                                             |
@@ -240,6 +240,10 @@ order. Show Google AI whenever at least one linked Google AI account is
 available, matching `/api/v2/models` and Web. Use the linked accounts returned
 by the server to determine visibility. Keep the loading skeletons and
 per-provider `No accounts connected` rows limited to ChatGPT and Claude.
+Lead each provider section heading with a decorative 16dp monochrome provider
+brand mark (`OpenAI`, `Anthropic`, `Google Gemini`) in `OnSurfaceVariant` with
+an 8dp gap in both loading-skeleton and loaded states, keeping a single merged
+heading node for accessibility.
 Each provider has one `SurfaceContainerLow` card with dividers between
 accounts. Headers and details share that surface in every selection state.
 Use `OnSurface` for the email or name and `OnSurfaceVariant` for the plan.
@@ -463,7 +467,12 @@ setting for future work, using the shared optimistic and failure rules.
 In Image Generation put the switch above the model row. Off retains
 the saved model with that row disabled. When unset and confirmed,
 the directory's default is GPT Image 2. Use the shared picker's order,
-names, and relative prices ($, $$, $$$). Show a still-supported saved model
+names, and relative prices ($, $$, $$$). Lead each image model choice row
+with a decorative 20dp monochrome vendor brand mark (`OpenAI`, `Google`,
+`ByteDance`, `Recraft`, `Alibaba`, `Black Forest Labs`) separated by a 12dp
+gap, tinted with the choice row content color (`OnSurfaceVariant` unselected,
+`OnSecondaryContainer` selected, 38% `OnSurface` disabled) while keeping the
+Built-in tools settings row on its `memory` icon. Show a still-supported saved model
 in the value, following the shared picker rule for whether it remains in the
 list. Treat retired IDs as unset.
 

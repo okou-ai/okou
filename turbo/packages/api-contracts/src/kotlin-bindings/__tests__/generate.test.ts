@@ -7,7 +7,12 @@ import {
   tuple,
   enum as zEnum,
 } from "zod";
-import { renderKotlinFiles, renderKotlinTypes } from "../generate";
+import {
+  generatedKotlinRelativeDirectory,
+  renderKotlinFiles,
+  renderKotlinProductionFiles,
+  renderKotlinTypes,
+} from "../generate";
 import { mailContract } from "../../contracts/mail";
 
 describe("selected Kotlin wire generation", () => {
@@ -166,5 +171,52 @@ describe("selected Kotlin wire generation", () => {
         ],
       });
     }).toThrow(/DTO binding does not match/u);
+  });
+
+  it("emits ImageToolVendor metadata for built-in image models", () => {
+    const files = renderKotlinProductionFiles();
+    const catalog = files.get(
+      `${generatedKotlinRelativeDirectory}/BuiltInToolCatalog.kt`,
+    );
+    expect(catalog).toBeDefined();
+    expect(catalog).toContain("internal enum class ImageToolVendor {");
+    for (const vendor of [
+      "OPEN_AI",
+      "GOOGLE",
+      "BYTE_DANCE",
+      "RECRAFT",
+      "ALIBABA",
+      "BLACK_FOREST_LABS",
+    ]) {
+      expect(catalog).toContain(`    ${vendor},`);
+    }
+    expect(catalog).toContain("val vendor: ImageToolVendor?,");
+    expect(catalog).toContain(
+      'ImageToolOption("gpt-image-2", "GPT Image 2", "\\$\\$\\$", false, true, ImageToolVendor.OPEN_AI),',
+    );
+    expect(catalog).toContain(
+      'ImageToolOption("google/nano-banana-2-lite", "Nano Banana 2 Lite", "\\$\\$", false, true, ImageToolVendor.GOOGLE),',
+    );
+    expect(catalog).toContain(
+      'ImageToolOption("bytedance-seed/seedream-5-5", "Seedream 5.5", "\\$\\$", false, true, ImageToolVendor.BYTE_DANCE),',
+    );
+    expect(catalog).toContain(
+      'ImageToolOption("recraft/recraft-v4.1-vector", "Recraft V4.1 Vector", "\\$\\$\\$", true, true, ImageToolVendor.RECRAFT),',
+    );
+    expect(catalog).toContain(
+      'ImageToolOption("alibaba/qwen-image-3/text-to-image", "Qwen Image 3", "\\$\\$", false, true, ImageToolVendor.ALIBABA),',
+    );
+    expect(catalog).toContain(
+      'ImageToolOption("black-forest-labs/flux-3-1-image", "FLUX 3.1 Image", "\\$\\$", false, true, ImageToolVendor.BLACK_FOREST_LABS),',
+    );
+    expect(catalog).toContain(
+      'ImageToolOption("fal-ai/flux-pro/v1.1", "Flux Pro v1.1", "\\$\\$\\$", true, true, ImageToolVendor.BLACK_FOREST_LABS),',
+    );
+    expect(catalog).toContain(
+      'ImageToolOption("ideogram/v4", "Ideogram 4", "\\$", false, false, null),',
+    );
+    expect(catalog).toContain(
+      'ImageToolOption("krea/krea-2-large", "Krea 2 Large", "\\$\\$\\$", true, false, null),',
+    );
   });
 });
