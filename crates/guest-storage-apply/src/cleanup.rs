@@ -46,8 +46,9 @@ pub(crate) fn cleanup_stale_paths_with_quarantine(
     quarantine: &crate::quarantine::Quarantine,
 ) -> io::Result<()> {
     let detector = CleanupMountPointDetector::new(cleanup_mountinfo);
+    let can_move = |logical: &Path, device| detector.can_quarantine(logical, device);
     #[cfg(target_os = "linux")]
-    let mut first_move = true;
+    let mut read_ahead = quarantine.sibling_read_ahead(preserved, retained_roots, can_move);
     cleanup_stale_paths_with_options(
         cleanup_paths,
         preserved,
@@ -59,18 +60,14 @@ pub(crate) fn cleanup_stale_paths_with_quarantine(
                     directory,
                     &entry.file_name(),
                     logical,
-                    |logical, device| detector.can_quarantine(logical, device),
+                    can_move,
                 )
             })
         },
         |path| {
-            let can_move = |logical: &Path, device| detector.can_quarantine(logical, device);
             if quarantine.try_move(path, can_move)? {
                 #[cfg(target_os = "linux")]
-                if first_move {
-                    first_move = false;
-                    quarantine.read_ahead_siblings(path, preserved, retained_roots, can_move);
-                }
+                read_ahead(path);
                 return Ok(RemoveOutcome::Removed);
             }
             remove_directory_tree(path)

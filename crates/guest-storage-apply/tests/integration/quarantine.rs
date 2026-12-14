@@ -216,6 +216,11 @@ fn wide_cleanup_keeps_ordered_isolation_and_stops_at_an_unsafe_parent() {
             old.push((fs::metadata(&later).unwrap().ino(), "later".into()));
         }
         paths.push(later.clone());
+        let memory = home.join("memory");
+        fs::create_dir(&memory).unwrap();
+        fs::write(memory.join("data"), b"memory").unwrap();
+        old.push((fs::metadata(&memory).unwrap().ino(), "memory".into()));
+        paths.push(memory);
 
         let mut input = manifest(&fixture).unwrap();
         input["cleanupPaths"] = json!(paths);
