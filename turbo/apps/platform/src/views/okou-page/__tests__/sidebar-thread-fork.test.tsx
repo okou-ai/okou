@@ -89,11 +89,14 @@ test.each(["Home", "Project"] as const)(
         composer.querySelector(`[data-chat-thread-mention="${source.id}"]`),
       ).toHaveTextContent(title);
       expect(composer).toHaveTextContent("Existing notes.");
-      expect(screen.queryByLabelText("Remove Launch") !== null).toBe(
-        projectId !== null,
-      );
       expect(composer).toHaveFocus();
     });
+    await expect(
+      findFastControl(
+        "button",
+        projectId ? /^Launch.*Cloud$/ : "Select project",
+      ),
+    ).resolves.toBeEnabled();
     expect(created.settled()).toBeFalsy();
     expect(sent.settled()).toBeFalsy();
     await userEvent.setup({ delay: null }).keyboard("Explore the risks.");
