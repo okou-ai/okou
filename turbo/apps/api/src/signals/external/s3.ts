@@ -28,8 +28,8 @@ import {
   artifactDeliveryRecordSchema,
 } from "@okouai/api-contracts/contracts/artifact-delivery";
 import { PRESIGNED_URL_TTL_SECONDS } from "../../lib/presigned-urls";
-import { compileContentBundleUrlSigner } from "../../lib/content-bundle-url-signing";
-import { env } from "../../lib/env";
+import { createContentBundleUrlSigner } from "../../lib/content-bundle-url-signing";
+import { env, envSingleton, optionalEnv } from "../../lib/env";
 import { createLazyS3Client } from "../../lib/s3-client";
 import { detach, joinAll, Mechanism, settle } from "../utils";
 const S3_DELETE_OBJECTS_LIMIT = 1000;
@@ -203,12 +203,11 @@ function createS3ClientGetter(
 ): () => S3Client {
   const getClient = createLazyS3Client((requestHandler) => {
     return new S3Client({
-      region: env("S3_REGION") ?? "auto",
+      ...s3Settings(),
       endpoint: usePublicEndpoint
         ? env("S3_PUBLIC_ENDPOINT")
-        : (env("S3_ENDPOINT") ?? defaultS3Endpoint()),
+        : internalS3Endpoint(),
       credentials: credentials(),
-      forcePathStyle: env("S3_FORCE_PATH_STYLE") === "true",
       requestChecksumCalculation: "WHEN_REQUIRED",
       requestHandler,
     });
@@ -220,8 +219,18 @@ function createS3ClientGetter(
   };
 }
 
-function defaultS3Endpoint(): string {
-  return `https://${env("R2_ACCOUNT_ID")}.r2.cloudflarestorage.com`;
+function s3Settings() {
+  return {
+    region: env("S3_REGION") ?? "auto",
+    forcePathStyle: env("S3_FORCE_PATH_STYLE") === "true",
+  };
+}
+
+function internalS3Endpoint(): string {
+  return (
+    env("S3_ENDPOINT") ??
+    `https://${env("R2_ACCOUNT_ID")}.r2.cloudflarestorage.com`
+  );
 }
 
 function defaultS3Credentials(): S3Credentials {
@@ -1456,54 +1465,64 @@ function signPresignedGetUrl(
   });
 }
 
+// Each environment fixes the storage bucket, credential identity and cache policy.
+// Keep only the current UTC signing window, with no request or client attached.
+const contentBundleSigning = envSingleton(() => {
+  const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
+  const privateBucket = bucket === env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME");
+  const responseCacheControl = privateBucket
+    ? PRIVATE_ARTIFACT_CACHE_CONTROL
+    : undefined;
+  const credentials = privateBucket
+    ? privateArtifactsS3Credentials()
+    : bucket === env("R2_USER_ARTIFACTS_BUCKET_NAME")
+      ? userArtifactsS3Credentials()
+      : defaultS3Credentials();
+  // SDK overrides can change the endpoint or the signed checksum query field.
+  const checksum = optionalEnv("AWS_RESPONSE_CHECKSUM_VALIDATION");
+  const sdkOverrides =
+    (checksum !== undefined && checksum !== "WHEN_SUPPORTED") ||
+    optionalEnv("AWS_PROFILE") ||
+    optionalEnv("AWS_CONFIG_FILE") ||
+    optionalEnv("AWS_USE_FIPS_ENDPOINT") === "true" ||
+    optionalEnv("AWS_USE_DUALSTACK_ENDPOINT") === "true";
+  const sign = sdkOverrides
+    ? undefined
+    : createContentBundleUrlSigner({
+        ...s3Settings(),
+        endpoint: internalS3Endpoint(),
+        bucket,
+        credentials,
+        responseCacheControl,
+        expiresIn: PRESIGNED_URL_TTL_SECONDS,
+      });
+  return { bucket, responseCacheControl, sign };
+});
+
 export const signContentBundleGetUrls$ = command(
   async (
     { get },
-    bucket: string,
     keys: readonly string[],
     signingDate: Date,
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
-    const [firstKey, ...remaining] = keys;
-    if (firstKey === undefined) {
+    if (keys.length === 0) {
       return [];
     }
-    const privateBucket = bucket === env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME");
-    const client = get(
-      privateBucket
-        ? privateArtifactsS3Client$
-        : bucket === env("R2_USER_ARTIFACTS_BUCKET_NAME")
-          ? userArtifactsS3Client$
-          : s3Client$,
-    );
-    const sign = (key: string) => {
-      return signPresignedGetUrl(client, bucket, key, {
-        signingDate,
-        responseCacheControl: privateBucket
-          ? PRIVATE_ARTIFACT_CACHE_CONTROL
-          : undefined,
-      });
-    };
-    const firstUrl = await sign(firstKey);
-    signal.throwIfAborted();
-    if (remaining.length === 0) {
-      return [firstUrl];
+    const { bucket, responseCacheControl, sign } = contentBundleSigning();
+    if (sign) {
+      return sign(keys, signingDate);
     }
-    const batchSign = await compileContentBundleUrlSigner(
-      firstUrl,
-      firstKey,
-      async () => {
-        return (await client.config.credentials()).secretAccessKey;
-      },
+
+    const sdkSign = get(presignedGetUrlSignerForBucket(bucket));
+    const urls = await joinAll(
+      keys.map((key) => {
+        return sdkSign(bucket, key, { signingDate, responseCacheControl });
+      }),
     );
     signal.throwIfAborted();
-    return [
-      firstUrl,
-      ...(batchSign
-        ? remaining.map(batchSign)
-        : await joinAll(remaining.map(sign))),
-    ];
+    return urls;
   },
 );
 

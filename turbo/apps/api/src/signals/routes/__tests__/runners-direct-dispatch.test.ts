@@ -622,6 +622,8 @@ describe("Direct Runner dispatch", () => {
         [200],
       );
 
+      // Use SDK-managed checksum policy to exercise a provider signing failure.
+      mockOptionalEnv("AWS_RESPONSE_CHECKSUM_VALIDATION", "WHEN_REQUIRED");
       context.mocks.s3.getSignedUrl.mockRejectedValue(
         new Error("Object signing is unavailable"),
       );

@@ -326,8 +326,14 @@ export function installS3Fixture(context: TestContext) {
     /** Read the external object addressed by a URL actually issued to a caller. */
     readSignedObject(url: string): Buffer {
       const parsed = new URL(url);
-      const bucket = parsed.searchParams.get("bucket");
-      const key = parsed.searchParams.get("object");
+      // Bundle GETs use virtual-hosted R2. Other downloads use the SDK fixture.
+      const bundle = parsed.searchParams.has("X-Amz-Signature");
+      const bucket = bundle
+        ? parsed.hostname.split(".")[0]
+        : parsed.searchParams.get("bucket");
+      const key = bundle
+        ? parsed.pathname.slice(1)
+        : parsed.searchParams.get("object");
       const target = bucket && key ? { bucket, key } : undefined;
       const object = target
         ? objects.get(objectId(target.bucket, target.key))

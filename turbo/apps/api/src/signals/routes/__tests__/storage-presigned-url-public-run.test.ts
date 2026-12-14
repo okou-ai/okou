@@ -1,11 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { GetObjectCommand } from "@aws-sdk/client-s3";
 import {
   workflowsCollectionContract,
   workflowsDetailContract,
 } from "@okouai/api-contracts/contracts/workflows";
 import { expect, test } from "vitest";
-import { apiTestS3PresignedUrl } from "../../../__tests__/mocks";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
@@ -30,33 +28,6 @@ const workflows = setupApp({ context, routes: workflowsRoutes })(
   workflowsCollectionContract,
 );
 
-function installSigner() {
-  context.mocks.s3.getSignedUrl.mockImplementation(
-    (_client, command, signing) => {
-      const original = apiTestS3PresignedUrl(command);
-      if (!(command instanceof GetObjectCommand) || !command.input.Key) {
-        return Promise.resolve(original);
-      }
-      if (
-        typeof signing !== "object" ||
-        signing === null ||
-        !("expiresIn" in signing) ||
-        typeof signing.expiresIn !== "number"
-      ) {
-        throw new Error(
-          "Expected the storage provider's expiration in seconds",
-        );
-      }
-      const url = new URL(original);
-      url.searchParams.set("X-Amz-Expires", String(signing.expiresIn));
-      if ("signingDate" in signing && signing.signingDate instanceof Date) {
-        url.searchParams.set("X-Amz-Date", signing.signingDate.toISOString());
-      }
-      return Promise.resolve(url.href);
-    },
-  );
-}
-
 async function signedArchiveOwner(
   initialClock = Date.parse("2026-12-10T01:00:00.000Z"),
 ) {
@@ -76,7 +47,6 @@ async function signedArchiveOwner(
   });
   const { actor } = owner;
   const { objects } = installWorkflowVolumeS3Fixture(context);
-  installSigner();
   async function start(prompt: string) {
     const run = await owner.sendChatRun(actor, { prompt });
     return await owner.executionInput(run.runId);
@@ -382,12 +352,12 @@ test(
     );
     expect(
       new URL(original.instructions.downloadUrl).searchParams.get("X-Amz-Date"),
-    ).toBe("2026-12-10T00:00:00.000Z");
+    ).toBe("20261210T000000Z");
     expect(
       new URL(refreshed.instructions.downloadUrl).searchParams.get(
         "X-Amz-Date",
       ),
-    ).toBe("2026-12-11T00:00:00.000Z");
+    ).toBe("20261211T000000Z");
   },
 );
 

@@ -1,93 +1,140 @@
 import assert from "node:assert/strict";
+import { performance } from "node:perf_hooks";
 import { test } from "node:test";
 import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { compileContentBundleUrlSigner } from "../src/lib/content-bundle-url-signing.ts";
+import { createContentBundleUrlSigner } from "../src/lib/content-bundle-url-signing.ts";
 import { PRESIGNED_URL_TTL_SECONDS } from "../src/lib/presigned-urls.ts";
 
-const credentials = {
-  accessKeyId: "test-storage-key",
-  secretAccessKey: "test-storage-secret",
-  sessionToken: "test+/= storage token",
+const r2 = {
+  region: "auto",
+  endpoint: "https://test.r2.cloudflarestorage.com",
+  credentials: {
+    accessKeyId: "test-storage-key",
+    secretAccessKey: "test-storage-secret",
+  },
+  bucket: "test-bundles",
+  forcePathStyle: false,
+  expiresIn: PRESIGNED_URL_TTL_SECONDS,
 };
 const keys = ["a", "b", "c"].map((digit) => {
   return `bundles/v1/${digit.repeat(64)}.tar.gz`;
 });
+const today = new Date("2026-12-10T00:00:00Z");
+const tomorrow = new Date("2026-12-11T00:00:00Z");
 
-for (const [name, config, bucket] of [
-  ["virtual-hosted AWS", { region: "us-west-2" }, "test-bundles"],
+for (const [name, overrides] of [
+  ["R2", {}],
+  ["path-style R2", { forcePathStyle: true }],
+  [
+    "virtual-hosted AWS",
+    { region: "us-west-2", endpoint: "https://s3.us-west-2.amazonaws.com" },
+  ],
   [
     "path-style AWS",
-    { region: "us-east-1", forcePathStyle: true },
-    "test-bundles",
+    {
+      region: "us-east-1",
+      endpoint: "https://s3.us-east-1.amazonaws.com",
+      forcePathStyle: true,
+    },
   ],
   [
-    "R2",
-    { endpoint: "https://test.r2.cloudflarestorage.com", region: "auto" },
-    "test-bundles",
+    "a private dotted bucket behind a custom proxy",
+    {
+      endpoint: "https://storage.example.test:8443/s3/proxy/",
+      bucket: "test.bundles",
+      responseCacheControl: "private, max-age=31536000, must-revalidate",
+    },
   ],
   [
-    "custom endpoint with port and path prefix",
-    { endpoint: "https://storage.example.test:8443/s3/proxy", region: "auto" },
-    "test.bundles",
+    "a virtual host with a port and trailing prefix slash",
+    { endpoint: "https://storage.example.test:8443/s3/proxy/" },
+  ],
+  ["a local IP endpoint", { endpoint: "http://127.0.0.1:9000/store" }],
+  [
+    "alternate credentials",
+    {
+      credentials: {
+        accessKeyId: "test+key/!*",
+        secretAccessKey: "another-secret",
+      },
+    },
   ],
 ]) {
   test(`immutable bundle URLs match the AWS SDK for ${name}`, async (t) => {
+    const config = { ...r2, ...overrides };
+    const sign = createContentBundleUrlSigner(config);
+    assert.ok(sign);
+    const { endpoint, region, forcePathStyle, credentials } = config;
     const client = new S3Client({
-      ...config,
+      endpoint,
+      region,
+      forcePathStyle,
       credentials,
       requestChecksumCalculation: "WHEN_REQUIRED",
+      responseChecksumValidation: "WHEN_SUPPORTED",
     });
     t.after(() => {
       client.destroy();
     });
-    const sign = (key) => {
-      return getSignedUrl(
-        client,
-        new GetObjectCommand({
-          Bucket: bucket,
-          Key: key,
-          ResponseCacheControl: "private, max-age=3600",
+    for (const [signingDate, batch] of [
+      [today, [keys[0]]],
+      [today, keys],
+      [tomorrow, keys],
+    ]) {
+      const expected = await Promise.all(
+        batch.map((key) => {
+          return getSignedUrl(
+            client,
+            new GetObjectCommand({
+              Bucket: config.bucket,
+              Key: key,
+              ResponseCacheControl: config.responseCacheControl,
+            }),
+            { signingDate, expiresIn: config.expiresIn },
+          );
         }),
-        {
-          signingDate: new Date("2026-12-10T00:00:00Z"),
-          expiresIn: PRESIGNED_URL_TTL_SECONDS,
-        },
       );
-    };
-    const urls = await Promise.all(keys.map(sign));
-    const batchSign = await compileContentBundleUrlSigner(
-      urls[0],
-      keys[0],
-      () => {
-        return Promise.resolve(credentials.secretAccessKey);
-      },
-    );
-    assert.ok(batchSign);
-    assert.deepEqual(keys.map(batchSign), urls);
+      assert.deepEqual(sign(batch, signingDate), expected);
+    }
   });
 }
 
-test("keeps the SDK result when the signing material cannot reproduce its signature", async (t) => {
-  const client = new S3Client({
-    region: "auto",
-    endpoint: "https://test.r2.cloudflarestorage.com",
-    credentials,
-  });
-  t.after(() => {
-    client.destroy();
-  });
-  const sign = (key) => {
-    return getSignedUrl(
-      client,
-      new GetObjectCommand({ Bucket: "test-bundles", Key: key }),
-      { signingDate: new Date("2026-12-10T00:00:00Z") },
-    );
-  };
+test("session credentials and nonstandard endpoints require the SDK signer", () => {
   assert.equal(
-    await compileContentBundleUrlSigner(await sign(keys[0]), keys[0], () => {
-      return Promise.resolve("different-test-secret");
+    createContentBundleUrlSigner({
+      ...r2,
+      credentials: { ...r2.credentials, sessionToken: "test+/= storage token" },
     }),
     undefined,
   );
+  assert.equal(
+    createContentBundleUrlSigner({
+      ...r2,
+      endpoint: "https://storage.example.test/proxy?mode=custom",
+    }),
+    undefined,
+  );
+});
+
+test("median signing time for 250 distinct content bundles is below 5 ms", (t) => {
+  const sign = createContentBundleUrlSigner(r2);
+  assert.ok(sign);
+  const batch = Array.from({ length: 250 }, (_, index) => {
+    return `bundles/v1/${index.toString(16).padStart(64, "0")}.tar.gz`;
+  });
+  const durations = Array.from({ length: 21 }, () => {
+    const start = performance.now();
+    const urls = sign(batch, today);
+    const duration = performance.now() - start;
+    assert.equal(new Set(urls).size, batch.length);
+    return duration;
+  });
+  const median = durations.toSorted((a, b) => {
+    return a - b;
+  })[10];
+  t.diagnostic(
+    `First batch ${durations[0].toFixed(2)} ms, median ${median.toFixed(2)} ms`,
+  );
+  assert.ok(median < 5);
 });
