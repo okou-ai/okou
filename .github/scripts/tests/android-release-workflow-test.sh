@@ -331,11 +331,17 @@ raise AssertionError(f'unexpected gh api endpoint: {endpoint}')
     main_sha = '1' * 40
     queue_base = '2' * 40
     queue_sha = '3' * 40
-    dispatch_sha = '4' * 40
-    for ref, sha, driver_sha in [
-        ('refs/heads/main', main_sha, main_sha),
-        ('refs/heads/gh-readonly-queue/main/pr-1', queue_sha, queue_base),
-        ('refs/heads/main', dispatch_sha, dispatch_sha),
+    for ref, sha, driver_sha, screenshot_env in [
+        (
+            'refs/heads/main', main_sha, main_sha,
+            dict(GITHUB_WORKFLOW_REF='owner/repo/.github/workflows/android-screenshots.yml@refs/heads/main',
+                 AWS_ACCESS_KEY_ID='', AWS_SECRET_ACCESS_KEY=''),
+        ),
+        (
+            'refs/heads/gh-readonly-queue/main/pr-1', queue_sha, queue_base,
+            dict(GITHUB_WORKFLOW_REF='owner/repo/.github/workflows/android.yml@refs/heads/gh-readonly-queue/main/pr-1',
+                 AWS_ACCESS_KEY_ID='key', AWS_SECRET_ACCESS_KEY='secret'),
+        ),
     ]:
         event_env = dict(GITHUB_REF=ref, GITHUB_SHA=sha, CACHE_DRIVER=driver_sha, PULL_REQUEST_HEAD_SHA='')
         out, calls = run_restore(ci_restore, shallow_pr, event_env, {'expected_ref': driver_sha})
@@ -343,8 +349,7 @@ raise AssertionError(f'unexpected gh api endpoint: {endpoint}')
         assert calls == [f'repos/owner/repo/contents/android/scripts/gradle-cache.py?ref={driver_sha}'], calls
         out, calls = run_restore(
             screenshot_restore, screenshot_checkout,
-            event_env | dict(GITHUB_WORKFLOW_REF='owner/repo/.github/workflows/android-screenshots.yml@refs/heads/main',
-                             AWS_ACCESS_KEY_ID='', AWS_SECRET_ACCESS_KEY=''),
+            event_env | screenshot_env,
             {'expected_ref': driver_sha},
         )
         assert out == f'trusted restore:{driver_sha}', out
