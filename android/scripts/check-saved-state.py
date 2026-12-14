@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Keep first-party saved-state writes inside the reviewed native UI boundary."""
 
+import os
 import re
 import sys
 from pathlib import Path
 
 
 BOUNDARY = Path("app/src/main/kotlin/ai/okou/android/state/SavedUiState.kt")
+ALWAYS_SKIP_DIRS = frozenset({"build", "node_modules"})
+ROOT_SKIP_DIRS = frozenset({"design", "gradle", "screenshots", "scripts"})
 RESTRICTED = re.compile(
     r"\bandroidx\s*\.\s*compose\s*\.\s*runtime\s*\.\s*saveable\b"
     r"|\bandroidx\s*\.\s*lifecycle\s*\.\s*(?:SavedStateHandle|createSavedStateHandle)\b"
@@ -60,9 +63,25 @@ def code_only(source: str) -> str:
     return "".join(result)
 
 
+def main_source_files(root: Path) -> list[Path]:
+    files: list[Path] = []
+    for current, dirs, _ in os.walk(root):
+        current_path = Path(current)
+        skip = ALWAYS_SKIP_DIRS | (ROOT_SKIP_DIRS if current_path == root else frozenset())
+        dirs[:] = sorted(
+            name for name in dirs if not name.startswith(".") and name not in skip
+        )
+        if "src" in dirs:
+            main_dir = current_path / "src" / "main"
+            if main_dir.is_dir():
+                files.extend(main_dir.rglob("*.kt"))
+            dirs.remove("src")
+    return sorted(files)
+
+
 def violations(root: Path) -> list[str]:
     errors = []
-    for path in sorted((root / "app/src/main").rglob("*.kt")):
+    for path in main_source_files(root):
         relative = path.relative_to(root)
         if relative == BOUNDARY:
             continue
