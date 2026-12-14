@@ -2494,7 +2494,7 @@
       "animation": "Adicionar animações",
       "notes": "Adicionar anotações do apresentador",
       "video": "Converter em vídeo",
-      "videoPrompt": "Transforme este PPTX em um vídeo narrado. Use o idioma que indiquei para a narração ou, se eu não tiver indicado nenhum, o da nossa conversa até agora. Procure um roteiro adequado nas anotações do apresentador e nesta conversa. Se encontrar um, use-o na narração e sincronize cada slide com a fala. Caso contrário, pergunte se quero que você escreva um roteiro slide a slide e aguarde minha aprovação do roteiro antes de criar o vídeo."
+      "videoPrompt": "Transforme este PPTX em um vídeo narrado. Só gere legendas se eu pedir explicitamente. Use o idioma que indiquei para a narração ou, se eu não tiver indicado nenhum, o da nossa conversa até agora. Procure um roteiro adequado nas anotações do apresentador e nesta conversa. Se encontrar um, use-o na narração e sincronize cada slide com a fala. Caso contrário, pergunte se quero que você escreva um roteiro slide a slide e aguarde minha aprovação do roteiro antes de criar o vídeo."
     },
     "promptDocumentTitle": "Prompt",
     "queue": {
@@ -3082,6 +3082,7 @@
       "pathPlaceholder": "~/Downloads/project",
       "permissionDenied": "Permissão negada para esta pasta.",
       "retry": "Tentar novamente",
+      "searchComputers": "Buscar computadores…",
       "updateDesktopToBrowse": "Atualize o Okou Desktop para navegar pelas pastas.",
       "upOneLevel": "Pasta anterior"
     }
@@ -5174,7 +5175,6 @@
     "back": "Back",
     "clearLocalFolder": "Limpar pasta",
     "close": "Close",
-    "cloud": "Nuvem",
     "collapse": "Recolher",
     "confirmDeleteThreads": "Permanently delete",
     "create": "Create Project",
@@ -5226,6 +5226,7 @@
     "search": "Search projects…",
     "searchLocation": "Buscar projetos, dispositivos ou pastas",
     "selectFolder": "Selecionar pasta",
+    "selectNamedFolder": "Selecionar “{{name}}”",
     "selectProject": "Selecionar projeto",
     "showPath": "Mostrar caminho completo",
     "threadsChanged": "The threads in this Project have changed. Review the updated list and confirm again.",

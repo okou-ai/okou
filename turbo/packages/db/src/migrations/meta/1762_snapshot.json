@@ -1,5 +1,5 @@
 {
-  "id": "8e0ff56a-f4b0-48d1-9889-af50be7915a9",
+  "id": "5a51c62b-abc3-41bd-889a-15da51c69fd4",
   "prevId": "9382f148-8e33-47e5-8e2e-dd6fc3e8dd0a",
   "version": "7",
   "dialect": "postgresql",
@@ -15740,17 +15740,17 @@
           "name": "get_started_target_check",
           "value": "(\"get_started_claims\".\"quest_key\" = 'slack' AND \"get_started_claims\".\"reward_target\" = 'org' AND \"get_started_claims\".\"beneficiary_user_id\" IS NULL) OR (\"get_started_claims\".\"quest_key\" <> 'slack' AND \"get_started_claims\".\"reward_target\" = 'user' AND \"get_started_claims\".\"beneficiary_user_id\" IS NOT NULL)"
         },
-        "get_started_grant_check": {
-          "name": "get_started_grant_check",
-          "value": "(\"get_started_claims\".\"status\" = 'granted' AND \"get_started_claims\".\"reward_key\" IS NOT NULL AND \"get_started_claims\".\"granted_at\" IS NOT NULL AND \"get_started_claims\".\"expires_at\" IS NOT NULL AND \"get_started_claims\".\"expires_at\" = \"get_started_claims\".\"granted_at\" + interval '168 hours' AND ((\"get_started_claims\".\"reward_target\" = 'user' AND \"get_started_claims\".\"member_credit_grant_id\" IS NOT NULL AND \"get_started_claims\".\"org_credit_record_id\" IS NULL) OR (\"get_started_claims\".\"reward_target\" = 'org' AND \"get_started_claims\".\"org_credit_record_id\" IS NOT NULL AND \"get_started_claims\".\"member_credit_grant_id\" IS NULL))) OR (\"get_started_claims\".\"status\" <> 'granted' AND \"get_started_claims\".\"reward_key\" IS NULL AND \"get_started_claims\".\"granted_at\" IS NULL AND \"get_started_claims\".\"expires_at\" IS NULL AND \"get_started_claims\".\"member_credit_grant_id\" IS NULL AND \"get_started_claims\".\"org_credit_record_id\" IS NULL)"
+        "get_started_grant_consistency": {
+          "name": "get_started_grant_consistency",
+          "value": "(\"get_started_claims\".\"status\" = 'granted' AND \"get_started_claims\".\"reward_key\" IS NOT NULL AND \"get_started_claims\".\"granted_at\" IS NOT NULL AND \"get_started_claims\".\"expires_at\" IS NOT NULL AND \"get_started_claims\".\"expires_at\" > \"get_started_claims\".\"granted_at\" AND ((\"get_started_claims\".\"reward_target\" = 'user' AND \"get_started_claims\".\"member_credit_grant_id\" IS NOT NULL AND \"get_started_claims\".\"org_credit_record_id\" IS NULL) OR (\"get_started_claims\".\"reward_target\" = 'org' AND \"get_started_claims\".\"org_credit_record_id\" IS NOT NULL AND \"get_started_claims\".\"member_credit_grant_id\" IS NULL))) OR (\"get_started_claims\".\"status\" <> 'granted' AND \"get_started_claims\".\"reward_key\" IS NULL AND \"get_started_claims\".\"granted_at\" IS NULL AND \"get_started_claims\".\"expires_at\" IS NULL AND \"get_started_claims\".\"member_credit_grant_id\" IS NULL AND \"get_started_claims\".\"org_credit_record_id\" IS NULL)"
         },
-        "get_started_slot_check": {
-          "name": "get_started_slot_check",
-          "value": "(\"get_started_claims\".\"status\" <> 'granted' AND \"get_started_claims\".\"reward_slot\" IS NULL) OR (\"get_started_claims\".\"status\" = 'granted' AND ((\"get_started_claims\".\"quest_key\" = 'invite' AND \"get_started_claims\".\"reward_slot\" BETWEEN 1 AND 15 AND \"get_started_claims\".\"reward_slot\" IS NOT NULL) OR (\"get_started_claims\".\"quest_key\" IN ('imessage', 'workflow', 'share') AND \"get_started_claims\".\"reward_slot\" = 1 AND \"get_started_claims\".\"reward_slot\" IS NOT NULL) OR (\"get_started_claims\".\"quest_key\" = 'connector' AND (\"get_started_claims\".\"reward_slot\" IS NULL OR \"get_started_claims\".\"reward_slot\" BETWEEN 1 AND 10)) OR (\"get_started_claims\".\"quest_key\" IN ('slack', 'checkin') AND \"get_started_claims\".\"reward_slot\" IS NULL)))"
+        "get_started_slot_consistency": {
+          "name": "get_started_slot_consistency",
+          "value": "(\"get_started_claims\".\"status\" <> 'granted' AND \"get_started_claims\".\"reward_slot\" IS NULL) OR (\"get_started_claims\".\"status\" = 'granted' AND ((\"get_started_claims\".\"quest_key\" = 'invite' AND \"get_started_claims\".\"reward_slot\" > 0 AND \"get_started_claims\".\"reward_slot\" IS NOT NULL) OR (\"get_started_claims\".\"quest_key\" IN ('imessage', 'workflow', 'share') AND \"get_started_claims\".\"reward_slot\" > 0 AND \"get_started_claims\".\"reward_slot\" IS NOT NULL) OR (\"get_started_claims\".\"quest_key\" = 'connector' AND (\"get_started_claims\".\"reward_slot\" IS NULL OR \"get_started_claims\".\"reward_slot\" > 0)) OR (\"get_started_claims\".\"quest_key\" IN ('slack', 'checkin') AND \"get_started_claims\".\"reward_slot\" IS NULL)))"
         },
-        "get_started_amount_check": {
-          "name": "get_started_amount_check",
-          "value": "\"get_started_claims\".\"reward_amount\" = CASE \"get_started_claims\".\"quest_key\" WHEN 'slack' THEN 2000 WHEN 'share' THEN 2000 WHEN 'imessage' THEN 1000 WHEN 'workflow' THEN 1000 ELSE 100 END"
+        "get_started_amount_consistency": {
+          "name": "get_started_amount_consistency",
+          "value": "\"get_started_claims\".\"reward_amount\" > 0 OR (\"get_started_claims\".\"status\" <> 'granted' AND \"get_started_claims\".\"reward_amount\" = 0)"
         }
       },
       "isRLSEnabled": false
@@ -34178,12 +34178,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "recap": {
-          "name": "recap",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "attachments": {
           "name": "attachments",
           "type": "jsonb",
@@ -35233,12 +35227,6 @@
         "instruction": {
           "name": "instruction",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "recap": {
-          "name": "recap",
-          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },

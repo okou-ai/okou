@@ -14,6 +14,29 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1284.0](https://github.com/okou-ai/okou/compare/app-v0.1283.0...app-v0.1284.0) (2026-12-14)
+
+
+### Features
+
+* **app:** streamline project computer and folder selection ([#56212](https://github.com/okou-ai/okou/issues/56212)) ([97d4e42](https://github.com/okou-ai/okou/commit/97d4e422888b7d0480a69bd32f4f1a0060f958a7))
+* simplify activity history and group permission grants by request ([#56201](https://github.com/okou-ai/okou/issues/56201)) ([8acc391](https://github.com/okou-ai/okou/commit/8acc391b685816c90edb8e066f0f175351ac7cc1))
+
+
+### Bug Fixes
+
+* **browser:** retain live session on revalidation and simplify frame diagnostics ([#56174](https://github.com/okou-ai/okou/issues/56174)) ([46b85c4](https://github.com/okou-ai/okou/commit/46b85c48a5f39de4ae53bc79aedd3574e5328395))
+* open thinking indicator stats on click ([#56205](https://github.com/okou-ai/okou/issues/56205)) ([27baf2f](https://github.com/okou-ai/okou/commit/27baf2fe1b7bcc70570da032a8f844d7030b19bc))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.36.0
+    * @okouai/core bumped to 8.959.1
+    * @okouai/ui bumped to 1.29.18
+
 ## [0.1283.0](https://github.com/okou-ai/okou/compare/app-v0.1282.0...app-v0.1283.0) (2026-12-14)
 
 

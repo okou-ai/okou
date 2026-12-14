@@ -171,7 +171,10 @@ function ProjectEditor({ dialog }: { dialog: EditorDialog }) {
         }
       }}
     >
-      <DialogContent contentClassName="grid-cols-1">
+      <DialogContent
+        maxWidth={picking ? 420 : "lg"}
+        contentClassName="grid-cols-1"
+      >
         <ProjectEditorHeader dialog={dialog} />
         {picking ? (
           <ProjectFolderPicker />

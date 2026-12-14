@@ -1,7 +1,8 @@
 import type { Root } from "hast";
 
 const INLINE_RICH_SYNTAX = /[\\`*_<>~&|{}]|\[|\]/u;
-const AUTOLINK = /(?:https?:\/\/|www\.)\S|[\w.+-]+@[\w-]+(?:\.[\w-]+)+/iu;
+const AUTOLINK =
+  /(?:(?:https?|ftp):\/\/|www\.)\S|[\w.+-]+@[\w-]+(?:\.[\w-]+)+/iu;
 const BLOCK_SYNTAX =
   /^ {0,3}(?:#{1,6}(?:[ \t]+|$)|>|[-+](?:[ \t]+|$)|\d{1,9}[.)](?:[ \t]+|$)|(?:=+|-+)[ \t]*$)/u;
 

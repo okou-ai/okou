@@ -94,6 +94,7 @@ internal fun ChatArtifactLinkPreview(
             onSource = onSource,
             openingIsImage = initialKind == ArtifactKind.Image,
             openingIsVideo = initialKind == ArtifactKind.Video,
+            openingIsPdf = initialKind == ArtifactKind.Pdf,
         )
     }
 }
@@ -205,6 +206,7 @@ internal fun ChatArtifactResources(
                     selected,
                     opensImage = opening?.isImage ?: (gallery?.opensImage == true),
                     opensVideo = opening?.isVideo == true,
+                    opensPdf = opening?.isPdf == true,
                 )
             else -> ResourcesPage.List
         }
@@ -254,6 +256,7 @@ internal fun ChatArtifactResources(
                     scopeTitle = stringResource(R.string.chat_resources),
                     openingIsImage = entry.opensImage,
                     openingIsVideo = entry.opensVideo,
+                    openingIsPdf = entry.opensPdf,
                 )
             ResourcesPage.List ->
                 ChatResourcesList(
@@ -283,6 +286,7 @@ private sealed interface ResourcesPage {
         val id: String,
         val opensImage: Boolean,
         val opensVideo: Boolean = false,
+        val opensPdf: Boolean = false,
     ) : ResourcesPage
 
     data class Unavailable(val failure: ArtifactCatalogFailure) : ResourcesPage
@@ -648,6 +652,7 @@ private fun ChatResourcesList(
                                 query,
                                 item.kind == ArtifactKind.Image,
                                 item.kind == ArtifactKind.Video,
+                                item.kind == ArtifactKind.Pdf,
                             )
                         page.selectedId = item.id
                         page.restoreSourceArtifactId = null

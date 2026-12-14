@@ -31,7 +31,6 @@
     "src/lib/axiom-fetch.ts",
     "src/lib/browser-constants.ts",
     "src/lib/content-bundle-url-signing.ts",
-    "src/lib/get-started-constants.ts",
     "src/lib/integration-conversation-context.ts",
     "src/lib/model-provider-config.ts",
     "src/lib/model-provider-firewalls.ts",

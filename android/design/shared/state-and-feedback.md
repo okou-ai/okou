@@ -30,12 +30,14 @@ content already in memory usable and let subsequent sync restore the local
 copy. Cache storage failures stay silent in the UI.
 
 Media bytes are an application-owned disposable cache, separate from
-permission-scoped business snapshots. Keep cached images and thumbnails
-across restarts and authorization changes; the image library owns memory
-and disk LRU eviction. Canonical resource resolution still selects the
+permission-scoped business snapshots. Keep cached images, thumbnails, video,
+audio, and PDFs across restarts and authorization changes; the media libraries
+own memory and disk LRU eviction. Canonical resource resolution still selects the
 current file revision and terminal unavailable presentation. Media requests
 carry no account cookies, authorization or client identity headers. See
-[shared image cache](../features/artifacts-and-sharing.md#shared-image-cache).
+[shared image cache](../features/artifacts-and-sharing.md#shared-image-cache),
+[video and audio playback](../features/artifacts-and-sharing.md#video-and-audio-playback),
+and [PDF viewer](../features/artifacts-and-sharing.md#pdf-viewer).
 
 Show predictable local changes immediately. Keep unconfirmed reversible
 projections and [pending sends](../features/composer.md#send-and-queue)
@@ -137,13 +139,14 @@ Snackbar in the originating pane.
 
 ### Full-screen media skeletons
 
-The [image viewer](../features/artifacts-and-sharing.md#image-viewer) and
-[video viewer](../features/artifacts-and-sharing.md#video-and-audio-playback)
+The [image viewer](../features/artifacts-and-sharing.md#image-viewer),
+[video viewer](../features/artifacts-and-sharing.md#video-and-audio-playback),
+and [PDF viewer](../features/artifacts-and-sharing.md#pdf-viewer)
 share the app's only pulsing skeleton exception. At normal motion, the active
 page's placeholder loops opacity from 100% to 60% and back to 100% over 1.6s,
 with standard easing on each half and no visible text. With animations off,
-keep the active placeholder at 100% opacity and center `Loading image…` or
-`Loading video…` inside it. Use `BodyMedium` in `OnSurface` with 8dp padding.
+keep the active placeholder at 100% opacity and center `Loading image…`,
+`Loading video…`, or `Loading PDF…` inside it. Use `BodyMedium` in `OnSurface` with 8dp padding.
 Allow wrapping and expand the fitted rectangle only as needed for the label,
 within the viewport and the 260dp width limit.
 
@@ -391,10 +394,11 @@ specific exception is documented.
   form `supportingText`, banners, full-sentence read/action notices, and
   multi-sentence descriptions with a period (`.`). Omit the trailing period on
   centered empty or load-failure titles (such as `Couldn’t load`, `Couldn’t load
-For You`, `Couldn’t load preview`, `Couldn’t load image`), list-tail passive
+For You`, `Couldn’t load preview`, `Couldn’t load image`, `Couldn’t load PDF`,
+`Couldn’t open PDF`), list-tail passive
   status (`Couldn’t load more`), inline diagram captions (`Couldn’t render this
 diagram`), and short status badges (`Upload failed`, `Download failed`, `Check
-failed`, `Image unavailable`, `Video unavailable`, `Source unavailable`).
+failed`, `Image unavailable`, `Video unavailable`, `PDF unavailable`, `Source unavailable`).
 - **Product proper nouns:** Consistently capitalize `Project`, `For You`,
   `Personal Instructions`, `Morning Brief`, and `Suggestions` in user-facing UI
   copy.

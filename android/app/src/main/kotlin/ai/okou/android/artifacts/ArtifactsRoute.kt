@@ -89,9 +89,10 @@ internal fun ArtifactDetailPane(
     onBack: () -> Unit,
     onSource: (ConfirmedChat) -> Unit,
     modifier: Modifier = Modifier,
+    openingIsPdf: Boolean = false,
     startupRecovery: (@Composable () -> Unit)? = null,
 ) {
-    val openingFullScreenMedia = openingIsImage || openingIsVideo
+    val openingFullScreenMedia = openingIsImage || openingIsVideo || openingIsPdf
     val previewStartedDuringStartup = remember(selectedId) { selectedId != null && model == null }
     val startupBackFocus =
         if (previewStartedDuringStartup) remember(selectedId) { ArtifactPreviewBackFocus() }
@@ -163,6 +164,7 @@ internal fun ArtifactDetailPane(
                     startupBackFocus = startupBackFocus,
                     openingIsImage = openingIsImage,
                     openingIsVideo = openingIsVideo,
+                    openingIsPdf = openingIsPdf,
                 )
             } else {
                 ImageViewerToolbar(
@@ -190,6 +192,11 @@ internal fun ArtifactDetailPane(
                     )
                 } else if (openingIsVideo) {
                     ArtifactVideoStartupPlaceholder(
+                        startupPreviewLoading == true,
+                        Modifier.weight(1f).fillMaxSize(),
+                    )
+                } else if (openingIsPdf) {
+                    ArtifactPdfStartupPlaceholder(
                         startupPreviewLoading == true,
                         Modifier.weight(1f).fillMaxSize(),
                     )
@@ -256,6 +263,7 @@ internal fun ArtifactSelectionPreview(
     startupBackFocus: ArtifactPreviewBackFocus? = null,
     openingIsImage: Boolean = false,
     openingIsVideo: Boolean = false,
+    openingIsPdf: Boolean = false,
 ) {
     // Back clears the shared selection before the outgoing preview finishes drawing.
     val interactive = LocalDestinationInteractive.current
@@ -368,6 +376,31 @@ internal fun ArtifactSelectionPreview(
                     startupLoading = startupLoading,
                     startupBackFocus = startupBackFocus,
                     onRenewMediaAccess = { model.renewMediaAccess(id) },
+                )
+            } else if (
+                imagePreview.isPdf ||
+                    isChatAttachmentPdf(id) ||
+                    (preview?.item == null && openingIsPdf)
+            ) {
+                ArtifactPdfViewer(
+                    preview = imagePreview,
+                    model = model,
+                    wide = wide,
+                    backLabel = backLabel,
+                    onBack = onBack,
+                    saveEnabled = export.enabled,
+                    onSave = original?.let { { export.save(it) } },
+                    saveResult = export.result,
+                    onShare = export.share,
+                    sharing = export.sharing,
+                    shareSnackbar = export.snackbar,
+                    links = links,
+                    onSource = source?.let { { openSource(it) } },
+                    restoreSourceFocus = restoreSourceFocus,
+                    onSourceFocusRestored = { page.restoreSourceArtifactId = null },
+                    scopeTitle = scopeTitle,
+                    startupLoading = startupLoading,
+                    startupBackFocus = startupBackFocus,
                 )
             } else {
                 var expanded by rememberImageViewerExpanded()

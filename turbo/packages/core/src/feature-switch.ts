@@ -57,11 +57,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.ComposerPlaceholder]: {
-    maintainer: "bingjie@okou.ai",
-    description: "Show a default prompt in the empty web chat composer.",
-    enabled: true,
-  },
   [FeatureSwitchKey.ComposerProjectPicker]: {
     maintainer: "ethan@okou.ai",
     description:
@@ -72,9 +67,15 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.ComposerTrayCategories]: {
     maintainer: "bingjie@okou.ai",
     description:
-      "Drop the composer tray's capability tabs: Create and Workflow show their kinds as tabs only when opened as a whole, document templates browse by category, and website examples by purpose.",
+      "Show type tabs when opening Create or Workflow as a whole and group document templates by category.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.ComposerWebsiteCategories]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Browse website examples by purpose and search them in the composer tray. Requires composerTrayCategories.",
+    enabled: false,
   },
   [FeatureSwitchKey.WebTerminal]: {
     maintainer: "ethan@okou.ai",
@@ -278,6 +279,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Allow adding a personal Google AI subscription.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.EphemeralSubscriptionUsage]: {
+    maintainer: "liangyou@okou.ai",
+    description:
+      "Refresh personal subscription usage on demand through official Runner ephemeral tasks instead of direct API HTTP requests.",
+    enabled: false,
   },
   [FeatureSwitchKey.LarkIntegration]: {
     maintainer: "yuma@okou.ai",

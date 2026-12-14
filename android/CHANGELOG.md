@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.140.1](https://github.com/okou-ai/okou/compare/android-v0.140.0...android-v0.140.1) (2026-12-14)
+
+
+### Refactoring
+
+* **android:** finish followup migration and share workspace switches and overlay auth ([#56197](https://github.com/okou-ai/okou/issues/56197)) ([a8e049a](https://github.com/okou-ai/okou/commit/a8e049a9f8b9acd94a46e591ca360aad50a7a5ca))
+
+
+### Performance Improvements
+
+* **android:** reduce direct-distribution release apk size ([#56209](https://github.com/okou-ai/okou/issues/56209)) ([92cbc89](https://github.com/okou-ai/okou/commit/92cbc893e972c6a635ded6945acb821b9ab8fa16))
+
 ## [0.140.0](https://github.com/okou-ai/okou/compare/android-v0.139.1...android-v0.140.0) (2026-12-14)
 
 

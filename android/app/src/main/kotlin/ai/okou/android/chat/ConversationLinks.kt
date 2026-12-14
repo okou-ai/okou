@@ -119,7 +119,7 @@ internal fun conversationLink(
 private val mailLocalPartSegment = Regex("""[A-Za-z0-9!#$%&'*+/=?^_\x60{|}~-]+""")
 private val mailDomainLabel = Regex("[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
 
-private fun parseMailtoUri(value: String): String? {
+internal fun parseMailtoUri(value: String): String? {
     if (value.any { it.isWhitespace() || it.isISOControl() }) return null
     val uri =
         try {

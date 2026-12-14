@@ -128,4 +128,19 @@
     <string name="artifact_preview_collapse">Collapse preview</string>
     <string name="artifact_audio">Audio</string>
     <string name="artifact_pause">Pause</string>
+    <string name="artifact_pdf">PDF</string>
+    <string name="artifact_pdf_loading">Loading PDF…</string>
+    <string name="artifact_pdf_load_failed">Couldn’t load PDF</string>
+    <string name="artifact_pdf_open_failed">Couldn’t open PDF</string>
+    <string name="artifact_pdf_unavailable">PDF unavailable</string>
+    <string name="artifact_pdf_password_title">Password required</string>
+    <string name="artifact_pdf_password_message">Enter the password to open this PDF.</string>
+    <string name="artifact_pdf_password_label">Password</string>
+    <string name="artifact_pdf_password_incorrect">Incorrect password. Try again.</string>
+    <string name="artifact_pdf_password_unlock">Unlock</string>
+    <string name="artifact_pdf_password_locked">This PDF is password-protected</string>
+    <string name="artifact_pdf_password_unsupported">Password-protected PDFs aren’t supported on this device</string>
+    <string name="artifact_pdf_link_title">Open link?</string>
+    <string name="artifact_pdf_link_open">Open</string>
+    <string name="artifact_pdf_link_unsupported">Couldn’t open this link.</string>
 </resources>

@@ -2427,7 +2427,7 @@
       "animation": "アニメーションを追加",
       "notes": "発表者ノートを追加",
       "video": "動画に変換",
-      "videoPrompt": "このPPTXをナレーション付きのプレゼン動画にしてください。ナレーションには私が指定した言語を使い、指定がなければこれまでの会話の言語を使ってください。まず、発表者ノートとこのチャットに使える発表原稿があるか確認してください。あれば、その原稿を読み上げ、各スライドの表示を音声に合わせてください。なければ、スライドごとの原稿を作成するか私に尋ね、私が原稿を承認してから動画を作成してください。"
+      "videoPrompt": "このPPTXをナレーション付きのプレゼン動画にしてください。私が明示的に依頼した場合にのみ字幕を作成してください。ナレーションには私が指定した言語を使い、指定がなければこれまでの会話の言語を使ってください。まず、発表者ノートとこのチャットに使える発表原稿があるか確認してください。あれば、その原稿を読み上げ、各スライドの表示を音声に合わせてください。なければ、スライドごとの原稿を作成するか私に尋ね、私が原稿を承認してから動画を作成してください。"
     },
     "promptDocumentTitle": "プロンプト",
     "queue": {
@@ -3002,6 +3002,7 @@
       "pathPlaceholder": "~/Downloads/project",
       "permissionDenied": "このフォルダへのアクセス権限がありません。",
       "retry": "再試行",
+      "searchComputers": "コンピュータを検索…",
       "updateDesktopToBrowse": "フォルダを参照するには Okou Desktop を更新してください。",
       "upOneLevel": "親フォルダ"
     }
@@ -5079,7 +5080,6 @@
     "back": "Back",
     "clearLocalFolder": "フォルダをクリア",
     "close": "Close",
-    "cloud": "クラウド",
     "collapse": "折りたたむ",
     "confirmDeleteThreads": "Permanently delete",
     "create": "Create Project",
@@ -5127,6 +5127,7 @@
     "search": "Search projects…",
     "searchLocation": "プロジェクト、デバイス、フォルダを検索",
     "selectFolder": "フォルダを選択",
+    "selectNamedFolder": "「{{name}}」を選択",
     "selectProject": "プロジェクトを選択",
     "showPath": "フルパスを表示",
     "threadsChanged": "The threads in this Project have changed. Review the updated list and confirm again.",
