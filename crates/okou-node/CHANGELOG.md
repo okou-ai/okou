@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.17.2](https://github.com/okou-ai/okou/compare/okou-node-v1.17.1...okou-node-v1.17.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* **okou-node:** start and verify macos and linux user services on install ([#56254](https://github.com/okou-ai/okou/issues/56254)) ([164d619](https://github.com/okou-ai/okou/commit/164d6198ce4cacbbd291adfb012e036c1ea16408))
+
+
+### Refactoring
+
+* retire the node tunnel loopback transport ([#56235](https://github.com/okou-ai/okou/issues/56235)) ([a5b4b3f](https://github.com/okou-ai/okou/commit/a5b4b3f1e7af106a7b1d621c974162d1187d1e99))
+
 ## [1.17.1](https://github.com/okou-ai/okou/compare/okou-node-v1.17.0...okou-node-v1.17.1) (2026-12-14)
 
 

@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.142.0](https://github.com/okou-ai/okou/compare/android-v0.141.0...android-v0.142.0) (2026-12-14)
+
+
+### Features
+
+* show workflow recap cards in chat and workflow details ([#56200](https://github.com/okou-ai/okou/issues/56200)) ([8ff091b](https://github.com/okou-ai/okou/commit/8ff091bc2a193344b141b06f4c6f679ea6aec8b5))
+
+
+### CI
+
+* **android:** share compatible gradle dependencies through private r2 ([#56228](https://github.com/okou-ai/okou/issues/56228)) ([492786c](https://github.com/okou-ai/okou/commit/492786c8e8a81c4374c5dda66b291a58c4e8e525))
+
+
+### Performance Improvements
+
+* **android:** adapt local gradle heap, reuse daemon, and clarify sandbox verification ([#56259](https://github.com/okou-ai/okou/issues/56259)) ([b5d45d3](https://github.com/okou-ai/okou/commit/b5d45d3deb5bc120250ee76af5f4a81ab7620174))
+
 ## [0.141.0](https://github.com/okou-ai/okou/compare/android-v0.140.1...android-v0.141.0) (2026-12-14)
 
 
