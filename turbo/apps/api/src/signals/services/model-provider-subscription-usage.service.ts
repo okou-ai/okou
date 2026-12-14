@@ -34,7 +34,6 @@ import {
   refreshAntigravityAccessToken$,
 } from "./antigravity-run-credential.service";
 import {
-  antigravityQuotaRetryAfterMs,
   AntigravityCloudCodeForbiddenError,
   fetchAntigravitySubscriptionMetadata,
 } from "./antigravity-usage.service";
@@ -415,15 +414,12 @@ const refreshSubscription$ = command(
       account.type === "codex-oauth-token" &&
       isCodexUsageRequestError(result.error) &&
       result.error.status === 401;
-    let usageRetryAfterMs: number | undefined;
-    if (codexAuthRejected) {
-      usageRetryAfterMs = usageAuthRetryAfterMs(nowMs);
-    } else if (
-      !result.ok &&
-      result.error instanceof AntigravityCloudCodeForbiddenError
-    ) {
-      usageRetryAfterMs = antigravityQuotaRetryAfterMs();
-    }
+    const antigravityForbidden =
+      !result.ok && result.error instanceof AntigravityCloudCodeForbiddenError;
+    const usageRetryAfterMs =
+      codexAuthRejected || antigravityForbidden
+        ? usageAuthRetryAfterMs(nowMs)
+        : undefined;
     const update = {
       ...subscriptionCacheUpdate({
         account,

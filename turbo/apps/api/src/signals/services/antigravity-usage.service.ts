@@ -41,11 +41,6 @@ const ANTIGRAVITY_USER_AGENT =
   "antigravity/hub/2.24.0 (aidev_client; os_type=darwin; arch=arm64)";
 const FORBIDDEN_BODY_MAX_BYTES = 16 * 1024;
 const FORBIDDEN_BODY_TIMEOUT_MS = 250;
-const QUOTA_FORBIDDEN_COOLDOWN_MS = 60_000;
-
-export function antigravityQuotaRetryAfterMs(): number {
-  return now() + QUOTA_FORBIDDEN_COOLDOWN_MS;
-}
 
 type CloudCodeMethod = "loadCodeAssist" | "retrieveUserQuotaSummary";
 
