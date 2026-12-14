@@ -1,8 +1,12 @@
 """Restore or publish the shared Android dependency archive on Linux CI.
 
-Run from the checkout with the repository's R2 settings and step-only
-AWS credentials. A miss allows conditional creation, an older seed allows
-conditional refresh. Other transfer failures leave Gradle online and skip writes.
+Run restore or publish at the checkout root with Python 3.11+, AWS CLI, GNU
+tar and zstd. The workflow supplies R2_ACCOUNT_ID, R2_BUCKET_NAME, step-only
+AWS credentials, RUNNER_OS, RUNNER_ARCH and the GRADLE_INPUTS fingerprint.
+GRADLE_USER_HOME defaults to ~/.gradle. Restore writes a refresh condition to
+GITHUB_OUTPUT for a missing, stale or corrupt seed. Publish takes that
+REFRESH value on main shard 0 and signals published=true only after upload.
+Cache failures warn and exit successfully so Gradle can resolve online.
 """
 
 import hashlib
@@ -108,8 +112,9 @@ def is_writer():
 def restore(archive, inputs):
     # R2 credentials are shared with other CI clients. The trusted hash comes
     # from main's branch-scoped Actions cache, independent of the object.
-    if any((HOME / root).exists() for root in (MODULES, DISTS)):
-        raise ValueError("occupied cache directory")
+    for root in (HOME / MODULES, HOME / DISTS):
+        if root.exists() and any(root.iterdir()):
+            raise ValueError("occupied cache directory")
     expected = CHECKSUM.read_text().strip() if CHECKSUM.is_file() else None
     if not expected and not is_writer():
         print("Android dependencies: no trusted checksum")

@@ -86,6 +86,7 @@ jobs:
             "repos/$GITHUB_REPOSITORY/contents/android/scripts/gradle-cache.py?ref=$CACHE_DRIVER" \
             > "$RUNNER_TEMP/gradle-cache.py"
           python3 -I "$RUNNER_TEMP/gradle-cache.py" restore
+      # Remove the old Android archive reader after main publishes and CI verifies an R2 restore (#56231).
       - name: Bootstrap from the pre-migration cache
         if: steps.gradle-checksum.outputs.cache-matched-key == ''
         continue-on-error: true

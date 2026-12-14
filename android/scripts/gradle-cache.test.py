@@ -95,6 +95,8 @@ class CacheTest(unittest.TestCase):
         self.assertEqual(self.invoke("restore", self.root / "first"), "missing")
         self.seed()
         restored = self.root / "restored"
+        (restored / "wrapper/dists").mkdir(parents=True)
+        (restored / "caches/modules-2").mkdir(parents=True)
         self.assertFalse(self.invoke("restore", restored))
         self.assertEqual({p.relative_to(restored) for p in restored.rglob("*") if p.is_file()},
                          {self.binary, self.library, self.metadata, Path("android-r2.sha256")})

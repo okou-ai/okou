@@ -126,9 +126,9 @@ for consumer in (android['build-test'], android['build'], android['instrumentati
     assert bootstrap['if'] == "steps.gradle-checksum.outputs.cache-matched-key == ''"
     assert bootstrap['with']['key'].startswith('android-instrumentation-gradle-v1-')
     assert credentials.items() <= reader['env'].items()
-    assert 'python3 -I "$RUNNER_TEMP/gradle-cache.py" restore' in reader['run']
-    readers.append((checksum['with'], reader['env']['GRADLE_INPUTS'], bootstrap['with']))
+    readers.append((checksum['with'], reader['env']['GRADLE_INPUTS'], reader['run'], bootstrap['with']))
     if consumer is screenshots:
+        screenshot_restore = reader['run']
         assert reader['env']['CACHE_DRIVER'] == '${{ github.workflow_sha }}'
     else:
         assert 'github.event.pull_request.base.sha' in reader['env']['CACHE_DRIVER']
@@ -155,6 +155,26 @@ for consumer in (android['build-test'], android['build'], android['instrumentati
         if step is not reader and step not in writers:
             assert 'secrets.R2_' not in str(step)
 assert all(spec == readers[0] for spec in readers)
+
+# A screenshot target can contain its own helper. Exercise the shared restore
+# from that checkout using a local GitHub API fixture for the trusted driver.
+with tempfile.TemporaryDirectory() as tmp:
+    work = Path(tmp)
+    target = work / 'android/scripts/gradle-cache.py'
+    target.parent.mkdir(parents=True)
+    target.write_text("raise SystemExit('executed target revision')")
+    gh = work / 'gh'
+    gh.write_text("""#!/usr/bin/env python3
+import sys
+assert sys.argv[-1] == "repos/owner/repo/contents/android/scripts/gradle-cache.py?ref=trusted"
+print('import sys; assert sys.argv[1:] == ["restore"]; print("trusted restore")')
+""")
+    gh.chmod(0o755)
+    result = subprocess.check_output(['bash', '-ec', screenshot_restore], cwd=work, text=True,
+                                     env=dict(PATH=f"{work}:{os.environ['PATH']}", RUNNER_TEMP=tmp,
+                                              GITHUB_REPOSITORY='owner/repo', CACHE_DRIVER='trusted'))
+    assert result.strip() == 'trusted restore'
+
 action = json.loads(subprocess.check_output(
     ['yq', '-o=json', '.', str(root / '.github/actions/detect-release/action.yml')], text=True))
 classify = action['runs']['steps'][0]['run']
