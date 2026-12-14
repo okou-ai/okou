@@ -2966,9 +2966,17 @@ function runWorkElapsedLabel(
       return $.chat.run.estimate.duration;
     },
     {
-      duration: formatCompactDuration(
-        Math.ceil(estimate.estimatedSeconds / 60) * 60,
-      ),
+      duration:
+        estimate.kind === "image"
+          ? t(
+              ($) => {
+                return $.chat.run.duration.minutesShort;
+              },
+              { count: estimate.estimatedSeconds / 60 },
+            )
+          : formatCompactDuration(
+              Math.ceil(estimate.estimatedSeconds / 60) * 60,
+            ),
     },
   );
   return showEstimatedCredits

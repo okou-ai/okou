@@ -30,7 +30,7 @@ import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 const log = logger("api:run-estimate");
 
 /** Version of the estimate parameters below; reconciliation groups by it. */
-const RUN_ESTIMATE_PARAMS_VERSION = "2026-12-14-v1";
+const RUN_ESTIMATE_PARAMS_VERSION = "2026-12-14-v2";
 
 const DEFAULT_PRESENTATION_PAGES = 8;
 const DEFAULT_IMAGE_COUNT = 1;
@@ -40,21 +40,20 @@ const ESTIMATE_PROMPT_CHAR_CAP = 4000;
 
 /**
  * Initial parameters from settled external Okou Auto runs (2026-12-08 to
- * 2026-12-11). Presentation time per page and image-only runs are product
- * decisions; images use a flat per-image allowance until the selected image
- * model is priced.
+ * 2026-12-11). Presentation, website and image-only durations are product
+ * decisions. Images use a flat credit allowance until the selected model
+ * is priced.
  */
 const PRESENTATION_SECONDS_PER_PAGE = 40;
 const PRESENTATION_BASE_CREDITS = 20;
 const PRESENTATION_CREDITS_PER_PAGE = 7;
 const CREDITS_PER_IMAGE = 100;
-const IMAGE_FIRST_SECONDS = 60;
-const IMAGE_EXTRA_SECONDS = 30;
+const SECONDS_PER_IMAGE = 150;
 const IMAGE_BASE_CREDITS = 15;
 const FIXED_ESTIMATES = {
   document: { seconds: 300, credits: 100 },
   report: { seconds: 420, credits: 110 },
-  website: { seconds: 360, credits: 120 },
+  website: { seconds: 480, credits: 120 },
 } as const;
 
 /** Kinds that produce an estimate; also the stored and returned values. */
@@ -207,8 +206,7 @@ function computeRunEstimate(
         kind: "image",
         pages: null,
         images,
-        estimatedSeconds:
-          IMAGE_FIRST_SECONDS + (images - 1) * IMAGE_EXTRA_SECONDS,
+        estimatedSeconds: images * SECONDS_PER_IMAGE,
         estimatedCredits: IMAGE_BASE_CREDITS + images * CREDITS_PER_IMAGE,
       };
     }

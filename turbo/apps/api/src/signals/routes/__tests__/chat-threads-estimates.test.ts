@@ -136,11 +136,39 @@ describe("chat thread run estimates", () => {
     },
   );
 
-  it(
-    "chat-threads-estimates-003 estimates an image-only request by its image count",
+  it.each([
+    {
+      classification: { kind: "image", count: 3 },
+      prompt: "Draw three watercolor foxes",
+      images: 3,
+      estimatedSeconds: 450,
+      estimatedCredits: 315,
+    },
+    {
+      classification: { kind: "image" },
+      prompt: "Draw a watercolor fox",
+      images: 1,
+      estimatedSeconds: 150,
+      estimatedCredits: 115,
+    },
+    {
+      classification: { kind: "website" },
+      prompt: "Create a portfolio website",
+      images: 0,
+      estimatedSeconds: 480,
+      estimatedCredits: 120,
+    },
+  ])(
+    "chat-threads-estimates-003 estimates time and credits for $prompt",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      mockClassifier({ kind: "image", count: 3 });
+    async ({
+      classification,
+      prompt,
+      images,
+      estimatedSeconds,
+      estimatedCredits,
+    }) => {
+      mockClassifier(classification);
       const actor = await autoActor();
       if (!actor.orgId) {
         throw new Error("Expected the actor's workspace");
@@ -152,7 +180,7 @@ describe("chat thread run estimates", () => {
       );
 
       const run = await fixture.sendChatRun(actor, {
-        prompt: "Draw three watercolor foxes",
+        prompt,
         model: null,
       });
 
@@ -164,11 +192,11 @@ describe("chat thread run estimates", () => {
         runs: [
           {
             runId: run.runId,
-            kind: "image",
+            kind: classification.kind,
             pages: null,
-            images: 3,
-            estimatedSeconds: 120,
-            estimatedCredits: 315,
+            images,
+            estimatedSeconds,
+            estimatedCredits,
           },
         ],
       });

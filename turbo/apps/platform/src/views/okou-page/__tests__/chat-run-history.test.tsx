@@ -1,3 +1,5 @@
+import { chatThreadEstimatesContract } from "@okouai/api-contracts/contracts/chat-threads";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
 import { mockRelayNode } from "../../../__tests__/node-tunnel-fixture.ts";
 import userEvent from "@testing-library/user-event";
@@ -132,6 +134,49 @@ test("chat-run-history-003 an active answer has one work label and thinking cont
     expect(within(pane).getAllByText(/^Working for /)).toHaveLength(1);
   });
   expect(historyControls(pane)).toHaveLength(0);
+});
+test("an active image run preserves the half-minute estimate", async () => {
+  const runId = crypto.randomUUID();
+  createChatRunFixtures(context).installRunChat({
+    chatEvents: [
+      input(
+        runId,
+        1,
+        "Draw a watercolor fox",
+        new Date(now() - 30_000).toISOString(),
+      ),
+      output(
+        runId,
+        2,
+        "Choosing a palette",
+        new Date(now() - 20_000).toISOString(),
+      ),
+    ],
+    activeRunIds: [runId],
+  });
+  context.mocks.api(chatThreadEstimatesContract.read, ({ respond }) => {
+    return respond(200, {
+      runs: [
+        {
+          runId,
+          kind: "image",
+          pages: null,
+          images: 1,
+          estimatedSeconds: 150,
+          estimatedCredits: 115,
+        },
+      ],
+    });
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.RunEstimate]: true },
+  });
+  await expect(
+    screen.findByText(/about 2\.5 min expected/u),
+  ).resolves.toBeInTheDocument();
 });
 test("live work history expands inline even when diagnostics are unavailable", async () => {
   const run = crypto.randomUUID();
