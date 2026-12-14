@@ -54,8 +54,9 @@ const scenarios = {
   elicitation: {
     frame: '[data-testid="elicitation-action-card"]',
     pending: '[data-testid="elicitation-action-card"] form[aria-busy="true"]',
+    // Submit can still be disabled when a required choice has no selection.
     ready:
-      '[data-testid="elicitation-action-card"] button[type="submit"]:enabled, [data-testid="elicitation-action-card-submitted"]',
+      '[data-testid="elicitation-action-card"] form[aria-busy="false"]:has(button:enabled), [data-testid="elicitation-action-card-submitted"]',
     request:
       /^\/api\/chat-threads\/[0-9a-f-]{36}\/inputs\/[0-9a-f-]{36}\/status$/u,
   },

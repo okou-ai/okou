@@ -1,5 +1,47 @@
 # Changelog
 
+## [11.23.0](https://github.com/okou-ai/okou/compare/cli-v11.22.3...cli-v11.23.0) (2026-12-14)
+
+
+### Features
+
+* show workflow recap cards in chat and workflow details ([#56200](https://github.com/okou-ai/okou/issues/56200)) ([8ff091b](https://github.com/okou-ai/okou/commit/8ff091bc2a193344b141b06f4c6f679ea6aec8b5))
+
+
+### Refactoring
+
+* retire the node tunnel loopback transport ([#56235](https://github.com/okou-ai/okou/issues/56235)) ([a5b4b3f](https://github.com/okou-ai/okou/commit/a5b4b3f1e7af106a7b1d621c974162d1187d1e99))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.38.0
+    * @okouai/core bumped to 8.962.0
+    * @okouai/pi-agent-runtime bumped to 1.55.21
+
+## [11.22.3](https://github.com/okou-ai/okou/compare/cli-v11.22.2...cli-v11.22.3) (2026-12-14)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.37.0
+    * @okouai/core bumped to 8.961.0
+    * @okouai/pi-agent-runtime bumped to 1.55.20
+
+## [11.22.2](https://github.com/okou-ai/okou/compare/cli-v11.22.1...cli-v11.22.2) (2026-12-14)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/core bumped to 8.960.0
+    * @okouai/pi-agent-runtime bumped to 1.55.19
+
 ## [11.22.1](https://github.com/okou-ai/okou/compare/cli-v11.22.0...cli-v11.22.1) (2026-12-14)
 
 

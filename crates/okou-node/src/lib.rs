@@ -5,6 +5,8 @@ pub mod config;
 pub mod directories;
 #[cfg(target_os = "macos")]
 pub mod exception_ports;
+pub mod instance;
+pub mod manager;
 pub mod node;
 pub mod pipe_host;
 

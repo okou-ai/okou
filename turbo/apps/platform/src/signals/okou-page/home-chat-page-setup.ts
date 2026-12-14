@@ -32,7 +32,7 @@ import {
 import { i18n } from "../../i18n/index.ts";
 import { setAgentPhoneConnectDialogOpen$ } from "./agentphone.ts";
 
-const restoreMarketingWorkspaceDraft$ = command(
+const restoreHandoffWorkspaceDraft$ = command(
   async (
     { get, set },
     workspaceDraft: WorkspaceDraftEntry,
@@ -101,7 +101,7 @@ export const setupHomeChatPage$ = command(
     const params = get(searchParams$);
     const prompt = params.get("handoff") ? null : params.get("prompt");
     if (params.get("handoff")) {
-      await set(restoreMarketingWorkspaceDraft$, workspaceDraft, signal);
+      await set(restoreHandoffWorkspaceDraft$, workspaceDraft, signal);
     }
     const queue = params.get("queue");
     if (workspaceDraft && !prompt && !params.get("handoff")) {

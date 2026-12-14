@@ -5,6 +5,13 @@ export const apiTestRewardCatalog = Object.freeze({
     okou_reward_catalog: "1",
     catalog_version: "v1",
     validity_days: "7",
+    task_limits: JSON.stringify({
+      connector: 10,
+      invite: 15,
+      slack: 1,
+      workflow: 1,
+      imessage: 1,
+    }),
     connector_credits: "100",
     slack_credits: "2000",
     imessage_credits: "1000",

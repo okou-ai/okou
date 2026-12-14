@@ -403,6 +403,8 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
 
                     override suspend fun send(id: String) = error("unused")
 
+                    override suspend fun sendBatch(ids: List<String>) = error("unused")
+
                     override suspend fun delete(id: String) = error("unused")
                 }
             val mail = MailDraftModel(mailService, switches, { throw it })
@@ -473,6 +475,8 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
                         ) = error("unused")
 
                         override suspend fun send(id: String) = error("unused")
+
+                        override suspend fun sendBatch(ids: List<String>) = error("unused")
 
                         override suspend fun delete(id: String) = error("unused")
                     }

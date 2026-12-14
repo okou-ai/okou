@@ -75,6 +75,7 @@ import { cronBrowserReconcileRoutes } from "./routes/cron-browser-reconcile";
 import { cronCleanupSandboxesRoutes } from "./routes/cron-cleanup-sandboxes";
 import { cronCleanupXResourceReadsRoutes } from "./routes/cron-cleanup-x-resource-reads";
 import { cronCompactChatThreadSnapshotsRoutes } from "./routes/cron-compact-chat-thread-snapshots";
+import { cronRunEstimatesRoutes } from "./routes/cron-run-estimates";
 import { cronCompactUsageEventsRoutes } from "./routes/cron-compact-usage-events";
 import { cronPhoneUseCleanupRoutes } from "./routes/cron-phone-use-cleanup";
 import { cronConnectorCatalogRoutes } from "./routes/cron-connector-catalog";
@@ -87,7 +88,7 @@ import { cronCleanupBackgroundJobsRoutes } from "./routes/cron-cleanup-backgroun
 import { cronProcessBackgroundJobsRoutes } from "./routes/cron-process-background-jobs";
 import { cronCheckMailBouncesRoutes } from "./routes/cron-check-mail-bounces";
 import { cronProcessGmailSendQueueRoutes } from "./routes/cron-process-gmail-send-queue";
-import { cronProcessMarketingRewardJobsRoutes } from "./routes/cron-process-marketing-reward-jobs";
+import { cronProcessGetStartedTasksRoutes } from "./routes/cron-process-get-started-tasks";
 import { cronProcessUserExportsRoutes } from "./routes/cron-process-user-exports";
 import { cronReconcileImageGenerationsRoutes } from "./routes/cron-reconcile-image-generations";
 import { cronProcessUsageEventsRoutes } from "./routes/cron-process-usage-events";
@@ -277,7 +278,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...cronProcessBackgroundJobsRoutes,
   ...cronCheckMailBouncesRoutes,
   ...cronProcessGmailSendQueueRoutes,
-  ...cronProcessMarketingRewardJobsRoutes,
+  ...cronProcessGetStartedTasksRoutes,
   ...cronProcessUserExportsRoutes,
   ...cronCleanupBackgroundJobsRoutes,
   ...cronReconcileImageGenerationsRoutes,
@@ -311,6 +312,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...cronSnapshotChatEventsRoutes,
   ...cronRetainChatEventsRoutes,
   ...cronCompactUsageEventsRoutes,
+  ...cronRunEstimatesRoutes,
   ...cronCleanupSandboxesRoutes,
   ...cronCleanupXResourceReadsRoutes,
   ...cronConnectorCatalogRoutes,

@@ -654,9 +654,9 @@ const completeOAuthCallback$ = command(
       );
     }
 
-    if (result.marketingRewardEventId) {
+    if (result.getStartedTaskEventId) {
       waitUntil(
-        set(refreshGetStartedTask$, result.marketingRewardEventId, signal),
+        set(refreshGetStartedTask$, result.getStartedTaskEventId, signal),
       );
     }
     args.diagnostics.stage = "link_github_integration";
@@ -746,9 +746,9 @@ const completeOpenIdCallback$ = command(
       );
     }
 
-    if (result.marketingRewardEventId) {
+    if (result.getStartedTaskEventId) {
       waitUntil(
-        set(refreshGetStartedTask$, result.marketingRewardEventId, signal),
+        set(refreshGetStartedTask$, result.getStartedTaskEventId, signal),
       );
     }
     await set(

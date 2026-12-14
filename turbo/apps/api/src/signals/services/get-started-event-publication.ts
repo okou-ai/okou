@@ -1,17 +1,14 @@
 import { getStartedTaskFacts } from "@okouai/db/schema/get-started-task";
 import { sql, type SQL } from "drizzle-orm";
 import type {
-  MarketingRewardLinkEvent,
-  MarketingRewardInvitationEvent,
-  MarketingRewardOAuthEvent,
-  MarketingRewardSourceEvent,
-} from "../../lib/marketing-reward-events";
-
-export const MARKETING_REWARD_EVENT_JOB_KIND = "marketing-reward-source-event";
-export const MARKETING_REWARD_WORKFLOW_EVENT_HANDLER_VERSION = 4;
+  GetStartedTaskLinkEvent,
+  GetStartedTaskInvitationEvent,
+  GetStartedTaskOAuthEvent,
+  GetStartedTaskSourceEvent,
+} from "../../lib/get-started-task-events";
 
 function sourceEventInsert(
-  event: Pick<MarketingRewardSourceEvent, "id" | "orgId" | "userId">,
+  event: Pick<GetStartedTaskSourceEvent, "id" | "orgId" | "userId">,
   input: SQL,
   acceptedConnection: SQL,
 ): SQL {
@@ -26,8 +23,8 @@ function sourceEventInsert(
 }
 
 /** The owning OAuth statement supplies only its actually accepted account IDs. */
-export function marketingRewardOAuthEventInsert(
-  event: Omit<MarketingRewardOAuthEvent, "version" | "type" | "connectionId">,
+export function getStartedTaskOAuthEventInsert(
+  event: Omit<GetStartedTaskOAuthEvent, "version" | "type" | "connectionId">,
   acceptedConnection: SQL,
 ): SQL {
   const input = { version: 1, type: "connector.oauth-authorized", ...event };
@@ -38,9 +35,9 @@ export function marketingRewardOAuthEventInsert(
   );
 }
 
-/** Version 2 is invisible to outgoing cron readers that only accept OAuth. */
-export function marketingRewardLinkEventInsert(
-  event: Omit<MarketingRewardLinkEvent, "version" | "linkId" | "workspaceId">,
+/** Record the identity or workspace accepted by the link operation. */
+export function getStartedTaskLinkEventInsert(
+  event: Omit<GetStartedTaskLinkEvent, "version" | "linkId" | "workspaceId">,
   acceptedSource: SQL,
 ): SQL {
   const input = {
@@ -64,9 +61,9 @@ export function marketingRewardLinkEventInsert(
 }
 
 /** Copy attribution from the winning persisted transition, never caller fields. */
-export function marketingRewardInvitationEventInsert(
+export function getStartedTaskInvitationEventInsert(
   event: Pick<
-    MarketingRewardInvitationEvent,
+    GetStartedTaskInvitationEvent,
     "id" | "environment" | "type" | "occurredAt"
   >,
   acceptedSource: SQL,

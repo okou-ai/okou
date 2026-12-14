@@ -157,6 +157,80 @@ test("inline elicitation card validates required fields and submits accept inten
   expect(queryButton("Submit", card)).toBeNull();
 });
 
+test("a negative choice is editable until Submit and sends its original value as an answer", async () => {
+  const requestId = crypto.randomUUID();
+  const url = buildElicitationActionUrl({
+    origin: ORIGIN,
+    requestId,
+    threadId: RUN_THREAD_ID,
+    payload: {
+      v: 1,
+      source: "google-workspace",
+      message: "Allow access to this file?",
+      requestedSchema: {
+        type: "object",
+        properties: {
+          approval_choice: {
+            type: "string",
+            title: "Access",
+            enum: ["ALLOW_ONCE", "ALLOW_RESOURCE_ALWAYS", "DENY_ONCE"],
+            enumNames: ["Allow once", "Always allow this file", "Don't allow"],
+          },
+        },
+        required: ["approval_choice"],
+      },
+    },
+  });
+  mockElicitationReceipt(requestId);
+  const sent = context.mocks.deferred<CallbackReceipt>();
+  await openChatWithAssistantText(url, (body) => {
+    sent.resolve(body);
+  });
+
+  const card = await screen.findByTestId("elicitation-action-card");
+  const view = within(card);
+  await findEnabledButton("Decline to answer", card);
+  expect(queryButton("Submit", card)).toBeDisabled();
+  click(view.getByText("Always allow this file"));
+  await findEnabledButton("Submit", card);
+  click(view.getByText("Don't allow"));
+  expect(sent.settled()).toBeFalsy();
+  click(await findEnabledButton("Submit", card));
+  const receipt = await sent.promise;
+  expect(receipt.prompt).toContain(
+    `{"elicitationId":"${requestId}","action":"accept","content":{"approval_choice":"DENY_ONCE"}}`,
+  );
+  await expectSubmitted(view);
+});
+
+test("cancel request omits the draft, bypasses validation and uses the original event ID", async () => {
+  const requestId = crypto.randomUUID();
+  const url = buildElicitationActionUrl({
+    origin: ORIGIN,
+    requestId,
+    threadId: RUN_THREAD_ID,
+    payload: googleApprovalPayload(),
+  });
+  mockElicitationReceipt(requestId);
+  const sent = context.mocks.deferred<CallbackReceipt>();
+  await openChatWithAssistantText(url, (body) => {
+    sent.resolve(body);
+  });
+  const card = await screen.findByTestId("elicitation-action-card");
+  const view = within(card);
+  const cancel = await findEnabledButton("Cancel request", card);
+  await fill(view.getByLabelText("Optional note"), "unfinished draft");
+  click(cancel);
+  const receipt = await sent.promise;
+  expect(receipt.clientEventId).toBe(requestId);
+  expect(receipt.prompt).toContain(
+    `{"elicitationId":"${requestId}","action":"cancel"}`,
+  );
+  expect(receipt.prompt).not.toContain("unfinished draft");
+  await expectSubmitted(view);
+  expect(queryButton("Cancel request", card)).toBeNull();
+});
+
 test("inline elicitation card submits decline intent without requiring form inputs and clears validation errors immediately", async () => {
   const requestId = crypto.randomUUID();
   const actionUrl = buildElicitationActionUrl({
@@ -196,7 +270,7 @@ test("inline elicitation card submits decline intent without requiring form inpu
   click(await findEnabledButton("Submit", card));
   await view.findByText("This field is required");
 
-  const declineButton = await findEnabledButton("Decline", card);
+  const declineButton = await findEnabledButton("Decline to answer", card);
   click(declineButton);
   expect(view.queryByText("This field is required")).toBeNull();
 
@@ -379,7 +453,8 @@ test.each(["feature-disabled", "receipt-not-found"] as const)(
     expect(queryAllByRoleFast("radio", card)).toHaveLength(0);
     expect(within(card).queryByRole("textbox")).toBeNull();
     expect(queryButton("Submit", card)).toBeNull();
-    expect(queryButton("Decline", card)).toBeNull();
+    expect(queryButton("Decline to answer", card)).toBeNull();
+    expect(queryButton("Cancel request", card)).toBeNull();
   },
 );
 
@@ -451,7 +526,8 @@ test("standalone elicitation page renders read-only answered state when request 
     "false",
   );
   expect(queryButton("Submit", card)).toBeNull();
-  expect(queryButton("Decline", card)).toBeNull();
+  expect(queryButton("Decline to answer", card)).toBeNull();
+  expect(queryButton("Cancel request", card)).toBeNull();
 });
 
 test("standalone elicitation page renders not found when thread is unauthorized", async () => {
@@ -609,6 +685,7 @@ test("duplicate inline confirmation-only elicitation cards share in-flight guard
     })
     .toBe(1);
   expect(queryButton("Decline", firstCard)).toBeDisabled();
+  expect(queryButton("Cancel request", firstCard)).toBeDisabled();
 
   sendGate.resolve();
 
@@ -674,7 +751,11 @@ test("inline elicitation card renders select dropdown for more than five options
   expect(secondView.getByText("Select an option")).toBeInTheDocument();
   click(secondView.getByLabelText("Region"));
   click(await screen.findByText("Asia Pacific (Tokyo)"));
+  expect(secondView.getByLabelText("Region")).toHaveTextContent(
+    "Asia Pacific (Tokyo)",
+  );
   click(secondView.getByText("Canary 10%"));
+  expect(sent.settled()).toBeFalsy();
   click(await findEnabledButton("Submit", secondCard));
 
   const receipt = await sent.promise;
@@ -683,6 +764,9 @@ test("inline elicitation card renders select dropdown for more than five options
   expect(receipt.prompt).toContain('"mode":"canary"');
   await expectSubmitted(within(cards[0]!));
   await expectSubmitted(secondView);
+  expect(secondView.getByLabelText("Region")).toHaveTextContent(
+    "Select an option",
+  );
 });
 
 test("inline elicitation card recovers from initial receipt load failure, ignores IME Enter keyCode 229, and keeps fields mounted when answered", async () => {
@@ -741,10 +825,19 @@ test("inline elicitation card skips receipt fetch when answered in loaded transc
     payload: {
       v: 1,
       title: "Second approval",
-      message: "Confirm deploying from another tab?",
+      message: "Choose a deployment region and project.",
       requestedSchema: {
         type: "object",
-        properties: {},
+        properties: {
+          region: {
+            type: "string",
+            title: "Region",
+            enum: ["Sydney", "Tokyo", "Paris", "London", "Seoul", "Dublin"],
+            default: "Paris",
+          },
+          project: { type: "string", title: "Project" },
+        },
+        required: ["region", "project"],
       },
     },
   });
@@ -809,18 +902,31 @@ test("inline elicitation card skips receipt fetch when answered in loaded transc
   // First card is already answered in transcript -> rendered submitted with zero status fetch.
   await expectSubmitted(within(firstCard));
   expect(queryButton("Submit", firstCard)).toBeNull();
-  await findEnabledButton("Submit", secondCard);
+  const secondView = within(secondCard);
+  click(await findEnabledButton("Submit", secondCard));
+  await expect(secondView.findByRole("alert")).resolves.toHaveTextContent(
+    "This field is required",
+  );
+  click(secondView.getByLabelText("Region"));
+  await expect(screen.findByRole("listbox")).resolves.toBeInTheDocument();
 
   // Simulate submission from another tab (e.g. standalone /elicitation/:id) arriving over Ably.
   events.push(
     promptEvent({
       id: pendingId,
       seqId: 6,
-      text: 'Submitted response for "Second approval".',
+      text: 'Submitted response for "Second approval": Region: Tokyo; Project: Portal.',
     }),
   );
   publishRunUpdate(RUN_THREAD_ID);
 
-  await expectSubmitted(within(secondCard));
+  await expectSubmitted(secondView);
+  expect(screen.queryByRole("listbox")).toBeNull();
+  expect(secondView.getByLabelText("Region")).toBeDisabled();
+  expect(secondView.queryByRole("alert")).toBeNull();
+  expect(secondView.getByLabelText("Project")).not.toHaveAttribute(
+    "aria-invalid",
+    "true",
+  );
   expect(queryButton("Submit", secondCard)).toBeNull();
 });

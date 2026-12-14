@@ -372,13 +372,13 @@
       },
       "navigation": {
         "artifacts": "成果",
-        "audit": "稽核",
         "connectors": "連接器",
         "settings": "設定",
         "workflows": "工作流",
         "works": "{{assistantName}} 的工作渠道"
       },
       "rail": {
+        "audit": "稽核",
         "workflows": "工作流",
         "works": "渠道"
       },
@@ -879,7 +879,6 @@
       "eventId": "事件 ID",
       "exitCode": "結束碼",
       "expiresAt": "有效期至 {{date}}",
-      "filterByRun": "依此 Run 篩選活動",
       "occurredAt": "發生時間",
       "operation": "操作",
       "permission": "權限",
@@ -914,21 +913,6 @@
       "conversation": "對話 {{id}}",
       "remoteDevice": "遠端裝置"
     },
-    "filters": {
-      "allActors": "全部操作者",
-      "allEvents": "全部事件",
-      "allResources": "全部資源",
-      "allResults": "全部結果",
-      "anyTime": "全部時間",
-      "clearRunFilter": "清除 Run 篩選",
-      "clearThreadFilter": "清除對話篩選",
-      "deletedResourceOption": "{{name}}（已刪除）",
-      "refresh": "重新整理紀錄",
-      "runChip": "Run {{id}}",
-      "showFilters": "篩選",
-      "threadChip": "對話 {{id}}",
-      "typeAriaLabel": "稽核類型"
-    },
     "inspectEventAriaLabel": "{{resource}} 上的{{event}}",
     "outcomes": {
       "denied": "已拒絕",
@@ -936,7 +920,7 @@
       "success": "成功"
     },
     "pagination": {
-      "loading": "正在載入符合的活動",
+      "loading": "正在載入事件…",
       "next": "下一頁",
       "previous": "上一頁",
       "rows": "每頁",
@@ -949,31 +933,19 @@
       "deny": "拒絕"
     },
     "states": {
-      "clearFilters": "清除篩選",
-      "emptyDescription": "你的連接器與遠端裝置活動將顯示於此。",
+      "emptyDescription": "這裡會顯示帳號變更，以及連接器和遠端裝置的存取權限記錄。",
       "emptyFooter": "無結果",
-      "emptyTitle": "尚無活動紀錄",
-      "errorDescription": "請重試載入活動，目前篩選條件會保留。",
-      "errorFooter": "活動暫時無法使用",
-      "errorTitle": "無法載入活動",
-      "loadingFooter": "正在載入活動…",
-      "loadingHeader": "你的活動",
-      "noResultsTitle": "沒有符合的活動",
+      "emptyTitle": "尚無安全事件",
+      "errorDescription": "請重試以載入日誌。",
+      "errorFooter": "日誌無法使用",
+      "errorTitle": "無法載入安全稽核日誌",
+      "loadingFooter": "正在載入事件…",
+      "noResultsTitle": "沒有符合的事件",
+      "showAll": "查看所有安全事件",
       "tryAgain": "重試",
       "viewConnectors": "檢視連接器"
     },
-    "tabs": {
-      "all": "全部活動",
-      "connectors": "連接器",
-      "remoteDevices": "遠端裝置"
-    },
-    "timeRanges": {
-      "any": "全部時間",
-      "last24Hours": "過去 24 小時",
-      "last30Days": "過去 30 天",
-      "last7Days": "過去 7 天"
-    },
-    "title": "活動紀錄"
+    "title": "安全稽核日誌"
   },
   "auth": {
     "documentTitles": {
@@ -2029,8 +2001,10 @@
     },
     "documentTitle": "聊天",
     "elicitation": {
+      "cancelRequest": "取消請求",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "拒絕",
+      "declineAnswer": "拒絕回答",
       "defaultTitle": "需要操作",
       "loadFailed": "無法載入此請求。",
       "openConversation": "開啟對話",
@@ -2510,14 +2484,8 @@
       },
       "estimate": {
         "credits": "{{credits}} 積分",
-        "details": "任務詳情",
         "duration": "預計 {{duration}}",
-        "elapsed": "已用時間",
-        "minutes": "{{range}} 分鐘",
-        "takingLonger": "這次內容比較多，正在認真打磨，請再稍等一下",
-        "title": "任務預估",
-        "totalCredits": "預計積分",
-        "totalTime": "預計總耗時"
+        "minutes": "{{range}} 分鐘"
       },
       "expandWorkHistory": "展開工作記錄",
       "fastModelName": "{{model}}快速模式",
@@ -5215,6 +5183,7 @@
     "release": "停止控制",
     "retry": "重新連線",
     "sent": "已傳送",
+    "setupGuide": "如何在 macOS 或 Linux 上啟用 VNC",
     "signInTo": "登入 {{name}}",
     "stats": "連線統計",
     "title": "遠端桌面",
@@ -5230,6 +5199,7 @@
     "accessOff": "存取已關閉",
     "accessScope": "撤銷後，所有聊天都無法建立新連線。現有 WebRTC 直連可能持續。",
     "accessUntil": "至 {{time}}",
+    "addNode": "新增節點",
     "agentAccess": "Agent 存取權限",
     "allowDuration": "允許 {{duration}}",
     "allowOneHour": "允許 1 小時",
@@ -5246,6 +5216,8 @@
     "connections": "連線",
     "continuationFailed": "已授權存取裝置。任務未能繼續。",
     "continueTask": "繼續任務",
+    "copyCommand": "複製指令",
+    "dashboard": "儀表板",
     "deleteDescription": "此操作將永久刪除這部裝置及其所有連線。",
     "deleteDevice": "刪除裝置",
     "deleteTitle": "刪除「{{device}}」？",
@@ -5258,7 +5230,9 @@
     "lastSeen": "上次上線 {{time}}",
     "latencyHelp": "這台電腦與 Okou 訊息服務之間的往返時間，數值越小越快。",
     "latencyMs": "{{ms}} ms",
+    "linux": "Linux",
     "loadFailed": "無法載入遠端裝置。",
+    "mac": "Mac",
     "macAccessScope": "授權適用於你的所有聊天。Agent 可以執行指令、存取檔案和網路、控制這部 Mac 並查看資源用量。",
     "manage": "管理裝置",
     "managedHelp": "授權僅適用於你在各個對話中的 Agent。檔案傳輸需要同時允許命令和檔案。命令本身也能存取本機資料和網路。",
@@ -5299,6 +5273,7 @@
     "title": "遠端裝置",
     "unavailable": "此裝置無法使用。",
     "usage": {
+      "browser": "瀏覽器",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU 使用率",
       "diskUsed": "已用磁碟",
@@ -6797,6 +6772,7 @@
       "openPrivateCopy": "開啟私有副本",
       "overridden": "已使用你的私有版本",
       "overrideHelp": "/{{name}} 使用你的私有副本。你正在查看共用定義。",
+      "recapVisualization": "視覺化",
       "sharedWith": "與 {{workspace}} 共用",
       "usedFor": "用於 /{{name}}"
     }

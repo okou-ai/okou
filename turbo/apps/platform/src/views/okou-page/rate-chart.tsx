@@ -7,12 +7,14 @@ export function RateChart({
   formatRate,
   color = "text-primary",
   compact = false,
+  showScale = true,
 }: {
   readonly points: readonly number[];
   readonly label: string;
   readonly formatRate: (rate: number) => string;
   readonly color?: string;
   readonly compact?: boolean;
+  readonly showScale?: boolean;
 }) {
   const { t } = useTranslation();
   const current = points.at(-1);
@@ -41,11 +43,14 @@ export function RateChart({
         role="img"
         aria-label={label}
         viewBox={`-4 0 240 ${height}`}
+        preserveAspectRatio={compact ? "none" : undefined}
+        height={compact ? height : undefined}
         className={`w-full ${color}`}
       >
         <path
           d={`M0 5H232 M0 ${height / 2}H232 M0 ${baseline}H232`}
           className="stroke-border"
+          vectorEffect="non-scaling-stroke"
           strokeDasharray="3 3"
         />
         <polygon
@@ -57,32 +62,42 @@ export function RateChart({
           points={line}
           fill="none"
           stroke="currentColor"
+          vectorEffect="non-scaling-stroke"
           strokeWidth="1.75"
           strokeLinejoin="round"
           strokeLinecap="round"
         />
-        <circle cx="232" cy={y(current)} r="3" fill="currentColor" />
+        {/* A round line cap keeps the marker circular as the chart stretches. */}
+        <path
+          d={`M232 ${y(current)}h0`}
+          stroke="currentColor"
+          vectorEffect={compact ? "non-scaling-stroke" : undefined}
+          strokeWidth="6"
+          strokeLinecap="round"
+        />
       </svg>
-      <div className="flex justify-between text-xs text-muted-foreground">
-        <span>
-          {t(($) => {
-            return $.agentContext.secondsAgo;
-          })}
-        </span>
-        <span>
-          {t(
-            ($) => {
-              return $.agentContext.peak;
-            },
-            { rate: formatRate(peak) },
-          )}
-        </span>
-        <span>
-          {t(($) => {
-            return $.agentContext.now;
-          })}
-        </span>
-      </div>
+      {showScale && (
+        <div className="flex justify-between text-xs text-muted-foreground">
+          <span>
+            {t(($) => {
+              return $.agentContext.secondsAgo;
+            })}
+          </span>
+          <span>
+            {t(
+              ($) => {
+                return $.agentContext.peak;
+              },
+              { rate: formatRate(peak) },
+            )}
+          </span>
+          <span>
+            {t(($) => {
+              return $.agentContext.now;
+            })}
+          </span>
+        </div>
+      )}
     </div>
   );
 }

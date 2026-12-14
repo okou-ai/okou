@@ -3,6 +3,10 @@
 
 export const clientDescriptorManifest = [
   {
+    module: "acquisition-events",
+    contracts: ["acquisitionEventsContract"],
+  },
+  {
     module: "android-notifications",
     contracts: ["androidNotificationsContract"],
   },
@@ -261,8 +265,8 @@ export const clientDescriptorManifest = [
       "cronPhoneUseCleanupContract",
       "cronProactiveContract",
       "cronProcessBackgroundJobsContract",
+      "cronProcessGetStartedTasksContract",
       "cronProcessGmailSendQueueContract",
-      "cronProcessMarketingRewardJobsContract",
       "cronProcessUsageEventsContract",
       "cronProcessUserExportsContract",
       "cronProjectChatEventSearchContract",
@@ -276,6 +280,7 @@ export const clientDescriptorManifest = [
       "cronRenewGoogleFormsWatchesContract",
       "cronRenewGoogleWorkspaceEventSubscriptionsContract",
       "cronRetainChatEventsContract",
+      "cronRunEstimatesContract",
       "cronSnapshotChatEventsContract",
       "cronSteerRunTimeBudgetContract",
       "cronSyncSkillsContract",
@@ -520,10 +525,6 @@ export const clientDescriptorManifest = [
   {
     module: "mail",
     contracts: ["mailContract"],
-  },
-  {
-    module: "marketing-events",
-    contracts: ["marketingEventsContract"],
   },
   {
     module: "marketing-handoffs",

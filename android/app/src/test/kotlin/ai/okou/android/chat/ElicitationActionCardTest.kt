@@ -17,6 +17,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
@@ -54,6 +56,52 @@ class ElicitationActionCardTest {
     @After
     fun dispose() {
         compose.runOnIdle { store.clear() }
+    }
+
+    @Test
+    fun shortRequiredChoiceCanBeRevisedBeforeSubmittingTheOriginalValue() {
+        val form =
+            elicitationFixtureRequest(
+                """"approval_choice":{"type":"string","title":"File access","enum":["ALLOW_ONCE","ALLOW_RESOURCE_ALWAYS","DENY_ONCE"],"enumNames":["Allow once","Always allow this file","Don't allow"]}""",
+                """"approval_choice"""",
+            )
+        render { ElicitationActionCard(form, "card") }
+        await("Decline to answer")
+        compose.onNodeWithText("Submit").assertIsNotEnabled()
+        compose.onNodeWithText("Always allow this file").performClick()
+        compose.onNodeWithText("Don't allow").performClick().assertIsSelected()
+        compose.runOnIdle { assertTrue(api.writes.isEmpty()) }
+        compose.onNodeWithText("Submit").performClick()
+        await("Response submitted")
+        compose.runOnIdle {
+            val prompt = api.writes.single().prompt.orEmpty()
+            assertTrue(
+                prompt.contains(""""action":"accept","content":{"approval_choice":"DENY_ONCE"}"""),
+            )
+        }
+    }
+
+    @Test
+    fun cancellingARequestOmitsTheSelectedDefaultAndKeepsTheOriginalEventId() {
+        val form =
+            elicitationFixtureRequest(
+                """"region":{"type":"string","oneOf":[{"const":"eu","title":"Europe"},{"const":"us","title":"United States"}],"default":"eu"}""",
+                """"region"""",
+            )
+        render { ElicitationActionCard(form, "card") }
+        await("Cancel request")
+        compose.onNodeWithText("Europe").assertIsSelected()
+        compose.onNodeWithText("Cancel request").performClick()
+        await("Response submitted")
+        compose.runOnIdle {
+            val sent = api.writes.single()
+            assertEquals(form.requestId, sent.clientEventId)
+            assertTrue(
+                sent.prompt
+                    .orEmpty()
+                    .contains("""{"elicitationId":"${form.requestId}","action":"cancel"}"""),
+            )
+        }
     }
 
     @Test

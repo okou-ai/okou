@@ -558,7 +558,7 @@ function createPickObjects() {
       { set },
       claim: LeasedThreadClaim,
       searchAtDispatch: boolean,
-      marketingRewardEventId: string | null | undefined,
+      getStartedTaskEventId: string | null | undefined,
       signal: AbortSignal,
     ) => {
       // A standalone pick publishes its own committed claim or rejection.
@@ -575,8 +575,8 @@ function createPickObjects() {
           ),
         );
       }
-      if (marketingRewardEventId) {
-        waitUntil(set(refreshGetStartedTask$, marketingRewardEventId, signal));
+      if (getStartedTaskEventId) {
+        waitUntil(set(refreshGetStartedTask$, getStartedTaskEventId, signal));
       }
     },
   );
@@ -656,7 +656,7 @@ function createPickObjects() {
           scheduleClaimEffects$,
           claim,
           resolveFirstPostHandoff !== undefined,
-          pending?.marketingRewardEventId,
+          pending?.getStartedTaskEventId,
           signal,
         );
         if (!admitted || !pending) {

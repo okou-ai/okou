@@ -1,18 +1,19 @@
 name: Publish Presentation Template Archives
 
-run-name: Publish ${{ inputs.format }} Template-artifact/main presentation archives by @${{ github.actor }}
+run-name: Publish ${{ inputs.format }} Template-artifact/main template archives by @${{ github.actor }}
 
 on:
   workflow_dispatch:
     inputs:
       format:
-        description: Presentation archive format
+        description: Template archive family (website publishes digest-pinned archives without HEADs)
         type: choice
         required: true
         default: html
         options:
           - html
           - pptx
+          - website
       initialize_missing_heads:
         description: Allow first-time PPTX resource HEAD creation
         type: boolean
@@ -55,7 +56,8 @@ jobs:
           case "$PRESENTATION_OUTPUT_FORMAT" in
             html) source_directory=Template-Presentation ;;
             pptx) source_directory=Template-Presentation-Native ;;
-            *) echo "::error::Unsupported presentation output format."; exit 1 ;;
+            website) source_directory=Template-Website ;;
+            *) echo "::error::Unsupported template archive format."; exit 1 ;;
           esac
           case "$PRESENTATION_INITIALIZE_MISSING_HEADS" in
             true|false) ;;
@@ -128,6 +130,7 @@ jobs:
           cp .github/scripts/release/publish-presentation-template-archives.mjs "$release_dir/"
           cp .github/scripts/release/presentation-template-release.json "$release_dir/"
           cp .github/scripts/release/presentation-template-release-pptx.json "$release_dir/"
+          cp .github/scripts/release/website-template-release.json "$release_dir/"
           cp -R .github/scripts/release/presentation-template-release "$release_dir/"
           cd "$release_dir"
           npm init --yes >/dev/null
@@ -212,6 +215,7 @@ jobs:
           cp .github/scripts/release/publish-presentation-template-archives.mjs "$release_dir/"
           cp .github/scripts/release/presentation-template-release.json "$release_dir/"
           cp .github/scripts/release/presentation-template-release-pptx.json "$release_dir/"
+          cp .github/scripts/release/website-template-release.json "$release_dir/"
           cp -R .github/scripts/release/presentation-template-release "$release_dir/"
           cd "$release_dir"
           npm init --yes >/dev/null

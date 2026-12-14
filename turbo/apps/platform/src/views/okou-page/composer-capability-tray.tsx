@@ -281,12 +281,12 @@ function CapabilityTabs({
  * in Dark, where the ink is light.
  */
 export function CapabilityTray(props: CapabilityTrayProps) {
-  const categories =
-    useLastResolved(featureSwitches$)?.[
-      FeatureSwitchKey.ComposerTrayCategories
-    ] === true;
-  return categories ? (
-    <KindTabsTray {...props} />
+  const switches = useLastResolved(featureSwitches$);
+  return switches?.[FeatureSwitchKey.ComposerTrayCategories] ? (
+    <KindTabsTray
+      {...props}
+      websiteCategories={switches[FeatureSwitchKey.ComposerWebsiteCategories]}
+    />
   ) : (
     <CapabilityTabsTray {...props} />
   );
@@ -392,15 +392,15 @@ function CapabilityTabsTray({
  * panel's top edge or from the foot of that line, never from a strip of empty
  * tint below it (see `CapabilityTrayBody`). The panel clips to its own
  * corners, so a cover scrolled into a rounded corner follows the curve.
- * Document and Website narrow their choices from a line of their own
- * categories.
+ * Document and, when enabled, Website have their own category filters.
  */
 function KindTabsTray({
   signals,
   selected,
   closeButton,
   className,
-}: CapabilityTrayProps) {
+  websiteCategories,
+}: CapabilityTrayProps & { readonly websiteCategories: boolean }) {
   const offered = useGet(signals.taskChips.home.kindTabs$);
   const kinds = useTrayKinds(signals, selected);
   const titled = !offered || kinds.tabs === null;
@@ -425,7 +425,7 @@ function KindTabsTray({
       />
     ) : selected === "document" ? (
       <ComposerDocumentTemplateCategories signals={signals} />
-    ) : selected === "website" ? (
+    ) : selected === "website" && websiteCategories ? (
       <ComposerWebsiteExamples signals={signals} />
     ) : (
       <CapabilityChoices

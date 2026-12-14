@@ -50,6 +50,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.MailBounceStatus,
     FeatureSwitchKey.PresentationDeliveryActions,
     FeatureSwitchKey.ToolsSettingsCards,
+    FeatureSwitchKey.WorkflowRecap,
     FeatureSwitchKey.MarkdownFootnotes,
     FeatureSwitchKey.RunEstimate,
   ])("defaults %s to staff and honors Lab overrides", (key) => {
@@ -67,28 +68,6 @@ describe("isFeatureEnabled", () => {
       expect(getAllFeatureStates(context)[key]).toBe(enabled);
     }
   });
-
-  it.each([FeatureSwitchKey.ComposerPlaceholder])(
-    "enables %s for everyone and honors Lab overrides",
-    (key) => {
-      expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("released");
-      for (const identity of [
-        {},
-        { userId: "external-user" },
-        { orgId: "external-org" },
-        { userId: "external-user", orgId: "external-org" },
-        { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" },
-      ]) {
-        expect(isFeatureEnabled(key, identity)).toBe(true);
-        expect(getAllFeatureStates(identity)[key]).toBe(true);
-        for (const enabled of [false, true]) {
-          const context = { ...identity, overrides: { [key]: enabled } };
-          expect(isFeatureEnabled(key, context)).toBe(enabled);
-          expect(getAllFeatureStates(context)[key]).toBe(enabled);
-        }
-      }
-    },
-  );
 
   it("enables three-point timing for everyone and honors personal overrides", () => {
     const key = FeatureSwitchKey.ArtifactThreePointTiming;
@@ -317,9 +296,6 @@ describe("getFeatureSwitchMetadata", () => {
     expect(metadata[FeatureSwitchKey.Banking].rolloutStage).toBe("alpha");
     expect(metadata[FeatureSwitchKey.ChannelAppDownloads].rolloutStage).toBe(
       "beta",
-    );
-    expect(metadata[FeatureSwitchKey.ComposerPlaceholder].rolloutStage).toBe(
-      "released",
     );
   });
 });

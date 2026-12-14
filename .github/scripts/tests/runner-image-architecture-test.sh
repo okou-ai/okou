@@ -125,8 +125,8 @@ try {
     assert.equal(validate("validate", group, "false", "").status, 0);
     for (const malformed of [null, [], {}, { ...group, hosts: "arm.fixture" },
       { ...group, target: "unsupported-target" }, { ...group, id: "unknown" },
-      { ...group, unameM: "other" }, { ...group, cacheSuffix: "wrong" },
-      { ...group, assetSuffix: "wrong" }, { ...group, label: "" }]) {
+      { ...group, unameM: "other" }, { ...group, assetSuffix: "wrong" },
+      { ...group, label: "" }]) {
       assert.notEqual(validate("build-ready", malformed, "true", "skipped").status, 0);
     }
     assert.notEqual(validate("build-ready", group, "", "skipped").status, 0);

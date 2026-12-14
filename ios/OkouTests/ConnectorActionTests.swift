@@ -41,6 +41,7 @@ final class ConnectorActionTests: XCTestCase {
         return ChatHTTPResponse(body: "{\"connectionId\":\"\(FixtureData.accountID)\"}")
       }
       if request.url!.path == "/api/chat/events" {
+        try requireChatEventTarget(request, threadID: FixtureData.threadID)
         struct Body: Decodable { let clientEventId: String }
         let body = try JSONDecoder().decode(Body.self, from: chatRequestBody(request))
         let count = eventIDs.withLock {
@@ -110,7 +111,7 @@ final class ConnectorActionTests: XCTestCase {
             """)
       }
       if request.url!.path == "/api/chat/events" {
-        guard method == "POST" else { throw URLError(.unsupportedURL) }
+        try requireChatEventTarget(request, threadID: FixtureData.threadID)
         XCTAssertTrue(allowed.withLock { $0 })
         let event = try XCTUnwrap(
           JSONSerialization.jsonObject(with: chatRequestBody(request)) as? [String: Any])
@@ -180,6 +181,7 @@ final class ConnectorAuthorizationSessionTests: XCTestCase {
           return ChatHTTPResponse(body: "{\"connectionId\":\"\(FixtureData.accountID)\"}")
         }
         if request.url!.path == "/api/chat/events" {
+          try requireChatEventTarget(request, threadID: FixtureData.threadID)
           struct Body: Decodable { let prompt: String }
           let body = try JSONDecoder().decode(Body.self, from: chatRequestBody(request))
           prompts.withLock { $0.append(body.prompt) }
@@ -275,7 +277,10 @@ final class ConnectorAuthorizationSessionTests: XCTestCase {
         connected.withLock { $0 = true }
         return ChatHTTPResponse(body: "{\"connectionId\":\"\(FixtureData.accountID)\"}")
       }
-      if request.url!.path == "/api/chat/events" { callbacks.withLock { $0 += 1 } }
+      if request.url!.path == "/api/chat/events" {
+        try requireChatEventTarget(request, threadID: FixtureData.threadID)
+        callbacks.withLock { $0 += 1 }
+      }
       return try XCTUnwrap(
         FixtureData.response(request, connected: connected.withLock { $0 }, grantKind: "auth-code"))
     }

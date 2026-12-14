@@ -372,13 +372,13 @@
       },
       "navigation": {
         "artifacts": "アーティファクト",
-        "audit": "監査",
         "connectors": "コネクター",
         "settings": "設定",
         "workflows": "ワークフロー",
         "works": "{{assistantName}}の連携先"
       },
       "rail": {
+        "audit": "監査",
         "workflows": "ワークフロー",
         "works": "連携先"
       },
@@ -879,7 +879,6 @@
       "eventId": "イベント ID",
       "exitCode": "終了コード",
       "expiresAt": "期限: {{date}}",
-      "filterByRun": "この実行でアクティビティを絞り込む",
       "occurredAt": "発生日時",
       "operation": "操作",
       "permission": "権限",
@@ -914,21 +913,6 @@
       "conversation": "会話 {{id}}",
       "remoteDevice": "リモートデバイス"
     },
-    "filters": {
-      "allActors": "すべての実行者",
-      "allEvents": "すべてのイベント",
-      "allResources": "すべてのリソース",
-      "allResults": "すべての結果",
-      "anyTime": "すべての期間",
-      "clearRunFilter": "実行フィルターをクリア",
-      "clearThreadFilter": "会話フィルターをクリア",
-      "deletedResourceOption": "{{name}}（削除済み）",
-      "refresh": "履歴を更新",
-      "runChip": "実行 {{id}}",
-      "showFilters": "フィルター",
-      "threadChip": "会話 {{id}}",
-      "typeAriaLabel": "監査タイプ"
-    },
     "inspectEventAriaLabel": "{{resource}} の {{event}}",
     "outcomes": {
       "denied": "拒否",
@@ -936,7 +920,7 @@
       "success": "成功"
     },
     "pagination": {
-      "loading": "該当するアクティビティを読み込み中",
+      "loading": "イベントを読み込み中…",
       "next": "次へ",
       "previous": "前へ",
       "rows": "表示件数",
@@ -949,31 +933,19 @@
       "deny": "拒否"
     },
     "states": {
-      "clearFilters": "フィルターをクリア",
-      "emptyDescription": "コネクターとリモートデバイスのアクティビティがここに表示されます。",
+      "emptyDescription": "アカウントの変更や、コネクタとリモートデバイスのアクセス権限の記録がここに表示されます。",
       "emptyFooter": "結果なし",
-      "emptyTitle": "アクティビティはまだありません",
-      "errorDescription": "もう一度お試しください。現在のフィルターは保持されています。",
-      "errorFooter": "アクティビティを利用できません",
-      "errorTitle": "アクティビティを読み込めませんでした",
-      "loadingFooter": "アクティビティを読み込み中…",
-      "loadingHeader": "あなたのアクティビティ",
-      "noResultsTitle": "一致するアクティビティがありません",
+      "emptyTitle": "セキュリティイベントはまだありません",
+      "errorDescription": "もう一度お試しください。",
+      "errorFooter": "ログを利用できません",
+      "errorTitle": "セキュリティ監査ログを読み込めませんでした",
+      "loadingFooter": "イベントを読み込み中…",
+      "noResultsTitle": "一致するイベントはありません",
+      "showAll": "すべてのセキュリティイベントを表示",
       "tryAgain": "再試行",
       "viewConnectors": "コネクターを表示"
     },
-    "tabs": {
-      "all": "すべてのアクティビティ",
-      "connectors": "コネクター",
-      "remoteDevices": "リモートデバイス"
-    },
-    "timeRanges": {
-      "any": "すべての期間",
-      "last24Hours": "過去 24 時間",
-      "last30Days": "過去 30 日間",
-      "last7Days": "過去 7 日間"
-    },
-    "title": "アクティビティ履歴"
+    "title": "セキュリティ監査ログ"
   },
   "auth": {
     "documentTitles": {
@@ -2029,8 +2001,10 @@
     },
     "documentTitle": "チャット",
     "elicitation": {
+      "cancelRequest": "リクエストをキャンセル",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "拒否",
+      "declineAnswer": "回答を拒否",
       "defaultTitle": "入力が必要です",
       "loadFailed": "このリクエストを読み込めませんでした。",
       "openConversation": "会話を開く",
@@ -2510,14 +2484,8 @@
       },
       "estimate": {
         "credits": "{{credits}}クレジット",
-        "details": "タスクの詳細",
         "duration": "約{{duration}}",
-        "elapsed": "経過時間",
-        "minutes": "{{range}}分",
-        "takingLonger": "内容が多いため、丁寧に仕上げています。もう少々お待ちください",
-        "title": "タスクの見積もり",
-        "totalCredits": "推定クレジット",
-        "totalTime": "推定所要時間"
+        "minutes": "{{range}}分"
       },
       "expandWorkHistory": "作業履歴を展開",
       "fastModelName": "{{model}} Fast",
@@ -5215,6 +5183,7 @@
     "release": "操作を終了",
     "retry": "再接続",
     "sent": "送信済み",
+    "setupGuide": "macOS または Linux で VNC を設定する",
     "signInTo": "{{name}} にサインイン",
     "stats": "接続統計",
     "title": "リモートデスクトップ",
@@ -5230,6 +5199,7 @@
     "accessOff": "アクセスなし",
     "accessScope": "取り消し後は全チャットで新規アクセスが停止します。既存の WebRTC 接続は続く場合があります。",
     "accessUntil": "{{time}} まで",
+    "addNode": "ノードを追加",
     "agentAccess": "エージェントの権限",
     "allowDuration": "{{duration}} 許可",
     "allowOneHour": "1 時間許可",
@@ -5246,6 +5216,8 @@
     "connections": "接続",
     "continuationFailed": "デバイスへのアクセスは許可されました。タスクを続行できませんでした。",
     "continueTask": "タスクを続行",
+    "copyCommand": "コマンドをコピー",
+    "dashboard": "ダッシュボード",
     "deleteDescription": "このデバイスとすべての接続が完全に削除されます。",
     "deleteDevice": "デバイスを削除",
     "deleteTitle": "{{device}} を削除しますか？",
@@ -5258,7 +5230,9 @@
     "lastSeen": "最終オンライン {{time}}",
     "latencyHelp": "このコンピュータと Okou のメッセージサービス間の往復時間です。値が小さいほど高速です。",
     "latencyMs": "{{ms}} ms",
+    "linux": "Linux",
     "loadFailed": "リモートデバイスを読み込めませんでした。",
+    "mac": "Mac",
     "macAccessScope": "すべてのチャットで、エージェントはコマンドの実行、ファイルとネットワークへのアクセス、このMacの操作、リソース使用状況の確認ができます。",
     "manage": "デバイスを管理",
     "managedHelp": "すべてのチャットで自分のエージェントに適用されます。転送にはコマンドとファイルの両方の許可が必要です。コマンドはローカルデータとネットワークにアクセスできます。",
@@ -5299,6 +5273,7 @@
     "title": "リモートデバイス",
     "unavailable": "このデバイスは利用できません。",
     "usage": {
+      "browser": "ブラウザ",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU 使用率",
       "diskUsed": "ディスク使用量",
@@ -6797,6 +6772,7 @@
       "openPrivateCopy": "非公開コピーを開く",
       "overridden": "自分の非公開版を使用",
       "overrideHelp": "/{{name}} は自分の非公開コピーを使用します。現在表示しているのは共有定義です。",
+      "recapVisualization": "可視化",
       "sharedWith": "{{workspace}} と共有",
       "usedFor": "/{{name}} で使用"
     }

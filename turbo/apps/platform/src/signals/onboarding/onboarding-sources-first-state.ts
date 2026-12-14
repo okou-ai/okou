@@ -212,7 +212,7 @@ const internalFlow$ = state<SourcesFirstFlow>("owner");
 /**
  * One `onboarding-start` per application start, beside the draft it belongs
  * to: Back/Forward, a guard redirect and re-entering the flow all run a step
- * setup again, and Marketing counts runs of the flow rather than step views.
+ * setup again, and attribution counts runs of the flow rather than step views.
  */
 const internalStartEventSent$ = state(false);
 

@@ -46,6 +46,7 @@ final class ChatAttachmentTests: XCTestCase {
               from: chatRequestBody(request))["id"], fileID)
           return completedUpload()
         case "/api/chat/events" where request.httpMethod == "POST":
+          try requireChatEventTarget(request, threadID: threadID)
           sent.withLock { $0 = chatRequestBody(request) }
           return ChatHTTPResponse(status: 201, body: "{\"threadId\":\"\(threadID)\"}")
         default: throw URLError(.unsupportedURL)

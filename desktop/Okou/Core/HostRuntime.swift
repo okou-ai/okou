@@ -185,16 +185,13 @@ public actor HostRuntime {
     }
   }
   private func body() async -> JSONValue {
-    var fields: [String: JSONValue] = [
+    let fields: [String: JSONValue] = [
       "installationId": .string(installationId), "hostName": .string(hostName),
       "appVersion": .string(version),
       "osVersion": .string(ProcessInfo.processInfo.operatingSystemVersionString),
       "supportedCapabilities": .strings(await executor.supportedCapabilities()),
       "permissions": permissions,
     ]
-    if let local = await executor.node.currentEndpoint() {
-      fields["localPort"] = .number(Double(local.port))
-    }
     return .object(fields)
   }
   private func parsedConnection(_ response: APIResponse) -> Connection? {
@@ -229,7 +226,7 @@ public actor HostRuntime {
     state.lastError = nil
     state.updateRequired = false
     state.minimumSupportedVersion = nil
-    await executor.node.setEndpointObserver { [weak self] in
+    await executor.node.setReadinessObserver { [weak self] in
       await self?.refreshAdvertisement()
     }
     await executor.node.updatePermissions(permissions)

@@ -23,13 +23,22 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 internal data class ElicitationReceiptKey(val threadId: String, val requestId: String)
 
 internal val ElicitationActionRequest.receiptKey: ElicitationReceiptKey
     get() = ElicitationReceiptKey(threadId, requestId)
+
+internal const val ElicitationRadioLimit = 4
+
+internal val McpElicitationSchema.inlineChoice: Map.Entry<String, McpElicitationField>?
+    get() =
+        fields.entries.singleOrNull()?.takeIf { (key, field) ->
+            key in required &&
+                field.kind is ElicitationFieldKind.SingleChoice &&
+                field.kind.options.size <= ElicitationRadioLimit
+        }
 
 internal enum class ElicitationReceipt {
     Loading,
@@ -261,14 +270,14 @@ internal constructor(
     internal fun submit(
         request: ElicitationActionRequest,
         source: String,
-        currentText: Map<String, JsonElement> = emptyMap(),
+        currentValues: Map<String, JsonElement> = emptyMap(),
     ) {
         if (retired) return
         val key = request.receiptKey
         if (!entry(key).canRespond) return
         val schema = request.payload.schema
-        if (schema.fields.isEmpty()) {
-            respond(request, JsonObject(emptyMap()))
+        if (schema.fields.isEmpty() || schema.inlineChoice != null) {
+            submitDraft(request, currentValues)
             return
         }
         var submittedDraft: Map<String, JsonElement>? = null
@@ -280,18 +289,25 @@ internal constructor(
                 current
             } else {
                 val owned = checkNotNull(editor)
-                val draft = owned.draft + currentText.filterKeys { it in schema.fields }
+                val draft = owned.draft + currentValues.filterKeys { it in schema.fields }
                 submittedDraft = draft
                 current.copy(editor = owned.copy(draft = draft, showValidation = true))
             }
         }
-        val draft = submittedDraft ?: return
-        val valid = validateElicitationDraft(schema, draft)
-        if (valid.issues.isEmpty()) respond(request, valid.content)
+        submitDraft(request, submittedDraft ?: return)
+    }
+
+    private fun submitDraft(request: ElicitationActionRequest, draft: Map<String, JsonElement>) {
+        val valid = validateElicitationDraft(request.payload.schema, draft)
+        if (valid.issues.isEmpty()) respond(request, ElicitationResponse.Accept(valid.content))
     }
 
     internal fun decline(request: ElicitationActionRequest) {
-        if (!retired && entry(request.receiptKey).canRespond) respond(request, null)
+        respond(request, ElicitationResponse.Decline)
+    }
+
+    internal fun cancelRequest(request: ElicitationActionRequest) {
+        respond(request, ElicitationResponse.Cancel)
     }
 
     internal fun check(request: ElicitationActionRequest) {
@@ -444,8 +460,9 @@ internal constructor(
         }
     }
 
-    private fun respond(request: ElicitationActionRequest, content: JsonObject?) {
+    private fun respond(request: ElicitationActionRequest, response: ElicitationResponse) {
         val key = request.receiptKey
+        if (retired || !entry(key).canRespond) return
         launchOperation(key, ElicitationOperation.Responding) {
             try {
                 if (!isEnabled()) {
@@ -468,7 +485,7 @@ internal constructor(
             // A realtime receipt can settle the request while the pre-send read is suspended.
             if (entry(key).receipt != ElicitationReceipt.Pending) return@launchOperation
             currentCoroutineContext().ensureActive()
-            val prompt = formatElicitationIntentMessage(request, content)
+            val prompt = formatElicitationIntentMessage(request, response)
             potentiallySent.add(key)
             try {
                 continuation.sendOnce(key.threadId, key.requestId, prompt)

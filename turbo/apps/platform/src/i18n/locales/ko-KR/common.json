@@ -372,13 +372,13 @@
       },
       "navigation": {
         "artifacts": "아티팩트",
-        "audit": "감사",
         "connectors": "커넥터",
         "settings": "설정",
         "workflows": "워크플로",
         "works": "{{assistantName}}가(이) 작업하는 곳"
       },
       "rail": {
+        "audit": "감사",
         "workflows": "워크플로",
         "works": "작업"
       },
@@ -879,7 +879,6 @@
       "eventId": "이벤트 ID",
       "exitCode": "종료 코드",
       "expiresAt": "{{date}}까지",
-      "filterByRun": "이 실행으로 활동 필터링",
       "occurredAt": "발생 시각",
       "operation": "작업",
       "permission": "권한",
@@ -914,21 +913,6 @@
       "conversation": "대화 {{id}}",
       "remoteDevice": "원격 기기"
     },
-    "filters": {
-      "allActors": "모든 수행자",
-      "allEvents": "모든 이벤트",
-      "allResources": "모든 리소스",
-      "allResults": "모든 결과",
-      "anyTime": "전체 기간",
-      "clearRunFilter": "실행 필터 지우기",
-      "clearThreadFilter": "대화 필터 지우기",
-      "deletedResourceOption": "{{name}} (삭제됨)",
-      "refresh": "기록 새로고침",
-      "runChip": "실행 {{id}}",
-      "showFilters": "필터",
-      "threadChip": "대화 {{id}}",
-      "typeAriaLabel": "감사 유형"
-    },
     "inspectEventAriaLabel": "{{resource}}의 {{event}}",
     "outcomes": {
       "denied": "거부됨",
@@ -936,7 +920,7 @@
       "success": "성공"
     },
     "pagination": {
-      "loading": "일치하는 활동 불러오는 중",
+      "loading": "이벤트 불러오는 중…",
       "next": "다음",
       "previous": "이전",
       "rows": "행",
@@ -949,31 +933,19 @@
       "deny": "거부"
     },
     "states": {
-      "clearFilters": "필터 지우기",
-      "emptyDescription": "커넥터와 원격 기기 활동이 여기에 표시됩니다.",
+      "emptyDescription": "계정 변경 내역과 커넥터 및 원격 기기의 접근 권한 기록이 여기에 표시됩니다.",
       "emptyFooter": "결과 없음",
-      "emptyTitle": "아직 활동이 없습니다",
-      "errorDescription": "다시 시도해 주세요. 필터 설정은 유지됩니다.",
-      "errorFooter": "활동을 사용할 수 없음",
-      "errorTitle": "활동을 불러올 수 없습니다",
-      "loadingFooter": "활동 불러오는 중…",
-      "loadingHeader": "내 활동",
-      "noResultsTitle": "일치하는 활동 없음",
+      "emptyTitle": "아직 보안 이벤트가 없습니다",
+      "errorDescription": "로그를 다시 불러와 주세요.",
+      "errorFooter": "로그를 사용할 수 없음",
+      "errorTitle": "보안 감사 로그를 불러올 수 없습니다",
+      "loadingFooter": "이벤트 불러오는 중…",
+      "noResultsTitle": "일치하는 이벤트가 없습니다",
+      "showAll": "모든 보안 이벤트 보기",
       "tryAgain": "다시 시도",
       "viewConnectors": "커넥터 보기"
     },
-    "tabs": {
-      "all": "전체 활동",
-      "connectors": "커넥터",
-      "remoteDevices": "원격 기기"
-    },
-    "timeRanges": {
-      "any": "전체 기간",
-      "last24Hours": "지난 24시간",
-      "last30Days": "지난 30일",
-      "last7Days": "지난 7일"
-    },
-    "title": "활동 기록"
+    "title": "보안 감사 로그"
   },
   "auth": {
     "documentTitles": {
@@ -2029,8 +2001,10 @@
     },
     "documentTitle": "채팅",
     "elicitation": {
+      "cancelRequest": "요청 취소",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "거절",
+      "declineAnswer": "응답 거부",
       "defaultTitle": "조치 필요",
       "loadFailed": "이 요청을 불러올 수 없습니다.",
       "openConversation": "대화 열기",
@@ -2510,14 +2484,8 @@
       },
       "estimate": {
         "credits": "{{credits}} 크레딧",
-        "details": "작업 세부 정보",
         "duration": "약 {{duration}}",
-        "elapsed": "경과 시간",
-        "minutes": "{{range}}분",
-        "takingLonger": "내용이 많아 꼼꼼하게 다듬고 있어요. 조금만 더 기다려 주세요",
-        "title": "작업 예상치",
-        "totalCredits": "예상 크레딧",
-        "totalTime": "예상 총 소요 시간"
+        "minutes": "{{range}}분"
       },
       "expandWorkHistory": "작업 기록 펼치기",
       "fastModelName": "{{model}} Fast",
@@ -5215,6 +5183,7 @@
     "release": "제어 중지",
     "retry": "다시 연결",
     "sent": "송신량",
+    "setupGuide": "macOS 또는 Linux에서 VNC 설정하기",
     "signInTo": "{{name}}에 로그인",
     "stats": "연결 통계",
     "title": "원격 데스크톱",
@@ -5230,6 +5199,7 @@
     "accessOff": "접근 꺼짐",
     "accessScope": "취소하면 모든 채팅에서 새 접근이 차단됩니다. 기존 WebRTC 연결은 유지될 수 있습니다.",
     "accessUntil": "{{time}}까지",
+    "addNode": "노드 추가",
     "agentAccess": "에이전트 권한",
     "allowDuration": "{{duration}} 허용",
     "allowOneHour": "1시간 동안 허용",
@@ -5246,6 +5216,8 @@
     "connections": "연결",
     "continuationFailed": "기기 액세스가 허용되었습니다. 작업을 계속할 수 없습니다.",
     "continueTask": "작업 계속",
+    "copyCommand": "명령어 복사",
+    "dashboard": "대시보드",
     "deleteDescription": "이 기기와 모든 연결이 영구적으로 삭제됩니다.",
     "deleteDevice": "기기 삭제",
     "deleteTitle": "{{device}}을(를) 삭제할까요?",
@@ -5258,7 +5230,9 @@
     "lastSeen": "마지막 접속 {{time}}",
     "latencyHelp": "이 컴퓨터와 Okou 메시지 서비스 간의 왕복 시간입니다. 낮을수록 빠릅니다.",
     "latencyMs": "{{ms}} ms",
+    "linux": "Linux",
     "loadFailed": "원격 기기를 불러올 수 없습니다.",
+    "mac": "Mac",
     "macAccessScope": "모든 채팅에서 에이전트가 명령을 실행하고, 파일과 네트워크에 접근하고, 이 Mac을 제어하고, 리소스 사용량을 확인할 수 있습니다.",
     "manage": "기기 관리",
     "managedHelp": "모든 채팅에서 내 에이전트에 적용됩니다. 전송하려면 명령과 파일을 모두 허용해야 합니다. 명령은 로컬 데이터와 네트워크에 접근할 수 있습니다.",
@@ -5299,6 +5273,7 @@
     "title": "원격 기기",
     "unavailable": "이 기기를 사용할 수 없습니다.",
     "usage": {
+      "browser": "브라우저",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU 사용률",
       "diskUsed": "디스크 사용량",
@@ -6797,6 +6772,7 @@
       "openPrivateCopy": "비공개 사본 열기",
       "overridden": "내 비공개 버전 사용 중",
       "overrideHelp": "/{{name}}은 내 비공개 사본을 사용합니다. 현재 공유 정의를 보고 있습니다.",
+      "recapVisualization": "시각화",
       "sharedWith": "{{workspace}}와 공유",
       "usedFor": "/{{name}}에 사용"
     }

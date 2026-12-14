@@ -248,7 +248,7 @@ ${formatPresentationTemplateListing(templates)}`;
             `- Requested deck title: ${options.title ?? "not specified"}`,
             "",
             "## Understand the Task and Source",
-            "- Before choosing a template, planning slides, or launching workers, read the user's request and supplied source text and inspect important charts and images. Reuse source understanding already available in this conversation.",
+            "- Before choosing a template or planning slides, read the user's request and supplied source text and inspect important charts and images. Reuse source understanding already available in this conversation.",
             "- Identify the audience, intended outcome, essential evidence, desired tone and visual preferences. Preserve the requested page count, language, brand requirements and output format.",
             "- Distinguish content sources from visual references and explicitly required templates. An uploaded PDF is not automatically a style reference; its file type or topic alone does not determine the template.",
             "",
@@ -270,7 +270,7 @@ ${formatPresentationTemplateListing(templates)}`;
             }),
             "## Use the Selected Template",
             `- Pull only the selected package once: \`okou resource pull <Package from the catalog> --dir ${resourceDir}\`.`,
-            "- Read SKILL.md in the source directory printed by the pull command fully, then read the workflow instructions it references. Follow that package's authoring, worker startup, layout and verification workflow, using its listed default color system unless the request specifies another supported palette.",
+            "- Read SKILL.md in the source directory printed by the pull command fully, then read the workflow instructions it references. Follow that package's authoring, layout and verification workflow, using its listed default color system unless the request specifies another supported palette.",
             "- Use the source understanding above in the selected workflow; do not restart source preparation unnecessarily. Preserve the requested slide count and substantive content rather than copying the reference deck's sample story, wording, metrics, imagery or page count.",
             outputFormat === "html"
               ? PRESENTATION_STATIC_HTML_INSTRUCTION

@@ -93,7 +93,7 @@ if [ "$group_targets" != "$sha_targets" ]; then
   echo "runner host targets do not match runner SHA map: ${group_targets} != ${sha_targets}" >&2
   exit 2
 fi
-groups_matrix=$(jq -c 'map({id, label, target, unameM, cacheSuffix, assetSuffix})' <<<"$groups_json")
+groups_matrix=$(jq -c 'map({id, label, target, unameM, assetSuffix})' <<<"$groups_json")
 
 remote_runner_sha() {
   local host=$1

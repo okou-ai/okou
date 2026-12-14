@@ -18,6 +18,12 @@ identifiers from the base commit. Removing a reference lowers the next PR's
 allowance. Adding a name, repeating it more times, or moving it to another file
 fails. New file paths are checked as well.
 
+The three entries in `PERSISTED_MOVES` cover the Get Started and attribution
+file renames. Each transfers one exact line only when the old file is deleted
+and the new file is created in the same diff. Copies, other paths and extra
+references still fail. Once the old files are absent from the base, these
+entries grant no allowance.
+
 The check covers App code, API contracts, deployment settings, CI and database
 definitions. SQL migrations can drop or rename an existing object, while new
 object names and rename destinations are checked. Migration filenames and

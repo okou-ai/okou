@@ -63,6 +63,8 @@ class ChangeSelectionTest(unittest.TestCase):
             expect(current, "false")
             for path in ["turbo/packages/api-contracts/src/contracts/user-preferences.ts",
                          ".github/workflows/android-release-apk.yml",
+                         ".github/scripts/release/r2-cache-credentials.sh",
+                         ".github/scripts/tests/release-r2-credential-mask-test.sh",
                          ".github/workflows/android-screenshots.yml",
                          ".node-version",
                          "ios/Okou/DesignSystem/Foundations/Lucide-LICENSE.txt",

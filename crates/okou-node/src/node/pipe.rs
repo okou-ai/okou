@@ -1,7 +1,7 @@
 //! A delegated client has no user credentials and cannot renew its own grant.
 use super::{
     frame::{ClientInfo, Control, OpenPayload, read_json, write_json},
-    link_relay, link_webrtc, link_ws,
+    link_relay, link_ws,
     mux::{MuxClient, MuxError, OPEN_STREAM_TIMEOUT},
     policy,
     registry::parse_target,
@@ -14,8 +14,7 @@ use serde::Deserialize;
 use std::{io, net::Ipv4Addr, time::Duration};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, BufReader, DuplexStream},
-    net::{TcpListener, TcpStream},
-    sync::watch,
+    net::TcpListener,
     task::JoinSet,
     time::timeout,
 };
@@ -33,7 +32,6 @@ struct Grant {
     exp: u64,
     client_sig: String,
     relay_url: String,
-    web_rtc_token: Option<String>,
 }
 
 pub async fn run(id: uuid::Uuid, port: u16, target: String, api_url: &str) -> Result<(), String> {
@@ -103,26 +101,15 @@ pub async fn run(id: uuid::Uuid, port: u16, target: String, api_url: &str) -> Re
             thread_title: None,
         },
     };
-    let (ready, mut preferred) = watch::channel(false);
-    let direct = async {
-        if let Some(token) = grant.web_rtc_token {
-            link_webrtc::dial(&grant.pipe_id, &token, |io| {
-                pipe.serve(io, Carrier::Direct(ready))
-            })
-            .await;
-        }
-    };
-    let relay = link_ws::pump(ws, true, |io| async {
-        pipe.serve(io, Carrier::Relay(&mut preferred))
+    // This paired relay is also the revocation channel. Its authenticated
+    // session must live for the entire delegation, including on older hosts.
+    let reason = link_ws::pump(ws, |io| async {
+        pipe.serve(io)
             .await
             .err()
             .unwrap_or_else(|| "Pipe closed".into())
-    });
-    tokio::pin!(relay);
-    let reason = tokio::select! {
-      reason=&mut relay=>reason,
-      ()=direct=>relay.await,
-    };
+    })
+    .await;
     Err(reason)
 }
 
@@ -132,13 +119,9 @@ struct Pipe {
     hello: Control,
     open: OpenPayload,
 }
-enum Carrier<'a> {
-    Relay(&'a mut watch::Receiver<bool>),
-    Direct(watch::Sender<bool>),
-}
 
 impl Pipe {
-    async fn serve(&self, io: DuplexStream, mut carrier: Carrier<'_>) -> Result<(), String> {
+    async fn serve(&self, io: DuplexStream) -> Result<(), String> {
         let mux = MuxClient::new(io, MAX_STREAMS + 1);
         let mut control = mux
             .open_stream(OPEN_STREAM_TIMEOUT)
@@ -173,13 +156,7 @@ impl Pipe {
             .listener
             .local_addr()
             .map_err(|_| "Local listener closed")?;
-        match &carrier {
-            Carrier::Direct(tx) => {
-                tx.send_replace(true);
-                eprintln!("{addr} ready via WebRTC");
-            }
-            Carrier::Relay(_) => eprintln!("{addr} relay connected"),
-        }
+        eprintln!("{addr} relay connected");
         let mut tasks = JoinSet::new();
         let closed = read_json::<Control>(&mut control);
         tokio::pin!(closed);
@@ -188,8 +165,8 @@ impl Pipe {
               _=&mut closed=>return Err("Node ended the session".into()),
               _=mux.closed()=>return Err("Node disconnected".into()),
               Some(_)=tasks.join_next()=>{},
-              socket=self.accept(&mut carrier),if tasks.len()<MAX_STREAMS=>{
-                 let mut socket=socket.map_err(|_|"Local listener closed")?;
+              socket=self.listener.accept(),if tasks.len()<MAX_STREAMS=>{
+                 let (mut socket,_)=socket.map_err(|_|"Local listener closed")?;
                  let mut stream=mux.open_stream(OPEN_STREAM_TIMEOUT).await.map_err(|err| match err {
                      MuxError::Closed => "Node disconnected",
                      MuxError::TooManyStreams | MuxError::TimedOut => "Cannot open stream",
@@ -205,19 +182,5 @@ impl Pipe {
               }
             }
         }
-    }
-    // Only new connections change carrier. An interrupted stream is never replayed.
-    async fn accept(&self, carrier: &mut Carrier<'_>) -> io::Result<TcpStream> {
-        if let Carrier::Relay(rx) = carrier {
-            loop {
-                let direct = *rx.borrow_and_update();
-                tokio::select! {
-                  biased;
-                  changed=rx.changed()=>if changed.is_err(){break},
-                  result=self.listener.accept(), if !direct=>return result.map(|(s,_)|s),
-                }
-            }
-        }
-        self.listener.accept().await.map(|(s, _)| s)
     }
 }

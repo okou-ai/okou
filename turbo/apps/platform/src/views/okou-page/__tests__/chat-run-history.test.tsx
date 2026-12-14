@@ -248,76 +248,77 @@ test("a late estimate appears on the next update even if the system clock went b
   );
   publishRunUpdate();
   await screen.findByText("Drawing three illustrations");
-  await expect(findEnabledButton("Est. 8–10 min")).resolves.toBeVisible();
+  await expect(
+    screen.findByText("Est. 8–10 min · 420 credits"),
+  ).resolves.toBeVisible();
 });
 test("an estimate without steps gives way to settled usage on completion", async () => {
   const service = await showEstimate("image", 150, 115);
-  const pane = transcript(await screen.findByText("Est. 1.5–3.5 min"));
-  expect(pane.querySelector("[data-chat-run-work-history]")).toBeNull();
+  const pane = transcript(
+    await screen.findByText("Est. 1.5–3.5 min · 115 credits"),
+  );
+  expect(within(pane).getByText(/^Working for /u)).toBeVisible();
+  expect(historyControls(pane)).toHaveLength(0);
   expect(queryButton("Credit usage 83", pane)).toBeNull();
   service.completeRun();
   await findEnabledButton("Credit usage 83", pane);
   expect(within(pane).queryByText(/^Est[.] /u)).toBeNull();
   expect(within(pane).getByText(/^Worked for /u)).toBeVisible();
 });
-test("Free shows one estimate in the latest message actions with time and credits in its details", async () => {
-  context.mocks.api(billingStatusContract.get, ({ respond }) => {
-    return respond(200, {
-      ...defaultBillingStatus(),
-      tier: "limited-free-1",
-      ...billingPlanCapabilities("limited-free-1"),
-      onboardingPaymentPending: false,
+test.each(["limited-free-1", "team"] as const)(
+  "%s shows time and credits as a single non-interactive Auto estimate in the latest message actions",
+  async (tier) => {
+    context.mocks.api(billingStatusContract.get, ({ respond }) => {
+      return respond(200, {
+        ...defaultBillingStatus(),
+        tier,
+        ...billingPlanCapabilities(tier),
+        onboardingPaymentPending: false,
+      });
     });
-  });
-  await showEstimate("presentation", 400, 90);
-  const trigger = await findEnabledButton("Est. 6–8 min · 90 credits");
-  expect(
-    trigger.closest('[data-testid="chat-event-actions"]'),
-  ).toBeInTheDocument();
-  expect(screen.queryByText(/^Working for /)).toBeNull();
-  click(await findEnabledButton("Expand work history"));
-  await screen.findByText("Choosing a palette");
-  expect(screen.getAllByText(/Est. 6–8 min/u)).toHaveLength(1);
-  const keyboard = userEvent.setup({ delay: null });
-  trigger.focus();
-  await keyboard.keyboard("{Enter}");
-  await screen.findByText("Estimated total time");
-  expect(screen.getByText("6–8 min")).toBeInTheDocument();
-  expect(screen.getByText("Estimated credits")).toBeInTheDocument();
-  expect(screen.getByText("90")).toBeInTheDocument();
-  expect(screen.getByText(/^00:\d{2}$/u)).toBeInTheDocument();
-  await keyboard.keyboard("{Escape}");
-  await waitFor(() => {
-    expect(trigger).toHaveFocus();
-  });
-});
+    await showEstimate("presentation", 400, 90);
+    const estimate = await screen.findByText("Est. 6–8 min · 90 credits");
+    expect(estimate.closest("button")).toBeNull();
+    expect(
+      estimate.closest('[data-testid="chat-event-actions"]'),
+    ).toBeInTheDocument();
+    const history = await findEnabledButton("Expand work history");
+    expect(within(history).getByText(/^Working for /u)).toBeVisible();
+    expect(history).toHaveTextContent(/·\s*1 step/u);
+    click(history);
+    await screen.findByText("Choosing a palette");
+    expect(screen.getAllByText(/Est. 6–8 min/u)).toHaveLength(1);
+  },
+);
 test.each([
   { kind: "image", seconds: 150, credits: 115, range: "1.5–3.5 min" },
   { kind: "image", seconds: 450, credits: 315, range: "6.5–8.5 min" },
   { kind: "website", seconds: 480, credits: 120, range: "7–9 min" },
 ] as const)(
-  "paid $kind estimates show $range without credits",
+  "Pro Auto $kind estimates show $range and $credits credits",
   async ({ kind, seconds, credits, range }) => {
     await showEstimate(kind, seconds, credits);
-    click(await screen.findByText("Est. " + range));
-    await screen.findByText("Elapsed");
-    expect(screen.queryByText("Estimated credits")).toBeNull();
-    expect(screen.getByText(range)).toBeInTheDocument();
+    await expect(
+      screen.findByText(`Est. ${range} · ${credits} credits`),
+    ).resolves.toBeVisible();
   },
 );
-test("long runs keep elapsed time accessible without repeating the expired estimate", async () => {
+test("long runs keep the work timer without an expired estimate or a details button", async () => {
   await showEstimate("image", 150, 115, 330);
-  click(await screen.findByText("Task details"));
-  await screen.findByText("Elapsed");
-  expect(screen.queryByText(/1.5–3.5 min/u)).toBeNull();
+  const pane = transcript(await screen.findByText("Choosing a palette"));
+  expect(within(pane).getByText(/^Working for /u)).toBeVisible();
+  expect(within(pane).queryByText(/1.5–3.5 min/u)).toBeNull();
+  expect(queryButton("Task details", pane)).toBeNull();
 });
 test("live work history expands inline even when diagnostics are unavailable", async () => {
   const run = crypto.randomUUID();
+  const gate = context.mocks.deferred<void>();
   let requestedRun: string | undefined;
   context.mocks.api(
     nodeTunnelContract.openAgentContext,
-    ({ respond, body }) => {
+    async ({ respond, body }) => {
       requestedRun = body.runId;
+      await gate.promise;
       return respond(403, {
         error: { code: "FORBIDDEN", message: "Unavailable" },
       });
@@ -332,9 +333,17 @@ test("live work history expands inline even when diagnostics are unavailable", a
     [run],
   );
   const pane = transcript(await screen.findByText("Checking totals"));
-  await waitFor(() => {
-    return expect(requestedRun).toBe(run);
-  });
+  const user = userEvent.setup({ delay: null });
+  const indicator = await findEnabledButton("Thinking...", pane);
+  await user.hover(indicator);
+  expect(requestedRun).toBeUndefined();
+  await user.click(indicator);
+  const panel = within(await screen.findByRole("dialog"));
+  expect(panel.getByText("Loading")).toBeInTheDocument();
+  gate.resolve();
+  await panel.findByText("Unavailable");
+  expect(requestedRun).toBe(run);
+  await user.keyboard("{Escape}");
   const open = await findEnabledButton("Expand work history", pane);
   open.focus();
   await userEvent.setup({ delay: null }).keyboard("{Enter}");
@@ -519,7 +528,49 @@ function mockLiveDiagnostics(diagnostics: LiveRunDiagnostics) {
   });
 }
 
-test("the first stream shows an estimated speed before usage settles", async () => {
+test.each(["close", "finish", "navigate"])(
+  "cancel a pending diagnostics request on %s",
+  async (action) => {
+    const run = crypto.randomUUID();
+    const started = context.mocks.deferred<AbortSignal>();
+    const gate = context.mocks.deferred<void>();
+    context.mocks.api(
+      nodeTunnelContract.openAgentContext,
+      async ({ request, respond }) => {
+        started.resolve(request.signal);
+        await gate.promise;
+        return respond(403, {
+          error: { code: "FORBIDDEN", message: "Unavailable" },
+        });
+      },
+    );
+    const service = await show(
+      [input(run, 1, "Review order"), output(run, 2, "Reading order")],
+      [run],
+    );
+    const pane = transcript(await screen.findByText("Reading order"));
+    const user = userEvent.setup({ delay: null });
+    await user.click(await findEnabledButton("Thinking...", pane));
+    const signal = await started.promise;
+    expect(signal.aborted).toBeFalsy();
+    if (action === "close") {
+      await user.keyboard("{Escape}");
+    } else if (action === "finish") {
+      service.completeRun();
+      await within(pane).findByText(/^Worked for /u);
+    } else {
+      window.history.pushState(null, "", "/");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    }
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    gate.resolve();
+    expect(signal.aborted).toBeTruthy();
+  },
+);
+
+test("estimated speed appears only inside the thinking popover", async () => {
   const run = crypto.randomUUID();
   mockLiveDiagnostics({
     liveRates: {
@@ -537,9 +588,11 @@ test("the first stream shows an estimated speed before usage settles", async () 
     [run],
   );
   const pane = transcript(await screen.findByText("Reading order"));
-  const speed = await within(pane).findByText("55.0 t/s");
+  const indicator = await findEnabledButton("Thinking...", pane);
   const user = userEvent.setup({ delay: null });
-  await user.click(speed);
+  await user.click(indicator);
+  await within(await screen.findByRole("dialog")).findByText("55.0 t/s");
+  expect(indicator).not.toHaveTextContent("t/s");
   await expect(
     screen.findByRole("img", { name: "Output speed" }),
   ).resolves.toBeVisible();
@@ -602,7 +655,7 @@ test("the thinking indicator shows live usage and releases it when the run finis
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   await user.click(indicator);
   const panel = within(await screen.findByRole("dialog"));
-  const total = panel.getByText("Total tokens");
+  const total = await panel.findByText("Total tokens");
   expect(total.parentElement).toHaveTextContent("360");
   expect(screen.getByText("Peak 72.0 t/s")).toBeVisible();
   expect(screen.getByText("Average TTFT").parentElement).toHaveTextContent(

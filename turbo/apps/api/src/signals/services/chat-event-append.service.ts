@@ -58,10 +58,10 @@ function conflictClause(conflict: ChatEventAppendConflict): SQL {
  * positions; a SQL error rolls allocation back together with the insert.
  * An optional input predicate runs before counts or reservations are produced.
  */
-export function canonicalChatEventInputCtes(
+export function canonicalChatEventInputQueries(
   values: readonly PreparedChatEventRow[],
   inputEligibility?: SQL,
-): SQL {
+) {
   const input = JSON.stringify(
     values.map((value, ordinal) => {
       return {
@@ -71,9 +71,8 @@ export function canonicalChatEventInputCtes(
       };
     }),
   );
-  return sql`
-    input AS MATERIALIZED (
-      SELECT * FROM jsonb_to_recordset(${input}::jsonb) AS event(
+  return {
+    input: sql`SELECT * FROM jsonb_to_recordset(${input}::jsonb) AS event(
         id uuid, "chatThreadId" uuid, "userId" text, "orgId" text, "autonomyBudget" integer,
         "runId" uuid, "revokesEventId" uuid,
         "eventType" text, payload jsonb, "modelSelection" jsonb, "failureReason" text,
@@ -81,19 +80,28 @@ export function canonicalChatEventInputCtes(
         "runEventSequenceNumber" integer, "runEventId" text,
         "createdAt" timestamp, ordinal integer
       )${inputEligibility ? sql` WHERE ${inputEligibility}` : sql.empty()}
-    ), counts AS MATERIALIZED (
-      SELECT "chatThreadId" AS chat_thread_id, count(*) AS event_count
+    `,
+    counts: sql`SELECT "chatThreadId" AS chat_thread_id, count(*) AS event_count
       FROM input GROUP BY "chatThreadId"
-    ), reserved AS (
-      INSERT INTO chat_event_sequences (chat_thread_id, last_seq_id)
+    `,
+    reserved: sql`INSERT INTO chat_event_sequences (chat_thread_id, last_seq_id)
       SELECT counts.chat_thread_id, counts.event_count
       FROM counts
       ORDER BY counts.chat_thread_id
       ON CONFLICT (chat_thread_id) DO UPDATE
         SET last_seq_id = chat_event_sequences.last_seq_id + EXCLUDED.last_seq_id
-      RETURNING chat_thread_id, last_seq_id
-    )
-  `;
+      RETURNING chat_thread_id, last_seq_id`,
+  };
+}
+
+export function canonicalChatEventInputCtes(
+  values: readonly PreparedChatEventRow[],
+  inputEligibility?: SQL,
+): SQL {
+  const queries = canonicalChatEventInputQueries(values, inputEligibility);
+  return sql`input AS MATERIALIZED (${queries.input}),
+    counts AS MATERIALIZED (${queries.counts}),
+    reserved AS (${queries.reserved})`;
 }
 
 /** Pure INSERT for rows prepared and reserved by canonicalChatEventInputCtes. */

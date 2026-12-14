@@ -71,4 +71,59 @@
     <plurals name="mail_review_queued_count">
         <item quantity="other">%d 封排队中</item>
     </plurals>
+    <string name="mail_review_filter_all">全部</string>
+    <string name="mail_review_filter_drafts">草稿</string>
+    <string name="mail_review_filter_sent">已发送</string>
+    <string name="mail_review_filter_count">%1$s %2$d</string>
+    <string name="mail_review_filter_empty">没有匹配的邮件</string>
+    <string name="mail_review_filter_no_drafts">没有剩余草稿</string>
+    <string name="mail_review_select_all_ready">全选可发送草稿</string>
+    <string name="mail_review_select_email">选择 %1$s</string>
+    <plurals name="mail_review_selected_count">
+        <item quantity="other">已选 %d 封</item>
+    </plurals>
+    <string name="mail_review_discard">丢弃</string>
+    <plurals name="mail_review_send_count">
+        <item quantity="other">发送 %d 封</item>
+    </plurals>
+    <plurals name="mail_review_batch_send_title">
+        <item quantity="other">发送这 %d 封邮件？</item>
+    </plurals>
+    <string name="mail_review_batch_send_separate">每封邮件都会单独发送。</string>
+    <plurals name="mail_review_batch_send_more">
+        <item quantity="other">另有 %d 封邮件</item>
+    </plurals>
+    <plurals name="mail_review_batch_discard_title">
+        <item quantity="other">丢弃这 %d 封草稿？</item>
+    </plurals>
+    <string name="mail_review_batch_discard_description">这会从你的邮箱账号中删除所选草稿，不影响已发送的邮件。</string>
+    <string name="mail_review_batch_switch_check_failed">无法确认批量发送状态，请重试。</string>
+    <string name="mail_review_batch_discarding_progress">正在丢弃 %1$d / %2$d…</string>
+    <string name="mail_review_batch_row_failed">失败</string>
+    <string name="mail_review_batch_row_unconfirmed">状态未知</string>
+    <string name="mail_review_batch_row_rate_limited">已限流</string>
+    <plurals name="mail_review_result_sent">
+        <item quantity="other">已发送 %d 封</item>
+    </plurals>
+    <plurals name="mail_review_result_discarded">
+        <item quantity="other">已丢弃 %d 封</item>
+    </plurals>
+    <plurals name="mail_review_result_deleted">
+        <item quantity="other">%d 封已被删除</item>
+    </plurals>
+    <plurals name="mail_review_result_failed">
+        <item quantity="other">%d 封失败</item>
+    </plurals>
+    <plurals name="mail_review_result_unconfirmed">
+        <item quantity="other">%d 封无法确认</item>
+    </plurals>
+    <plurals name="mail_review_result_not_sent">
+        <item quantity="other">%d 封未发送</item>
+    </plurals>
+    <plurals name="mail_review_result_not_discarded">
+        <item quantity="other">%d 封未丢弃</item>
+    </plurals>
+    <plurals name="mail_review_result_skipped">
+        <item quantity="other">已跳过 %d 封</item>
+    </plurals>
 </resources>

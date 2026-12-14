@@ -244,7 +244,7 @@ type CustomOAuthPersistenceResult =
   | {
       readonly ok: true;
       readonly connectionId: string;
-      readonly marketingRewardEventId: string;
+      readonly getStartedTaskEventId: string;
     }
   | { readonly ok: false; readonly message: string };
 
@@ -344,7 +344,7 @@ const persistCustomConnectorOAuth2Connection$ = command(
     return {
       ok: true,
       connectionId: result.connectionId,
-      marketingRewardEventId: result.marketingRewardEventId,
+      getStartedTaskEventId: result.getStartedTaskEventId,
     };
   },
 );
@@ -732,9 +732,9 @@ const completeOAuth2Callback$ = command(
     if (!persistence.ok) {
       return connectorResponse(callbackError(origin, persistence.message));
     }
-    if (persistence.marketingRewardEventId) {
+    if (persistence.getStartedTaskEventId) {
       waitUntil(
-        set(refreshGetStartedTask$, persistence.marketingRewardEventId, signal),
+        set(refreshGetStartedTask$, persistence.getStartedTaskEventId, signal),
       );
     }
     await set(

@@ -246,8 +246,8 @@ native prerequisites as unverified rather than a passing result.
 The Crates coverage job installs pinned `cargo-llvm-cov` and `cargo-nextest`
 versions and runs the full target/feature selection through nextest. It limits
 execution to eight concurrent tests on the eight-core runner, while retaining
-R2 sccache, the existing Rust cache, line-tables-only debug information, and the
-locked Python addon setup.
+R2 sccache, line-tables-only debug information, and the locked Python addon
+setup.
 
 After preparing the addon environment from the repository root, run the same
 coverage command from `crates/`:
@@ -380,8 +380,8 @@ A change only to either
 `turbo/packages/connectors/src/__tests__/firewall-base-url-validation-contract.json`
 or `turbo/packages/connectors/src/__tests__/firewall-semantics-contract.json`
 still selects the dedicated Rust checks and existing Python contract validation,
-without selecting full Rust coverage or runner images. The dedicated job keeps
-its existing `runner-firewall-contract` rust-cache snapshot.
+without selecting full Rust coverage or runner images. The dedicated job uses
+the shared `x86_64` R2 sccache compiler cache.
 
 The Crates gate requires the selected owner to succeed. Failed, cancelled, or
 unexpectedly skipped coverage cannot be replaced by a standalone result; a

@@ -49,7 +49,7 @@ import {
   areDuplicateInitialPurchases,
   refundDuplicateSubscriptionInvoice,
 } from "./billing-duplicate-subscription.service";
-import { retireMarketingMetadata } from "../../lib/marketing-metadata";
+import { stripAttributionMetadata } from "../../lib/attribution-metadata";
 import {
   invoiceUsagePackCreditGrantSql,
   type InvoiceUsagePackCreditGrant,
@@ -220,7 +220,7 @@ interface CheckoutSubscriptionContext {
 }
 
 interface CheckoutCompletedOutcome {
-  readonly marketingRewardEventId?: string;
+  readonly getStartedTaskEventId?: string;
   readonly drainOrgId: string | null;
   readonly orgIds: readonly string[];
 }
@@ -827,7 +827,7 @@ function planInvoiceEntitlementValues(
 ) {
   const grantLine = invoice.lines.data[0];
   const periodStart = grantLine?.period.start;
-  const sourceMetadata = retireMarketingMetadata({
+  const sourceMetadata = stripAttributionMetadata({
     ...invoice.metadata,
     invoiceId: invoice.id,
   });
@@ -2535,7 +2535,7 @@ const handleCheckoutCompleted$ = command(
       return {
         drainOrgId: null,
         orgIds: usagePackInvitation.orgId ? [usagePackInvitation.orgId] : [],
-        marketingRewardEventId: usagePackInvitation.marketingRewardEventId,
+        getStartedTaskEventId: usagePackInvitation.getStartedTaskEventId,
       };
     }
 
@@ -2827,7 +2827,7 @@ const handleInvoicePaid$ = command(
     signal: AbortSignal,
   ): Promise<{
     readonly orgId: string | null;
-    readonly marketingRewardEventId?: string;
+    readonly getStartedTaskEventId?: string;
   }> => {
     const liveInvoice = await invoiceWithoutArchivedBillingLines(
       invoice,
@@ -2865,7 +2865,7 @@ const handleInvoicePaid$ = command(
     if (invitationResult.handled) {
       return {
         orgId: invitationResult.orgId,
-        marketingRewardEventId: invitationResult.marketingRewardEventId,
+        getStartedTaskEventId: invitationResult.getStartedTaskEventId,
       };
     }
 
@@ -3125,7 +3125,7 @@ function legacyPlanEntitlement(
     readonly item: SubscriptionInput["items"]["data"][number];
   },
 ) {
-  const metadata = retireMarketingMetadata(args.subscription.metadata ?? {});
+  const metadata = stripAttributionMetadata(args.subscription.metadata ?? {});
   return {
     ...orgPlanEntitlementValues(
       {
@@ -3527,7 +3527,7 @@ const handleSubscriptionDeletedLegacy$ = command(
     // Normal metadata and entitlement writes share this application timestamp.
     const planAt = nowDate();
     const projection = canceledPlanEntitlementProjection(
-      retireMarketingMetadata(subscription.metadata ?? {}),
+      stripAttributionMetadata(subscription.metadata ?? {}),
       planAt,
     );
     const canceledParent = db.$with("canceled_plan_parent").as(
@@ -3587,7 +3587,7 @@ const handleSubscriptionDeletedLegacy$ = command(
           ? persistedOrgId
           : null;
       if (replayedDowngradeOrgId) {
-        const sourceMetadata = retireMarketingMetadata(
+        const sourceMetadata = stripAttributionMetadata(
           subscription.metadata ?? {},
         );
         const values = orgPlanEntitlementValues(
@@ -3757,13 +3757,9 @@ export const reconcileStripeSubscriptionSnapshot$ = command(
     if (invoiceOrgId?.orgId) {
       orgIds.add(invoiceOrgId.orgId);
     }
-    if (invoiceOrgId?.marketingRewardEventId) {
+    if (invoiceOrgId?.getStartedTaskEventId) {
       waitUntil(
-        set(
-          refreshGetStartedTask$,
-          invoiceOrgId.marketingRewardEventId,
-          signal,
-        ),
+        set(refreshGetStartedTask$, invoiceOrgId.getStartedTaskEventId, signal),
       );
     }
 
@@ -3856,9 +3852,9 @@ export const reconcilePaidStripeCheckoutSession$ = command(
     );
     signal.throwIfAborted();
 
-    if (result.marketingRewardEventId) {
+    if (result.getStartedTaskEventId) {
       waitUntil(
-        set(refreshGetStartedTask$, result.marketingRewardEventId, signal),
+        set(refreshGetStartedTask$, result.getStartedTaskEventId, signal),
       );
     }
     const orgIds = new Set(result.orgIds);
@@ -3887,9 +3883,9 @@ export const reconcilePaidStripeInvoice$ = command(
   ): Promise<string | null> => {
     const result = await set(handleInvoicePaid$, invoice, signal);
     const { orgId } = result;
-    if (result.marketingRewardEventId) {
+    if (result.getStartedTaskEventId) {
       waitUntil(
-        set(refreshGetStartedTask$, result.marketingRewardEventId, signal),
+        set(refreshGetStartedTask$, result.getStartedTaskEventId, signal),
       );
     }
     signal.throwIfAborted();
@@ -3919,7 +3915,7 @@ export const handleStripeWebhookEvent$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     let drainOrgId: string | null = null;
-    let marketingRewardEventId: string | undefined;
+    let getStartedTaskEventId: string | undefined;
     const billingChangedOrgIds = new Set<string>();
     L.debug("stripe webhook received", { type: event.type, id: event.id });
 
@@ -3936,7 +3932,7 @@ export const handleStripeWebhookEvent$ = command(
           signal,
         );
         signal.throwIfAborted();
-        marketingRewardEventId = usagePackInvitation.marketingRewardEventId;
+        getStartedTaskEventId = usagePackInvitation.getStartedTaskEventId;
         if (usagePackInvitation.handled) {
           if (usagePackInvitation.orgId) {
             billingChangedOrgIds.add(usagePackInvitation.orgId);
@@ -3955,7 +3951,7 @@ export const handleStripeWebhookEvent$ = command(
           signal,
         );
         signal.throwIfAborted();
-        marketingRewardEventId = result.marketingRewardEventId;
+        getStartedTaskEventId = result.getStartedTaskEventId;
         drainOrgId = result.drainOrgId;
         addBillingChangedOrgIds(billingChangedOrgIds, result.orgIds);
         break;
@@ -3975,7 +3971,7 @@ export const handleStripeWebhookEvent$ = command(
           signal,
         );
         drainOrgId = result.orgId;
-        marketingRewardEventId = result.marketingRewardEventId;
+        getStartedTaskEventId = result.getStartedTaskEventId;
         if (drainOrgId) {
           billingChangedOrgIds.add(drainOrgId);
         }
@@ -4028,8 +4024,8 @@ export const handleStripeWebhookEvent$ = command(
     }
 
     signal.throwIfAborted();
-    if (marketingRewardEventId) {
-      waitUntil(set(refreshGetStartedTask$, marketingRewardEventId, signal));
+    if (getStartedTaskEventId) {
+      waitUntil(set(refreshGetStartedTask$, getStartedTaskEventId, signal));
     }
     await set(publishBillingChanges$, billingChangedOrgIds, signal);
 

@@ -57,11 +57,17 @@ export function createComposerTaskChipsSignals(
     set(internalGeneralTask$, null);
     set(create.selectCommand$, task);
   });
+  const clearTask$ = command(({ set }) => {
+    const clearedPrompt = set(workflowActions.clearPrompt$);
+    set(applyTask$, null);
+    return clearedPrompt;
+  });
   /** Choosing the active task or clearing it removes the current intent. */
   const selectTask$ = command(({ get, set }, task: ComposerTask | null) => {
     const nextTask = get(task$) === task ? null : task;
     if (nextTask === null) {
-      set(workflowActions.clearPrompt$);
+      set(clearTask$);
+      return;
     }
     set(applyTask$, nextTask);
   });
@@ -76,7 +82,7 @@ export function createComposerTaskChipsSignals(
   const home = createComposerHomeSignals(
     task$,
     openTask$,
-    selectTask$,
+    clearTask$,
     workflowActions,
   );
   const selectTemplate$ = command(

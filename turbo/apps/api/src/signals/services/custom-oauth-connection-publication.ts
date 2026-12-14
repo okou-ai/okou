@@ -24,10 +24,10 @@ import {
 } from "./builtin-token-connection-metadata";
 import { tokenConnectionWalletClauses } from "./connector-publication-wallet";
 import { env } from "../../lib/env";
-import { marketingRewardOAuthEventInsert } from "./marketing-reward-event-publication";
+import { getStartedTaskOAuthEventInsert } from "./get-started-event-publication";
 
 interface CustomOAuthPublication {
-  readonly marketingRewardEventId: string;
+  readonly getStartedTaskEventId: string;
   readonly definitionUpdatedAt: Date;
   readonly orgId: string;
   readonly userId: string;
@@ -211,9 +211,9 @@ export function customOAuthConnectionPublicationSql(
     ...customOAuthCredentialRemovals(),
     customOAuthTokenInsert(args.tokens),
     ...customOAuthBindingClauses(args),
-    sql`reward_source_event AS (${marketingRewardOAuthEventInsert(
+    sql`reward_source_event AS (${getStartedTaskOAuthEventInsert(
       {
-        id: args.marketingRewardEventId,
+        id: args.getStartedTaskEventId,
         environment: env("ENV"),
         occurredAt: nowDate().toISOString(),
         orgId: args.orgId,

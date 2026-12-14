@@ -11,6 +11,73 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.42.0](https://github.com/okou-ai/okou/compare/api-v3.41.0...api-v3.42.0) (2026-12-14)
+
+
+### Features
+
+* show workflow recap cards in chat and workflow details ([#56200](https://github.com/okou-ai/okou/issues/56200)) ([8ff091b](https://github.com/okou-ai/okou/commit/8ff091bc2a193344b141b06f4c6f679ea6aec8b5))
+
+
+### Refactoring
+
+* **api:** name daily check-ins and get started events by product behavior ([#56242](https://github.com/okou-ai/okou/issues/56242)) ([875ae60](https://github.com/okou-ai/okou/commit/875ae60112d02acc550a15e9b859d837076ce4ec))
+* **api:** scope scheduled maintenance to get started tasks ([#56243](https://github.com/okou-ai/okou/issues/56243)) ([bdb2222](https://github.com/okou-ai/okou/commit/bdb22221e894932e8a6c99984099f310dfe19e83))
+* retire the node tunnel loopback transport ([#56235](https://github.com/okou-ai/okou/issues/56235)) ([a5b4b3f](https://github.com/okou-ai/okou/commit/a5b4b3f1e7af106a7b1d621c974162d1187d1e99))
+
+
+### Performance Improvements
+
+* **api:** warm the predecessor runner origin during chat publication ([#56265](https://github.com/okou-ai/okou/issues/56265)) ([59ed44b](https://github.com/okou-ai/okou/commit/59ed44be305a01b0e9772b01d96fb249490fc436))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.38.0
+    * @okouai/core bumped to 8.962.0
+    * @okouai/db bumped to 3.21.0
+    * @okouai/pi-agent-runtime bumped to 1.55.21
+
+## [3.41.0](https://github.com/okou-ai/okou/compare/api-v3.40.1...api-v3.41.0) (2026-12-14)
+
+
+### Features
+
+* **api:** calibrate future run estimates from settled usage ([#56202](https://github.com/okou-ai/okou/issues/56202)) ([9bae237](https://github.com/okou-ai/okou/commit/9bae237279ff5f36361a6229e8a52fdeef653734))
+
+
+### Refactoring
+
+* **api:** simplify usage pack subscription and change services ([#56238](https://github.com/okou-ai/okou/issues/56238)) ([aee586b](https://github.com/okou-ai/okou/commit/aee586b00157b0ef16c8c8868ea53c8b1765131d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.37.0
+    * @okouai/core bumped to 8.961.0
+    * @okouai/db bumped to 3.20.0
+    * @okouai/pi-agent-runtime bumped to 1.55.20
+
+## [3.40.1](https://github.com/okou-ai/okou/compare/api-v3.40.0...api-v3.40.1) (2026-12-14)
+
+
+### Refactoring
+
+* **api:** read task limits from the reward catalog ([#56186](https://github.com/okou-ai/okou/issues/56186)) ([f500e6d](https://github.com/okou-ai/okou/commit/f500e6d3d2591a4f28646ba1e009453f20c3a094))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.960.0
+    * @okouai/db bumped to 3.19.1
+    * @okouai/pi-agent-runtime bumped to 1.55.19
+
 ## [3.40.0](https://github.com/okou-ai/okou/compare/api-v3.39.0...api-v3.40.0) (2026-12-14)
 
 

@@ -46,6 +46,9 @@ pub struct ExecRequest {
     /// Script output relayed per stream; the rest stays in the output file.
     #[serde(default)]
     pub max_transfer_bytes: Option<u64>,
+    /// Optional combined completion preview for script stdout and stderr.
+    #[serde(default)]
+    pub preview_bytes: Option<u64>,
 }
 
 impl ExecRequest {

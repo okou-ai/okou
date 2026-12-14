@@ -84,7 +84,7 @@ describe("okou generate presentation command", () => {
     expect(stdout).toContain("Do not query or update saved preferences");
     expect(stdout).toContain("Requested slide count: 10");
     expect(stdout).toContain(
-      "Before choosing a template, planning slides, or launching workers, read the user's request and supplied source text and inspect important charts and images",
+      "Before choosing a template or planning slides, read the user's request and supplied source text and inspect important charts and images",
     );
     expect(stdout).toContain(
       "Distinguish content sources from visual references and explicitly required templates",
@@ -115,7 +115,7 @@ describe("okou generate presentation command", () => {
       "Read SKILL.md in the source directory printed by the pull command fully",
     );
     expect(stdout).toContain(
-      "Follow that package's authoring, worker startup, layout and verification workflow",
+      "Follow that package's authoring, layout and verification workflow",
     );
     expect(stdout).toContain(
       "Preserve the requested slide count and substantive content",
@@ -411,10 +411,9 @@ describe("okou generate presentation command", () => {
     expect(stdout).toContain(
       "okou resource pull template:html-ppt-playful-launch-runbook --dir ./generated/resources",
     );
-    expect(stdout).toContain("./generated/resources/playful-launch/SKILL.md");
     expect(stdout).toContain("Color system token: carnival");
     expect(stdout).toContain(
-      "follow its template, authoring, and verification instructions",
+      "read ./generated/resources/playful-launch/SKILL.md fully and follow its template, authoring, and verification instructions.",
     );
     expect(stdout).toContain(
       "Keep all slides and visible content in index.html; render the first slide without JavaScript",

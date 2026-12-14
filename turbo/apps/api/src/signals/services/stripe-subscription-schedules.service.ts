@@ -1,4 +1,4 @@
-import { retireMarketingMetadata } from "../../lib/marketing-metadata";
+import { stripAttributionMetadata } from "../../lib/attribution-metadata";
 import { isDeepStrictEqual } from "node:util";
 
 import {
@@ -79,7 +79,7 @@ function schedulePhaseItemParam(
     quantity,
     ...(discounts.length > 0 ? { discounts } : {}),
     ...(item.metadata
-      ? { metadata: retireMarketingMetadata(item.metadata) }
+      ? { metadata: stripAttributionMetadata(item.metadata) }
       : {}),
     ...(taxRates.length > 0 ? { tax_rates: taxRates } : {}),
   };
@@ -105,7 +105,7 @@ function schedulePhaseParam(
     end_date: args.endDate,
     ...(phase.currency ? { currency: phase.currency } : {}),
     items: [...items],
-    ...(metadata ? { metadata: retireMarketingMetadata(metadata) } : {}),
+    ...(metadata ? { metadata: stripAttributionMetadata(metadata) } : {}),
     proration_behavior: phase.proration_behavior ?? "none",
     ...(discounts.length > 0 ? { discounts } : {}),
   };

@@ -14,6 +14,86 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1287.0](https://github.com/okou-ai/okou/compare/app-v0.1286.0...app-v0.1287.0) (2026-12-14)
+
+
+### Features
+
+* show workflow recap cards in chat and workflow details ([#56200](https://github.com/okou-ai/okou/issues/56200)) ([8ff091b](https://github.com/okou-ai/okou/commit/8ff091bc2a193344b141b06f4c6f679ea6aec8b5))
+
+
+### Bug Fixes
+
+* **app:** align the project row with the open capability tray ([#56244](https://github.com/okou-ai/okou/issues/56244)) ([1ea6894](https://github.com/okou-ai/okou/commit/1ea689403094a41977b9848a3895daf5fc290979))
+* **app:** keep emoji inline in project titles ([#56257](https://github.com/okou-ai/okou/issues/56257)) ([9cf2168](https://github.com/okou-ai/okou/commit/9cf21687010b78abe617387af3dde1959a5f9d43))
+* **app:** keep node network charts compact on wide dashboards ([#56261](https://github.com/okou-ai/okou/issues/56261)) ([2aec82f](https://github.com/okou-ai/okou/commit/2aec82f98684772b515157feed4d57c30670b9eb))
+* **app:** link to vnc setup when the remote desktop is unreachable ([#56262](https://github.com/okou-ai/okou/issues/56262)) ([847721a](https://github.com/okou-ai/okou/commit/847721a15ae3fdab95ba8975b227750bc1437ee5))
+* **app:** preserve the work header and remove the run estimate popover ([#56260](https://github.com/okou-ai/okou/issues/56260)) ([e1f15b6](https://github.com/okou-ai/okou/commit/e1f15b65229a108f92dccdd6390f67726931f91d))
+* **app:** show estimated credits on every plan for okou auto runs ([#56266](https://github.com/okou-ai/okou/issues/56266)) ([1a69897](https://github.com/okou-ai/okou/commit/1a69897ad0ba9cdb48c34b5e399eb57978b80cda))
+
+
+### Refactoring
+
+* **app:** simplify the security audit log and remove filter controls ([#56258](https://github.com/okou-ai/okou/issues/56258)) ([3e94f18](https://github.com/okou-ai/okou/commit/3e94f183eda964e63e1e6d9752719722b211b04b))
+* retire the node tunnel loopback transport ([#56235](https://github.com/okou-ai/okou/issues/56235)) ([a5b4b3f](https://github.com/okou-ai/okou/commit/a5b4b3f1e7af106a7b1d621c974162d1187d1e99))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.38.0
+    * @okouai/core bumped to 8.962.0
+    * @okouai/ui bumped to 1.29.21
+
+## [0.1286.0](https://github.com/okou-ai/okou/compare/app-v0.1285.0...app-v0.1286.0) (2026-12-14)
+
+
+### Features
+
+* **api:** calibrate future run estimates from settled usage ([#56202](https://github.com/okou-ai/okou/issues/56202)) ([9bae237](https://github.com/okou-ai/okou/commit/9bae237279ff5f36361a6229e8a52fdeef653734))
+* **app:** open remote nodes in a shared sidebar and stop directory polling ([#56203](https://github.com/okou-ai/okou/issues/56203)) ([18001c5](https://github.com/okou-ai/okou/commit/18001c56af535c80fe8103a1c12e344613caca43))
+
+
+### Bug Fixes
+
+* **app:** show a fallback cursor when VNC provides no visible pointer ([#56232](https://github.com/okou-ai/okou/issues/56232)) ([9892c7b](https://github.com/okou-ai/okou/commit/9892c7b139624208b6560b33c5cb6e0c257596ea))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.37.0
+    * @okouai/core bumped to 8.961.0
+    * @okouai/ui bumped to 1.29.20
+
+## [0.1285.0](https://github.com/okou-ai/okou/compare/app-v0.1284.0...app-v0.1285.0) (2026-12-14)
+
+
+### Features
+
+* **app:** gate website categories separately in the composer tray ([#56224](https://github.com/okou-ai/okou/issues/56224)) ([5dee68c](https://github.com/okou-ai/okou/commit/5dee68cad8130ec4435758ce91520abb18199562))
+
+
+### Bug Fixes
+
+* **app:** fit project names and device paths in the composer and picker ([#56213](https://github.com/okou-ai/okou/issues/56213)) ([f0cb1bb](https://github.com/okou-ai/okou/commit/f0cb1bb4907d7b97fae6a9a5df1eb3d8558f57a1))
+* **app:** make subtitles opt-in for narrated presentation videos ([#56193](https://github.com/okou-ai/okou/issues/56193)) ([845ce81](https://github.com/okou-ai/okou/commit/845ce816218f1efa5becb3ae5b7fada85bce7133))
+
+
+### Refactoring
+
+* remove composer placeholder feature switch ([#56223](https://github.com/okou-ai/okou/issues/56223)) ([2f0100d](https://github.com/okou-ai/okou/commit/2f0100dd3e74809a30a20d2e9a9a48df13e966c4))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.960.0
+    * @okouai/ui bumped to 1.29.19
+
 ## [0.1284.0](https://github.com/okou-ai/okou/compare/app-v0.1283.0...app-v0.1284.0) (2026-12-14)
 
 

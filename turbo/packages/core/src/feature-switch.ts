@@ -57,11 +57,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.ComposerPlaceholder]: {
-    maintainer: "bingjie@okou.ai",
-    description: "Show a default prompt in the empty web chat composer.",
-    enabled: true,
-  },
   [FeatureSwitchKey.ComposerProjectPicker]: {
     maintainer: "ethan@okou.ai",
     description:
@@ -72,7 +67,20 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.ComposerTrayCategories]: {
     maintainer: "bingjie@okou.ai",
     description:
-      "Drop the composer tray's capability tabs: Create and Workflow show their kinds as tabs only when opened as a whole, document templates browse by category, and website examples by purpose.",
+      "Show type tabs when opening Create or Workflow as a whole and group document templates by category.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.ComposerWebsiteCategories]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Browse website examples by purpose and search them in the composer tray. Requires composerTrayCategories.",
+    enabled: false,
+  },
+  [FeatureSwitchKey.RemoteNodeSidebar]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "View node performance, terminals and remote desktops in one sidebar.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -86,7 +94,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.RunEstimate]: {
     maintainer: "bingjie@okou.ai",
     description:
-      "Show an estimated duration, and estimated credits for free plans, while an Okou Auto artifact task runs.",
+      "Show estimated time and credits while an Okou Auto artifact task runs.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -157,6 +165,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "bingjie@okou.ai",
     description:
       "Render static HTML, CSS, and SVG blocks in Markdown reports and preserve them in PDF exports.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.WorkflowRecap]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Show workflow recap cards instead of Mermaid diagrams in chat and enable the workflow Visualization tab.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },

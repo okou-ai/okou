@@ -241,6 +241,8 @@
     <string name="elicitation_title">Ação necessária</string>
     <string name="elicitation_answer">Responder</string>
     <string name="elicitation_decline">Recusar</string>
+    <string name="elicitation_decline_answer">Recusar responder</string>
+    <string name="elicitation_cancel_request">Cancelar solicitação</string>
     <string name="elicitation_submit">Enviar</string>
     <string name="elicitation_submitted">Resposta enviada</string>
     <string name="elicitation_submitting">Enviando…</string>

@@ -6,9 +6,9 @@
 export enum FeatureSwitchKey {
   ChannelAppDownloads = "channelAppDownloads",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
-  ComposerPlaceholder = "composerPlaceholder",
   ComposerProjectPicker = "composerProjectPicker",
   ComposerTrayCategories = "composerTrayCategories",
+  ComposerWebsiteCategories = "composerWebsiteCategories",
   PhoneUse = "_phoneUse",
   ChatConnectionsSidebar = "chatConnectionsSidebar",
   AuditEvents = "auditEvents",
@@ -32,6 +32,7 @@ export enum FeatureSwitchKey {
   ZoomConnector = "zoomConnector",
   RealAgentInPreview = "_realAgentInPreview",
   MarkdownHtmlPreview = "markdownHtmlPreview",
+  WorkflowRecap = "workflowRecap",
   MarkdownFootnotes = "markdownFootnotes",
   LarkOfficialBot = "larkOfficialBot",
   FeishuIntegration = "_feishuIntegration",
@@ -46,6 +47,7 @@ export enum FeatureSwitchKey {
   CloudBrowserPanel = "cloudBrowserPanel",
   ToolsSettingsCards = "toolsSettingsCards",
   UsageSubscriptionTokens = "usageSubscriptionTokens",
+  RemoteNodeSidebar = "remoteNodeSidebar",
   WebTerminal = "webTerminal",
   RunEstimate = "runEstimate",
 }

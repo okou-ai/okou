@@ -539,13 +539,15 @@ for queue. For active work, use an opaque `Primary` four-petal Okou mark
 (`okou_logomark` outer contour, 7.62dp outer radius inside the 16 × 16dp slot)
 with a hollow tilted oval cutout (24.59° clockwise from vertical) running a
 two-beat 1.6s cycle (800ms per beat): each beat rotates the outer contour 90°
-clockwise using `0.35 · easeInOutCubic(u) + 0.65 · easeInOutQuint(u)` for a
-seamless 180° wrap while linearly morphing the inner oval semi-axes between
-`0.475R × 0.320R` and `0.320R × 0.475R` through a pure circle (`0.3975R`) at
-mid-beat. Maintain at least 3:1 contrast against the page background. Pause
-animation outside the foreground and viewport; reduced motion shows the static
-upright mark (`0°` rotation, `0.475R × 0.320R` oval cutout at 24.59°) at full
-`Primary` opacity.
+clockwise using `e = 0.35 · easeInOutCubic(u) + 0.65 · easeInOutQuint(u)` for a
+seamless 180° wrap while holding the inner minor semi-axis fixed at `0.320R`
+and linearly contracting the major semi-axis from `0.475R` to a short-axis
+pure circle (`0.320R`) at mid-beat (`e = 0.5`) and back to `0.475R` along the
+same 24.59° axis without swapping orientation
+(`0.320R + (0.475R - 0.320R) · |2e - 1|`). Maintain at least 3:1 contrast
+against the page background. Pause animation outside the foreground and
+viewport; reduced motion shows the static upright mark (`0°` rotation,
+`0.475R × 0.320R` oval cutout at 24.59°) at full `Primary` opacity.
 
 At the end of a full transcript, keep 24dp from the last visible activity,
 stopped status, failure card border, reply action glyphs, or completion
@@ -1490,11 +1492,49 @@ Expand in place and offer `Show less` to collapse the list.
 
 Open native review in the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs).
 A batch lists the unique drafts in stored order, with sent progress, the same
-queued summary as the card, and individual statuses. Open and act on one
-draft at a time. Multi-select and bulk sending remain deferred while batch
-sending is in beta. Load draft details for the current page of up to 20 rows.
-Show Previous and Next controls for a multi-page batch. Keep unavailable batch
-members in their original positions as readable rows.
+queued summary as the card, and individual statuses. Offer wrapping Material 3
+`FilterChip` filters (`All`, `Drafts`, `Sent`) with full-batch counts. Bounced
+sent emails remain visible under `All` and `Sent`. Paginate the filtered list
+in pages of up to 20 rows with `Previous` and `Next` controls, loading draft
+details for the current page plus any currently selected drafts so selection
+persists across page turns and filter changes without eagerly loading
+unselected pages. Show `No drafts left` when `Drafts` is empty because every
+member is already sent or deleted, and `No matching emails` for other empty
+filtered views. Keep unavailable batch members in their original positions as
+readable rows under `All`.
+
+Allow selecting idle ready drafts (status `Draft`, details available, no
+reconnection required, no unconfirmed write, and at least one recipient) via an
+independent leading Material 3 checkbox on each eligible row, keeping the row
+itself clickable to open draft detail. Omit the checkbox on `Sent`, `Deleted`,
+and `Unavailable` rows; disable it on loading, queued, sending, reconnect,
+no-recipient, or unconfirmed rows, and while a bulk action is in progress. When
+`Drafts` has at least one member and the active filter is not `Sent`, show a
+`Select all ready` row with a Material 3 `TriStateCheckbox` and selected count
+that toggles all loaded ready drafts in the active filter. Automatically drop
+drafts from selection if they become sent, queued, sending, deleted,
+unavailable, unconfirmed, reconnect-required, or recipientless.
+
+Show a pinned batch footer whenever the batch still has drafts, an active bulk
+action, a bulk outcome notice, or a failed capability check. Present a
+destructive `Discard` text button before a filled `Send` / `Send N` button,
+enabled only when at least one ready draft is selected and idle. Confirm bulk
+Send in `OkouConfirmationDialog` with recipient/subject preview (up to three
+emails plus the remaining count and `Each email will be sent separately.` for
+multiple drafts). On confirmation, re-verify `mailBatchSend` before submitting
+`POST /api/mail/drafts/send`: close without sending if disabled, surface a
+temporary notice if the check fails, or run non-blocking bulk Send and announce
+partial outcomes (`sent`, `queued`, `already deleted`, `failed`, `couldn’t be
+confirmed`, `not sent`, `skipped`, and rate-limit guidance) in a polite live
+region. Keep failed, rate-limited, and not-started drafts selected for retry
+while deselecting sent, queued, deleted, unconfirmed, and skipped items. Do not
+issue reload storms on `queued` or `rate_limited` outcomes. Confirm bulk
+Discard in a destructive `OkouConfirmationDialog` noting that sent emails are
+unaffected, then delete selected drafts sequentially via
+`DELETE /api/mail/drafts/:mailDraftId` with live progress, preserving Outlook
+post-delete readback and stopping early on provider rate limits or auth/session
+failures. Show concise per-row batch outcomes (`Failed` in `Error`, `Outcome
+unknown`, `Rate limited`, and `No recipients` in `OnSurfaceVariant`).
 
 Use a 72dp minimum height, 12dp corners, Material 3 list padding and 12dp
 element spacing for two-line batch and attachment rows. Use `bodyLarge`
@@ -1624,6 +1664,22 @@ matching realtime change, following the [shared read rules](../shared/state-and-
   long addresses and progress at 320dp and 200% in both themes. Missing
   headers never produce an all-recipient summary. Disabling bounce status
   hides recorded failures and counts while keeping sent review available.
+- Filter a mixed batch by `All`, `Drafts`, and `Sent`, verifying full-batch
+  counts, bounced email visibility under `All` and `Sent`, and `No drafts left`
+  vs `No matching emails` empty states.
+- Select ready drafts individually and via `Select all ready`, verify selection
+  persists across pages and filter changes without eagerly fetching unselected
+  pages, and verify non-ready or newly sent/queued/deleted/reconnect drafts are
+  excluded automatically while tapping a row still opens draft detail.
+- Confirm bulk Send when `mailBatchSend` has been disabled and verify the batch
+  panel closes without calling `POST /api/mail/drafts/send`. Confirm bulk Send
+  with `mailBatchSend` enabled and verify partial `sent` + `queued` outcomes,
+  unconfirmed `sending`/5xx outcomes locking writes without auto-retry, and
+  `rate_limited` / `not_started` items staying selected without a reload storm.
+- Confirm bulk Discard across Gmail and Outlook drafts, verifying sequential
+  progress, Outlook post-delete readback (including `Reconnect required`),
+  early stop on rate limit or auth failure, and wrapping controls at 320dp and
+  200% font scale.
 
 ### Remote device access
 
@@ -1942,7 +1998,13 @@ unavailable for invalid, cross-conversation or disabled requests. Show the
 request title, source when supplied, and message.
 
 For a confirmation without fields, use Submit and Decline on the card. For a
-form with fields, use Answer and Decline. Answer opens a
+single required choice with up to four options, show the labeled native radio
+rows directly on the card in server order. Start from the supplied default or
+no selection. Keep Submit disabled until an answer is selected. Changing the
+selection only edits the answer. Submit sends the selected value, including
+when the option itself says “Don't allow”.
+
+For other forms, Answer opens a
 [mixed form sheet](../shared/components.md#mixed-form-sheets) with Cancel and
 Submit. Show field labels, descriptions, required indicators and defaults. Use
 native choice rows or a menu for a single choice, checkboxes for multiple
@@ -1952,15 +2014,19 @@ date and time. A local time skipped by a clock change advances by the gap.
 Manually typed date-time values include an explicit offset.
 
 Show validation beside the affected field after the first submit attempt.
-Keep the draft in memory while the sheet is open. Cancel closes the sheet and
-returns keyboard focus to Answer. Decline answers the request without form
-values. Both responses answer the same original request. Show Response
+Keep the draft in memory while the sheet is open. The sheet's Cancel closes
+the editor and returns keyboard focus to Answer without sending a response.
+On the card, use Decline to answer for forms and Decline for confirmations.
+Offer Cancel request as a separate text button on every pending card.
+Declining explicitly refuses the request. Cancelling dismisses it without
+making a choice. Neither sends any field values. Show Response
 submitted after a receipt or matching transcript event, including answers from
-another client. When delivery is unknown, lock both responses and offer Check
+another client. When delivery is unknown, lock all responses and offer Check
 status. An ordinary read failure recovers automatically when the conversation
 is revisited or refreshed. Preserve a known request during refresh.
 
-Verify both responses, field validation, a response from another client,
+Verify editing a choice before submission, refusal and cancellation with an
+unfinished draft, local sheet dismissal, field validation, a response from another client,
 and an unconfirmed response next to the footer's Check status action. In light
 and dark themes, verify that long labels wrap and that every field and action remains
 reachable at 320dp and 200% font scale and in compact height.

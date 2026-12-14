@@ -326,8 +326,11 @@ Compile SDK is 37.2 and build tools are 37.0.0. The app targets API 37 and suppo
 (Android 9). Java 21 runs the build; app bytecode targets JVM 17.
 These pins align with the Clerk SDK release and are validated together.
 
-Use the repository's Node and pnpm versions for palette verification.
-From the repository root:
+Use the repository's Node and pnpm versions for palette verification. On a
+workstation or host where you want local Android builds, install the pinned SDK
+from the repository root (sandboxes without a preinstalled Android SDK do not
+need to install it—see
+[Local Sandbox Verification](../docs/android/android-testing.md#local-sandbox-verification)):
 
 ```bash
 # Review/accept the Android SDK terms through sdkmanager interactively:
@@ -366,17 +369,32 @@ bash android/scripts/check.sh
 This audits source-manifest entry points, Kotlin/Gradle formatting,
 state-holder tests, Robolectric Compose/lifecycle interactions, Android lint, and debug APK
 assembly. Android Lint treats warnings as errors and reports newer dependency
-and Gradle toolchain versions as informational hints. Verification uses two Gradle
-workers, a 1536 MB build heap and in-process Kotlin compilation by default for
-small sandboxes. Android CI also verifies generated palettes using the pinned Node
-and pnpm toolchain.
+and Gradle toolchain versions as informational hints. `gradle.properties` sets two Gradle
+workers, a 2304 MB baseline build heap, and in-process Kotlin compilation for
+small sandboxes. Local runs through `bash android/scripts/gradle.sh` (used by `check.sh`)
+reuse the local Gradle daemon and size the daemon heap to available host/cgroup memory
+(`< 6 GiB` -> `2304m`, `6 GiB .. < 12 GiB` -> `3072m`, `>= 12 GiB` -> `4g`). Set
+`OKOU_ANDROID_GRADLE_HEAP` (for example `OKOU_ANDROID_GRADLE_HEAP=3g`) or pass an explicit
+`-Dorg.gradle.jvmargs=...` argument to override it, and run `bash android/scripts/gradle.sh --stop`
+before switching to unrelated heavy toolchains in a small sandbox. CI passes `--no-daemon`
+explicitly with a 4 GiB workflow heap and also verifies generated palettes using the pinned
+Node and pnpm toolchain.
+
+If no Android SDK is installed locally, do not install it just to run local checks: skip
+`check.sh`, Android Gradle verification tasks, and SDK-backed script tests such as
+`android/scripts/release-signing.test.py`, run any applicable SDK-free script/policy or theme
+checks, and let CI (`ci-gate-android`) run the Android SDK and Gradle checks. When a local
+Android SDK is installed in a memory-constrained sandbox (~4 GiB RAM, no swap), scope iterative
+runs to formatting, relevant script/policy checks, and targeted JVM tests or lint rather than
+repeating the full unsharded `check.sh` suite; see
+[Local Sandbox Verification](../docs/android/android-testing.md#local-sandbox-verification).
 
 Run the app's local JVM tests through Android Gradle Plugin with the configured
 Android SDK; no emulator is needed:
 
 ```bash
 cd android
-./gradlew :app:testDebugUnitTest --no-daemon
+bash scripts/gradle.sh :app:testDebugUnitTest
 ```
 
 The chat suites exercise real disk reopening, the generated canonical HTTP/codec
@@ -490,10 +508,13 @@ Activity recreation cases run the same Debug budget check; there is no separate
 From `android/`:
 
 ```bash
-./gradlew spotlessApply
-./gradlew :app:lintDebug :app:assembleDebug
+bash scripts/gradle.sh spotlessApply
+bash scripts/gradle.sh :app:testDebugUnitTest --tests ai.okou.android.BuildMetadataTest
+bash scripts/gradle.sh :app:lintDebug :app:assembleDebug
+bash scripts/gradle.sh --stop
 pnpm --dir scripts/theme install --frozen-lockfile --ignore-scripts
 node scripts/theme/generate.mjs --check
+python3 scripts/gradle.test.py
 python3 scripts/ci-changed.test.py
 ```
 
@@ -652,6 +673,44 @@ before adding exported components, deep links or external Intent handling.
 The validation workflow builds and tests the application; it does not publish
 releases or configure FCM credentials.
 
+### Gradle dependency cache
+
+Android CI, screenshots and signed APK builds use the same private R2 bucket
+as Rust sccache. Cache steps use the existing repository variables
+`R2_ACCOUNT_ID`, `R2_USER_STORAGES_BUCKET_NAME` and secrets `R2_ACCESS_KEY_ID`,
+`R2_SECRET_ACCESS_KEY`. Android objects live under
+`android-gradle-dependencies/v1/<os>-<arch>/<wrapper-hash>/`. Gradle resolves
+additional dependencies online when build scripts change.
+
+Both APK workflows run `resolve-r2-cache-credentials` outside `production`
+to read the repository settings before the environment overrides them.
+The resolver passes the account, bucket and encrypted keys through job
+outputs. Release Please shares this job with Runner image builds. The
+Android restore step decrypts and masks both keys before starting the cache
+client. Signing and update publication keep their own credentials.
+
+Only instrumentation shard 0 on a successful main push refreshes the Wrapper,
+Maven files and metadata. It validates the archive with the same checks as
+readers before replacing the previous seed. A conditional upload protects a
+concurrent winner. Without a trusted checksum, only the writer probes R2
+for the ETag with a one-byte range request. After a successful upload, the
+job saves just the SHA-256 in GitHub Actions cache.
+
+Readers verify that independent checksum before extracting anything from
+the shared bucket. If the checksum is missing, the archive fails validation
+or storage is unavailable, CI, screenshots and signed builds use normal
+Gradle downloads.
+
+Fork and Dependabot PRs skip credentialed reads. Cache commands require the
+repository account and keys and reject any bucket without the `-dev` suffix
+before contacting R2. A configuration error fails the step.
+
+Compare exact and compatible restores, runner minutes and gate P50/P90
+on comparable runs. Target a median restore within 10 seconds. To roll
+back, revert the cache change without modifying the shared R2 settings.
+Run `python3 android/scripts/gradle-cache.test.py`
+from the repository root with GNU tar and zstd for offline transfer tests.
+
 ## GitHub Releases
 
 Release Please manages the independent `android` component through
@@ -728,11 +787,12 @@ of this distribution path.
 
 For ad-hoc device testing of `main` without triggering a full release, run the
 manual `.github/workflows/android-release-apk.yml` workflow (`workflow_dispatch`
-on `main`). It runs in a single `production`-approved job with read-only
-repository permissions, reuses the same build, durable signing, shared Gradle
-cache, and Sentry ProGuard mapping upload steps (indexed by the build's unique
-mapping UUID), and uploads only the verified signed APK and `.txt.gz` R8 mapping
-as separate unarchived 1-day Actions artifacts. It does not create tags or
+on `main`). After resolving cache credentials, the build runs in a single
+`production`-approved job with read-only repository permissions. It reuses the
+same build, durable signing, shared Gradle cache and Sentry ProGuard mapping
+upload steps (indexed by the build's unique mapping UUID). It uploads only
+the verified signed APK and `.txt.gz` R8 mapping as separate unarchived 1-day
+Actions artifacts. It does not create tags or
 GitHub Releases, update R2, or post release notifications to Slack. Because
 `versionCode` counts commits along `main` and the updater compares
 `versionName`, a manual `main` APK upgrades cleanly over an older official
@@ -1102,7 +1162,7 @@ Regenerate from the repository root with the Turbo workspace dependencies instal
 cd turbo
 pnpm -F @okouai/api-contracts generate:kotlin
 cd ../android
-./gradlew spotlessApply
+bash scripts/gradle.sh spotlessApply
 ```
 
 The generated source is committed, so ordinary Android builds need no Node/pnpm.
@@ -1159,7 +1219,7 @@ fixture drift; consumption lint checks the production generated-client boundary.
 Run the reader proof from `android/`, with the SDK configured as above:
 
 ```bash
-./gradlew :app:testDebugUnitTest --tests ai.okou.android.api.ChatReadBindingsTest --no-daemon
+bash scripts/gradle.sh :app:testDebugUnitTest --tests ai.okou.android.api.ChatReadBindingsTest
 ```
 
 Drift comparison ignores comments, whitespace and optional trailing commas;

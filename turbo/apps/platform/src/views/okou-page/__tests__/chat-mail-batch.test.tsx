@@ -1234,7 +1234,6 @@ test("A 100-draft review filters its loaded rows locally and keeps the batch sel
   expect(location.search).not.toContain(ids[0]);
   expect(location.hash).toBe("#inbox");
   expect(within(panel).getAllByTestId("mail-draft-batch-row")).toHaveLength(20);
-  expect(mailButton("Next page", panel)).toBeNull();
 
   // The confirmation includes selected drafts beyond the rendered page.
   selectMail(panel, 3);

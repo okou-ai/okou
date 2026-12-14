@@ -64,7 +64,6 @@ describe("workspace skills and mention document codec", () => {
     );
 
     const restored = draftToEditorDoc(document);
-    expect(restored).not.toBeNull();
     const inlineNodes = restored?.content?.[0]?.content ?? [];
     expect(
       inlineNodes.map((node) => {

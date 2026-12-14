@@ -3,40 +3,37 @@ import { backgroundJobs } from "@okouai/db/schema/background-job";
 import { workflows } from "@okouai/db/schema/workflow";
 import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
 import { v5 as uuidv5 } from "uuid";
-import type { MarketingRewardSourceEvent } from "../../lib/marketing-reward-events";
+import type { GetStartedTaskSourceEvent } from "../../lib/get-started-task-events";
 import {
-  MARKETING_REWARD_EVENT_JOB_KIND,
-  MARKETING_REWARD_WORKFLOW_EVENT_HANDLER_VERSION,
-} from "./marketing-reward-event-publication";
+  LEGACY_TASK_EVENT_JOB_KIND,
+  LEGACY_WORKFLOW_EVENT_HANDLER_VERSION,
+} from "./legacy-task-job-kinds";
 
-const WORKFLOW_REWARD_SOURCE_NAMESPACE = "a2fc9d37-2b91-4ed2-a981-5c4b108ac6f1";
+const WORKFLOW_TASK_SOURCE_NAMESPACE = "a2fc9d37-2b91-4ed2-a981-5c4b108ac6f1";
 
-export function workflowRewardSourceEventId(
+export function workflowTaskSourceEventId(
   stage: "queued" | "run" | "completed",
   id: string,
 ) {
-  return uuidv5(
-    `${stage}:${id.toLowerCase()}`,
-    WORKFLOW_REWARD_SOURCE_NAMESPACE,
-  );
+  return uuidv5(`${stage}:${id.toLowerCase()}`, WORKFLOW_TASK_SOURCE_NAMESPACE);
 }
 
 interface WorkflowSourceOwner {
   readonly orgId: string;
   readonly userId: string;
-  readonly environment: MarketingRewardSourceEvent["environment"];
+  readonly environment: GetStartedTaskSourceEvent["environment"];
   readonly occurredAt: Date;
 }
 
 /** The actual queued-input INSERT gates the creator snapshot, independently of campaign caps. */
-export function workflowRewardQueuedEventInsert(
+export function workflowTaskQueuedEventInsert(
   args: WorkflowSourceOwner & {
     readonly sourceEventId: string;
     readonly workflowId: string;
   },
   accepted: SQL,
 ) {
-  const id = workflowRewardSourceEventId("queued", args.sourceEventId);
+  const id = workflowTaskSourceEventId("queued", args.sourceEventId);
   const input = {
     version: 4,
     id,
@@ -56,7 +53,7 @@ export function workflowRewardQueuedEventInsert(
 }
 
 /** Primary-key lookup retains immutable provenance after Workflow/input deletion. */
-export function workflowRewardRunEventInsert(
+export function workflowTaskRunEventInsert(
   args: WorkflowSourceOwner & {
     readonly runId: string;
     readonly sourceEventId: string;
@@ -68,13 +65,13 @@ export function workflowRewardRunEventInsert(
       ...args,
       stage: "run",
       type: "workflow.run-created",
-      sourceId: workflowRewardSourceEventId("queued", args.sourceEventId),
+      sourceId: workflowTaskSourceEventId("queued", args.sourceEventId),
     },
     accepted,
   );
 }
 
-export function workflowRewardCompletedEventInsert(
+export function workflowTaskCompletedEventInsert(
   args: WorkflowSourceOwner & { readonly runId: string },
   accepted: SQL,
 ) {
@@ -83,7 +80,7 @@ export function workflowRewardCompletedEventInsert(
       ...args,
       stage: "completed",
       type: "workflow.run-completed",
-      sourceId: workflowRewardSourceEventId("run", args.runId),
+      sourceId: workflowTaskSourceEventId("run", args.runId),
     },
     accepted,
   );
@@ -98,7 +95,7 @@ function linkedFactInsert(
   },
   accepted: SQL,
 ) {
-  const id = workflowRewardSourceEventId(args.stage, args.runId);
+  const id = workflowTaskSourceEventId(args.stage, args.runId);
   const changes = {
     id,
     type: args.type,
@@ -113,7 +110,7 @@ function linkedFactInsert(
       WHERE ${and(eq(getStartedTaskFacts.id, args.sourceId), eq(getStartedTaskFacts.orgId, args.orgId))}
       UNION ALL
       SELECT ${backgroundJobs.input} AS input FROM ${backgroundJobs}
-      WHERE ${and(eq(backgroundJobs.id, args.sourceId), eq(backgroundJobs.kind, MARKETING_REWARD_EVENT_JOB_KIND), eq(backgroundJobs.handlerVersion, MARKETING_REWARD_WORKFLOW_EVENT_HANDLER_VERSION), eq(backgroundJobs.orgId, args.orgId), eq(backgroundJobs.userId, args.userId))}
+      WHERE ${and(eq(backgroundJobs.id, args.sourceId), eq(backgroundJobs.kind, LEGACY_TASK_EVENT_JOB_KIND), eq(backgroundJobs.handlerVersion, LEGACY_WORKFLOW_EVENT_HANDLER_VERSION), eq(backgroundJobs.orgId, args.orgId), eq(backgroundJobs.userId, args.userId))}
         AND NOT EXISTS (SELECT 1 FROM ${getStartedTaskFacts} WHERE ${eq(getStartedTaskFacts.id, args.sourceId)})
     ) AS previous
     WHERE previous.input->>'environment' = ${args.environment}

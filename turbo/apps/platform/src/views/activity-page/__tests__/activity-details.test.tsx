@@ -402,7 +402,6 @@ test("An imported log without storageMounts renders the empty state", async () =
     name: "Storage Mounts",
   });
   const storageSection = storageHeading.closest("section");
-  expect(storageSection).not.toBeNull();
   if (!storageSection) {
     throw new Error("Expected Storage Mounts section");
   }

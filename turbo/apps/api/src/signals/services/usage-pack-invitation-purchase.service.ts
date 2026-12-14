@@ -22,15 +22,14 @@ import {
   desc,
   eq,
   exists,
+  getTableColumns,
   gt,
   gte,
-  getTableColumns,
   inArray,
   isNotNull,
   isNull,
   lte,
   ne,
-  notInArray,
   notExists,
   or,
   sql,
@@ -41,10 +40,15 @@ import { command } from "ccstate";
 import { env } from "../../lib/env";
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
+import { pgIntegerDecoder } from "../../lib/db-structured-result";
 import {
-  nullableDriverValueDecoder,
-  pgIntegerDecoder,
-} from "../../lib/db-structured-result";
+  paidInvoicePaymentIntent as sharedPaidInvoicePaymentIntent,
+  stripeObjectId,
+} from "./stripe-billing-helpers";
+import {
+  activeOrgUsagePackSubscriptionWhere,
+  tableInsertSelectProjection,
+} from "./usage-pack-shared";
 import { safeSqlStateCode } from "../../lib/pg-errors";
 import {
   clerk$,
@@ -108,11 +112,6 @@ const OPEN_INVITATION_PURCHASE_STATUSES = [
   "invitation_pending",
   "accepted_pending_activation",
   "activating",
-] as const;
-const TERMINAL_SUBSCRIPTION_STATUSES = [
-  "canceled",
-  "incomplete_expired",
-  "invalid",
 ] as const;
 
 type UsagePackSubscriptionRow = typeof usagePackSubscriptions.$inferSelect;
@@ -199,7 +198,7 @@ type CreateUsagePackInvitationPreviewResult =
   | UsagePackInvitationPurchaseConflictResult;
 
 type ConfirmUsagePackInvitationPurchaseResult =
-  | { readonly status: "confirmed"; readonly marketingRewardEventId?: string }
+  | { readonly status: "confirmed"; readonly getStartedTaskEventId?: string }
   | { readonly status: "pending_payment"; readonly hostedInvoiceUrl: string }
   | { readonly status: "not_found" }
   | { readonly status: "expired" }
@@ -236,8 +235,8 @@ type PrepareUsagePackInvitationPurchaseResult =
 
 type RevokeUsagePackInvitationResult =
   | { readonly status: "not_found" }
-  | { readonly status: "accepted"; readonly marketingRewardEventId?: string }
-  | { readonly status: "revoked"; readonly marketingRewardEventId?: string };
+  | { readonly status: "accepted"; readonly getStartedTaskEventId?: string }
+  | { readonly status: "revoked"; readonly getStartedTaskEventId?: string };
 
 interface ClerkMembershipIdentity {
   readonly email: string;
@@ -287,12 +286,6 @@ const REFUND_STATUSES: ReadonlySet<UsagePackInvitationPurchaseStatus> =
       "refunded",
     ]),
   );
-
-function stripeObjectId(
-  value: StripeObjectReference | null | undefined,
-): string | null {
-  return typeof value === "string" ? value : (value?.id ?? null);
-}
 
 function propertyOf(value: unknown, key: string): unknown {
   if (typeof value !== "object" || value === null) {
@@ -371,15 +364,7 @@ const currentUsagePackSubscriptionForOrg$ = command(
     const [subscription] = await db
       .select()
       .from(usagePackSubscriptions)
-      .where(
-        and(
-          eq(usagePackSubscriptions.orgId, orgId),
-          isNotNull(usagePackSubscriptions.stripeSubscriptionId),
-          notInArray(usagePackSubscriptions.subscriptionStatus, [
-            ...TERMINAL_SUBSCRIPTION_STATUSES,
-          ]),
-        ),
-      )
+      .where(activeOrgUsagePackSubscriptionWhere(orgId))
       .orderBy(desc(usagePackSubscriptions.updatedAt))
       .limit(1);
     signal?.throwIfAborted();
@@ -423,110 +408,33 @@ function checkoutMetadata(
 function pendingInvitationPurchaseInsertSource(
   args: PendingInvitationPurchaseArgs,
 ) {
-  const purchases = usagePackInvitationPurchases;
-  const columns = getTableColumns(usagePackInvitationPurchases);
-  return {
-    id: sql`gen_random_uuid()`.mapWith(purchases.id).as("id"),
-    usagePackSubscriptionId:
-      sql`${sql.param(args.subscription.id, columns.usagePackSubscriptionId)}`
-        .mapWith(purchases.usagePackSubscriptionId)
-        .as("usage_pack_subscription_id"),
-    allocationId: sql`null`
-      .mapWith(nullableDriverValueDecoder(purchases.allocationId))
-      .as("allocation_id"),
-    orgId: sql`${sql.param(args.orgId, columns.orgId)}`
-      .mapWith(purchases.orgId)
-      .as("org_id"),
-    normalizedEmail: sql`${sql.param(args.email, columns.normalizedEmail)}`
-      .mapWith(purchases.normalizedEmail)
-      .as("normalized_email"),
-    role: sql`${sql.param(args.role, columns.role)}`
-      .mapWith(purchases.role)
-      .as("role"),
-    inviterUserId: sql`${sql.param(args.inviterUserId, columns.inviterUserId)}`
-      .mapWith(purchases.inviterUserId)
-      .as("inviter_user_id"),
-    impactClickId: sql`null`
-      .mapWith(nullableDriverValueDecoder(purchases.impactClickId))
-      .as("impact_click_id"),
-    impactClickAt: sql`null`
-      .mapWith(nullableDriverValueDecoder(purchases.impactClickAt))
-      .as("impact_click_at"),
-    usagePackUsd: sql`${sql.param(args.usagePackUsd, columns.usagePackUsd)}`
-      .mapWith(purchases.usagePackUsd)
-      .as("usage_pack_usd"),
-    stripePriceId: sql`${sql.param(args.stripePriceId, columns.stripePriceId)}`
-      .mapWith(purchases.stripePriceId)
-      .as("stripe_price_id"),
-    status: sql`'checkout_pending'`.mapWith(purchases.status).as("status"),
-    currentPeriodStart:
-      sql`${sql.param(args.preview.currentPeriodStart, columns.currentPeriodStart)}`
-        .mapWith(purchases.currentPeriodStart)
-        .as("current_period_start"),
-    currentPeriodEnd:
-      sql`${sql.param(args.preview.currentPeriodEnd, columns.currentPeriodEnd)}`
-        .mapWith(purchases.currentPeriodEnd)
-        .as("current_period_end"),
-    prorationTimestamp:
-      sql`${sql.param(args.preview.prorationTimestamp, columns.prorationTimestamp)}`
-        .mapWith(purchases.prorationTimestamp)
-        .as("proration_timestamp"),
-    unitAmountCents:
-      sql`${sql.param(args.unitAmountCents, columns.unitAmountCents)}`
-        .mapWith(purchases.unitAmountCents)
-        .as("unit_amount_cents"),
-    expectedAmountCents:
-      sql`${sql.param(args.preview.amountCents, columns.expectedAmountCents)}`
-        .mapWith(purchases.expectedAmountCents)
-        .as("expected_amount_cents"),
-    amountPaidCents: sql`null`
-      .mapWith(nullableDriverValueDecoder(purchases.amountPaidCents))
-      .as("amount_paid_cents"),
-    currency: sql`${sql.param(args.preview.currency, columns.currency)}`
-      .mapWith(purchases.currency)
-      .as("currency"),
-    purchasedCredits:
-      sql`${sql.param(args.purchasedCredits, columns.purchasedCredits)}`
-        .mapWith(purchases.purchasedCredits)
-        .as("purchased_credits"),
-    bonusCredits: sql`${sql.param(args.bonusCredits, columns.bonusCredits)}`
-      .mapWith(purchases.bonusCredits)
-      .as("bonus_credits"),
-    stripeCheckoutSessionId: sql`null`
-      .mapWith(nullableDriverValueDecoder(purchases.stripeCheckoutSessionId))
-      .as("stripe_checkout_session_id"),
-    stripeCheckoutExpiresAt:
-      sql`${sql.param(new Date(args.checkoutExpiresAt * 1000), columns.stripeCheckoutExpiresAt)}`
-        .mapWith(purchases.stripeCheckoutExpiresAt)
-        .as("stripe_checkout_expires_at"),
-    stripePaymentIntentId: sql`null`
-      .mapWith(nullableDriverValueDecoder(purchases.stripePaymentIntentId))
-      .as("stripe_payment_intent_id"),
-    stripeRefundId: sql`null`
-      .mapWith(nullableDriverValueDecoder(purchases.stripeRefundId))
-      .as("stripe_refund_id"),
-    refundAttempt: sql`1`.mapWith(purchases.refundAttempt).as("refund_attempt"),
-    clerkInvitationId: sql`null`
-      .mapWith(nullableDriverValueDecoder(purchases.clerkInvitationId))
-      .as("clerk_invitation_id"),
-    acceptedUserId: sql`null`
-      .mapWith(nullableDriverValueDecoder(purchases.acceptedUserId))
-      .as("accepted_user_id"),
-    failureReason: sql`null`
-      .mapWith(nullableDriverValueDecoder(purchases.failureReason))
-      .as("failure_reason"),
-    paidAt: sql`null`
-      .mapWith(nullableDriverValueDecoder(purchases.paidAt))
-      .as("paid_at"),
-    acceptedAt: sql`null`
-      .mapWith(nullableDriverValueDecoder(purchases.acceptedAt))
-      .as("accepted_at"),
-    refundedAt: sql`null`
-      .mapWith(nullableDriverValueDecoder(purchases.refundedAt))
-      .as("refunded_at"),
-    createdAt: sql`now()`.mapWith(purchases.createdAt).as("created_at"),
-    updatedAt: sql`now()`.mapWith(purchases.updatedAt).as("updated_at"),
-  };
+  return tableInsertSelectProjection(
+    usagePackInvitationPurchases,
+    {
+      id: sql`gen_random_uuid()`,
+      usagePackSubscriptionId: args.subscription.id,
+      orgId: args.orgId,
+      normalizedEmail: args.email,
+      role: args.role,
+      inviterUserId: args.inviterUserId,
+      usagePackUsd: args.usagePackUsd,
+      stripePriceId: args.stripePriceId,
+      status: sql`'checkout_pending'`,
+      currentPeriodStart: args.preview.currentPeriodStart,
+      currentPeriodEnd: args.preview.currentPeriodEnd,
+      prorationTimestamp: args.preview.prorationTimestamp,
+      unitAmountCents: args.unitAmountCents,
+      expectedAmountCents: args.preview.amountCents,
+      currency: args.preview.currency,
+      purchasedCredits: args.purchasedCredits,
+      bonusCredits: args.bonusCredits,
+      stripeCheckoutExpiresAt: new Date(args.checkoutExpiresAt * 1000),
+      refundAttempt: sql`1`,
+      createdAt: sql`now()`,
+      updatedAt: sql`now()`,
+    },
+    { useColumnNames: true },
+  );
 }
 
 const insertPendingInvitationPurchase$ = command(
@@ -745,22 +653,11 @@ const prepareUsagePackInvitationPurchase$ = command(
     args: PrepareUsagePackInvitationPurchaseArgs,
     signal: AbortSignal,
   ): Promise<PrepareUsagePackInvitationPurchaseResult> => {
-    const db = set(writeDb$);
-    const [subscription] = await db
-      .select()
-      .from(usagePackSubscriptions)
-      .where(
-        and(
-          eq(usagePackSubscriptions.orgId, args.orgId),
-          isNotNull(usagePackSubscriptions.stripeSubscriptionId),
-          notInArray(usagePackSubscriptions.subscriptionStatus, [
-            ...TERMINAL_SUBSCRIPTION_STATUSES,
-          ]),
-        ),
-      )
-      .orderBy(desc(usagePackSubscriptions.updatedAt))
-      .limit(1);
-    signal.throwIfAborted();
+    const subscription = await set(
+      currentUsagePackSubscriptionForOrg$,
+      args.orgId,
+      signal,
+    );
     if (!subscription?.stripeSubscriptionId) {
       return { status: "not_found" };
     }
@@ -1094,12 +991,23 @@ const recordSuccessfulPayment$ = command(
       throw result.error;
     }
     const db = set(writeDb$);
-    const [published] = await db
-      .select()
+    const [publishedRow] = await db
+      .select({
+        published: usagePackInvitationPurchases,
+        stripeCustomerId: usagePackSubscriptions.stripeCustomerId,
+      })
       .from(usagePackInvitationPurchases)
+      .leftJoin(
+        usagePackSubscriptions,
+        eq(
+          usagePackSubscriptions.id,
+          usagePackInvitationPurchases.usagePackSubscriptionId,
+        ),
+      )
       .where(eq(usagePackInvitationPurchases.id, args.purchaseId))
       .limit(1);
     signal?.throwIfAborted();
+    const published = publishedRow?.published;
     if (
       !published ||
       published.stripePaymentIntentId !== args.paymentIntentId ||
@@ -1107,13 +1015,7 @@ const recordSuccessfulPayment$ = command(
     ) {
       throw result.error;
     }
-    const [subscription] = await db
-      .select({ stripeCustomerId: usagePackSubscriptions.stripeCustomerId })
-      .from(usagePackSubscriptions)
-      .where(eq(usagePackSubscriptions.id, published.usagePackSubscriptionId))
-      .limit(1);
-    signal?.throwIfAborted();
-    validateSuccessfulPayment(published, subscription?.stripeCustomerId, args);
+    validateSuccessfulPayment(published, publishedRow?.stripeCustomerId, args);
     // A matching immutable payment was already committed and may now be
     // creating its invitation, accepted or refunded. Delivery is idempotent;
     // status must never move backwards to payment_succeeded.
@@ -1411,7 +1313,7 @@ const ensurePaidInvitationCreated$ = command(
         },
         signal,
       );
-      return accepted.marketingRewardEventId;
+      return accepted.getStartedTaskEventId;
     }
     const pending = await onRejection(
       loadBillingOrganizationPendingInvitations(
@@ -1751,7 +1653,7 @@ export const handleUsagePackInvitationCheckoutPaid$ = command(
   ): Promise<{
     readonly handled: boolean;
     readonly orgId: string | null;
-    readonly marketingRewardEventId?: string;
+    readonly getStartedTaskEventId?: string;
   }> => {
     const purchaseId = purchaseIdFromMetadata(session.metadata);
     if (!purchaseId) {
@@ -1786,12 +1688,12 @@ export const handleUsagePackInvitationCheckoutPaid$ = command(
       },
       signal,
     );
-    const marketingRewardEventId = await set(
+    const getStartedTaskEventId = await set(
       handleRecordedPayment$,
       purchase,
       signal,
     );
-    return { handled: true, orgId: purchase.orgId, marketingRewardEventId };
+    return { handled: true, orgId: purchase.orgId, getStartedTaskEventId };
   },
 );
 
@@ -1804,7 +1706,7 @@ export const handleUsagePackInvitationPaymentIntentSucceeded$ = command(
   ): Promise<{
     readonly handled: boolean;
     readonly orgId: string | null;
-    readonly marketingRewardEventId?: string;
+    readonly getStartedTaskEventId?: string;
   }> => {
     const purchaseId = purchaseIdFromMetadata(paymentIntent.metadata);
     if (!purchaseId) {
@@ -1829,36 +1731,20 @@ export const handleUsagePackInvitationPaymentIntentSucceeded$ = command(
       },
       signal,
     );
-    const marketingRewardEventId = await set(
+    const getStartedTaskEventId = await set(
       handleRecordedPayment$,
       purchase,
       signal,
     );
-    return { handled: true, orgId: purchase.orgId, marketingRewardEventId };
+    return { handled: true, orgId: purchase.orgId, getStartedTaskEventId };
   },
 );
 
-function paidInvoicePaymentIntent(invoice: StripeInvoice): {
-  readonly id: string;
-  readonly amountPaidCents: number;
-} | null {
-  const payment = invoice.payments?.data.find((candidate) => {
-    return (
-      candidate.status === "paid" && candidate.payment.type === "payment_intent"
-    );
-  });
-  if (!payment) {
-    return null;
-  }
-  const id = stripeObjectId(payment.payment.payment_intent ?? null);
-  if (
-    !id ||
-    !Number.isSafeInteger(payment.amount_paid) ||
-    (payment.amount_paid ?? -1) < 0
-  ) {
-    throw new Error(`Invitation invoice ${invoice.id} has an invalid payment`);
-  }
-  return { id, amountPaidCents: payment.amount_paid ?? 0 };
+function paidInvoicePaymentIntent(invoice: StripeInvoice) {
+  return sharedPaidInvoicePaymentIntent(
+    invoice,
+    `Invitation invoice ${invoice.id} has an invalid payment`,
+  );
 }
 
 export const handleUsagePackInvitationInvoicePaid$ = command(
@@ -1869,7 +1755,7 @@ export const handleUsagePackInvitationInvoicePaid$ = command(
   ): Promise<{
     readonly handled: boolean;
     readonly orgId: string | null;
-    readonly marketingRewardEventId?: string;
+    readonly getStartedTaskEventId?: string;
   }> => {
     const purchaseId = purchaseIdFromMetadata(invoiceInput.metadata);
     if (!purchaseId) {
@@ -1907,12 +1793,12 @@ export const handleUsagePackInvitationInvoicePaid$ = command(
       },
       signal,
     );
-    const marketingRewardEventId = await set(
+    const getStartedTaskEventId = await set(
       handleRecordedPayment$,
       purchase,
       signal,
     );
-    return { handled: true, orgId: purchase.orgId, marketingRewardEventId };
+    return { handled: true, orgId: purchase.orgId, getStartedTaskEventId };
   },
 );
 
@@ -1983,14 +1869,14 @@ const invitationDeliveryResult$ = command(
   async (
     { set },
     purchase: UsagePackInvitationPurchaseRow,
-    marketingRewardEventId: string | undefined,
+    getStartedTaskEventId: string | undefined,
     signal: AbortSignal,
   ): Promise<ConfirmUsagePackInvitationPurchaseResult> => {
     const current = await set(loadPurchase$, purchase.id, signal);
     signal.throwIfAborted();
     const state = invitationPurchaseConfirmState(current, purchase.orgId);
     if (state.status === "complete" && state.result.status === "confirmed") {
-      return { status: "confirmed", marketingRewardEventId };
+      return { status: "confirmed", getStartedTaskEventId };
     }
     if (state.status === "complete") {
       return state.result;
@@ -2349,7 +2235,7 @@ const billUsagePackInvitationPurchase$ = command(
     return await set(
       invitationDeliveryResult$,
       purchase,
-      handled.marketingRewardEventId,
+      handled.getStartedTaskEventId,
       signal,
     );
   },
@@ -2374,7 +2260,7 @@ export const confirmUsagePackInvitationPurchase$ = command(
       return purchaseState.result;
     }
     if (purchaseState.status === "resume_invitation") {
-      const marketingRewardEventId = await set(
+      const getStartedTaskEventId = await set(
         ensurePaidInvitationCreated$,
         purchaseState.purchase.id,
         false,
@@ -2384,7 +2270,7 @@ export const confirmUsagePackInvitationPurchase$ = command(
       return await set(
         invitationDeliveryResult$,
         purchaseState.purchase,
-        marketingRewardEventId,
+        getStartedTaskEventId,
         signal,
       );
     }
@@ -2726,52 +2612,19 @@ function recoveredAcceptedAllocationSource(
   allocationId: SQL,
   assignedAt: Date,
 ) {
-  return {
-    id: allocationId.mapWith(usagePackAllocations.id).as("id"),
-    usagePackSubscriptionId:
-      sql`${sql.param(purchase.usagePackSubscriptionId, usagePackAllocations.usagePackSubscriptionId)}`
-        .mapWith(usagePackAllocations.usagePackSubscriptionId)
-        .as("usagePackSubscriptionId"),
-    orgId: sql`${sql.param(purchase.orgId, usagePackAllocations.orgId)}`
-      .mapWith(usagePackAllocations.orgId)
-      .as("orgId"),
-    userId: sql`${sql.param(userId, usagePackAllocations.userId)}`
-      .mapWith(usagePackAllocations.userId)
-      .as("userId"),
-    invitationId: sql`NULL`
-      .mapWith(nullableDriverValueDecoder(usagePackAllocations.invitationId))
-      .as("invitationId"),
-    usagePackUsd:
-      sql`${sql.param(purchase.usagePackUsd, usagePackAllocations.usagePackUsd)}`
-        .mapWith(usagePackAllocations.usagePackUsd)
-        .as("usagePackUsd"),
-    stripePriceId:
-      sql`${sql.param(purchase.stripePriceId, usagePackAllocations.stripePriceId)}`
-        .mapWith(usagePackAllocations.stripePriceId)
-        .as("stripePriceId"),
-    status:
-      sql`${sql.param("paid_pending_invitation", usagePackAllocations.status)}`
-        .mapWith(usagePackAllocations.status)
-        .as("status"),
-    currentPeriodStart:
-      sql`${sql.param(purchase.currentPeriodStart, usagePackAllocations.currentPeriodStart)}`
-        .mapWith(
-          nullableDriverValueDecoder(usagePackAllocations.currentPeriodStart),
-        )
-        .as("currentPeriodStart"),
-    currentPeriodEnd:
-      sql`${sql.param(purchase.currentPeriodEnd, usagePackAllocations.currentPeriodEnd)}`
-        .mapWith(
-          nullableDriverValueDecoder(usagePackAllocations.currentPeriodEnd),
-        )
-        .as("currentPeriodEnd"),
-    createdAt: sql`now()`
-      .mapWith(usagePackAllocations.createdAt)
-      .as("createdAt"),
-    updatedAt: sql`${sql.param(assignedAt, usagePackAllocations.updatedAt)}`
-      .mapWith(usagePackAllocations.updatedAt)
-      .as("updatedAt"),
-  };
+  return tableInsertSelectProjection(usagePackAllocations, {
+    id: allocationId,
+    usagePackSubscriptionId: purchase.usagePackSubscriptionId,
+    orgId: purchase.orgId,
+    userId,
+    usagePackUsd: purchase.usagePackUsd,
+    stripePriceId: purchase.stripePriceId,
+    status: "paid_pending_invitation",
+    currentPeriodStart: purchase.currentPeriodStart,
+    currentPeriodEnd: purchase.currentPeriodEnd,
+    createdAt: sql`now()`,
+    updatedAt: assignedAt,
+  });
 }
 
 function acceptedPurchaseForAssignment(
@@ -2947,7 +2800,7 @@ export const handleUsagePackInvitationAccepted$ = command(
     signal: AbortSignal,
   ): Promise<{
     readonly handled: boolean;
-    readonly marketingRewardEventId?: string;
+    readonly getStartedTaskEventId?: string;
   }> => {
     if (!args.purchaseId && !args.invitationId) {
       return { handled: false };
@@ -2957,7 +2810,7 @@ export const handleUsagePackInvitationAccepted$ = command(
       return { handled: false };
     }
     // Exact membership recovery has the same invitation evidence as the webhook.
-    const marketingRewardEventId = await set(
+    const getStartedTaskEventId = await set(
       acceptGetStartedInvitation$,
       {
         ...args,
@@ -2966,7 +2819,7 @@ export const handleUsagePackInvitationAccepted$ = command(
       signal,
     );
     if (IGNORED_ACCEPTANCE_STATUSES.has(candidate.status)) {
-      return { handled: true, marketingRewardEventId };
+      return { handled: true, getStartedTaskEventId };
     }
     if (args.acceptedAt >= candidate.currentPeriodEnd) {
       const markedForRefund = await set(
@@ -2978,11 +2831,11 @@ export const handleUsagePackInvitationAccepted$ = command(
       if (markedForRefund) {
         await set(refundPurchase$, candidate.id, false, signal);
       }
-      return { handled: true, marketingRewardEventId };
+      return { handled: true, getStartedTaskEventId };
     }
     await set(recordInvitationAcceptance$, candidate, args, signal);
     await set(activateAcceptedPurchase$, candidate.id, false, signal);
-    return { handled: true, marketingRewardEventId };
+    return { handled: true, getStartedTaskEventId };
   },
 );
 
@@ -3012,7 +2865,7 @@ const revokeAndRefundPurchase$ = command(
     signal: AbortSignal,
   ): Promise<{
     readonly status: "accepted" | "revoked";
-    readonly marketingRewardEventId?: string;
+    readonly getStartedTaskEventId?: string;
   }> => {
     const db = set(writeDb$);
     const clerk = get(clerk$);
@@ -3045,7 +2898,7 @@ const revokeAndRefundPurchase$ = command(
           current && REFUND_STATUSES.has(current.status)
             ? "revoked"
             : "accepted",
-        marketingRewardEventId: accepted.marketingRewardEventId,
+        getStartedTaskEventId: accepted.getStartedTaskEventId,
       };
     }
     if (purchase.clerkInvitationId) {
@@ -3138,26 +2991,26 @@ const reconcileUsagePackInvitationPurchaseCandidate$ = command(
     signal: AbortSignal,
   ): Promise<{
     readonly reconciled: boolean;
-    readonly marketingRewardEventId?: string;
+    readonly getStartedTaskEventId?: string;
   }> => {
     const clerk = get(clerk$);
     switch (purchase.status) {
       case "payment_succeeded":
       case "creating_invitation": {
-        const marketingRewardEventId = await set(
+        const getStartedTaskEventId = await set(
           ensurePaidInvitationCreated$,
           purchase.id,
           true,
           signal,
         );
-        return { reconciled: true, marketingRewardEventId };
+        return { reconciled: true, getStartedTaskEventId };
       }
       case "invitation_pending": {
         if (purchase.currentPeriodEnd <= at) {
           const revoked = await set(revokeAndRefundPurchase$, purchase, signal);
           return {
             reconciled: true,
-            marketingRewardEventId: revoked.marketingRewardEventId,
+            getStartedTaskEventId: revoked.getStartedTaskEventId,
           };
         }
         const membership = await membershipForPurchase(
@@ -3183,7 +3036,7 @@ const reconcileUsagePackInvitationPurchaseCandidate$ = command(
         );
         return {
           reconciled: true,
-          marketingRewardEventId: accepted.marketingRewardEventId,
+          getStartedTaskEventId: accepted.getStartedTaskEventId,
         };
       }
       case "accepted_pending_activation":
@@ -3295,11 +3148,11 @@ export const reconcileUsagePackInvitationPurchases$ = command(
         if (result.value.reconciled) {
           reconciled += 1;
         }
-        if (result.value.marketingRewardEventId) {
+        if (result.value.getStartedTaskEventId) {
           waitUntil(
             set(
               refreshGetStartedTask$,
-              result.value.marketingRewardEventId,
+              result.value.getStartedTaskEventId,
               signal,
             ),
           );

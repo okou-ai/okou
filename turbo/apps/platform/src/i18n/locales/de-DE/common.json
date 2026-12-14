@@ -372,13 +372,13 @@
       },
       "navigation": {
         "artifacts": "Artefakte",
-        "audit": "Audit",
         "connectors": "Integrationen",
         "settings": "Einstellungen",
         "workflows": "Workflows",
         "works": "Einsatzorte von {{assistantName}}"
       },
       "rail": {
+        "audit": "Audit",
         "workflows": "Workflows",
         "works": "Kanäle"
       },
@@ -880,7 +880,6 @@
       "eventId": "Ereignis-ID",
       "exitCode": "Exit-Code",
       "expiresAt": "Bis {{date}}",
-      "filterByRun": "Aktivität nach dieser Ausführung filtern",
       "occurredAt": "Zeitpunkt",
       "operation": "Vorgang",
       "permission": "Berechtigung",
@@ -915,21 +914,6 @@
       "conversation": "Unterhaltung {{id}}",
       "remoteDevice": "Remote-Gerät"
     },
-    "filters": {
-      "allActors": "Alle Akteure",
-      "allEvents": "Alle Ereignisse",
-      "allResources": "Alle Ressourcen",
-      "allResults": "Alle Ergebnisse",
-      "anyTime": "Beliebiger Zeitraum",
-      "clearRunFilter": "Ausführungsfilter entfernen",
-      "clearThreadFilter": "Unterhaltungsfilter entfernen",
-      "deletedResourceOption": "{{name}} (Gelöscht)",
-      "refresh": "Verlauf aktualisieren",
-      "runChip": "Ausführung {{id}}",
-      "showFilters": "Filter",
-      "threadChip": "Unterhaltung {{id}}",
-      "typeAriaLabel": "Audit-Typ"
-    },
     "inspectEventAriaLabel": "{{event}} auf {{resource}}",
     "outcomes": {
       "denied": "Abgelehnt",
@@ -937,7 +921,7 @@
       "success": "Erfolgreich"
     },
     "pagination": {
-      "loading": "Passende Aktivität wird geladen",
+      "loading": "Ereignisse werden geladen…",
       "next": "Weiter",
       "previous": "Zurück",
       "rows": "Zeilen",
@@ -950,31 +934,19 @@
       "deny": "ablehnen"
     },
     "states": {
-      "clearFilters": "Filter zurücksetzen",
-      "emptyDescription": "Ihre Aktivitäten für Konnektoren und Remote-Geräte erscheinen hier.",
+      "emptyDescription": "Hier erscheinen Kontoänderungen und Zugriffsberechtigungen für Konnektoren und Remotegeräte.",
       "emptyFooter": "Keine Ergebnisse",
-      "emptyTitle": "Noch keine Aktivität",
-      "errorDescription": "Versuchen Sie es erneut. Ihre Filter bleiben gespeichert.",
-      "errorFooter": "Aktivität nicht verfügbar",
-      "errorTitle": "Aktivität konnte nicht geladen werden",
-      "loadingFooter": "Aktivität wird geladen…",
-      "loadingHeader": "Ihre Aktivität",
-      "noResultsTitle": "Keine passende Aktivität",
+      "emptyTitle": "Noch keine Sicherheitsereignisse",
+      "errorDescription": "Versuche erneut, das Protokoll zu laden.",
+      "errorFooter": "Protokoll nicht verfügbar",
+      "errorTitle": "Sicherheitsauditprotokoll konnte nicht geladen werden",
+      "loadingFooter": "Ereignisse werden geladen…",
+      "noResultsTitle": "Keine passenden Ereignisse",
+      "showAll": "Alle Sicherheitsereignisse anzeigen",
       "tryAgain": "Erneut versuchen",
       "viewConnectors": "Konnektoren ansehen"
     },
-    "tabs": {
-      "all": "Alle Aktivitäten",
-      "connectors": "Konnektoren",
-      "remoteDevices": "Remote-Geräte"
-    },
-    "timeRanges": {
-      "any": "Beliebiger Zeitraum",
-      "last24Hours": "Letzte 24 Stunden",
-      "last30Days": "Letzte 30 Tage",
-      "last7Days": "Letzte 7 Tage"
-    },
-    "title": "Aktivitätsverlauf"
+    "title": "Sicherheitsauditprotokoll"
   },
   "auth": {
     "documentTitles": {
@@ -2037,8 +2009,10 @@
     },
     "documentTitle": "Chat",
     "elicitation": {
+      "cancelRequest": "Anfrage abbrechen",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "Ablehnen",
+      "declineAnswer": "Antwort verweigern",
       "defaultTitle": "Eingabe erforderlich",
       "loadFailed": "Diese Anfrage konnte nicht geladen werden.",
       "openConversation": "Unterhaltung öffnen",
@@ -2529,14 +2503,8 @@
       },
       "estimate": {
         "credits": "{{credits}} Credits",
-        "details": "Aufgabendetails",
         "duration": "Ca. {{duration}}",
-        "elapsed": "Verstrichene Zeit",
-        "minutes": "{{range}} min",
-        "takingLonger": "Das ist diesmal umfangreich, wir arbeiten sorgfältig daran. Bitte noch einen Moment Geduld.",
-        "title": "Aufwandsschätzung",
-        "totalCredits": "Geschätzte Credits",
-        "totalTime": "Geschätzte Gesamtdauer"
+        "minutes": "{{range}} min"
       },
       "expandWorkHistory": "Arbeitsverlauf ausklappen",
       "fastModelName": "{{model}} Fast",
@@ -5245,6 +5213,7 @@
     "release": "Freigeben",
     "retry": "Erneut verbinden",
     "sent": "Gesendet",
+    "setupGuide": "VNC unter macOS oder Linux einrichten",
     "signInTo": "Bei {{name}} anmelden",
     "stats": "Verbindungsstatistik",
     "title": "Remotedesktop",
@@ -5260,6 +5229,7 @@
     "accessOff": "Zugriff aus",
     "accessScope": "Der Widerruf sperrt neue Zugriffe in allen Chats. Bestehende WebRTC-Verbindungen können offen bleiben.",
     "accessUntil": "bis {{time}}",
+    "addNode": "Node hinzufügen",
     "agentAccess": "Agentenberechtigungen",
     "allowDuration": "{{duration}} erlauben",
     "allowOneHour": "Für 1 Stunde erlauben",
@@ -5276,6 +5246,8 @@
     "connections": "Verbindungen",
     "continuationFailed": "Der Gerätezugriff wurde gewährt. Die Aufgabe konnte nicht fortgesetzt werden.",
     "continueTask": "Aufgabe fortsetzen",
+    "copyCommand": "Befehl kopieren",
+    "dashboard": "Dashboard",
     "deleteDescription": "Das Gerät und alle zugehörigen Verbindungen werden dauerhaft gelöscht.",
     "deleteDevice": "Gerät löschen",
     "deleteTitle": "{{device}} löschen?",
@@ -5288,7 +5260,9 @@
     "lastSeen": "Zuletzt gesehen {{time}}",
     "latencyHelp": "Hin- und Rückweg zwischen diesem Computer und dem Nachrichtendienst von Okou. Je kürzer, desto besser.",
     "latencyMs": "{{ms}} ms",
+    "linux": "Linux",
     "loadFailed": "Remote-Geräte konnten nicht geladen werden.",
+    "mac": "Mac",
     "macAccessScope": "In allen deinen Chats kann der Agent Befehle ausführen, auf Dateien und das Netzwerk zugreifen, diesen Mac steuern und die Ressourcennutzung anzeigen.",
     "manage": "Geräte verwalten",
     "managedHelp": "Diese Rechte gelten für deinen Agenten in allen Chats. Übertragungen erfordern Befehle und Dateien. Befehle können lokale Daten und das Netzwerk nutzen.",
@@ -5329,6 +5303,7 @@
     "title": "Remote-Geräte",
     "unavailable": "Dieses Gerät ist nicht verfügbar.",
     "usage": {
+      "browser": "Browser",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU-Auslastung",
       "diskUsed": "Belegter Speicherplatz",
@@ -6829,6 +6804,7 @@
       "openPrivateCopy": "Private Kopie öffnen",
       "overridden": "Für dich überschrieben",
       "overrideHelp": "/{{name}} verwendet deine private Kopie. Du siehst die geteilte Definition.",
+      "recapVisualization": "Visualisierung",
       "sharedWith": "Mit {{workspace}} geteilt",
       "usedFor": "Verwendet für /{{name}}"
     }

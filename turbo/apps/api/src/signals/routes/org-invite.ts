@@ -375,14 +375,14 @@ const inviteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     throw invitationResult.error;
   }
   if (rewardClaim) {
-    const marketingRewardEventId = await set(
+    const getStartedTaskEventId = await set(
       linkGetStartedInvitation$,
       rewardClaim.id,
       invitationResult.value.id,
       signal,
     );
-    if (marketingRewardEventId) {
-      waitUntil(set(refreshGetStartedTask$, marketingRewardEventId, signal));
+    if (getStartedTaskEventId) {
+      waitUntil(set(refreshGetStartedTask$, getStartedTaskEventId, signal));
     }
     signal.throwIfAborted();
   }
@@ -414,9 +414,9 @@ const revokeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   signal.throwIfAborted();
-  if (result.status !== "not_found" && result.marketingRewardEventId) {
+  if (result.status !== "not_found" && result.getStartedTaskEventId) {
     waitUntil(
-      set(refreshGetStartedTask$, result.marketingRewardEventId, signal),
+      set(refreshGetStartedTask$, result.getStartedTaskEventId, signal),
     );
   }
   if (result.status === "accepted") {
@@ -454,14 +454,14 @@ const revokeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     }
   }
 
-  const marketingRewardEventId = await set(
+  const getStartedTaskEventId = await set(
     revokeGetStartedInvitation$,
     { orgId, invitationId },
     signal,
   );
   signal.throwIfAborted();
-  if (marketingRewardEventId) {
-    waitUntil(set(refreshGetStartedTask$, marketingRewardEventId, signal));
+  if (getStartedTaskEventId) {
+    waitUntil(set(refreshGetStartedTask$, getStartedTaskEventId, signal));
   }
   return {
     status: 200 as const,
@@ -755,9 +755,9 @@ const purchaseConfirmInner$ = command(
       signal,
     );
     signal.throwIfAborted();
-    if (result.status === "confirmed" && result.marketingRewardEventId) {
+    if (result.status === "confirmed" && result.getStartedTaskEventId) {
       waitUntil(
-        set(refreshGetStartedTask$, result.marketingRewardEventId, signal),
+        set(refreshGetStartedTask$, result.getStartedTaskEventId, signal),
       );
     }
     if (result.status === "not_found") {

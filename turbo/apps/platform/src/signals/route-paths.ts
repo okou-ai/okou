@@ -14,6 +14,7 @@ export const ROUTES = {
   workflows: "/workflows",
   workflowDetail: "/workflows/:workflowId",
   workflowDetailAutomations: "/workflows/:workflowId/automations",
+  workflowDetailVisualization: "/workflows/:workflowId/visualization",
   workflowDetailInstructions: "/workflows/:workflowId/instructions",
   workflowDetailInfo: "/workflows/:workflowId/info",
   activityInspect: "/activities/inspect",
@@ -101,6 +102,7 @@ export type RoutePath = (typeof ROUTES)[RouteKey];
 type WorkflowDetailRouteKey =
   | "workflowDetail"
   | "workflowDetailAutomations"
+  | "workflowDetailVisualization"
   | "workflowDetailInstructions"
   | "workflowDetailInfo";
 
@@ -110,6 +112,7 @@ export function isWorkflowDetailRouteKey(
   return (
     route === "workflowDetail" ||
     route === "workflowDetailAutomations" ||
+    route === "workflowDetailVisualization" ||
     route === "workflowDetailInstructions" ||
     route === "workflowDetailInfo"
   );

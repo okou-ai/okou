@@ -43,7 +43,7 @@ export function useSourcesFirstFlow(
   const progress = sourcesFirstProgress(step, draft.provider);
 
   const goTo = (target: SourcesFirstStep): void => {
-    // Keep the Marketing task through the final step.
+    // Keep the prefilled task through the final step.
     navigate(SOURCES_FIRST_STEP_ROUTES[target], {
       searchParams: new URLSearchParams(searchParams),
     });

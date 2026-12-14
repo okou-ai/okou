@@ -69,8 +69,8 @@ interface HttpRequestTelemetry {
   readonly response_status_code?: number;
 }
 
-interface MarketingEventSendTelemetry {
-  readonly event_name: "marketing.event.send";
+interface AcquisitionEventSendTelemetry {
+  readonly event_name: "acquisition.event.send";
   readonly tag: "onboarding-start" | "checkout-start";
   readonly user_id: string;
   readonly org_id: string;
@@ -84,11 +84,11 @@ export type ClientTelemetryOperation =
   | ChatDatabaseQueryTelemetry
   | BootstrapStylesheetTelemetry
   | HttpRequestTelemetry
-  | MarketingEventSendTelemetry;
+  | AcquisitionEventSendTelemetry;
 
 function scopeName(operation: ClientTelemetryOperation): string {
-  if (operation.event_name === "marketing.event.send") {
-    return "okou-app/marketing";
+  if (operation.event_name === "acquisition.event.send") {
+    return "okou-app/acquisition";
   }
   if (operation.event_name === "bootstrap.stylesheet") {
     return "okou-app/bootstrap";
@@ -125,7 +125,7 @@ function statusCode(
 
 function operationName(operation: ClientTelemetryOperation): string {
   if (
-    operation.event_name === "marketing.event.send" ||
+    operation.event_name === "acquisition.event.send" ||
     operation.event_name === "bootstrap.stylesheet"
   ) {
     return operation.event_name;
@@ -148,11 +148,11 @@ function operationName(operation: ClientTelemetryOperation): string {
 function operationAttributes(
   operation: ClientTelemetryOperation,
 ): ClientTelemetryAttributes {
-  if (operation.event_name === "marketing.event.send") {
+  if (operation.event_name === "acquisition.event.send") {
     return {
-      "okou.marketing.event.tag": operation.tag,
-      "okou.marketing.event.user_id": operation.user_id,
-      "okou.marketing.event.org_id": operation.org_id,
+      "okou.acquisition.event.tag": operation.tag,
+      "okou.acquisition.event.user_id": operation.user_id,
+      "okou.acquisition.event.org_id": operation.org_id,
     };
   }
   if (

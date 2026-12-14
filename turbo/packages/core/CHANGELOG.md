@@ -17,6 +17,57 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.962.0](https://github.com/okou-ai/okou/compare/core-v8.961.0...core-v8.962.0) (2026-12-14)
+
+
+### Features
+
+* show workflow recap cards in chat and workflow details ([#56200](https://github.com/okou-ai/okou/issues/56200)) ([8ff091b](https://github.com/okou-ai/okou/commit/8ff091bc2a193344b141b06f4c6f679ea6aec8b5))
+
+
+### Bug Fixes
+
+* **app:** show estimated credits on every plan for okou auto runs ([#56266](https://github.com/okou-ai/okou/issues/56266)) ([1a69897](https://github.com/okou-ai/okou/commit/1a69897ad0ba9cdb48c34b5e399eb57978b80cda))
+
+
+### Refactoring
+
+* retire the node tunnel loopback transport ([#56235](https://github.com/okou-ai/okou/issues/56235)) ([a5b4b3f](https://github.com/okou-ai/okou/commit/a5b4b3f1e7af106a7b1d621c974162d1187d1e99))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.38.0
+
+## [8.961.0](https://github.com/okou-ai/okou/compare/core-v8.960.0...core-v8.961.0) (2026-12-14)
+
+
+### Features
+
+* **api:** calibrate future run estimates from settled usage ([#56202](https://github.com/okou-ai/okou/issues/56202)) ([9bae237](https://github.com/okou-ai/okou/commit/9bae237279ff5f36361a6229e8a52fdeef653734))
+* **app:** open remote nodes in a shared sidebar and stop directory polling ([#56203](https://github.com/okou-ai/okou/issues/56203)) ([18001c5](https://github.com/okou-ai/okou/commit/18001c56af535c80fe8103a1c12e344613caca43))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.37.0
+
+## [8.960.0](https://github.com/okou-ai/okou/compare/core-v8.959.1...core-v8.960.0) (2026-12-14)
+
+
+### Features
+
+* **app:** gate website categories separately in the composer tray ([#56224](https://github.com/okou-ai/okou/issues/56224)) ([5dee68c](https://github.com/okou-ai/okou/commit/5dee68cad8130ec4435758ce91520abb18199562))
+
+
+### Refactoring
+
+* remove composer placeholder feature switch ([#56223](https://github.com/okou-ai/okou/issues/56223)) ([2f0100d](https://github.com/okou-ai/okou/commit/2f0100dd3e74809a30a20d2e9a9a48df13e966c4))
+
 ## [8.959.1](https://github.com/okou-ai/okou/compare/core-v8.959.0...core-v8.959.1) (2026-12-14)
 
 

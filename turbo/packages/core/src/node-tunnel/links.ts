@@ -82,8 +82,7 @@ export class SocketTransport extends AbstractMessageStream {
 function connect(
   url: string,
   signal: AbortSignal,
-  timeoutMs: number,
-  relay?: RelayLinkOptions,
+  relay: RelayLinkOptions,
 ): Promise<TunnelLink> {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
@@ -91,7 +90,7 @@ function connect(
     socket.binaryType = "arraybuffer";
     const transport = new SocketTransport(socket);
     let mux: TunnelLink["mux"] | undefined;
-    let onConnected = relay?.onConnected;
+    let onConnected = relay.onConnected;
     const accepted = () => {
       const notify = onConnected;
       onConnected = undefined;
@@ -104,7 +103,10 @@ function connect(
     const closed = new Promise<string>((done) => {
       settle = done;
     });
-    const close: TunnelLink["close"] = (reason, mode = "normal") => {
+    const close = (
+      reason: string,
+      mode: "normal" | "abort" | "remote" = "normal",
+    ) => {
       if (ended) return;
       ended = true;
       clearInterval(heartbeat);
@@ -116,6 +118,16 @@ function connect(
         if (error) mux?.abort(error);
         transport.onTransportClosed(error);
       };
+      // Node can deliver the last binary frame and the relay close notice
+      // in one task. Stop the socket now but let pending Yamux readers
+      // consume the final control message before abort discards its bytes.
+      if (mode === "remote" && mux) {
+        socket.close();
+        setTimeout(() => {
+          finish(new Error(reason));
+        }, 0);
+        return;
+      }
       // A clean EOF on an unfinished request could hide a partial reply.
       if (!mux || mode === "abort" || mux.streams.length > 1)
         return finish(new Error(reason));
@@ -130,12 +142,8 @@ function connect(
       fail("aborted");
     };
     let timer = setTimeout(() => {
-      fail(
-        relay
-          ? "Timed out connecting to relay"
-          : "Timed out connecting to the local node",
-      );
-    }, timeoutMs);
+      fail("Timed out connecting to relay");
+    }, 10_000);
     const ready = () => {
       if (ended) return;
       if (mux) {
@@ -156,20 +164,10 @@ function connect(
       fail(event.reason || "link closed");
     });
     socket.addEventListener("error", () => {
-      fail(
-        mux
-          ? "link closed"
-          : relay
-            ? "Could not connect to the relay"
-            : "Could not connect to the local node",
-      );
+      fail(mux ? "link closed" : "Could not connect to the relay");
     });
     socket.addEventListener("open", () => {
       if (ended) return;
-      if (!relay) {
-        ready();
-        return;
-      }
       clearTimeout(timer);
       timer = setTimeout(() => {
         fail("Timed out waiting for the node to pair");
@@ -191,7 +189,7 @@ function connect(
         else fail("Unexpected data before pairing");
         return;
       }
-      if (!relay || typeof data !== "string") {
+      if (typeof data !== "string") {
         fail("Invalid tunnel message");
         return;
       }
@@ -212,10 +210,11 @@ function connect(
             return;
           }
           if (message.type === "closed") {
-            fail(
+            close(
               "reason" in message && typeof message.reason === "string"
                 ? message.reason
                 : "Pipe closed",
+              "remote",
             );
             return;
           }
@@ -227,13 +226,8 @@ function connect(
   });
 }
 
-export const LoopbackLink = {
-  open(port: number, signal: AbortSignal, timeoutMs: number) {
-    return connect(`ws://127.0.0.1:${port}/v2/tunnel`, signal, timeoutMs);
-  },
-};
 export const RelayLink = {
   open(url: string, signal: AbortSignal, options: RelayLinkOptions = {}) {
-    return connect(url, signal, 10_000, options);
+    return connect(url, signal, options);
   },
 };

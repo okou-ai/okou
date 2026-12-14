@@ -238,10 +238,10 @@ const enqueueUsagePackInvitationAcceptance$ = command(
             identity,
             signal,
           );
-          if (accepted.marketingRewardEventId) {
+          if (accepted.getStartedTaskEventId) {
             await set(
               refreshGetStartedTask$,
-              accepted.marketingRewardEventId,
+              accepted.getStartedTaskEventId,
               signal,
             );
           }

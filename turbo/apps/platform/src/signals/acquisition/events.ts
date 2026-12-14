@@ -1,6 +1,6 @@
 import { command } from "ccstate";
-import { marketingEventsContract } from "@okouai/api-contracts/client/marketing-events";
-import type { MarketingEventRequest } from "@okouai/api-contracts/contracts/marketing-events";
+import { acquisitionEventsContract } from "@okouai/api-contracts/client/acquisition-events";
+import type { AcquisitionEventRequest } from "@okouai/api-contracts/contracts/acquisition-events";
 import {
   initClient,
   trpcRestFetchApi,
@@ -16,7 +16,7 @@ import { rootSignal$ } from "../root-signal.ts";
 import { detach, Reason } from "../utils.ts";
 
 const postEvent$ = command(
-  async ({ get }, tag: MarketingEventRequest["tag"], signal: AbortSignal) => {
+  async ({ get }, tag: AcquisitionEventRequest["tag"], signal: AbortSignal) => {
     const baseUrl = resolveApiBaseForTarget("www");
     const eventId = crypto.randomUUID();
     const clerk = await get(clerk$);
@@ -34,9 +34,12 @@ const postEvent$ = command(
       clerk.organization?.id !== orgId ||
       clerk.session?.id !== sessionId
     ) {
-      throw new DOMException("Marketing event identity changed", "AbortError");
+      throw new DOMException(
+        "Acquisition event identity changed",
+        "AbortError",
+      );
     }
-    const client = initClient(marketingEventsContract, {
+    const client = initClient(acquisitionEventsContract, {
       baseUrl,
       api: (args) => {
         return trpcRestFetchApi(args, { parseResponseBody: false });
@@ -46,7 +49,7 @@ const postEvent$ = command(
     recordClientTelemetry(
       startClientTelemetryMeasurement(),
       {
-        event_name: "marketing.event.send",
+        event_name: "acquisition.event.send",
         tag,
         user_id: userId,
         org_id: orgId,
@@ -64,9 +67,9 @@ const postEvent$ = command(
 );
 
 /** Root-owned fire-and-forget events never delay navigation or retry. */
-export const sendEvent$ = command(
-  ({ get, set }, tag: MarketingEventRequest["tag"]): void => {
+export const sendAcquisitionEvent$ = command(
+  ({ get, set }, tag: AcquisitionEventRequest["tag"]): void => {
     const signal = get(rootSignal$);
-    detach(set(postEvent$, tag, signal), Reason.Daemon, "marketing event");
+    detach(set(postEvent$, tag, signal), Reason.Daemon, "acquisition event");
   },
 );

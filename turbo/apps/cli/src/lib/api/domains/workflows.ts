@@ -8,7 +8,8 @@ import {
   workflowsCollectionContract,
   workflowsDetailContract,
   workflowAutomationsContract,
-  type WorkflowFileEntry,
+  type WorkflowCreateRequest,
+  type WorkflowUpdateRequest,
   type WorkflowDetailResponse,
   type WorkflowSummary,
   type WorkflowAccessUpdate,
@@ -41,15 +42,9 @@ export async function listWorkflows(): Promise<WorkflowSummary[]> {
   handleError(result, "Failed to list workflows");
 }
 
-export async function createWorkflow(body: {
-  chatThreadId?: string;
-  name: string;
-  instruction?: string;
-  files?: WorkflowFileEntry[];
-  displayName?: string;
-  description?: string;
-  visibility?: "public" | "private";
-}): Promise<WorkflowSummary> {
+export async function createWorkflow(
+  body: WorkflowCreateRequest,
+): Promise<WorkflowSummary> {
   const config = await getClientConfig();
   const client = initClient(workflowsCollectionContract, config);
   const result = await client.create({ body });
@@ -69,12 +64,7 @@ export async function getWorkflow(
 
 export async function updateWorkflow(
   workflowId: string,
-  body: {
-    instruction?: string | null;
-    files?: WorkflowFileEntry[];
-    displayName?: string | null;
-    description?: string | null;
-  },
+  body: WorkflowUpdateRequest,
 ): Promise<WorkflowDetailResponse> {
   const config = await getClientConfig();
   const client = initClient(workflowsDetailContract, config);

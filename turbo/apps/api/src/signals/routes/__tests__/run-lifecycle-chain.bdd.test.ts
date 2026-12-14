@@ -1145,7 +1145,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         newMember,
       );
       const firstMemory = first.execution.startupInputs.memory;
-      expect(firstMemory).not.toBeNull();
       if (!firstMemory) {
         throw new Error("Expected initial Memory mount for new member");
       }
@@ -1217,7 +1216,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
       );
 
       const memory = launched.execution.startupInputs.memory;
-      expect(memory).not.toBeNull();
       if (!memory) {
         throw new Error("Expected canonical Memory mount");
       }
@@ -1302,7 +1300,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
       );
 
       const memory = launched.execution.startupInputs.memory;
-      expect(memory).not.toBeNull();
       if (!memory) {
         throw new Error("Expected canonical Memory mount");
       }
@@ -1440,7 +1437,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
       expect(skillNames).toContain(secondSkill.skillName);
 
       const continuedMemory = continuation.execution.startupInputs.memory;
-      expect(continuedMemory).not.toBeNull();
       if (!continuedMemory) {
         throw new Error("Expected continued Memory mount");
       }
@@ -1482,7 +1478,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         model: CLAUDE_MODEL,
       });
       const initialMemory = first.execution.startupInputs.memory;
-      expect(initialMemory).not.toBeNull();
       if (!initialMemory) {
         throw new Error("Expected empty initial Memory mount");
       }
@@ -1602,7 +1597,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         model: CLAUDE_MODEL,
       });
       const nextMemory = second.execution.startupInputs.memory;
-      expect(nextMemory).not.toBeNull();
       if (!nextMemory) {
         throw new Error("Expected committed Memory mount on next Run");
       }

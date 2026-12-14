@@ -131,7 +131,7 @@ async function triggerEvent(
 }
 
 test(
-  "marketing-reward-workflows-001 preserves Workflow creator completion progress after Workflow deletion",
+  "get-started-workflows-001 preserves Workflow creator completion progress after Workflow deletion",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const owner = await publicChatActor(context, { tier: "team" });
@@ -190,7 +190,7 @@ test(
 );
 
 test(
-  "marketing-reward-workflows-002 never completes the Workflow quest for a failed event automation Run and a completed ordinary chat Run",
+  "get-started-workflows-002 never completes the Workflow quest for a failed event automation Run and a completed ordinary chat Run",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const owner = await publicChatActor(context, { tier: "team" });

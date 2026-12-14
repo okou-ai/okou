@@ -104,12 +104,15 @@ draft icon is added or removed. Restore focus by surviving item, and check
 text and state contrast on resting, selected and pressed colors.
 
 In an expanded empty Inbox Project, show `New chat in this Project` as
-one full-width child ListItem. Align its 18dp supporting-color `edit_square` icon and
+one full-width child ListItem. Align its 18dp `edit_square` icon and
 single-line regular label with a draft chat, using the same inset, 8dp
-gap and measured height. Ellipsize the label and keep its full accessible
-name. Wait for a confirmed chat list and count provisional children as
-content. Count the action as one row when staggering running indicators
-so the following rows stay in phase.
+gap and measured height. Use `Primary` for the enabled icon, label, and
+state layers (see [color exceptions](../shared/components.md#color-exceptions)),
+default `ListItem` disabled content color when disabled, and `OnSurface`
+for the independent keyboard focus outline. Ellipsize the label and keep
+its full accessible name. Wait for a confirmed chat list and count
+provisional children as content. Count the action as one row when
+staggering running indicators so the following rows stay in phase.
 
 ### Running pulse
 

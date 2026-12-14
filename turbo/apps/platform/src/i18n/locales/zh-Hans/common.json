@@ -372,13 +372,13 @@
       },
       "navigation": {
         "artifacts": "成果",
-        "audit": "审计",
         "connectors": "连接器",
         "settings": "设置",
         "workflows": "工作流",
         "works": "{{assistantName}} 的工作渠道"
       },
       "rail": {
+        "audit": "审计",
         "workflows": "工作流",
         "works": "渠道"
       },
@@ -879,7 +879,6 @@
       "eventId": "事件 ID",
       "exitCode": "退出码",
       "expiresAt": "有效期至 {{date}}",
-      "filterByRun": "按此 Run 筛选活动",
       "occurredAt": "发生时间",
       "operation": "操作",
       "permission": "权限",
@@ -914,21 +913,6 @@
       "conversation": "对话 {{id}}",
       "remoteDevice": "远程设备"
     },
-    "filters": {
-      "allActors": "全部操作者",
-      "allEvents": "全部事件",
-      "allResources": "全部资源",
-      "allResults": "全部结果",
-      "anyTime": "全部时间",
-      "clearRunFilter": "清除 Run 筛选",
-      "clearThreadFilter": "清除对话筛选",
-      "deletedResourceOption": "{{name}}（已删除）",
-      "refresh": "刷新记录",
-      "runChip": "Run {{id}}",
-      "showFilters": "筛选",
-      "threadChip": "对话 {{id}}",
-      "typeAriaLabel": "审计类型"
-    },
     "inspectEventAriaLabel": "{{resource}} 上的{{event}}",
     "outcomes": {
       "denied": "已拒绝",
@@ -936,7 +920,7 @@
       "success": "成功"
     },
     "pagination": {
-      "loading": "正在加载匹配的活动",
+      "loading": "正在加载事件…",
       "next": "下一页",
       "previous": "上一页",
       "rows": "每页",
@@ -949,31 +933,19 @@
       "deny": "拒绝"
     },
     "states": {
-      "clearFilters": "清除筛选",
-      "emptyDescription": "你的连接器和远程设备活动将显示在这里。",
+      "emptyDescription": "这里会显示账号变更，以及连接器和远程设备的访问权限记录。",
       "emptyFooter": "无结果",
-      "emptyTitle": "暂无活动记录",
-      "errorDescription": "请重试加载活动，当前筛选条件会保留。",
-      "errorFooter": "活动暂不可用",
-      "errorTitle": "无法加载活动",
-      "loadingFooter": "正在加载活动…",
-      "loadingHeader": "你的活动",
-      "noResultsTitle": "没有匹配的活动",
+      "emptyTitle": "暂无安全事件",
+      "errorDescription": "请重试以加载日志。",
+      "errorFooter": "日志不可用",
+      "errorTitle": "无法加载安全审计日志",
+      "loadingFooter": "正在加载事件…",
+      "noResultsTitle": "没有匹配的事件",
+      "showAll": "查看全部安全事件",
       "tryAgain": "重试",
       "viewConnectors": "查看连接器"
     },
-    "tabs": {
-      "all": "全部活动",
-      "connectors": "连接器",
-      "remoteDevices": "远程设备"
-    },
-    "timeRanges": {
-      "any": "全部时间",
-      "last24Hours": "过去 24 小时",
-      "last30Days": "过去 30 天",
-      "last7Days": "过去 7 天"
-    },
-    "title": "活动记录"
+    "title": "安全审计日志"
   },
   "auth": {
     "documentTitles": {
@@ -2029,8 +2001,10 @@
     },
     "documentTitle": "聊天",
     "elicitation": {
+      "cancelRequest": "取消请求",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "拒绝",
+      "declineAnswer": "拒绝回答",
       "defaultTitle": "需要操作",
       "loadFailed": "无法加载此请求。",
       "openConversation": "打开对话",
@@ -2510,14 +2484,8 @@
       },
       "estimate": {
         "credits": "{{credits}} 积分",
-        "details": "任务详情",
         "duration": "预计 {{duration}}",
-        "elapsed": "已用时间",
-        "minutes": "{{range}} 分钟",
-        "takingLonger": "这次内容比较多，正在认真打磨，请再稍等一下",
-        "title": "任务预估",
-        "totalCredits": "预计积分",
-        "totalTime": "预计总耗时"
+        "minutes": "{{range}} 分钟"
       },
       "expandWorkHistory": "展开工作记录",
       "fastModelName": "{{model}}快速模式",
@@ -5215,6 +5183,7 @@
     "release": "停止控制",
     "retry": "重新连接",
     "sent": "已发送",
+    "setupGuide": "如何在 macOS 或 Linux 上开启 VNC",
     "signInTo": "登录 {{name}}",
     "stats": "连接统计",
     "title": "远程桌面",
@@ -5230,6 +5199,7 @@
     "accessOff": "访问已关闭",
     "accessScope": "撤权后，所有聊天都无法新建连接。已有 WebRTC 直连可能继续保持。",
     "accessUntil": "至 {{time}}",
+    "addNode": "添加节点",
     "agentAccess": "Agent 访问权限",
     "allowDuration": "允许 {{duration}}",
     "allowOneHour": "允许 1 小时",
@@ -5246,6 +5216,8 @@
     "connections": "连接",
     "continuationFailed": "已授权访问设备。任务未能继续。",
     "continueTask": "继续任务",
+    "copyCommand": "复制命令",
+    "dashboard": "仪表盘",
     "deleteDescription": "此操作将永久删除该设备及其所有连接。",
     "deleteDevice": "删除设备",
     "deleteTitle": "删除「{{device}}」？",
@@ -5258,7 +5230,9 @@
     "lastSeen": "上次在线 {{time}}",
     "latencyHelp": "这台电脑与 Okou 消息服务之间的往返时间，数值越小越快。",
     "latencyMs": "{{ms}} ms",
+    "linux": "Linux",
     "loadFailed": "无法加载远程设备。",
+    "mac": "Mac",
     "macAccessScope": "授权对你的所有聊天生效。Agent 可以执行命令、访问文件和网络、控制这台 Mac 并查看资源用量。",
     "manage": "管理设备",
     "managedHelp": "授权仅适用于你在各个对话中的 Agent。文件传输需要同时允许命令和文件。命令本身也能访问本机数据和网络。",
@@ -5299,6 +5273,7 @@
     "title": "远程设备",
     "unavailable": "此设备不可用。",
     "usage": {
+      "browser": "浏览器",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU 使用率",
       "diskUsed": "已用磁盘",
@@ -6797,6 +6772,7 @@
       "openPrivateCopy": "打开私有副本",
       "overridden": "已使用你的私有版本",
       "overrideHelp": "/{{name}} 使用你的私有副本。你正在查看共享定义。",
+      "recapVisualization": "可视化",
       "sharedWith": "与 {{workspace}} 共享",
       "usedFor": "用于 /{{name}}"
     }

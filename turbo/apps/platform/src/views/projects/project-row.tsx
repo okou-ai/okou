@@ -64,7 +64,6 @@ import { pageSignal$ } from "../../signals/page-signal.ts";
 import { selectChatThreadFilter$ } from "../../signals/okou-page/chat-thread-filter-selection.ts";
 import { selectedProjectId$ } from "../../signals/projects/project-navigation.ts";
 import { Link } from "../router/link.tsx";
-import { ProjectFolderIcon, projectNameParts } from "./project-icon.tsx";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   useChatListFilterOptions,
@@ -373,6 +372,7 @@ function ProjectTrigger({
   const toggle = useSet(toggleProjectWithMotion$);
   const signal = useGet(pageSignal$);
   const titleReveal = useTitleReveal();
+  const FolderIcon = expanded ? FolderOpen : Folder;
   const Chevron = expanded ? ChevronDown : ChevronRight;
   const stateId = `project-state-${layout}-${project.id}`;
   const shortcut = expanded
@@ -411,18 +411,16 @@ function ProjectTrigger({
           layout === "list" ? "w-10 pl-3 pr-1" : "w-8 px-1",
         )}
       >
-        <ProjectFolderIcon
-          name={project.name}
-          open={expanded}
-          className="md:group-hover/project:hidden group-focus-visible/project-fold:hidden"
-          folderClassName="opacity-70"
+        <FolderIcon
+          size={16}
+          className="opacity-70 md:group-hover/project:hidden group-focus-visible/project-fold:hidden"
         />
         <Chevron
           size={16}
           className="hidden opacity-70 md:group-hover/project:block group-focus-visible/project-fold:block"
         />
       </span>
-      <HoverScrollTitle title={projectNameParts(project.name).text} />
+      <HoverScrollTitle title={project.name} />
       {indicator !== null && (
         <span id={stateId}>
           <ChatThreadStateText state={indicator} />

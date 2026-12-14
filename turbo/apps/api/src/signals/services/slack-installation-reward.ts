@@ -1,4 +1,3 @@
-import { GET_STARTED_REWARDS } from "../../lib/get-started-constants";
 import { getStartedClaims } from "@okouai/db/schema/get-started-claim";
 import { and, eq, or, sql, type SQL } from "drizzle-orm";
 import { orgPlanEntitlementValues } from "./org-plan-entitlements.service";
@@ -16,7 +15,7 @@ export function slackRewardIdentity(
       beneficiaryUserId: null,
       questKey: "slack" as const,
       sourceKey: workspaceId,
-      rewardAmount: GET_STARTED_REWARDS.slack.amount,
+      rewardAmount: 0, // Unpriced activity. Paid receipts carry the actual credits.
       rewardTarget: "org" as const,
       completedAt: at,
       nextAttemptAt: at,

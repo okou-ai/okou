@@ -17,6 +17,7 @@ import {
 } from "../../signals/remote-desktop.ts";
 import { remoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
 import { detach, Reason } from "../../signals/utils.ts";
+import { publicSiteUrl } from "../../lib/public-site-url.ts";
 import { DesktopStatistics } from "./remote-desktop-statistics.tsx";
 
 function DesktopPrompt({
@@ -26,7 +27,7 @@ function DesktopPrompt({
   readonly signals: DesktopSignals;
   readonly name: string;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const phase = useGet(signals.phase$);
   const login = useSet(signals.login$);
   const retry = useSet(signals.retry$);
@@ -94,6 +95,21 @@ function DesktopPrompt({
           return $.remoteDesktop[phase];
         })}
       </p>
+      {phase === "unavailable" && (
+        <a
+          href={publicSiteUrl(
+            i18n.resolvedLanguage ?? i18n.language,
+            "docs/connectors/remote-access#vnc",
+          )}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-sm font-medium underline underline-offset-4"
+        >
+          {t(($) => {
+            return $.remoteDesktop.setupGuide;
+          })}
+        </a>
+      )}
       {phase !== "connecting" && (
         <Button variant="outline" size="sm" onClick={retry}>
           {t(($) => {
@@ -149,6 +165,7 @@ interface DesktopProps {
   readonly name: string;
   readonly signals: DesktopSignals;
   readonly popout?: boolean;
+  readonly embedded?: boolean;
   readonly onClose: () => void;
 }
 
@@ -157,6 +174,7 @@ export function RemoteDesktop({
   name,
   signals,
   popout,
+  embedded,
   onClose,
 }: DesktopProps) {
   const { t } = useTranslation();
@@ -171,44 +189,68 @@ export function RemoteDesktop({
       })}
       className="@container flex h-full min-h-0 w-full min-w-0 flex-1 flex-col bg-background"
     >
-      <header className="flex min-h-14 shrink-0 items-center gap-1 border-b border-border/60 px-3">
-        <Monitor
-          aria-hidden
-          size={16}
-          className="shrink-0 text-muted-foreground"
-        />
-        <span
-          className="min-w-0 flex-1 truncate px-1 text-sm font-medium tabular-nums"
-          title={name}
-        >
-          {name}
-        </span>
-        {connected && (
-          <>
-            <DesktopStatistics signals={signals} />
-            <DesktopControl
-              signals={signals}
-              active={phase === "controlling"}
-            />
-            <span className="sr-only" role="status">
-              {t(($) => {
-                return $.remoteDesktop[phase];
-              })}
-            </span>
-          </>
-        )}
-        <RemotePanelActions
-          href={popout ? desktopHref(connectionId) : undefined}
-          onClose={onClose}
-        />
-      </header>
+      {!embedded && (
+        <header className="flex min-h-14 shrink-0 items-center gap-1 border-b border-border/60 px-3">
+          <Monitor
+            aria-hidden
+            size={16}
+            className="shrink-0 text-muted-foreground"
+          />
+          <span
+            className="min-w-0 flex-1 truncate px-1 text-sm font-medium tabular-nums"
+            title={name}
+          >
+            {name}
+          </span>
+          {connected && (
+            <>
+              <DesktopStatistics signals={signals} />
+              <DesktopControl
+                signals={signals}
+                active={phase === "controlling"}
+              />
+              <span className="sr-only" role="status">
+                {t(($) => {
+                  return $.remoteDesktop[phase];
+                })}
+              </span>
+            </>
+          )}
+          <RemotePanelActions
+            href={popout ? desktopHref(connectionId) : undefined}
+            onClose={onClose}
+          />
+        </header>
+      )}
+      {embedded && connected && (
+        <header className="flex shrink-0 items-center gap-1 bg-background px-3 py-1.5 @lg:px-5">
+          <span
+            role="status"
+            className="mr-auto truncate text-xs text-muted-foreground"
+          >
+            {t(($) => {
+              return $.remoteDesktop[phase];
+            })}
+          </span>
+          <DesktopStatistics signals={signals} />
+          <DesktopControl signals={signals} active={phase === "controlling"} />
+          <Button size="sm" variant="quiet" onClick={onClose}>
+            {t(($) => {
+              return $.remoteDesktop.disconnect;
+            })}
+          </Button>
+        </header>
+      )}
       <div className="relative min-h-0 flex-1 overflow-hidden">
         <div
           key={generation}
+          data-embedded={embedded}
           data-connection-id={connectionId}
           ref={mount}
           className={cn(
-            "ph-no-capture absolute inset-0 bg-black",
+            "ph-no-capture absolute inset-0",
+            // noVNC centers its canvas with inline auto margins. Keep horizontal centering only.
+            embedded ? "[&_canvas]:mt-0!" : "bg-black",
             !connected && "invisible",
           )}
         />

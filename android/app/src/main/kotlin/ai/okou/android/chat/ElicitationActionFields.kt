@@ -51,7 +51,8 @@ internal fun ElicitationActionField(
         if (required) stringResource(R.string.browser_input_required_label, title) else title
     val issueText = issue?.let { elicitationIssueText(it) }
     val kind = field.kind
-    val outlinedChoice = kind is ElicitationFieldKind.SingleChoice && kind.options.size > 4
+    val outlinedChoice =
+        kind is ElicitationFieldKind.SingleChoice && kind.options.size > ElicitationRadioLimit
     Column(
         Modifier.semantics { if (text == null && !outlinedChoice) issueText?.let { error(it) } },
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -147,7 +148,7 @@ private fun ElicitationSingleChoice(
     issue: String?,
     select: (String) -> Unit,
 ) {
-    if (options.size <= 4) {
+    if (options.size <= ElicitationRadioLimit) {
         ElicitationFieldLabel(label)
         Column(Modifier.selectableGroup()) {
             for (option in options) {

@@ -25,6 +25,7 @@ import ai.okou.android.artifacts.attachRobolectricDisplay
 import ai.okou.android.artifacts.attachmentPreviewId
 import ai.okou.android.jsonResponse
 import android.net.Uri
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
@@ -67,6 +68,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalTestApi::class)
@@ -471,10 +473,11 @@ internal class PdfEntrySurfacesTest {
                 compose.onNodeWithText("Unlock").performClick()
                 compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
                 assertEquals(1, visit.selectedIndex)
-                compose.waitUntil(5_000) {
-                    compose.runOnIdle {
-                        model.state.value.preview?.content == ArtifactContent.LocalPdf
-                    }
+                compose.waitUntil("LocalPdf preview content resolved", 5_000) {
+                    // Polling StateFlow does not drain Android's main looper when viewModelScope
+                    // resumes from MockWebServer/Dispatchers.IO under Robolectric's paused looper.
+                    shadowOf(Looper.getMainLooper()).idle()
+                    model.state.value.preview?.content == ArtifactContent.LocalPdf
                 }
                 assertNotNull(model.state.value.preview?.access?.save)
                 assertEquals(0, remoteDownloads.get())

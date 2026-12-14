@@ -359,6 +359,9 @@ function PendingItemsStrip({
   const removeAutomationEvent = useSet(signals.queue.removeAutomationEvent$);
   const pageSignal = useGet(pageSignal$);
   const active = useGet(signals.activeProject$);
+  const { home } = signals.taskChips;
+  const trayOpen =
+    useGet(signals.project ? home.task$ : home.menuTask$) !== null;
   const hasProjectRow = picker && (signals.project || active);
   if (pendingEvents.length === 0 && !hasProjectRow) {
     return null;
@@ -414,7 +417,10 @@ function PendingItemsStrip({
   return (
     <Collapsible.Root
       key={queued ? "queued" : "empty"}
-      className="relative mx-3 -mb-6 min-w-0 rounded-2xl bg-gray-50 pb-6 dark:bg-gray-100"
+      className={cn(
+        "relative -mb-6 min-w-0 rounded-2xl bg-gray-50 pb-6 dark:bg-gray-100",
+        !trayOpen && "mx-3",
+      )}
     >
       {queued && (
         <Collapsible.Panel className="border-b border-divider pb-1">
@@ -422,7 +428,7 @@ function PendingItemsStrip({
         </Collapsible.Panel>
       )}
       <div className="flex min-w-0 items-center gap-1 px-2 py-1">
-        <ComposerProjectRow project={active} picker={signals.project} />
+        <ComposerProjectRow project={active} signals={signals} />
         {queued && (
           <Collapsible.Trigger
             render={<Button variant="quiet" size="sm" />}

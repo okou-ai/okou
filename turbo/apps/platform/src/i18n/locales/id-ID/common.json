@@ -372,13 +372,13 @@
       },
       "navigation": {
         "artifacts": "Artifact",
-        "audit": "Audit",
         "connectors": "Konektor",
         "settings": "Pengaturan",
         "workflows": "Alur kerja",
         "works": "Tempat {{assistantName}} bekerja"
       },
       "rail": {
+        "audit": "Audit",
         "workflows": "Alur kerja",
         "works": "Bekerja"
       },
@@ -879,7 +879,6 @@
       "eventId": "ID peristiwa",
       "exitCode": "Kode keluar",
       "expiresAt": "Hingga {{date}}",
-      "filterByRun": "Filter aktivitas berdasarkan run ini",
       "occurredAt": "Terjadi pada",
       "operation": "Operasi",
       "permission": "Izin",
@@ -914,21 +913,6 @@
       "conversation": "Percakapan {{id}}",
       "remoteDevice": "Perangkat jarak jauh"
     },
-    "filters": {
-      "allActors": "Semua pelaku",
-      "allEvents": "Semua peristiwa",
-      "allResources": "Semua sumber daya",
-      "allResults": "Semua hasil",
-      "anyTime": "Kapan saja",
-      "clearRunFilter": "Hapus filter run",
-      "clearThreadFilter": "Hapus filter percakapan",
-      "deletedResourceOption": "{{name}} (Dihapus)",
-      "refresh": "Segarkan riwayat",
-      "runChip": "Run {{id}}",
-      "showFilters": "Filter",
-      "threadChip": "Percakapan {{id}}",
-      "typeAriaLabel": "Jenis audit"
-    },
     "inspectEventAriaLabel": "{{event}} pada {{resource}}",
     "outcomes": {
       "denied": "Ditolak",
@@ -936,7 +920,7 @@
       "success": "Berhasil"
     },
     "pagination": {
-      "loading": "Memuat aktivitas yang cocok",
+      "loading": "Memuat peristiwa…",
       "next": "Berikutnya",
       "previous": "Sebelumnya",
       "rows": "Baris",
@@ -949,31 +933,19 @@
       "deny": "tolak"
     },
     "states": {
-      "clearFilters": "Hapus filter",
-      "emptyDescription": "Aktivitas konektor dan perangkat jarak jauh Anda akan muncul di sini.",
+      "emptyDescription": "Perubahan akun dan izin akses untuk konektor dan perangkat jarak jauh akan muncul di sini.",
       "emptyFooter": "Tidak ada hasil",
-      "emptyTitle": "Belum ada aktivitas",
-      "errorDescription": "Coba lagi untuk memuat aktivitas Anda. Filter Anda tetap tersimpan.",
-      "errorFooter": "Aktivitas tidak tersedia",
-      "errorTitle": "Tidak dapat memuat aktivitas",
-      "loadingFooter": "Memuat aktivitas…",
-      "loadingHeader": "Aktivitas Anda",
-      "noResultsTitle": "Tidak ada aktivitas yang cocok",
+      "emptyTitle": "Belum ada peristiwa keamanan",
+      "errorDescription": "Coba muat log lagi.",
+      "errorFooter": "Log tidak tersedia",
+      "errorTitle": "Log audit keamanan gagal dimuat",
+      "loadingFooter": "Memuat peristiwa…",
+      "noResultsTitle": "Tidak ada peristiwa yang cocok",
+      "showAll": "Lihat semua peristiwa keamanan",
       "tryAgain": "Coba lagi",
       "viewConnectors": "Lihat konektor"
     },
-    "tabs": {
-      "all": "Semua aktivitas",
-      "connectors": "Konektor",
-      "remoteDevices": "Perangkat jarak jauh"
-    },
-    "timeRanges": {
-      "any": "Kapan saja",
-      "last24Hours": "24 jam terakhir",
-      "last30Days": "30 hari terakhir",
-      "last7Days": "7 hari terakhir"
-    },
-    "title": "Riwayat aktivitas"
+    "title": "Log audit keamanan"
   },
   "auth": {
     "documentTitles": {
@@ -2029,8 +2001,10 @@
     },
     "documentTitle": "Chat",
     "elicitation": {
+      "cancelRequest": "Batalkan permintaan",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "Tolak",
+      "declineAnswer": "Tolak menjawab",
       "defaultTitle": "Tindakan diperlukan",
       "loadFailed": "Tidak dapat memuat permintaan ini.",
       "openConversation": "Buka percakapan",
@@ -2510,14 +2484,8 @@
       },
       "estimate": {
         "credits": "{{credits}} kredit",
-        "details": "Detail tugas",
         "duration": "Sekitar {{duration}}",
-        "elapsed": "Waktu berlalu",
-        "minutes": "{{range}} menit",
-        "takingLonger": "Kali ini isinya cukup banyak, kami sedang menyempurnakannya dengan teliti. Mohon tunggu sebentar lagi.",
-        "title": "Perkiraan tugas",
-        "totalCredits": "Perkiraan kredit",
-        "totalTime": "Perkiraan total waktu"
+        "minutes": "{{range}} menit"
       },
       "expandWorkHistory": "Kembangkan riwayat kerja",
       "fastModelName": "{{model}} Fast",
@@ -5215,6 +5183,7 @@
     "release": "Lepas kontrol",
     "retry": "Hubungkan lagi",
     "sent": "Dikirim",
+    "setupGuide": "Menyiapkan VNC di macOS atau Linux",
     "signInTo": "Masuk ke {{name}}",
     "stats": "Statistik koneksi",
     "title": "Desktop jarak jauh",
@@ -5230,6 +5199,7 @@
     "accessOff": "Akses nonaktif",
     "accessScope": "Pencabutan memblokir akses baru di semua obrolan. Koneksi WebRTC yang aktif mungkin tetap terbuka.",
     "accessUntil": "hingga {{time}}",
+    "addNode": "Tambahkan node",
     "agentAccess": "Izin agen",
     "allowDuration": "Izinkan {{duration}}",
     "allowOneHour": "Izinkan selama 1 jam",
@@ -5246,6 +5216,8 @@
     "connections": "Koneksi",
     "continuationFailed": "Akses perangkat telah diberikan. Tugas tidak dapat dilanjutkan.",
     "continueTask": "Lanjutkan tugas",
+    "copyCommand": "Salin perintah",
+    "dashboard": "Dasbor",
     "deleteDescription": "Perangkat ini dan semua koneksinya akan dihapus secara permanen.",
     "deleteDevice": "Hapus perangkat",
     "deleteTitle": "Hapus {{device}}?",
@@ -5258,7 +5230,9 @@
     "lastSeen": "Terakhir aktif {{time}}",
     "latencyHelp": "Waktu perjalanan pulang pergi antara komputer ini dan layanan pesan Okou. Makin rendah, makin cepat.",
     "latencyMs": "{{ms}} ms",
+    "linux": "Linux",
     "loadFailed": "Perangkat jarak jauh tidak dapat dimuat.",
+    "mac": "Mac",
     "macAccessScope": "Di semua obrolan Anda, agen dapat menjalankan perintah, mengakses file dan jaringan, mengontrol Mac ini, serta melihat penggunaan sumber daya.",
     "manage": "Kelola perangkat",
     "managedHelp": "Izin berlaku untuk agen Anda di semua obrolan. Transfer memerlukan perintah dan file. Perintah dapat mengakses data lokal dan jaringan.",
@@ -5299,6 +5273,7 @@
     "title": "Perangkat jarak jauh",
     "unavailable": "Perangkat ini tidak tersedia.",
     "usage": {
+      "browser": "Browser",
       "cpuLabel": "CPU",
       "cpuUsage": "Penggunaan CPU",
       "diskUsed": "Disk terpakai",
@@ -6797,6 +6772,7 @@
       "openPrivateCopy": "Buka salinan pribadi",
       "overridden": "Menggunakan versi pribadi Anda",
       "overrideHelp": "/{{name}} menggunakan salinan pribadi Anda. Anda sedang melihat definisi bersama.",
+      "recapVisualization": "Visualisasi",
       "sharedWith": "Dibagikan dengan {{workspace}}",
       "usedFor": "Digunakan untuk /{{name}}"
     }

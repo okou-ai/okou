@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   useGet,
   useLastLoadable,
@@ -20,7 +19,6 @@ import {
   type KeyboardEventLike,
 } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { captureRecommendedFollowupSelected } from "../../lib/posthog.ts";
 import { isMobileTextInputDevice } from "../../lib/visual-viewport-keyboard.ts";
 import type { ComposerChatThreadSuggestion } from "../../signals/okou-page/chat-thread-suggestion-domain.ts";
@@ -1201,10 +1199,7 @@ function ComposerSuggestionMenu({
   readonly children: ReactNode;
 }) {
   const sessionActive = useGet(composer.suggestion.sessionActive$);
-  const features = useLastResolved(featureSwitches$);
-  const showDefaultPlaceholder =
-    features?.[FeatureSwitchKey.ComposerPlaceholder] === true &&
-    !composer.editor.forwardComposer;
+  const showDefaultPlaceholder = !composer.editor.forwardComposer;
   const { followup, placeholderRef, acceptFollowup } = useFollowupPlaceholder(
     composer,
     sessionActive,

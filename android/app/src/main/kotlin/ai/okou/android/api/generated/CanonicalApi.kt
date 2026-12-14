@@ -98,6 +98,12 @@ internal interface CanonicalApi {
         @Path("mailDraftId") `pathMailDraftId`: String,
     ): Response<MailDraftResponse>
 
+    @POST("/api/mail/drafts/send")
+    suspend fun `sendMailDrafts`(
+        @Header("Authorization") token: String,
+        @Body body: SendMailDraftsRequest,
+    ): Response<SendMailDraftsResponse>
+
     @DELETE("/api/mail/drafts/{mailDraftId}")
     suspend fun `deleteMailDraft`(
         @Header("Authorization") token: String,
@@ -725,13 +731,6 @@ internal interface CanonicalApi {
     suspend fun `remoteDeviceDirectory`(
         @Header("Authorization") token: String,
     ): Response<RemoteDeviceDirectory>
-
-    @POST("/api/chat-threads/{threadId}/remote-device-approval")
-    suspend fun `approveRemoteDevice`(
-        @Header("Authorization") token: String,
-        @Path("threadId") `pathThreadId`: String,
-        @Body body: ApproveRemoteDeviceRequest,
-    ): Response<RemoteDevice>
 
     @POST("/api/chat-threads/{threadId}/remote-connection-approval")
     suspend fun `approveRemoteConnection`(

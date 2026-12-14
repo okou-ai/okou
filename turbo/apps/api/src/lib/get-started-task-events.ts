@@ -10,10 +10,10 @@ import {
   type infer as zInfer,
 } from "zod";
 
-// Versioned with Marketing's event inbox; this protocol carries source facts,
+// Versioned Get Started task facts record product activity,
 // never provider credentials, campaign eligibility or funding instructions.
 const environment = zEnum(["production", "preview", "development"]);
-export const marketingRewardOAuthEventSchema = object({
+export const getStartedTaskOAuthEventSchema = object({
   version: literal(1),
   id: uuid(),
   environment,
@@ -34,8 +34,8 @@ export const marketingRewardOAuthEventSchema = object({
   ]),
 }).strict();
 
-export type MarketingRewardOAuthEvent = zInfer<
-  typeof marketingRewardOAuthEventSchema
+export type GetStartedTaskOAuthEvent = zInfer<
+  typeof getStartedTaskOAuthEventSchema
 >;
 
 const linkedSourceIdentity = Object.freeze({
@@ -49,7 +49,7 @@ const linkedSourceOwnership = Object.freeze({
   userId: string().min(1).max(256),
 });
 
-const marketingRewardLinkEventSchema = discriminatedUnion("type", [
+const getStartedTaskLinkEventSchema = discriminatedUnion("type", [
   object({
     ...linkedSourceIdentity,
     type: literal("imessage.identity-linked"),
@@ -63,8 +63,8 @@ const marketingRewardLinkEventSchema = discriminatedUnion("type", [
     workspaceId: string().min(1).max(255),
   }).strict(),
 ]);
-export type MarketingRewardLinkEvent = zInfer<
-  typeof marketingRewardLinkEventSchema
+export type GetStartedTaskLinkEvent = zInfer<
+  typeof getStartedTaskLinkEventSchema
 >;
 
 const invitationIdentity = Object.freeze({
@@ -77,7 +77,7 @@ const invitationSource = Object.freeze({
   sourceKey: string().min(1).max(256),
   invitationId: string().min(1).max(256),
 });
-const marketingRewardInvitationEventSchema = discriminatedUnion("type", [
+const getStartedTaskInvitationEventSchema = discriminatedUnion("type", [
   object({
     ...invitationIdentity,
     type: literal("invitation.attributed"),
@@ -99,8 +99,8 @@ const marketingRewardInvitationEventSchema = discriminatedUnion("type", [
     inviteeUserId: string().min(1).max(256),
   }).strict(),
 ]);
-export type MarketingRewardInvitationEvent = zInfer<
-  typeof marketingRewardInvitationEventSchema
+export type GetStartedTaskInvitationEvent = zInfer<
+  typeof getStartedTaskInvitationEventSchema
 >;
 
 const workflowIdentity = Object.freeze({
@@ -113,7 +113,7 @@ const workflowSource = Object.freeze({
   workflowId: uuid(),
   creatorUserId: string().min(1).max(256),
 });
-const marketingRewardWorkflowEventSchema = discriminatedUnion("type", [
+const getStartedTaskWorkflowEventSchema = discriminatedUnion("type", [
   object({
     ...workflowIdentity,
     type: literal("workflow.input-queued"),
@@ -136,7 +136,7 @@ const marketingRewardWorkflowEventSchema = discriminatedUnion("type", [
   }).strict(),
 ]);
 
-export const marketingRewardCheckinEventSchema = object({
+export const getStartedTaskCheckinEventSchema = object({
   version: literal(5),
   id: uuid(),
   environment,
@@ -150,7 +150,7 @@ const authorityTimestamp = iso.datetime().transform((value) => {
   return new Date(value).toISOString();
 });
 
-export const marketingRewardInvitationAuthorityEventSchema = object({
+export const getStartedTaskInvitationAuthorityEventSchema = object({
   version: literal(6),
   id: uuid(),
   environment,
@@ -172,14 +172,14 @@ export const marketingRewardInvitationAuthorityEventSchema = object({
   ]),
 }).strict();
 
-export const marketingRewardSourceEventSchema = union([
-  marketingRewardOAuthEventSchema,
-  marketingRewardLinkEventSchema,
-  marketingRewardInvitationEventSchema,
-  marketingRewardWorkflowEventSchema,
-  marketingRewardCheckinEventSchema,
-  marketingRewardInvitationAuthorityEventSchema,
+export const getStartedTaskSourceEventSchema = union([
+  getStartedTaskOAuthEventSchema,
+  getStartedTaskLinkEventSchema,
+  getStartedTaskInvitationEventSchema,
+  getStartedTaskWorkflowEventSchema,
+  getStartedTaskCheckinEventSchema,
+  getStartedTaskInvitationAuthorityEventSchema,
 ]);
-export type MarketingRewardSourceEvent = zInfer<
-  typeof marketingRewardSourceEventSchema
+export type GetStartedTaskSourceEvent = zInfer<
+  typeof getStartedTaskSourceEventSchema
 >;

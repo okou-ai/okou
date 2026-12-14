@@ -5947,6 +5947,7 @@ async fn fresh_guest_memory_probe_time_is_charged_to_the_fixed_settle_schedule()
     let guard = tracing::subscriber::set_default(subscriber);
     tracing::callsite::rebuild_interest_cache();
     tokio::time::pause();
+    let started_at = Instant::now();
     let wait = wait_for_balloon_with_optional_handoff(
         &client,
         target_mib,
@@ -5970,23 +5971,42 @@ async fn fresh_guest_memory_probe_time_is_charged_to_the_fixed_settle_schedule()
         &snapshot.encode_payload(),
     )
     .unwrap();
-    guest_stream.write_all(&response).await.unwrap();
     tokio::time::resume();
+    guest_stream.write_all(&response).await.unwrap();
     wait_for_balloon_sample_count(wait.as_mut(), &captured, 3).await;
     tokio::time::pause();
-    tokio::time::advance(BALLOON_SETTLE_PROGRESS_GRACE - probe_delay).await;
+    // Anchor the final jump to `started_at` and inspect the paused deadline
+    // synchronously so wall-clock time spent on resumed Unix-socket I/O does
+    // not overshoot the fixed 10s settle schedule.
+    let expected_settle_timeout = BALLOON_SETTLE_INITIAL_TIMEOUT + BALLOON_SETTLE_PROGRESS_GRACE;
+    let expected_deadline = started_at + expected_settle_timeout;
+    let Some(remaining_to_deadline) = expected_deadline.checked_duration_since(Instant::now())
+    else {
+        tokio::time::resume();
+        panic!("fresh-probe I/O overhead exceeded the remaining progress grace");
+    };
+    tokio::time::advance(remaining_to_deadline).await;
+    let poll = futures_util::poll!(wait.as_mut());
     tokio::time::resume();
-
-    let outcome = wait.await;
     drop(guard);
-    let BalloonSettleWaitResult::Settled(outcome) = outcome else {
-        panic!("unexpected handoff");
+
+    let outcome = match poll {
+        std::task::Poll::Ready(BalloonSettleWaitResult::Settled(outcome)) => outcome,
+        std::task::Poll::Ready(BalloonSettleWaitResult::Handoff) => panic!("unexpected handoff"),
+        std::task::Poll::Ready(BalloonSettleWaitResult::AdmissionClosed) => {
+            panic!("unexpected admission close")
+        }
+        std::task::Poll::Pending => {
+            panic!("balloon wait did not expire at the fixed 10s settle deadline")
+        }
     };
     let diagnostics = expect_severe_memory_retention(outcome.park_outcome);
-    assert!(
-        (10_000..=10_010).contains(&diagnostics.elapsed_ms),
+    assert_eq!(
+        diagnostics.elapsed_ms,
+        duration_ms(expected_settle_timeout),
         "diagnostics={diagnostics:#?}"
     );
+    assert_eq!(diagnostics.sample_count, 3, "diagnostics={diagnostics:#?}");
     assert_eq!(
         diagnostics.progress_extension_blocker,
         Some("actual_not_progressing")
@@ -6003,7 +6023,10 @@ async fn fresh_guest_memory_probe_time_is_charged_to_the_fixed_settle_schedule()
         .expect("remaining grace field")
         .parse::<u64>()
         .unwrap();
-    assert!(remaining_grace_ms <= 4500, "event={grace:#?}");
+    assert!(
+        remaining_grace_ms <= duration_ms(BALLOON_SETTLE_PROGRESS_GRACE - probe_delay),
+        "event={grace:#?}"
+    );
 }
 
 #[tokio::test]

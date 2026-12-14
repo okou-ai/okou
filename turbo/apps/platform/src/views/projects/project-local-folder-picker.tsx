@@ -1,3 +1,11 @@
+import { nodeSidebarEnabled$ } from "../../signals/remote-node.ts";
+import { now } from "../../lib/time.ts";
+import {
+  DeviceIdentity,
+  useDeviceHost,
+  useDeviceExpiry,
+} from "../okou-page/remote-device-directory.tsx";
+import { ServiceDialogContent } from "../okou-page/remote-service-permissions.tsx";
 import { formatDisplayPath } from "../../signals/projects/project-path.ts";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
@@ -19,6 +27,8 @@ import type {
 } from "@okouai/api-contracts/contracts/remote-devices";
 import type { Project } from "@okouai/api-contracts/validators/projects";
 import {
+  Dialog,
+  DialogTrigger,
   Button,
   Input,
   Combobox,
@@ -45,6 +55,8 @@ import {
 } from "../../signals/projects/project-ui.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
+  currentServiceAction,
+  mountRemoteHostStatus$,
   mountRemoteDeviceDirectory$,
   remoteDeviceDirectory$,
 } from "../../signals/remote-devices.ts";
@@ -171,6 +183,65 @@ function CancelFolderPicker() {
   );
 }
 
+function FolderNode({
+  option,
+  onSelect,
+}: {
+  readonly option: DesktopDeviceOption;
+  readonly onSelect: () => void;
+}) {
+  const { t } = useTranslation();
+  const { device, connection } = option;
+  const offline = useDeviceHost(connection)?.status === "offline";
+  const policy = device.services?.find((item) => {
+    return item.service === "fs";
+  });
+  const action = policy && currentServiceAction(policy, now());
+  const needsGrant = action && action !== "allow";
+  const button = (
+    <CommandItem
+      value={option}
+      disabled={offline}
+      className={cn(MENU_ROW_HEIGHT_CLASS, "gap-2 px-3")}
+      onClick={needsGrant ? undefined : onSelect}
+    >
+      <DeviceIdentity
+        listRow
+        device={device}
+        paired={connection}
+        className="flex-1 min-w-0"
+      />
+      <span className="text-xs text-muted-foreground">
+        {t(($) => {
+          return offline
+            ? $.remoteDevices.offline
+            : action === "ask"
+              ? $.remoteDevices.ask
+              : action === "deny"
+                ? $.connectors.permissions.actions.deny
+                : action === "allow"
+                  ? $.auditHistory.detail.accessAllowed
+                  : $.projects.selectFolder;
+        })}
+      </span>
+      <ChevronRight size={14} />
+    </CommandItem>
+  );
+  return (
+    <Dialog>
+      {needsGrant && !offline ? (
+        <DialogTrigger nativeButton={false} role="option" render={button} />
+      ) : (
+        button
+      )}
+      <ServiceDialogContent
+        device={device}
+        selectFolder={offline ? undefined : onSelect}
+      />
+    </Dialog>
+  );
+}
+
 function DeviceListStep({
   options,
   onSelectDevice,
@@ -179,6 +250,15 @@ function DeviceListStep({
   readonly onSelectDevice: (option: DesktopDeviceOption) => void;
 }) {
   const { t } = useTranslation();
+  const sidebar = useLastResolved(nodeSidebarEnabled$);
+  const monitor = useSet(mountRemoteHostStatus$);
+  const expiry = useDeviceExpiry(
+    sidebar
+      ? options.map((item) => {
+          return item.device;
+        })
+      : undefined,
+  );
   const search = t(($) => {
     return $.chat.workspace.searchComputers;
   });
@@ -193,7 +273,11 @@ function DeviceListStep({
       }}
     >
       <CommandInput autoFocus aria-label={search} placeholder={search} />
-      <div className="-mx-3 flex h-68 flex-col border-t border-divider pt-2">
+      <div
+        ref={sidebar ? monitor : undefined}
+        className="-mx-3 flex h-68 flex-col border-t border-divider pt-2"
+      >
+        {expiry}
         <CommandEmpty className="empty:py-0">
           {options.length === 0
             ? t(($) => {
@@ -210,7 +294,15 @@ function DeviceListStep({
             className="h-full max-h-full overscroll-contain"
           >
             {(option: DesktopDeviceOption) => {
-              return (
+              return sidebar ? (
+                <FolderNode
+                  key={option.connection.id}
+                  option={option}
+                  onSelect={() => {
+                    onSelectDevice(option);
+                  }}
+                />
+              ) : (
                 <CommandItem
                   key={option.connection.id}
                   value={option}

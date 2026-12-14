@@ -386,13 +386,13 @@
       },
       "navigation": {
         "artifacts": "Artéfacts",
-        "audit": "Audit",
         "connectors": "Connecteurs",
         "settings": "Paramètres",
         "workflows": "Workflows",
         "works": "Où {{assistantName}} travaille"
       },
       "rail": {
+        "audit": "Audit",
         "workflows": "Workflows",
         "works": "Travail"
       },
@@ -897,7 +897,6 @@
       "eventId": "ID d’événement",
       "exitCode": "Code de sortie",
       "expiresAt": "Jusqu’au {{date}}",
-      "filterByRun": "Filtrer l’activité par cette exécution",
       "occurredAt": "Date et heure",
       "operation": "Opération",
       "permission": "Autorisation",
@@ -932,21 +931,6 @@
       "conversation": "Conversation {{id}}",
       "remoteDevice": "Appareil distant"
     },
-    "filters": {
-      "allActors": "Tous les acteurs",
-      "allEvents": "Tous les événements",
-      "allResources": "Toutes les ressources",
-      "allResults": "Tous les résultats",
-      "anyTime": "Toute période",
-      "clearRunFilter": "Effacer le filtre d’exécution",
-      "clearThreadFilter": "Effacer le filtre de conversation",
-      "deletedResourceOption": "{{name}} (Supprimé)",
-      "refresh": "Actualiser l’historique",
-      "runChip": "Exécution {{id}}",
-      "showFilters": "Filtres",
-      "threadChip": "Conversation {{id}}",
-      "typeAriaLabel": "Type d’audit"
-    },
     "inspectEventAriaLabel": "{{event}} sur {{resource}}",
     "outcomes": {
       "denied": "Refusé",
@@ -954,7 +938,7 @@
       "success": "Réussi"
     },
     "pagination": {
-      "loading": "Chargement de l’activité correspondante",
+      "loading": "Chargement des événements…",
       "next": "Suivant",
       "previous": "Précédent",
       "rows": "Lignes",
@@ -967,31 +951,19 @@
       "deny": "refuser"
     },
     "states": {
-      "clearFilters": "Effacer les filtres",
-      "emptyDescription": "L’activité de vos connecteurs et appareils distants apparaîtra ici.",
+      "emptyDescription": "Les modifications de comptes et les droits d’accès aux connecteurs et aux appareils distants apparaîtront ici.",
       "emptyFooter": "Aucun résultat",
-      "emptyTitle": "Aucune activité pour le moment",
-      "errorDescription": "Réessayez de charger votre activité. Vos filtres sont conservés.",
-      "errorFooter": "Activité indisponible",
-      "errorTitle": "Impossible de charger l’activité",
-      "loadingFooter": "Chargement de l’activité…",
-      "loadingHeader": "Votre activité",
-      "noResultsTitle": "Aucune activité correspondante",
+      "emptyTitle": "Aucun événement de sécurité pour le moment",
+      "errorDescription": "Réessayez de charger le journal.",
+      "errorFooter": "Journal indisponible",
+      "errorTitle": "Impossible de charger le journal de sécurité",
+      "loadingFooter": "Chargement des événements…",
+      "noResultsTitle": "Aucun événement correspondant",
+      "showAll": "Voir tous les événements de sécurité",
       "tryAgain": "Réessayer",
       "viewConnectors": "Voir les connecteurs"
     },
-    "tabs": {
-      "all": "Toute l’activité",
-      "connectors": "Connecteurs",
-      "remoteDevices": "Appareils distants"
-    },
-    "timeRanges": {
-      "any": "Toute période",
-      "last24Hours": "Dernières 24 heures",
-      "last30Days": "30 derniers jours",
-      "last7Days": "7 derniers jours"
-    },
-    "title": "Historique des activités"
+    "title": "Journal d’audit de sécurité"
   },
   "auth": {
     "documentTitles": {
@@ -2069,8 +2041,10 @@
     },
     "documentTitle": "Discussion",
     "elicitation": {
+      "cancelRequest": "Annuler la demande",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "Refuser",
+      "declineAnswer": "Refuser de répondre",
       "defaultTitle": "Action requise",
       "loadFailed": "Impossible de charger cette demande.",
       "openConversation": "Ouvrir la conversation",
@@ -2581,14 +2555,8 @@
       },
       "estimate": {
         "credits": "{{credits}} crédits",
-        "details": "Détails de la tâche",
         "duration": "Env. {{duration}}",
-        "elapsed": "Temps écoulé",
-        "minutes": "{{range}} min",
-        "takingLonger": "Il y a beaucoup de contenu cette fois, nous le peaufinons avec soin. Merci de votre patience.",
-        "title": "Estimation de la tâche",
-        "totalCredits": "Crédits estimés",
-        "totalTime": "Durée totale estimée"
+        "minutes": "{{range}} min"
       },
       "expandWorkHistory": "Développer l'historique du travail",
       "fastModelName": "{{model}} Fast",
@@ -5317,6 +5285,7 @@
     "release": "Rendre la main",
     "retry": "Se reconnecter",
     "sent": "Envoyé",
+    "setupGuide": "Configurer VNC sous macOS ou Linux",
     "signInTo": "Se connecter à {{name}}",
     "stats": "Statistiques de connexion",
     "title": "Bureau à distance",
@@ -5332,6 +5301,7 @@
     "accessOff": "Accès désactivé",
     "accessScope": "La révocation bloque les nouveaux accès dans tous les chats. Les connexions WebRTC en cours peuvent rester ouvertes.",
     "accessUntil": "jusqu’au {{time}}",
+    "addNode": "Ajouter un nœud",
     "agentAccess": "Autorisations de l’agent",
     "allowDuration": "Autoriser {{duration}}",
     "allowOneHour": "Autoriser pendant 1 heure",
@@ -5348,6 +5318,8 @@
     "connections": "Connexions",
     "continuationFailed": "L’accès à l’appareil a été accordé. La tâche n’a pas pu reprendre.",
     "continueTask": "Reprendre la tâche",
+    "copyCommand": "Copier la commande",
+    "dashboard": "Tableau de bord",
     "deleteDescription": "L’appareil et toutes ses connexions seront définitivement supprimés.",
     "deleteDevice": "Supprimer l’appareil",
     "deleteTitle": "Supprimer {{device}} ?",
@@ -5360,7 +5332,9 @@
     "lastSeen": "Dernière connexion {{time}}",
     "latencyHelp": "Temps aller-retour entre cet ordinateur et le service de messagerie d’Okou. Plus il est court, mieux c’est.",
     "latencyMs": "{{ms}} ms",
+    "linux": "Linux",
     "loadFailed": "Impossible de charger les appareils distants.",
+    "mac": "Mac",
     "macAccessScope": "Dans toutes vos discussions, l’agent peut exécuter des commandes, accéder aux fichiers et au réseau, contrôler ce Mac et consulter l’utilisation des ressources.",
     "manage": "Gérer les appareils",
     "managedHelp": "Ces autorisations concernent votre agent dans toutes vos discussions. Les transferts exigent les commandes et les fichiers. Les commandes peuvent accéder aux données locales et au réseau.",
@@ -5401,6 +5375,7 @@
     "title": "Appareils distants",
     "unavailable": "Cet appareil est indisponible.",
     "usage": {
+      "browser": "Navigateur",
       "cpuLabel": "CPU",
       "cpuUsage": "Utilisation du processeur",
       "diskUsed": "Disque utilisé",
@@ -6911,6 +6886,7 @@
       "openPrivateCopy": "Ouvrir la copie privée",
       "overridden": "Remplacé pour vous",
       "overrideHelp": "/{{name}} utilise votre copie privée. Vous consultez la définition partagée.",
+      "recapVisualization": "Visualisation",
       "sharedWith": "Partagé avec {{workspace}}",
       "usedFor": "Utilisé pour /{{name}}"
     }

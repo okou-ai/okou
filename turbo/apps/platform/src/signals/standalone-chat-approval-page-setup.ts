@@ -84,7 +84,10 @@ export const setupStandaloneChatApprovalPage$ = command(
     const page = card
       ? createElement(
           "main",
-          { className: "mx-auto w-full max-w-xl p-6 pt-safe-offset-8" },
+          {
+            className:
+              "mx-auto min-h-0 w-full max-w-xl overflow-y-auto p-6 pt-safe-offset-8",
+          },
           card,
         )
       : createElement(NotFoundPage);

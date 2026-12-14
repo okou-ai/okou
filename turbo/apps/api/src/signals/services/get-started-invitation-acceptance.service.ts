@@ -8,7 +8,7 @@ import { writeDb$ } from "../external/db";
 import type { GetStartedClaimRow } from "./get-started-rewards.service";
 import { unresolvedClaimWhere } from "./get-started-member-reward";
 
-import { marketingRewardInvitationEventInsert } from "./marketing-reward-event-publication";
+import { getStartedTaskInvitationEventInsert } from "./get-started-event-publication";
 import {
   acceptedInvitationClaimQuery,
   acceptedInvitationPurchaseQuery,
@@ -29,7 +29,7 @@ const publishUnfundedAcceptance$ = command(
     signal: AbortSignal,
   ) => {
     const db = set(writeDb$);
-    const marketingRewardEventId = randomUUID();
+    const getStartedTaskEventId = randomUUID();
     const accepted = db
       .update(getStartedClaims)
       .set({
@@ -39,9 +39,9 @@ const publishUnfundedAcceptance$ = command(
       .where(unresolvedClaimWhere(args.claim))
       .returning();
     const { rowCount } = await db.execute(
-      sql`WITH accepted_invitation AS (${accepted.getSQL()}) ${marketingRewardInvitationEventInsert(
+      sql`WITH accepted_invitation AS (${accepted.getSQL()}) ${getStartedTaskInvitationEventInsert(
         {
-          id: marketingRewardEventId,
+          id: getStartedTaskEventId,
           environment: env("ENV"),
           type: "invitation.accepted",
           occurredAt: args.acceptance.completedAt.toISOString(),
@@ -50,7 +50,7 @@ const publishUnfundedAcceptance$ = command(
       )}`,
     );
     signal.throwIfAborted();
-    return rowCount === 1 ? marketingRewardEventId : undefined;
+    return rowCount === 1 ? getStartedTaskEventId : undefined;
   },
 );
 

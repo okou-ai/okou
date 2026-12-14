@@ -13,7 +13,6 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 use crate::directories::DirectoryBrowser;
 use crate::node::context::{NodeContext, NodeContextOptions, NodeKind, Permissions, Workspace};
-use crate::node::server;
 use crate::node::session::PROTOCOL_VERSION;
 use crate::node::ticket::TicketKeys;
 use crate::node::wake::{self, WakeDispatcher};
@@ -24,7 +23,6 @@ const EXEC_TERMINATION_GRACE: Duration = Duration::from_millis(2500);
 pub struct NodeCommandOptions {
     pub api_url: Option<String>,
     pub app_version: String,
-    pub port: u16,
     pub home: PathBuf,
     /// Development/interop only: fixed node ID instead of the Desktop-configured host ID.
     pub dev_node_id: Option<String>,
@@ -65,17 +63,8 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
         directories: Arc::new(DirectoryBrowser::new(options.home.clone())),
         node_id: options.dev_node_id.clone(),
     });
-    let listener = server::bind(options.port)
-        .await
-        .map_err(|err| format!("Could not bind the node port: {err}"))?;
-    let port = listener
-        .local_addr()
-        .map_err(|err| format!("Could not read the node port: {err}"))?
-        .port();
-    let server_task = tokio::spawn(server::serve(listener, ctx.clone()));
     let ready = serde_json::json!({
         "type": "ready",
-        "port": port,
         "protocol": { "min": PROTOCOL_VERSION, "max": PROTOCOL_VERSION },
     });
     let mut stdout = tokio::io::stdout();
@@ -88,7 +77,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     let mut wakes = WakeDispatcher::new(ctx.clone(), false);
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     let mut preparing = false;
-    let mut admission = None;
+    let mut update_ready = false;
     let mut retry = tokio::time::interval(Duration::from_secs(1));
     loop {
         let line = tokio::select! {
@@ -97,12 +86,9 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                 _ => break,
             },
             _ = retry.tick(), if preparing => {
-                // Control messages are serialized here. Freeze loopback admission
-                // in the same decision that confirms all existing work is gone.
-                if let Ok(guard) = ctx.loopback.clone().try_write_owned()
-                    && wakes.idle() && !ctx.has_active_sessions()
+                if wakes.idle() && !ctx.has_active_sessions()
                     && ctx.terminals.is_empty() && super::exec_job::idle() {
-                    admission = Some(guard);
+                    update_ready = true;
                     preparing = false;
                     stdout.write_all(b"{\"type\":\"updateReady\"}\n").await.map_err(|e| e.to_string())?;
                     stdout.flush().await.map_err(|e| e.to_string())?;
@@ -134,9 +120,9 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                     state.permissions = Some(permissions);
                 });
             }
-            ControlMessage::PrepareUpdate => preparing = admission.is_none(),
+            ControlMessage::PrepareUpdate => preparing = !update_ready,
             ControlMessage::PipeWake { payload } => {
-                if admission.is_none() {
+                if !update_ready {
                     wakes.dispatch(&payload);
                 }
             }
@@ -158,7 +144,6 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     let grace_deadline = tokio::time::Instant::now() + EXEC_TERMINATION_GRACE;
     wakes.drain_and_abort(EXEC_TERMINATION_GRACE).await;
     tokio::time::sleep_until(grace_deadline).await;
-    server_task.abort();
     Ok(())
 }
 

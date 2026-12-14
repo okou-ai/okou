@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
 import { screen } from "@testing-library/react";
-import { marketingEventsContract } from "@okouai/api-contracts/contracts/marketing-events";
+import { acquisitionEventsContract } from "@okouai/api-contracts/contracts/acquisition-events";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { createDeferredPromise } from "../../../signals/utils.ts";
@@ -24,10 +24,10 @@ vi.mock("@axiomhq/js", () => {
 });
 
 const context = testContext();
-test("onboarding-start-005 the staging onboarding page reports its start to staging Marketing", async () => {
+test("onboarding-start-005 the staging onboarding page reports its start to the staging acquisition endpoint", async () => {
   const start = createDeferredPromise<string>(context.signal);
   context.mocks.api(
-    marketingEventsContract.record,
+    acquisitionEventsContract.record,
     ({ body, request, respond }) => {
       if (body.tag === "onboarding-start" && !start.settled()) {
         start.resolve(request.url);
@@ -50,7 +50,7 @@ test("onboarding-start-005 the staging onboarding page reports its start to stag
   );
 });
 
-test("onboarding-start-004 an onboarded member reaches the composer without a Marketing telemetry event", async () => {
+test("onboarding-start-004 an onboarded member reaches the composer without an acquisition telemetry event", async () => {
   context.mocks.data.onboardingStatus({
     needsOnboarding: false,
     onboardingComplete: true,
@@ -76,12 +76,12 @@ test("onboarding-start-004 an onboarded member reaches the composer without a Ma
   );
   expect(
     records.some((record) => {
-      return record.name === "marketing.event.send";
+      return record.name === "acquisition.event.send";
     }),
   ).toBeFalsy();
 });
 
-test("onboarding-start-001 The industry choice stays interactive while Marketing holds the authenticated start", async () => {
+test("onboarding-start-001 The industry choice stays interactive while the acquisition endpoint holds the authenticated start", async () => {
   context.mocks.data.onboardingStatus({
     needsOnboarding: true,
     onboardingComplete: false,
@@ -95,7 +95,7 @@ test("onboarding-start-001 The industry choice stays interactive while Marketing
     started: unknown[];
   }>();
   context.mocks.api(
-    marketingEventsContract.record,
+    acquisitionEventsContract.record,
     async ({ request, body, respond }) => {
       if (body.tag === "onboarding-start") {
         if (!arrival.settled()) {
@@ -109,7 +109,7 @@ test("onboarding-start-001 The industry choice stays interactive while Marketing
                 return batch;
               })
               .filter((r) => {
-                return r.name === "marketing.event.send";
+                return r.name === "acquisition.event.send";
               }),
           });
         }
@@ -135,15 +135,15 @@ test("onboarding-start-001 The industry choice stays interactive while Marketing
       value &&
       typeof value === "object" &&
       "name" in value &&
-      value.name === "marketing.event.send"
+      value.name === "acquisition.event.send"
     );
   });
   expect(start).toMatchObject({
     "attributes.custom": {
       "okou.client.outcome": "started",
-      "okou.marketing.event.tag": "onboarding-start",
-      "okou.marketing.event.user_id": "test-user-123",
-      "okou.marketing.event.org_id": "org_default",
+      "okou.acquisition.event.tag": "onboarding-start",
+      "okou.acquisition.event.user_id": "test-user-123",
+      "okou.acquisition.event.org_id": "org_default",
     },
   });
   expect(start).not.toHaveProperty(["status.code"]);

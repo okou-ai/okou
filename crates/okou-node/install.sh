@@ -380,6 +380,6 @@ esac
 
 echo ""
 echo "Next steps:"
-echo "  okou-node login    # authorize this host in your browser"
-echo "  okou-node run      # run in the foreground"
-echo "  okou-node install  # install user background service (systemd / launchd)"
+echo "  \"${INSTALL_DIR}/okou-node\" login    # authorize this host in your browser"
+echo "  \"${INSTALL_DIR}/okou-node\" install  # start the user service and verify connectivity"
+echo "For foreground use instead of install: \"${INSTALL_DIR}/okou-node\" run"

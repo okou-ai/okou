@@ -10,7 +10,6 @@ import type { WorkflowRow, WorkflowMember } from "./workflow-data.service";
 import {
   prepareWorkflowAttachments$,
   publishWorkflowContentBundle$,
-  type PreparedWorkflowAttachments,
 } from "./workflow-attachments.service";
 import {
   consumeWorkflowAttachmentCandidateSql,
@@ -18,22 +17,19 @@ import {
   retireWorkflowAttachmentSql,
 } from "./workflow-attachment-cleanup.service";
 
+import { publishChatThreadMessageCreated$ } from "./chat-event-publication.service";
+import {
+  recapWriteCtes,
+  recapNotSent,
+  prepareRecapWrite$,
+} from "./workflow-recap.service";
+
 interface UpdateWorkflowInput {
   readonly workflow: WorkflowRow;
   readonly observedXmin: string;
   readonly body: WorkflowUpdateRequest;
   readonly updatedByUserId: string;
   readonly member: WorkflowMember;
-}
-
-function replacedWorkflowAttachments(
-  current: WorkflowRow["attachments"],
-  prepared: PreparedWorkflowAttachments | null,
-) {
-  return prepared !== null &&
-    JSON.stringify(prepared.attachments) !== JSON.stringify(current)
-    ? current
-    : null;
 }
 
 const prepareWorkflowUpdateContent$ = command(
@@ -62,26 +58,58 @@ const prepareWorkflowUpdateContent$ = command(
     if (attachments === null) {
       throw new Error("Workflow attachments have not been migrated");
     }
-    const contentBundle = await set(
+    const definition = {
+      name: body.name ?? workflow.name,
+      displayName:
+        body.displayName === undefined
+          ? workflow.displayName
+          : body.displayName,
+      description:
+        body.description === undefined
+          ? workflow.description
+          : body.description,
+      instruction:
+        body.instruction === undefined
+          ? workflow.instruction
+          : body.instruction,
+    };
+    const { contentBundle, files } = await set(
       publishWorkflowContentBundle$,
       {
         orgId: workflow.orgId,
         workflowId: workflow.id,
-        name: body.name ?? workflow.name,
-        description:
-          body.description === undefined
-            ? workflow.description
-            : body.description,
-        instruction:
-          body.instruction === undefined
-            ? workflow.instruction
-            : body.instruction,
+        ...definition,
         attachments,
-        ...(body.files === undefined ? {} : { files: body.files }),
+        files: body.files,
       },
       signal,
     );
-    return { prepared, contentBundle };
+
+    const filesChanged =
+      prepared !== null &&
+      JSON.stringify(prepared.attachments) !==
+        JSON.stringify(workflow.attachments);
+    const changed =
+      definition.instruction !== workflow.instruction || filesChanged;
+    const { recap, recapTarget: target } = changed
+      ? await set(
+          prepareRecapWrite$,
+          {
+            recap: body.recap,
+            recapOperationId: body.recapOperationId,
+            definition: { ...definition, files, recap: workflow.recap },
+          },
+          signal,
+        )
+      : { recap: workflow.recap, recapTarget: null };
+    return {
+      prepared,
+      contentBundle,
+      recap,
+      target,
+      retiredAttachments: filesChanged ? workflow.attachments : null,
+      definition,
+    };
   },
 );
 
@@ -91,18 +119,21 @@ export const updateWorkflow$ = command(
     args: UpdateWorkflowInput,
     signal: AbortSignal,
   ): Promise<boolean> => {
-    const { workflow, body } = args;
+    const { workflow } = args;
     if (workflow.officialDefinitionName !== null) {
       throw new Error(OFFICIAL_WORKFLOW_READ_ONLY_MESSAGE);
     }
-    if (workflow.attachments === null && body.files === undefined) {
+    if (workflow.attachments === null && args.body.files === undefined) {
       throw new Error("Workflow attachments have not been migrated");
     }
-    const { prepared, contentBundle } = await set(
-      prepareWorkflowUpdateContent$,
-      args,
-      signal,
-    );
+    const {
+      prepared,
+      contentBundle,
+      recap,
+      target,
+      retiredAttachments,
+      definition,
+    } = await set(prepareWorkflowUpdateContent$, args, signal);
     const db = set(writeDb$);
     const candidateId = prepared?.cleanupJobId ?? null;
     const candidate = db
@@ -112,16 +143,8 @@ export const updateWorkflow$ = command(
       db
         .update(workflows)
         .set({
-          ...(body.name !== undefined && { name: body.name }),
-          ...(body.displayName !== undefined && {
-            displayName: body.displayName,
-          }),
-          ...(body.description !== undefined && {
-            description: body.description,
-          }),
-          ...(body.instruction !== undefined && {
-            instruction: body.instruction,
-          }),
+          recap,
+          ...definition,
           ...(prepared !== null && { attachments: prepared.attachments }),
           contentBundle,
           updatedBy: args.updatedByUserId,
@@ -130,6 +153,7 @@ export const updateWorkflow$ = command(
         .where(
           and(
             eq(workflows.id, workflow.id),
+            recapNotSent(target),
             eq(workflows.orgId, workflow.orgId),
             eq(workflows.ownerUserId, workflow.ownerUserId),
             eq(workflows.visibility, workflow.visibility),
@@ -160,7 +184,7 @@ export const updateWorkflow$ = command(
           userId: workflow.ownerUserId,
           workflowId: workflow.id,
         },
-        replacedWorkflowAttachments(workflow.attachments, prepared),
+        retiredAttachments,
         exists(db.select({ id: updated.id }).from(updated)),
       ),
     );
@@ -173,10 +197,24 @@ export const updateWorkflow$ = command(
         ),
       );
     const rows = await db
-      .with(candidate, updated, retired, restored)
+      .with(
+        candidate,
+        updated,
+        retired,
+        restored,
+        ...recapWriteCtes(db, target, sql`${updated}`, {
+          id: workflow.id,
+          name: definition.name,
+          displayName: definition.displayName,
+          recap,
+        }),
+      )
       .select({ id: updated.id })
       .from(updated);
     signal.throwIfAborted();
+    if (rows.length && target) {
+      await set(publishChatThreadMessageCreated$, target, signal);
+    }
     return rows.length === 1;
   },
 );

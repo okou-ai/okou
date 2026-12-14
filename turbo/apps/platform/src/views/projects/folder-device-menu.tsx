@@ -1,9 +1,12 @@
+import { nodeSidebarEnabled$ } from "../../signals/remote-node.ts";
 import type {
   RemoteDeviceDirectoryItem,
   RemoteServiceChange,
   RemoteDeviceAccess,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import {
+  Dialog,
+  DialogTrigger,
   Popover,
   PopoverClose,
   PopoverContent,
@@ -14,6 +17,8 @@ import {
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import {
+  Activity,
+  Settings2,
   ArrowLeft,
   ChevronRight,
   CircleSlash,
@@ -37,10 +42,12 @@ import {
 import { terminalEnabled$ } from "../../signals/remote-terminal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
+  ServiceDialogContent,
   serviceLabel,
   serviceSummary,
 } from "../okou-page/remote-service-permissions.tsx";
 import {
+  useDeviceHost,
   DeviceIdentity,
   useDeviceExpiry,
 } from "../okou-page/remote-device-directory.tsx";
@@ -49,19 +56,28 @@ import { permissionDurationLabel } from "../okou-page/components/settings/permis
 interface Props {
   readonly signals: ComposerSignals["folderAccess"];
   readonly device: RemoteDeviceDirectoryItem;
-  readonly threadId: string;
+  readonly threadId: string | undefined;
   readonly connectionId: string;
 }
 
 export function FolderDeviceMenu({
   children,
+  compact,
   ...props
-}: Props & { readonly children: ReactNode }) {
+}: Props & { readonly children: ReactNode; readonly compact?: boolean }) {
   return (
     <Popover>
-      <TooltipTrigger render={<PopoverTrigger className="group rounded-lg" />}>
-        {children}
-      </TooltipTrigger>
+      {compact ? (
+        <PopoverTrigger className="flex min-w-0 items-center gap-1 rounded-lg p-1 hover:bg-state-hover data-[popup-open]:bg-state-hover">
+          {children}
+        </PopoverTrigger>
+      ) : (
+        <TooltipTrigger
+          render={<PopoverTrigger className="group rounded-lg" />}
+        >
+          {children}
+        </TooltipTrigger>
+      )}
       <PopoverContent
         side="top"
         align="start"
@@ -74,33 +90,61 @@ export function FolderDeviceMenu({
   );
 }
 
+function useNodeActions(
+  device: RemoteDeviceDirectoryItem,
+  connectionId: string,
+  time: number,
+) {
+  const terminal = useLastResolved(terminalEnabled$);
+  const sidebar = useLastResolved(nodeSidebarEnabled$);
+  const paired = device.connections.find((c) => {
+    return c.kind === "desktop" && c.id === connectionId;
+  });
+  const host = useDeviceHost(paired);
+  const online = !sidebar || host?.status !== "offline";
+  const dashboard = sidebar && online && paired && device.supportsResources;
+  const canTerminal = online && terminal && paired?.supportsTerminal;
+  const canDesktop =
+    online &&
+    paired?.supportsRemoteDesktop &&
+    (device.ownerAccess || deviceAccessAllowed(device, time, "desktop"));
+  return { paired, sidebar, dashboard, canTerminal, canDesktop };
+}
+
 function DeviceMenuContent({ signals, device, threadId, connectionId }: Props) {
   const { t } = useTranslation();
   const mount = useSet(signals.mount$);
   const monitor = useSet(mountRemoteHostStatus$);
   const open = useSet(openThreadRemote$);
-  const terminal = useLastResolved(terminalEnabled$);
   const expiry = useDeviceExpiry([device]);
-  const paired = device.connections.find((c) => {
-    return c.kind === "desktop" && c.id === connectionId;
-  });
   const pane = useGet(signals.pane$);
   const show = useSet(signals.show$);
   const time = useGet(signals.time$);
-  const canTerminal = terminal && paired?.supportsTerminal;
-  const canDesktop =
-    paired?.supportsRemoteDesktop &&
-    (device.ownerAccess || deviceAccessAllowed(device, time, "desktop"));
+  const { paired, sidebar, dashboard, canTerminal, canDesktop } =
+    useNodeActions(device, connectionId, time);
   const individual = device.services && !device.unifiedAccess;
   const status = useAccessSummary(device, time);
   return (
     <div ref={mount}>
       {expiry}
       <div ref={monitor} className="mb-1 border-b border-divider p-2">
-        <DeviceIdentity device={device} paired={paired} />
+        <DeviceIdentity device={device} paired={paired} listRow={sidebar} />
       </div>
       {pane === "actions" ? (
         <>
+          {dashboard && (
+            <PopoverClose
+              render={<PopoverItem />}
+              onClick={() => {
+                open(threadId, connectionId, device.displayName, "dashboard");
+              }}
+            >
+              <Activity />
+              {t(($) => {
+                return $.remoteDevices.dashboard;
+              })}
+            </PopoverClose>
+          )}
           {canTerminal && (
             <PopoverClose
               render={<PopoverItem />}
@@ -127,30 +171,44 @@ function DeviceMenuContent({ signals, device, threadId, connectionId }: Props) {
               })}
             </PopoverClose>
           )}
-          {(canTerminal || canDesktop) && (
+          {(dashboard || canTerminal || canDesktop) && (
             <div className="my-1 h-px bg-divider" />
           )}
-          <PopoverItem
-            disabled={device.services?.length === 0}
-            onClick={() => {
-              show(
-                individual
-                  ? "services"
-                  : device.unifiedAccess
-                    ? "mac"
-                    : "device",
-              );
-            }}
-          >
-            <Clock />
-            {t(($) => {
-              return $.remoteDevices.quickAccess;
-            })}
-            <span className="ml-auto text-xs tabular-nums text-muted-foreground">
-              {status}
-            </span>
-            <ChevronRight />
-          </PopoverItem>
+          {sidebar && device.services ? (
+            <Dialog>
+              <DialogTrigger
+                render={<PopoverItem disabled={!device.services.length} />}
+              >
+                <Settings2 />
+                {t(($) => {
+                  return $.remoteDevices.agentAccess;
+                })}
+              </DialogTrigger>
+              <ServiceDialogContent device={device} />
+            </Dialog>
+          ) : (
+            <PopoverItem
+              disabled={device.services?.length === 0}
+              onClick={() => {
+                show(
+                  individual
+                    ? "services"
+                    : device.unifiedAccess
+                      ? "mac"
+                      : "device",
+                );
+              }}
+            >
+              <Clock />
+              {t(($) => {
+                return $.remoteDevices.quickAccess;
+              })}
+              <span className="ml-auto text-xs tabular-nums text-muted-foreground">
+                {status}
+              </span>
+              <ChevronRight />
+            </PopoverItem>
+          )}
         </>
       ) : (
         <AccessChoices device={device} signals={signals} time={time} />

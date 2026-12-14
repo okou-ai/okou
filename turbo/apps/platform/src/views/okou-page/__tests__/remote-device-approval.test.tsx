@@ -1,7 +1,7 @@
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { orgMembersContract } from "@okouai/api-contracts/contracts/org-member-routes";
-import { mockLoopbackNode } from "../../../__tests__/node-tunnel-fixture.ts";
+import { mockRelayNode } from "../../../__tests__/node-tunnel-fixture.ts";
 import {
   computerUseHostsContract,
   computerUseHostSchema,
@@ -1249,7 +1249,7 @@ function mockResourceDevice() {
     nodeCpu: 1,
     nodeMemory: 1000,
   };
-  mockLoopbackNode(context, {
+  mockRelayNode(context, {
     nodeId: deviceId,
     resources: [
       // The initial spike should be outside both 30-second peaks by the final frame.
@@ -1296,13 +1296,12 @@ test("owners can inspect live resources with all agent permissions denied", asyn
     context,
     path: "/connectors?scope=remote-control",
   });
-  await screen.findByText("88%");
   const preview = await findFastControl(
     "button",
-    /Build Mac.*Resources.*37 ms.*50%.*88%/,
+    /Build Mac.*Resources.*37 ms/,
   );
   expect(screen.queryByText("↑ Upload")).not.toBeInTheDocument();
-  await user.hover(preview);
+  await user.click(preview);
   const details = within(
     await screen.findByRole("dialog", { name: "Build Mac · Resources" }),
   );
@@ -1319,17 +1318,18 @@ test("owners can inspect live resources with all agent permissions denied", asyn
     "aria-valuenow",
     "75",
   );
-  expect(details.getByText("US")).toBeInTheDocument();
-  expect(details.getByText("SEA")).toBeInTheDocument();
+  expect(details.getByText("Browser")).toAppearBefore(details.getByText("SEA"));
+  expect(details.getByText("SEA")).toAppearBefore(details.getByText("US"));
+  expect(details.getByText("US")).toAppearBefore(details.getByText("Node"));
   expect(details.getByRole("img", { name: "↑ Upload" })).toBeInTheDocument();
   expect(details.getByText("100 B/s")).toBeInTheDocument();
   expect(details.getByText("Peak 200 B/s")).toBeInTheDocument();
   expect(details.getByRole("img", { name: "↓ Download" })).toBeInTheDocument();
   expect(details.getByText("5 B/s")).toBeInTheDocument();
   expect(details.getByText("Peak 10 B/s")).toBeInTheDocument();
-  expect(preview).toHaveTextContent("17%");
+
   expect(screen.queryByText("Rename")).not.toBeInTheDocument();
-  await user.unhover(preview);
+  await user.keyboard("{Escape}");
   await waitFor(() => {
     expect(screen.queryByTitle("macOS · office")).not.toBeInTheDocument();
   });
@@ -1358,7 +1358,10 @@ test("a missing resource endpoint leaves the machine online and management acces
     context,
     path: "/connectors?scope=remote-control",
   });
-  const trigger = await screen.findByTitle("Resources unavailable");
+  const trigger = await findFastControl(
+    "button",
+    /Build Mac.*Resources.*37 ms/,
+  );
   expect(trigger).toHaveTextContent("37 ms");
   expect(trigger).not.toHaveTextContent(/CPU usage|Memory usage|—/);
   expect(screen.getByText("Online")).toBeInTheDocument();
@@ -1435,3 +1438,278 @@ test("opens terminal and desktop beside the directory and returns to the same de
     expect(location.search).toBe("?scope=remote-control");
   });
 });
+
+test("opening the node sidebar starts one resource stream and closing it leaves permissions independent", async () => {
+  const user = userEvent.setup();
+  mockResourceDevice();
+  mockResourceHost();
+  await setupPage({
+    context,
+    path: "/connectors?scope=remote-control",
+    featureSwitches: { [FeatureSwitchKey.RemoteNodeSidebar]: true },
+  });
+  const link = await findFastControl("link", /Build Mac.*Online/);
+  await user.click(link);
+  const sidebar = within(
+    await screen.findByRole("region", { name: "Build Mac" }),
+  );
+  await sidebar.findByTitle("macOS · office");
+  expect(sidebar.getByText("37 ms")).toBeInTheDocument();
+  expect(sidebar.getByRole("meter", { name: "CPU" })).toBeInTheDocument();
+  await user.click(await findFastControl("button", "Disconnect"));
+  await waitFor(() => {
+    expect(screen.queryByTitle("macOS · office")).toBeNull();
+  });
+  await user.click(screen.getByLabelText("Manage Build Mac permissions"));
+  await screen.findByRole("dialog", { name: "Build Mac" });
+});
+
+test("devices only request resource tickets when selected, including when the endpoint is offline", async () => {
+  const user = userEvent.setup();
+  mockResourceDirectory();
+  mockResourceHost();
+  const tickets: string[] = [];
+  context.mocks.api(nodeTunnelContract.createTicket, ({ body, respond }) => {
+    tickets.push(body.connectionId);
+    return respond(404, {
+      error: { code: "NOT_FOUND", message: "Connection not found" },
+    });
+  });
+  await setupPage({
+    context,
+    path: "/connectors?scope=remote-control",
+    featureSwitches: { [FeatureSwitchKey.RemoteNodeSidebar]: true },
+  });
+  const link = await findFastControl("link", /Build Mac.*Online/);
+  await user.hover(link);
+  await user.click(screen.getByLabelText("Manage Build Mac permissions"));
+  await screen.findByRole("dialog", { name: "Build Mac" });
+  await user.keyboard("{Escape}");
+  expect(tickets).toStrictEqual([]);
+  await user.click(link);
+  await screen.findByText("Resources unavailable");
+  expect(tickets).toStrictEqual([deviceId]);
+});
+
+test("Add node provides a direct Mac download and copies the Linux installer verbatim", async () => {
+  const clipboard = context.mocks.browser.clipboardWriteText();
+  await setupPage({
+    context,
+    path: "/connectors?scope=remote-control",
+    featureSwitches: { [FeatureSwitchKey.RemoteNodeSidebar]: true },
+  });
+  click(await findFastControl("button", "Add node"));
+  const dialog = await screen.findByRole("dialog", { name: "Add node" });
+  await expect(
+    findFastControl("link", "Download for macOS", dialog),
+  ).resolves.toHaveAttribute(
+    "href",
+    expect.stringContaining("/api/desktop/updates/stable/darwin/arm64/dmg"),
+  );
+  const command = "curl -fsSL https://node.okou.ai | sh";
+  expect(within(dialog).getByText(command)).toBeInTheDocument();
+  click(await findFastControl("button", "Copy command", dialog));
+  await waitFor(() => {
+    expect(clipboard.writes).toStrictEqual([command]);
+  });
+});
+
+test("an offline node opens last seen information and its history stays scoped to that device", async () => {
+  mockResourceDirectory();
+  const offline = mockResourceHost();
+  await setupPage({
+    context,
+    path: "/connectors?scope=remote-control&keywords=other",
+    featureSwitches: {
+      [FeatureSwitchKey.RemoteNodeSidebar]: true,
+      [FeatureSwitchKey.AuditEvents]: true,
+    },
+  });
+  await findFastControl("link", /Build Mac.*Online/);
+  offline();
+  click(await findFastControl("button", /Build Mac.*Offline/));
+  const dialog = await screen.findByRole("dialog", { name: "Build Mac" });
+  expect(within(dialog).getByText(/Last seen/)).toBeInTheDocument();
+  click(await findFastControl("button", "Close", dialog));
+  click(await screen.findByLabelText("More options for Build Mac"));
+  await expect(
+    findFastControl("menuitem", "Security audit log"),
+  ).resolves.toHaveAttribute(
+    "href",
+    "/audit?type=remote_device&resource=remote_device%3A" + deviceId,
+  );
+});
+
+test("a malformed device approval URL explains why access cannot be granted", async () => {
+  installMessageExperienceChat({
+    threadId: context.resourceId,
+    chatEvents: [],
+  });
+  const url = new URL(authorizationLink("bad-id"));
+  await setupPage({ context, path: url.pathname + url.search });
+  const dialog = await screen.findByRole("dialog");
+  expect(
+    within(dialog).getByText("This permission link is invalid or unavailable."),
+  ).toBeInTheDocument();
+});
+
+test.each(["composer", "connections"])(
+  "opening a node from %s keeps the current chat and opens its Dashboard",
+  async (entry) => {
+    installMessageExperienceChat({
+      threadId: context.resourceId,
+      chatEvents: [],
+    });
+    mockResourceDevice();
+    mockResourceHost();
+    const path = `/chats/${context.resourceId}`;
+    await setupPage({
+      context,
+      path,
+      featureSwitches: {
+        [FeatureSwitchKey.RemoteNodeSidebar]: true,
+        [FeatureSwitchKey.ChatConnectionsSidebar]: entry === "connections",
+      },
+    });
+    if (entry === "connections") {
+      click(await findFastControl("button", "More actions"));
+      click(
+        await within(await screen.findByRole("menu")).findByText(
+          "Remote access",
+        ),
+      );
+    } else {
+      click(await findFastControl("button", "Connectors"));
+      click(await findFastControl("button", /Remote devices/));
+    }
+    click(await findFastControl("button", /Build Mac.*Online/));
+    const panel = await screen.findByRole("region", { name: "Build Mac" });
+    await within(panel).findByTitle("macOS · office");
+    await within(panel).findByText("37 ms");
+    expect(location.pathname).toBe(path);
+    click(await findFastControl("button", "Disconnect", panel));
+    await waitFor(() => {
+      expect(panel).not.toBeInTheDocument();
+    });
+  },
+);
+
+test("a rejected service grant can be retried from the expanded request without granting other services", async () => {
+  const link = new URL(authorizationLink(crypto.randomUUID()));
+  link.searchParams.set("remoteService", "exec");
+  const requests: unknown[] = [];
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: deviceId,
+          displayName: "Build Mac",
+          accessAllowed: false,
+          accessExpiresAt: null,
+          connections: [],
+          batchAccess: true,
+          services: [
+            {
+              service: "exec",
+              action: requests.length === 2 ? "allow" : "ask",
+              expiresAt: null,
+            },
+            { service: "fs", action: "deny", expiresAt: null },
+          ],
+        },
+      ],
+    });
+  });
+  context.mocks.api(
+    remoteDevicesContract.setServiceAccess,
+    ({ body, respond }) => {
+      requests.push(body);
+      if (requests.length === 1) {
+        return respond(503, {
+          error: { code: "UNAVAILABLE", message: "Unavailable" },
+        });
+      }
+      return respond(204);
+    },
+  );
+  installMessageExperienceChat({
+    threadId: context.resourceId,
+    chatEvents: [
+      {
+        id: "request",
+        role: "assistant",
+        content: link.href,
+        runId,
+        seqId: 1,
+        createdAt: "2026-11-26T06:00:00Z",
+      },
+    ],
+  });
+  await setupPage({ context, path: `/chats/${context.resourceId}` });
+  const card = await screen.findByTestId("remote-device-approval-card");
+  click(await findFastControl("button", "Remote device access", card));
+  const dialog = await screen.findByRole("dialog", { name: /Run commands/ });
+  await within(dialog).findByText(/Commands can still read and write files/);
+  click(await findFastControl("button", "Allow for 1 hour", dialog));
+  await within(dialog).findByText("Could not save the device change.");
+  click(await findFastControl("button", "Allow for 1 hour", dialog));
+  await within(card).findByText("Device access granted");
+  const approval = {
+    service: "exec",
+    action: "approve",
+    threadId: context.resourceId,
+  };
+  expect(requests).toStrictEqual([approval, approval]);
+});
+
+test.each(["offline", "denied"])(
+  "a %s node cannot be approved through a direct service link",
+  async (state) => {
+    installMessageExperienceChat({
+      threadId: context.resourceId,
+      chatEvents: [],
+    });
+    const disconnect = mockResourceHost();
+    if (state === "offline") {
+      disconnect();
+    }
+    context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+      return respond(200, {
+        devices: [
+          {
+            id: deviceId,
+            displayName: "Build Mac",
+            accessAllowed: false,
+            accessExpiresAt: null,
+            connections: [
+              {
+                id: deviceId,
+                kind: "desktop",
+                displayName: "Build Mac",
+                lastSeenAt: null,
+                sshDependencyIds: [],
+              },
+            ],
+            services: [
+              {
+                service: "fs",
+                action: state === "denied" ? "deny" : "ask",
+                expiresAt: null,
+              },
+            ],
+          },
+        ],
+      });
+    });
+    const link = new URL(authorizationLink(crypto.randomUUID()));
+    link.searchParams.set("remoteService", "fs");
+    await setupPage({
+      context,
+      path: link.pathname + link.search,
+      featureSwitches: { [FeatureSwitchKey.RemoteNodeSidebar]: true },
+    });
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText("This device is unavailable.");
+    expect(queryFastControl("button", "Allow for 1 hour", dialog)).toBeNull();
+  },
+);

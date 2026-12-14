@@ -3,6 +3,11 @@
 
 export const clientContractImportManifest = [
   {
+    module: "acquisition-events",
+    contracts: ["acquisitionEventsContract"],
+    bindings: [],
+  },
+  {
     module: "android-notifications",
     contracts: ["androidNotificationsContract"],
     bindings: [],
@@ -630,8 +635,8 @@ export const clientContractImportManifest = [
       "cronPhoneUseCleanupContract",
       "cronProactiveContract",
       "cronProcessBackgroundJobsContract",
+      "cronProcessGetStartedTasksContract",
       "cronProcessGmailSendQueueContract",
-      "cronProcessMarketingRewardJobsContract",
       "cronProcessUsageEventsContract",
       "cronProcessUserExportsContract",
       "cronProjectChatEventSearchContract",
@@ -645,6 +650,7 @@ export const clientContractImportManifest = [
       "cronRenewGoogleFormsWatchesContract",
       "cronRenewGoogleWorkspaceEventSubscriptionsContract",
       "cronRetainChatEventsContract",
+      "cronRunEstimatesContract",
       "cronSnapshotChatEventsContract",
       "cronSteerRunTimeBudgetContract",
       "cronSyncSkillsContract",
@@ -1147,11 +1153,6 @@ export const clientContractImportManifest = [
   {
     module: "mail",
     contracts: ["mailContract"],
-    bindings: [],
-  },
-  {
-    module: "marketing-events",
-    contracts: ["marketingEventsContract"],
     bindings: [],
   },
   {

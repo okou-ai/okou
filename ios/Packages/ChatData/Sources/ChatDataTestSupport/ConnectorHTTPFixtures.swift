@@ -39,9 +39,11 @@ public enum ConnectorHTTPFixtures {
   public static func response(
     _ request: URLRequest, connected: Bool = true,
     grantKind: String = "none", customMode: String = "none"
-  ) -> ChatHTTPResponse? {
+  ) throws -> ChatHTTPResponse? {
     let path = request.url?.path ?? ""
     if request.httpMethod == "POST", path == "/api/chat/events" {
+      // A connector continuation must reach the conversation that requested the action.
+      try requireChatEventTarget(request, threadID: threadID)
       return ChatHTTPResponse(status: 201, body: "{\"threadId\":\"\(threadID)\"}")
     }
     guard request.httpMethod == "GET" else { return nil }

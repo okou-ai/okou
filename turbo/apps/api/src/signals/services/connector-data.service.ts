@@ -2364,7 +2364,7 @@ export const prepareBuiltinConnectorTokenPublication$ = command(
       cleanup: tokenCleanupResult(args, existing, pendingTokenRevoke),
       publication: {
         orgId: args.orgId,
-        marketingRewardEventId: randomUUID(),
+        getStartedTaskEventId: randomUUID(),
         grantKind: args.runtimeMethod.method.grant.kind,
         metadata: tokenWriteArgs(
           values,
@@ -2494,10 +2494,10 @@ export const upsertBuiltinConnectorTokenConnection$ = command(
     );
     return {
       ...result,
-      marketingRewardEventId:
+      getStartedTaskEventId:
         publication.kind === "ready" &&
         isOneClickConnectorGrantKind(publication.publication.grantKind)
-          ? publication.publication.marketingRewardEventId
+          ? publication.publication.getStartedTaskEventId
           : null,
     };
   },

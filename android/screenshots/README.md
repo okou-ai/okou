@@ -8,6 +8,9 @@ Run **Android Screenshots** manually with a full `commit_sha` and a repository-r
 `script_path`, for example `android/screenshots/pr-123-feature/run.sh`. Both the app and
 recipe come from that commit. The workflow must first be registered on the default branch;
 it is also callable by another workflow with the same two inputs.
+Reusable callers can pass the repository secrets `R2_ACCESS_KEY_ID` and
+`R2_SECRET_ACCESS_KEY` to share the verified development cache. Without
+that grant, the capture skips R2 and Gradle can download dependencies online.
 
 Each PR uses its own directory, with no shared scenario registry:
 
