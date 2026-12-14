@@ -57,11 +57,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.ComposerPlaceholder]: {
-    maintainer: "bingjie@okou.ai",
-    description: "Show a default prompt in the empty web chat composer.",
-    enabled: true,
-  },
   [FeatureSwitchKey.ComposerProjectPicker]: {
     maintainer: "ethan@okou.ai",
     description:
