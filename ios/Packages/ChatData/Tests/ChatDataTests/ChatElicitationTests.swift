@@ -24,9 +24,10 @@ final class ChatElicitationTests: XCTestCase {
     try XCTUnwrap(ChatElicitation(value: link(schema), webURL: web, threadID: thread))
   }
 
-  private func response(_ message: String) throws -> [String: MessageJSON] {
+  private func response(_ message: String) throws -> [String: ChatElicitation.Value] {
     let json = try XCTUnwrap(message.components(separatedBy: "```json\n").last)
-    return try JSONDecoder().decode([String: MessageJSON].self, from: Data(json.dropLast(4).utf8))
+    return try JSONDecoder().decode(
+      [String: ChatElicitation.Value].self, from: Data(json.dropLast(4).utf8))
   }
 
   func testOnlyTrustedBoundedCurrentThreadLinksAreAccepted() throws {
@@ -156,12 +157,45 @@ final class ChatElicitationTests: XCTestCase {
         "minimum":{"type":"number","minimum":0.00000001}}}
       """)
     XCTAssertEqual(form.initialValues["rate"], .string("0.07"))
-    let values: [String: MessageJSON] = ["rate": .string("0.07"), "minimum": .string("0.00000001")]
+    let values: [String: ChatElicitation.Value] = [
+      "rate": .string("0.07"), "minimum": .string("0.00000001")
+    ]
     let message = try form.response(.accept, values: values)
     XCTAssertEqual(
       try response(message)["content"],
-      .object(["rate": .number(Decimal(7) / 100), "minimum": .number(Decimal(1) / 100_000_000)]))
+      .object(["rate": .number(0.07), "minimum": .number(0.00000001)]))
     XCTAssertEqual(form.validate(["rate": .string("0.071")]).issues["rate"], .maximum(0.07))
+  }
+
+  func testFiniteNumberBoundsDefaultsAndAnswersUseTheFullDoubleRange() throws {
+    let form = try request(
+      """
+      {"type":"object","properties":{
+        "small":{"type":"number","default":5e-324},
+        "large":{"type":"number","maximum":1.7976931348623157e308}}}
+      """)
+    var values = form.initialValues
+    values["large"] = .string("1e309")
+    XCTAssertEqual(form.validate(values).issues["large"], .number)
+    values["large"] = .string(ChatElicitation.numberText(.greatestFiniteMagnitude))
+    let message = try form.response(.accept, values: values)
+    XCTAssertEqual(
+      try response(message)["content"],
+      .object(["small": .number(.leastNonzeroMagnitude), "large": .number(.greatestFiniteMagnitude)]
+      ))
+  }
+
+  func testNonDecimalIntegersRoundOnceLikeWebNumericInput() throws {
+    let form = try request(#"{"type":"object","properties":{"n":{"type":"integer"}}}"#)
+    for (prefix, radix) in [("0b", 2), ("0o", 8), ("0x", 16)] {
+      // Just over the midpoint between adjacent doubles. The last digit decides rounding.
+      let input = prefix + String((UInt64(1) << 60) + 129, radix: radix)
+      let message = try form.response(.accept, values: ["n": .string(input)])
+      XCTAssertEqual(try response(message)["content"]?["n"], .number(Double(1 << 60).nextUp))
+    }
+    let large = "0x10000000000000801"
+    let message = try form.response(.accept, values: ["n": .string(large)])
+    XCTAssertEqual(try response(message)["content"]?["n"], .number(0x1.0000000000001p64))
   }
 
   func testURIFormatChecksAuthoritiesAndPreservesOriginalValues() throws {
@@ -172,7 +206,7 @@ final class ChatElicitationTests: XCTestCase {
       "file://[::1]/tmp/report", "urn:isbn:9780140327243", "mailto:test@example.org",
       "https:example.org", "https://example.\r\norg\\path"
     ] {
-      let values = ["ref": MessageJSON.string(ref)]
+      let values = ["ref": ChatElicitation.Value.string(ref)]
       let message = try form.response(.accept, values: values)
       XCTAssertEqual(try response(message)["content"], .object(values))
     }
@@ -181,7 +215,7 @@ final class ChatElicitationTests: XCTestCase {
       "https://[not-ip]/", "file://user@host/path", "file://[::1]:80/path",
       "file://example.123/path", "file://host:/path"
     ] {
-      let values = ["ref": MessageJSON.string(ref)]
+      let values = ["ref": ChatElicitation.Value.string(ref)]
       XCTAssertEqual(form.validate(values).issues["ref"], .format(.uri), ref)
       XCTAssertThrowsError(try form.response(.accept, values: values), ref)
     }
@@ -208,7 +242,7 @@ final class ChatElicitationTests: XCTestCase {
         "a":{"type":"array","items":{"type":"string","enum":["a"]},"minItems":0}},
         "required":["t","a"]}
       """)
-    let values: [String: MessageJSON] = ["t": .string(""), "a": .array([])]
+    let values: [String: ChatElicitation.Value] = ["t": .string(""), "a": .array([])]
     XCTAssertEqual(try response(form.response(.accept, values: values))["content"], .object(values))
   }
 }

@@ -3,6 +3,9 @@ import Foundation
 
 /// A form describes the response requested by the server. It conveys no permissions.
 public struct ChatElicitation: Equatable, Sendable {
+  /// The shared form validator uses finite JavaScript numbers for bounds, defaults and answers.
+  public typealias Value = ChatJSON<Double>
+
   public struct Option: Equatable, Sendable {
     public let value: String
     public let label: String
@@ -27,7 +30,7 @@ public struct ChatElicitation: Equatable, Sendable {
     public let description: String?
     public let required: Bool
     public let kind: Kind
-    let initial: MessageJSON?
+    let initial: Value?
   }
 
   public let requestID: String
@@ -37,7 +40,7 @@ public struct ChatElicitation: Equatable, Sendable {
   public let message: String
   public let fields: [Field]
 
-  public var initialValues: [String: MessageJSON] {
+  public var initialValues: [String: Value] {
     fields.reduce(into: [:]) { $0[$1.id] = $1.initial }
   }
 
@@ -119,7 +122,7 @@ private enum FormError: Error {
 private struct FormPayload {
   typealias Option = ChatElicitation.Option
   typealias Field = ChatElicitation.Field
-  typealias Object = [String: MessageJSON]
+  typealias Object = [String: ChatElicitation.Value]
   let title: String?
   let source: String?
   let message: String
@@ -224,7 +227,7 @@ extension FormPayload {
         guard !integer || value.rounded() == value,
           value >= lower ?? -.infinity, value <= upper ?? .infinity
         else { throw FormError.invalid }
-        initial = .string(value.formString)
+        initial = .string(ChatElicitation.numberText(value))
       }
       kind = .number(integer: integer, minimum: lower, maximum: upper)
     case "string":
@@ -303,7 +306,7 @@ extension FormPayload {
   }
 }
 
-extension Dictionary where Key == String, Value == MessageJSON {
+extension Dictionary where Key == String, Value == ChatElicitation.Value {
   fileprivate func checkKeys(_ keys: Set<String>) throws {
     guard keys.isSuperset(of: self.keys) else { throw FormError.invalid }
   }
@@ -315,7 +318,7 @@ extension Dictionary where Key == String, Value == MessageJSON {
   }
 }
 
-extension MessageJSON {
+extension ChatElicitation.Value {
   fileprivate func strings() throws -> [String] {
     guard case .array(let items) = self else { throw FormError.invalid }
     return try items.map {
@@ -325,10 +328,7 @@ extension MessageJSON {
   }
 
   fileprivate func finiteNumber() throws -> Double {
-    guard case .number(let number) = self else { throw FormError.invalid }
-    // Parse bounds and defaults like typed input. NSDecimalNumber.doubleValue can round
-    // differently from Double("0.07"), making the exact limit impossible to enter.
-    guard let value = Double(number.description), value.isFinite else { throw FormError.invalid }
+    guard case .number(let value) = self, value.isFinite else { throw FormError.invalid }
     return value
   }
 

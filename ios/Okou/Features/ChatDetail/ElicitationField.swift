@@ -7,7 +7,7 @@ struct ElicitationField: View {
   let state: ElicitationStore.Presentation
   let field: ChatElicitation.Field
 
-  private var value: MessageJSON? { state.values[field.id] }
+  private var value: ChatElicitation.Value? { state.values[field.id] }
 
   var body: some View {
     VStack(alignment: .leading, spacing: OkouSpace.xs) {
@@ -44,7 +44,7 @@ struct ElicitationField: View {
       }
     case .multiple(let options, _, _):
       ForEach(options, id: \.value) { option in
-        let item = MessageJSON.string(option.value)
+        let item = ChatElicitation.Value.string(option.value)
         choice(option.label, selected: selections.contains(item), multiple: true) {
           var next = selections
           if let index = next.firstIndex(of: item) {
@@ -88,10 +88,10 @@ struct ElicitationField: View {
         if case .bool(let flag) = value { return flag }
         return nil
       },
-      set: { store.edit(field, value: $0.map(MessageJSON.bool)) })
+      set: { store.edit(field, value: $0.map(ChatElicitation.Value.bool)) })
   }
 
-  private var selections: [MessageJSON] {
+  private var selections: [ChatElicitation.Value] {
     if case .array(let items) = value { return items }
     return []
   }
@@ -139,10 +139,8 @@ extension ChatElicitation.Issue {
     case .format(.dateTime): "Enter a date and time including the time zone."
     case .format(.uri): "Enter a valid URL."
     case .format(.email): "Enter a valid email address."
-    case .minimum(let value):
-      "Enter at least \(value.formatted(.number.precision(.significantDigits(1...16))))."
-    case .maximum(let value):
-      "Enter at most \(value.formatted(.number.precision(.significantDigits(1...16))))."
+    case .minimum(let value): "Enter at least \(ChatElicitation.numberText(value))."
+    case .maximum(let value): "Enter at most \(ChatElicitation.numberText(value))."
     case .tooShort(let limit): "Enter at least \(limit) characters."
     case .tooLong(let limit): "Enter at most \(limit) characters."
     case .tooFew(1): "Select at least one option."

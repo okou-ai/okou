@@ -1,11 +1,14 @@
 import Foundation
 
 /// Lossless values for composer parts that native text editing does not own.
-public enum MessageJSON: Codable, Equatable, Sendable {
-  case object([String: MessageJSON])
-  case array([MessageJSON])
+public typealias MessageJSON = ChatJSON<Decimal>
+
+/// Preserve the numeric representation required by each chat contract.
+public enum ChatJSON<Number: Numeric & Codable & Sendable>: Codable, Equatable, Sendable {
+  case object([String: Self])
+  case array([Self])
   case string(String)
-  case number(Decimal)
+  case number(Number)
   case bool(Bool)
   case null
 
@@ -17,12 +20,12 @@ public enum MessageJSON: Codable, Equatable, Sendable {
       self = .bool(bool)
     } else if let string = try? value.decode(String.self) {
       self = .string(string)
-    } else if let number = try? value.decode(Decimal.self) {
+    } else if let number = try? value.decode(Number.self) {
       self = .number(number)
-    } else if let array = try? value.decode([MessageJSON].self) {
+    } else if let array = try? value.decode([Self].self) {
       self = .array(array)
     } else {
-      self = .object(try value.decode([String: MessageJSON].self))
+      self = .object(try value.decode([String: Self].self))
     }
   }
 
@@ -38,7 +41,7 @@ public enum MessageJSON: Codable, Equatable, Sendable {
     }
   }
 
-  public subscript(_ key: String) -> MessageJSON? {
+  public subscript(_ key: String) -> Self? {
     if case .object(let object) = self { return object[key] }
     return nil
   }

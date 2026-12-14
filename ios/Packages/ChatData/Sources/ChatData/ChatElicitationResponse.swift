@@ -19,12 +19,19 @@ extension ChatElicitation {
 
   public struct Validation: Sendable {
     public let issues: [String: Issue]
-    fileprivate let content: [String: MessageJSON]
+    fileprivate let content: [String: Value]
   }
 
-  public func validate(_ values: [String: MessageJSON]) -> Validation {
+  /// Defaults and error hints must be valid input at the exact bound, even in comma locales.
+  public static func numberText(_ value: Double) -> String {
+    if value == 0 { return "0" }
+    let raw = String(value)
+    return raw.hasSuffix(".0") ? String(raw.dropLast(2)) : raw
+  }
+
+  public func validate(_ values: [String: Value]) -> Validation {
     var issues: [String: Issue] = [:]
-    var content: [String: MessageJSON] = [:]
+    var content: [String: Value] = [:]
     for field in fields {
       do {
         content[field.id] = try field.validate(values[field.id])
@@ -36,9 +43,9 @@ extension ChatElicitation {
   }
 
   /// Only explicit submission includes content, even if a provider's selected value is "deny".
-  public func response(_ action: Action, values: [String: MessageJSON]) throws -> String {
+  public func response(_ action: Action, values: [String: Value]) throws -> String {
     let subject = (title ?? source ?? "form request").formSummary
-    var wire: [String: MessageJSON] = [
+    var wire: [String: Value] = [
       "elicitationId": .string(requestID), "action": .string(action.rawValue)
     ]
     let summary: String
@@ -69,7 +76,9 @@ extension ChatElicitation {
 }
 
 extension ChatElicitation.Field {
-  fileprivate func validate(_ input: MessageJSON?) throws(ChatElicitation.Issue) -> MessageJSON? {
+  fileprivate func validate(_ input: ChatElicitation.Value?) throws(ChatElicitation.Issue)
+    -> ChatElicitation.Value?
+  {
     guard let input else {
       if required { throw .required }
       return nil
@@ -103,22 +112,20 @@ extension ChatElicitation.Field {
   }
 
   private func validateNumber(_ text: String, integer: Bool, lower: Double?, upper: Double?)
-    throws(ChatElicitation.Issue) -> MessageJSON?
+    throws(ChatElicitation.Issue) -> ChatElicitation.Value?
   {
     if text.isEmpty {
       if required { throw .required }
       return nil
     }
-    guard let number = text.formNumber, number.isFinite,
-      let decimal = Decimal(string: number.formString, locale: Locale(identifier: "en_US_POSIX"))
-    else { throw .number }
+    guard let number = text.formNumber, number.isFinite else { throw .number }
     if integer && number.rounded() != number { throw .integer }
     if let lower, number < lower { throw .minimum(lower) }
     if let upper, number > upper { throw .maximum(upper) }
-    return .number(decimal)
+    return .number(number)
   }
 
-  fileprivate func display(_ input: MessageJSON) -> String {
+  fileprivate func display(_ input: ChatElicitation.Value) -> String {
     switch (kind, input) {
     case (.single(let options), .string(let value)):
       return options.first { $0.value == value }?.label ?? value
@@ -126,7 +133,7 @@ extension ChatElicitation.Field {
       return items.compactMap { item in options.first { $0.value == item.string }?.label }
         .joined(separator: ", ")
     case (_, .bool(let flag)): return String(flag)
-    case (_, .number(let number)): return String(describing: number)
+    case (_, .number(let number)): return ChatElicitation.numberText(number)
     default: return input.string ?? ""
     }
   }
@@ -238,21 +245,22 @@ extension String {
     default: return nil
     }
     guard count > 2 else { return nil }
-    var value = 0.0
+    // All three radices are powers of two. Round once, keeping a sticky bit for
+    // nonzero digits that do not fit so ties round the same way as JavaScript.
+    let bits = radix.trailingZeroBitCount
+    var significand: UInt64 = 0
+    var exponent = 0
     for character in dropFirst(2) {
       guard character.isASCII, let digit = character.hexDigitValue, digit < radix else {
         return nil
       }
-      value = value * Double(radix) + Double(digit)
+      if significand.leadingZeroBitCount >= bits {
+        significand = (significand << bits) | UInt64(digit)
+      } else {
+        exponent += bits
+        if digit != 0 { significand |= 1 }
+      }
     }
-    return value
-  }
-}
-
-extension Double {
-  var formString: String {
-    if self == 0 { return "0" }
-    let raw = String(self)
-    return raw.hasSuffix(".0") ? String(raw.dropLast(2)) : raw
+    return Double(sign: .plus, exponent: exponent, significand: Double(significand))
   }
 }
