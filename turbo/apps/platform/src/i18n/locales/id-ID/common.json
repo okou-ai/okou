@@ -1793,6 +1793,8 @@
         "filesystemFullDescription": "Proses ini tidak dapat menyimpan lebih banyak file. Coba lagi untuk melanjutkan.",
         "filesystemFullTitle": "Penyimpanan untuk proses ini habis",
         "fiveHourReset": "Batas 5 jam direset {{time}}",
+        "googleAccountVerificationDescription": "Buka Antigravity dengan akun Google yang sama, selesaikan verifikasi, lalu coba lagi.",
+        "googleAccountVerificationTitle": "Akun Google perlu diverifikasi",
         "inputTooLargeDescription": "Persingkat pesan Anda lalu kirim lagi.",
         "inputTooLargeTitle": "Pesan Anda terlalu besar",
         "invalidApiKeyTitle": "Login langganan Anda perlu diperbarui",

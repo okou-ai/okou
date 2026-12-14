@@ -165,7 +165,11 @@ final class TurnContractTests: XCTestCase {
     check(.capacity, retry: true, reasons: ["provider_overloaded"])
     check(.safety, retry: true, reasons: ["safety_policy_refusal"])
     check(
-      .unknown, retry: false, reasons: ["account_verification_required", "firewall_auth_failed"])
+      .unknown, retry: false,
+      reasons: [
+        "account_verification_required", "google_account_verification_required",
+        "firewall_auth_failed"
+      ])
     check(.unavailable, retry: true, reasons: ["provider_model_restricted", "unsupported_model"])
     check(.usage, retry: true, reasons: ["usage_limit"])
     for framework: ChatFailure.Framework? in [nil, .codex, .claude] {

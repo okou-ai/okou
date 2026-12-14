@@ -42,6 +42,16 @@ describe("structured client failure copy", () => {
     },
   );
 
+  it("guides Google verification using only the historical failure reason", () => {
+    const message = formatChatRunFailure(
+      "google_account_verification_required",
+    );
+    expect(message).toBe(
+      "Open Antigravity with the same Google account, complete verification, then try again.",
+    );
+    expect(isGenericRunErrorForDisplay(message)).toBe(false);
+  });
+
   it("preserves the existing API formatter's actionable usage-limit text", () => {
     expect(
       formatRunErrorForExternalSurface({

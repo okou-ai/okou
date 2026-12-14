@@ -1820,6 +1820,8 @@
         "filesystemFullDescription": "Questa esecuzione non ha potuto salvare altri file. Riprova per continuare.",
         "filesystemFullTitle": "Questa esecuzione ha esaurito lo spazio",
         "fiveHourReset": "Il limite di 5 ore si reimposta {{time}}",
+        "googleAccountVerificationDescription": "Apri Antigravity con lo stesso account Google, completa la verifica e riprova.",
+        "googleAccountVerificationTitle": "Verifica dell’account Google richiesta",
         "inputTooLargeDescription": "Accorcia il messaggio e invialo di nuovo.",
         "inputTooLargeTitle": "Il messaggio è troppo grande",
         "invalidApiKeyTitle": "L'accesso al tuo abbonamento deve essere aggiornato",

@@ -35,6 +35,7 @@ const EXECUTOR_ERROR_PREFIX: &str = "agent executor error: ";
 const EXECUTION_ERROR_MESSAGE: &str = "Antigravity reported an execution error";
 const AUTHENTICATION_ERROR_MESSAGE: &str = "Antigravity requires a signed-in Google account";
 const AUTH_EXPIRED_PREFIX_LOWER: &str = "authentication expired";
+const VERIFICATION_REQUIRED_NOTICE: &str = "Verification Required";
 const OVERLOADED_ERROR_MESSAGE: &str = "Antigravity's model provider is overloaded";
 const BAD_REQUEST_ERROR_MESSAGE: &str = "Antigravity's model provider rejected the request";
 const PRE_INVOCATION_HOOK_STOP_PREFIX: &str = "A pre-invocation hook stopped the run:";
@@ -1105,6 +1106,7 @@ fn is_recognized_prompt_error(detail: &str) -> bool {
     }
     is_failed_to_prompt_error(inner)
         || is_http_error_detail(inner)
+        || inner == VERIFICATION_REQUIRED_NOTICE
         || is_auth_expired_detail(inner)
         || classify_quota_or_credit_detail(inner).is_some()
 }
@@ -1183,6 +1185,7 @@ fn is_recognized_prompt_error_prefix(after_start: &str) -> bool {
     }
     is_failed_to_prompt_error_prefix(inner)
         || is_http_error_detail_prefix(inner)
+        || VERIFICATION_REQUIRED_NOTICE.starts_with(inner)
         || is_auth_expired_detail_prefix(inner)
         || is_quota_or_credit_detail_prefix(inner)
 }
@@ -1624,7 +1627,12 @@ fn classify_executor_error(detail: &str) -> PromptFailure {
     if let Some(classified) = classify_quota_or_credit_detail(cause) {
         return PromptFailure::from_pair(classified);
     }
-    if starts_with_auth_expired(cause) {
+    if cause == VERIFICATION_REQUIRED_NOTICE {
+        PromptFailure::Reported(
+            Some(FailureReason::GoogleAccountVerificationRequired),
+            "Google requires account verification in Antigravity",
+        )
+    } else if starts_with_auth_expired(cause) {
         PromptFailure::Reported(
             Some(FailureReason::ReconnectRequired),
             AUTHENTICATION_ERROR_MESSAGE,

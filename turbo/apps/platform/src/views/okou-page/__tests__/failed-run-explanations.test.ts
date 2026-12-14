@@ -49,6 +49,13 @@ const examples = [
     false,
   ],
   [
+    "chat-run-models-056",
+    "google_account_verification_required",
+    "Google account verification required",
+    null,
+    false,
+  ],
+  [
     "chat-run-models-017",
     "provider_rate_limited",
     "Too many model requests right now",
@@ -84,6 +91,23 @@ const examples = [
     false,
   ],
 ] as const;
+
+function expectedDescription(reason: string): RegExp {
+  switch (reason) {
+    case "account_verification_required": {
+      return /(?:cannot|can.t) receive replies.*Anthropic Verification Portal/is;
+    }
+    case "google_account_verification_required": {
+      return /Antigravity.*same Google account/;
+    }
+    case "provider_model_restricted": {
+      return /The current model is unavailable\./;
+    }
+    default: {
+      return /\S/;
+    }
+  }
+}
 
 test.each(examples)(
   "%s The conversation explains %s and offers the matching recovery",
@@ -141,14 +165,7 @@ test.each(examples)(
     expect(screen.queryByText(raw, { exact: false })).toBeNull();
     const description = q.queryByTestId("assistant-error-description");
     expect(description).toBeVisible();
-    expect(description).toHaveTextContent(/\S/);
-    const descriptionText =
-      reason === "account_verification_required"
-        ? /(?:cannot|can.t) receive replies.*Anthropic Verification Portal/is
-        : reason === "provider_model_restricted"
-          ? /The current model is unavailable\./
-          : /\S/;
-    expect(description).toHaveTextContent(descriptionText);
+    expect(description).toHaveTextContent(expectedDescription(reason));
     const actions = ["button", "link"].flatMap((role) => {
       return queryAllByRoleFast(role as "button" | "link", card).map(
         (control) => {

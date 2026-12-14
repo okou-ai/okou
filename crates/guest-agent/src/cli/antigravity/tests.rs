@@ -905,6 +905,12 @@ fn terminal_non_executor_and_multichunk_prompt_errors_fail_without_leaking() {
             expected_message: "Antigravity reported an execution error",
         },
         PromptErrorCase {
+            chunks: &["Partial answer.\n⚠ Verifi", "cation Required", "\n"],
+            expected_partial: Some("Partial answer."),
+            expected_reason: Some(FailureReason::GoogleAccountVerificationRequired),
+            expected_message: "Google requires account verification in Antigravity",
+        },
+        PromptErrorCase {
             chunks: &[
                 "Partial answer.\n⚠ Auth",
                 "entication expired. Please sign in again. (private-provider-detail)\n",
@@ -994,6 +1000,11 @@ fn normal_assistant_prose_with_warning_glyphs_does_not_false_positive() {
         &["For example:\n⚠ failed to construct executor:   \n"],
         &["For example:\n⚠ Error 500, Message:   \n"],
         &["Summary:\n⚠ Auth", "orization check passed.\n"],
+        &[
+            "Example:\n⚠ Verification Required\n",
+            "This is a quoted notice.",
+        ],
+        &["Summary:\n⚠ Verification Required", " for this transfer.\n"],
     ];
     for chunks in cases {
         let (output, mut preview_rx) = crate::cli::session_output::test_channel(32, "test");

@@ -607,7 +607,10 @@ export const rustTypeBindings = [
             "The provider requires acceptance of updated terms.",
           ],
           account_verification_required: [
-            "The provider requires account verification before replying.",
+            "Anthropic requires account verification before replying.",
+          ],
+          google_account_verification_required: [
+            "Google requires account verification in Antigravity.",
           ],
           context_window_exceeded: ["The model context window was exceeded."],
           input_too_large: ["The Codex app-server input limit was exceeded."],

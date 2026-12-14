@@ -1793,6 +1793,8 @@
         "filesystemFullDescription": "この実行ではこれ以上ファイルを保存できません。再試行して続けてください。",
         "filesystemFullTitle": "この実行の保存容量が足りません",
         "fiveHourReset": "5時間の上限は {{time}} にリセット",
+        "googleAccountVerificationDescription": "同じ Google アカウントで Antigravity を開き、本人確認を完了してからもう一度お試しください。",
+        "googleAccountVerificationTitle": "Google アカウントの確認が必要です",
         "inputTooLargeDescription": "メッセージを短くして、もう一度送信してください。",
         "inputTooLargeTitle": "メッセージが大きすぎます",
         "invalidApiKeyTitle": "サブスクリプションのサインインを更新する必要があります",

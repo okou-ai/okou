@@ -36,6 +36,7 @@ const MODEL_FAILURES = Object.freeze([
   "invalid_credentials",
   "terms_acceptance_required",
   "account_verification_required",
+  "google_account_verification_required",
   "provider_rate_limited",
   "provider_overloaded",
   "provider_stream_timeout",

@@ -1793,6 +1793,8 @@
         "filesystemFullDescription": "这次运行没法再保存文件。请重试后继续。",
         "filesystemFullTitle": "这次运行的存储空间用完了",
         "fiveHourReset": "5 小时额度于 {{time}} 重置",
+        "googleAccountVerificationDescription": "请用同一个 Google 账号打开 Antigravity，完成验证后再试。",
+        "googleAccountVerificationTitle": "Google 账号需要验证",
         "inputTooLargeDescription": "请缩短消息内容后重新发送。",
         "inputTooLargeTitle": "你的消息太大",
         "invalidApiKeyTitle": "你的订阅登录需要更新",

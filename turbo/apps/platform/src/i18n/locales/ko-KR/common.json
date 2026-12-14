@@ -1793,6 +1793,8 @@
         "filesystemFullDescription": "이 실행에서 더 이상 파일을 저장할 수 없습니다. 다시 시도해 계속하세요.",
         "filesystemFullTitle": "이 실행의 저장 공간이 부족합니다",
         "fiveHourReset": "5시간 한도는 {{time}}에 재설정",
+        "googleAccountVerificationDescription": "같은 Google 계정으로 Antigravity를 열고 인증을 완료한 후 다시 시도하세요.",
+        "googleAccountVerificationTitle": "Google 계정 인증이 필요합니다",
         "inputTooLargeDescription": "메시지를 줄인 다음 다시 보내세요.",
         "inputTooLargeTitle": "메시지가 너무 큽니다",
         "invalidApiKeyTitle": "구독 로그인을 업데이트해야 합니다",

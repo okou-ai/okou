@@ -260,6 +260,9 @@ export const CLAUDE_CODE_TERMS_ACCEPTANCE_REQUIRED_MESSAGE =
 export const CLAUDE_ACCOUNT_VERIFICATION_REQUIRED_MESSAGE =
   "Your Claude account can't receive replies right now. Check the Anthropic Verification Portal for the next step.";
 
+const GOOGLE_ACCOUNT_VERIFICATION_REQUIRED_MESSAGE =
+  "Open Antigravity with the same Google account, complete verification, then try again.";
+
 const CLAUDE_PROVIDER_OVERLOADED_FALLBACK_MODEL = "Claude Model";
 const GOOGLE_AI_OVERLOADED_FALLBACK_MODEL = "Google AI";
 export const CLAUDE_PROVIDER_OVERLOADED_GUIDANCE =
@@ -680,6 +683,7 @@ export function isActionableRunError(errorMessage: string): boolean {
     isReplacementSubscriptionRequiredMessage(errorMessage) ||
     errorMessage === "Custom template not found" ||
     errorMessage === CHAT_RUN_PROVIDER_BAD_REQUEST_MESSAGE ||
+    errorMessage === GOOGLE_ACCOUNT_VERIFICATION_REQUIRED_MESSAGE ||
     isAgentExecutionTimeoutRunError(errorMessage) ||
     isCodexOAuthReconnectRequiredRunError(errorMessage) ||
     isCodexChatGptAccountUnsupportedModelRunError(errorMessage) ||
@@ -748,6 +752,7 @@ type StructuredRunErrorBehavior =
   | "unsupported-model"
   | "model-restricted"
   | "account-verification"
+  | "google-account-verification"
   | "reconnect"
   | "terms";
 
@@ -768,6 +773,7 @@ const STRUCTURED_RUN_ERROR_BEHAVIOR: Record<
   invalid_credentials: "credential",
   terms_acceptance_required: "terms",
   account_verification_required: "account-verification",
+  google_account_verification_required: "google-account-verification",
   context_window_exceeded: "generic",
   input_too_large: "generic",
   provider_image_too_large: "generic",
@@ -875,6 +881,9 @@ function formatStructuredRunError(params: {
   switch (STRUCTURED_RUN_ERROR_BEHAVIOR[knownReason.data]) {
     case "account-verification": {
       return CLAUDE_ACCOUNT_VERIFICATION_REQUIRED_MESSAGE;
+    }
+    case "google-account-verification": {
+      return GOOGLE_ACCOUNT_VERIFICATION_REQUIRED_MESSAGE;
     }
     case "codex-access-program-unavailable": {
       return CHAT_RUN_CODEX_ACCESS_PROGRAM_UNAVAILABLE_MESSAGE;

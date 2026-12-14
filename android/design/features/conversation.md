@@ -747,6 +747,7 @@ recovery-operation failure.
 | Conversation or context length limit                    | Explain limit and offer New Chat through the normal flow.                                                                                   |
 | Oversized input or image                                | Explain shrinking the message or replacing the image.                                                                                       |
 | Claude account verification required                    | Explain the required Anthropic verification.                                                                                                |
+| Google account verification required                    | Ask the user to open Antigravity with the same Google account, complete verification and try again. No automatic retry or reconnect action. |
 | Safety refusal                                          | Explain that the model declined the request. The ordinary editor remains available for a revised message.                                   |
 | Internal authorization failure, absent or unknown cause | Use generic run-incomplete explanation.                                                                                                     |
 

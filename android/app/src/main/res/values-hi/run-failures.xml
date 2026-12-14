@@ -52,6 +52,8 @@
     <string name="run_failure_insufficient_credits_description">अपने वर्कस्पेस का प्लान या क्रेडिट बैलेंस जाँचें।</string>
     <string name="run_failure_account_verification_required_title">Claude खाते का सत्यापन ज़रूरी है</string>
     <string name="run_failure_account_verification_required_description">आपका Claude खाता अभी जवाब प्राप्त नहीं कर सकता। अगले कदम के लिए Anthropic सत्यापन पोर्टल देखें।</string>
+    <string name="run_failure_google_account_verification_required_title">Google खाते की पुष्टि ज़रूरी है</string>
+    <string name="run_failure_google_account_verification_required_description">उसी Google खाते से Antigravity खोलें, पुष्टि पूरी करें और फिर से कोशिश करें।</string>
     <string name="run_failure_provider_bad_request_title">मॉडल प्रदाता ने एक त्रुटि लौटाई</string>
     <string name="run_failure_provider_bad_request_description">फिर से कोशिश करें या जारी रखने के लिए दूसरा मॉडल चुनें।</string>
     <string name="run_failure_provider_model_restricted_title">चुना गया मॉडल उपलब्ध नहीं है</string>

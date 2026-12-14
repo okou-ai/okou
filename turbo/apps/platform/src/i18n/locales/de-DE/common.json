@@ -1801,6 +1801,8 @@
         "filesystemFullDescription": "Dieser Lauf konnte keine weiteren Dateien speichern. Versuchen Sie es erneut.",
         "filesystemFullTitle": "Für diesen Lauf ist kein Speicherplatz mehr frei",
         "fiveHourReset": "Das 5-Stunden-Limit wird {{time}} zurückgesetzt",
+        "googleAccountVerificationDescription": "Öffne Antigravity mit demselben Google-Konto, schließe die Bestätigung ab und versuche es erneut.",
+        "googleAccountVerificationTitle": "Google-Konto muss bestätigt werden",
         "inputTooLargeDescription": "Kürzen Sie Ihre Nachricht und senden Sie sie erneut.",
         "inputTooLargeTitle": "Ihre Nachricht ist zu groß",
         "invalidApiKeyTitle": "Die Anmeldung deines Abonnements muss aktualisiert werden",

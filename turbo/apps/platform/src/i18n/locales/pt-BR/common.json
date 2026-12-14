@@ -1820,6 +1820,8 @@
         "filesystemFullDescription": "Esta execução não conseguiu salvar mais arquivos. Tente novamente para continuar.",
         "filesystemFullTitle": "Esta execução ficou sem espaço",
         "fiveHourReset": "O limite de 5 h redefine {{time}}",
+        "googleAccountVerificationDescription": "Abra o Antigravity com a mesma conta do Google, conclua a verificação e tente de novo.",
+        "googleAccountVerificationTitle": "É preciso verificar sua conta do Google",
         "inputTooLargeDescription": "Encurte sua mensagem e envie de novo.",
         "inputTooLargeTitle": "Sua mensagem é grande demais",
         "invalidApiKeyTitle": "O login da sua assinatura precisa ser atualizado",

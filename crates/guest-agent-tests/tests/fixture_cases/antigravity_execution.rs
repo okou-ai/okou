@@ -182,6 +182,7 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
         "auth",
         "quota",
         "quota-1525",
+        "verification-required",
         "ai-credits-low",
         "rpc-rate-limit",
         "multiline-403",
@@ -246,6 +247,7 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                 | "cancel"
                 | "quota"
                 | "quota-1525"
+                | "verification-required"
                 | "ai-credits-low"
                 | "rpc-rate-limit"
                 | "multiline-403"
@@ -410,6 +412,28 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                     assert!(debug_payloads.iter().all(|payload| {
                         !String::from_utf8_lossy(payload).contains("5-hour usage limit reached")
                     }));
+                }
+                "verification-required" => {
+                    assert_eq!(result.exit_code, 1);
+                    let terminal: Value = serde_json::from_slice(debug_payloads.last().unwrap())?;
+                    assert_eq!(terminal["subtype"], "error");
+                    assert_eq!(
+                        terminal["failureReason"],
+                        "google_account_verification_required"
+                    );
+                    let failure = guest_agent::failure_diagnostics::cli_nonzero_failure_for_config(
+                        &runtime.config,
+                        None,
+                        &result,
+                    );
+                    assert_eq!(
+                        failure.diagnostic.failure_reason,
+                        Some(FailureReason::GoogleAccountVerificationRequired)
+                    );
+                    assert_eq!(
+                        failure.message,
+                        "Google requires account verification in Antigravity"
+                    );
                 }
                 "ai-credits-low" => {
                     assert_eq!(result.exit_code, 1);

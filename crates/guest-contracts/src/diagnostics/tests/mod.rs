@@ -566,6 +566,10 @@ fn failure_reason_maps_exhaustively_to_the_public_completion_contract() {
             "account_verification_required",
         ),
         (
+            FailureReason::GoogleAccountVerificationRequired,
+            "google_account_verification_required",
+        ),
+        (
             FailureReason::ContextWindowExceeded,
             "context_window_exceeded",
         ),

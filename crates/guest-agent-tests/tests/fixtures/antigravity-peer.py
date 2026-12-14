@@ -374,14 +374,19 @@ if mode == "quota-1525":
     send_result(prompt_req["id"], {"stopReason": "end_turn"})
     finish(session)
     sys.exit(0)
-if mode == "ai-credits-low":
+if mode in ("ai-credits-low", "verification-required"):
+    notice = (
+        "Verification Required"
+        if mode == "verification-required"
+        else "Your AI credits balance is too low to continue."
+    )
     send_update(
         session,
         {
             "sessionUpdate": "agent_message_chunk",
             "content": {
                 "type": "text",
-                "text": "\n⚠ Your AI credits balance is too low to continue.\n",
+                "text": f"\n⚠ {notice}\n",
             },
         },
     )

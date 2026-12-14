@@ -4877,6 +4877,11 @@ const failureCards = Object.freeze({
     "accountVerificationTitle",
     "accountVerificationDescription",
   ),
+  google_account_verification_required: recoveryCard(
+    AlertCircle,
+    "googleAccountVerificationTitle",
+    "googleAccountVerificationDescription",
+  ),
   context_window_exceeded: recoveryCard(
     AlertCircle,
     "contextWindowTitle",
