@@ -47,6 +47,30 @@ class SavedStateAuditTest(unittest.TestCase):
         source = "import androidx.compose.runtime.saveable.rememberSaveable"
         self.assertEqual([], self.scan(source, str(audit.BOUNDARY)))
         self.assertTrue(self.scan(source, "app/src/main/kotlin/other/SavedUiState.kt"))
+        self.assertTrue(
+            self.scan(source, "core/ui/src/main/kotlin/ai/okou/android/state/SavedUiState.kt")
+        )
+
+    def test_nested_modules_are_audited_while_tests_and_build_outputs_are_skipped(self):
+        source = "import androidx.lifecycle.SavedStateHandle"
+        errors = self.scan(source, "core/database/src/main/kotlin/ai/okou/android/db/Dao.kt")
+        self.assertEqual(1, len(errors))
+        self.assertIn("core/database/src/main/kotlin/ai/okou/android/db/Dao.kt:1:", errors[0])
+
+        self.assertTrue(self.scan(source, "core/design/src/main/kotlin/ai/okou/android/Theme.kt"))
+        self.assertTrue(self.scan(source, "app/src/main/kotlin/ai/okou/android/src/Screen.kt"))
+
+        for ignored in (
+            "design/src/main/kotlin/SpecExample.kt",
+            "scripts/src/main/kotlin/ToolExample.kt",
+            "core/database/src/test/kotlin/ai/okou/android/db/DaoTest.kt",
+            "core/database/src/androidTest/kotlin/ai/okou/android/db/DaoTest.kt",
+            "core/database/src/sharedTest/kotlin/ai/okou/android/db/Fixture.kt",
+            "core/database/src/test/resources/src/main/kotlin/Fixture.kt",
+            "core/database/build/generated/ksp/debug/src/main/kotlin/Generated.kt",
+        ):
+            with self.subTest(path=ignored):
+                self.assertEqual([], self.scan(source, ignored))
 
     def test_documented_api_names_are_not_code_and_line_numbers_survive(self):
         source = '''/* Nested /* androidx.lifecycle.SavedStateHandle */ comment */
