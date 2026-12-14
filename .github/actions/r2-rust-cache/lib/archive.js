@@ -511,6 +511,10 @@ async function createArchive({
     return { empty: true };
   }
 
+  if (compression.codec !== "zstd" && compression.codec !== "gzip") {
+    throw new Error(`Unsupported compression codec: ${compression.codec}`);
+  }
+
   const hash = crypto.createHash("sha256");
   let compressedSizeBytes = 0;
 
@@ -549,11 +553,9 @@ async function createArchive({
         tarDone,
         compressorDone,
       ]);
-    } else if (compression.codec === "gzip") {
+    } else {
       const gzip = zlib.createGzip({ level: 3 });
       await Promise.all([pipeline(tarChild.stdout, gzip, meter, outStream), tarDone]);
-    } else {
-      throw new Error(`Unsupported compression codec: ${compression.codec}`);
     }
   } catch (err) {
     tarChild.kill("SIGTERM");

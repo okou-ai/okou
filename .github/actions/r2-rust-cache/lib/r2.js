@@ -129,6 +129,11 @@ function isLoopbackHost(hostname) {
   return hostname === "127.0.0.1" || hostname === "localhost" || hostname === "::1" || hostname === "[::1]";
 }
 
+function drainResponse(res) {
+  res.on("error", () => {});
+  res.resume();
+}
+
 function stripTrailingSlashes(str) {
   let end = str.length;
   while (end > 0 && str.charCodeAt(end - 1) === 0x2f) {
@@ -312,7 +317,7 @@ class R2Client {
       const res = await requestRaw({ method: "GET", url, headers, timeoutMs: this.metadataTimeoutMs });
       const status = res.statusCode || 0;
       if (status === 404) {
-        res.resume();
+        drainResponse(res);
         return { found: false };
       }
       if (status === 200 || status === 206) {
@@ -339,7 +344,7 @@ class R2Client {
       const headers = this.signedHeaders("HEAD", url);
       const res = await requestRaw({ method: "HEAD", url, headers, timeoutMs: this.metadataTimeoutMs });
       const status = res.statusCode || 0;
-      res.resume();
+      drainResponse(res);
       if (status === 404) {
         return { found: false };
       }
@@ -367,7 +372,7 @@ class R2Client {
       const res = await requestRaw({ method: "GET", url, headers, timeoutMs: this.transferTimeoutMs });
       const status = res.statusCode || 0;
       if (status === 404) {
-        res.resume();
+        drainResponse(res);
         return { found: false };
       }
       if (status !== 200 && status !== 206) {
@@ -390,14 +395,7 @@ class R2Client {
       try {
         await new Promise((resolve, reject) => {
           let settled = false;
-          const timer = setTimeout(() => {
-            fail(
-              new R2Error(`R2 payload download timed out after ${this.transferTimeoutMs}ms`, {
-                statusCode: status,
-                retryable: true,
-              }),
-            );
-          }, this.transferTimeoutMs);
+          let timer;
 
           const fail = (err) => {
             if (settled) return;
@@ -407,6 +405,15 @@ class R2Client {
             out.destroy();
             reject(err);
           };
+
+          timer = setTimeout(() => {
+            fail(
+              new R2Error(`R2 payload download timed out after ${this.transferTimeoutMs}ms`, {
+                statusCode: status,
+                retryable: true,
+              }),
+            );
+          }, this.transferTimeoutMs);
 
           res.on("data", (chunk) => {
             if (settled) return;
@@ -544,7 +551,7 @@ class R2Client {
       const headers = this.signedHeaders("DELETE", url);
       const res = await requestRaw({ method: "DELETE", url, headers, timeoutMs: this.metadataTimeoutMs });
       const status = res.statusCode || 0;
-      res.resume();
+      drainResponse(res);
       if (status === 200 || status === 204 || status === 404) {
         return;
       }
