@@ -847,13 +847,16 @@ internal constructor(
                                 suppressPendingRefresh += id
                                 failed++
                             } else {
-                                if (draft != null) acceptRead(id, draft)
-                                else
+                                if (draft != null) {
+                                    acceptRead(id, draft)
+                                    suppressPendingRefresh += id
+                                } else {
                                     applyBatchMemberStatus(
                                         id,
                                         MailDraftStatus.SENDING,
                                         Error.SendUnconfirmed,
                                     )
+                                }
                                 awaitingConfirmation++
                             }
                             clearedIds += id
@@ -879,7 +882,9 @@ internal constructor(
                         }
                         MailDraftBatchSendOutcome.NOT_STARTED -> {
                             unconfirmedWrites.remove(id)
+                            suppressPendingRefresh += id
                             notStarted++
+                            refreshIds += id
                         }
                         MailDraftBatchSendOutcome.FAILED -> {
                             unconfirmedWrites.remove(id)
@@ -1342,8 +1347,7 @@ internal constructor(
 
 private fun ApiFailure.isMailRateLimited(): Boolean =
     this is ApiFailure.Http &&
-        code == "MAIL_RATE_LIMITED" &&
-        (status == 400 || status == 409 || status == 429)
+        (status == 429 || (code == "MAIL_RATE_LIMITED" && (status == 400 || status == 409)))
 
 private fun ApiFailure.isMailSendTemporarilyRejected(): Boolean =
     this is ApiFailure.Http && status == 400 && code == "MAIL_SEND_TEMPORARILY_REJECTED"

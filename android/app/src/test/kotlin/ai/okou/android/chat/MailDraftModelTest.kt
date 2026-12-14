@@ -1425,10 +1425,9 @@ class MailDraftBulkModelTest {
                 assertTrue(model.state.value[firstMailId]?.canSend == true)
                 assertNull(model.state.value[firstMailId]?.error)
 
-                // 2. Non-rate-limited NOT_STARTED preserves in-flight connector:changed refreshes.
-                val release = CompletableDeferred<Unit>()
+                // 2. Non-rate-limited FAILED + NOT_STARTED refreshes sibling drafts to Reconnect
+                // required even when the server emits no connector:changed event.
                 fixture.onSendBatch = {
-                    release.await()
                     fixture.drafts[secondMailId] =
                         gmailFirst.copy(
                             accessStatus = MailDraftResponseMailDraftAccessStatus.RECONNECT,
@@ -1452,14 +1451,15 @@ class MailDraftBulkModelTest {
                         ),
                     )
                 }
+                val readsBeforeBlocked = fixture.reads.size
                 model.sendBatch(mailBatchId, listOf(secondMailId, thirdId))
-                runCurrent()
-                fixture.changes.emit(ChatChanges(mailConnectorSlugs = setOf("gmail")))
-                runCurrent()
-                release.complete(Unit)
                 advanceUntilIdle()
                 assertTrue(model.state.value[secondMailId]?.draft?.needsReconnect == true)
                 assertTrue(model.state.value[thirdId]?.draft?.needsReconnect == true)
+                assertEquals(
+                    listOf(secondMailId, thirdId),
+                    fixture.reads.drop(readsBeforeBlocked),
+                )
 
                 // 3. HTTP 403 on bulk send avoids per-draft and batch 403 reload storms without
                 // reporting a workspace session sign-out.
@@ -1478,6 +1478,76 @@ class MailDraftBulkModelTest {
                 assertTrue(fixture.sessionFailures.isEmpty())
                 assertEquals(readsBefore403, fixture.reads.size)
                 assertEquals(batchReadsBefore403, fixture.batchReads.size)
+
+                // 4. Generic HTTP 429 (without MAIL_RATE_LIMITED code) avoids reload storms on
+                // bulk send and stops sequential bulk discard early without reloads.
+                fixture.drafts[secondMailId] = gmailFirst
+                fixture.drafts[thirdId] = gmailSecond
+                model.refresh(secondMailId)
+                model.refresh(thirdId)
+                advanceUntilIdle()
+
+                val readsBefore429Send = fixture.reads.size
+                val batchReadsBefore429Send = fixture.batchReads.size
+                fixture.onSendBatch = { throw ApiFailure.Http(429, null, null, 15) }
+                model.sendBatch(mailBatchId, listOf(secondMailId, thirdId))
+                advanceUntilIdle()
+                val genericSend429 = checkNotNull(model.batchActions.value[mailBatchId]?.result)
+                assertEquals(2, genericSend429.notStarted)
+                assertTrue(genericSend429.rateLimited)
+                assertTrue(genericSend429.clearedIds.isEmpty())
+                assertEquals(
+                    MailDraftModel.Error.RateLimited,
+                    model.state.value[secondMailId]?.error,
+                )
+                assertEquals(readsBefore429Send, fixture.reads.size)
+                assertEquals(batchReadsBefore429Send, fixture.batchReads.size)
+
+                val readsBefore429Discard = fixture.reads.size
+                val batchReadsBefore429Discard = fixture.batchReads.size
+                fixture.onDelete = { throw ApiFailure.Http(429, null, null, 15) }
+                model.discardBatch(mailBatchId, listOf(secondMailId, thirdId))
+                advanceUntilIdle()
+                val genericDiscard429 = checkNotNull(model.batchActions.value[mailBatchId]?.result)
+                assertEquals(2, genericDiscard429.notStarted)
+                assertTrue(genericDiscard429.rateLimited)
+                assertEquals(listOf(secondMailId), fixture.deletes)
+                assertEquals(readsBefore429Discard, fixture.reads.size)
+                assertEquals(batchReadsBefore429Discard, fixture.batchReads.size)
+
+                // 5. Outlook unconfirmed SENDING with returned mailDraft suppresses redundant
+                // readback from the server's own in-flight mailDraftChanged event.
+                val releaseSending = CompletableDeferred<Unit>()
+                val readsBeforeSending = fixture.reads.size
+                fixture.onSendBatch = {
+                    releaseSending.await()
+                    SendMailDraftsResponse(
+                        listOf(
+                            MailDraftBatchSendResult(
+                                firstMailId,
+                                MailDraftBatchSendOutcome.SENDING,
+                                outlookDraft.copy(status = MailDraftStatus.SENDING),
+                            ),
+                        ),
+                    )
+                }
+                model.sendBatch(mailBatchId, listOf(firstMailId))
+                runCurrent()
+                fixture.changes.emit(ChatChanges(mailDraftIds = setOf(firstMailId)))
+                runCurrent()
+                releaseSending.complete(Unit)
+                advanceUntilIdle()
+                val sendingResult = checkNotNull(model.batchActions.value[mailBatchId]?.result)
+                assertEquals(1, sendingResult.awaitingConfirmation)
+                assertEquals(
+                    MailDraftModel.Error.SendUnconfirmed,
+                    model.state.value[firstMailId]?.error,
+                )
+                assertEquals(
+                    mapOf(firstMailId to MailDraftModel.PendingWrite.Send),
+                    model.recoverWrites(),
+                )
+                assertEquals(readsBeforeSending, fixture.reads.size)
             }
         }
 }
