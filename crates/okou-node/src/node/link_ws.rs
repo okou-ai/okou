@@ -110,7 +110,16 @@ where
         let _ = tokio::time::timeout(carrier::DRAIN_TIMEOUT, async {
             let close = serde_json::json!({"type":"close","reason":outcome.value});
             let _ = sink.send(Message::Text(close.to_string().into())).await;
-            let _ = sink.close().await;
+            // Dropping TCP with unread inbound bytes can reset the connection
+            // and discard the final GoAway or ticket error. Finish the close
+            // handshake within the existing drain deadline.
+            if sink.close().await.is_ok() {
+                while let Some(Ok(message)) = messages.next().await {
+                    if message.is_close() {
+                        break;
+                    }
+                }
+            }
         })
         .await;
     }

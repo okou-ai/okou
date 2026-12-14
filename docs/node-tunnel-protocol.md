@@ -99,7 +99,8 @@ capabilities, the API includes a different short-lived Ably JWT in each
 half of the authorized pipe grant.
 Old clients ignore the extra field. Old hosts receive ordinary relay wakes.
 
-Web and CLI dial Pipe and WebRTC concurrently when both peers support WebRTC.
+Web and CLI try WebRTC once per connection when both peers support it.
+The grant still wakes the host and lets it wait for a possible Pipe client.
 The client publishes one SDP offer to `okou-rtc-{pipeId}-offer` and reads
 the latest answer from `okou-rtc-{pipeId}-answer` using Ably REST history.
 The host has the inverse permissions. Both tokens expire within 30 seconds.
@@ -108,10 +109,14 @@ other's network addresses. ICE uses host candidates and Cloudflare STUN,
 with no TURN. A failed or timed-out negotiation leaves Pipe usable.
 
 The ordered, reliable `okou-node-v2` DataChannel carries Yamux chunks up to
-16 KiB. Each link authenticates independently with the same remote ticket.
-Use the first authenticated link immediately. Prefer direct for new streams
-while available, keep the relay ready, and renew both sessions. An existing
-stream stays on its original link even if the preferred route changes.
+16 KiB. The direct setup budget includes ticket authentication. On failure
+or timeout the client authenticates over Pipe using the same ticket. Only
+the selected session opens streams and renews. A disconnect ends the session.
+A new connection selects its own carrier and never replays prior requests.
+
+Delegated clients use only their signed Pipe. Keeping that session open is
+required for revocation. Hosts still support older clients that establish
+a direct child after pairing.
 
 Revocation prevents new grants and renewals. Worker confirmation covers Pipe
 only. An ordinary direct channel can remain open until expiry or local

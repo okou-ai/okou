@@ -103,7 +103,10 @@ function connect(
     const closed = new Promise<string>((done) => {
       settle = done;
     });
-    const close: TunnelLink["close"] = (reason, mode = "normal") => {
+    const close = (
+      reason: string,
+      mode: "normal" | "abort" | "remote" = "normal",
+    ) => {
       if (ended) return;
       ended = true;
       clearInterval(heartbeat);
@@ -115,6 +118,16 @@ function connect(
         if (error) mux?.abort(error);
         transport.onTransportClosed(error);
       };
+      // Node can deliver the last binary frame and the relay close notice
+      // in one task. Stop the socket now but let pending Yamux readers
+      // consume the final control message before abort discards its bytes.
+      if (mode === "remote" && mux) {
+        socket.close();
+        setTimeout(() => {
+          finish(new Error(reason));
+        }, 0);
+        return;
+      }
       // A clean EOF on an unfinished request could hide a partial reply.
       if (!mux || mode === "abort" || mux.streams.length > 1)
         return finish(new Error(reason));
@@ -197,10 +210,11 @@ function connect(
             return;
           }
           if (message.type === "closed") {
-            fail(
+            close(
               "reason" in message && typeof message.reason === "string"
                 ? message.reason
                 : "Pipe closed",
+              "remote",
             );
             return;
           }

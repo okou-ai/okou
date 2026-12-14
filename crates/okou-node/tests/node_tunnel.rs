@@ -115,10 +115,8 @@ struct Client {
 impl Client {
     async fn connect(node: &Node) -> Self {
         let relay = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!(
-            "ws://{}/v1/pipes/test?role=host",
-            relay.local_addr().unwrap()
-        );
+        let relay_port = relay.local_addr().unwrap().port();
+        let url = format!("ws://127.0.0.1:{relay_port}/v1/pipes/test?role=host");
         let ctx = node.ctx.clone();
         tokio::spawn(async move {
             let cancel = ctx.session_token();

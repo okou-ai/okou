@@ -768,7 +768,7 @@ test("a project waits for the selected node's file grant before browsing", async
       return respond(204);
     },
   );
-  mockLoopbackNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
+  mockRelayNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
   await projectEditor(context, [], { path: "chat" });
   click(await findFastControl("button", "Create Project"));
   const editor = await screen.findByRole("dialog", { name: "Create Project" });
