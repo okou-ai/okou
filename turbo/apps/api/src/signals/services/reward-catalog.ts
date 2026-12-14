@@ -9,11 +9,20 @@ import {
 import { env, envSingleton } from "../../lib/env";
 import { getStripeClient } from "../external/stripe-client";
 
+const taskLimit = number().int().positive().max(2_147_483_647);
+const taskLimits = object({
+  connector: taskLimit,
+  slack: taskLimit,
+  imessage: taskLimit,
+  workflow: taskLimit,
+  invite: taskLimit,
+}).strict();
 const credits = number().int().min(1).max(1_000_000);
 const rewardCatalogSchema = object({
   productId: string().regex(/^prod_[A-Za-z0-9_]+$/),
   version: string().regex(/^[A-Za-z0-9_-]{1,64}$/),
   validityDays: number().int().min(1).max(365),
+  limits: taskLimits,
   rewards: object({
     connector: credits,
     slack: credits,
@@ -48,6 +57,7 @@ function parseRewardCatalog(
   return rewardCatalogSchema.parse({
     productId: parsed.id,
     version: m.catalog_version,
+    limits: JSON.parse(string().parse(m.task_limits)),
     validityDays: integer("validity_days"),
     rewards: {
       connector: integer("connector_credits"),

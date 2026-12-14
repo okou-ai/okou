@@ -106,16 +106,16 @@ export const getStartedClaims = pgTable(
         sql`(${table.questKey} = 'slack' AND ${table.rewardTarget} = 'org' AND ${table.beneficiaryUserId} IS NULL) OR (${table.questKey} <> 'slack' AND ${table.rewardTarget} = 'user' AND ${table.beneficiaryUserId} IS NOT NULL)`,
       ),
       check(
-        "get_started_grant_check",
-        sql`(${table.status} = 'granted' AND ${table.rewardKey} IS NOT NULL AND ${table.grantedAt} IS NOT NULL AND ${table.expiresAt} IS NOT NULL AND ${table.expiresAt} = ${table.grantedAt} + interval '168 hours' AND ((${table.rewardTarget} = 'user' AND ${table.memberCreditGrantId} IS NOT NULL AND ${table.orgCreditRecordId} IS NULL) OR (${table.rewardTarget} = 'org' AND ${table.orgCreditRecordId} IS NOT NULL AND ${table.memberCreditGrantId} IS NULL))) OR (${table.status} <> 'granted' AND ${table.rewardKey} IS NULL AND ${table.grantedAt} IS NULL AND ${table.expiresAt} IS NULL AND ${table.memberCreditGrantId} IS NULL AND ${table.orgCreditRecordId} IS NULL)`,
+        "get_started_grant_consistency",
+        sql`(${table.status} = 'granted' AND ${table.rewardKey} IS NOT NULL AND ${table.grantedAt} IS NOT NULL AND ${table.expiresAt} IS NOT NULL AND ${table.expiresAt} > ${table.grantedAt} AND ((${table.rewardTarget} = 'user' AND ${table.memberCreditGrantId} IS NOT NULL AND ${table.orgCreditRecordId} IS NULL) OR (${table.rewardTarget} = 'org' AND ${table.orgCreditRecordId} IS NOT NULL AND ${table.memberCreditGrantId} IS NULL))) OR (${table.status} <> 'granted' AND ${table.rewardKey} IS NULL AND ${table.grantedAt} IS NULL AND ${table.expiresAt} IS NULL AND ${table.memberCreditGrantId} IS NULL AND ${table.orgCreditRecordId} IS NULL)`,
       ),
       check(
-        "get_started_slot_check",
-        sql`(${table.status} <> 'granted' AND ${table.rewardSlot} IS NULL) OR (${table.status} = 'granted' AND ((${table.questKey} = 'invite' AND ${table.rewardSlot} BETWEEN 1 AND 15 AND ${table.rewardSlot} IS NOT NULL) OR (${table.questKey} IN ('imessage', 'workflow', 'share') AND ${table.rewardSlot} = 1 AND ${table.rewardSlot} IS NOT NULL) OR (${table.questKey} = 'connector' AND (${table.rewardSlot} IS NULL OR ${table.rewardSlot} BETWEEN 1 AND 10)) OR (${table.questKey} IN ('slack', 'checkin') AND ${table.rewardSlot} IS NULL)))`,
+        "get_started_slot_consistency",
+        sql`(${table.status} <> 'granted' AND ${table.rewardSlot} IS NULL) OR (${table.status} = 'granted' AND ((${table.questKey} = 'invite' AND ${table.rewardSlot} > 0 AND ${table.rewardSlot} IS NOT NULL) OR (${table.questKey} IN ('imessage', 'workflow', 'share') AND ${table.rewardSlot} > 0 AND ${table.rewardSlot} IS NOT NULL) OR (${table.questKey} = 'connector' AND (${table.rewardSlot} IS NULL OR ${table.rewardSlot} > 0)) OR (${table.questKey} IN ('slack', 'checkin') AND ${table.rewardSlot} IS NULL)))`,
       ),
       check(
-        "get_started_amount_check",
-        sql`${table.rewardAmount} = CASE ${table.questKey} WHEN 'slack' THEN 2000 WHEN 'share' THEN 2000 WHEN 'imessage' THEN 1000 WHEN 'workflow' THEN 1000 ELSE 100 END`,
+        "get_started_amount_consistency",
+        sql`${table.rewardAmount} > 0 OR (${table.status} <> 'granted' AND ${table.rewardAmount} = 0)`,
       ),
     ];
   },
