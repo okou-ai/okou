@@ -337,6 +337,7 @@ const usagePackChangeConfirmResponseSchema = union([
 ]);
 
 const usagePackSubscriptionChangePreviewRequestSchema = object({
+  promotionCode: string().trim().min(1).max(100).optional(),
   targetTier: zEnum(["pro", "team"]),
   memberUsagePacks: array(memberUsagePackSchema).min(1).max(1000),
   supportsInAppPreview: boolean().optional(),
@@ -344,6 +345,9 @@ const usagePackSubscriptionChangePreviewRequestSchema = object({
 });
 
 const usagePackSubscriptionChangePreviewResponseSchema = object({
+  promotionCodesEnabled: literal(true).optional(),
+  promotion: purchasePromotionSchema.optional(),
+  nextBillingDate: iso.datetime().optional(),
   concurrencySubtotalCents: number().int().optional(),
   appliedDiscounts: array(appliedDiscountSchema).optional(),
   subtotalCents: number().int().optional(),
@@ -718,6 +722,7 @@ export const billingUsagePackManagementContract = c.router({
     method: "GET",
     path: "/api/billing/usage-pack-subscription",
     headers: authHeadersSchema,
+    query: object({ pricing: literal("renewal").optional() }),
     responses: {
       200: usagePackManagementResponseSchema,
       401: apiErrorSchema,

@@ -31,7 +31,7 @@ import {
 } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { bodyResultOf, pathParamsOf } from "../context/request";
+import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import {
   clerk$,
   createClerkReadContext,
@@ -698,7 +698,7 @@ const usagePackManagementAccess$ = command(({ get }, signal: AbortSignal) => {
 });
 
 const usagePackManagementGetAuthed$ = command(
-  async ({ set }, signal: AbortSignal) => {
+  async ({ get, set }, signal: AbortSignal) => {
     const access = await set(usagePackManagementAccess$, signal);
     if (!access.allowed) {
       return access.response;
@@ -706,7 +706,8 @@ const usagePackManagementGetAuthed$ = command(
     const management = await set(
       usagePackManagement$,
       access.auth.orgId,
-      await set(subscriptionPromotionsEnabled$, true),
+      get(queryOf(billingUsagePackManagementContract.get)).pricing ===
+        "renewal" && (await set(subscriptionPromotionsEnabled$, true)),
       signal,
     );
     signal.throwIfAborted();
@@ -1245,6 +1246,48 @@ const usagePackChangeConfirm$ = command(
   },
 );
 
+const planChangePaymentRoute$ = command(
+  async (
+    { set },
+    orgId: string,
+    preview: UsagePackSubscriptionChangePreviewResponse,
+    returnUrl: string,
+    paymentSignal: AbortSignal,
+  ): Promise<UsagePackPaymentResult> => {
+    const paymentDb = set(writeDb$);
+    const billing = await (async (): Promise<UsagePackBillingResult> => {
+      const [subscription] = await paymentDb
+        .select({
+          usagePackSubscriptionId: usagePackSubscriptions.id,
+          stripeCustomerId: usagePackSubscriptions.stripeCustomerId,
+          stripeSubscriptionId: usagePackSubscriptions.stripeSubscriptionId,
+        })
+        .from(usagePackSubscriptions)
+        .where(usagePackBillingWhere(orgId))
+        .orderBy(desc(usagePackSubscriptions.updatedAt))
+        .limit(1);
+      return mapUsagePackBillingRow(subscription);
+    })();
+    paymentSignal.throwIfAborted();
+    if (!billing) {
+      return { kind: "not_found" };
+    }
+    const route = await routeBillingPurchasePreview(
+      {
+        stripe: getStripeClient(),
+        orgId,
+        customerId: billing.stripeCustomerId,
+        subscriptionId: billing.stripeSubscriptionId,
+        operation: "usage_pack_subscription",
+        operationId: preview.changeId,
+        returnUrl,
+      },
+      paymentSignal,
+    );
+    return usagePackPaymentResponse(preview, route);
+  },
+);
+
 const usagePackSubscriptionChangePreviewAuthed$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const access = await set(usagePackManagementAccess$, signal);
@@ -1271,7 +1314,6 @@ const usagePackSubscriptionChangePreviewAuthed$ = command(
         "returnUrl must match the platform origin for in-app billing",
       );
     }
-    const db = set(writeDb$);
     const management = await set(getUsagePackManagement$, access.auth.orgId);
     signal.throwIfAborted();
     if (!management) {
@@ -1294,15 +1336,29 @@ const usagePackSubscriptionChangePreviewAuthed$ = command(
         "Organization members changed; refresh billing and try again",
       );
     }
+    const promotionCodesEnabled = await set(
+      subscriptionPromotionsEnabled$,
+      previewEnabled,
+    );
+    signal.throwIfAborted();
+    const promotionCode = bodyResult.data.promotionCode;
+    if (invalidPromotion(promotionCode, promotionCodesEnabled)) {
+      return badRequestMessage("Promotion codes are unavailable");
+    }
     const result = await set(
       previewUsagePackSubscriptionChange$,
       {
         orgId: access.auth.orgId,
+        promotionCodesEnabled,
+        promotionCode,
         targetTier: bodyResult.data.targetTier,
         memberUsagePacks: bodyResult.data.memberUsagePacks,
       },
       signal,
     );
+    if (result.status === "invalid_promotion") {
+      return badRequestMessage("Promotion code does not apply to this change");
+    }
     if (result.status === "not_found") {
       return notFound("Usage pack subscription not found");
     }
@@ -1324,44 +1380,13 @@ const usagePackSubscriptionChangePreviewAuthed$ = command(
       previewEnabled &&
       bodyResult.data.returnUrl
     ) {
-      const paymentDb = db;
-      const orgId = access.auth.orgId;
-      const preview = result.preview;
-      const returnUrl = bodyResult.data.returnUrl;
-      const paymentRoute = await (async (
-        paymentSignal: AbortSignal,
-      ): Promise<UsagePackPaymentResult> => {
-        const billing = await (async (): Promise<UsagePackBillingResult> => {
-          const [subscription] = await paymentDb
-            .select({
-              usagePackSubscriptionId: usagePackSubscriptions.id,
-              stripeCustomerId: usagePackSubscriptions.stripeCustomerId,
-              stripeSubscriptionId: usagePackSubscriptions.stripeSubscriptionId,
-            })
-            .from(usagePackSubscriptions)
-            .where(usagePackBillingWhere(orgId))
-            .orderBy(desc(usagePackSubscriptions.updatedAt))
-            .limit(1);
-          return mapUsagePackBillingRow(subscription);
-        })();
-        paymentSignal.throwIfAborted();
-        if (!billing) {
-          return { kind: "not_found" };
-        }
-        const route = await routeBillingPurchasePreview(
-          {
-            stripe: getStripeClient(),
-            orgId,
-            customerId: billing.stripeCustomerId,
-            subscriptionId: billing.stripeSubscriptionId,
-            operation: "usage_pack_subscription",
-            operationId: preview.changeId,
-            returnUrl,
-          },
-          paymentSignal,
-        );
-        return usagePackPaymentResponse(preview, route);
-      })(signal);
+      const paymentRoute = await set(
+        planChangePaymentRoute$,
+        access.auth.orgId,
+        result.preview,
+        bodyResult.data.returnUrl,
+        signal,
+      );
       if (paymentRoute.kind === "not_found") {
         return notFound("Usage pack subscription not found");
       }
@@ -1463,11 +1488,17 @@ const usagePackSubscriptionChangeConfirmAuthed$ = command(
         orgId: access.auth.orgId,
         changeId: bodyResult.data.changeId,
         paymentMethod,
+        promotionsEnabled: await set(subscriptionPromotionsEnabled$, true),
       },
       signal,
     );
     if (result.status === "not_found") {
       return notFound("Usage pack subscription not found");
+    }
+    if (result.status === "payment_failed") {
+      return badRequestMessage(
+        "Payment failed. Check your payment method and review the subscription change again.",
+      );
     }
     if (result.status === "expired") {
       return badRequestMessage("Usage pack subscription preview expired");

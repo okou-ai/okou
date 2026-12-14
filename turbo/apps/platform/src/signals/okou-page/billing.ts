@@ -1099,6 +1099,93 @@ export const confirmUsagePackMigrationRevision$ = command(
   },
 );
 
+interface PlanChangeQuote {
+  readonly changeId: string;
+  readonly request: {
+    readonly targetTier: "pro" | "team";
+    readonly memberUsagePacks: MemberUsagePack[];
+    readonly supportsInAppPreview: true;
+    readonly returnUrl: string;
+  };
+  readonly editor?: SubscriptionPurchasePreviewState["editor"];
+}
+const internalPlanChangeQuote$ = state<PlanChangeQuote | null>(null);
+const activePlanChangeQuote$ = computed((get) => {
+  const quote = get(internalPlanChangeQuote$);
+  return quote &&
+    get(usagePackSubscriptionChangePreview$)?.changeId === quote.changeId
+    ? quote
+    : null;
+});
+export const planChangePromotionEditor$ = computed((get) => {
+  return get(activePlanChangeQuote$)?.editor;
+});
+export const editPlanChangePromotion$ = command(
+  ({ get, set }, code: string) => {
+    const quote = get(activePlanChangeQuote$);
+    if (
+      quote &&
+      get(usagePackSubscriptionChangePreview$)?.promotionCodesEnabled
+    ) {
+      set(internalPlanChangeQuote$, {
+        ...quote,
+        editor: { code, status: "editing" },
+      });
+    }
+  },
+);
+
+export const refreshPlanChangePromotion$ = command(
+  async ({ get, set }, remove: boolean, signal: AbortSignal) => {
+    const quote = get(activePlanChangeQuote$);
+    if (
+      !quote ||
+      !get(usagePackSubscriptionChangePreview$)?.promotionCodesEnabled
+    ) {
+      return;
+    }
+    const code = remove ? "" : (quote.editor?.code.trim() ?? "");
+    if (!remove && !code) {
+      return;
+    }
+    const pending = { ...quote, editor: { code, status: "editing" as const } };
+    set(internalPlanChangeQuote$, pending);
+    const client = get(apiClient$)(billingUsagePackManagementContract);
+    const response = await accept(
+      client.previewSubscriptionChange({
+        body: { ...quote.request, ...(code ? { promotionCode: code } : {}) },
+        fetchOptions: { signal },
+      }),
+      [200, 400, 409],
+      signal,
+      { showErrorToast: false },
+    );
+    signal.throwIfAborted();
+    if (get(activePlanChangeQuote$) !== pending) {
+      return;
+    }
+    if (
+      response.status !== 200 ||
+      response.body.checkoutUrl ||
+      !matchesPromotion(response.body, code)
+    ) {
+      set(internalPlanChangeQuote$, {
+        ...quote,
+        editor: {
+          code,
+          status: response.status === 400 && code ? "invalid" : "failed",
+        },
+      });
+      return;
+    }
+    set(internalPlanChangeQuote$, {
+      request: quote.request,
+      changeId: response.body.changeId,
+    });
+    set(setUsagePackSubscriptionChangePreview$, response.body);
+  },
+);
+
 export const previewUsagePackSubscriptionChange$ = command(
   async (
     { get, set },
@@ -1115,17 +1202,18 @@ export const previewUsagePackSubscriptionChange$ = command(
     );
     const createClient = get(apiClient$);
     const client = createClient(billingUsagePackManagementContract);
+    const request = {
+      targetTier: args.targetTier,
+      memberUsagePacks: [...args.memberUsagePacks],
+      supportsInAppPreview: true as const,
+      returnUrl: attributeBillingReturnUrl(
+        checkoutReturnUrl(),
+        attribution,
+      ).toString(),
+    };
     const preview = await accept(
       client.previewSubscriptionChange({
-        body: {
-          targetTier: args.targetTier,
-          memberUsagePacks: [...args.memberUsagePacks],
-          supportsInAppPreview: true,
-          returnUrl: attributeBillingReturnUrl(
-            checkoutReturnUrl(),
-            attribution,
-          ).toString(),
-        },
+        body: request,
         fetchOptions: { signal },
       }),
       [200],
@@ -1137,6 +1225,7 @@ export const previewUsagePackSubscriptionChange$ = command(
       window.location.href = preview.body.checkoutUrl;
       return null;
     }
+    set(internalPlanChangeQuote$, { request, changeId: preview.body.changeId });
     set(setUsagePackSubscriptionChangePreview$, preview.body);
     return preview.body;
   },
@@ -1149,7 +1238,7 @@ export const closeUsagePackSubscriptionChangePreview$ = command(({ set }) => {
 export const confirmUsagePackSubscriptionChange$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const preview = get(usagePackSubscriptionChangePreview$);
-    if (!preview) {
+    if (!preview || get(planChangePromotionEditor$)) {
       throw new Error("Usage pack subscription change preview is not open");
     }
     const attribution = set(
@@ -1172,9 +1261,24 @@ export const confirmUsagePackSubscriptionChange$ = command(
         },
         fetchOptions: { signal },
       }),
-      [200],
+      [200, 409],
     );
     signal.throwIfAborted();
+    if (result.status !== 200) {
+      const quote = get(activePlanChangeQuote$);
+      if (
+        quote &&
+        preview.promotionCodesEnabled &&
+        quote.changeId === preview.changeId
+      ) {
+        set(internalPlanChangeQuote$, {
+          ...quote,
+          editor: { code: preview.promotion?.code ?? "", status: "expired" },
+        });
+        return null;
+      }
+      throw new Error("Subscription quote changed");
+    }
     if (result.body.status === "pending_payment") {
       if (result.body.hostedInvoiceUrl) {
         window.location.href = result.body.hostedInvoiceUrl;

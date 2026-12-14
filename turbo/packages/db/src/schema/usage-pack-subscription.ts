@@ -338,6 +338,8 @@ export const usagePackSubscriptionChanges = pgTable(
     }).notNull(),
     immediateAmountCents: integer("immediate_amount_cents").notNull(),
     nextRecurringAmountCents: integer("next_recurring_amount_cents").notNull(),
+    stripePromotionCodeId: text("stripe_promotion_code_id"),
+    promotionCode: text("promotion_code"),
     currency: varchar("currency", { length: 3 }).notNull(),
     previewExpiresAt: timestamp("preview_expires_at").notNull(),
     stripeInvoiceId: text("stripe_invoice_id"),

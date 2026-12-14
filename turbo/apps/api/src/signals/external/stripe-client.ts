@@ -162,6 +162,7 @@ export interface StripeSubscriptionUpdateItemParam {
 }
 
 export interface StripeSubscriptionUpdateParams {
+  readonly discounts?: StripeSchedulePhaseDiscountParam[];
   readonly billing_cycle_anchor?: "unchanged";
   readonly cancel_at?: number | null;
   readonly cancel_at_period_end?: boolean;
@@ -764,6 +765,11 @@ export interface StripeBillingPortalApi {
 }
 
 interface StripePromotionCode {
+  readonly expires_at?: number | null;
+  readonly restrictions?: {
+    readonly minimum_amount?: number | null;
+    readonly first_time_transaction?: boolean;
+  };
   readonly id: string;
   readonly code: string;
   readonly customer: StripeRef | null;
@@ -773,6 +779,7 @@ interface StripePromotionCode {
       | null
       | {
           readonly valid: boolean;
+          readonly redeem_by?: number | null;
           readonly percent_off?: number | null;
           readonly duration: "once" | "repeating" | "forever";
           readonly duration_in_months: number | null;

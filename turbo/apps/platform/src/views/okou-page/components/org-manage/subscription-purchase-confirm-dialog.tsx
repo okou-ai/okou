@@ -14,6 +14,9 @@ import { useTranslation } from "react-i18next";
 
 import {
   closeSubscriptionPurchasePreview$,
+  editPlanChangePromotion$,
+  refreshPlanChangePromotion$,
+  planChangePromotionEditor$,
   editConcurrencyPromotion$,
   refreshConcurrencyPromotion$,
   concurrencyConfirmDialog$,
@@ -119,19 +122,30 @@ function RemovePromotionButton({
   );
 }
 
-function usePromotionEditor(concurrency: boolean) {
+function usePromotionEditor(concurrency: boolean, planChange: boolean) {
+  const planEditor = useGet(planChangePromotionEditor$);
   const subscription = useGet(subscriptionPurchasePreview$);
   const dialog = useGet(concurrencyConfirmDialog$);
-  const editor = concurrency
-    ? dialog?.action === "purchase"
-      ? dialog.editor
-      : undefined
-    : subscription?.editor;
+  const editor = planChange
+    ? planEditor
+    : concurrency
+      ? dialog?.action === "purchase"
+        ? dialog.editor
+        : undefined
+      : subscription?.editor;
   const edit = useSet(
-    concurrency ? editConcurrencyPromotion$ : editSubscriptionPromotion$,
+    planChange
+      ? editPlanChangePromotion$
+      : concurrency
+        ? editConcurrencyPromotion$
+        : editSubscriptionPromotion$,
   );
   const [loadable, refresh] = useLoadableSet(
-    concurrency ? refreshConcurrencyPromotion$ : refreshSubscriptionPromotion$,
+    planChange
+      ? refreshPlanChangePromotion$
+      : concurrency
+        ? refreshConcurrencyPromotion$
+        : refreshSubscriptionPromotion$,
   );
   const signal = useGet(pageSignal$);
   const checking = loadable.state === "loading";
@@ -140,13 +154,15 @@ function usePromotionEditor(concurrency: boolean) {
 export function PromotionControl({
   preview,
   concurrency = false,
+  planChange = false,
 }: {
   readonly preview: Pick<SubscriptionPurchasePreview, "promotion" | "currency">;
   readonly concurrency?: boolean;
+  readonly planChange?: boolean;
 }) {
   const { t } = useTranslation();
   const { editor, edit, loadable, refresh, signal, checking } =
-    usePromotionEditor(concurrency);
+    usePromotionEditor(concurrency, planChange);
   const promotion = preview.promotion;
   const format = (amount: number) => {
     return formatPurchaseAmount(amount, preview.currency);
@@ -239,7 +255,9 @@ export function PromotionControl({
               −{format(promotion.discountCents)}
             </span>
           </div>
-          {concurrency && <DiscountDuration discount={promotion} />}
+          {(concurrency || planChange) && (
+            <DiscountDuration discount={promotion} />
+          )}
         </>
       ) : (
         <Button

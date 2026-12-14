@@ -485,10 +485,26 @@ export function releaseTwoPhaseScheduleParams(args: {
   };
 }
 
+function canRedeemOnChange(
+  candidate: Awaited<
+    ReturnType<StripeClient["promotionCodes"]["list"]>
+  >["data"][number],
+  redeemBy: number | null | undefined,
+  effectiveAt: number,
+) {
+  return (
+    typeof candidate.restrictions?.minimum_amount !== "number" &&
+    !candidate.restrictions?.first_time_transaction &&
+    Math.min(candidate.expires_at ?? Infinity, redeemBy ?? Infinity) >
+      effectiveAt
+  );
+}
+
 export async function resolvePurchasePromotion(
   stripe: StripeClient,
   customerId: string,
   code: string,
+  subscriptionChangeAt?: number,
 ) {
   const params = {
     code,
@@ -522,6 +538,12 @@ export async function resolvePurchasePromotion(
     !coupon ||
     typeof coupon === "string" ||
     !coupon.valid
+  ) {
+    return null;
+  }
+  if (
+    subscriptionChangeAt !== undefined &&
+    !canRedeemOnChange(candidate, coupon.redeem_by, subscriptionChangeAt)
   ) {
     return null;
   }
