@@ -2418,4 +2418,312 @@ describe("DB-backed subscription usage cache", () => {
     });
     expect(seenUsageTokens.at(-1)).toBe(`Bearer ${newAccessToken}`);
   });
+
+  it("parses, caches, expires, and omits Claude model-scoped weekly windows from limits[]", async () => {
+    const start = Date.UTC(2030, 0, 1, 12, 0, 0);
+    mockNow(start);
+    const fiveHourReset = new Date(start + 5 * HOUR_MS).toISOString();
+    const weeklyReset = new Date(start + 7 * DAY_MS).toISOString();
+    const fableReset = new Date(start + 2 * 60 * 1000).toISOString();
+    const expiredReset = new Date(start - 1000).toISOString();
+
+    const actor = createBddApi(context).user({
+      orgId: `org_claude_model_windows_${randomUUID()}`,
+    });
+    createRouteMocks(context).clerk.session(
+      actor.userId,
+      actor.orgId,
+      actor.orgRole,
+    );
+    mockClaudeCodeTokenEndpoint({
+      accountEmail: actor.email,
+      organizationName: `Workspace ${randomUUID()}`,
+    });
+
+    let includeModelWindows = true;
+    let claudeUsageCalls = 0;
+    server.use(
+      http.get("https://api.anthropic.com/api/oauth/usage", () => {
+        claudeUsageCalls += 1;
+        return HttpResponse.json({
+          five_hour: { utilization: 8, resets_at: fiveHourReset },
+          seven_day: { utilization: 36, resets_at: weeklyReset },
+          limits: includeModelWindows
+            ? [
+                {
+                  kind: "session",
+                  group: "session",
+                  percent: 8,
+                  resets_at: fiveHourReset,
+                  is_active: true,
+                },
+                {
+                  kind: "weekly_all",
+                  group: "weekly",
+                  percent: 36,
+                  resets_at: weeklyReset,
+                  is_active: true,
+                },
+                {
+                  kind: "extra_usage",
+                  scope: "organization",
+                  percent: "n/a",
+                  resets_at: 1_900_000_000,
+                },
+                {
+                  kind: "weekly_scoped",
+                  group: "weekly",
+                  percent: null,
+                  is_active: false,
+                  resets_at: fableReset,
+                  scope: { model: { id: null, display_name: "Fable" } },
+                },
+                {
+                  kind: "weekly_scoped",
+                  group: "weekly",
+                  percent: 65,
+                  is_active: false,
+                  resets_at: fableReset,
+                  scope: { model: { id: null, display_name: "Fable" } },
+                },
+                {
+                  kind: "weekly_scoped",
+                  group: "weekly",
+                  percent: 90,
+                  is_active: false,
+                  resets_at: fableReset,
+                  scope: { model: { id: null, display_name: "Fable" } },
+                },
+                {
+                  kind: "weekly_scoped",
+                  group: "weekly",
+                  percent: 50,
+                  is_active: true,
+                  resets_at: expiredReset,
+                  scope: {
+                    model: { id: "expired-model", display_name: "Old" },
+                  },
+                },
+              ]
+            : [],
+        });
+      }),
+    );
+
+    await accept(
+      app()(personalModelProvidersMainContract).upsert({
+        headers,
+        body: {
+          type: "claude-code-oauth-token",
+          secret: `sk-ant-oat-${randomUUID()}`,
+        },
+      }),
+      [201],
+    );
+
+    // 1. Live read skips unrecognized heterogeneous limits[] entries, parses
+    //    Fable even when `is_active: false` and `scope.model.id: null`, prefers
+    //    measured over reset-only duplicates, and drops expired weekly_scoped rows.
+    const first = await firstSubscription();
+    expect(claudeUsageCalls).toBe(1);
+    expect(first?.subscriptionUsage).toStrictEqual({
+      fiveHour: {
+        usedPercent: 8,
+        remainingPercent: 92,
+        resetAt: fiveHourReset,
+        windowSeconds: 18_000,
+      },
+      weekly: {
+        usedPercent: 36,
+        remainingPercent: 64,
+        resetAt: weeklyReset,
+        windowSeconds: 604_800,
+      },
+      modelWindows: [
+        {
+          key: "fable",
+          label: "Fable",
+          usedPercent: 65,
+          remainingPercent: 35,
+          resetAt: fableReset,
+          windowSeconds: 604_800,
+        },
+      ],
+    });
+
+    // 2. Within TTL and before Fable resets, cache serves modelWindows without refetching.
+    mockNow(start + 60 * 1000);
+    const cached = await firstSubscription();
+    expect(claudeUsageCalls).toBe(1);
+    expect(cached?.subscriptionUsage?.modelWindows).toStrictEqual(
+      first?.subscriptionUsage?.modelWindows,
+    );
+
+    // 3. Once Fable's reset passes (even within 5-minute TTL), cache refreshes and
+    //    omits `modelWindows` when upstream returns none.
+    includeModelWindows = false;
+    mockNow(Date.parse(fableReset) + 1);
+    const refreshed = await firstSubscription();
+    expect(claudeUsageCalls).toBe(2);
+    expect(refreshed?.subscriptionUsage).toStrictEqual({
+      fiveHour: {
+        usedPercent: 8,
+        remainingPercent: 92,
+        resetAt: fiveHourReset,
+        windowSeconds: 18_000,
+      },
+      weekly: {
+        usedPercent: 36,
+        remainingPercent: 64,
+        resetAt: weeklyReset,
+        windowSeconds: 604_800,
+      },
+    });
+    expect(refreshed?.subscriptionUsage).not.toHaveProperty("modelWindows");
+  });
+
+  it("falls back to limits[] session/weekly_all and carries exhausted modelWindows until reset", async () => {
+    const start = Date.UTC(2030, 0, 1, 12, 0, 0);
+    mockNow(start);
+    const fiveHourReset = new Date(start + 5 * HOUR_MS).toISOString();
+    const weeklyReset = new Date(start + 7 * DAY_MS).toISOString();
+    const fableReset = new Date(start + 2 * HOUR_MS).toISOString();
+    const expiredReset = new Date(start - 1000).toISOString();
+
+    const actor = createBddApi(context).user({
+      orgId: `org_claude_model_carry_${randomUUID()}`,
+    });
+    createRouteMocks(context).clerk.session(
+      actor.userId,
+      actor.orgId,
+      actor.orgRole,
+    );
+    mockClaudeCodeTokenEndpoint({
+      accountEmail: actor.email,
+      organizationName: `Workspace ${randomUUID()}`,
+    });
+
+    let reads = 0;
+    server.use(
+      http.get("https://api.anthropic.com/api/oauth/usage", () => {
+        reads += 1;
+        if (reads === 1) {
+          return HttpResponse.json({
+            limits: [
+              {
+                kind: "session",
+                scope: "account",
+                percent: 12,
+                resets_at: fiveHourReset,
+                is_active: true,
+              },
+              {
+                kind: "weekly_all",
+                scope: "organization",
+                percent: 40,
+                resets_at: weeklyReset,
+                is_active: true,
+              },
+              {
+                kind: "weekly_scoped",
+                percent: 50,
+                is_active: true,
+                resets_at: expiredReset,
+                scope: {
+                  model: {
+                    id: "claude-fable",
+                    display_name: "Fable Expired",
+                  },
+                },
+              },
+              {
+                kind: "weekly_scoped",
+                percent: null,
+                is_active: false,
+                resets_at: fableReset,
+                scope: {
+                  model: {
+                    id: "claude-fable",
+                    display_name: "Fable Legacy",
+                  },
+                },
+              },
+              {
+                kind: "weekly_scoped",
+                percent: 100,
+                is_active: false,
+                resets_at: fableReset,
+                scope: { model: { id: "claude-fable", display_name: "Fable" } },
+              },
+            ],
+          });
+        }
+        return HttpResponse.json({
+          five_hour: { utilization: 15, resets_at: fiveHourReset },
+          seven_day: { utilization: 42, resets_at: weeklyReset },
+          limits: [],
+        });
+      }),
+    );
+
+    await accept(
+      app()(personalModelProvidersMainContract).upsert({
+        headers,
+        body: {
+          type: "claude-code-oauth-token",
+          secret: `sk-ant-oat-${randomUUID()}`,
+        },
+      }),
+      [201],
+    );
+
+    const first = await firstSubscription();
+    expect(first?.subscriptionUsage).toStrictEqual({
+      fiveHour: {
+        usedPercent: 12,
+        remainingPercent: 88,
+        resetAt: fiveHourReset,
+        windowSeconds: 18_000,
+      },
+      weekly: {
+        usedPercent: 40,
+        remainingPercent: 60,
+        resetAt: weeklyReset,
+        windowSeconds: 604_800,
+      },
+      modelWindows: [
+        {
+          key: "claude-fable",
+          label: "Fable",
+          usedPercent: 100,
+          remainingPercent: 0,
+          resetAt: fableReset,
+          windowSeconds: 604_800,
+        },
+      ],
+    });
+
+    // Forced refresh before reset with partial empty limits[] preserves exhausted Fable.
+    mockNow(start + 1000);
+    const carried = await firstSubscription(true);
+    expect(carried?.subscriptionUsage).toMatchObject({
+      fiveHour: { remainingPercent: 85 },
+      weekly: { remainingPercent: 58 },
+      modelWindows: [
+        {
+          key: "claude-fable",
+          label: "Fable",
+          usedPercent: 100,
+          remainingPercent: 0,
+          resetAt: fableReset,
+        },
+      ],
+    });
+
+    // Once reset time passes, carried exhausted Fable expires cleanly.
+    mockNow(Date.parse(fableReset) + 1);
+    const expired = await firstSubscription();
+    expect(reads).toBe(3);
+    expect(expired?.subscriptionUsage).not.toHaveProperty("modelWindows");
+  });
 });

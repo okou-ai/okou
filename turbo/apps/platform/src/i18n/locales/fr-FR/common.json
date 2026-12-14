@@ -5155,6 +5155,7 @@
         "label": "Utilisation des abonnements",
         "limitReached": "Limite atteinte",
         "lowUsage": "Utilisation des abonnements : moins de 20 % restants",
+        "modelWeeklyLimit": "Limite hebdomadaire {{model}}",
         "resetTimeUnavailable": "Réinitialisation du temps indisponible",
         "usage": "Utilisation de {{provider}}",
         "usageRemaining": "Il reste {{provider}} {{window}}",
@@ -5383,9 +5384,12 @@
         "status": {
           "connected": "Connecté",
           "fiveHour": "5h",
+          "fiveHourShort": "5h",
           "left": "{{percent}} restant",
+          "modelWeekly": "{{model}} hebdo",
           "stale": "Attention",
-          "week": "Semaine"
+          "week": "Semaine",
+          "weekShort": "S"
         },
         "useAccount": "Utiliser"
       },

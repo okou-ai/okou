@@ -15319,9 +15319,22 @@ data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsageWeekly(
 )
 
 @Serializable
+data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsageModelWindowsItem(
+    val `usedPercent`: Double?,
+    val `remainingPercent`: Double?,
+    val `resetAt`: String?,
+    val `windowSeconds`: Double?,
+    val `key`: String,
+    val `label`: String,
+)
+
+@Serializable
 data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsage(
     val `fiveHour`: RecoverySubscriptionsSubscriptionsItemSubscriptionUsageFiveHour?,
     val `weekly`: RecoverySubscriptionsSubscriptionsItemSubscriptionUsageWeekly?,
+    val `modelWindows`:
+        List<RecoverySubscriptionsSubscriptionsItemSubscriptionUsageModelWindowsItem>? =
+        null,
 )
 
 @Serializable

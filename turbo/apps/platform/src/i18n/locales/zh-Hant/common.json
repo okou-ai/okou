@@ -5065,6 +5065,7 @@
         "label": "訂閱用量",
         "limitReached": "額度已用盡",
         "lowUsage": "訂閱用量：剩餘額度低於 20%",
+        "modelWeeklyLimit": "{{model}} 每週額度",
         "resetTimeUnavailable": "重置時間不可用",
         "usage": "{{provider}}用量",
         "usageRemaining": "{{provider}}{{window}}剩餘用量",
@@ -5293,9 +5294,12 @@
         "status": {
           "connected": "已連線",
           "fiveHour": "5 小時",
+          "fiveHourShort": "5h",
           "left": "剩餘 {{percent}}",
+          "modelWeekly": "{{model}} 每週",
           "stale": "需處理",
-          "week": "本週"
+          "week": "本週",
+          "weekShort": "週"
         },
         "useAccount": "使用"
       },

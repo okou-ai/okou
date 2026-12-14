@@ -5,9 +5,15 @@ export interface SubscriptionUsageWindowMetadata {
   readonly windowSeconds: number | null;
 }
 
+export interface SubscriptionModelUsageWindowMetadata extends SubscriptionUsageWindowMetadata {
+  readonly key: string;
+  readonly label: string;
+}
+
 export interface SubscriptionUsageMetadata {
   readonly fiveHour: SubscriptionUsageWindowMetadata | null;
   readonly weekly: SubscriptionUsageWindowMetadata | null;
+  readonly modelWindows?: readonly SubscriptionModelUsageWindowMetadata[];
 }
 
 export interface SubscriptionCreditsMetadata {

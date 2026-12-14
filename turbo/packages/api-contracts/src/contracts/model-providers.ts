@@ -105,9 +105,18 @@ export const modelProviderSubscriptionUsageWindowSchema = object({
   windowSeconds: number().nullable(),
 });
 
+export const modelProviderSubscriptionModelUsageWindowSchema =
+  modelProviderSubscriptionUsageWindowSchema.extend({
+    key: string().min(1),
+    label: string().min(1),
+  });
+
 export const modelProviderSubscriptionUsageSchema = object({
   fiveHour: modelProviderSubscriptionUsageWindowSchema.nullable(),
   weekly: modelProviderSubscriptionUsageWindowSchema.nullable(),
+  modelWindows: array(
+    modelProviderSubscriptionModelUsageWindowSchema,
+  ).optional(),
 });
 
 export const modelProviderSubscriptionCreditsSchema = object({

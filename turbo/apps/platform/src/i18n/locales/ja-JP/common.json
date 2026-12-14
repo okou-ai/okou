@@ -5065,6 +5065,7 @@
         "label": "サブスクリプションの使用状況",
         "limitReached": "上限に達しました",
         "lowUsage": "サブスクリプションの使用状況：残り20%未満",
+        "modelWeeklyLimit": "{{model}} 週間上限",
         "resetTimeUnavailable": "リセット時間は利用不可",
         "usage": "{{provider}}の使用量",
         "usageRemaining": "{{provider}} {{window}} 残り",
@@ -5293,9 +5294,12 @@
         "status": {
           "connected": "接続済み",
           "fiveHour": "5時間",
+          "fiveHourShort": "5h",
           "left": "{{percent}} 残り",
+          "modelWeekly": "{{model}} 週間",
           "stale": "注意",
-          "week": "週"
+          "week": "週",
+          "weekShort": "週"
         },
         "useAccount": "使用"
       },

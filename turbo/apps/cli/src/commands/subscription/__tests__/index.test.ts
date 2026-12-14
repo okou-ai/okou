@@ -259,4 +259,73 @@ describe("okou subscription", () => {
     expect(output()).toContain("Subscriptions: 0");
     expect(output()).toContain("Connect a subscription in Settings > Models");
   });
+
+  it("outputs Claude model-scoped weekly windows in JSON and plain-text list/show", async () => {
+    const claude = account("10000000-0000-4000-8000-000000000005", {
+      type: "claude-code-oauth-token",
+      framework: "claude-code",
+      subscriptionResetSupported: false,
+      subscriptionResetCredits: null,
+      subscriptionUsage: {
+        fiveHour: {
+          usedPercent: 8,
+          remainingPercent: 92,
+          resetAt: "2026-10-05T22:00:00.000Z",
+          windowSeconds: 18_000,
+        },
+        weekly: {
+          usedPercent: 36,
+          remainingPercent: 64,
+          resetAt: "2026-10-10T00:00:00.000Z",
+          windowSeconds: 604_800,
+        },
+        modelWindows: [
+          {
+            key: "fable",
+            label: "Fable",
+            usedPercent: 65,
+            remainingPercent: 35,
+            resetAt: "2026-10-10T00:00:00.000Z",
+            windowSeconds: 604_800,
+          },
+        ],
+      },
+    });
+    server.use(
+      http.get("http://localhost:3000/api/me/model-providers", () => {
+        return HttpResponse.json({ modelProviders: [claude] });
+      }),
+      http.get(
+        `http://localhost:3000/api/me/subscriptions/${claude.id}`,
+        () => {
+          return HttpResponse.json(claude);
+        },
+      ),
+    );
+
+    await subscriptionCommand.parseAsync(["node", "okou", "list", "--json"]);
+    const json = JSON.parse(output());
+    expect(json.subscriptions[0].usage.modelWindows).toStrictEqual([
+      {
+        key: "fable",
+        label: "Fable",
+        usedPercent: 65,
+        remainingPercent: 35,
+        resetAt: "2026-10-10T00:00:00.000Z",
+        windowSeconds: 604_800,
+      },
+    ]);
+
+    log.mockClear();
+    await subscriptionCommand.parseAsync(["node", "okou", "list"]);
+    expect(output()).toContain(
+      "Fable (weekly): used 65%, remaining 35%; reset 2026-10-10T00:00:00.000Z",
+    );
+
+    log.mockClear();
+    await subscriptionCommand.parseAsync(["node", "okou", "show", claude.id]);
+    expect(output()).toContain(
+      "Fable (weekly): used 65%, remaining 35%; reset 2026-10-10T00:00:00.000Z",
+    );
+  });
 });
