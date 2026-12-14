@@ -96,6 +96,7 @@ export function createSharedThreadRichContentSignals(
     const trees = new Map<number, Root>();
     for (const message of messages) {
       const tree = parseMarkdownTree(message.content, {
+        workflowRecap: message.role === "assistant" ? "shared" : undefined,
         math: true,
         mermaid: true,
         footnotes,

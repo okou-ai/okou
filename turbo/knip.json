@@ -14,7 +14,6 @@
         "src/**/*.{test,spec}.ts"
       ],
       "project": ["src/**/*.ts"],
-      "ignoreDependencies": ["yaml"],
       "ignoreBinaries": ["agent-browser", "ffmpeg", "ffprobe"],
       "tsup": {
         "config": ["tsup.config.ts"]

@@ -26,6 +26,7 @@ export interface WorkflowRow {
   readonly visibility: "public" | "private";
   readonly organizationRole: "viewer" | "editor";
   readonly instruction: string | null;
+  readonly recap: (typeof workflows.$inferSelect)["recap"];
   readonly attachments: WorkflowAttachments | null;
   readonly contentBundle: (typeof workflows.$inferSelect)["contentBundle"];
   readonly ownerUserId: string;

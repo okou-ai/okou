@@ -6809,6 +6809,12 @@
       "openPrivateCopy": "開啟私有副本",
       "overridden": "已使用你的私有版本",
       "overrideHelp": "/{{name}} 使用你的私有副本。你正在查看共用定義。",
+      "recapChanged": "工作流程已變更，請重試。",
+      "recapFailed": "無法產生摘要，請重試。",
+      "recapGenerate": "產生摘要",
+      "recapGenerating": "正在產生摘要…",
+      "recapRegenerate": "重新產生摘要",
+      "recapUnsaved": "請先儲存或捨棄變更。",
       "sharedWith": "與 {{workspace}} 共用",
       "usedFor": "用於 /{{name}}"
     }

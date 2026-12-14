@@ -6924,6 +6924,12 @@
       "openPrivateCopy": "Apri copia privata",
       "overridden": "Sostituito per te",
       "overrideHelp": "/{{name}} usa la tua copia privata. Stai visualizzando la definizione condivisa.",
+      "recapChanged": "Il flusso di lavoro è cambiato. Riprova.",
+      "recapFailed": "Impossibile generare il riepilogo. Riprova.",
+      "recapGenerate": "Genera riepilogo",
+      "recapGenerating": "Generazione in corso…",
+      "recapRegenerate": "Rigenera riepilogo",
+      "recapUnsaved": "Prima salva o annulla le modifiche.",
       "sharedWith": "Condiviso con {{workspace}}",
       "usedFor": "Usato per /{{name}}"
     }

@@ -1,3 +1,4 @@
+import { readWorkflowRecapFile } from "./recap";
 import { Command } from "commander";
 import chalk from "chalk";
 import { readFileSync } from "node:fs";
@@ -19,6 +20,10 @@ export const editCommand = new Command()
   .option(
     "--dir <path>",
     "Path to a directory of supplementary files (SKILL.md is not allowed)",
+  )
+  .option(
+    "--recap-file <path>",
+    "YAML or JSON recap with icon, steps and outputs for the saved definition",
   )
   .option("--display-name <name>", "New display name")
   .option("--description <text>", "New description")
@@ -44,6 +49,7 @@ Notes:
         options: {
           instruction?: string;
           instructionFile?: string;
+          recapFile?: string;
           dir?: string;
           displayName?: string;
           description?: string;
@@ -84,6 +90,7 @@ Notes:
         const workflow = await updateWorkflow(workflowId, {
           instruction,
           files,
+          ...readWorkflowRecapFile(options.recapFile),
           displayName: options.displayName,
           description: options.description,
         });

@@ -105,6 +105,9 @@ import {
 } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
+import { WorkflowRecapView } from "../components/workflow-recap-card.tsx";
 import { currentLocale, i18n } from "../../i18n/index.ts";
 import { ApiError } from "../../lib/api-error.ts";
 import { user$ } from "../../signals/auth.ts";
@@ -156,6 +159,7 @@ import {
   setWorkflowAutomationCreateDialog$,
   scrollTargetedWorkflowAutomationIntoViewRef$,
   saveWorkflowAutomation$,
+  regenerateWorkflowRecap$,
   updateWorkflow$,
   workflowActionDialog$,
   setWorkflowAutomationPickerCategory$,
@@ -1488,6 +1492,95 @@ function WorkflowMetadataForm({
   );
 }
 
+function WorkflowRecapSection({
+  detail,
+}: {
+  readonly detail: WorkflowDetailResponse;
+}) {
+  const enabled =
+    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.WorkflowRecap];
+  const canEdit = useWorkflowCanEdit(detail);
+  const draft = useGet(workflowFileDraft$);
+  const pageSignal = useGet(pageSignal$);
+  const [status, generate] = useLoadableSet(regenerateWorkflowRecap$);
+  if (!enabled || detail.official) {
+    return null;
+  }
+  const dirty =
+    draft?.workflowId === detail.id && draft.content !== draft.sourceContent;
+  const loading = status.state === "loading";
+  return (
+    <>
+      {detail.recap && (
+        <WorkflowRecapView
+          card={{
+            version: 1,
+            name: detail.name,
+            displayName: detail.displayName,
+            recap: detail.recap,
+          }}
+          source="detail"
+        />
+      )}
+      {canEdit && (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {dirty ? (
+            <span className="text-sm text-muted-foreground">
+              {i18n.t(($) => {
+                return $.workflows.workspace.recapUnsaved;
+              })}
+            </span>
+          ) : status.state === "hasError" ? (
+            <span role="alert" className="text-sm text-destructive">
+              {i18n.t(($) => {
+                return $.workflows.workspace.recapFailed;
+              })}
+            </span>
+          ) : (
+            status.state === "hasData" &&
+            status.data === 409 && (
+              <span role="status" className="text-sm text-muted-foreground">
+                {i18n.t(($) => {
+                  return $.workflows.workspace.recapChanged;
+                })}
+              </span>
+            )
+          )}
+          <Button
+            variant="neutral"
+            size="sm"
+            type="button"
+            disabled={dirty || loading}
+            onClick={() => {
+              detach(
+                generate(
+                  { id: detail.id, updatedAt: detail.updatedAt },
+                  pageSignal,
+                ),
+                Reason.DomCallback,
+                "generate workflow recap",
+              );
+            }}
+          >
+            {loading && <Loader2 size={14} className="animate-spin" />}
+            {loading
+              ? i18n.t(($) => {
+                  return $.workflows.workspace.recapGenerating;
+                })
+              : detail.recap
+                ? i18n.t(($) => {
+                    return $.workflows.workspace.recapRegenerate;
+                  })
+                : i18n.t(($) => {
+                    return $.workflows.workspace.recapGenerate;
+                  })}
+          </Button>
+        </div>
+      )}
+    </>
+  );
+}
+
 function WorkflowInstructionsTab({
   detail,
 }: {
@@ -1495,6 +1588,7 @@ function WorkflowInstructionsTab({
 }) {
   return (
     <div className="mx-auto flex max-w-[900px] flex-col gap-3">
+      <WorkflowRecapSection key={detail.id} detail={detail} />
       <div
         className={surfaceVariants({ className: "overflow-hidden px-5 pb-5" })}
       >

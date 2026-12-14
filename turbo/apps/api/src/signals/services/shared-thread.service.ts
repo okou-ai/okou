@@ -1,3 +1,7 @@
+import {
+  formatWorkflowRecap,
+  readWorkflowRecap,
+} from "@okouai/api-contracts/validators/workflow-recap";
 import type { SharedThreadAudience } from "@okouai/api-contracts/contracts/shared-thread-visibility";
 import { randomUUID } from "node:crypto";
 import type { SharedMessage } from "@okouai/api-contracts/contracts/shared-threads";
@@ -237,6 +241,8 @@ const prepareSharedThreadMessages$ = command(
       ) {
         continue;
       }
+      const card =
+        row.eventType === "output.message" ? readWorkflowRecap(content) : null;
       const runIndex = localIndex(row.runId, runIndices);
       if (projection?.segments) {
         segmentsByMessage.set(messages.length, projection.segments);
@@ -244,7 +250,14 @@ const prepareSharedThreadMessages$ = command(
       messages.push({
         messageIndex: messages.length,
         role: row.eventType === "output.message" ? "assistant" : "user",
-        content,
+        content: card
+          ? formatWorkflowRecap({
+              version: 1,
+              name: card.name,
+              displayName: card.displayName,
+              recap: card.recap,
+            })
+          : content,
         ...(attachments.length === 0 ? {} : { attachments }),
         ...(runIndex === undefined ? {} : { runIndex }),
       });

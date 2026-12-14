@@ -204,4 +204,39 @@ describe("okou workflow edit command", () => {
       );
     });
   });
+  it("submits the recap with the workflow in one request", async () => {
+    const path = join(workflowDir, "recap.yaml");
+    writeFileSync(
+      path,
+      "icon: mail\nsteps:\n  - title: Review inbox\n    connectors: [gmail]\noutputs: [Drafts]\n",
+    );
+    let payload: unknown;
+    server.use(
+      http.patch(
+        "http://localhost:3000/api/workflows" + "/" + WORKFLOW_ID,
+        async ({ request }) => {
+          payload = await request.json();
+          return HttpResponse.json(detailResponse());
+        },
+      ),
+    );
+    await editCommand.parseAsync([
+      "node",
+      "cli",
+      WORKFLOW_ID,
+      "--instruction",
+      "Review inbox",
+      "--recap-file",
+      path,
+    ]);
+    expect(payload).toMatchObject({
+      instruction: "Review inbox",
+      recapOperationId: expect.any(String),
+      recap: {
+        icon: "mail",
+        steps: [{ title: "Review inbox", connectors: ["gmail"] }],
+        outputs: ["Drafts"],
+      },
+    });
+  });
 });

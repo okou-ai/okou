@@ -54,6 +54,15 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { waitUntil } from "../context/wait-until";
+import { publishChatThreadMessageCreated$ } from "../services/chat-event-publication.service";
+import { regenerateWorkflowRecap$ } from "../services/workflow-recap-generation.service";
+import {
+  workflowRecapEnabled$,
+  prepareRecapWrite$,
+  recapWriteCtes,
+  recapNotSent,
+  type RecapDestination,
+} from "../services/workflow-recap.service";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
 import { publishChatThreadWorkflowsChangedSafely } from "../external/realtime";
@@ -242,6 +251,7 @@ export interface WorkflowCreationInput {
   readonly orgId: string;
   readonly member: WorkflowMember;
   readonly body: WorkflowCreateRequest;
+  readonly recapTarget?: RecapDestination;
   readonly visibility: "public" | "private";
   /** Set only by the skill import, for the tool the skill came from. */
   readonly importSource?: WorkflowImportSource | null;
@@ -259,6 +269,7 @@ function workflowCreationRowValues(
     name: body.name,
     visibility,
     instruction: body.instruction ?? null,
+    recap: body.recap ?? null,
     ownerUserId: member.userId,
     displayName: body.displayName ?? null,
     description: body.description ?? null,
@@ -388,6 +399,9 @@ function workflowCreationSource(
       instruction: sql`${sql.param(v.instruction, workflows.instruction)}`
         .mapWith(nullableDriverValueDecoder(workflows.instruction))
         .as("instruction"),
+      recap: sql`${sql.param(v.recap, workflows.recap)}`
+        .mapWith(nullableDriverValueDecoder(workflows.recap))
+        .as("recap"),
       attachments: sql`${sql.param(args.attachments, workflows.attachments)}`
         .mapWith(nullableDriverValueDecoder(workflows.attachments))
         .as("attachments"),
@@ -447,7 +461,10 @@ const commitPreparedWorkflow$ = command(
         .insert(workflows)
         .select(
           workflowCreationSource(args, currentTime, sql`${candidate}`).where(
-            notExists(db.select({ id: slug.id }).from(slug)),
+            and(
+              notExists(db.select({ id: slug.id }).from(slug)),
+              recapNotSent(args.recapTarget ?? null),
+            ),
           ),
         )
         .returning({ id: workflows.id }),
@@ -497,7 +514,20 @@ const commitPreparedWorkflow$ = command(
       );
     signal.throwIfAborted();
     const [result] = await db
-      .with(slug, thread, candidate, created, restored, linked)
+      .with(
+        slug,
+        thread,
+        candidate,
+        created,
+        restored,
+        linked,
+        ...recapWriteCtes(
+          db,
+          args.recapTarget ?? null,
+          sql`${created}`,
+          workflowCreationRowValues(args, currentTime),
+        ),
+      )
       .select({
         slugExists: exists(db.select({ id: slug.id }).from(slug)).mapWith(
           pgBooleanDecoder,
@@ -647,12 +677,18 @@ const createWorkflowInner$ = command(
     if (!bodyResult.ok) {
       return bodyResult.response;
     }
+    const { recap, recapTarget } = await set(
+      prepareRecapWrite$,
+      bodyResult.data,
+      signal,
+    );
     const inserted = await set(
       createWorkflowRecord$,
       {
         orgId: auth.orgId,
         member,
-        body: bodyResult.data,
+        body: { ...bodyResult.data, recap },
+        recapTarget,
         visibility: bodyResult.data.visibility ?? "private",
       },
       signal,
@@ -677,6 +713,9 @@ const createWorkflowInner$ = command(
       workflow: visible.workflow,
       member,
     });
+    if (recapTarget) {
+      await set(publishChatThreadMessageCreated$, recapTarget, signal);
+    }
     await publishCreatedWorkflow(auth.userId, inserted.chatThreadId, signal);
     return { status: 201 as const, body: summary };
   },
@@ -757,6 +796,57 @@ const getWorkflowDetailInner$ = command(
   },
 );
 
+const regenerateRecapInner$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    const auth = get(organizationAuthContext$);
+    const member = memberFromAuth(auth);
+    const { workflowId } = get(
+      pathParamsOf(workflowsDetailContract.regenerateRecap),
+    );
+    const body = await get(
+      bodyResultOf(workflowsDetailContract.regenerateRecap),
+    );
+    signal.throwIfAborted();
+    if (!body.ok) {
+      return body.response;
+    }
+    if (!(await get(workflowRecapEnabled$))) {
+      return workflowNotFound(workflowId);
+    }
+    const visible = await set(
+      loadVisibleWorkflowById$,
+      { orgId: auth.orgId, member, workflowId },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!visible) {
+      return workflowNotFound(workflowId);
+    }
+    if (
+      visible.workflow.officialDefinitionName !== null ||
+      !canEditWorkflow(visible.workflow, member)
+    ) {
+      return forbidden(
+        "Only the owner or a shared editor can regenerate a workflow recap",
+      );
+    }
+    const stale = "The workflow changed. Refresh and try again.";
+    if (
+      visible.workflow.updatedAt.toISOString() !== body.data.expectedUpdatedAt
+    ) {
+      return conflict(stale);
+    }
+    const result = await set(regenerateWorkflowRecap$, visible, signal);
+    if (result.kind === "conflict") {
+      return conflict(stale);
+    }
+    if (result.kind === "unavailable") {
+      return providerUnavailable("Could not generate the recap. Try again.");
+    }
+    return { status: 200 as const, body: result.recap };
+  },
+);
+
 const updateWorkflowInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
@@ -818,13 +908,19 @@ const updateWorkflowInner$ = command(
       }
     }
 
+    const { recap, recapTarget } = await set(
+      prepareRecapWrite$,
+      bodyResult.data,
+      signal,
+    );
     const update = await settle(
       set(
         updateWorkflow$,
         {
           workflow: visible.workflow,
           observedXmin: visible.observedXmin,
-          body: bodyResult.data,
+          body: { ...bodyResult.data, recap },
+          recapTarget,
           updatedByUserId: auth.userId,
           member,
         },
@@ -1618,6 +1714,10 @@ export const workflowsRoutes: readonly RouteEntry[] = [
   {
     route: workflowsDetailContract.get,
     handler: authRoute(workflowReadAuth, getWorkflowDetailInner$),
+  },
+  {
+    route: workflowsDetailContract.regenerateRecap,
+    handler: authRoute(workflowWriteAuth, regenerateRecapInner$),
   },
   {
     route: workflowsDetailContract.update,

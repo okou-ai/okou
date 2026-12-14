@@ -6924,6 +6924,12 @@
       "openPrivateCopy": "Ouvrir la copie privée",
       "overridden": "Remplacé pour vous",
       "overrideHelp": "/{{name}} utilise votre copie privée. Vous consultez la définition partagée.",
+      "recapChanged": "Le workflow a changé. Réessayez.",
+      "recapFailed": "Impossible de générer le résumé. Réessayez.",
+      "recapGenerate": "Générer un résumé",
+      "recapGenerating": "Génération du résumé…",
+      "recapRegenerate": "Régénérer le résumé",
+      "recapUnsaved": "Enregistrez ou annulez d’abord vos modifications.",
       "sharedWith": "Partagé avec {{workspace}}",
       "usedFor": "Utilisé pour /{{name}}"
     }

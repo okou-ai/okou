@@ -989,6 +989,7 @@ interface EventTree extends EventBodyIdentity {
 }
 
 interface RichEventTreePlan {
+  readonly assistant: boolean;
   readonly eventId: string;
   readonly body: EventBodyIdentity;
   readonly treeSource: string;
@@ -1027,6 +1028,7 @@ function createEventTreeParser(registries: EventTreeRegistries) {
         );
       }
       const tree = parseMarkdownTree(plan.treeSource, {
+        workflowRecap: plan.assistant ? "chat" : undefined,
         math: true,
         mermaid: true,
         footnotes: plan.body.footnotesEnabled,
@@ -1108,7 +1110,12 @@ function planEventTreeUpdates(
     // deduplicates concurrent ensures for the same body.
     next.set(eventId, { ...body, tree: plainTree ?? undefined });
     if (plainTree === null) {
-      richPlans.push({ eventId, body, ...plan });
+      richPlans.push({
+        eventId,
+        body,
+        assistant: event.eventType === "output.message",
+        ...plan,
+      });
     }
   }
   return { next, richPlans };

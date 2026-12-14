@@ -153,6 +153,11 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.WorkflowRecap]: {
+    maintainer: "bingjie@okou.ai",
+    description: "Generate and display workflow recap cards.",
+    enabled: false,
+  },
   [FeatureSwitchKey.MarkdownFootnotes]: {
     maintainer: "bingjie@okou.ai",
     description:

@@ -18,22 +18,20 @@ import {
   retireWorkflowAttachmentSql,
 } from "./workflow-attachment-cleanup.service";
 
+import { publishChatThreadMessageCreated$ } from "./chat-event-publication.service";
+import {
+  recapWriteCtes,
+  recapNotSent,
+  type RecapDestination,
+} from "./workflow-recap.service";
+
 interface UpdateWorkflowInput {
+  readonly recapTarget?: RecapDestination;
   readonly workflow: WorkflowRow;
   readonly observedXmin: string;
   readonly body: WorkflowUpdateRequest;
   readonly updatedByUserId: string;
   readonly member: WorkflowMember;
-}
-
-function replacedWorkflowAttachments(
-  current: WorkflowRow["attachments"],
-  prepared: PreparedWorkflowAttachments | null,
-) {
-  return prepared !== null &&
-    JSON.stringify(prepared.attachments) !== JSON.stringify(current)
-    ? current
-    : null;
 }
 
 const prepareWorkflowUpdateContent$ = command(
@@ -85,6 +83,28 @@ const prepareWorkflowUpdateContent$ = command(
   },
 );
 
+function recapForUpdate(
+  args: UpdateWorkflowInput,
+  prepared: PreparedWorkflowAttachments | null,
+) {
+  const { body, workflow } = args;
+  const filesChanged =
+    prepared !== null &&
+    JSON.stringify(prepared.attachments) !==
+      JSON.stringify(workflow.attachments);
+  const changed =
+    (body.instruction !== undefined &&
+      body.instruction !== workflow.instruction) ||
+    filesChanged;
+  const recap = changed ? (body.recap ?? null) : workflow.recap;
+  const target = changed && recap ? (args.recapTarget ?? null) : null;
+  return {
+    recap,
+    target,
+    retiredAttachments: filesChanged ? workflow.attachments : null,
+  };
+}
+
 export const updateWorkflow$ = command(
   async (
     { set },
@@ -103,6 +123,10 @@ export const updateWorkflow$ = command(
       args,
       signal,
     );
+    const { recap, target, retiredAttachments } = recapForUpdate(
+      args,
+      prepared,
+    );
     const db = set(writeDb$);
     const candidateId = prepared?.cleanupJobId ?? null;
     const candidate = db
@@ -112,6 +136,7 @@ export const updateWorkflow$ = command(
       db
         .update(workflows)
         .set({
+          recap,
           ...(body.name !== undefined && { name: body.name }),
           ...(body.displayName !== undefined && {
             displayName: body.displayName,
@@ -130,6 +155,7 @@ export const updateWorkflow$ = command(
         .where(
           and(
             eq(workflows.id, workflow.id),
+            recapNotSent(target),
             eq(workflows.orgId, workflow.orgId),
             eq(workflows.ownerUserId, workflow.ownerUserId),
             eq(workflows.visibility, workflow.visibility),
@@ -160,7 +186,7 @@ export const updateWorkflow$ = command(
           userId: workflow.ownerUserId,
           workflowId: workflow.id,
         },
-        replacedWorkflowAttachments(workflow.attachments, prepared),
+        retiredAttachments,
         exists(db.select({ id: updated.id }).from(updated)),
       ),
     );
@@ -173,10 +199,27 @@ export const updateWorkflow$ = command(
         ),
       );
     const rows = await db
-      .with(candidate, updated, retired, restored)
+      .with(
+        candidate,
+        updated,
+        retired,
+        restored,
+        ...recapWriteCtes(db, target, sql`${updated}`, {
+          id: workflow.id,
+          name: body.name ?? workflow.name,
+          displayName:
+            body.displayName === undefined
+              ? workflow.displayName
+              : body.displayName,
+          recap,
+        }),
+      )
       .select({ id: updated.id })
       .from(updated);
     signal.throwIfAborted();
+    if (rows.length && target) {
+      await set(publishChatThreadMessageCreated$, target, signal);
+    }
     return rows.length === 1;
   },
 );

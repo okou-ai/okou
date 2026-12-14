@@ -832,6 +832,27 @@ export const currentWorkflowDetail$ = computed(
   },
 );
 
+export const regenerateWorkflowRecap$ = command(
+  async (
+    { get, set },
+    detail: Pick<WorkflowDetailResponse, "id" | "updatedAt">,
+    signal: AbortSignal,
+  ) => {
+    const client = get(apiClient$)(workflowsDetailContract);
+    const result = await accept(
+      client.regenerateRecap({
+        params: { workflowId: detail.id },
+        body: { expectedUpdatedAt: detail.updatedAt },
+        fetchOptions: { signal },
+      }),
+      [200, 409],
+    );
+    signal.throwIfAborted();
+    set(reloadWorkflows$);
+    return result.status;
+  },
+);
+
 export const updateWorkflow$ = command(
   async (
     { get, set },

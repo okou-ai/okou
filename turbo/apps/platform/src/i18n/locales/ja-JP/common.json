@@ -6809,6 +6809,12 @@
       "openPrivateCopy": "非公開コピーを開く",
       "overridden": "自分の非公開版を使用",
       "overrideHelp": "/{{name}} は自分の非公開コピーを使用します。現在表示しているのは共有定義です。",
+      "recapChanged": "ワークフローが変更されました。再試行してください。",
+      "recapFailed": "要約を生成できませんでした。再試行してください。",
+      "recapGenerate": "要約を生成",
+      "recapGenerating": "要約を生成中…",
+      "recapRegenerate": "要約を再生成",
+      "recapUnsaved": "先に変更を保存または破棄してください。",
       "sharedWith": "{{workspace}} と共有",
       "usedFor": "/{{name}} で使用"
     }

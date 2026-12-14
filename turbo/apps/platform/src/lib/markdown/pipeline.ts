@@ -1,3 +1,7 @@
+import {
+  readWorkflowRecap,
+  type WorkflowRecapCard,
+} from "@okouai/api-contracts/validators/workflow-recap";
 import type { Data, Element, ElementContent, Root, RootContent } from "hast";
 import { Marked, Renderer, type Token, type Tokens } from "marked";
 import markedFootnote from "marked-footnote";
@@ -29,6 +33,7 @@ import { rehypeRewriteHandle } from "./uiw-nodes.ts";
  */
 declare module "hast" {
   interface Data {
+    workflowRecap?: { card: WorkflowRecapCard; source: "chat" | "shared" };
     /** Set by `uiw-nodes`: the code a copy button copies. */
     copyCode?: string;
     /** A six-digit HEX RGB color shown by the adjacent preview marker. */
@@ -58,6 +63,7 @@ declare module "hast" {
 type MarkdownCard = NonNullable<Data["card"]>;
 
 interface MarkdownParseOptions {
+  readonly workflowRecap?: "chat" | "shared";
   /** Escape authored HTML tokens; code spans, fences and links keep their syntax. */
   readonly escapeHtml?: boolean;
   /** Recognize only explicit Agent-message math delimiters. */
@@ -682,6 +688,23 @@ export function parseMarkdownTree(
   source: string,
   options: MarkdownParseOptions,
 ): Root {
+  if (options.workflowRecap) {
+    const card = readWorkflowRecap(source);
+    if (card) {
+      return {
+        type: "root",
+        children: [
+          {
+            type: "element",
+            tagName: "div",
+            properties: {},
+            children: [],
+            data: { workflowRecap: { card, source: options.workflowRecap } },
+          },
+        ],
+      };
+    }
+  }
   const math = options.math ? createMarkdownMathContext() : undefined;
   const htmlBlocks = new Map<string, string>();
   // Tiptap registers editor-only tokenizers on the global marked instance.
