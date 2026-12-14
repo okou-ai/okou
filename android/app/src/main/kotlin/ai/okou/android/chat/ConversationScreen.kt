@@ -192,6 +192,7 @@ internal fun ConversationRoute(
     shareReplyId: String? = null,
     usageAuthorized: Boolean = true,
     debugRunLinksEnabled: Boolean = false,
+    htmlPreviewEnabled: Boolean = false,
     overlayDismissEpoch: Int = 0,
     recovery: @Composable (HistoryMessage) -> Unit = { ConversationFailureCard(it) },
 ) {
@@ -1335,7 +1336,7 @@ internal fun ConversationRoute(
                                                 CompositionLocalProvider(
                                                     LocalMarkdownTimeFormat provides
                                                         markdownTimeFormat,
-                                                    LocalBeforeMathResize provides
+                                                    LocalBeforeRichContentResize provides
                                                         beforeRichContentResize,
                                                 ) {
                                                     ConversationShareChoice(
@@ -1410,19 +1411,21 @@ internal fun ConversationRoute(
                                                         actionOrgId,
                                                         actionUserId,
                                                         mailLinkPresentation,
+                                                        htmlPreviewEnabled,
                                                     ) {
                                                         ConversationActionContext(
                                                             threadId = threadId,
                                                             orgId = actionOrgId,
                                                             userId = actionUserId,
                                                             mail = mailLinkPresentation,
+                                                            htmlPreviewEnabled = htmlPreviewEnabled,
                                                         )
                                                     }
                                                 CompositionLocalProvider(
                                                     LocalConversationCopy provides copyActions,
                                                     LocalMarkdownTimeFormat provides
                                                         markdownTimeFormat,
-                                                    LocalBeforeMathResize provides
+                                                    LocalBeforeRichContentResize provides
                                                         beforeRichContentResize,
                                                 ) {
                                                     val hasTurnActions =

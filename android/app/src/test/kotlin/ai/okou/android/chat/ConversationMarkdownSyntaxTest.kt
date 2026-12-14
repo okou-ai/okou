@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -396,6 +397,65 @@ class ConversationMarkdownSyntaxTest {
 
         val completed = compose.onNodeWithText("开始（预算草稿）*）后文").annotatedText()
         assertSpan(completed, "（预算草稿）*）") { it.fontWeight == FontWeight.Bold }
+    }
+
+    @Test
+    fun htmlPreviewWaitsForItsClosingFenceAndRespectsTheWorkspaceSwitch() {
+        val opening = "```html-preview\n<p>Sales</p>"
+        val complete = "$opening\n```\n\nMore details"
+        val text = mutableStateOf(opening)
+        val enabled = mutableStateOf(true)
+        val streaming = mutableStateOf(true)
+        compose.setContent {
+            OkouTheme(dark = false) {
+                HistoryMarkdown(
+                    source = text.value,
+                    style = MaterialTheme.typography.bodyLarge,
+                    artifacts = null,
+                    messageId = "reply",
+                    artifactTurnKey = "reply",
+                    requireUrlTerminator = streaming.value,
+                    actionContext =
+                        ConversationActionContext("thread", htmlPreviewEnabled = enabled.value),
+                    code =
+                        ConversationCodeBody(
+                            ConversationCodeActions(
+                                open = { _, _ -> },
+                                returning = null,
+                                restored = {},
+                                feedback = {},
+                            ),
+                            "reply",
+                            0,
+                            {},
+                        ),
+                )
+            }
+        }
+        val preview = "conversation_html_preview"
+        val placeholder = "conversation_html_placeholder"
+        val code = "conversation_code_card"
+        compose.onNodeWithTag(placeholder).assertIsDisplayed()
+        compose.onNodeWithTag(preview).assertDoesNotExist()
+        compose.onNodeWithTag(code).assertDoesNotExist()
+        compose.runOnIdle { text.value = complete }
+        compose.waitUntilExactlyOneExists(hasTestTag(preview), 5_000)
+        compose.onNodeWithText("More details").assertIsDisplayed()
+        compose.runOnIdle { enabled.value = false }
+        compose.waitUntilExactlyOneExists(hasTestTag(code), 5_000)
+        compose.onNodeWithTag(preview).assertDoesNotExist()
+        compose.runOnIdle {
+            enabled.value = true
+            text.value = opening
+        }
+        compose.waitUntilExactlyOneExists(hasTestTag(placeholder), 5_000)
+        compose.runOnIdle { streaming.value = false }
+        compose.waitUntilExactlyOneExists(hasTestTag(code), 5_000)
+        compose.onNodeWithTag(placeholder).assertDoesNotExist()
+        compose.runOnIdle { text.value = complete.replace("html-preview", "html") }
+        compose.waitUntilExactlyOneExists(hasText("More details"), 5_000)
+        compose.onNodeWithTag(code).assertIsDisplayed()
+        compose.onNodeWithTag(preview).assertDoesNotExist()
     }
 
     @Test

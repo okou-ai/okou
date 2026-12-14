@@ -20,7 +20,11 @@ struct ConversationRowProjection {
     let rows = timeline.rows(contents, items: window.items, latestRunID: history.latestRunID)
     var result: [ConversationCollectionRow] = []
     var previousImage: ChatMessage?
-    for row in rows {
+    let previews = models?.snapshot.switches?.isEnabled("markdownHtmlPreview") == true
+    for var row in rows {
+      if previews, let message = row.message, message.role == .assistant {
+        row.htmlPreviewEnabled = message.text.contains("html-preview")
+      }
       let image = Self.imageOnlyMessage(in: row)
       if let image, let previousImage,
         timeline.calendar.isDate(image.createdAt, inSameDayAs: previousImage.createdAt)

@@ -551,7 +551,7 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
                     WorkspaceFeatureSwitches(
                         readEnabled = {
                             if (failRead) throw ApiFailure.Network(IOException("offline"))
-                            setOf("_debug")
+                            setOf("_debug", "markdownHtmlPreview")
                         },
                     )
                 store.put("switches", switches)
@@ -587,7 +587,11 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
                 switches.read()
                 val populated = settings.uiState.first { it.conversationOptions.value != null }
                 assertEquals(
-                    ConversationSwitches(debug = true, usageSubscriptionTokens = false),
+                    ConversationSwitches(
+                        debug = true,
+                        usageSubscriptionTokens = false,
+                        markdownHtmlPreview = true,
+                    ),
                     populated.conversationOptions.value,
                 )
             } finally {

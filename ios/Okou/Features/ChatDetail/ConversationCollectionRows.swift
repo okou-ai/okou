@@ -6,6 +6,7 @@ import Textual
 struct ConversationCollectionRow: Equatable, Identifiable {
   let content: Content
   var animatesAvatar = false
+  var htmlPreviewEnabled = false
   /// The first message owns the visible row. Reading positions can still target any member.
   var imageContinuations: [ChatMessage] = []
   /// A share group keeps one selection target even when its user messages span midnight.
@@ -14,6 +15,7 @@ struct ConversationCollectionRow: Equatable, Identifiable {
   /// Avatar motion switches between `.animated` and `.still` inside the same fixed avatar frame.
   func hasSameMeasuredLayout(as other: Self) -> Bool {
     content == other.content && interiorDates == other.interiorDates
+      && htmlPreviewEnabled == other.htmlPreviewEnabled
       && imageContinuations == other.imageContinuations
   }
 

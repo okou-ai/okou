@@ -19,6 +19,7 @@ internal data class ConversationActionContext(
     val orgId: String? = null,
     val userId: String? = null,
     val mail: MailLinkPresentation? = null,
+    val htmlPreviewEnabled: Boolean = false,
 )
 
 internal data class MailLinkPresentation(

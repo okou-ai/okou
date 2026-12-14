@@ -294,6 +294,7 @@ internal fun SessionRoot(
                             }
                         },
                         debugRunLinksEnabled = switches?.debug == true,
+                        htmlPreviewEnabled = switches?.markdownHtmlPreview == true,
                         conversationDebugVisibility = { visible ->
                             ConversationDebugVisibility(settingsModel, visible)
                         },
