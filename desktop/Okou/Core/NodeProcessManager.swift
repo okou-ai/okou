@@ -124,7 +124,7 @@ public actor NodeProcessManager {
   public let isAvailable: Bool
   private let launcher: NodeLauncher?
   private let restartPolicy: NodeRestartPolicy
-  private var updateWaiter: CheckedContinuation<Void, Never>?
+  private var updateWaiter: CheckedContinuation<Bool, Never>?
   private var wanted = false
   private var process: (any NodeProcessHandle)?
   private var processGeneration = 0
@@ -190,19 +190,20 @@ public actor NodeProcessManager {
   }
 
   /// The bundled node keeps serving until it can atomically close admission.
-  public func waitForUpdateWindow() async {
-    guard wanted, process != nil, updateWaiter == nil, send(.prepareUpdate) else { return }
-    await withCheckedContinuation { updateWaiter = $0 }
+  public func waitForUpdateWindow() async -> Bool {
+    guard wanted, process != nil else { return true }
+    guard updateWaiter == nil, send(.prepareUpdate) else { return false }
+    return await withCheckedContinuation { updateWaiter = $0 }
   }
 
-  private func finishUpdateWait() {
-    updateWaiter?.resume()
+  private func finishUpdateWait(ready: Bool) {
+    updateWaiter?.resume(returning: ready)
     updateWaiter = nil
   }
 
   /// Sends GOAWAY, closes stdin, and waits for the node to drain and exit.
   public func stop() async {
-    finishUpdateWait()
+    finishUpdateWait(ready: false)
     wanted = false
     restartTask?.cancel()
     restartTask = nil
@@ -290,7 +291,7 @@ public actor NodeProcessManager {
     if updateWaiter != nil, let value = try? JSONDecoder().decode(JSONValue.self, from: line),
       value["type"].string == "updateReady"
     {
-      finishUpdateWait()
+      finishUpdateWait(ready: true)
       return
     }
     guard endpoint == nil,
@@ -302,7 +303,7 @@ public actor NodeProcessManager {
 
   private func handleExit(generation: Int) {
     guard generation == processGeneration, process != nil else { return }
-    finishUpdateWait()
+    finishUpdateWait(ready: false)
     process = nil
     let hadEndpoint = endpoint != nil
     endpoint = nil

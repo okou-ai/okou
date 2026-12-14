@@ -331,7 +331,7 @@ public actor HostRuntime {
     requestWorkspaceSync(generation: current, connection: connection)
     requestAccessSync(generation: current, connection: connection)
   }
-  public func waitForUpdateWindow() async {
+  public func waitForUpdateWindow() async -> Bool {
     await executor.node.waitForUpdateWindow()
   }
 

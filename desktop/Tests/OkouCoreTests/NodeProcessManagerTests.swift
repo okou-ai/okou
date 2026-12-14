@@ -7,6 +7,7 @@ import XCTest
 final class FakeNodeProcess: NodeProcessHandle, @unchecked Sendable {
   private let lock = NSLock()
   private var lines: [JSONValue] = []
+  private var rejectPrepare = false
   private var inputClosed = false
   private var terminated = false
   private let onOutputLine: @Sendable (Data) -> Void
@@ -20,8 +21,15 @@ final class FakeNodeProcess: NodeProcessHandle, @unchecked Sendable {
     self.onExit = onExit
   }
 
+  func rejectUpdateRequest() {
+    lock.withLock { rejectPrepare = true }
+  }
+
   func write(_ data: Data) throws {
     let value = try JSONDecoder().decode(JSONValue.self, from: data)
+    if value["type"].string == "prepareUpdate", lock.withLock({ rejectPrepare }) {
+      throw CocoaError(.fileWriteUnknown)
+    }
     lock.withLock { lines.append(value) }
   }
 
@@ -102,8 +110,7 @@ final class NodeProcessManagerTests: XCTestCase {
     _ = await manager.start()
     let node = try XCTUnwrap(recorder.processes.first)
     let update = Task {
-      await manager.waitForUpdateWindow()
-      await manager.stop()
+      if await manager.waitForUpdateWindow() { await manager.stop() }
     }
     await waitUntil { node.messageTypes.contains("prepareUpdate") }
     XCTAssertEqual(node.messageTypes.last, "prepareUpdate")
@@ -111,6 +118,18 @@ final class NodeProcessManagerTests: XCTestCase {
     node.updateReady()
     await update.value
     XCTAssertTrue(node.didCloseInput)
+  }
+
+  func testFailedPrepareCannotAuthorizeBackgroundUpdate() async throws {
+    let recorder = NodeLaunchRecorder()
+    let manager = makeManager(recorder)
+    _ = await manager.start()
+    let node = try XCTUnwrap(recorder.processes.first)
+    node.rejectUpdateRequest()
+    let ready = await manager.waitForUpdateWindow()
+    XCTAssertFalse(ready)
+    XCTAssertFalse(node.didCloseInput)
+    await manager.stop()
   }
 
   func testControlMessageEncodingMatchesNodeContract() throws {

@@ -268,42 +268,52 @@ pub(crate) async fn required(exe: &Path, minimum: &str) -> io::Result<()> {
 pub(crate) async fn supervise(exe: PathBuf, node: Arc<NodeContext>) -> io::Result<()> {
     let _lock = service_lock(&exe)?.ok_or_else(|| io::Error::other("Another updater is active"))?;
     let mut next = Instant::now();
-    let mut rollback: Option<Rollback> = None;
+    let mut rollback = None;
     let mut active: Option<Arc<Worker>> = None;
     loop {
-        let manual = remove(exe.with_file_name(REQUEST))?;
-        if manual || (enabled(&exe) && Instant::now() >= next) {
-            match install(
-                &exe,
-                &node.node_version(),
-                !manual,
-                None,
-                Some(&mut rollback),
-            )
-            .await
-            {
-                Ok(Some(worker)) => {
-                    tracing::info!(version = %worker.version, "Activating node worker");
-                    node.set_worker(Some(worker.clone()));
-                    active = Some(worker);
-                }
+        let candidate = next_worker(&exe, node.node_version(), &mut next, &mut rollback);
+        active = match &active {
+            Some(worker) => worker.replacement(candidate).await,
+            None => Some(candidate.await),
+        };
+        node.set_worker(active.clone());
+        if let Some(worker) = &active {
+            tracing::info!(version = %worker.version, "Activated node worker");
+        } else {
+            tracing::error!("Worker exited, restoring resident services");
+            if let Some(previous) = rollback.take() {
+                previous.restore(&exe)?;
+            }
+        }
+    }
+}
+
+// Keep the entire check (including slow downloads and the readiness probe)
+// interruptible until the synchronous rename and handoff.
+async fn next_worker(
+    exe: &Path,
+    current: String,
+    next: &mut Instant,
+    rollback: &mut Option<Rollback>,
+) -> Arc<Worker> {
+    loop {
+        let manual = match remove(exe.with_file_name(REQUEST)) {
+            Ok(requested) => requested,
+            Err(error) => {
+                tracing::warn!(%error, "Unable to consume manual update request");
+                false
+            }
+        };
+        if manual || (enabled(exe) && Instant::now() >= *next) {
+            let jitter = uuid::Uuid::new_v4().as_u128() % 1800;
+            *next = Instant::now() + Duration::from_secs(6 * 3600 + jitter as u64);
+            match install(exe, &current, !manual, None, Some(rollback)).await {
+                Ok(Some(worker)) => return worker,
                 Ok(None) => {}
                 Err(error) => tracing::warn!(%error, "Update failed, keeping current node"),
             }
-            let jitter = uuid::Uuid::new_v4().as_u128() % 1800;
-            next = Instant::now() + Duration::from_secs(6 * 3600 + jitter as u64);
         }
-        tokio::select! {
-            _ = sleep(Duration::from_secs(5)) => {}
-            _ = async { if let Some(worker) = &active { worker.closed().await } }, if active.is_some() => {
-                tracing::error!("Worker exited, restoring resident services");
-                node.set_worker(None);
-                active = None;
-                if let Some(previous) = rollback.take() {
-                    previous.restore(&exe)?;
-                }
-            }
-        }
+        sleep(Duration::from_secs(5)).await;
     }
 }
 

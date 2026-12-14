@@ -96,8 +96,14 @@ impl Worker {
         }))
     }
 
-    pub async fn closed(&self) {
-        self.mux.closed().await;
+    pub(crate) async fn replacement(
+        &self,
+        candidate: impl Future<Output = Arc<Self>>,
+    ) -> Option<Arc<Self>> {
+        tokio::select! {
+            _ = self.mux.closed() => None,
+            worker = candidate => Some(worker),
+        }
     }
 
     pub(super) async fn serve<S>(
@@ -207,4 +213,31 @@ async fn handle(
         node_id: Some(request.node_id),
     });
     services::serve_tunnel(stream, ctx, scope, link).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn lost_worker_interrupts_stalled_release_check() {
+        let (local, remote) = UnixStream::pair().unwrap();
+        let worker = Worker {
+            version: NODE_VERSION.to_owned(),
+            mux: MuxClient::new(local, CAPACITY),
+        };
+        let stalled = async move {
+            drop(remote);
+            std::future::pending().await
+        };
+        assert!(
+            timeout(
+                std::time::Duration::from_secs(2),
+                worker.replacement(stalled)
+            )
+            .await
+            .unwrap()
+            .is_none()
+        );
+    }
 }

@@ -633,8 +633,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     else { return }
     pendingUpdate = nil
     Task {
-      if !model.compatibility.required { await model.waitForUpdateWindow() }
+      if !model.compatibility.required {
+        let ready = await model.waitForUpdateWindow()
+        if !ready && !model.compatibility.required {
+          pendingUpdate = install
+          return
+        }
+      }
       guard !terminating else { return }
+      if model.compatibility.required {
+        guard let automaticUpdateVersion, model.compatibility.permitsUpdate(automaticUpdateVersion)
+        else {
+          model.upgradePhase = .failed("No update meeting the minimum version is available")
+          return
+        }
+      }
       updateInstalling = true
       if model.compatibility.required {
         await model.drainForUpgrade()
