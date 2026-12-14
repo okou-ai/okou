@@ -1,3 +1,7 @@
+import {
+  nodeSidebarEnabled$,
+  dashboardConnection$,
+} from "../../signals/remote-node.ts";
 import { networkQuality } from "@okouai/core/node-tunnel/network-quality";
 import { terminalEnabled$ } from "../../signals/remote-terminal.ts";
 import { RemoteSharingDialog } from "./remote-sharing.tsx";
@@ -1167,6 +1171,13 @@ function SharingLabel({
   );
 }
 
+function useDeviceHost(paired: RemoteDeviceConnection | undefined) {
+  const hosts = useLastLoadable(remoteHostStatus$);
+  return paired?.kind === "desktop" && hosts.state === "hasData"
+    ? hosts.data?.get(paired.id)
+    : undefined;
+}
+
 function DeviceStatus({
   device,
   paired,
@@ -1177,15 +1188,23 @@ function DeviceStatus({
   const { t } = useTranslation();
   const relative = useGet(relativeTimeFormat$);
   const date = useGet(monthDayTimeFormat$);
-  const hosts = useLastLoadable(remoteHostStatus$);
-  const host =
-    paired?.kind === "desktop" && hosts.state === "hasData"
-      ? hosts.data?.get(paired.id)
-      : undefined;
+  const host = useDeviceHost(paired);
+  const sidebar = useLastResolved(nodeSidebarEnabled$);
   const online = host?.status === "online";
   const lastSeen = host?.lastSeenAt ?? paired?.lastSeenAt;
+  if (sidebar && online) {
+    return (
+      <span className="col-start-1 row-start-1 size-2 translate-x-3.5 translate-y-3.5 rounded-full bg-emerald-500 ring-2 ring-background">
+        <span className="sr-only">
+          {t(($) => {
+            return $.remoteDevices.online;
+          })}
+        </span>
+      </span>
+    );
+  }
   const latency =
-    online && host.ablyLatencyMs !== undefined ? (
+    !sidebar && online && host.ablyLatencyMs !== undefined ? (
       <NetworkQuality ms={host.ablyLatencyMs} />
     ) : null;
   return (
@@ -1197,12 +1216,8 @@ function DeviceStatus({
           })}
         </span>
       )}
-      {device.supportsResources && host?.status !== "offline" ? (
-        <ResourcePreview
-          id={device.id}
-          name={device.displayName}
-          online={online}
-        >
+      {!sidebar && device.supportsResources && host?.status !== "offline" ? (
+        <ResourcePreview id={device.id} name={device.displayName}>
           {latency}
         </ResourcePreview>
       ) : (
@@ -1239,7 +1254,11 @@ export function DeviceIdentity({
         className,
       )}
     >
-      <Icon size={20} className="shrink-0" aria-hidden />
+      <Icon
+        size={20}
+        className="col-start-1 row-start-1 shrink-0"
+        aria-hidden
+      />
       <div className="flex min-w-0 items-center gap-2.5">
         <span
           className="min-w-0 flex-1 truncate text-sm font-medium"
@@ -1259,20 +1278,51 @@ function DeviceCardContent({
   row,
   showMenu,
 }: DeviceOptionsProps & { readonly showMenu: boolean }) {
+  const sidebar = useLastResolved(nodeSidebarEnabled$);
+  const selected = useGet(dashboardConnection$);
+  const search = useGet(connectorsSearch$);
   const paired =
     device.connections.find((c) => {
       return c.kind === "desktop";
     }) ?? device.connections[0];
+  const identity = (
+    <DeviceIdentity
+      device={device}
+      paired={paired}
+      className="min-w-0 flex-1 px-4 py-3"
+    />
+  );
+  const params = deviceLink(undefined, search).searchParams;
+  if (paired) {
+    params.set("node", paired.id);
+  }
+  params.set("sidebar", "1");
   return (
     <>
-      <DeviceIdentity
-        device={device}
-        paired={paired}
-        className="flex-1 px-5 py-4"
-      />
-      <div className="flex min-h-11 items-center justify-end gap-1 border-t border-border/50 py-1.5 pl-5 pr-2">
+      {sidebar && paired?.kind === "desktop" ? (
+        <Link
+          pathname="/connectors"
+          options={{ searchParams: params }}
+          aria-current={paired.id === selected ? "true" : undefined}
+          className="flex min-w-0 flex-1 items-center rounded-xl hover:bg-state-hover aria-current:bg-state-selected"
+        >
+          {identity}
+        </Link>
+      ) : (
+        identity
+      )}
+      <div
+        className={cn(
+          "flex min-h-11 items-center justify-end gap-1 py-1.5 pr-2",
+          !sidebar && "border-t border-border/50 pl-5",
+        )}
+      >
         {device.services ? (
-          <ServicePermissionButton device={device} summary={row.summary} />
+          <ServicePermissionButton
+            device={device}
+            summary={row.summary}
+            showSummary={sidebar}
+          />
         ) : (
           <DevicePolicySummary device={device} row={row} />
         )}
@@ -1321,6 +1371,7 @@ function DeviceEntry({
   readonly time: number;
 }) {
   const { t } = useTranslation();
+  const sidebar = useLastResolved(nodeSidebarEnabled$);
   const allowed = deviceAccessAllowed(device, time);
   const summary = device.services
     ? serviceSummary(device.services, time, device.unifiedAccess)
@@ -1334,7 +1385,13 @@ function DeviceEntry({
           return $.remoteDevices.off;
         });
   return (
-    <div className={surfaceVariants({ className: "flex min-w-0 flex-col" })}>
+    <div
+      className={surfaceVariants({
+        className: sidebar
+          ? "flex min-w-0 items-center"
+          : "flex min-w-0 flex-col",
+      })}
+    >
       <DeviceOptions device={device} row={{ allowed, summary }} />
     </div>
   );
@@ -1375,6 +1432,7 @@ export function useDeviceExpiry(
 
 export function RemoteDeviceDirectory() {
   const { t } = useTranslation();
+  const sidebar = useLastResolved(nodeSidebarEnabled$);
   const monitor = useSet(mountRemoteHostStatus$);
   const load = useLoadable(remoteDeviceDirectory$);
   const devices = useLastResolved(remoteDeviceDirectory$);
@@ -1411,7 +1469,11 @@ export function RemoteDeviceDirectory() {
       ) : visible?.length ? (
         <div
           ref={hasDesktop ? monitor : undefined}
-          className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-3"
+          className={
+            sidebar
+              ? "grid min-w-0 grid-cols-1 gap-1"
+              : "grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-3"
+          }
         >
           {visible.map((device) => {
             return <DeviceEntry key={device.id} device={device} time={time} />;

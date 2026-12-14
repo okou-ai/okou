@@ -5259,6 +5259,7 @@
     "connections": "連線",
     "continuationFailed": "已授權存取裝置。任務未能繼續。",
     "continueTask": "繼續任務",
+    "dashboard": "儀表板",
     "deleteDescription": "此操作將永久刪除這部裝置及其所有連線。",
     "deleteDevice": "刪除裝置",
     "deleteTitle": "刪除「{{device}}」？",

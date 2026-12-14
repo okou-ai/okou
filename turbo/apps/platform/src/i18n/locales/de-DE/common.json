@@ -5289,6 +5289,7 @@
     "connections": "Verbindungen",
     "continuationFailed": "Der Gerätezugriff wurde gewährt. Die Aufgabe konnte nicht fortgesetzt werden.",
     "continueTask": "Aufgabe fortsetzen",
+    "dashboard": "Dashboard",
     "deleteDescription": "Das Gerät und alle zugehörigen Verbindungen werden dauerhaft gelöscht.",
     "deleteDevice": "Gerät löschen",
     "deleteTitle": "{{device}} löschen?",

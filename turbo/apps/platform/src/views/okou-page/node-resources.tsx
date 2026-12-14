@@ -14,8 +14,7 @@ import { useTranslation } from "react-i18next";
 import {
   type ResourceSample,
   mountResources$,
-  mountResourceSummary$,
-  resourceSummaries$,
+  usedPercent,
   nodeResources$,
 } from "../../signals/node-resources.ts";
 import { RateChart } from "./rate-chart.tsx";
@@ -30,10 +29,6 @@ export function transferRate(bytes: number) {
   return `${size(bytes)}/s`;
 }
 
-export function usedPercent(available: number, total: number) {
-  return Math.round(100 * (Math.max(0, total - available) / total));
-}
-
 function capacity(available: number, total: number) {
   return {
     value: usedPercent(available, total),
@@ -42,18 +37,20 @@ function capacity(available: number, total: number) {
 }
 
 function UsageMeter({
+  points,
   icon: Icon,
   label,
   value,
   detail,
 }: {
+  readonly points?: readonly number[];
   readonly icon: LucideIcon;
   readonly label: string;
   readonly value: number;
   readonly detail: string;
 }) {
   return (
-    <div className="grid gap-0.5">
+    <div className="grid gap-2 rounded-xl border border-divider p-3 last:col-span-full">
       <Meter.Root
         value={value}
         className="grid grid-cols-[1fr_auto] items-center gap-x-2.5 gap-y-1 text-[13px] font-medium"
@@ -68,11 +65,21 @@ function UsageMeter({
         <Meter.Value className="min-w-8 text-right" />
       </Meter.Root>
       <span className="text-muted-foreground">{detail}</span>
+      {points && (
+        <RateChart
+          compact
+          sparkline
+          color={Icon === Cpu ? "text-emerald-600" : "text-sky-600"}
+          points={points}
+          label={label}
+          formatRate={String}
+        />
+      )}
     </div>
   );
 }
 
-function ResourceDetails({ data }: { readonly data: ResourceSample }) {
+export function ResourceDetails({ data }: { readonly data: ResourceSample }) {
   const { t } = useTranslation();
   const system = [data.os, data.host].filter(Boolean).join(" · ");
   const { transport, country, colo } = data.link;
@@ -80,12 +87,15 @@ function ResourceDetails({ data }: { readonly data: ResourceSample }) {
     transport === "Relay" ? [country, colo].filter(Boolean) : [transport];
   return (
     <>
-      <p className="-mt-2 truncate text-muted-foreground" title={system}>
+      <p className="truncate text-muted-foreground" title={system}>
         {system}
       </p>
-      <div className="grid gap-3.5 border-y border-border py-3.5">
+      <div className="grid grid-cols-1 gap-3 @sm:grid-cols-2">
         <UsageMeter
           icon={Cpu}
+          points={data.traffic.map((point) => {
+            return point.cpu;
+          })}
           label={t(($) => {
             return $.remoteDevices.usage.cpuLabel;
           })}
@@ -97,6 +107,9 @@ function ResourceDetails({ data }: { readonly data: ResourceSample }) {
         {data.memoryTotal > 0 && (
           <UsageMeter
             icon={MemoryStick}
+            points={data.traffic.map((point) => {
+              return point.memory;
+            })}
             label={t(($) => {
               return $.remoteDevices.usage.memoryUsed;
             })}
@@ -115,7 +128,7 @@ function ResourceDetails({ data }: { readonly data: ResourceSample }) {
             />
           )}
       </div>
-      <div className="grid gap-2">
+      <div className="grid gap-2 rounded-xl border border-divider p-3">
         <h4 className="flex items-center gap-1.5 text-[13px] font-medium">
           <Network size={16} aria-hidden className="text-muted-foreground" />
           {t(($) => {
@@ -164,64 +177,24 @@ function ResourceDetails({ data }: { readonly data: ResourceSample }) {
 export function ResourcePreview({
   id,
   name,
-  online,
   children,
 }: {
   readonly children: ReactNode;
   readonly id: string;
   readonly name: string;
-  readonly online: boolean;
 }) {
   const { t } = useTranslation();
   const mobile = useGet(mobileChatViewport$);
-  const mount = useSet(mountResourceSummary$);
-  const data = useGet(resourceSummaries$).get(id);
   const label = t(($) => {
     return $.remoteDevices.serviceLabels.resources;
   });
   return (
     <Popover>
-      <PopoverTrigger
-        ref={online ? mount : undefined}
-        data-connection-id={id}
-        title={
-          data === null
-            ? t(($) => {
-                return $.remoteDevices.usage.unavailable;
-              })
-            : undefined
-        }
-        openOnHover
-        delay={0}
-        className="-mx-1 -my-1 inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md p-1 tabular-nums hover:bg-state-hover hover:text-foreground focus-visible:bg-state-hover aria-expanded:bg-state-hover aria-expanded:text-foreground"
-      >
+      <PopoverTrigger className="-mx-1 -my-1 inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md p-1 tabular-nums hover:bg-state-hover hover:text-foreground focus-visible:bg-state-hover aria-expanded:bg-state-hover aria-expanded:text-foreground">
         <span className="sr-only">
           {name} · {label}
         </span>
-        {children}
-        {online && data && (
-          <span className="inline-flex items-center gap-1">
-            <Cpu size={14} aria-hidden />
-            <span className="sr-only">
-              {t(($) => {
-                return $.remoteDevices.usage.cpuUsage;
-              })}
-            </span>
-            {100 - data.cpuIdle}%
-          </span>
-        )}
-        {online && data && data.memoryTotal > 0 && (
-          <span className="inline-flex items-center gap-1">
-            <MemoryStick size={14} aria-hidden />
-            <span className="sr-only">
-              {t(($) => {
-                return $.remoteDevices.usage.memoryUsage;
-              })}
-            </span>
-            {usedPercent(data.memoryAvailable, data.memoryTotal)}%
-          </span>
-        )}
-        {!children && (!online || !data) && label}
+        {children ?? label}
       </PopoverTrigger>
       <PopoverContent
         aria-label={`${name} · ${label}`}

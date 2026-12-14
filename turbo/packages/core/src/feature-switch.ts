@@ -69,6 +69,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.RemoteNodeSidebar]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "View node performance, terminals and remote desktops in one sidebar.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.WebTerminal]: {
     maintainer: "ethan@okou.ai",
     description:

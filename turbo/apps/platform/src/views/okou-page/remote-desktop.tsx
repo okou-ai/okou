@@ -149,6 +149,7 @@ interface DesktopProps {
   readonly name: string;
   readonly signals: DesktopSignals;
   readonly popout?: boolean;
+  readonly embedded?: boolean;
   readonly onClose: () => void;
 }
 
@@ -157,6 +158,7 @@ export function RemoteDesktop({
   name,
   signals,
   popout,
+  embedded,
   onClose,
 }: DesktopProps) {
   const { t } = useTranslation();
@@ -171,37 +173,60 @@ export function RemoteDesktop({
       })}
       className="@container flex h-full min-h-0 w-full min-w-0 flex-1 flex-col bg-background"
     >
-      <header className="flex min-h-14 shrink-0 items-center gap-1 border-b border-border/60 px-3">
-        <Monitor
-          aria-hidden
-          size={16}
-          className="shrink-0 text-muted-foreground"
-        />
-        <span
-          className="min-w-0 flex-1 truncate px-1 text-sm font-medium tabular-nums"
-          title={name}
-        >
-          {name}
-        </span>
-        {connected && (
-          <>
+      {!embedded && (
+        <header className="flex min-h-14 shrink-0 items-center gap-1 border-b border-border/60 px-3">
+          <Monitor
+            aria-hidden
+            size={16}
+            className="shrink-0 text-muted-foreground"
+          />
+          <span
+            className="min-w-0 flex-1 truncate px-1 text-sm font-medium tabular-nums"
+            title={name}
+          >
+            {name}
+          </span>
+          {connected && (
+            <>
+              <DesktopStatistics signals={signals} />
+              <DesktopControl
+                signals={signals}
+                active={phase === "controlling"}
+              />
+              <span className="sr-only" role="status">
+                {t(($) => {
+                  return $.remoteDesktop[phase];
+                })}
+              </span>
+            </>
+          )}
+          <RemotePanelActions
+            href={popout ? desktopHref(connectionId) : undefined}
+            onClose={onClose}
+          />
+        </header>
+      )}
+      {embedded && connected && (
+        <div className="flex shrink-0 items-center gap-2 bg-black px-3 py-1 text-xs text-white">
+          <span role="status">
+            {t(($) => {
+              return $.remoteDesktop[phase];
+            })}
+          </span>
+          <div className="ml-auto flex items-center gap-1 rounded-lg bg-background text-foreground">
             <DesktopStatistics signals={signals} />
             <DesktopControl
               signals={signals}
               active={phase === "controlling"}
             />
-            <span className="sr-only" role="status">
+            <Button size="sm" variant="quiet" onClick={onClose}>
               {t(($) => {
-                return $.remoteDesktop[phase];
+                return $.remoteDesktop.disconnect;
               })}
-            </span>
-          </>
-        )}
-        <RemotePanelActions
-          href={popout ? desktopHref(connectionId) : undefined}
-          onClose={onClose}
-        />
-      </header>
+            </Button>
+          </div>
+        </div>
+      )}
       <div className="relative min-h-0 flex-1 overflow-hidden">
         <div
           key={generation}

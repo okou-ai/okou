@@ -1,7 +1,6 @@
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
 import { nodeTunnelFetch } from "@okouai/core/node-tunnel/http";
 import { command, computed, state } from "ccstate";
-import pLimit from "p-limit";
 import { number, object, string, type infer as Infer } from "zod";
 import { accept } from "../lib/accept.ts";
 import { monotonicNow } from "../lib/time.ts";
@@ -32,6 +31,8 @@ const snapshot = object({
 });
 type Traffic = {
   readonly at: number;
+  readonly cpu: number;
+  readonly memory: number;
   readonly tx: number;
   readonly rx: number;
 };
@@ -48,41 +49,6 @@ const current$ = createViewer();
 export const nodeResources$ = computed((get) => {
   return get(current$);
 });
-
-type Usage = Pick<
-  ResourceSample,
-  "cpuIdle" | "memoryAvailable" | "memoryTotal"
->;
-const summaries$ = state<ReadonlyMap<string, Usage | null | undefined>>(
-  new Map(),
-);
-export const resourceSummaries$ = computed((get) => {
-  return get(summaries$);
-});
-
-const updateSummary$ = command(
-  ({ get, set }, id: string, sample: Usage | null | undefined) => {
-    const next = new Map(get(summaries$));
-    if (sample === undefined) {
-      next.delete(id);
-    } else if (sample === null) {
-      next.set(id, null);
-    } else {
-      const { cpuIdle, memoryAvailable, memoryTotal } = sample;
-      const last = next.get(id);
-      if (
-        last &&
-        last.cpuIdle === cpuIdle &&
-        last.memoryAvailable === memoryAvailable &&
-        last.memoryTotal === memoryTotal
-      ) {
-        return;
-      }
-      next.set(id, { cpuIdle, memoryAvailable, memoryTotal });
-    }
-    set(summaries$, next);
-  },
-);
 
 // The node emits one JSON data line per event. A frame can span network chunks.
 async function* samples(body: ReadableStream<Uint8Array>) {
@@ -112,7 +78,7 @@ const readResources$ = command(
   async (
     { get, set },
     id: string,
-    mode: "summary" | ReturnType<typeof createViewer>,
+    viewer$: ReturnType<typeof createViewer>,
     signal: AbortSignal,
   ) => {
     const issued = await accept(
@@ -160,20 +126,24 @@ const readResources$ = command(
       let traffic: readonly Traffic[] = [];
       for await (const value of samples(result.body)) {
         signal.throwIfAborted();
-        if (mode === "summary") {
-          return value;
-        }
         const at = monotonicNow();
         traffic = [
           ...traffic.slice(-29).filter((point) => {
             return at - point.at < 30_000;
           }),
-          { at, tx: value.tx, rx: value.rx },
+          {
+            at,
+            tx: value.tx,
+            rx: value.rx,
+            cpu: 100 - value.cpuIdle,
+            memory:
+              value.memoryTotal > 0
+                ? usedPercent(value.memoryAvailable, value.memoryTotal)
+                : 0,
+          },
         ];
-        if (get(summaries$).has(id)) {
-          set(updateSummary$, id, value);
-        }
-        set(mode, {
+
+        set(viewer$, {
           id,
           sample: {
             ...value,
@@ -188,68 +158,6 @@ const readResources$ = command(
       close();
     });
   },
-);
-
-// Bound simultaneous tunnel handshakes. A list row reads one frame without
-// pinging the node or keeping a live subscription between refreshes.
-const limitSummaries$ = computed(() => {
-  return pLimit(3);
-});
-
-export const mountResourceSummary$ = onRef(
-  command(({ get, set }, element: HTMLElement, signal: AbortSignal) => {
-    const id = element.dataset.connectionId;
-    if (!id) {
-      return;
-    }
-    const limit = get(limitSummaries$);
-    // Register before the first read so an immediately opened preview can
-    // publish its live values even while the snapshot is still queued.
-    set(summaries$, new Map(get(summaries$)).set(id, undefined));
-    signal.addEventListener(
-      "abort",
-      () => {
-        set(updateSummary$, id, undefined);
-      },
-      { once: true },
-    );
-    setLoop(
-      async () => {
-        await limit(async () => {
-          signal.throwIfAborted();
-          if (document.hidden || get(current$)?.id === id) {
-            return;
-          }
-          const previous = get(summaries$).get(id);
-          const request = AbortSignal.any([
-            signal,
-            AbortSignal.timeout(15_000),
-          ]);
-          const [read] = await Promise.allSettled([
-            set(readResources$, id, "summary", request),
-          ]);
-          signal.throwIfAborted();
-          // A live preview may have opened and closed during the handshake.
-          if (
-            get(current$)?.id !== id &&
-            get(summaries$).get(id) === previous
-          ) {
-            set(
-              updateSummary$,
-              id,
-              read.status === "fulfilled" && typeof read.value === "object"
-                ? read.value
-                : null,
-            );
-          }
-        });
-        return false;
-      },
-      30_000,
-      signal,
-      { testIntervalMs: 30_000 },
-    );
-  }),
 );
 
 export function createResourceMonitor(viewer$ = createViewer()) {
@@ -272,9 +180,7 @@ export function createResourceMonitor(viewer$ = createViewer()) {
               set(readResources$, id, viewer$, signal),
             ]);
             signal.throwIfAborted();
-            if (get(summaries$).has(id)) {
-              set(updateSummary$, id, null);
-            }
+
             set(viewer$, { id, sample: null });
             return read.status === "fulfilled" && !read.value;
           },
@@ -306,3 +212,6 @@ export function createResourceMonitor(viewer$ = createViewer()) {
   };
 }
 export const { mountResources$ } = createResourceMonitor(current$);
+export function usedPercent(available: number, total: number) {
+  return Math.round(100 * (Math.max(0, total - available) / total));
+}

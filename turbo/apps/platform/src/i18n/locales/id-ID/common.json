@@ -5259,6 +5259,7 @@
     "connections": "Koneksi",
     "continuationFailed": "Akses perangkat telah diberikan. Tugas tidak dapat dilanjutkan.",
     "continueTask": "Lanjutkan tugas",
+    "dashboard": "Dasbor",
     "deleteDescription": "Perangkat ini dan semua koneksinya akan dihapus secara permanen.",
     "deleteDevice": "Hapus perangkat",
     "deleteTitle": "Hapus {{device}}?",

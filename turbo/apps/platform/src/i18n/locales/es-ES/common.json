@@ -5362,6 +5362,7 @@
     "connections": "Conexiones",
     "continuationFailed": "Se concedió acceso al dispositivo. La tarea no pudo continuar.",
     "continueTask": "Continuar tarea",
+    "dashboard": "Panel",
     "deleteDescription": "Se eliminarán permanentemente el dispositivo y todas sus conexiones.",
     "deleteDevice": "Eliminar dispositivo",
     "deleteTitle": "¿Eliminar {{device}}?",

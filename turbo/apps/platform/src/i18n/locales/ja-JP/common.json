@@ -5259,6 +5259,7 @@
     "connections": "接続",
     "continuationFailed": "デバイスへのアクセスは許可されました。タスクを続行できませんでした。",
     "continueTask": "タスクを続行",
+    "dashboard": "ダッシュボード",
     "deleteDescription": "このデバイスとすべての接続が完全に削除されます。",
     "deleteDevice": "デバイスを削除",
     "deleteTitle": "{{device}} を削除しますか？",

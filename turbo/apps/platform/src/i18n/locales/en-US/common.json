@@ -5287,6 +5287,7 @@
     "connections": "Connections",
     "continuationFailed": "Device access was granted. The task could not continue.",
     "continueTask": "Continue task",
+    "dashboard": "Dashboard",
     "deleteDescription": "This permanently deletes this connection.",
     "deleteDevice": "Delete device",
     "deleteTitle": "Delete {{device}}?",

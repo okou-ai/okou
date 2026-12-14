@@ -7,19 +7,21 @@ export function RateChart({
   formatRate,
   color = "text-primary",
   compact = false,
+  sparkline = false,
 }: {
   readonly points: readonly number[];
   readonly label: string;
   readonly formatRate: (rate: number) => string;
   readonly color?: string;
   readonly compact?: boolean;
+  readonly sparkline?: boolean;
 }) {
   const { t } = useTranslation();
   const current = points.at(-1);
   if (current === undefined) {
     throw new Error("Missing live speed samples");
   }
-  const peak = Math.max(...points);
+  const peak = sparkline ? 100 : Math.max(...points);
   const start = (30 - points.length) * 8;
   const height = compact ? 40 : 60;
   const baseline = height - 5;
@@ -33,10 +35,12 @@ export function RateChart({
     .join(" ");
   return (
     <div className="space-y-1">
-      <div className="flex items-baseline justify-between gap-2 text-xs">
-        <span className="text-muted-foreground">{label}</span>
-        <span>{formatRate(current)}</span>
-      </div>
+      {!sparkline && (
+        <div className="flex items-baseline justify-between gap-2 text-xs">
+          <span className="text-muted-foreground">{label}</span>
+          <span>{formatRate(current)}</span>
+        </div>
+      )}
       <svg
         role="img"
         aria-label={label}
@@ -63,26 +67,30 @@ export function RateChart({
         />
         <circle cx="232" cy={y(current)} r="3" fill="currentColor" />
       </svg>
-      <div className="flex justify-between text-xs text-muted-foreground">
-        <span>
-          {t(($) => {
-            return $.agentContext.secondsAgo;
-          })}
-        </span>
-        <span>
-          {t(
-            ($) => {
-              return $.agentContext.peak;
-            },
-            { rate: formatRate(peak) },
+      {!sparkline && (
+        <div className="flex justify-between text-xs text-muted-foreground">
+          {!compact && (
+            <span>
+              {t(($) => {
+                return $.agentContext.secondsAgo;
+              })}
+            </span>
           )}
-        </span>
-        <span>
-          {t(($) => {
-            return $.agentContext.now;
-          })}
-        </span>
-      </div>
+          <span>
+            {t(
+              ($) => {
+                return $.agentContext.peak;
+              },
+              { rate: formatRate(peak) },
+            )}
+          </span>
+          <span>
+            {t(($) => {
+              return $.agentContext.now;
+            })}
+          </span>
+        </div>
+      )}
     </div>
   );
 }

@@ -1271,13 +1271,12 @@ test("owners can inspect live resources with all agent permissions denied", asyn
     context,
     path: "/connectors?scope=remote-control",
   });
-  await screen.findByText("88%");
   const preview = await findFastControl(
     "button",
-    /Build Mac.*Resources.*37 ms.*50%.*88%/,
+    /Build Mac.*Resources.*37 ms/,
   );
   expect(screen.queryByText("↑ Upload")).not.toBeInTheDocument();
-  await user.hover(preview);
+  await user.click(preview);
   const details = within(
     await screen.findByRole("dialog", { name: "Build Mac · Resources" }),
   );
@@ -1302,9 +1301,9 @@ test("owners can inspect live resources with all agent permissions denied", asyn
   expect(details.getByRole("img", { name: "↓ Download" })).toBeInTheDocument();
   expect(details.getByText("5 B/s")).toBeInTheDocument();
   expect(details.getByText("Peak 10 B/s")).toBeInTheDocument();
-  expect(preview).toHaveTextContent("17%");
+
   expect(screen.queryByText("Rename")).not.toBeInTheDocument();
-  await user.unhover(preview);
+  await user.keyboard("{Escape}");
   await waitFor(() => {
     expect(screen.queryByTitle("macOS · office")).not.toBeInTheDocument();
   });
@@ -1333,7 +1332,10 @@ test("a missing resource endpoint leaves the machine online and management acces
     context,
     path: "/connectors?scope=remote-control",
   });
-  const trigger = await screen.findByTitle("Resources unavailable");
+  const trigger = await findFastControl(
+    "button",
+    /Build Mac.*Resources.*37 ms/,
+  );
   expect(trigger).toHaveTextContent("37 ms");
   expect(trigger).not.toHaveTextContent(/CPU usage|Memory usage|—/);
   expect(screen.getByText("Online")).toBeInTheDocument();
@@ -1409,4 +1411,56 @@ test("opens terminal and desktop beside the directory and returns to the same de
   await waitFor(() => {
     expect(location.search).toBe("?scope=remote-control");
   });
+});
+
+test("opening the node sidebar starts one resource stream and closing it leaves permissions independent", async () => {
+  const user = userEvent.setup();
+  mockResourceDevice();
+  mockResourceHost();
+  await setupPage({
+    context,
+    path: "/connectors?scope=remote-control",
+    featureSwitches: { [FeatureSwitchKey.RemoteNodeSidebar]: true },
+  });
+  const link = await findFastControl("link", /Build Mac.*Online/);
+  await user.click(link);
+  const sidebar = within(
+    await screen.findByRole("region", { name: "Build Mac" }),
+  );
+  await sidebar.findByTitle("macOS · office");
+  expect(sidebar.getByText("37 ms")).toBeInTheDocument();
+  expect(sidebar.getByRole("img", { name: "CPU" })).toBeInTheDocument();
+  await user.click(await findFastControl("button", "Disconnect"));
+  await waitFor(() => {
+    expect(screen.queryByTitle("macOS · office")).toBeNull();
+  });
+  await user.click(screen.getByLabelText("Manage Build Mac permissions"));
+  await screen.findByRole("dialog", { name: "Build Mac" });
+});
+
+test("devices only request resource tickets when selected, including when the endpoint is offline", async () => {
+  const user = userEvent.setup();
+  mockResourceDirectory();
+  mockResourceHost();
+  const tickets: string[] = [];
+  context.mocks.api(nodeTunnelContract.createTicket, ({ body, respond }) => {
+    tickets.push(body.connectionId);
+    return respond(404, {
+      error: { code: "NOT_FOUND", message: "Connection not found" },
+    });
+  });
+  await setupPage({
+    context,
+    path: "/connectors?scope=remote-control",
+    featureSwitches: { [FeatureSwitchKey.RemoteNodeSidebar]: true },
+  });
+  const link = await findFastControl("link", /Build Mac.*Online/);
+  await user.hover(link);
+  await user.click(screen.getByLabelText("Manage Build Mac permissions"));
+  await screen.findByRole("dialog", { name: "Build Mac" });
+  await user.keyboard("{Escape}");
+  expect(tickets).toStrictEqual([]);
+  await user.click(link);
+  await screen.findByText("Resources unavailable");
+  expect(tickets).toStrictEqual([deviceId]);
 });

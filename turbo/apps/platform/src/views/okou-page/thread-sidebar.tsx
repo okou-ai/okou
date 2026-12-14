@@ -1,3 +1,5 @@
+import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
+import { nodeSidebarEnabled$ } from "../../signals/remote-node.ts";
 import { ConnectionsPanel } from "./connections-panel.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import { RemoteTerminal } from "./remote-terminal.tsx";
@@ -5,7 +7,13 @@ import { RemoteDesktop } from "./remote-desktop.tsx";
 import type { UIEvent as ReactUIEvent } from "react";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { ArrowLeft, ExternalLink, Maximize, Minimize, X } from "lucide-react";
-import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
+import {
+  useGet,
+  useLastLoadable,
+  useLastResolved,
+  useLoadable,
+  useSet,
+} from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { Button, FullscreenPanel, buttonVariants, cn } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
@@ -543,12 +551,24 @@ function ThreadRemotePanel({
   >;
 }) {
   const close = useSet(thread.sidebar.close$);
+  const enabled = useLastResolved(nodeSidebarEnabled$);
+  if (enabled) {
+    return (
+      <RemoteNodeSidebar
+        connectionId={target.connectionId}
+        name={target.name}
+        initial={target.type}
+        panel={thread.sidebar.node}
+        onClose={close}
+      />
+    );
+  }
   if (target.type === "terminal") {
     return (
       <RemoteTerminal
         connectionId={target.connectionId}
         name={target.name}
-        signals={thread.sidebar.terminal}
+        signals={thread.sidebar.node.terminal}
         onClose={close}
         popout
       />
@@ -558,7 +578,7 @@ function ThreadRemotePanel({
     <RemoteDesktop
       connectionId={target.connectionId}
       name={target.name}
-      signals={thread.sidebar.desktop}
+      signals={thread.sidebar.node.desktop}
       onClose={close}
       popout
     />

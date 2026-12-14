@@ -5289,6 +5289,7 @@
     "connections": "कनेक्शन",
     "continuationFailed": "डिवाइस की पहुँच दी गई। कार्य जारी नहीं हो सका।",
     "continueTask": "कार्य जारी रखें",
+    "dashboard": "डैशबोर्ड",
     "deleteDescription": "इससे डिवाइस और उसके सभी कनेक्शन हमेशा के लिए हट जाएँगे।",
     "deleteDevice": "डिवाइस हटाएँ",
     "deleteTitle": "{{device}} हटाएँ?",

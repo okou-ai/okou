@@ -53,9 +53,13 @@ function binaryChannel(
       }
       channel.readyState = "closed";
       stop();
-      channel.onclose?.(
-        new CloseEvent("close", { wasClean: true, code: 1000 }),
-      );
+      // Match WebSocket event ordering. noVNC arms its disconnect timeout
+      // after close() returns and clears it when the close event arrives.
+      queueMicrotask(() => {
+        channel.onclose?.(
+          new CloseEvent("close", { wasClean: true, code: 1000 }),
+        );
+      });
     },
     send(data: Uint8Array) {
       if (channel.readyState === "closed") {

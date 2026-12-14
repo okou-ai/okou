@@ -1,9 +1,18 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
-import { findFastControl } from "./chat-message-experience-test-helpers.ts";
+import {
+  findFastControl,
+  queryFastControl,
+} from "./chat-message-experience-test-helpers.ts";
 import { chatListThread } from "./chat-list-test-helpers.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
 import { project, projectEditor } from "./project-editor-fixtures.ts";
-import { createCipheriv, createECDH, hkdfSync } from "node:crypto";
+import {
+  createCipheriv,
+  createDecipheriv,
+  createECDH,
+  hkdfSync,
+} from "node:crypto";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import {
   TestNode,
@@ -21,7 +30,7 @@ const pairingKey = Buffer.alloc(32).toString("base64url");
 
 // A local VNC peer with the same framing as the Desktop node. Keep the real
 // transport, cryptography, browser RFB decoder and display queue in the test.
-async function openScreen(stream: TestStream) {
+async function pairStream(stream: TestStream, purpose: string) {
   await stream.accept();
   const reader = stream.body().readable.getReader();
   const client = (await reader.read()).value;
@@ -35,17 +44,17 @@ async function openScreen(stream: TestStream) {
       "sha256",
       pair.computeSecret(client),
       Buffer.from(pairingKey, "base64url"),
-      Buffer.concat([Buffer.from("okou-vnc-v1"), client, host]),
+      Buffer.concat([Buffer.from(purpose), client, host]),
       64,
     ),
-  ).subarray(32);
+  );
   stream.send(host);
   await reader.read();
   let sequence = 0;
   function send(payload: Uint8Array) {
     const iv = Buffer.alloc(12);
     iv.writeUInt32BE(sequence++, 8);
-    const cipher = createCipheriv("aes-256-gcm", key, iv);
+    const cipher = createCipheriv("aes-256-gcm", key.subarray(32), iv);
     const size = Buffer.alloc(2);
     size.writeUInt16BE(payload.length + 16);
     stream.send(
@@ -58,6 +67,10 @@ async function openScreen(stream: TestStream) {
     );
   }
   send(Buffer.alloc(0));
+  return { reader, send, receiveKey: key.subarray(0, 32) };
+}
+async function openScreen(stream: TestStream) {
+  const { reader, send } = await pairStream(stream, "okou-vnc-v1");
   // RFB 3.8, security type None, ServerInit, 8 x 8 true colour.
   send(Buffer.from("RFB 003.008\n"));
   await reader.read();
@@ -76,30 +89,94 @@ async function openScreen(stream: TestStream) {
   };
 }
 
-function arrangeDesktop() {
+interface TerminalPeer {
+  ids: string[];
+  requests: unknown[];
+  exitOnAttach?: boolean;
+}
+async function listTerminals(stream: TestStream, peer: TerminalPeer) {
+  const { reader, send, receiveKey } = await pairStream(
+    stream,
+    "okou-terminal-v1",
+  );
+  function publish(event: unknown) {
+    const payload = Buffer.from(JSON.stringify(event));
+    const size = Buffer.alloc(4);
+    size.writeUInt32BE(payload.length);
+    send(Buffer.concat([size, payload]));
+  }
+  // The pairing confirmation consumed record zero.
+  for (let sequence = 1; ; sequence++) {
+    const { value } = await reader.read();
+    if (!value) {
+      return;
+    }
+    const iv = Buffer.alloc(12);
+    iv.writeUInt32BE(sequence, 8);
+    const decipher = createDecipheriv("aes-256-gcm", receiveKey, iv);
+    decipher.setAuthTag(value.subarray(-16));
+    const frame = Buffer.concat([
+      decipher.update(value.subarray(2, -16)),
+      decipher.final(),
+    ]);
+    const request: unknown = JSON.parse(frame.subarray(4).toString());
+    if (
+      typeof request === "object" &&
+      request &&
+      "type" in request &&
+      request.type === "list"
+    ) {
+      publish({
+        type: "list",
+        ids: peer.ids,
+        titles: Object.fromEntries(
+          peer.ids.map((id, i) => {
+            return [id, i === 0 ? "Build" : "Logs"];
+          }),
+        ),
+      });
+    } else {
+      if (
+        peer.exitOnAttach &&
+        typeof request === "object" &&
+        request &&
+        "type" in request &&
+        request.type === "attach"
+      ) {
+        peer.ids.shift();
+        publish({ type: "detached" });
+      }
+      peer.requests.push(request);
+    }
+  }
+}
+function arrangeDesktop(terminal?: TerminalPeer) {
   const nodeId = crypto.randomUUID();
   const ticketExp = Math.floor(now() / 1000) + 300;
   const ready = context.mocks.deferred<() => void>();
-  context.mocks.api(nodeTunnelContract.openDesktop, ({ respond }) => {
-    return respond(200, {
-      authorization: {
-        ticket: "test-ticket",
-        ticketExp,
-        nodeId,
-        localPort: 43_127,
-      },
-      pairingKey,
-      grant: {
-        mode: "tunnel",
-        pipeId: "A".repeat(43),
-        sub: "org:test",
-        port: 1,
-        exp: ticketExp,
-        clientSig: "B".repeat(43),
-        relayUrl: "wss://pipe.okou.test",
-      },
-    });
-  });
+  context.mocks.api(
+    terminal ? nodeTunnelContract.openTerminal : nodeTunnelContract.openDesktop,
+    ({ respond }) => {
+      return respond(200, {
+        authorization: {
+          ticket: "test-ticket",
+          ticketExp,
+          nodeId,
+          localPort: 43_127,
+        },
+        pairingKey,
+        grant: {
+          mode: "tunnel",
+          pipeId: "A".repeat(43),
+          sub: "org:test",
+          port: 1,
+          exp: ticketExp,
+          clientSig: "B".repeat(43),
+          relayUrl: "wss://pipe.okou.test",
+        },
+      });
+    },
+  );
   const nodes = new Map<number, TestNode>();
   const sockets = context.mocks.browser.webSocket(
     () => {
@@ -122,13 +199,17 @@ function arrangeDesktop() {
                     nodeId,
                     kind: "desktop",
                     nodeVersion: "1.9.0",
-                    services: ["svc:vnc"],
+                    services: [terminal ? "svc:terminal" : "svc:vnc"],
                     limits: { maxStreams: 1 },
                     sessionId: "desktop",
                     ticketExp,
                   };
                 },
                 async open(stream) {
+                  if (terminal) {
+                    await listTerminals(stream, terminal);
+                    return;
+                  }
                   const draw = await openScreen(stream);
                   if (!ready.settled()) {
                     ready.resolve(draw);
@@ -211,29 +292,7 @@ test("opening the active desktop from the folder again preserves watch-only mode
   const local = { ...project("Build"), connectionId, path: "/Users/dev/build" };
   const thread = chatListThread(903, "Build site", { projectId: local.id });
   mockChatLifecycle(context, { threadId: thread.id });
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
-      devices: [
-        {
-          id: connectionId,
-          displayName: "Build Mac",
-          ownerAccess: true,
-          accessAllowed: false,
-          accessExpiresAt: null,
-          connections: [
-            {
-              id: connectionId,
-              kind: "desktop",
-              supportsRemoteDesktop: true,
-              displayName: "Build Mac",
-              lastSeenAt: null,
-              sshDependencyIds: [],
-            },
-          ],
-        },
-      ],
-    });
-  });
+  mockDevice(connectionId);
   context.mocks.browser.secureContext();
   context.mocks.browser.visibilityState("visible");
   context.mocks.browser.canvasRendering();
@@ -255,4 +314,133 @@ test("opening the active desktop from the folder again preserves watch-only mode
     "aria-pressed",
     "false",
   );
+});
+
+function mockDevice(connectionId: string) {
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: connectionId,
+          displayName: "Build Mac",
+          ownerAccess: true,
+          accessAllowed: false,
+          accessExpiresAt: null,
+          connections: [
+            {
+              id: connectionId,
+              kind: "desktop",
+              supportsRemoteDesktop: true,
+              supportsTerminal: true,
+              displayName: "Build Mac",
+              lastSeenAt: null,
+              sshDependencyIds: [],
+            },
+          ],
+        },
+      ],
+    });
+  });
+}
+
+test("switching away from VNC releases control without discarding the desktop", async () => {
+  const connectionId = crypto.randomUUID();
+  mockDevice(connectionId);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  context.mocks.browser.canvasRendering();
+  arrangeDesktop();
+  await setupPage({
+    context,
+    path: "/connectors?scope=remote-control",
+    featureSwitches: { [FeatureSwitchKey.RemoteNodeSidebar]: true },
+  });
+  click(await findFastControl("link", /Build Mac/));
+  click(await findFastControl("button", "VNC"));
+  const input = await screen.findByLabelText("Remote input");
+  expect(input).toHaveAttribute("aria-pressed", "true");
+  click(await findFastControl("button", "Dashboard"));
+  await waitFor(() => {
+    expect(input).toHaveAttribute("aria-pressed", "false");
+  });
+  click(await findFastControl("button", "VNC"));
+  await expect(screen.findByLabelText("Remote input")).resolves.toBe(input);
+});
+
+test.each([true, false])(
+  "the inactive terminal tab opens the first shell or creates one only on click (existing shells: %s)",
+  async (existing) => {
+    const connectionId = crypto.randomUUID();
+    mockDevice(connectionId);
+    context.mocks.browser.secureContext();
+    context.mocks.browser.visibilityState("visible");
+    const ids = existing ? [crypto.randomUUID(), crypto.randomUUID()] : [];
+    const requests: unknown[] = [];
+    arrangeDesktop({ ids, requests });
+    await setupPage({
+      context,
+      path: "/connectors?scope=remote-control",
+      featureSwitches: {
+        [FeatureSwitchKey.RemoteNodeSidebar]: true,
+        [FeatureSwitchKey.WebTerminal]: true,
+      },
+    });
+    click(await findFastControl("link", /Build Mac/));
+    const label = existing ? "Build" : "Terminal";
+    const tab = await findFastControl("button", label);
+    expect(tab).not.toHaveAttribute("aria-haspopup");
+    expect(requests).toStrictEqual([]);
+    click(tab);
+    await waitFor(() => {
+      expect(requests).toStrictEqual([
+        existing ? { type: "attach", id: ids[0] } : { type: "create" },
+      ]);
+    });
+    if (!existing) {
+      return;
+    }
+    click(await findFastControl("button", label));
+    click(await findFastControl("menuitem", "Logs"));
+    await waitFor(() => {
+      expect(requests.at(-1)).toStrictEqual({ type: "attach", id: ids[1] });
+    });
+    click(await findFastControl("button", label));
+    click(await findFastControl("menuitem", "New terminal"));
+    await waitFor(() => {
+      expect(requests.at(-1)).toStrictEqual({ type: "create" });
+    });
+  },
+);
+
+test("when shells exit the sidebar follows the remaining session then returns to the dashboard without starting a shell", async () => {
+  const connectionId = crypto.randomUUID();
+  mockDevice(connectionId);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  const first = crypto.randomUUID(),
+    second = crypto.randomUUID();
+  const requests: unknown[] = [];
+  arrangeDesktop({ ids: [first, second], requests, exitOnAttach: true });
+  await setupPage({
+    context,
+    path: "/connectors?scope=remote-control",
+    featureSwitches: {
+      [FeatureSwitchKey.RemoteNodeSidebar]: true,
+      [FeatureSwitchKey.WebTerminal]: true,
+    },
+  });
+  click(await findFastControl("link", /Build Mac/));
+  click(await findFastControl("button", "Build"));
+  await waitFor(() => {
+    expect(requests).toStrictEqual([
+      { type: "attach", id: first },
+      { type: "attach", id: second },
+    ]);
+  });
+  await waitFor(() => {
+    expect(queryFastControl("button", "Dashboard")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
 });

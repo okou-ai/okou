@@ -267,15 +267,7 @@ export const mountRemoteHostStatus$ = onRef(
     document.addEventListener("visibilitychange", onDomEventFn(refresh), {
       signal,
     });
-    setLoop(
-      () => {
-        refresh();
-        return false;
-      },
-      30_000,
-      signal,
-      { testIntervalMs: 30_000 },
-    );
+    refresh();
   }),
 );
 

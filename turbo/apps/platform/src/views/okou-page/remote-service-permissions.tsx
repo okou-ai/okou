@@ -237,7 +237,9 @@ export function ServiceDialogContent({
 export function ServicePermissionButton({
   device,
   summary,
+  showSummary,
 }: {
+  readonly showSummary?: boolean;
   readonly device: RemoteDeviceDirectoryItem;
   readonly summary: string;
 }) {
@@ -252,7 +254,7 @@ export function ServicePermissionButton({
                 render={
                   <Button
                     variant="quiet"
-                    size="icon-xs"
+                    size={showSummary ? "sm" : "icon-xs"}
                     disabled={!device.services?.length}
                     aria-label={t(
                       ($) => {
@@ -265,6 +267,9 @@ export function ServicePermissionButton({
                 }
               >
                 <SlidersHorizontal size={15} aria-hidden />
+                {showSummary && (
+                  <span className="hidden text-xs @sm:inline">{summary}</span>
+                )}
               </DialogTrigger>
             }
           />

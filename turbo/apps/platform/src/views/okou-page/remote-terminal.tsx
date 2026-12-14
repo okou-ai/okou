@@ -31,7 +31,8 @@ import {
   type TerminalSignals,
 } from "../../signals/remote-terminal.ts";
 import { RemotePanelActions } from "./remote-desktop.tsx";
-import { transferRate, usedPercent } from "./node-resources.tsx";
+import { usedPercent } from "../../signals/node-resources.ts";
+import { transferRate } from "./node-resources.tsx";
 
 interface TerminalProps {
   readonly connectionId: string;
@@ -39,6 +40,7 @@ interface TerminalProps {
   readonly signals: TerminalSignals;
   readonly onClose: () => void;
   readonly popout?: boolean;
+  readonly embedded?: boolean;
 }
 
 function useTerminalDevice(connectionId: string) {
@@ -159,7 +161,10 @@ function TerminalStats({
   );
 }
 
-function Sessions({ signals }: { readonly signals: TerminalSignals }) {
+function Sessions({
+  signals,
+  embedded,
+}: Pick<TerminalProps, "signals" | "embedded">) {
   const { t } = useTranslation();
   const { id: current, ids, titles, control } = useGet(signals.terminalView$);
   const send = useSet(signals.terminalAction$);
@@ -186,7 +191,7 @@ function Sessions({ signals }: { readonly signals: TerminalSignals }) {
   });
   return (
     <>
-      {multiple && (
+      {!embedded && multiple && (
         <div className="flex h-9 shrink-0 items-center gap-1 bg-[#141416] px-2 text-[13px] text-white/70">
           <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto">
             {tabs.map(({ id, title, select }) => {
@@ -250,7 +255,7 @@ function Sessions({ signals }: { readonly signals: TerminalSignals }) {
           </DropdownMenu>
         </div>
       )}
-      {!current && ids.length === 1 && (
+      {!embedded && !current && ids.length === 1 && (
         <Button
           variant="outline"
           size="sm"
@@ -393,7 +398,7 @@ export function RemoteTerminal(props: TerminalProps) {
       })}
       className="@container flex h-full min-h-0 min-w-0 flex-1 flex-col bg-background"
     >
-      <TerminalHeader {...props} />
+      {!props.embedded && <TerminalHeader {...props} />}
       {phase !== "ready" && (
         <div role="status" className="flex items-center gap-2 p-3 text-sm">
           {phase === "connecting" &&
@@ -426,12 +431,13 @@ export function RemoteTerminal(props: TerminalProps) {
           )}
         </div>
       )}
-      {online && <Sessions signals={signals} />}
+      {online && <Sessions signals={signals} embedded={props.embedded} />}
       <div className="min-h-0 flex-1 overflow-auto bg-[#1e1e1e] p-2">
         <div
           key={generation}
           ref={mount}
           data-connection-id={connectionId}
+          data-embedded={props.embedded || undefined}
           data-resume={phase === "disconnected" ? id : undefined}
           className={cn(
             "relative h-full w-full caret-transparent outline-none",

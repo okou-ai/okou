@@ -1,5 +1,13 @@
+import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
+import { SplitPane } from "./page-frame.tsx";
+import {
+  nodeSidebarEnabled$,
+  directoryNode,
+  dashboardConnection$,
+} from "../../signals/remote-node.ts";
 import {
   remoteSidebar$,
+  closeRemotePanel$,
   standaloneDesktopId$,
 } from "../../signals/remote-desktop.ts";
 import {
@@ -1071,6 +1079,44 @@ export function ConnectorsPage() {
   const terminalId = useGet(terminalConnection$);
   const terminalEnabled = useLastResolved(terminalEnabled$);
   const sidebar = useGet(remoteSidebar$);
+  const enabled = useLastResolved(nodeSidebarEnabled$);
+  const dashboard = useGet(dashboardConnection$);
+  const close = useSet(closeRemotePanel$);
+  const scope = useGet(connectorsScope$);
+  if (
+    enabled &&
+    isRemoteAccessScope(scope) &&
+    (sidebar || (!desktopId && !terminalId))
+  ) {
+    const terminal = terminalEnabled ? terminalId : undefined;
+    const id = terminal ?? desktopId ?? dashboard;
+    const initial = terminal ? "terminal" : desktopId ? "desktop" : "dashboard";
+    return (
+      <>
+        <SplitPane
+          pwaNavigation={false}
+          header={null}
+          footer={null}
+          rightSidebar={{
+            widthKey: "remote-node",
+            open: !!id,
+            content: id ? (
+              <RemoteNodeSidebar
+                key={initial + id}
+                initial={initial}
+                connectionId={id}
+                panel={directoryNode}
+                onClose={close}
+              />
+            ) : null,
+          }}
+        >
+          <ConnectorsDirectoryPage />
+        </SplitPane>
+        <RemoteAccessDialogs />
+      </>
+    );
+  }
   const panel =
     terminalEnabled && terminalId ? (
       <StandaloneTerminal
