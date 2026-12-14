@@ -1,4 +1,3 @@
-import { retireMarketingMetadata } from "../../lib/marketing-metadata";
 import { randomUUID } from "node:crypto";
 
 import { command } from "ccstate";
@@ -25,9 +24,7 @@ import {
   type StripeInvoiceCreatePreviewParams,
   type StripeInvoiceLine,
   type StripePriceRecurring,
-  type StripeRef,
   type StripeSchedulePhase,
-  type StripeSchedulePhaseDiscountParam,
   type StripeSchedulePhaseItemParam,
   type StripeSchedulePhaseParam,
   type StripeSubscription,
@@ -49,9 +46,22 @@ import {
   type BillingPurchasePaymentMethod,
 } from "./billing-payment-method.service";
 import { subscriptionScheduleHasNoFutureChanges } from "./stripe-subscription-schedules.service";
+import {
+  currentAndFutureSchedulePhases,
+  expandedLatestInvoice,
+  invoiceLineAmountWithTax as sharedInvoiceLineAmountWithTax,
+  invoiceLinePriceId,
+  latestInvoiceId,
+  listCompleteInvoiceLines,
+  releaseTwoPhaseScheduleParams,
+  scheduleEndBehavior,
+  schedulePhaseItems,
+  schedulePhaseParamWithItems,
+  stripeObjectId,
+  subscriptionPhaseItems,
+} from "./stripe-billing-helpers";
 
 const CONCURRENCY_SUBSCRIPTION_QUANTITY_MAX = 1000;
-const STRIPE_INVOICE_LINE_PAGE_SIZE = 100;
 
 interface ConcurrencySubscriptionArgs {
   readonly orgId: string;
@@ -205,13 +215,6 @@ function concurrencyPriceItem(
   });
 }
 
-function stripeObjectId(value: StripeRef | undefined): string | null {
-  if (typeof value === "string") {
-    return value;
-  }
-  return value?.id ?? null;
-}
-
 type ConcurrencyScheduleOwner = "plan" | "shared" | null;
 
 function scheduleHasUnrelatedConcurrencyItems(
@@ -313,100 +316,6 @@ const concurrencyScheduleOwner$ = command(
   },
 );
 
-function subscriptionPhaseItems(
-  subscription: StripeSubscription,
-): StripeSchedulePhaseItemParam[] {
-  return subscription.items.data.map((item) => {
-    return { price: item.price.id, quantity: item.quantity ?? 1 };
-  });
-}
-
-function subscriptionPhaseDiscounts(
-  subscription: StripeSubscription,
-): StripeSchedulePhaseDiscountParam[] {
-  return (subscription.discounts ?? []).flatMap((discount) => {
-    const id = stripeObjectId(discount);
-    return id ? [{ discount: id }] : [];
-  });
-}
-
-function phaseWithDiscounts(
-  phase: StripeSchedulePhaseParam,
-  discounts: readonly StripeSchedulePhaseDiscountParam[],
-): StripeSchedulePhaseParam {
-  return discounts.length === 0
-    ? phase
-    : { ...phase, discounts: [...discounts] };
-}
-
-function schedulePhaseItems(
-  phase: StripeSchedulePhase,
-): StripeSchedulePhaseItemParam[] {
-  if (!phase.items || phase.items.length === 0) {
-    throw new Error("Stripe subscription schedule phase has no items");
-  }
-  return phase.items.map((item) => {
-    const price = stripeObjectId(item.price);
-    const quantity = item.quantity ?? 1;
-    if (!price || !Number.isSafeInteger(quantity) || quantity < 1) {
-      throw new Error("Stripe subscription schedule phase has invalid items");
-    }
-    const discounts = scheduleDiscounts(item.discounts ?? []);
-    const taxRates = (item.tax_rates ?? []).map((taxRate) => {
-      const id = stripeObjectId(taxRate);
-      if (!id) {
-        throw new Error(
-          "Stripe subscription schedule item has an invalid tax rate",
-        );
-      }
-      return id;
-    });
-    return {
-      price,
-      quantity,
-      ...(discounts.length > 0 ? { discounts } : {}),
-      ...(item.metadata
-        ? { metadata: retireMarketingMetadata(item.metadata) }
-        : {}),
-      ...(taxRates.length > 0 ? { tax_rates: taxRates } : {}),
-    };
-  });
-}
-
-function scheduleDiscounts(
-  discounts: NonNullable<StripeSchedulePhase["discounts"]>,
-): StripeSchedulePhaseDiscountParam[] {
-  return discounts.map((discount) => {
-    const discountId = stripeObjectId(discount.discount);
-    if (discountId) {
-      return { discount: discountId };
-    }
-    const couponId = stripeObjectId(discount.coupon);
-    if (couponId) {
-      return { coupon: couponId };
-    }
-    const promotionCodeId = stripeObjectId(discount.promotion_code);
-    if (promotionCodeId) {
-      return { promotion_code: promotionCodeId };
-    }
-    throw new Error(
-      "Stripe subscription schedule phase has an invalid discount",
-    );
-  });
-}
-
-function scheduleEndBehavior(
-  schedule: StripeSubscriptionSchedule,
-): "cancel" | "release" {
-  if (
-    schedule.end_behavior !== "cancel" &&
-    schedule.end_behavior !== "release"
-  ) {
-    throw new Error("Stripe subscription schedule cannot be safely updated");
-  }
-  return schedule.end_behavior;
-}
-
 function scheduleFinalEnd(schedule: StripeSubscriptionSchedule): number {
   const finalEnd = schedule.phases.reduce<number | null>((latest, phase) => {
     return latest === null || phase.end_date > latest ? phase.end_date : latest;
@@ -454,35 +363,6 @@ const planConcurrencyEnd$ = command(
   },
 );
 
-function currentAndFutureSchedulePhases(
-  schedule: StripeSubscriptionSchedule,
-): readonly StripeSchedulePhase[] {
-  const currentPhase = schedule.current_phase;
-  scheduleEndBehavior(schedule);
-  if (!currentPhase) {
-    throw new Error("Stripe subscription schedule cannot be safely updated");
-  }
-  const currentPhaseIndex = schedule.phases.findIndex((phase) => {
-    return (
-      phase.start_date === currentPhase.start_date &&
-      phase.end_date === currentPhase.end_date
-    );
-  });
-  if (currentPhaseIndex === -1) {
-    throw new Error("Stripe subscription schedule lost its current phase");
-  }
-  const phases = schedule.phases.slice(currentPhaseIndex);
-  if (
-    phases.length === 0 ||
-    phases.some((phase) => {
-      return (phase.add_invoice_items?.length ?? 0) > 0;
-    })
-  ) {
-    throw new Error("Stripe subscription schedule cannot be safely updated");
-  }
-  return phases;
-}
-
 function schedulePreservesPlanItem(
   schedule: StripeSubscriptionSchedule,
   planPriceId: string,
@@ -515,25 +395,12 @@ function schedulePhaseParams(
     readonly period?: { readonly start: number; readonly end: number };
   },
 ): StripeSchedulePhaseParam {
-  const period = args.period ?? {
-    start: phase.start_date,
-    end: phase.end_date,
-  };
-  if (period.end <= period.start) {
-    throw new Error("Stripe subscription schedule phase has an invalid period");
-  }
-  const metadata = phase.metadata;
-  return phaseWithDiscounts(
-    {
-      start_date: period.start,
-      end_date: period.end,
-      ...(phase.currency ? { currency: phase.currency } : {}),
-      items: args.items,
-      ...(metadata ? { metadata: retireMarketingMetadata(metadata) } : {}),
-      proration_behavior: phase.proration_behavior ?? "none",
-    },
-    scheduleDiscounts(phase.discounts ?? []),
-  );
+  return schedulePhaseParamWithItems(phase, {
+    startDate: args.period?.start ?? phase.start_date,
+    endDate: args.period?.end ?? phase.end_date,
+    items: args.items,
+    allowOpenEnd: true,
+  });
 }
 
 function concurrencySchedulePhaseItems(
@@ -776,31 +643,12 @@ function concurrencyScheduleUpdateParams(
   if (!item?.quantity) {
     throw new Error("Concurrency subscription has no active concurrency item");
   }
-  const discounts = subscriptionPhaseDiscounts(subscription);
-  return {
-    end_behavior: "release",
-    proration_behavior: "none",
-    phases: [
-      phaseWithDiscounts(
-        {
-          start_date: period.start,
-          end_date: period.end,
-          items: subscriptionPhaseItems(subscription),
-          proration_behavior: "none",
-        },
-        discounts,
-      ),
-      phaseWithDiscounts(
-        {
-          start_date: period.end,
-          duration: concurrencyRecurringDuration(item),
-          items: scheduleFutureItems(subscription, schedule, targetQuantity),
-          proration_behavior: "none",
-        },
-        discounts,
-      ),
-    ],
-  };
+  return releaseTwoPhaseScheduleParams({
+    subscription,
+    period,
+    nextDuration: concurrencyRecurringDuration(item),
+    nextItems: scheduleFutureItems(subscription, schedule, targetQuantity),
+  });
 }
 
 async function scheduleConcurrencyChange(
@@ -849,15 +697,6 @@ async function scheduleConcurrencyChange(
   return new Date(schedulePeriod.end * 1000);
 }
 
-function expandedLatestInvoice(
-  subscription: StripeSubscription,
-): StripeInvoice | null {
-  return subscription.latest_invoice &&
-    typeof subscription.latest_invoice !== "string"
-    ? subscription.latest_invoice
-    : null;
-}
-
 async function appliedConcurrencyChangeResponse(
   stripe: StripeClient,
   subscription: StripeSubscription,
@@ -878,11 +717,6 @@ async function appliedConcurrencyChangeResponse(
     return result;
   }
   return { status: "processing", hostedInvoiceUrl: null };
-}
-
-function latestInvoiceId(subscription: StripeSubscription): string | null {
-  const invoice = subscription.latest_invoice;
-  return typeof invoice === "string" ? invoice : (invoice?.id ?? null);
 }
 
 function isConcurrencyPaymentActionRequired(error: unknown): boolean {
@@ -1174,52 +1008,10 @@ export const addStripeConcurrencySubscriptionItem$ = command(
   },
 );
 
-function invoiceLinePriceId(line: StripeInvoiceLine): string | null {
-  const price = line.pricing?.price_details?.price;
-  return typeof price === "string"
-    ? price
-    : (price?.id ?? line.price?.id ?? null);
-}
-
 function invoiceLineAmountWithTax(line: StripeInvoiceLine): number {
-  const exclusiveTax = (line.taxes ?? []).reduce((total, tax) => {
-    return tax.tax_behavior === "exclusive" ? total + tax.amount : total;
-  }, 0);
-  const amount = line.amount + exclusiveTax;
-  if (!Number.isSafeInteger(amount)) {
-    throw new Error("Stripe concurrency preview line has an invalid amount");
-  }
-  return amount;
-}
-
-async function listCompleteInvoiceLines(
-  stripe: StripeClient,
-  invoice: StripeInvoice,
-  signal: AbortSignal,
-): Promise<readonly StripeInvoiceLine[]> {
-  if (!invoice.lines.has_more) {
-    return invoice.lines.data;
-  }
-  const lines: StripeInvoiceLine[] = [];
-  let startingAfter: string | undefined;
-  while (true) {
-    const page = await stripe.invoices.listLineItems(invoice.id, {
-      limit: STRIPE_INVOICE_LINE_PAGE_SIZE,
-      ...(startingAfter ? { starting_after: startingAfter } : {}),
-    });
-    signal.throwIfAborted();
-    lines.push(...page.data);
-    if (!page.has_more) {
-      return lines;
-    }
-    const last = page.data.at(-1);
-    if (!last?.id) {
-      throw new Error(
-        `Stripe invoice ${invoice.id} returned an incomplete line-item page`,
-      );
-    }
-    startingAfter = last.id;
-  }
+  return sharedInvoiceLineAmountWithTax(line, {
+    errorMessage: "Stripe concurrency preview line has an invalid amount",
+  });
 }
 
 function recurringConcurrencyAmount(
