@@ -1,19 +1,7 @@
 import type { ChatThreadRunEstimate } from "@okouai/api-contracts/contracts/chat-threads";
 import { runEstimateMinuteRange } from "@okouai/core/run-estimate";
-import {
-  Button,
-  ElapsedTime,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@okouai/ui";
+import { ElapsedTime } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
-
-function elapsedClock(milliseconds: number): string {
-  const seconds = Math.floor(milliseconds / 1000);
-  const minutes = Math.floor(seconds / 60);
-  return `${String(minutes).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
-}
 
 export function RunEstimateChip({
   estimate,
@@ -55,86 +43,15 @@ export function RunEstimateChip({
         { credits },
       )}`
     : expected;
-  const details = t(($) => {
-    return $.chat.run.estimate.details;
-  });
   const overrunMs = estimate.estimatedSeconds * 2 * 1000;
   return (
-    <Popover>
-      <PopoverTrigger
-        render={
-          <Button
-            type="button"
-            variant="quiet"
-            size="xs"
-            highlightWhenOpen
-            className="h-auto min-h-7 whitespace-normal bg-gray-50 px-2 py-1 text-xs text-muted-foreground/80"
-          />
-        }
-      >
-        <ElapsedTime startTime={startTime}>
-          {(elapsed) => {
-            return elapsed > overrunMs ? details : label;
-          }}
-        </ElapsedTime>
-      </PopoverTrigger>
-      <PopoverContent
-        side="bottom"
-        align="start"
-        className="w-72 max-w-[calc(100vw-2rem)] p-3"
-        aria-label={details}
-      >
-        <ElapsedTime
-          startTime={startTime}
-          className="flex flex-col gap-2 text-xs text-muted-foreground"
-        >
-          {(elapsed) => {
-            return (
-              <>
-                {elapsed > overrunMs ? (
-                  <span>
-                    {t(($) => {
-                      return $.chat.run.estimate.takingLonger;
-                    })}
-                  </span>
-                ) : (
-                  <>
-                    <span className="text-sm font-medium text-foreground">
-                      {t(($) => {
-                        return $.chat.run.estimate.title;
-                      })}
-                    </span>
-                    <span className="flex justify-between gap-3">
-                      {t(($) => {
-                        return $.chat.run.estimate.totalTime;
-                      })}
-                      <span className="shrink-0 text-foreground">
-                        {duration}
-                      </span>
-                    </span>
-                    {showCredits && (
-                      <span className="flex justify-between gap-3">
-                        {t(($) => {
-                          return $.chat.run.estimate.totalCredits;
-                        })}
-                        <span className="text-foreground">{credits}</span>
-                      </span>
-                    )}
-                  </>
-                )}
-                <span className="flex justify-between gap-3 border-t border-border pt-2">
-                  {t(($) => {
-                    return $.chat.run.estimate.elapsed;
-                  })}
-                  <span className="text-foreground tabular-nums">
-                    {elapsedClock(elapsed)}
-                  </span>
-                </span>
-              </>
-            );
-          }}
-        </ElapsedTime>
-      </PopoverContent>
-    </Popover>
+    <ElapsedTime
+      startTime={startTime}
+      className="rounded-md bg-gray-50 px-2 py-1 text-xs whitespace-normal text-muted-foreground/80 empty:hidden"
+    >
+      {(elapsed) => {
+        return elapsed > overrunMs ? null : label;
+      }}
+    </ElapsedTime>
   );
 }

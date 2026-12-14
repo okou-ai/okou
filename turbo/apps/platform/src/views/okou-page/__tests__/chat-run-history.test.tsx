@@ -248,19 +248,20 @@ test("a late estimate appears on the next update even if the system clock went b
   );
   publishRunUpdate();
   await screen.findByText("Drawing three illustrations");
-  await expect(findEnabledButton("Est. 8–10 min")).resolves.toBeVisible();
+  await expect(screen.findByText("Est. 8–10 min")).resolves.toBeVisible();
 });
 test("an estimate without steps gives way to settled usage on completion", async () => {
   const service = await showEstimate("image", 150, 115);
   const pane = transcript(await screen.findByText("Est. 1.5–3.5 min"));
-  expect(pane.querySelector("[data-chat-run-work-history]")).toBeNull();
+  expect(within(pane).getByText(/^Working for /u)).toBeVisible();
+  expect(historyControls(pane)).toHaveLength(0);
   expect(queryButton("Credit usage 83", pane)).toBeNull();
   service.completeRun();
   await findEnabledButton("Credit usage 83", pane);
   expect(within(pane).queryByText(/^Est[.] /u)).toBeNull();
   expect(within(pane).getByText(/^Worked for /u)).toBeVisible();
 });
-test("Free shows one estimate in the latest message actions with time and credits in its details", async () => {
+test("Free shows time and credits as a single non-interactive estimate in the latest message actions", async () => {
   context.mocks.api(billingStatusContract.get, ({ respond }) => {
     return respond(200, {
       ...defaultBillingStatus(),
@@ -270,26 +271,17 @@ test("Free shows one estimate in the latest message actions with time and credit
     });
   });
   await showEstimate("presentation", 400, 90);
-  const trigger = await findEnabledButton("Est. 6–8 min · 90 credits");
+  const estimate = await screen.findByText("Est. 6–8 min · 90 credits");
+  expect(estimate.closest("button")).toBeNull();
   expect(
-    trigger.closest('[data-testid="chat-event-actions"]'),
+    estimate.closest('[data-testid="chat-event-actions"]'),
   ).toBeInTheDocument();
-  expect(screen.queryByText(/^Working for /)).toBeNull();
-  click(await findEnabledButton("Expand work history"));
+  const history = await findEnabledButton("Expand work history");
+  expect(within(history).getByText(/^Working for /u)).toBeVisible();
+  expect(history).toHaveTextContent(/·\s*1 step/u);
+  click(history);
   await screen.findByText("Choosing a palette");
   expect(screen.getAllByText(/Est. 6–8 min/u)).toHaveLength(1);
-  const keyboard = userEvent.setup({ delay: null });
-  trigger.focus();
-  await keyboard.keyboard("{Enter}");
-  await screen.findByText("Estimated total time");
-  expect(screen.getByText("6–8 min")).toBeInTheDocument();
-  expect(screen.getByText("Estimated credits")).toBeInTheDocument();
-  expect(screen.getByText("90")).toBeInTheDocument();
-  expect(screen.getByText(/^00:\d{2}$/u)).toBeInTheDocument();
-  await keyboard.keyboard("{Escape}");
-  await waitFor(() => {
-    expect(trigger).toHaveFocus();
-  });
 });
 test.each([
   { kind: "image", seconds: 150, credits: 115, range: "1.5–3.5 min" },
@@ -299,17 +291,15 @@ test.each([
   "paid $kind estimates show $range without credits",
   async ({ kind, seconds, credits, range }) => {
     await showEstimate(kind, seconds, credits);
-    click(await screen.findByText("Est. " + range));
-    await screen.findByText("Elapsed");
-    expect(screen.queryByText("Estimated credits")).toBeNull();
-    expect(screen.getByText(range)).toBeInTheDocument();
+    await expect(screen.findByText("Est. " + range)).resolves.toBeVisible();
   },
 );
-test("long runs keep elapsed time accessible without repeating the expired estimate", async () => {
+test("long runs keep the work timer without an expired estimate or a details button", async () => {
   await showEstimate("image", 150, 115, 330);
-  click(await screen.findByText("Task details"));
-  await screen.findByText("Elapsed");
-  expect(screen.queryByText(/1.5–3.5 min/u)).toBeNull();
+  const pane = transcript(await screen.findByText("Choosing a palette"));
+  expect(within(pane).getByText(/^Working for /u)).toBeVisible();
+  expect(within(pane).queryByText(/1.5–3.5 min/u)).toBeNull();
+  expect(queryButton("Task details", pane)).toBeNull();
 });
 test("live work history expands inline even when diagnostics are unavailable", async () => {
   const run = crypto.randomUUID();

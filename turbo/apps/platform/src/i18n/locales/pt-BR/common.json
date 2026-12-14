@@ -2581,14 +2581,8 @@
       },
       "estimate": {
         "credits": "{{credits}} créditos",
-        "details": "Detalhes da tarefa",
         "duration": "Aprox. {{duration}}",
-        "elapsed": "Tempo decorrido",
-        "minutes": "{{range}} min",
-        "takingLonger": "Desta vez há bastante conteúdo e estamos caprichando. Obrigado pela paciência.",
-        "title": "Estimativa da tarefa",
-        "totalCredits": "Créditos estimados",
-        "totalTime": "Tempo total estimado"
+        "minutes": "{{range}} min"
       },
       "expandWorkHistory": "Expandir histórico de trabalho",
       "fastModelName": "{{model}} Fast",
