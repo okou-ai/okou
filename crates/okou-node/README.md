@@ -23,14 +23,11 @@ shell access. Choose a dedicated account and review local secrets before sharing
 
 ## Native remote desktop on Linux
 
-This opt-in allows your own account to view and control the logged-in desktop
-without a VNC password. Launch the node from that graphical session with
-`OKOU_NATIVE_DESKTOP=1 okou-node run`. Stop any
-existing node first. For a systemd user service, use
-`systemctl --user edit okou-node.service`, add `Environment=OKOU_NATIVE_DESKTOP=1`
-under `[Service]` and restart the service. The service needs the graphical
-session's display and D-Bus environment. Remove the setting and restart the
-node to revoke native access. Shared members and older viewers still use VNC.
+When the node starts in an X11 or Wayland session, your own account can
+view and control the logged-in desktop without a VNC password. Start
+`okou-node run` from that session or ensure the systemd user service inherits
+its display and D-Bus environment. Restart the service after changing its
+environment. Shared members and older viewers still use VNC.
 
 The helper uses the distribution's `/usr/bin/python3`, PyGObject and GStreamer.
 On Ubuntu, install the following packages.

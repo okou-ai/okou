@@ -217,18 +217,9 @@ public actor NodeProcessManager {
     readinessObserver = observer
   }
 
-  public static func nativeScreenKey(_ hostId: String) -> String {
-    "nativeDesktop." + hostId
-  }
-
   public var nativeScreenEnabled: Bool {
-    guard let hostId else { return false }
-    return permissions["accessibility"].bool == true && permissions["screenRecording"].bool == true
-      && UserDefaults.standard.bool(forKey: Self.nativeScreenKey(hostId))
-  }
-
-  public func refreshNativeScreen() {
-    sendConfiguration()
+    hostId != nil && permissions["accessibility"].bool == true
+      && permissions["screenRecording"].bool == true
   }
 
   public func setHostId(_ id: String?) {
