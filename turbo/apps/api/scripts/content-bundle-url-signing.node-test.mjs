@@ -112,21 +112,33 @@ for (const [name, overrides] of [
   });
 }
 
-for (const policy of ["WHEN_REQUIRED", "WHEN_SUPPORTED"]) {
-  test(`SDK-selected ${policy} permits reuse only for an exact match`, async (t) => {
-    const sdkSign = sdkSigner(t, r2, policy);
+for (const [config, policy] of [
+  [r2, "WHEN_REQUIRED"],
+  [r2, "WHEN_SUPPORTED"],
+  [
+    { ...r2, region: "aws-global", endpoint: "https://s3.amazonaws.com" },
+    "WHEN_SUPPORTED",
+  ],
+]) {
+  test(`SDK signing for ${config.region} and ${policy} permits reuse only for an exact match`, async (t) => {
+    const sdkSign = sdkSigner(t, config, policy);
     const expected = await Promise.all(
       keys.map((key) => {
         return sdkSign(key, today);
       }),
     );
-    const sign = matchContentBundleUrlSigner(r2, today, keys[0], expected[0]);
+    const sign = matchContentBundleUrlSigner(
+      config,
+      today,
+      keys[0],
+      expected[0],
+    );
     assert.ok(sign);
     assert.deepEqual(keys.map(sign), expected);
     const differentKey = {
-      ...r2,
+      ...config,
       credentials: {
-        ...r2.credentials,
+        ...config.credentials,
         secretAccessKey: "different-test-secret",
       },
     };

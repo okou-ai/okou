@@ -109,7 +109,7 @@ function compileSigner(
   };
 }
 
-/** Reuse the SDK's resolved address and checksum policy only for an exact match. */
+/** Reuse SDK-resolved signing settings only for an exact match. */
 export function matchContentBundleUrlSigner(
   config: BundleSigningConfig,
   signingDate: Date,
@@ -117,14 +117,19 @@ export function matchContentBundleUrlSigner(
   firstUrl: string,
 ) {
   const url = new URL(firstUrl);
+  // The SDK can resolve a different signing region, e.g. aws-global uses us-east-1.
+  const region = url.searchParams
+    .get("X-Amz-Credential")
+    ?.match(/\/\d{8}\/([^/]+)\/s3\/aws4_request$/u)?.[1];
   if (
+    !region ||
     !url.pathname.endsWith(`/${firstKey}`) ||
     config.credentials.sessionToken !== undefined
   ) {
     return undefined;
   }
   const sign = compileSigner(
-    config,
+    { ...config, region },
     {
       host: url.host,
       path: url.pathname.slice(0, -firstKey.length),
