@@ -17,6 +17,30 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.962.0](https://github.com/okou-ai/okou/compare/core-v8.961.0...core-v8.962.0) (2026-12-14)
+
+
+### Features
+
+* show workflow recap cards in chat and workflow details ([#56200](https://github.com/okou-ai/okou/issues/56200)) ([8ff091b](https://github.com/okou-ai/okou/commit/8ff091bc2a193344b141b06f4c6f679ea6aec8b5))
+
+
+### Bug Fixes
+
+* **app:** show estimated credits on every plan for okou auto runs ([#56266](https://github.com/okou-ai/okou/issues/56266)) ([1a69897](https://github.com/okou-ai/okou/commit/1a69897ad0ba9cdb48c34b5e399eb57978b80cda))
+
+
+### Refactoring
+
+* retire the node tunnel loopback transport ([#56235](https://github.com/okou-ai/okou/issues/56235)) ([a5b4b3f](https://github.com/okou-ai/okou/commit/a5b4b3f1e7af106a7b1d621c974162d1187d1e99))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.38.0
+
 ## [8.961.0](https://github.com/okou-ai/okou/compare/core-v8.960.0...core-v8.961.0) (2026-12-14)
 
 

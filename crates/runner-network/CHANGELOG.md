@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.6](https://github.com/okou-ai/okou/compare/runner-network-v0.12.5...runner-network-v0.12.6) (2026-12-14)
+
+
+### Bug Fixes
+
+* **runner:** stamp host _time on debug events before axiom batching ([#56255](https://github.com/okou-ai/okou/issues/56255)) ([afd67c3](https://github.com/okou-ai/okou/commit/afd67c3f95bafd5eb01da5530b001ed6b68349d8))
+
 ## [0.12.5](https://github.com/okou-ai/okou/compare/runner-network-v0.12.4...runner-network-v0.12.5) (2026-12-14)
 
 ## [0.12.4](https://github.com/okou-ai/okou/compare/runner-network-v0.12.3...runner-network-v0.12.4) (2026-12-14)

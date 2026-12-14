@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.18.1](https://github.com/okou-ai/okou/compare/desktop-v1.18.0...desktop-v1.18.1) (2026-12-14)
+
+
+### Refactoring
+
+* retire the node tunnel loopback transport ([#56235](https://github.com/okou-ai/okou/issues/56235)) ([a5b4b3f](https://github.com/okou-ai/okou/commit/a5b4b3f1e7af106a7b1d621c974162d1187d1e99))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.18.0](https://github.com/okou-ai/okou/compare/desktop-v1.17.0...desktop-v1.18.0) (2026-12-14)
 
 
