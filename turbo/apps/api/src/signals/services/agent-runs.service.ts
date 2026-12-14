@@ -222,14 +222,13 @@ export function agentRunQueueStatus(args: {
   const capabilities$ = orgPlanCapabilities(args.orgId);
   const emails$ = userEmailMap(runningRuns$);
   return computed(async (get): Promise<QueueResponse> => {
-    const [usage, runningRuns, paidSlots, capabilities, myComputers] =
-      await Promise.all([
-        get(usage$),
-        get(runningRuns$),
-        get(paidSlots$),
-        get(capabilities$),
-        computers$ ? get(computers$) : undefined,
-      ]);
+    const [usage, runningRuns, paidSlots, capabilities] = await Promise.all([
+      get(usage$),
+      get(runningRuns$),
+      get(paidSlots$),
+      get(capabilities$),
+    ]);
+    const myComputers = computers$ ? await get(computers$) : undefined;
     const { memberUsage } = usage;
     const limit = effectiveConcurrencyLimit(
       capabilities?.baseConcurrencyLimit ?? 0,
