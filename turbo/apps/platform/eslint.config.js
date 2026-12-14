@@ -66,11 +66,11 @@ const runtimeImportRestrictions = Object.freeze([
 
 const runtimeSyntaxRestrictions = Object.freeze([
   {
-    // Only the optional formula renderer and desktop viewer load on demand.
+    // Only the optional formula renderer, desktop viewer and terminal load on demand.
     selector:
-      "ImportExpression:not([source.value='katex']):not([source.value='@novnc/novnc'])",
+      "ImportExpression:not([source.value='katex']):not([source.value='@novnc/novnc']):not([source.value='ghostty-web'])",
     message:
-      'Dynamic JavaScript imports other than import("katex") and import("@novnc/novnc") are not allowed. Keep application code in the single bundle; locale resources remain separate JSON assets.',
+      'Dynamic JavaScript imports other than import("katex"), import("@novnc/novnc") and import("ghostty-web") are not allowed. Keep application code in the single bundle; locale resources remain separate JSON assets.',
   },
   {
     selector: "CallExpression[callee.property.name='then']",
