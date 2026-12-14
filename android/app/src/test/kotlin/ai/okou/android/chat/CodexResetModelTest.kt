@@ -34,7 +34,14 @@ internal class CodexResetModelTest {
         val loading = ConversationWorkspaceRequest.Reset("visible-account", "visible-op")
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setResponseCode(400))
-            ApiClient(server.url("/"), { "fixture-token" }).use { api ->
+            val api =
+                ApiClient(
+                    server.url("/"),
+                    { "fixture-token" },
+                    version = "0.1.0",
+                    allowLoopbackCleartext = true,
+                )
+            api.use {
                 withModel(service = WorkspaceConversationActionService(api)) { model ->
                     model.activate(loading)
                     model.deactivate(loading)

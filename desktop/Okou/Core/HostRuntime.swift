@@ -229,6 +229,9 @@ public actor HostRuntime {
     await executor.node.setReadinessObserver { [weak self] in
       await self?.refreshAdvertisement()
     }
+    await executor.node.setOfferRelease { [notifications] name in
+      await notifications.releaseOffer(name)
+    }
     await executor.node.updatePermissions(permissions)
     await executor.node.start()
     await publish()
@@ -611,12 +614,10 @@ public actor HostRuntime {
           requestAccessSync(generation: current, connection: connection)
           scheduleNotificationReport("ready", connection: connection)
         case .pipeWake(let payload):
-          // Launch direct pipe hosts concurrently in the background so multiple
-          // runs never block each other.
-          let executor = self.executor
-          Task {
-            _ = await executor.handlePipeWake(payload)
-          }
+          // Order the stdin writes. The node runs each accepted wake concurrently.
+          await executor.handlePipeWake(payload)
+        case .rtcSignal(let pipeId, let data):
+          await executor.node.forwardRtcSignal(pipeId: pipeId, data: data)
         case .accessChanged:
           requestAccessSync(generation: current, connection: connection)
         case .agentAccessRevoked:

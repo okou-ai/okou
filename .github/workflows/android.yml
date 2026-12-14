@@ -212,6 +212,8 @@ jobs:
         run: >-
           bash scripts/check.sh --no-daemon
           --exclude-task :app:testDebugUnitTest --exclude-task :app:assembleDebug --stacktrace
+      - name: Check :core:api JVM test class size
+        run: python3 android/scripts/check-jvm-test-counts.py android/core/api/build/test-results/test
 
   instrumentation:
     needs: detect

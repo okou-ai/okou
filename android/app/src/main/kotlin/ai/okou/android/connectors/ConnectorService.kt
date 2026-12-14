@@ -1080,18 +1080,16 @@ internal fun authorizationUrl(value: String): HttpUrl =
 private fun CustomConnector.toDefinition(): CustomConnectorDefinition {
     val integrationManaged =
         oauthConfig?.providerAdapter == CustomConnectorOauthConfigProviderAdapter.FEISHU
+    val isConnected = connected
+    val missing = missingRequiredFields
+    val configured = configuredFieldKeys
     val managedStatus =
-        if (
-            integrationManaged &&
-                connected != null &&
-                missingRequiredFields != null &&
-                configuredFieldKeys != null
-        ) {
+        if (integrationManaged && isConnected != null && missing != null && configured != null) {
             CustomConnectorManagedStatus(
-                connected = connected,
+                connected = isConnected,
                 connectedAccountId = connectedAccountId,
-                missingRequiredFields = missingRequiredFields,
-                configuredFieldKeys = configuredFieldKeys,
+                missingRequiredFields = missing,
+                configuredFieldKeys = configured,
             )
         } else null
     return CustomConnectorDefinition(

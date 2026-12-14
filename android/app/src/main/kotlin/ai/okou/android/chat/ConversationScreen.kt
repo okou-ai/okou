@@ -204,12 +204,6 @@ internal fun ConversationRoute(
             val state by
                 remember(model, threadId) { model.observe(threadId) }.collectAsStateWithLifecycle()
             val mailModel = LocalMailDrafts.current.takeIf { historyAvailable }
-            val mailSwitches = mailModel?.switches?.collectAsStateWithLifecycle()?.value
-            val showMailCards = mailModel != null || LocalConversationCardModelsPending.current
-            val mailLinkPresentation =
-                remember(showMailCards, mailSwitches?.batchEnabled) {
-                    if (showMailCards) MailLinkPresentation(mailSwitches?.batchEnabled) else null
-                }
             var mailReview by
                 remember(threadId, mailModel, overlayDismissEpoch) {
                     mutableStateOf<ConversationMailVisit?>(null)
@@ -1409,13 +1403,11 @@ internal fun ConversationRoute(
                                                         threadId,
                                                         actionOrgId,
                                                         actionUserId,
-                                                        mailLinkPresentation,
                                                     ) {
                                                         ConversationActionContext(
                                                             threadId = threadId,
                                                             orgId = actionOrgId,
                                                             userId = actionUserId,
-                                                            mail = mailLinkPresentation,
                                                         )
                                                     }
                                                 CompositionLocalProvider(
@@ -1632,7 +1624,8 @@ internal fun ConversationRoute(
                         mailReview = null
                         mailLinkRestore = source.key
                     }
-                    val enabled = mailSwitches?.batchEnabled
+                    val enabled =
+                        mailModel.switches.collectAsStateWithLifecycle().value.batchEnabled
                     if (review is MailReviewLink.Batch && enabled == false) {
                         LaunchedWhenInteractive(visit) {
                             dismiss()

@@ -195,6 +195,7 @@ class AndroidUpdateClientTest {
                         WorkspaceTokenProvider { "workspace-secret" },
                         version = "0.12.0",
                         onUpdateRequired = { requirements += it.minimumSupportedVersion },
+                        allowLoopbackCleartext = true,
                     )
                     .use { business ->
                         try {

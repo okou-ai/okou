@@ -389,12 +389,12 @@ runs to formatting, relevant script/policy checks, and targeted JVM tests or lin
 repeating the full unsharded `check.sh` suite; see
 [Local Sandbox Verification](../docs/android/android-testing.md#local-sandbox-verification).
 
-Run the app's local JVM tests through Android Gradle Plugin with the configured
-Android SDK; no emulator is needed:
+Run the app's local JVM tests (plus the pure-JVM `:core:api` contract and transport
+suites) with the configured Android SDK; no emulator is needed:
 
 ```bash
 cd android
-bash scripts/gradle.sh :app:testDebugUnitTest
+bash scripts/gradle.sh :core:api:test :app:testDebugUnitTest
 ```
 
 The chat suites exercise real disk reopening, the generated canonical HTTP/codec
@@ -569,16 +569,17 @@ Device shard 2 requests
 `:app:assembleDebug` alongside its managed tests to audit the merged authentication
 manifest and reuse the application APK that the tests already package.
 
-The `build` job runs format and policy checks and Android lint. CI also runs three
-`build-test` shards on separate runners with two test JVMs each. All three run the
-same command with different shard indices.
+The `build` job runs format and policy checks, `:core:api:test`, and Android lint.
+CI also runs three `build-test` shards on separate runners with two test JVMs each.
+All three run the same command with different shard indices.
 Each shard retains its XML in `android-jvm-results-<revision>-shard-<index>`.
 The local commands above run the full suites by default. See
 [test runtime and CI sharding](../docs/android/android-testing.md#test-runtime-and-ci-sharding)
 for case budgets and class boundaries.
 
-After running the full `:app:testDebugUnitTest` suite, check the JVM class size limit from
-`android/` with `python3 scripts/check-jvm-test-counts.py app/build/test-results/testDebugUnitTest`.
+After running the full JVM suites, check the JVM class size limit from
+`android/` with
+`python3 scripts/check-jvm-test-counts.py core/api/build/test-results/test app/build/test-results/testDebugUnitTest`.
 
 ### Release Smoke Tests
 
@@ -1140,7 +1141,7 @@ evidence is separate from actual provider delivery.
 Selected TypeScript/Zod contracts in
 `turbo/packages/api-contracts/src/kotlin-bindings/bindings.ts` generate the
 Kotlin serialization models, Retrofit suspend declarations and client constants
-in `app/src/main/kotlin/ai/okou/android/api/generated`. The same route references
+in `core/api/src/main/kotlin/ai/okou/android/api/generated`. The same route references
 register Android's installed-reader inventory, including error responses.
 Add only contracts a native consumer actually needs. Unsupported schema shapes
 fail generation; do not replace them with untyped JSON or parallel handwritten DTOs.
@@ -1197,8 +1198,10 @@ pnpm -F @okouai/api-contracts lint-android-api-consumption
 ```
 
 Generation/checking also owns test-only chat read fixtures under
-`app/src/test/kotlin/ai/okou/android/api/fixtures` and
-`app/src/test/resources/api-bindings`. They are derived from the real canonical
+`core/api/src/test/kotlin/ai/okou/android/api/fixtures` and
+`core/api/src/test/resources/api-bindings` (with `chat-history-semantics.json`
+retained in `app/src/test/resources/api-bindings` for `:app`'s
+`HistoryProjectionContractTest`). They are derived from the real canonical
 snapshot, lifecycle, indicator, Project and persisted-archive schemas.
 `ChatReadBindingsTest` compiles/decodes those generated types with the existing
 kotlinx.serialization and Retrofit/MockWebServer setup, including branch rejection,
@@ -1239,10 +1242,10 @@ These test-only fixtures prove compilation/decoding and do not register installe
 consumers. The native chat list uses the production bindings and route inventory
 selected in `bindings.ts`. `check:kotlin` and the focused generator tests detect
 fixture drift; consumption lint checks the production generated-client boundary.
-Run the reader proof from `android/`, with the SDK configured as above:
+Run the pure-JVM contract reader proof from `android/`:
 
 ```bash
-bash scripts/gradle.sh :app:testDebugUnitTest --tests ai.okou.android.api.ChatReadBindingsTest
+bash scripts/gradle.sh :core:api:test --tests ai.okou.android.api.ChatReadBindingsTest
 ```
 
 Drift comparison ignores comments, whitespace and optional trailing commas;

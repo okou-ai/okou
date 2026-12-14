@@ -57,7 +57,7 @@ class ArtifactPreviewVisitTest {
     fun aShorterVisitStartsAtItsOwnPageAndTheOriginalResumesWhereItSettled() {
         ChatListApiFixture().use { api ->
             val fixture = ArtifactApiFixture(api).apply { install() }
-            val model = compose.runOnIdle {
+            val model = compose.runOnUiThread {
                 ViewModelProvider(
                     compose.activity,
                     viewModelFactory {
@@ -131,7 +131,7 @@ class ArtifactPreviewVisitTest {
                     )
                 } else previous(request)
             }
-            val model = compose.runOnIdle {
+            val model = compose.runOnUiThread {
                 ViewModelProvider(
                     compose.activity,
                     viewModelFactory {
@@ -148,7 +148,7 @@ class ArtifactPreviewVisitTest {
                     listOf(first.previewEntry(), second.previewEntry()),
                     0,
                 )
-            compose.runOnIdle { model.showArtifactVisit(visit) }
+            compose.runOnUiThread { model.showArtifactVisit(visit) }
             compose.setContent {
                 CompositionLocalProvider(LocalClipboard provides clipboard) {
                     OkouTheme(dark = false) {
@@ -194,7 +194,7 @@ class ArtifactPreviewVisitTest {
                     else -> previous(request)
                 }
             }
-            val model = compose.runOnIdle {
+            val model = compose.runOnUiThread {
                 ViewModelProvider(
                     compose.activity,
                     viewModelFactory {
@@ -253,7 +253,7 @@ class ArtifactPreviewVisitTest {
     fun sourceDetourRestoresVisitAndSwitchingSelectionClearsOverlay() {
         ChatListApiFixture().use { api ->
             val fixture = ArtifactApiFixture(api).apply { install() }
-            val model = compose.runOnIdle {
+            val model = compose.runOnUiThread {
                 ViewModelProvider(
                     compose.activity,
                     viewModelFactory {
@@ -274,7 +274,7 @@ class ArtifactPreviewVisitTest {
                     0,
                 )
 
-            compose.runOnIdle {
+            compose.runOnUiThread {
                 model.showArtifactVisit(visit)
                 model.openDocumentChat(summary.id, "rev-1".encodeUtf8(), "link:chat")
                 model.retainSourcePreview()
@@ -328,7 +328,7 @@ class ArtifactPreviewVisitTest {
                     else -> previous(request)
                 }
             }
-            val model = compose.runOnIdle {
+            val model = compose.runOnUiThread {
                 ViewModelProvider(
                     compose.activity,
                     viewModelFactory {
@@ -395,7 +395,7 @@ class ArtifactPreviewVisitTest {
                     else -> previous(request)
                 }
             }
-            val model = compose.runOnIdle {
+            val model = compose.runOnUiThread {
                 ViewModelProvider(
                     compose.activity,
                     viewModelFactory {
@@ -470,7 +470,7 @@ class ArtifactPreviewVisitTest {
                     else -> previous(request)
                 }
             }
-            val model = compose.runOnIdle {
+            val model = compose.runOnUiThread {
                 ViewModelProvider(
                     compose.activity,
                     viewModelFactory {
@@ -538,7 +538,7 @@ class ArtifactPreviewVisitTest {
                     else -> previous(request)
                 }
             }
-            val model = compose.runOnIdle {
+            val model = compose.runOnUiThread {
                 ViewModelProvider(
                     compose.activity,
                     viewModelFactory {

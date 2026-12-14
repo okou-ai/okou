@@ -5,7 +5,6 @@
     <string name="chat_connector_review_permissions">커넥터 권한 검토</string>
     <string name="chat_connector_permission_count">요청된 권한: %1$d개</string>
     <string name="chat_connector_review">검토</string>
-    <string name="chat_connector_continue">계속</string>
     <string name="chat_connector_allow">허용</string>
     <string name="chat_connector_deny">거부</string>
     <string name="chat_connector_currently_allowed">현재 허용됨</string>

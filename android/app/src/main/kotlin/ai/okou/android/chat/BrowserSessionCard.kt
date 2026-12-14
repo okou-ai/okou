@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.BuildConfig
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.api.boundedTransportRetryDelayMillis
@@ -166,7 +167,12 @@ private fun BrowserSessionScreenshot(
             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
         val edge = with(LocalDensity.current) { maxWidth.roundToPx().coerceAtMost(2048) }
-        val url = remember(source) { source?.toHttpUrlOrNull()?.takeIf(::isAllowedTransportUrl) }
+        val url =
+            remember(source) {
+                source?.toHttpUrlOrNull()?.takeIf {
+                    isAllowedTransportUrl(it, allowLoopbackCleartext = BuildConfig.DEBUG)
+                }
+            }
         val version =
             remember(url, threadId) { url?.let { imageVersion("browser-session:$threadId", it) } }
         val cached =

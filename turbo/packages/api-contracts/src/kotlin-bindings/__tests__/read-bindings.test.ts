@@ -35,11 +35,15 @@ describe("selected Kotlin chat readers", () => {
     const files = renderKotlinTestFiles();
     expect(
       [...files.keys()].every((path) => {
-        return path.startsWith("android/app/src/test/");
+        return (
+          path.startsWith("android/core/api/src/test/") ||
+          path ===
+            "android/app/src/test/resources/api-bindings/chat-history-semantics.json"
+        );
       }),
     ).toBe(true);
     const models = files.get(
-      "android/app/src/test/kotlin/ai/okou/android/api/fixtures/ApiModels.kt",
+      "android/core/api/src/test/kotlin/ai/okou/android/api/fixtures/ApiModels.kt",
     )!;
     expect(models).toContain("sealed interface ChatSnapshot");
     expect(models).toContain("sealed interface ChatEventsEventsItem");
@@ -55,7 +59,7 @@ describe("selected Kotlin chat readers", () => {
     }).parse(
       JSON.parse(
         files.get(
-          "android/app/src/test/resources/api-bindings/chat-list.json",
+          "android/core/api/src/test/resources/api-bindings/chat-list.json",
         )!,
       ),
     );
@@ -238,7 +242,7 @@ describe("selected Kotlin chat readers", () => {
       );
       const path = join(
         root,
-        "android/app/src/test/kotlin/ai/okou/android/api/fixtures/ApiModels.kt",
+        "android/core/api/src/test/kotlin/ai/okou/android/api/fixtures/ApiModels.kt",
       );
       await writeFile(
         path,
@@ -254,13 +258,13 @@ describe("selected Kotlin chat readers", () => {
       await writeFile(
         path,
         files.get(
-          "android/app/src/test/kotlin/ai/okou/android/api/fixtures/ApiModels.kt",
+          "android/core/api/src/test/kotlin/ai/okou/android/api/fixtures/ApiModels.kt",
         )!,
       );
       await writeFile(
         join(
           root,
-          "android/app/src/test/resources/api-bindings/chat-list.json",
+          "android/core/api/src/test/resources/api-bindings/chat-list.json",
         ),
         "{}",
       );

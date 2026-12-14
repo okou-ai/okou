@@ -1,3 +1,4 @@
+import type { TunnelStage } from "@okouai/core/node-tunnel/index";
 import { BILLING_FEEDBACK_SURVEYS } from "@okouai/core/billing-feedback";
 import type { SuggestionFeedbackRequest } from "@okouai/api-contracts/contracts/feed";
 import type { SuggestionPreset } from "@okouai/api-contracts/validators/chat-threads";
@@ -468,6 +469,35 @@ function elapsedDuration(
     return undefined;
   }
   return Math.round(completedAt - startedAt);
+}
+
+/** Offsets from the start of a resource subscription, in milliseconds. */
+export function captureNodeResourceStartup({
+  stages,
+  bundled,
+  authenticatedMs,
+  firstDataMs,
+}: {
+  readonly stages: Partial<Record<TunnelStage, number>>;
+  readonly bundled: boolean;
+  readonly authenticatedMs: number;
+  readonly firstDataMs: number;
+}): void {
+  runPostHog(() => {
+    posthog.capture("node_resource_startup", {
+      bundled,
+      transport: stages.relay === undefined ? "webrtc" : "relay",
+      trickle: stages.trickle !== undefined,
+      grant_ms: stages.grant,
+      offer_ms: stages.offer,
+      answer_ms: stages.answer,
+      ice_ms: stages.ice,
+      channel_ms: stages.channel,
+      relay_start_ms: stages.relay,
+      authenticated_ms: authenticatedMs,
+      first_data_ms: firstDataMs,
+    });
+  });
 }
 
 function setDurationProperty(

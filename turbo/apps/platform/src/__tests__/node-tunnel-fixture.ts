@@ -45,6 +45,7 @@ interface NodeOptions {
   readonly nodeId: string;
   readonly diagnostics?: LiveRunDiagnostics;
   readonly resources?: readonly unknown[];
+  readonly bundleResourceGrant?: boolean;
   /** Answers one `svc:fs` GET; `null` leaves it unanswered. */
   readonly fs: (request: NodeFsRequest) => NodeFsResponse | null;
   /** The node received a request that `fs` leaves unanswered. */
@@ -74,27 +75,33 @@ export function mockRelayNode(context: TestContext, options: NodeOptions) {
     return ticketExp !== undefined && ticketExp * 1000 > now();
   }
 
-  context.mocks.api(nodeTunnelContract.createTicket, ({ body, respond }) => {
-    if (body.connectionId !== options.nodeId) {
-      return respond(404, {
-        error: {
-          code: "NOT_FOUND",
-          message: "Remote Device connection not found",
-        },
+  context.mocks.api(
+    nodeTunnelContract.createTicket,
+    ({ body, query, respond }) => {
+      if (body.connectionId !== options.nodeId) {
+        return respond(404, {
+          error: {
+            code: "NOT_FOUND",
+            message: "Remote Device connection not found",
+          },
+        });
+      }
+      const ticket = `node-ticket-${tickets.size + 1}`;
+      const ticketExp =
+        Math.floor(now() / 1000) +
+        (options.ticketTtlSeconds ?? TICKET_TTL_SECONDS);
+      tickets.set(ticket, ticketExp);
+      return respond(200, {
+        ticket,
+        ticketExp,
+        nodeId: options.nodeId,
+        localPort: null,
+        ...(options.bundleResourceGrant && query.wake === "resources"
+          ? { grant: grant() }
+          : {}),
       });
-    }
-    const ticket = `node-ticket-${tickets.size + 1}`;
-    const ticketExp =
-      Math.floor(now() / 1000) +
-      (options.ticketTtlSeconds ?? TICKET_TTL_SECONDS);
-    tickets.set(ticket, ticketExp);
-    return respond(200, {
-      ticket,
-      ticketExp,
-      nodeId: options.nodeId,
-      localPort: null,
-    });
-  });
+    },
+  );
 
   function grant() {
     wakes += 1;

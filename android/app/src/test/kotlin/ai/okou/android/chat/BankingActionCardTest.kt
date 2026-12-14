@@ -1086,17 +1086,11 @@ class BankingActionCardTest : BankingActionCardFixture() {
     fun failedChangePreservesSelectionDraftUntilConfirmedSave() {
         BankingApiFixture().use { api ->
             val base = bankingStatusFixture(granted = true)
+            val connection = base.connection!!
+            val second = connection.accounts.first()
+            val extra = second.copy(id = BANK_REPAIR_ACCOUNT, name = "Second checking")
             api.status =
-                base.copy(
-                    connection =
-                        base.connection!!.copy(
-                            accounts =
-                                base.connection.accounts +
-                                    base.connection.accounts
-                                        .first()
-                                        .copy(id = BANK_REPAIR_ACCOUNT, name = "Second checking"),
-                        ),
-                )
+                base.copy(connection = connection.copy(accounts = connection.accounts + extra))
             val store = ViewModelStore()
             try {
                 render(api, store)

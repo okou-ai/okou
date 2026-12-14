@@ -1,3 +1,5 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { server } from "../../../mocks/server";
 import { http, HttpResponse } from "msw";
 import { createPublicKey, randomUUID, verify } from "node:crypto";
@@ -181,10 +183,15 @@ describe("node tunnel routes", () => {
     const ticket = await accept(
       nodeTunnelApi.createTicket({
         headers,
+        query: { wake: "resources" },
         body: { connectionId, services: ["svc:resources"] },
       }),
       [200],
     );
+    expect(ticket.body.grant).toMatchObject({
+      mode: "tunnel",
+      pipeId: expect.any(String),
+    });
     const claims = decodeSegment(ticket.body.ticket.split(".")[1]);
     expect(claims).toMatchObject({
       owner: true,
@@ -221,11 +228,73 @@ describe("node tunnel routes", () => {
     await accept(
       nodeTunnelApi.createTicket({
         headers,
+        query: { wake: "resources" },
         body: { connectionId: foreign.hostId, services: ["svc:resources"] },
       }),
       [404],
     );
   });
+  it("limits trickle publication to the opposite peer of this resource wake", async () => {
+    const owner = member();
+    const { hostId: connectionId } = await createComputerUseBddApi(
+      context,
+    ).startComputerUseHost(owner, {
+      supportedCapabilities: [
+        "node.tunnel.v2",
+        "node.resources.v1",
+        "node.webrtc.v1",
+        "node.webrtc.trickle.v1",
+      ],
+    });
+    const rtcSession = randomUUID();
+    const open = () => {
+      return accept(
+        nodeTunnelApi.createTicket({
+          headers,
+          query: { wake: "resources", rtcSession },
+          body: { connectionId, services: ["svc:resources"] },
+        }),
+        [200],
+      );
+    };
+    await updateFeatureSwitchesForUser(context, owner, {
+      [FeatureSwitchKey.NodeTrickleIce]: false,
+    });
+    expect((await open()).body.grant?.rtcChannels).toBeUndefined();
+    await updateFeatureSwitchesForUser(context, owner, {
+      [FeatureSwitchKey.NodeTrickleIce]: true,
+    });
+    const {
+      body: { grant },
+    } = await open();
+    const wake = object({
+      rtcChannels: object({ offer: string(), answer: string() }),
+      webRtcToken: string(),
+    }).parse(
+      publishedChannelMessages(context.mocks, computerUsePipeWakeEvent).at(-1)
+        ?.payload,
+    );
+    const { offer, answer } = wake.rtcChannels;
+    expect(grant?.rtcChannels).toStrictEqual(wake.rtcChannels);
+    expect(offer.startsWith(`rtc-host:${connectionId}:`)).toBeTruthy();
+    expect(offer.endsWith(`:${grant?.pipeId}`)).toBeTruthy();
+    expect(answer).toBe(
+      `rtc-client:${owner.orgId}:${owner.userId}:${rtcSession}:${grant?.pipeId}`,
+    );
+    const capability = (token: string) => {
+      const jwt = object({ "x-ably-capability": string() }).parse(
+        decodeSegment(token.split(".")[1]),
+      );
+      return JSON.parse(jwt["x-ably-capability"]);
+    };
+    expect(capability(string().parse(grant?.webRtcToken))).toStrictEqual({
+      [offer]: ["publish"],
+    });
+    expect(capability(wake.webRtcToken)).toStrictEqual({
+      [answer]: ["publish"],
+    });
+  });
+
   it("issues signed owner tickets and wakes the owned host for tunnel and desktop sessions", async () => {
     const desktops = createComputerUseBddApi(context);
     const owner = member();

@@ -101,7 +101,7 @@ internal fun BankingActionCard(
         ConversationUnavailableActionCard(modifier)
         return
     }
-    FailureFeedbackCard(R.string.banking_title, modifier, testTag = "banking-action-card") {
+    ConversationActionCard(R.string.banking_title, modifier, testTag = "banking-action-card") {
         ConversationActionText(block.request.reason)
         ConversationActionText(stringResource(R.string.banking_scope))
         if (state.status == null && state.reading)
@@ -122,7 +122,7 @@ internal fun BankingActionCard(
                                 onClick = model::refresh,
                                 enabled = !state.reading && !state.busy,
                             ) {
-                                Text(stringResource(R.string.banking_check))
+                                Text(stringResource(R.string.conversation_action_check_status))
                             }
                         state.status == null -> Unit
                         matchesRequest && !settled ->
@@ -134,7 +134,7 @@ internal fun BankingActionCard(
                                     stringResource(
                                         if (followup == FollowupState.Sending)
                                             R.string.composer_sending
-                                        else R.string.banking_continue,
+                                        else R.string.conversation_action_continue,
                                     ),
                                 )
                             }
@@ -201,35 +201,36 @@ internal fun BankingStatusNote(
 ) {
     val note =
         when {
-            followup == FollowupState.Unconfirmed -> R.string.banking_followup_unconfirmed to false
-            state.writeFailed -> R.string.banking_write_failed to true
-            followup == FollowupState.Rejected || followup == FollowupState.Refused ->
-                R.string.chat_followup_rejected to true
-            followup == FollowupState.Revoked -> R.string.chat_followup_revoked to true
-            followup == FollowupState.Sent -> R.string.chat_remote_followup_sent to false
-            state.failed -> R.string.banking_read_failed to false
-            state.pendingConnection -> R.string.banking_pending to false
-            state.status?.session?.status == BankingWorkspaceStatusSessionStatus.FAILED ->
-                R.string.banking_connect_failed to true
-            state.grantExpired -> R.string.connector_access_expired to false
-            state.status?.connection?.repairInstitutions?.isNotEmpty() == true ->
-                R.string.banking_repair_needed to true
-            else -> null
+            followup == FollowupState.Unconfirmed ->
+                followupStatusCopy(
+                    followup,
+                    unconfirmedRes = R.string.banking_followup_unconfirmed,
+                )
+            state.writeFailed -> ActionStatusNote(R.string.banking_write_failed, error = true)
+            else ->
+                followupStatusCopy(followup)
+                    ?: when {
+                        state.failed -> ActionStatusNote(R.string.banking_read_failed)
+                        state.pendingConnection -> ActionStatusNote(R.string.banking_pending)
+                        state.status?.session?.status ==
+                            BankingWorkspaceStatusSessionStatus.FAILED ->
+                            ActionStatusNote(R.string.banking_connect_failed, error = true)
+                        state.grantExpired -> ActionStatusNote(R.string.access_expired)
+                        state.status?.connection?.repairInstitutions?.isNotEmpty() == true ->
+                            ActionStatusNote(R.string.banking_repair_needed, error = true)
+                        else -> null
+                    }
         }
-    if (note != null) {
-        RecoveryNote(
-            stringResource(note.first),
-            error = note.second,
-            announced = true,
-        )
-    }
+    note?.let { ConversationActionNote(it) }
     if (includeGrantSummary) BankingGrantSummary(state, request)
 }
 
 @Composable
 internal fun BankingGrantSummary(state: BankingState, request: BankingAccessRequest) {
     if (!state.matches(request)) return
-    RecoveryNote(stringResource(R.string.banking_active, state.activeGrantAccountIds.size))
+    ConversationActionNote(
+        stringResource(R.string.banking_active, state.activeGrantAccountIds.size),
+    )
     state.activeDeadline?.let { instant ->
         val formatted =
             DateUtils.formatDateTime(
@@ -237,6 +238,6 @@ internal fun BankingGrantSummary(state: BankingState, request: BankingAccessRequ
                 instant.toEpochMilliseconds(),
                 DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME,
             )
-        RecoveryNote(stringResource(R.string.banking_expires, formatted))
+        ConversationActionNote(stringResource(R.string.banking_expires, formatted))
     }
 }

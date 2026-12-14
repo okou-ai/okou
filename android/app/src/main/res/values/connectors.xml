@@ -128,7 +128,6 @@
     <string name="connector_access_policy">Access policy</string>
     <string name="connector_access_timed">Allowed · %1$s remaining</string>
     <string name="connector_access_deny">Deny</string>
-    <string name="connector_access_expired">Access expired</string>
     <string name="connector_access_allow_always">Allow always</string>
     <string name="connector_access_allow_hour">Allow for 1h</string>
     <string name="connector_access_allow_day">Allow for 24h</string>

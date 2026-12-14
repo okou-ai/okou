@@ -971,7 +971,14 @@ class CustomConnectorConversationModelTest {
         MockWebServer().use { server ->
             server.dispatcher = apiFixture
             server.start()
-            ApiClient(server.url("/"), { "fixture-token" }, version = "1.0.0").use { api ->
+            val api =
+                ApiClient(
+                    server.url("/"),
+                    { "fixture-token" },
+                    version = "1.0.0",
+                    allowLoopbackCleartext = true,
+                )
+            api.use {
                 try {
                     val service = ConnectorService(api)
                     val auth =

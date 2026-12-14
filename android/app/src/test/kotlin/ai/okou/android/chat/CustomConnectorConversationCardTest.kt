@@ -196,7 +196,7 @@ class CustomConnectorConversationCardTest {
             renderUi(service, send = { error("No prompt") }) {
                 ConnectorConversationCard(block, "assistant-message", Modifier)
             }
-            val failedText = compose.activity.getString(R.string.chat_remote_check_failed)
+            val failedText = compose.activity.getString(R.string.conversation_action_check_failed)
             compose.waitUntilAtLeastOneExists(hasText(failedText), 10_000)
             assertTrue(
                 compose
@@ -483,9 +483,14 @@ class CustomConnectorConversationCardTest {
         MockWebServer().use { server ->
             server.dispatcher = apiFixture
             server.start()
-            ApiClient(server.url("/"), { "workspace-token" }, version = "1.0.0").use { api ->
-                verify(ConnectorService(api))
-            }
+            val api =
+                ApiClient(
+                    server.url("/"),
+                    { "workspace-token" },
+                    version = "1.0.0",
+                    allowLoopbackCleartext = true,
+                )
+            api.use { verify(ConnectorService(api)) }
         }
     }
 

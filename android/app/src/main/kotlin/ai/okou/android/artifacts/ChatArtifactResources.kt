@@ -67,6 +67,7 @@ internal fun ChatArtifactLinkPreview(
     handleSystemBack: Boolean = true,
 ) {
     val initialKind = remember(model, link, threadId) { model.knownArtifactKind(link, threadId) }
+    val initialHostedPresentation = remember(model, link) { model.knownHostedPresentation(link) }
     val page = rememberArtifactPageState { id ->
         model.observePreview(id).value?.info?.item?.kind
     }
@@ -89,8 +90,9 @@ internal fun ChatArtifactLinkPreview(
             threads = threads,
             onSource = onSource,
             openingIsImage = initialKind == ArtifactKind.Image,
-            openingIsVideo = initialKind == ArtifactKind.Video,
+            openingIsVideo = initialKind?.isVideoKind == true,
             openingIsPdf = initialKind == ArtifactKind.Pdf,
+            openingIsPresentation = initialHostedPresentation,
         )
     }
 }
@@ -199,6 +201,7 @@ internal fun ChatArtifactResources(
                     opensImage = opening?.isImage ?: (gallery?.opensImage == true),
                     opensVideo = opening?.isVideo == true,
                     opensPdf = opening?.isPdf == true,
+                    opensPresentation = opening?.isPresentation == true,
                 )
             else -> ResourcesPage.List
         }
@@ -248,6 +251,7 @@ internal fun ChatArtifactResources(
                     openingIsImage = entry.opensImage,
                     openingIsVideo = entry.opensVideo,
                     openingIsPdf = entry.opensPdf,
+                    openingIsPresentation = entry.opensPresentation,
                 )
             ResourcesPage.List ->
                 ChatResourcesList(
@@ -278,6 +282,7 @@ private sealed interface ResourcesPage {
         val opensImage: Boolean,
         val opensVideo: Boolean = false,
         val opensPdf: Boolean = false,
+        val opensPresentation: Boolean = false,
     ) : ResourcesPage
 
     data class Unavailable(val failure: ArtifactCatalogFailure) : ResourcesPage
@@ -649,8 +654,9 @@ private fun ChatResourcesList(
                             ArtifactCatalogOpening(
                                 query,
                                 item.kind == ArtifactKind.Image,
-                                item.kind == ArtifactKind.Video,
+                                item.kind.isVideoKind,
                                 item.kind == ArtifactKind.Pdf,
+                                !item.fileBacked && item.kind == ArtifactKind.Presentation,
                             )
                         page.selectedId = item.id
                         page.restoreSourceArtifactId = null

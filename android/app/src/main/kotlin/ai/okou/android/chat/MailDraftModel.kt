@@ -21,7 +21,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
@@ -169,14 +168,6 @@ internal constructor(
     private val mutableSwitches = MutableStateFlow(Switches())
     internal val switches = mutableSwitches.asStateFlow()
     private val batchMisses = MutableStateFlow<Set<String>>(emptySet())
-    internal val findMailLinks =
-        combine(mutableSwitches, batchMisses, batchEntries) { switch, misses, entries ->
-                MailLinkPresentation(
-                    switch.batchEnabled,
-                    misses + entries.filterValues { it.unavailable }.keys,
-                )
-            }
-            .distinctUntilChanged()
     internal val inlineImageCacheScope by lazy { UUID.randomUUID().toString() }
     private val marks = MutableStateFlow<Map<MailDraftProvider, ConnectorBrandIcon?>>(emptyMap())
     internal val icons = marks.asStateFlow()
@@ -364,8 +355,9 @@ internal constructor(
         id in batchMisses.value || batchEntries.value[id]?.unavailable == true
 
     internal fun reviewLink(url: String): MailReviewLink? =
-        mailReviewLink(url, mutableSwitches.value.batchEnabled != false)?.takeUnless {
-            it is MailReviewLink.Batch && isBatchUnavailable(it.id)
+        mailReviewLink(url)?.takeUnless {
+            it is MailReviewLink.Batch &&
+                (mutableSwitches.value.batchEnabled == false || isBatchUnavailable(it.id))
         }
 
     private fun refreshSwitches() {

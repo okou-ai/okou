@@ -101,12 +101,37 @@ Old clients ignore the extra field. Old hosts receive ordinary relay wakes.
 
 Web and CLI try WebRTC once per connection when both peers support it.
 The grant still wakes the host and lets it wait for a possible Pipe client.
-The client publishes one SDP offer to `okou-rtc-{pipeId}-offer` and reads
-the latest answer from `okou-rtc-{pipeId}-answer` using Ably REST history.
-The host has the inverse permissions. Both tokens expire within 30 seconds.
-SDP includes ICE candidates and DTLS fingerprints. Peers can learn each
-other's network addresses. ICE uses host candidates and Cloudflare STUN,
-with no TURN. A failed or timed-out negotiation leaves Pipe usable.
+A browser with an active Ably session can include the optional `rtcSession`
+from its realtime token response when requesting a wake. Local offer creation
+and ICE gathering start alongside authorization when the user opens a device.
+The API returns `rtcChannels` to both peers only with the `NodeTrickleIce`
+switch enabled and a host advertising `node.webrtc.trickle.v1`. Desktop
+advertises this capability only after its node reports support.
+
+Each channel name binds the direction and the unique Pipe for one negotiation.
+The host subscribes to `rtc-host:{hostId}:{generation}:{pipeId}` and the
+browser to `rtc-client:{orgId}:{userId}:{rtcSession}:{pipeId}`. Both use
+their existing Ably connections with a 30-second rewind on initial attach.
+The realtime tokens scope reads to the respective host generation or browser
+session. Each short-lived Pipe JWT allows REST publication only to the exact
+opposite channel for at most 30 seconds. No history polling is needed.
+
+Messages named `rtc` contain `{seq, kind, value}`. Sequence zero carries the
+`offer` or `answer` SDP including the DTLS fingerprint. Subsequent messages
+carry one `candidate` string for the single data m-line or `end-of-candidates`
+with an empty string. Each peer buffers out-of-order messages, ignores
+duplicates and accepts sequence numbers 0 through 127. Neither peer waits
+for ICE gathering to finish. Desktop forwards frames over stdin by Pipe ID.
+Subscriptions end when negotiation finishes or is abandoned.
+
+Without `rtcChannels`, including for CLI and older peers, the client publishes
+a bundled SDP offer to `okou-rtc-{pipeId}-offer` and reads the latest answer
+from `okou-rtc-{pipeId}-answer` using Ably REST history. The host has the
+inverse permissions. No negotiation runs both signaling protocols.
+
+Peers can learn each other's network addresses. ICE uses host candidates and
+Cloudflare STUN, with no TURN. A failed or timed-out negotiation leaves Pipe
+usable. The browser's three-second direct budget includes ticket authentication.
 
 The ordered, reliable `okou-node-v2` DataChannel carries Yamux chunks up to
 16 KiB. The direct setup budget includes ticket authentication. On failure

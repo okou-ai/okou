@@ -51,6 +51,7 @@ export enum FeatureSwitchKey {
   UsageSubscriptionTokens = "usageSubscriptionTokens",
   Computers = "computers",
   RemoteNodeSidebar = "remoteNodeSidebar",
+  NodeTrickleIce = "nodeTrickleIce",
   WebTerminal = "webTerminal",
   RunEstimate = "runEstimate",
 }
