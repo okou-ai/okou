@@ -5336,7 +5336,9 @@
     "accessScope": "La révocation bloque les nouveaux accès dans tous les chats. Les connexions WebRTC en cours peuvent rester ouvertes.",
     "accessUntil": "jusqu’au {{time}}",
     "agentAccess": "Autorisations de l’agent",
+    "allowDuration": "Autoriser {{duration}}",
     "allowOneHour": "Autoriser pendant 1 heure",
+    "allServices": "Tous les services",
     "alwaysAllowed": "Toujours autorisé",
     "approval": "Accès à un appareil distant",
     "approvalTitle": "Autoriser l’accès à {{device}} ?",
@@ -5364,6 +5366,7 @@
     "macAccessScope": "Dans toutes vos discussions, l’agent peut exécuter des commandes, accéder aux fichiers et au réseau, contrôler ce Mac et consulter l’utilisation des ressources.",
     "manage": "Gérer les appareils",
     "managedHelp": "Ces autorisations concernent votre agent dans toutes vos discussions. Les transferts exigent les commandes et les fichiers. Les commandes peuvent accéder aux données locales et au réseau.",
+    "minutesLeft": "Encore {{minutes}} min",
     "moreOptions": "Plus d’options pour {{name}}",
     "name": "Nom de l’appareil",
     "noConnections": "Aucune connexion",
@@ -5374,10 +5377,12 @@
     "online": "En ligne",
     "onlyMe": "Moi uniquement",
     "policy": "Accès à {{device}}, {{status}}",
+    "quickAccess": "Accès de l’agent",
     "rename": "Renommer",
     "renameDevice": "Renommer l’appareil",
     "retry": "Réessayer",
     "revocationPending": "Révocation en attente. Réessayez pour confirmer la fermeture des connexions.",
+    "revoke": "Révoquer l’accès",
     "save": "Enregistrer",
     "saveFailed": "Impossible d’enregistrer la modification de l’appareil.",
     "serviceCount": "{{allowed}}/{{total}} autorisés",
@@ -5409,6 +5414,7 @@
       "unavailable": "Ressources indisponibles",
       "upload": "↑ Envoi"
     },
+    "vnc": "VNC",
     "wholeOrganization": "Toute l’organisation"
   },
   "runErrors": {
@@ -6313,19 +6319,18 @@
     }
   },
   "webTerminal": {
+    "choose": "Choisir un terminal",
     "connecting": "Connexion…",
-    "control": "Vous avez la main",
     "create": "Nouveau terminal",
     "denied": "Accès refusé.",
     "disconnected": "Déconnexion. Vérifiez le résultat avant de répéter une commande.",
     "end": "Fermer pour tous",
-    "hint": "Choisissez ou créez un terminal. Le shell reste actif après votre départ.",
-    "leave": "Quitter",
-    "refresh": "Actualiser",
+    "numbered": "Terminal {{number}}",
+    "options": "Options du terminal",
     "retry": "Reconnecter",
     "take": "Prendre la main",
     "title": "Terminal",
-    "unavailable": "Ouverture impossible. Actualisez ou fermez un terminal inutilisé.",
+    "unavailable": "Choisissez un autre terminal ou fermez une session inutilisée.",
     "watching": "Observation"
   },
   "workflows": {

@@ -26,11 +26,11 @@ function size(bytes: number) {
   return `${Number((bytes / 1024 ** unit).toFixed(1))} ${["B", "KiB", "MiB", "GiB"][unit]}`;
 }
 
-function transferRate(bytes: number) {
+export function transferRate(bytes: number) {
   return `${size(bytes)}/s`;
 }
 
-function usedPercent(available: number, total: number) {
+export function usedPercent(available: number, total: number) {
   return Math.round(100 * (Math.max(0, total - available) / total));
 }
 

@@ -5336,7 +5336,9 @@
     "accessScope": "La revocación bloquea nuevos accesos en todos los chats. Las conexiones WebRTC activas pueden permanecer abiertas.",
     "accessUntil": "hasta {{time}}",
     "agentAccess": "Permisos del agente",
+    "allowDuration": "Permitir {{duration}}",
     "allowOneHour": "Permitir durante 1 hora",
+    "allServices": "Todos los servicios",
     "alwaysAllowed": "Siempre permitido",
     "approval": "Acceso a un dispositivo remoto",
     "approvalTitle": "¿Permitir el acceso a {{device}}?",
@@ -5364,6 +5366,7 @@
     "macAccessScope": "En todos tus chats, el agente puede ejecutar comandos, acceder a archivos y a la red, controlar este Mac y consultar el uso de recursos.",
     "manage": "Gestionar dispositivos",
     "managedHelp": "Los permisos se aplican a tu agente en todos tus chats. Las transferencias requieren comandos y archivos. Los comandos pueden acceder a datos locales y a la red.",
+    "minutesLeft": "Quedan {{minutes}} min",
     "moreOptions": "Más opciones para {{name}}",
     "name": "Nombre del dispositivo",
     "noConnections": "Sin conexiones",
@@ -5374,10 +5377,12 @@
     "online": "En línea",
     "onlyMe": "Solo yo",
     "policy": "Acceso a {{device}}, {{status}}",
+    "quickAccess": "Acceso del agente",
     "rename": "Cambiar nombre",
     "renameDevice": "Cambiar nombre del dispositivo",
     "retry": "Reintentar",
     "revocationPending": "Revocación pendiente. Reinténtalo para confirmar la desconexión.",
+    "revoke": "Revocar acceso",
     "save": "Guardar",
     "saveFailed": "No se pudo guardar el cambio del dispositivo.",
     "serviceCount": "{{allowed}}/{{total}} permitidos",
@@ -5409,6 +5414,7 @@
       "unavailable": "Recursos no disponibles",
       "upload": "↑ Subida"
     },
+    "vnc": "VNC",
     "wholeOrganization": "Toda la organización"
   },
   "runErrors": {
@@ -6313,19 +6319,18 @@
     }
   },
   "webTerminal": {
+    "choose": "Elegir terminal",
     "connecting": "Conectando…",
-    "control": "Tienes el control",
     "create": "Nueva terminal",
     "denied": "Acceso denegado.",
     "disconnected": "Desconectado. Comprueba el resultado antes de repetir un comando.",
     "end": "Cerrar para todos",
-    "hint": "Elige o crea una terminal. La shell sigue activa al salir.",
-    "leave": "Salir",
-    "refresh": "Actualizar",
+    "numbered": "Terminal {{number}}",
+    "options": "Opciones del terminal",
     "retry": "Reconectar",
     "take": "Tomar el control",
     "title": "Terminal",
-    "unavailable": "No se pudo abrir. Actualiza o cierra una sesión sin usar.",
+    "unavailable": "Elige otro terminal o cierra una sesión sin usar.",
     "watching": "Observando"
   },
   "workflows": {

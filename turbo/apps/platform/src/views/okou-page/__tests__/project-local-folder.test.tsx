@@ -1,3 +1,5 @@
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { artifactMentionCandidatesContract } from "@okouai/api-contracts/contracts/artifact-mention-candidates";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
@@ -10,7 +12,7 @@ import {
   mockRelayNode,
 } from "../../../__tests__/node-tunnel-fixture.ts";
 import { click, fill } from "../../../__tests__/page-helper.ts";
-import { mockMonotonicNow, mockNow } from "../../../lib/time.ts";
+import { mockMonotonicNow, mockNow, now } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import {
@@ -509,7 +511,7 @@ test("renders a segmented Project and read-only local folder chip on a new chat 
   });
 });
 
-test("renders a read-only local folder pill in an existing thread belonging to a local-folder Project", async () => {
+test("shows the folder and its access status in a local project thread", async () => {
   installDesktopDevice({ accessAllowed: false });
   const localProject = {
     ...project("Skill Test"),
@@ -525,9 +527,9 @@ test("renders a read-only local folder pill in an existing thread belonging to a
     path: `/chats/${thread.id}`,
   });
 
-  const folderPill = await screen.findByTestId("composer-project-local-folder");
+  const folderPill = await findFastControl("button", "skill-test");
   expect(folderPill).toHaveTextContent("skill-test");
-  expect(folderPill.closest("button")).toBeNull();
+  expect(folderPill).toBeEnabled();
   expect(queryFastControl("button", "Workspace")).toBeNull();
 
   const user = userEvent.setup();
@@ -540,4 +542,93 @@ test("renders a read-only local folder pill in an existing thread belonging to a
     ).toBeInTheDocument();
     expect(screen.getByText("Needs access")).toBeInTheDocument();
   });
+});
+
+test("a local folder opens the bound terminal and desktop and grants two hours of Mac access without changing the chat", async () => {
+  const user = userEvent.setup();
+  const localProject = {
+    ...project("Build"),
+    connectionId: CONNECTION_ID,
+    path: "/Users/ethan/dev/gfw",
+  };
+  const thread = chatListThread(902, "Build site", {
+    projectId: localProject.id,
+  });
+  mockChatLifecycle(context, { threadId: thread.id });
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, { enabled: [FeatureSwitchKey.WebTerminal] });
+  });
+  let expiresAt: string | null = null;
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: DEVICE_ID,
+          displayName: "Build Mac",
+          ownerAccess: true,
+          unifiedAccess: true,
+          accessAllowed: !!expiresAt,
+          accessExpiresAt: expiresAt,
+          services: [
+            { service: "exec", action: expiresAt ? "allow" : "ask", expiresAt },
+          ],
+          connections: [
+            {
+              id: CONNECTION_ID,
+              kind: "desktop",
+              supportsRemoteDesktop: true,
+              supportsTerminal: true,
+              displayName: "Build Mac",
+              lastSeenAt: TIMESTAMP,
+              sshDependencyIds: [],
+            },
+          ],
+        },
+      ],
+    });
+  });
+  context.mocks.api(
+    remoteDevicesContract.setServiceAccess,
+    ({ respond, body, params }) => {
+      if (
+        params.deviceId === DEVICE_ID &&
+        body.service === "mac" &&
+        body.action === "allow" &&
+        body.expiresIn === "2h"
+      ) {
+        expiresAt = new Date(now() + 7_200_000).toISOString();
+      }
+      return respond(204);
+    },
+  );
+  context.mocks.api(nodeTunnelContract.openTerminal, ({ respond, body }) => {
+    return body.connectionId === CONNECTION_ID
+      ? respond(403, {
+          error: { code: "REMOTE_DEVICE_ACCESS_REQUIRED", message: "Denied" },
+        })
+      : respond(409, { error: { code: "HOST_OFFLINE", message: "Offline" } });
+  });
+  context.mocks.api(nodeTunnelContract.openDesktop, ({ respond }) => {
+    return respond(409, {
+      error: { code: "HOST_OFFLINE", message: "Offline" },
+    });
+  });
+  await projectEditor(context, [localProject], {
+    threads: [thread],
+    path: `/chats/${thread.id}`,
+  });
+  const folder = await findFastControl("button", "gfw");
+  await user.click(folder);
+  await screen.findByText("Build Mac");
+  await user.click(await screen.findByText("Agent access"));
+  await user.click(await screen.findByText("Allow 2h"));
+  await screen.findByText("2 hours");
+  await user.click(await screen.findByText("Terminal"));
+  const terminal = await screen.findByRole("region", { name: "Terminal" });
+  await within(terminal).findByText("Access denied.");
+  await user.click(folder);
+  await user.click(await screen.findByText("VNC"));
+  const desktop = await screen.findByRole("region", { name: "Remote desktop" });
+  await within(desktop).findByText(/Device unavailable/);
+  expect(location.pathname).toBe(`/chats/${thread.id}`);
 });

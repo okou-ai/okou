@@ -36,6 +36,10 @@ export function connectorsScopeSearchParams(
   for (const key of [
     "type",
     "setup",
+    "terminal",
+    "desktop",
+    "sidebar",
+    "session",
     "remoteDevice",
     "connectionSearch",
     "remoteResource",

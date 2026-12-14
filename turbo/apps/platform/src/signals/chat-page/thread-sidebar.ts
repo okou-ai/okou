@@ -1,3 +1,4 @@
+import type { TerminalSignals } from "../remote-terminal.ts";
 import type { DesktopSignals } from "../remote-desktop.ts";
 import type { ChatThreadWorkflowAutomation } from "@okouai/api-contracts/contracts/workflows";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -251,6 +252,12 @@ export type ThreadSidebarArtifactSource =
     };
 
 export type ThreadSidebarTarget =
+  | {
+      readonly type: "terminal";
+      readonly connectionId: string;
+      readonly name: string;
+      readonly signals: TerminalSignals;
+    }
   | {
       readonly type: "desktop";
       readonly connectionId: string;

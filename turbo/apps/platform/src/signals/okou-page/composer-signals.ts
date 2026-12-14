@@ -1,3 +1,4 @@
+import { createFolderAccess } from "../remote-devices.ts";
 import {
   createGoogleDrivePickerSignals,
   type GoogleDrivePickerSignals,
@@ -289,6 +290,7 @@ interface ComposerTemplateSignals
 }
 
 export interface ComposerSignals {
+  readonly folderAccess: ReturnType<typeof createFolderAccess>;
   readonly followup: ThreadFollowupSignals;
   readonly setup$: Command<void, [AbortSignal]>;
   readonly paidToolHints$: Computed<readonly AvailablePaidToolId[]>;
@@ -733,6 +735,7 @@ export function createComposerSignals(
   return {
     threadId: options.threadId,
     localProject$,
+    folderAccess: createFolderAccess(),
     followup: options.followup ?? noThreadFollowup(),
     /** Starts the composer's owner-scoped work under its owner's signal. */
     setup$: command(({ set }, signal: AbortSignal) => {

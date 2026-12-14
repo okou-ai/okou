@@ -29,7 +29,7 @@ const serviceChange = discriminatedUnion("action", [
   object({
     service: accessTarget,
     action: literal("allow"),
-    expiresIn: userPermissionGrantExpiresInSchema,
+    expiresIn: userPermissionGrantExpiresInSchema.or(literal("2h")),
   }).strict(),
   object({ service: accessTarget, action: literal("deny") }).strict(),
   object({ service: accessTarget, action: literal("ask") }).strict(),
@@ -48,7 +48,7 @@ const access = discriminatedUnion("mode", [
   object({ mode: literal("until"), expiresAt: iso.datetime() }),
   object({
     mode: literal("for"),
-    hours: union([literal(1), literal(24), literal(168)]),
+    hours: union([literal(1), literal(2), literal(24), literal(168)]),
   }),
 ]);
 

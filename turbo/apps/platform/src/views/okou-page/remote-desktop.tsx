@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
-  closeStandaloneDesktop$,
+  closeRemotePanel$,
   desktopHref,
   standaloneDesktop,
   type DesktopSignals,
@@ -164,9 +164,6 @@ export function RemoteDesktop({
   const phase = useGet(signals.phase$);
   const generation = useGet(signals.generation$);
   const connected = phase === "watching" || phase === "controlling";
-  const popoutLabel = t(($) => {
-    return $.remoteDesktop.popout;
-  });
   return (
     <section
       aria-label={t(($) => {
@@ -200,52 +197,10 @@ export function RemoteDesktop({
             </span>
           </>
         )}
-        {popout && (
-          <a
-            className={buttonVariants({ variant: "quiet", size: "icon-sm" })}
-            href={desktopHref(connectionId)}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={popoutLabel}
-            title={popoutLabel}
-            onClick={onClose}
-          >
-            <ExternalLink size={16} />
-          </a>
-        )}
-        <Button
-          showTooltip
-          variant="quiet"
-          size="icon-sm"
-          aria-label={t(($) => {
-            return $.remoteDesktop.fullscreen;
-          })}
-          onClick={(event) => {
-            const panel = event.currentTarget.closest("section");
-            if (panel) {
-              detach(
-                document.fullscreenElement
-                  ? document.exitFullscreen()
-                  : panel.requestFullscreen(),
-                Reason.DomCallback,
-                "Toggle desktop fullscreen",
-              );
-            }
-          }}
-        >
-          <Maximize size={16} />
-        </Button>
-        <Button
-          showTooltip
-          variant="quiet"
-          size="icon-sm"
-          aria-label={t(($) => {
-            return $.remoteDesktop.disconnect;
-          })}
-          onClick={onClose}
-        >
-          <X size={16} />
-        </Button>
+        <RemotePanelActions
+          href={popout ? desktopHref(connectionId) : undefined}
+          onClose={onClose}
+        />
       </header>
       <div className="relative min-h-0 flex-1 overflow-hidden">
         <div
@@ -269,11 +224,13 @@ export function RemoteDesktop({
 
 export function StandaloneDesktop({
   connectionId,
+  popout,
 }: {
   readonly connectionId: string;
+  readonly popout?: boolean;
 }) {
   const { t } = useTranslation();
-  const close = useSet(closeStandaloneDesktop$);
+  const close = useSet(closeRemotePanel$);
   const devices = useLastResolved(remoteDeviceDirectory$);
   const device = devices?.find((item) => {
     return item.connections.some((c) => {
@@ -290,7 +247,71 @@ export function StandaloneDesktop({
         })
       }
       signals={standaloneDesktop}
+      popout={popout}
       onClose={close}
     />
+  );
+}
+
+export function RemotePanelActions({
+  href,
+  onClose,
+}: {
+  readonly href?: string;
+  readonly onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const popoutLabel = t(($) => {
+    return $.remoteDesktop.popout;
+  });
+  return (
+    <>
+      {href && (
+        <a
+          className={buttonVariants({ variant: "quiet", size: "icon-sm" })}
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={popoutLabel}
+          title={popoutLabel}
+          onClick={onClose}
+        >
+          <ExternalLink size={16} />
+        </a>
+      )}
+      <Button
+        showTooltip
+        variant="quiet"
+        size="icon-sm"
+        aria-label={t(($) => {
+          return $.remoteDesktop.fullscreen;
+        })}
+        onClick={(event) => {
+          const panel = event.currentTarget.closest("section");
+          if (panel) {
+            detach(
+              document.fullscreenElement
+                ? document.exitFullscreen()
+                : panel.requestFullscreen(),
+              Reason.DomCallback,
+              "Toggle desktop fullscreen",
+            );
+          }
+        }}
+      >
+        <Maximize size={16} />
+      </Button>
+      <Button
+        showTooltip
+        variant="quiet"
+        size="icon-sm"
+        aria-label={t(($) => {
+          return $.remoteDesktop.disconnect;
+        })}
+        onClick={onClose}
+      >
+        <X size={16} />
+      </Button>
+    </>
   );
 }

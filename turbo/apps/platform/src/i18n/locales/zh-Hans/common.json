@@ -5235,7 +5235,9 @@
     "accessScope": "撤权后，所有聊天都无法新建连接。已有 WebRTC 直连可能继续保持。",
     "accessUntil": "至 {{time}}",
     "agentAccess": "Agent 访问权限",
+    "allowDuration": "允许 {{duration}}",
     "allowOneHour": "允许 1 小时",
+    "allServices": "全部服务",
     "alwaysAllowed": "始终允许",
     "approval": "远程设备访问",
     "approvalTitle": "允许访问 {{device}} 吗？",
@@ -5263,6 +5265,7 @@
     "macAccessScope": "授权对你的所有聊天生效。Agent 可以执行命令、访问文件和网络、控制这台 Mac 并查看资源用量。",
     "manage": "管理设备",
     "managedHelp": "授权仅适用于你在各个对话中的 Agent。文件传输需要同时允许命令和文件。命令本身也能访问本机数据和网络。",
+    "minutesLeft": "剩余 {{minutes}} 分钟",
     "moreOptions": "{{name}} 的更多选项",
     "name": "设备名称",
     "noConnections": "暂无连接",
@@ -5273,10 +5276,12 @@
     "online": "在线",
     "onlyMe": "仅自己",
     "policy": "{{device}} 的访问权限，{{status}}",
+    "quickAccess": "Agent 访问权限",
     "rename": "重命名",
     "renameDevice": "重命名设备",
     "retry": "重试",
     "revocationPending": "撤销待确认。请重试以确认连接已断开。",
+    "revoke": "撤销访问权限",
     "save": "保存",
     "saveFailed": "无法保存设备更改。",
     "serviceCount": "{{allowed}}/{{total}} 已允许",
@@ -5308,6 +5313,7 @@
       "unavailable": "暂时无法获取资源信息",
       "upload": "↑ 上行"
     },
+    "vnc": "VNC",
     "wholeOrganization": "整个组织"
   },
   "runErrors": {
@@ -6203,19 +6209,18 @@
     }
   },
   "webTerminal": {
+    "choose": "选择终端",
     "connecting": "正在连接…",
-    "control": "你正在控制",
     "create": "新建终端",
     "denied": "无权访问。",
     "disconnected": "连接已断开。请先重连并检查执行结果，再决定是否重复命令。",
     "end": "为所有人结束",
-    "hint": "请选择或新建终端。离开后 Shell 仍会运行。",
-    "leave": "离开",
-    "refresh": "刷新",
+    "numbered": "终端 {{number}}",
+    "options": "终端选项",
     "retry": "重新连接",
     "take": "接管",
     "title": "终端",
-    "unavailable": "无法打开终端，请刷新列表或结束闲置会话。",
+    "unavailable": "无法打开此终端。请选择其他终端或结束闲置会话。",
     "watching": "正在观看"
   },
   "workflows": {

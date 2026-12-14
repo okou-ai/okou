@@ -485,7 +485,7 @@ describe("node tunnel routes", () => {
       remoteDevicesApi.setServiceAccess({
         headers,
         params,
-        body: { service: "mac", action: "allow", expiresIn: "1h" },
+        body: { service: "mac", action: "allow", expiresIn: "2h" },
       }),
       [204],
     );
@@ -524,6 +524,9 @@ describe("node tunnel routes", () => {
       scope: ["svc:meta", "svc:fs"],
     });
     await withMockNowForTest(now() + 3_601_000, async () => {
+      expect((await policies())?.accessAllowed).toBeTruthy();
+    });
+    await withMockNowForTest(now() + 7_201_000, async () => {
       expect((await policies())?.services).toStrictEqual(
         expect.arrayContaining([
           { service: "fs", action: "ask", expiresAt: null },

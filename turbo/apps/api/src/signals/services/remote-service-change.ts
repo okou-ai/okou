@@ -33,7 +33,7 @@ import {
 import { ownedConnection } from "./remote-device-directory";
 import { hasActiveServiceGrant, macServices } from "./remote-service-access";
 
-const hours = { "1h": 1, "24h": 24, "7d": 168, always: null } as const;
+const hours = { "1h": 1, "2h": 2, "24h": 24, "7d": 168, always: null } as const;
 
 // Installed iOS sends a connection ID with no service. This target is
 // internal to approval and cannot be selected through service settings.

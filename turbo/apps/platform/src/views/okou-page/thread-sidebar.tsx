@@ -1,5 +1,6 @@
 import { ConnectionsPanel } from "./connections-panel.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
+import { RemoteTerminal } from "./remote-terminal.tsx";
 import { RemoteDesktop } from "./remote-desktop.tsx";
 import type { UIEvent as ReactUIEvent } from "react";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -531,14 +532,28 @@ function ThreadMailBatchPanel({
   return <MailDraftBatchPanel signals={signals} onClose={onClose} />;
 }
 
-function ThreadDesktopPanel({
+function ThreadRemotePanel({
   thread,
   target,
 }: {
   readonly thread: ChatPanelSignals;
-  readonly target: Extract<ThreadSidebarTarget, { type: "desktop" }>;
+  readonly target: Extract<
+    ThreadSidebarTarget,
+    { type: "desktop" | "terminal" }
+  >;
 }) {
   const close = useSet(thread.sidebar.close$);
+  if (target.type === "terminal") {
+    return (
+      <RemoteTerminal
+        connectionId={target.connectionId}
+        name={target.name}
+        signals={target.signals}
+        onClose={close}
+        popout
+      />
+    );
+  }
   return (
     <RemoteDesktop
       connectionId={target.connectionId}
@@ -639,10 +654,11 @@ export function ThreadSidebarSlot({
         />
       );
     }
+    case "terminal":
     case "desktop": {
       return (
-        <ThreadDesktopPanel
-          key={target.connectionId}
+        <ThreadRemotePanel
+          key={target.type + target.connectionId}
           thread={thread}
           target={target}
         />

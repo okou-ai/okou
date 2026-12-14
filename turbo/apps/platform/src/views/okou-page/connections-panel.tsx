@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
-import { openThreadDesktop$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
+import { openThreadRemote$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
 import { deviceAccessAllowed } from "../../signals/remote-devices.ts";
 import { remoteResourceSearchParams } from "../../signals/remote-resource-detail.ts";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
@@ -51,7 +51,7 @@ function DeviceDetails({
   readonly threadId: string;
 }) {
   const { t } = useTranslation();
-  const openDesktop = useSet(openThreadDesktop$);
+  const openDesktop = useSet(openThreadRemote$);
   return (
     <>
       <Link
@@ -105,7 +105,12 @@ function DeviceDetails({
                   size="sm"
                   variant="quiet"
                   onClick={() => {
-                    openDesktop(threadId, connection.id, device.displayName);
+                    openDesktop(
+                      threadId,
+                      connection.id,
+                      device.displayName,
+                      "desktop",
+                    );
                   }}
                 >
                   {t(($) => {

@@ -8,7 +8,7 @@ import {
   ServicePolicyControl,
 } from "./remote-service-permissions.tsx";
 import { ResourcePreview } from "./node-resources.tsx";
-import { desktopHref } from "../../signals/remote-desktop.ts";
+
 import { buttonVariants } from "@okouai/ui/components/ui/button";
 import type { ConnectorAccountPolicyChoice } from "@okouai/api-contracts/contracts/chat-connector-access";
 import type {
@@ -886,32 +886,38 @@ function DeleteDeviceButton({
 }
 
 function DeviceLink({
-  href,
+  target,
   label,
   icon: Icon,
   menu,
 }: {
-  readonly href: string;
+  readonly target: { terminal: string } | { desktop: string };
   readonly label: string;
   readonly icon: LucideIcon;
   readonly menu: boolean;
 }) {
+  const options = {
+    searchParams: new URLSearchParams({
+      ...directoryParams,
+      ...target,
+      sidebar: "1",
+    }),
+  };
   return menu ? (
     <DropdownMenuItem
-      render={<a href={href} target="_blank" rel="noopener noreferrer" />}
+      render={<Link pathname="/connectors" options={options} />}
     >
       <Icon aria-hidden />
       {label}
     </DropdownMenuItem>
   ) : (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
+    <Link
+      pathname="/connectors"
+      options={options}
       className={buttonVariants({ variant: "outline", size: "sm" })}
     >
       {label}
-    </a>
+    </Link>
   );
 }
 
@@ -940,7 +946,7 @@ function DeviceLinks({
     (device.ownerAccess || deviceAccessAllowed(device, now(), "desktop")) && (
       <DeviceLink
         menu={menu}
-        href={desktopHref(desktop.id)}
+        target={{ desktop: desktop.id }}
         icon={Monitor}
         label={t(($) => {
           return $.remoteDesktop.view;
@@ -950,10 +956,7 @@ function DeviceLinks({
   const terminalLink = terminalEnabled && terminal && (
     <DeviceLink
       menu={menu}
-      href={
-        "/connectors?scope=remote-control&terminal=" +
-        encodeURIComponent(terminal.id)
-      }
+      target={{ terminal: terminal.id }}
       icon={SquareTerminal}
       label={t(($) => {
         return $.webTerminal.title;
@@ -1192,7 +1195,7 @@ function SharingLabel({
   );
 }
 
-function DeviceStatus({
+export function DeviceStatus({
   device,
   paired,
 }: {

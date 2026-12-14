@@ -12,7 +12,9 @@ import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
 import { featureSwitches$ } from "./external/feature-switch.ts";
 import { searchParams$ } from "./route.ts";
-import { onRef, resetSignal } from "./utils.ts";
+import { createResourceMonitor } from "./node-resources.ts";
+import { monotonicNow } from "../lib/time.ts";
+import { onRef, resetSignal, setLoop, waitForAnimationFrame } from "./utils.ts";
 
 export const terminalEnabled$ = computed(async (get) => {
   return (await get(featureSwitches$))[FeatureSwitchKey.WebTerminal];
@@ -24,131 +26,145 @@ export const terminalConnection$ = computed((get) => {
 interface View {
   phase: "connecting" | "ready" | "disconnected" | "unavailable" | "denied";
   ids: string[];
+  titles?: Record<string, string>;
+  latency?: number;
   id?: string;
   control: boolean;
 }
 function initial(): View {
   return { phase: "connecting", ids: [], control: false };
 }
-const view$ = state<View>(initial());
-export const terminalView$ = computed((get) => {
-  return get(view$);
-});
-const client$ = state<{ send: (action: TerminalAction) => void } | null>(null);
-export const terminalAction$ = command(({ get }, action: TerminalAction) => {
-  get(client$)?.send(action);
-});
-const attempt$ = state(0);
-export const terminalAttempt$ = computed((get) => {
-  return get(attempt$);
-});
-export const reconnectTerminal$ = command(({ set }) => {
-  return set(attempt$, (n) => {
-    return n + 1;
-  });
-});
-
-const resetView$ = resetSignal();
-export const mountTerminal$ = onRef(
-  command(
-    async ({ get, set }, element: HTMLDivElement, signal: AbortSignal) => {
-      const connectionId = element.dataset.connectionId;
-      if (!connectionId) {
-        return;
-      }
-      const resume = element.dataset.resume;
-      signal.addEventListener(
-        "abort",
-        () => {
-          set(client$, null);
-          set(view$, initial());
-        },
-        { once: true },
-      );
-      set(view$, initial());
-      set(client$, null);
-      const issue = get(apiClient$)(nodeTunnelContract);
-      const update = (change: Partial<View>) => {
-        if (!signal.aborted) {
-          set(view$, (current) => {
-            return { ...current, ...change };
-          });
-        }
-      };
-      async function connect(connectionId: string) {
-        const response = await accept(
-          issue.openTerminal({
-            body: { connectionId },
-            fetchOptions: { signal },
-          }),
-          [200, 400, 403, 404, 409, 503],
-          signal,
-          { showErrorToast: false },
-        );
-        signal.throwIfAborted();
-        if (response.status !== 200) {
-          update({
-            phase:
-              response.status === 403 || response.status === 404
-                ? "denied"
-                : "disconnected",
-          });
+export function createTerminalSignals() {
+  const {
+    view$,
+    client$,
+    terminalView$,
+    terminalAction$,
+    terminalAttempt$,
+    reconnectTerminal$,
+  } = createTerminalState();
+  const resetView$ = resetSignal();
+  const mountTerminal$ = onRef(
+    command(
+      async ({ get, set }, element: HTMLDivElement, signal: AbortSignal) => {
+        const connectionId = element.dataset.connectionId;
+        if (!connectionId) {
           return;
         }
-        await init();
-        signal.throwIfAborted();
-        const { session, stream } = await openBrowserService({
-          ...response.body,
-          target: "svc:terminal",
-          version: __OKOU_APP_VERSION__,
-          signal,
-        });
-        const close = () => {
-          return session.close();
-        };
-        signal.addEventListener("abort", close, { once: true });
-        const term = new Terminal({ fontSize: 14, cursorBlink: true });
-        const owner = set(resetView$, signal);
-        owner.addEventListener(
+        const params = get(searchParams$);
+        const resume =
+          element.dataset.resume ??
+          (params.get("terminal") === connectionId
+            ? uuid().safeParse(params.get("session")).data
+            : undefined);
+        signal.addEventListener(
           "abort",
           () => {
-            term.dispose();
+            set(client$, null);
+            set(view$, initial());
           },
           { once: true },
         );
-        const [outcome] = await Promise.allSettled([
-          runView(
-            {
-              term,
-              element,
-              update,
-              close,
-              resume,
-              ready: (send) => {
-                set(client$, { send });
-              },
+        set(view$, initial());
+        set(client$, null);
+        const issue = get(apiClient$)(nodeTunnelContract);
+        const update = (change: Partial<View>) => {
+          if (!signal.aborted) {
+            set(view$, (current) => {
+              return { ...current, ...change };
+            });
+          }
+        };
+        async function connect(connectionId: string) {
+          const response = await accept(
+            issue.openTerminal({
+              body: { connectionId },
+              fetchOptions: { signal },
+            }),
+            [200, 400, 403, 404, 409, 503],
+            signal,
+            { showErrorToast: false },
+          );
+          signal.throwIfAborted();
+          if (response.status !== 200) {
+            update({
+              phase:
+                response.status === 403 || response.status === 404
+                  ? "denied"
+                  : "disconnected",
+            });
+            return;
+          }
+          await init();
+          signal.throwIfAborted();
+          const { session, stream } = await openBrowserService({
+            ...response.body,
+            target: "svc:terminal",
+            version: __OKOU_APP_VERSION__,
+            signal,
+          });
+          const close = () => {
+            return session.close();
+          };
+          signal.addEventListener("abort", close, { once: true });
+          const term = new Terminal({
+            fontSize: 14,
+            cursorBlink: true,
+            theme: { background: "#1e1e1e" },
+          });
+          const owner = set(resetView$, signal);
+          owner.addEventListener(
+            "abort",
+            () => {
+              term.dispose();
             },
-            terminalChannel(stream, response.body.pairingKey),
-            owner,
-          ),
-        ]);
-        signal.throwIfAborted();
-        set(resetView$);
-        signal.removeEventListener("abort", close);
-        close();
-        if (outcome.status === "rejected") {
-          throw outcome.reason;
+            { once: true },
+          );
+          const [outcome] = await Promise.allSettled([
+            runView(
+              {
+                term,
+                element,
+                update,
+                close,
+                resume,
+                ready: (send) => {
+                  set(client$, { send });
+                },
+              },
+              terminalChannel(stream, response.body.pairingKey),
+              owner,
+            ),
+          ]);
+          signal.throwIfAborted();
+          set(resetView$);
+          signal.removeEventListener("abort", close);
+          close();
+          if (outcome.status === "rejected") {
+            throw outcome.reason;
+          }
         }
-      }
-      const [result] = await Promise.allSettled([connect(connectionId)]);
-      signal.throwIfAborted();
-      set(client$, null);
-      if (result.status === "rejected") {
-        update({ phase: "disconnected", control: false });
-      }
-    },
-  ),
-);
+        const [result] = await Promise.allSettled([connect(connectionId)]);
+        signal.throwIfAborted();
+        set(client$, null);
+        if (result.status === "rejected") {
+          update({ phase: "disconnected", control: false });
+        }
+      },
+    ),
+  );
+
+  return {
+    resources: createResourceMonitor(),
+    terminalView$,
+    terminalAction$,
+    terminalAttempt$,
+    reconnectTerminal$,
+    mountTerminal$,
+  };
+}
+export type TerminalSignals = ReturnType<typeof createTerminalSignals>;
+export const standaloneTerminal = createTerminalSignals();
 
 type Channel = Awaited<ReturnType<typeof terminalChannel>>;
 type Request = Parameters<Channel["send"]>[0];
@@ -219,10 +235,16 @@ async function runView(
   function resize() {
     const size = fit.proposeDimensions();
     if (size && id && control) {
-      send({ type: "resize", id, cols: size.cols, rows: size.rows });
+      const cols = Math.min(400, size.cols);
+      const rows = Math.min(160, size.rows);
+      if (cols !== term.cols || rows !== term.rows) {
+        send({ type: "resize", id, cols, rows });
+      }
     }
   }
   window.addEventListener("resize", resize, { signal });
+  document.addEventListener("fullscreenchange", resize, { signal });
+  window.addEventListener("pointerup", resize, { signal });
   term.onData((data) => {
     if (!control || !id) {
       return;
@@ -239,17 +261,23 @@ async function runView(
       send({ type: "input", id, data: part });
     }
   });
-  ready(send);
-  send({ type: "list" });
-  if (resume) {
-    send({ type: "attach", id: resume });
-  }
+  const { refresh, receiveList } = trackSessions(
+    send,
+    update,
+    ready,
+    resume,
+    signal,
+  );
   while (!signal.aborted) {
     const message = await channel.receive();
     signal.throwIfAborted();
     switch (message.type) {
       case "list": {
-        update({ ids: message.ids, phase: "ready" });
+        receiveList(message);
+        if (!document.hidden) {
+          await waitForAnimationFrame(signal);
+          resize();
+        }
         break;
       }
       case "snapshot": {
@@ -259,13 +287,14 @@ async function runView(
         term.resize(message.cols, message.rows);
         term.clear();
         update({ id, control, phase: "ready" });
-        send({ type: "list" });
+        refresh();
         break;
       }
       case "control": {
         control = message.control;
         update({ control });
-        if (control) {
+        if (control && !document.hidden) {
+          await waitForAnimationFrame(signal);
           resize();
           term.focus();
         }
@@ -289,18 +318,122 @@ async function runView(
         // Ghostty can reuse cells from the previous screen after a resize and reset.
         term.reset();
         term.clear();
-        update({ id, control });
-        send({ type: "list" });
+        update({ id, control, phase: "ready" });
+        refresh();
         break;
       }
       case "ended": {
-        send({ type: "list" });
+        refresh();
         break;
       }
       case "unavailable": {
         update({ phase: "unavailable" });
+        refresh();
         break;
       }
     }
   }
+}
+
+function createTerminalState() {
+  const view$ = state<View>(initial());
+  const terminalView$ = computed((get) => {
+    return get(view$);
+  });
+  const client$ = state<{ send: (action: TerminalAction) => void } | null>(
+    null,
+  );
+  const terminalAction$ = command(({ get }, action: TerminalAction) => {
+    get(client$)?.send(action);
+  });
+  const attempt$ = state(0);
+  const terminalAttempt$ = computed((get) => {
+    return get(attempt$);
+  });
+  const reconnectTerminal$ = command(({ set }) => {
+    return set(attempt$, (n) => {
+      return n + 1;
+    });
+  });
+
+  return {
+    view$,
+    client$,
+    terminalView$,
+    terminalAction$,
+    terminalAttempt$,
+    reconnectTerminal$,
+  };
+}
+
+function trackSessions(
+  send: (request: Request) => void,
+  update: (change: Partial<View>) => void,
+  ready: (send: (action: TerminalAction) => void) => void,
+  resume: string | undefined,
+  signal: AbortSignal,
+) {
+  let firstList = true;
+  let order: string[] = [];
+  let requestedAt: number | undefined;
+  function refresh() {
+    if (requestedAt === undefined) {
+      requestedAt = monotonicNow();
+      send({ type: "list" });
+    }
+  }
+  ready((action) => {
+    if (action.type === "list") {
+      refresh();
+      return;
+    }
+    send(action);
+  });
+  // One outstanding list doubles as an end-to-end latency sample and
+  // discovers shells started or renamed while we are viewing another tab.
+  setLoop(
+    () => {
+      if (firstList || !document.hidden) {
+        refresh();
+      }
+      return false;
+    },
+    3000,
+    signal,
+    { testIntervalMs: 3000 },
+  );
+  function receiveList(
+    message: Extract<Awaited<ReturnType<Channel["receive"]>>, { type: "list" }>,
+  ) {
+    const latency =
+      requestedAt === undefined
+        ? undefined
+        : Math.round(monotonicNow() - requestedAt);
+    requestedAt = undefined;
+    const { titles } = message;
+    // The node's UUID order is not creation order. Don't move existing tabs.
+    order = [
+      ...order.filter((key) => {
+        return message.ids.includes(key);
+      }),
+      ...message.ids.filter((key) => {
+        return !order.includes(key);
+      }),
+    ];
+    const ids = order;
+    update({ ids, titles, latency });
+    if (firstList) {
+      firstList = false;
+      if (resume) {
+        send({ type: "attach", id: resume });
+      } else if (ids.length === 0) {
+        send({ type: "create" });
+      } else if (ids.length === 1 && ids[0]) {
+        send({ type: "attach", id: ids[0] });
+      } else {
+        update({ phase: "ready" });
+      }
+    }
+  }
+  return { refresh, receiveList };
 }

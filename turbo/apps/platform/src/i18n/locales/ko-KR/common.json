@@ -5235,7 +5235,9 @@
     "accessScope": "취소하면 모든 채팅에서 새 접근이 차단됩니다. 기존 WebRTC 연결은 유지될 수 있습니다.",
     "accessUntil": "{{time}}까지",
     "agentAccess": "에이전트 권한",
+    "allowDuration": "{{duration}} 허용",
     "allowOneHour": "1시간 동안 허용",
+    "allServices": "모든 서비스",
     "alwaysAllowed": "항상 허용",
     "approval": "원격 기기 액세스",
     "approvalTitle": "{{device}}에 대한 액세스를 허용할까요?",
@@ -5263,6 +5265,7 @@
     "macAccessScope": "모든 채팅에서 에이전트가 명령을 실행하고, 파일과 네트워크에 접근하고, 이 Mac을 제어하고, 리소스 사용량을 확인할 수 있습니다.",
     "manage": "기기 관리",
     "managedHelp": "모든 채팅에서 내 에이전트에 적용됩니다. 전송하려면 명령과 파일을 모두 허용해야 합니다. 명령은 로컬 데이터와 네트워크에 접근할 수 있습니다.",
+    "minutesLeft": "{{minutes}}분 남음",
     "moreOptions": "{{name}} 추가 옵션",
     "name": "기기 이름",
     "noConnections": "연결 없음",
@@ -5273,10 +5276,12 @@
     "online": "온라인",
     "onlyMe": "나만",
     "policy": "{{device}} 액세스, {{status}}",
+    "quickAccess": "에이전트 접근 권한",
     "rename": "이름 변경",
     "renameDevice": "기기 이름 변경",
     "retry": "다시 시도",
     "revocationPending": "취소 확인 대기 중입니다. 다시 시도하여 연결 종료를 확인하세요.",
+    "revoke": "접근 권한 취소",
     "save": "저장",
     "saveFailed": "기기 변경 사항을 저장할 수 없습니다.",
     "serviceCount": "{{allowed}}/{{total}} 허용됨",
@@ -5308,6 +5313,7 @@
       "unavailable": "리소스 정보를 가져올 수 없습니다",
       "upload": "↑ 업로드"
     },
+    "vnc": "VNC",
     "wholeOrganization": "조직 전체"
   },
   "runErrors": {
@@ -6203,19 +6209,18 @@
     }
   },
   "webTerminal": {
+    "choose": "터미널 선택",
     "connecting": "연결 중…",
-    "control": "제어 중",
     "create": "새 터미널",
     "denied": "접근이 거부되었습니다.",
     "disconnected": "연결이 끊겼습니다. 명령을 반복하기 전에 다시 연결해 결과를 확인하세요.",
     "end": "모두에게 종료",
-    "hint": "터미널을 선택하거나 새로 만드세요. 나가도 셸은 실행됩니다.",
-    "leave": "나가기",
-    "refresh": "새로고침",
+    "numbered": "터미널 {{number}}",
+    "options": "터미널 옵션",
     "retry": "다시 연결",
     "take": "제어권 가져오기",
     "title": "터미널",
-    "unavailable": "열 수 없습니다. 새로고침하거나 사용하지 않는 터미널을 종료하세요.",
+    "unavailable": "다른 터미널을 선택하거나 사용하지 않는 세션을 종료하세요.",
     "watching": "보기 전용"
   },
   "workflows": {
