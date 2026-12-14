@@ -77,4 +77,72 @@
         <item quantity="one">%d कतार में</item>
         <item quantity="other">%d कतार में</item>
     </plurals>
+    <string name="mail_review_filter_all">सभी</string>
+    <string name="mail_review_filter_drafts">ड्राफ़्ट</string>
+    <string name="mail_review_filter_sent">भेजे गए</string>
+    <string name="mail_review_filter_count">%1$s %2$d</string>
+    <string name="mail_review_filter_empty">कोई मेल खाता ईमेल नहीं मिला</string>
+    <string name="mail_review_filter_no_drafts">कोई ड्राफ़्ट नहीं बचा है</string>
+    <string name="mail_review_select_all_ready">सभी तैयार ड्राफ़्ट चुनें</string>
+    <string name="mail_review_select_email">%1$s चुनें</string>
+    <plurals name="mail_review_selected_count">
+        <item quantity="one">%d चुना गया</item>
+        <item quantity="other">%d चुने गए</item>
+    </plurals>
+    <string name="mail_review_discard">हटाएँ</string>
+    <plurals name="mail_review_send_count">
+        <item quantity="one">%d भेजें</item>
+        <item quantity="other">%d भेजें</item>
+    </plurals>
+    <plurals name="mail_review_batch_send_title">
+        <item quantity="one">%d ईमेल भेजें?</item>
+        <item quantity="other">%d ईमेल भेजें?</item>
+    </plurals>
+    <string name="mail_review_batch_send_separate">हर ईमेल अलग-अलग भेजा जाएगा।</string>
+    <plurals name="mail_review_batch_send_more">
+        <item quantity="one">+%d और ईमेल</item>
+        <item quantity="other">+%d और ईमेल</item>
+    </plurals>
+    <plurals name="mail_review_batch_discard_title">
+        <item quantity="one">%d ड्राफ़्ट हटाएँ?</item>
+        <item quantity="other">%d ड्राफ़्ट हटाएँ?</item>
+    </plurals>
+    <string name="mail_review_batch_discard_description">इससे चुने गए ड्राफ़्ट आपके ईमेल खाते से हट जाएँगे। भेजे गए ईमेल प्रभावित नहीं होंगे।</string>
+    <string name="mail_review_batch_switch_check_failed">बैच भेजने की उपलब्धता की पुष्टि नहीं हो सकी। फिर से कोशिश करें।</string>
+    <string name="mail_review_batch_discarding_progress">%2$d में से %1$d हटाया जा रहा है…</string>
+    <string name="mail_review_batch_row_failed">विफल</string>
+    <string name="mail_review_batch_row_unconfirmed">परिणाम अज्ञात</string>
+    <string name="mail_review_batch_row_rate_limited">अनुरोध सीमित</string>
+    <plurals name="mail_review_result_sent">
+        <item quantity="one">%d भेजा गया</item>
+        <item quantity="other">%d भेजे गए</item>
+    </plurals>
+    <plurals name="mail_review_result_discarded">
+        <item quantity="one">%d हटाया गया</item>
+        <item quantity="other">%d हटाए गए</item>
+    </plurals>
+    <plurals name="mail_review_result_deleted">
+        <item quantity="one">%d पहले से मिटाया गया</item>
+        <item quantity="other">%d पहले से मिटाए गए</item>
+    </plurals>
+    <plurals name="mail_review_result_failed">
+        <item quantity="one">%d विफल</item>
+        <item quantity="other">%d विफल</item>
+    </plurals>
+    <plurals name="mail_review_result_unconfirmed">
+        <item quantity="one">%d की पुष्टि नहीं हो सकी</item>
+        <item quantity="other">%d की पुष्टि नहीं हो सकी</item>
+    </plurals>
+    <plurals name="mail_review_result_not_sent">
+        <item quantity="one">%d नहीं भेजा गया</item>
+        <item quantity="other">%d नहीं भेजे गए</item>
+    </plurals>
+    <plurals name="mail_review_result_not_discarded">
+        <item quantity="one">%d नहीं हटाया गया</item>
+        <item quantity="other">%d नहीं हटाए गए</item>
+    </plurals>
+    <plurals name="mail_review_result_skipped">
+        <item quantity="one">%d छोड़ा गया</item>
+        <item quantity="other">%d छोड़े गए</item>
+    </plurals>
 </resources>

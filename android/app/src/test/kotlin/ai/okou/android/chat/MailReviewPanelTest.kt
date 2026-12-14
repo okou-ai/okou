@@ -8,6 +8,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.MailDraftBatch
 import ai.okou.android.api.generated.MailDraftResponseMailDraftAccessStatus
 import ai.okou.android.api.generated.MailDraftResponseMailDraftBouncesItemReason as BounceReason
+import ai.okou.android.api.generated.SendMailDraftsResponse
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.connectors.ConnectorAuthorization
@@ -1667,7 +1668,7 @@ abstract class MailReviewPanelFixture {
     }
 
     protected class Fixture(
-        batchEnabled: Boolean,
+        var batchEnabled: Boolean,
         draft: MailDraft = mailDraft(),
         authorization: ConnectorModel? = null,
         var readFailure: ApiFailure? = null,
@@ -1688,7 +1689,23 @@ abstract class MailReviewPanelFixture {
                 )
                 .apply { putAll(moreDrafts) }
         var deletes = 0
+        val deletedIds = mutableListOf<String>()
         val sends = mutableListOf<String>()
+        val batchSends = mutableListOf<List<String>>()
+        var deleteFailure: (String) -> ApiFailure? = { null }
+        var onSendBatch: suspend (List<String>) -> SendMailDraftsResponse = { ids ->
+            SendMailDraftsResponse(
+                ids.map { id ->
+                    val updated = checkNotNull(drafts[id]).copy(status = MailDraftStatus.SENT)
+                    drafts[id] = updated
+                    MailDraftBatchSendResult(
+                        mailDraftId = id,
+                        outcome = MailDraftBatchSendOutcome.SENT,
+                        mailDraft = updated,
+                    )
+                },
+            )
+        }
         var partText: String? = null
         var firstDraftReadGate: CompletableDeferred<Unit>? = null
         var batchReadGate: CompletableDeferred<Unit>? = null
@@ -1776,8 +1793,15 @@ abstract class MailReviewPanelFixture {
             throw checkNotNull(sendFailure) { "Unexpected send" }
         }
 
+        override suspend fun sendBatch(ids: List<String>): SendMailDraftsResponse {
+            batchSends += ids
+            return onSendBatch(ids)
+        }
+
         override suspend fun delete(id: String) {
             deletes++
+            deletedIds += id
+            deleteFailure(id)?.let { throw it }
             val current = checkNotNull(drafts[id])
             drafts[id] = current.copy(status = MailDraftStatus.DELETED, detailAvailable = false)
         }

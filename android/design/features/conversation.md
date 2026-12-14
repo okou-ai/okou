@@ -1492,11 +1492,49 @@ Expand in place and offer `Show less` to collapse the list.
 
 Open native review in the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs).
 A batch lists the unique drafts in stored order, with sent progress, the same
-queued summary as the card, and individual statuses. Open and act on one
-draft at a time. Multi-select and bulk sending remain deferred while batch
-sending is in beta. Load draft details for the current page of up to 20 rows.
-Show Previous and Next controls for a multi-page batch. Keep unavailable batch
-members in their original positions as readable rows.
+queued summary as the card, and individual statuses. Offer wrapping Material 3
+`FilterChip` filters (`All`, `Drafts`, `Sent`) with full-batch counts. Bounced
+sent emails remain visible under `All` and `Sent`. Paginate the filtered list
+in pages of up to 20 rows with `Previous` and `Next` controls, loading draft
+details for the current page plus any currently selected drafts so selection
+persists across page turns and filter changes without eagerly loading
+unselected pages. Show `No drafts left` when `Drafts` is empty because every
+member is already sent or deleted, and `No matching emails` for other empty
+filtered views. Keep unavailable batch members in their original positions as
+readable rows under `All`.
+
+Allow selecting idle ready drafts (status `Draft`, details available, no
+reconnection required, no unconfirmed write, and at least one recipient) via an
+independent leading Material 3 checkbox on each eligible row, keeping the row
+itself clickable to open draft detail. Omit the checkbox on `Sent`, `Deleted`,
+and `Unavailable` rows; disable it on loading, queued, sending, reconnect,
+no-recipient, or unconfirmed rows, and while a bulk action is in progress. When
+`Drafts` has at least one member and the active filter is not `Sent`, show a
+`Select all ready` row with a Material 3 `TriStateCheckbox` and selected count
+that toggles all loaded ready drafts in the active filter. Automatically drop
+drafts from selection if they become sent, queued, sending, deleted,
+unavailable, unconfirmed, reconnect-required, or recipientless.
+
+Show a pinned batch footer whenever the batch still has drafts, an active bulk
+action, a bulk outcome notice, or a failed capability check. Present a
+destructive `Discard` text button before a filled `Send` / `Send N` button,
+enabled only when at least one ready draft is selected and idle. Confirm bulk
+Send in `OkouConfirmationDialog` with recipient/subject preview (up to three
+emails plus the remaining count and `Each email will be sent separately.` for
+multiple drafts). On confirmation, re-verify `mailBatchSend` before submitting
+`POST /api/mail/drafts/send`: close without sending if disabled, surface a
+temporary notice if the check fails, or run non-blocking bulk Send and announce
+partial outcomes (`sent`, `queued`, `already deleted`, `failed`, `couldn’t be
+confirmed`, `not sent`, `skipped`, and rate-limit guidance) in a polite live
+region. Keep failed, rate-limited, and not-started drafts selected for retry
+while deselecting sent, queued, deleted, unconfirmed, and skipped items. Do not
+issue reload storms on `queued` or `rate_limited` outcomes. Confirm bulk
+Discard in a destructive `OkouConfirmationDialog` noting that sent emails are
+unaffected, then delete selected drafts sequentially via
+`DELETE /api/mail/drafts/:mailDraftId` with live progress, preserving Outlook
+post-delete readback and stopping early on provider rate limits or auth/session
+failures. Show concise per-row batch outcomes (`Failed` in `Error`, `Outcome
+unknown`, `Rate limited`, and `No recipients` in `OnSurfaceVariant`).
 
 Use a 72dp minimum height, 12dp corners, Material 3 list padding and 12dp
 element spacing for two-line batch and attachment rows. Use `bodyLarge`
@@ -1626,6 +1664,22 @@ matching realtime change, following the [shared read rules](../shared/state-and-
   long addresses and progress at 320dp and 200% in both themes. Missing
   headers never produce an all-recipient summary. Disabling bounce status
   hides recorded failures and counts while keeping sent review available.
+- Filter a mixed batch by `All`, `Drafts`, and `Sent`, verifying full-batch
+  counts, bounced email visibility under `All` and `Sent`, and `No drafts left`
+  vs `No matching emails` empty states.
+- Select ready drafts individually and via `Select all ready`, verify selection
+  persists across pages and filter changes without eagerly fetching unselected
+  pages, and verify non-ready or newly sent/queued/deleted/reconnect drafts are
+  excluded automatically while tapping a row still opens draft detail.
+- Confirm bulk Send when `mailBatchSend` has been disabled and verify the batch
+  panel closes without calling `POST /api/mail/drafts/send`. Confirm bulk Send
+  with `mailBatchSend` enabled and verify partial `sent` + `queued` outcomes,
+  unconfirmed `sending`/5xx outcomes locking writes without auto-retry, and
+  `rate_limited` / `not_started` items staying selected without a reload storm.
+- Confirm bulk Discard across Gmail and Outlook drafts, verifying sequential
+  progress, Outlook post-delete readback (including `Reconnect required`),
+  early stop on rate limit or auth failure, and wrapping controls at 320dp and
+  200% font scale.
 
 ### Remote device access
 

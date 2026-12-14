@@ -83,4 +83,85 @@
         <item quantity="many">%d in coda</item>
         <item quantity="other">%d in coda</item>
     </plurals>
+    <string name="mail_review_filter_all">Tutte</string>
+    <string name="mail_review_filter_drafts">Bozze</string>
+    <string name="mail_review_filter_sent">Inviate</string>
+    <string name="mail_review_filter_count">%1$s %2$d</string>
+    <string name="mail_review_filter_empty">Nessuna email corrispondente</string>
+    <string name="mail_review_filter_no_drafts">Nessuna bozza rimasta</string>
+    <string name="mail_review_select_all_ready">Seleziona tutte le bozze pronte</string>
+    <string name="mail_review_select_email">Seleziona %1$s</string>
+    <plurals name="mail_review_selected_count">
+        <item quantity="one">%d selezionata</item>
+        <item quantity="many">%d selezionate</item>
+        <item quantity="other">%d selezionate</item>
+    </plurals>
+    <string name="mail_review_discard">Scarta</string>
+    <plurals name="mail_review_send_count">
+        <item quantity="one">Invia %d</item>
+        <item quantity="many">Invia %d</item>
+        <item quantity="other">Invia %d</item>
+    </plurals>
+    <plurals name="mail_review_batch_send_title">
+        <item quantity="one">Inviare %d email?</item>
+        <item quantity="many">Inviare %d email?</item>
+        <item quantity="other">Inviare %d email?</item>
+    </plurals>
+    <string name="mail_review_batch_send_separate">Ogni email verrà inviata separatamente.</string>
+    <plurals name="mail_review_batch_send_more">
+        <item quantity="one">+%d altra email</item>
+        <item quantity="many">+%d altre email</item>
+        <item quantity="other">+%d altre email</item>
+    </plurals>
+    <plurals name="mail_review_batch_discard_title">
+        <item quantity="one">Scartare %d bozza?</item>
+        <item quantity="many">Scartare %d bozze?</item>
+        <item quantity="other">Scartare %d bozze?</item>
+    </plurals>
+    <string name="mail_review_batch_discard_description">Le bozze selezionate verranno rimosse dal tuo account di posta. Le email inviate non verranno toccate.</string>
+    <string name="mail_review_batch_switch_check_failed">Impossibile verificare la disponibilità dell’invio in blocco. Riprova.</string>
+    <string name="mail_review_batch_discarding_progress">Scarto %1$d di %2$d…</string>
+    <string name="mail_review_batch_row_failed">Non riuscita</string>
+    <string name="mail_review_batch_row_unconfirmed">Esito sconosciuto</string>
+    <string name="mail_review_batch_row_rate_limited">Limite richieste</string>
+    <plurals name="mail_review_result_sent">
+        <item quantity="one">%d inviata</item>
+        <item quantity="many">%d inviate</item>
+        <item quantity="other">%d inviate</item>
+    </plurals>
+    <plurals name="mail_review_result_discarded">
+        <item quantity="one">%d scartata</item>
+        <item quantity="many">%d scartate</item>
+        <item quantity="other">%d scartate</item>
+    </plurals>
+    <plurals name="mail_review_result_deleted">
+        <item quantity="one">%d già eliminata</item>
+        <item quantity="many">%d già eliminate</item>
+        <item quantity="other">%d già eliminate</item>
+    </plurals>
+    <plurals name="mail_review_result_failed">
+        <item quantity="one">%d non riuscita</item>
+        <item quantity="many">%d non riuscite</item>
+        <item quantity="other">%d non riuscite</item>
+    </plurals>
+    <plurals name="mail_review_result_unconfirmed">
+        <item quantity="one">%d non confermata</item>
+        <item quantity="many">%d non confermate</item>
+        <item quantity="other">%d non confermate</item>
+    </plurals>
+    <plurals name="mail_review_result_not_sent">
+        <item quantity="one">%d non inviata</item>
+        <item quantity="many">%d non inviate</item>
+        <item quantity="other">%d non inviate</item>
+    </plurals>
+    <plurals name="mail_review_result_not_discarded">
+        <item quantity="one">%d non scartata</item>
+        <item quantity="many">%d non scartate</item>
+        <item quantity="other">%d non scartate</item>
+    </plurals>
+    <plurals name="mail_review_result_skipped">
+        <item quantity="one">%d ignorata</item>
+        <item quantity="many">%d ignorate</item>
+        <item quantity="other">%d ignorate</item>
+    </plurals>
 </resources>

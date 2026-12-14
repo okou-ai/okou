@@ -808,6 +808,35 @@ data class MailDraftResponse(
 )
 
 @Serializable
+data class SendMailDraftsRequest(
+    val `mailDraftIds`: List<String>,
+)
+
+@Serializable
+enum class SendMailDraftsResponseResultsItemOutcome {
+    @SerialName("sent") SENT,
+    @SerialName("queued") QUEUED,
+    @SerialName("sending") SENDING,
+    @SerialName("deleted") DELETED,
+    @SerialName("failed") FAILED,
+    @SerialName("rate_limited") RATE_LIMITED,
+    @SerialName("not_started") NOT_STARTED,
+    @SerialName("skipped") SKIPPED,
+}
+
+@Serializable
+data class SendMailDraftsResponseResultsItem(
+    val `mailDraftId`: String,
+    val `outcome`: SendMailDraftsResponseResultsItemOutcome,
+    val `mailDraft`: MailDraftResponseMailDraft? = null,
+)
+
+@Serializable
+data class SendMailDraftsResponse(
+    val `results`: List<SendMailDraftsResponseResultsItem>,
+)
+
+@Serializable
 data class BrowserAuthorizationRequest(
     val `id`: String,
     val `chatThreadId`: String,
