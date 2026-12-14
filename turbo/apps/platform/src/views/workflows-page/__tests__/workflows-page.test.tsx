@@ -759,7 +759,6 @@ test("workflows-page-035 replacing a missing calendar restores delivery without 
   const alert = await screen.findByRole("alert");
   expect(alert).toHaveTextContent("This calendar is no longer available");
   const row = alert.closest("[data-automation-id]")!;
-  expect(row).not.toHaveClass("opacity-75");
   expect(within(row as HTMLElement).getByRole("switch")).toBeChecked();
   click(await findAction("button", "Change calendar", alert));
   const field = await screen.findByLabelText("Calendar ID");

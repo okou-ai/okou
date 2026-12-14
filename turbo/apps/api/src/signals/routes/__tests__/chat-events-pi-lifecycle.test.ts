@@ -1670,7 +1670,6 @@ describe("chat-events-pi-lifecycle", () => {
         });
         const recallExec = await chatActor.runExecution(recall.runId);
         const recallMemory = recallExec.execution.startupInputs.memory;
-        expect(recallMemory).not.toBeNull();
         if (!recallMemory) {
           throw new Error("Expected selected Memory mount on recall Run");
         }
@@ -1850,7 +1849,6 @@ describe("chat-events-pi-lifecycle", () => {
           return execution;
         });
         const otherMemory = otherExec.execution.startupInputs.memory;
-        expect(otherMemory).not.toBeNull();
         if (!otherMemory) {
           throw new Error("Expected member two empty Memory mount");
         }

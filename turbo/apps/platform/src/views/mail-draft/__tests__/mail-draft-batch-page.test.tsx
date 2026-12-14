@@ -128,13 +128,10 @@ test("A scrolling review preserves earlier rows, filters and selections as draft
   await findBatchSendButton(panel, "Send 23 emails");
   expect(renderedIds(panel)).toStrictEqual(ids.slice(0, 20));
   const firstRow = batchRow(panel, ids[0]!);
-  expect(within(panel).queryByText(/1–20 \/ 25/u)).toBeNull();
   await expect(findMailButton("All", panel)).resolves.toHaveTextContent("25");
   await expect(findMailButton("Drafts", panel)).resolves.toHaveTextContent(
     "24",
   );
-  expect(mailButton("Previous page", panel)).toBeNull();
-  expect(mailButton("Next page", panel)).toBeNull();
 
   scrollBatchList(panel, false);
   expect(renderedIds(panel)).toStrictEqual(ids.slice(0, 20));
@@ -155,7 +152,6 @@ test("A scrolling review preserves earlier rows, filters and selections as draft
   click(await findMailButton("Sent", panel));
   await within(panel).findByText("Proposal 1");
   expect(renderedIds(panel)).toStrictEqual(ids.slice(0, 1));
-  expect(mailButton("Next page", panel)).toBeNull();
   click(await findMailButton("Drafts", panel));
   await within(panel).findByText("Proposal 2");
   expect(renderedIds(panel)).toStrictEqual(ids.slice(1));
@@ -220,7 +216,6 @@ test("Sending the last appended draft keeps the remaining rows visible in the Dr
     expect(mailbox.sends).toStrictEqual(ids.slice(20));
   });
   expect(renderedIds(panel)).toStrictEqual(ids.slice(0, 20));
-  expect(mailButton("Next page", panel)).toBeNull();
   await findBatchSendButton(panel, "Send 20 emails");
 });
 

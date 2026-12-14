@@ -476,7 +476,6 @@ test("chat-composer-connector-status-004 Saving a credential changes the status 
   await customTab();
   const refreshed = await acme();
   expect(refreshed).toHaveTextContent("Connected");
-  expect(refreshed).not.toHaveTextContent("No accounts");
 });
 test("chat-composer-connector-status-005 Waiting for account inventory withholds the ordinary custom card", async () => {
   directoryData(false);

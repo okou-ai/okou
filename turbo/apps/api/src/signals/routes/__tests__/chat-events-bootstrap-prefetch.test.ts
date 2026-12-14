@@ -611,7 +611,6 @@ describe("chat-events-bootstrap-prefetch", () => {
       });
       const initialExec = await chatActor.runExecution(initialRun.runId);
       const initialMemory = initialExec.execution.startupInputs.memory;
-      expect(initialMemory).not.toBeNull();
       if (!initialMemory) {
         throw new Error("Expected initial Run to mount user Memory");
       }

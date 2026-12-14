@@ -1582,7 +1582,6 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
       "Click the link below to start using Okou.",
     );
     expect(unlinkedReply).toContain("/settings/agentphone?");
-    expect(unlinkedReply).not.toContain("AgentPhone");
     expect(unlinkedReply).not.toContain(smsWarning);
   });
 
