@@ -1,7 +1,6 @@
 package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactCatalogModel
-import ai.okou.android.artifacts.ArtifactCatalogState
 import ai.okou.android.artifacts.ArtifactDetailPane
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewEdge
@@ -89,10 +88,8 @@ internal fun WorkspaceHubStandalone(
     val searchState = rememberChatSearchHost(initialType = initialType).visit
     val artifactPage =
         rememberArtifactPageState(initialSelectedId = initialArtifactId) { id ->
-            artifacts?.state?.value?.preview(id)?.info?.item?.kind
+            artifacts?.observePreview(id)?.value?.info?.item?.kind
         }
-    val artifactModelState = artifacts?.state?.collectAsStateWithLifecycle()
-    val artifactState = artifactModelState?.value ?: remember { ArtifactCatalogState() }
     val artifactPosition = rememberLazyListState()
     val artifactReturnFocus = rememberDirectoryReturnFocus()
     val artifactRefreshAnnouncements = remember(artifacts) { PaneReadAnnouncements() }
@@ -662,7 +659,6 @@ internal fun WorkspaceHubStandalone(
                         val artifactContent: @Composable () -> Unit = {
                             ArtifactDetailPane(
                                 model = artifacts,
-                                state = artifactState,
                                 page = artifactPage,
                                 selectedId = selectedId,
                                 fromAllSearch = initialArtifactId != null,

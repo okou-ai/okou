@@ -402,8 +402,12 @@ private fun ConversationFullCode(
     back: () -> Unit,
     expand: () -> Unit,
 ) {
-    val historyState by history.uiState.collectAsStateWithLifecycle()
-    val availableHistory = historyState.takeIf { it.thread?.id == visit.threadId }
+    val historyState by
+        remember(history, visit.threadId) { history.observe(visit.threadId) }
+            .collectAsStateWithLifecycle()
+    val availableHistory = historyState.takeIf {
+        it.thread?.id == visit.threadId || it.phase == HistoryPhase.Missing
+    }
     val messages =
         if (presentation != null) presentation.messages
         else {

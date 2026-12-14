@@ -1115,7 +1115,6 @@ class WorkspaceChromeAndSkeletonTest {
                     Box(Modifier.fillMaxWidth().height(120.dp).testTag("image_startup_host")) {
                         ArtifactDetailPane(
                             model = null,
-                            state = ArtifactCatalogState(),
                             page = remember { ArtifactPageState() },
                             selectedId = "img-1",
                             fromAllSearch = false,
@@ -1132,7 +1131,6 @@ class WorkspaceChromeAndSkeletonTest {
                     Box(Modifier.fillMaxWidth().height(120.dp).testTag("video_startup_host")) {
                         ArtifactDetailPane(
                             model = null,
-                            state = ArtifactCatalogState(),
                             page = remember { ArtifactPageState() },
                             selectedId = "vid-1",
                             fromAllSearch = false,
@@ -1149,7 +1147,6 @@ class WorkspaceChromeAndSkeletonTest {
                     Box(Modifier.fillMaxWidth().height(120.dp).testTag("doc_startup_host")) {
                         ArtifactDetailPane(
                             model = null,
-                            state = ArtifactCatalogState(),
                             page = remember { ArtifactPageState() },
                             selectedId = "doc-1",
                             fromAllSearch = false,

@@ -10,6 +10,7 @@ import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryAfterSeconds
 import ai.okou.android.contentReadCacheIsStale
 import ai.okou.android.markContentReadStart
+import ai.okou.android.state.KeyedStateStore
 import android.util.Log
 import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
@@ -26,6 +27,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -92,6 +94,10 @@ class ConversationHistoryModel(
 ) {
     private val mutable = MutableStateFlow(ConversationUiState())
     val uiState = mutable.asStateFlow()
+    private val evictedThreads = mutableSetOf<String>()
+    private val unavailable = MutableStateFlow<Set<String>>(emptySet())
+    internal val unavailableThreads: StateFlow<Set<String>> = unavailable.asStateFlow()
+    private val observed = KeyedStateStore<String, ConversationUiState>(::snapshotFor)
     val output = RunOutputModel({ mutable.value }, authorized, ::invalidate)
     internal val runUsage = runUsageService?.let {
         ConversationRunUsageStore(
@@ -103,10 +109,88 @@ class ConversationHistoryModel(
         )
     }
 
+    /** Passive key-addressed observation; never changes active selection or triggers reads. */
+    fun observe(threadId: String): StateFlow<ConversationUiState> = observed.observe(threadId)
+
     private fun publish(next: ConversationUiState) {
         mutable.value = next
+        next.thread?.id?.let { observed.publish(it, next) }
         output.reconcile()
         runUsage?.historyChanged(next.thread?.id, next.transcript?.terminatedRunIds)
+    }
+
+    private fun snapshotFor(threadId: String): ConversationUiState {
+        if (retired) return ConversationUiState(generation = generation)
+        val active = mutable.value
+        if (active.thread?.id == threadId) return active
+        if (threadId in evictedThreads) {
+            return ConversationUiState(
+                phase = HistoryPhase.Missing,
+                detailPhase = ChatReadPhase.Failed,
+            )
+        }
+        val cached = recent[threadId]
+        if (cached != null) {
+            return ConversationUiState(
+                thread = cached.thread,
+                transcript = cached.transcript,
+                phase = HistoryPhase.Ready,
+                source = ChatListSource.Cache,
+            )
+        }
+        return ConversationUiState(phase = HistoryPhase.Loading)
+    }
+
+    private fun inactiveSnapshot(
+        state: ConversationUiState,
+        threadId: String,
+    ): ConversationUiState {
+        if (threadId in evictedThreads) {
+            return ConversationUiState(
+                thread = state.thread,
+                phase = HistoryPhase.Missing,
+                detailPhase = ChatReadPhase.Failed,
+                detailFailure = state.detailFailure,
+            )
+        }
+        val cached = recent[threadId]
+        val transcript = cached?.transcript ?: state.transcript
+        return ConversationUiState(
+            thread = cached?.thread ?: state.thread,
+            transcript = transcript,
+            phase =
+                when {
+                    transcript != null -> HistoryPhase.Ready
+                    state.phase == HistoryPhase.Failed -> HistoryPhase.Failed
+                    else -> HistoryPhase.Loading
+                },
+            source = if (transcript != null) ChatListSource.Cache else state.source,
+            detail = state.detail,
+            detailPhase =
+                if (state.detail != null && state.detailPhase == ChatReadPhase.Ready)
+                    ChatReadPhase.Ready
+                else ChatReadPhase.Idle,
+            initialReadFailed = transcript == null && state.initialReadFailed,
+        )
+    }
+
+    private fun markThreadUnavailable(threadId: String) {
+        if (evictedThreads.add(threadId)) {
+            unavailable.value = evictedThreads.toSet()
+        }
+    }
+
+    private fun clearThreadMissing(threadId: String) {
+        missingThreads.remove(threadId)
+        if (evictedThreads.remove(threadId)) {
+            unavailable.value = evictedThreads.toSet()
+        }
+    }
+
+    private fun clearAllMissingThreads() {
+        missingThreads.clear()
+        evictedThreads.clear()
+        unavailable.value = emptySet()
     }
 
     internal fun invalidateUsage(threadId: String? = null) {
@@ -126,6 +210,7 @@ class ConversationHistoryModel(
     private val followups = LinkedHashMap<String, ConversationFollowupResult>(16, 0.75f, true)
 
     private data class ConfirmedTimeline(
+        val thread: ConfirmedChat,
         val history: CachedHistory,
         val transcript: HistoryTranscript,
         val retentionCost: Long,
@@ -253,8 +338,10 @@ class ConversationHistoryModel(
 
     fun open(thread: ConfirmedChat, refreshIfSame: Boolean = false) {
         if (retired || !authorized()) return
-        if (mutable.value.thread?.id == thread.id) {
-            publish(mutable.value.copy(thread = thread))
+        val previous = mutable.value
+        if (previous.thread?.id == thread.id) {
+            confirmed = confirmed?.copy(thread = thread)
+            publish(previous.copy(thread = thread))
             if (refreshIfSame) {
                 val hadInFlightRead = job?.isActive == true
                 refresh()
@@ -269,7 +356,7 @@ class ConversationHistoryModel(
         visit?.close()
         visit = null
         output.visible(false)
-        val restored = recent.remove(thread.id)
+        val restored = recent.remove(thread.id)?.copy(thread = thread)
         confirmed
             ?.takeIf { it.retentionCost <= recentTimelineBudget }
             ?.let {
@@ -277,6 +364,9 @@ class ConversationHistoryModel(
             }
         while (recent.size > 3 || recent.values.sumOf { it.retentionCost } > recentTimelineBudget) {
             recent.remove(recent.keys.first())
+        }
+        previous.thread?.id?.let { previousId ->
+            observed.updateIfMounted(previousId) { inactiveSnapshot(previous, previousId) }
         }
         confirmed = restored
         publish(
@@ -432,15 +522,17 @@ class ConversationHistoryModel(
                     Log.w("ConversationHistory", "Could not save the conversation history cache")
                 }
                 // Room may select a different prefix at the same cursor.
+                val currentThread = mutable.value.thread ?: thread
                 val timeline =
                     confirmed
                         ?.takeIf { it.history.checkpoint === next.checkpoint }
-                        ?.copy(history = next) ?: projectTimeline(next)
+                        ?.copy(thread = currentThread, history = next)
+                        ?: projectTimeline(currentThread, next)
                 requireCurrent(ticket)
                 confirmed = timeline
                 val transcript = timeline.transcript
                 readQueues[thread.id]?.observeHistory(transcript.readBoundary)
-                missingThreads.remove(thread.id)
+                clearThreadMissing(thread.id)
                 val networkConfirmation =
                     mutable.value.cachedConfirmation?.takeIf {
                         it.cursor == next.checkpoint.cursor &&
@@ -533,11 +625,12 @@ class ConversationHistoryModel(
                 pending?.history
             }
         if (saved == null || saved === retained) return
-        val timeline = projectTimeline(saved)
+        val currentThread = mutable.value.thread?.takeIf { it.id == threadId } ?: return
+        val timeline = projectTimeline(currentThread, saved)
         requireCurrent(ticket)
         if (pending != null && saved !== pending.history) dirty.remove(threadId)
         confirmed = timeline
-        missingThreads.remove(threadId)
+        clearThreadMissing(threadId)
         val state = mutable.value
         // A failed retry keeps the missing screen until a fresh read restores access.
         val failed = state.phase == HistoryPhase.Failed || state.readRound == null
@@ -561,7 +654,10 @@ class ConversationHistoryModel(
         )
     }
 
-    private suspend fun projectTimeline(history: CachedHistory): ConfirmedTimeline =
+    private suspend fun projectTimeline(
+        thread: ConfirmedChat,
+        history: CachedHistory,
+    ): ConfirmedTimeline =
         withContext(dispatcher) {
             val limit = recentTimelineBudget + 1
             var cost = 0L
@@ -570,7 +666,7 @@ class ConversationHistoryModel(
                 cost += row.estimatedRetentionCost(limit - cost)
                 if (cost >= limit) break
             }
-            ConfirmedTimeline(history, projectHistory(history.checkpoint), cost)
+            ConfirmedTimeline(thread, history, projectHistory(history.checkpoint), cost)
         }
 
     private suspend fun readWithRetry(
@@ -722,6 +818,7 @@ class ConversationHistoryModel(
         visit?.clearFollowup()
         confirmed = null
         missingThreads.add(threadId)
+        markThreadUnavailable(threadId)
         publish(
             mutable.value.copy(
                 transcript = null,
@@ -766,7 +863,20 @@ class ConversationHistoryModel(
                     recent.remove(threadId)
                     dirty.remove(threadId)
                     cacheReadingAnchor(threadId, null)
-                    if (mutable.value.thread?.id == threadId) showMissing(threadId, error)
+                    markThreadUnavailable(threadId)
+                    if (mutable.value.thread?.id == threadId) {
+                        showMissing(threadId, error)
+                    } else {
+                        readQueues[threadId]?.stop()
+                        observed.updateIfMounted(threadId) { previous ->
+                            ConversationUiState(
+                                thread = previous.thread,
+                                phase = HistoryPhase.Missing,
+                                detailPhase = ChatReadPhase.Failed,
+                                detailFailure = error,
+                            )
+                        }
+                    }
                 }
                 Result.success(Unit)
             } catch (cancelled: CancellationException) {
@@ -922,7 +1032,9 @@ class ConversationHistoryModel(
         confirmed = null
         recent.clear()
         dirty.clear()
-        missingThreads.clear()
-        mutable.value = ConversationUiState(generation = generation)
+        clearAllMissingThreads()
+        val cleared = ConversationUiState(generation = generation)
+        mutable.value = cleared
+        observed.clear { cleared }
     }
 }
