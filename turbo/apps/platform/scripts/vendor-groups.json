@@ -73,6 +73,7 @@
     "character-entities-legacy": 1,
     "character-reference-invalid": 1,
     "class-variance-authority": 1,
+    "client-zip": 1,
     "clsx": 1,
     "comma-separated-tokens": 1,
     "css-selector-parser": 1,
