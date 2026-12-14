@@ -248,11 +248,15 @@ test("a late estimate appears on the next update even if the system clock went b
   );
   publishRunUpdate();
   await screen.findByText("Drawing three illustrations");
-  await expect(screen.findByText("Est. 8–10 min")).resolves.toBeVisible();
+  await expect(
+    screen.findByText("Est. 8–10 min · 420 credits"),
+  ).resolves.toBeVisible();
 });
 test("an estimate without steps gives way to settled usage on completion", async () => {
   const service = await showEstimate("image", 150, 115);
-  const pane = transcript(await screen.findByText("Est. 1.5–3.5 min"));
+  const pane = transcript(
+    await screen.findByText("Est. 1.5–3.5 min · 115 credits"),
+  );
   expect(within(pane).getByText(/^Working for /u)).toBeVisible();
   expect(historyControls(pane)).toHaveLength(0);
   expect(queryButton("Credit usage 83", pane)).toBeNull();
@@ -261,37 +265,42 @@ test("an estimate without steps gives way to settled usage on completion", async
   expect(within(pane).queryByText(/^Est[.] /u)).toBeNull();
   expect(within(pane).getByText(/^Worked for /u)).toBeVisible();
 });
-test("Free shows time and credits as a single non-interactive estimate in the latest message actions", async () => {
-  context.mocks.api(billingStatusContract.get, ({ respond }) => {
-    return respond(200, {
-      ...defaultBillingStatus(),
-      tier: "limited-free-1",
-      ...billingPlanCapabilities("limited-free-1"),
-      onboardingPaymentPending: false,
+test.each(["limited-free-1", "team"] as const)(
+  "%s shows time and credits as a single non-interactive Auto estimate in the latest message actions",
+  async (tier) => {
+    context.mocks.api(billingStatusContract.get, ({ respond }) => {
+      return respond(200, {
+        ...defaultBillingStatus(),
+        tier,
+        ...billingPlanCapabilities(tier),
+        onboardingPaymentPending: false,
+      });
     });
-  });
-  await showEstimate("presentation", 400, 90);
-  const estimate = await screen.findByText("Est. 6–8 min · 90 credits");
-  expect(estimate.closest("button")).toBeNull();
-  expect(
-    estimate.closest('[data-testid="chat-event-actions"]'),
-  ).toBeInTheDocument();
-  const history = await findEnabledButton("Expand work history");
-  expect(within(history).getByText(/^Working for /u)).toBeVisible();
-  expect(history).toHaveTextContent(/·\s*1 step/u);
-  click(history);
-  await screen.findByText("Choosing a palette");
-  expect(screen.getAllByText(/Est. 6–8 min/u)).toHaveLength(1);
-});
+    await showEstimate("presentation", 400, 90);
+    const estimate = await screen.findByText("Est. 6–8 min · 90 credits");
+    expect(estimate.closest("button")).toBeNull();
+    expect(
+      estimate.closest('[data-testid="chat-event-actions"]'),
+    ).toBeInTheDocument();
+    const history = await findEnabledButton("Expand work history");
+    expect(within(history).getByText(/^Working for /u)).toBeVisible();
+    expect(history).toHaveTextContent(/·\s*1 step/u);
+    click(history);
+    await screen.findByText("Choosing a palette");
+    expect(screen.getAllByText(/Est. 6–8 min/u)).toHaveLength(1);
+  },
+);
 test.each([
   { kind: "image", seconds: 150, credits: 115, range: "1.5–3.5 min" },
   { kind: "image", seconds: 450, credits: 315, range: "6.5–8.5 min" },
   { kind: "website", seconds: 480, credits: 120, range: "7–9 min" },
 ] as const)(
-  "paid $kind estimates show $range without credits",
+  "Pro Auto $kind estimates show $range and $credits credits",
   async ({ kind, seconds, credits, range }) => {
     await showEstimate(kind, seconds, credits);
-    await expect(screen.findByText("Est. " + range)).resolves.toBeVisible();
+    await expect(
+      screen.findByText(`Est. ${range} · ${credits} credits`),
+    ).resolves.toBeVisible();
   },
 );
 test("long runs keep the work timer without an expired estimate or a details button", async () => {
