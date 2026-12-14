@@ -16,6 +16,7 @@ import {
 } from "drizzle-orm";
 import { boolean, object, string } from "zod";
 import { parseRawRows } from "../../lib/db-raw-rows";
+import { pgBooleanDecoder } from "../../lib/db-structured-result";
 import {
   artifactShareRoleSchema,
   type ArtifactEmailInvitation,
@@ -1142,27 +1143,53 @@ export const addArtifactEmailInvitation$ = command(
     if (!context) {
       return null;
     }
-    const [invitation] = parseRawRows(
-      object({
-        id: string(),
-        email: string(),
-        role: artifactShareRoleSchema,
-        inserted: boolean(),
-      }),
-      await set(writeDb$).execute(sql`
-        INSERT INTO ${artifactEmailInvitations} (org_id, artifact_id, email, role)
-        SELECT ${artifacts.orgId}, ${artifacts.id}, ${args.email}, ${args.role ?? "viewer"}
-        FROM ${artifacts}
-        WHERE ${eq(artifacts.id, resolved.artifactId)}
-          AND ${eq(artifacts.orgId, args.orgId)}
-          AND ${eq(artifacts.authorUserId, args.userId)}
-          AND ${isNull(artifacts.deletedAt)}
-          AND ${ne(artifacts.visibility, "public")}
-        ON CONFLICT (artifact_id, email) DO UPDATE
-          SET role = coalesce(${args.role ?? null}::varchar, ${artifactEmailInvitations.role})
-        RETURNING id, email, role, (xmax = 0) AS inserted
-      `),
-    );
+    const db = set(writeDb$);
+    const [invitation] = await db
+      .insert(artifactEmailInvitations)
+      .select(
+        db
+          .select({
+            id: sql`${artifactEmailInvitations.id.default}`
+              .mapWith(artifactEmailInvitations.id)
+              .as("id"),
+            orgId: artifacts.orgId,
+            artifactId: artifacts.id,
+            email: sql`${args.email}::text`
+              .mapWith(artifactEmailInvitations.email)
+              .as("email"),
+            role: sql`${args.role ?? "viewer"}::varchar`
+              .mapWith(artifactEmailInvitations.role)
+              .as("role"),
+            createdAt: sql`${artifactEmailInvitations.createdAt.default}`
+              .mapWith(artifactEmailInvitations.createdAt)
+              .as("created_at"),
+          })
+          .from(artifacts)
+          .where(
+            and(
+              eq(artifacts.id, resolved.artifactId),
+              eq(artifacts.orgId, args.orgId),
+              eq(artifacts.authorUserId, args.userId),
+              isNull(artifacts.deletedAt),
+              ne(artifacts.visibility, "public"),
+            ),
+          ),
+      )
+      .onConflictDoUpdate({
+        target: [
+          artifactEmailInvitations.artifactId,
+          artifactEmailInvitations.email,
+        ],
+        set: {
+          role: sql`coalesce(${args.role ?? null}::varchar, ${artifactEmailInvitations.role})`,
+        },
+      })
+      .returning({
+        id: artifactEmailInvitations.id,
+        email: artifactEmailInvitations.email,
+        role: artifactEmailInvitations.role,
+        inserted: sql`(xmax = 0)`.mapWith(pgBooleanDecoder),
+      });
     signal.throwIfAborted();
     if (!invitation) {
       return null;
