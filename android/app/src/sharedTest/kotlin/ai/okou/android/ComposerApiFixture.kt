@@ -267,8 +267,9 @@ class ComposerApiFixture(private val simulateHistory: Boolean = true) : Closeabl
                 path == "/api/chat-threads/$id" || path.startsWith("/api/chat-threads/$id/")
             }
 
-    private fun isCreatedThread(thread: String): Boolean =
-        created.any { it.getValue("clientThreadId").jsonPrimitive.content == thread }
+    private fun isCreatedThread(thread: String): Boolean = created.any {
+        it.getValue("clientThreadId").jsonPrimitive.content == thread
+    }
 
     private fun catchUpResponse(request: RecordedRequest): MockResponse {
         val events =
