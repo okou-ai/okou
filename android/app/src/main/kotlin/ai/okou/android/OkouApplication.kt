@@ -36,6 +36,7 @@ import ai.okou.android.updates.FileUpdateStore
 import android.app.Application
 import android.content.Context
 import android.os.Build
+import android.os.Process
 import androidx.core.app.LocaleManagerCompat
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -247,8 +248,11 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
             onUpdateRequired = updates::requireUpdate,
         )
 
+    protected open fun isIsolatedProcess(): Boolean = Process.isIsolated()
+
     override fun onCreate() {
         super.onCreate()
+        if (isIsolatedProcess()) return
         applicationScope.launch {
             cacheDir.resolve("chat-thumbnails-v1").deleteRecursively()
             cacheDir.resolve("artifact-image-reads").deleteRecursively()
