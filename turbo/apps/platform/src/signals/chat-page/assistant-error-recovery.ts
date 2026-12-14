@@ -482,6 +482,22 @@ function createFailureAccountsComputed(
   });
 }
 
+function providerRefreshFingerprint(provider: ModelProviderResponse): string {
+  const fiveHour = provider.subscriptionUsage?.fiveHour;
+  const weekly = provider.subscriptionUsage?.weekly;
+  return JSON.stringify([
+    provider.updatedAt,
+    provider.needsReconnect,
+    provider.subscriptionResetCredits ?? null,
+    fiveHour?.usedPercent ?? null,
+    fiveHour?.remainingPercent ?? null,
+    fiveHour?.resetAt ?? null,
+    weekly?.usedPercent ?? null,
+    weekly?.remainingPercent ?? null,
+    weekly?.resetAt ?? null,
+  ]);
+}
+
 /**
  * The account the next run would spend: the active account of the current
  * route's subscription type. A limit on another framework says nothing about
@@ -496,10 +512,13 @@ function createPersonalSubscriptionRecoveryComputed(
 ): Computed<Promise<PersonalSubscriptionRecovery>> {
   // Deduplicate in-flight and settled targeted detail refreshes per active
   // (failure event, account) inside this thread's recovery closure so revision
-  // bumps never issue duplicate or looping GET /subscriptions/:id calls, while
-  // transient failures remain retryable once settled.
+  // bumps that return the same cached account snapshot never issue duplicate or
+  // looping GET /subscriptions/:id calls, while real account mutations
+  // (reconnects or quota resets) and transient failures remain refreshable.
   let cachedRefresh: {
     readonly key: string;
+    readonly sourceFingerprint: string;
+    readonly refreshedFingerprint: string | null;
     readonly value: PersonalSubscriptionRecovery;
   } | null = null;
   let inFlightRefresh: {
@@ -529,17 +548,26 @@ function createPersonalSubscriptionRecoveryComputed(
       );
     });
     if (!provider || provider.needsReconnect) {
+      cachedRefresh = null;
       return { personalSubscription: "disconnected", provider: undefined };
     }
     if (!needsTargetedUsageLimitRefresh(provider, classified.limitWindow)) {
+      cachedRefresh = null;
       return { personalSubscription: "connected", provider };
     }
 
     const refreshKey = `${classified.sourceEventId}:${provider.id}`;
-    if (cachedRefresh?.key === refreshKey) {
+    const currentFingerprint = providerRefreshFingerprint(provider);
+    if (
+      cachedRefresh?.key === refreshKey &&
+      (cachedRefresh.sourceFingerprint === currentFingerprint ||
+        (cachedRefresh.refreshedFingerprint !== null &&
+          cachedRefresh.refreshedFingerprint === currentFingerprint))
+    ) {
       return cachedRefresh.value;
     }
-    if (inFlightRefresh?.key === refreshKey) {
+    const inFlightKey = `${refreshKey}:${currentFingerprint}`;
+    if (inFlightRefresh?.key === inFlightKey) {
       return await inFlightRefresh.promise;
     }
 
@@ -563,12 +591,20 @@ function createPersonalSubscriptionRecoveryComputed(
           ? { personalSubscription: "disconnected", provider: undefined }
           : { personalSubscription: "connected", provider: response.body };
       if (inFlightRefresh?.token === token) {
-        cachedRefresh = { key: refreshKey, value: refreshed };
+        cachedRefresh = {
+          key: refreshKey,
+          sourceFingerprint: currentFingerprint,
+          refreshedFingerprint:
+            response.status === 200
+              ? providerRefreshFingerprint(response.body)
+              : null,
+          value: refreshed,
+        };
         inFlightRefresh = null;
       }
       return refreshed;
     })();
-    inFlightRefresh = { key: refreshKey, token, promise: request };
+    inFlightRefresh = { key: inFlightKey, token, promise: request };
     const [settled] = await Promise.allSettled([request]);
     if (inFlightRefresh?.token === token) {
       inFlightRefresh = null;

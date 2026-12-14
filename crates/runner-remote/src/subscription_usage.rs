@@ -13,7 +13,11 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use guest_contracts::subscription_usage::SubscriptionUsageResult;
+use chrono::DateTime;
+use guest_contracts::subscription_usage::{
+    SubscriptionUsageCredits, SubscriptionUsageProvider, SubscriptionUsageResult,
+    SubscriptionUsageSnapshot, SubscriptionUsageStatus, SubscriptionUsageWindow,
+};
 use runner_network::proxy::{
     CorroboratedUsageBody, CorroboratedUsageCredits, CorroboratedUsageWindow,
     MitmRunSubscriptionUsage, MitmSubscriptionUsageHandle, MitmSubscriptionUsageObservation,
@@ -46,6 +50,14 @@ const MAX_GUEST_TIMEOUT_MS: u64 = 20_000;
 const IN_FLIGHT_RETRY_MS: u64 = 5_000;
 const ERROR_RETRY_MS: u64 = 30_000;
 const TERMINAL_RESERVE: Duration = Duration::from_secs(1);
+
+const FIVE_HOUR_SECONDS: u64 = 18_000;
+const WEEK_SECONDS: u64 = 604_800;
+const USED_PERCENT_TOLERANCE: f64 = 0.5;
+const ABSOLUTE_RESET_TOLERANCE_MS: i64 = 2_000;
+const RELATIVE_RESET_TOLERANCE_MS: i64 = 30_000;
+const CREDIT_BALANCE_TOLERANCE: f64 = 1e-6;
+const MAX_RFC3339_EPOCH_SECONDS: u64 = 253_402_300_799;
 
 #[derive(Clone)]
 pub struct Runtime {
@@ -517,10 +529,12 @@ impl Run {
                     .await
                 {
                     Some(Ok(SubscriptionUsageObservations::Available { observations, .. })) => {
-                        observations
-                            .into_iter()
-                            .last()
-                            .map(to_host_observation_payload)
+                        select_host_observation(
+                            params.outcome,
+                            params.guest_result.as_ref(),
+                            observations,
+                        )
+                        .map(to_host_observation_payload)
                     }
                     Some(Ok(SubscriptionUsageObservations::Unavailable { .. })) => None,
                     Some(Err(error)) => {
@@ -630,6 +644,334 @@ fn spawn_detached_cancel(
             );
         }
     });
+}
+
+#[derive(Clone, Copy)]
+struct CorroboratedSlotWindow {
+    used_percent: Option<f64>,
+    window_seconds: Option<u64>,
+    reset_at_ms: Option<i64>,
+    reset_at_is_relative: bool,
+}
+
+/// Select the single MITM observation after `baseline_seq` that corresponds to
+/// this probe attempt.
+///
+/// Main `codex` runs concurrently in the same sandbox and also calls
+/// `GET /backend-api/wham/usage`, so `observations` may contain both the probe's
+/// response and concurrent main-session responses. Every entry in `observations`
+/// has already passed host MITM firewall/account verification for this Run after
+/// `baseline_seq`:
+/// - For `Collected` with an `Ok` Codex snapshot, scan newest-to-oldest for a
+///   verified HTTP 200 observation that corroborates the snapshot, stopping if a
+///   newer HTTP 401 was observed (so revocation is never masked by an older 200).
+/// - If any verified HTTP 200 was observed without matching, never downgrade to
+///   an unverified HTTP 200 (preserving API `forged_mismatch` enforcement).
+/// - For `Failed` (or non-Ok results), surface the newest HTTP 401 when no newer
+///   HTTP 200 succeeded after it, even if a trailing concurrent 429/5xx arrived.
+fn select_host_observation(
+    outcome: PublishSubscriptionUsageOutcome,
+    guest_result: Option<&SubscriptionUsageResult>,
+    mut observations: Vec<MitmSubscriptionUsageObservation>,
+) -> Option<MitmSubscriptionUsageObservation> {
+    if observations.is_empty() {
+        return None;
+    }
+
+    let guest_snapshot = (outcome == PublishSubscriptionUsageOutcome::Collected)
+        .then_some(guest_result)
+        .flatten()
+        .filter(|result| {
+            result.provider == SubscriptionUsageProvider::Codex
+                && result.status == SubscriptionUsageStatus::Ok
+                && result.failure.is_none()
+        })
+        .and_then(|result| result.snapshot.as_ref());
+
+    if let Some(snapshot) = guest_snapshot {
+        let mut newest_401: Option<usize> = None;
+        let mut newest_verified_200: Option<usize> = None;
+        let mut newest_unverified_200: Option<usize> = None;
+
+        for (index, observation) in observations.iter().enumerate().rev() {
+            if observation.http_status == 401 {
+                if newest_401.is_none() {
+                    newest_401 = Some(index);
+                }
+            } else if observation.http_status == 200 && observation.body_verified {
+                if newest_verified_200.is_none() {
+                    newest_verified_200 = Some(index);
+                }
+                if newest_401.is_none() && observation_corroborates_snapshot(snapshot, observation)
+                {
+                    return Some(observations.swap_remove(index));
+                }
+            } else if observation.http_status == 200 && newest_unverified_200.is_none() {
+                newest_unverified_200 = Some(index);
+            }
+        }
+
+        if let Some(idx_401) = newest_401
+            && newest_verified_200.is_none_or(|idx_v| idx_401 > idx_v)
+            && newest_unverified_200.is_none_or(|idx_u| idx_401 > idx_u)
+        {
+            return Some(observations.swap_remove(idx_401));
+        }
+        if let Some(idx_v) = newest_verified_200 {
+            return Some(observations.swap_remove(idx_v));
+        }
+        if let Some(idx_u) = newest_unverified_200 {
+            return Some(observations.swap_remove(idx_u));
+        }
+        return observations.pop();
+    }
+
+    for (index, observation) in observations.iter().enumerate().rev() {
+        if observation.http_status == 200 {
+            break;
+        }
+        if observation.http_status == 401 {
+            return Some(observations.swap_remove(index));
+        }
+    }
+    observations.pop()
+}
+
+fn observation_corroborates_snapshot(
+    snapshot: &SubscriptionUsageSnapshot,
+    observation: &MitmSubscriptionUsageObservation,
+) -> bool {
+    let Some(host_body) = &observation.body else {
+        return false;
+    };
+    let Ok(observed_at_ms) = i64::try_from(observation.observed_at_ms) else {
+        return false;
+    };
+    let primary = host_body
+        .primary_window
+        .as_ref()
+        .and_then(|window| normalize_corroborated_window(window, observed_at_ms));
+    let secondary = host_body
+        .secondary_window
+        .as_ref()
+        .and_then(|window| normalize_corroborated_window(window, observed_at_ms));
+    let host_five_hour = select_corroborated_slot(
+        FIVE_HOUR_SECONDS,
+        primary,
+        primary,
+        secondary,
+        observed_at_ms,
+    );
+    let host_weekly =
+        select_corroborated_slot(WEEK_SECONDS, secondary, primary, secondary, observed_at_ms);
+
+    let guest_five_hour = snapshot
+        .usage
+        .as_ref()
+        .and_then(|usage| usage.five_hour.as_ref());
+    let guest_weekly = snapshot
+        .usage
+        .as_ref()
+        .and_then(|usage| usage.weekly.as_ref());
+
+    windows_corroborate(guest_five_hour, host_five_hour, observed_at_ms)
+        && windows_corroborate(guest_weekly, host_weekly, observed_at_ms)
+        && plan_type_corroborates(
+            normalize_plan_type(host_body.plan_type.as_deref()),
+            normalize_plan_type(snapshot.plan_type.as_deref()),
+        )
+        && credits_corroborate(host_body.credits.as_ref(), snapshot.credits.as_ref())
+        && reset_credits_corroborate(
+            host_body.reset_credits_available_count,
+            snapshot
+                .reset_credits
+                .as_ref()
+                .and_then(|credits| credits.available_count),
+        )
+}
+
+fn normalize_corroborated_window(
+    raw: &CorroboratedUsageWindow,
+    observed_at_ms: i64,
+) -> Option<CorroboratedSlotWindow> {
+    let used_percent = raw
+        .used_percent
+        .filter(|value| value.is_finite())
+        .map(|value| value.clamp(0.0, 100.0));
+    let (reset_at_ms, reset_at_is_relative) = if let Some(epoch_seconds) =
+        raw.reset_at_epoch_seconds
+        && epoch_seconds <= MAX_RFC3339_EPOCH_SECONDS
+    {
+        (i64::try_from(epoch_seconds).ok()?.checked_mul(1000), false)
+    } else if let Some(reset_after) = raw.reset_after_seconds {
+        let delta_ms = i64::try_from(reset_after).ok()?.checked_mul(1000)?;
+        (observed_at_ms.checked_add(delta_ms), true)
+    } else {
+        (None, false)
+    };
+    if used_percent.is_none() && reset_at_ms.is_none() {
+        return None;
+    }
+    let window_seconds = raw.limit_window_seconds.filter(|seconds| *seconds > 0);
+    Some(CorroboratedSlotWindow {
+        used_percent,
+        window_seconds,
+        reset_at_ms,
+        reset_at_is_relative,
+    })
+}
+
+fn window_duration_matches_slot(window_seconds: Option<u64>, target_seconds: u64) -> bool {
+    let Some(seconds) = window_seconds else {
+        return false;
+    };
+    seconds == target_seconds || (seconds % 60 != 0 && (seconds / 60) * 60 == target_seconds)
+}
+
+fn select_corroborated_slot(
+    target_seconds: u64,
+    positional: Option<CorroboratedSlotWindow>,
+    primary: Option<CorroboratedSlotWindow>,
+    secondary: Option<CorroboratedSlotWindow>,
+    observed_at_ms: i64,
+) -> Option<CorroboratedSlotWindow> {
+    let mut candidates = Vec::with_capacity(2);
+    for candidate in [primary, secondary].into_iter().flatten() {
+        if window_duration_matches_slot(candidate.window_seconds, target_seconds) {
+            candidates.push(candidate);
+        }
+    }
+    if candidates.is_empty()
+        && let Some(positional) = positional
+        && !window_duration_matches_slot(positional.window_seconds, FIVE_HOUR_SECONDS)
+        && !window_duration_matches_slot(positional.window_seconds, WEEK_SECONDS)
+    {
+        candidates.push(positional);
+    }
+    if candidates.is_empty() {
+        return None;
+    }
+    let is_live = |candidate: &CorroboratedSlotWindow| {
+        candidate
+            .reset_at_ms
+            .is_none_or(|reset_ms| reset_ms > observed_at_ms)
+    };
+    let has_percent = |candidate: &CorroboratedSlotWindow| candidate.used_percent.is_some();
+
+    candidates
+        .iter()
+        .copied()
+        .find(|candidate| is_live(candidate) && has_percent(candidate))
+        .or_else(|| candidates.iter().copied().find(is_live))
+        .or_else(|| candidates.iter().copied().find(has_percent))
+        .or_else(|| candidates.first().copied())
+}
+
+fn windows_corroborate(
+    guest: Option<&SubscriptionUsageWindow>,
+    host: Option<CorroboratedSlotWindow>,
+    observed_at_ms: i64,
+) -> bool {
+    let Some(guest) = guest else {
+        let host_has_live_measured = host.is_some_and(|window| {
+            window.used_percent.is_some()
+                && window
+                    .reset_at_ms
+                    .is_none_or(|reset_ms| reset_ms > observed_at_ms)
+        });
+        return !host_has_live_measured;
+    };
+    let Some(host) = host else {
+        return false;
+    };
+    let guest_seconds = match guest.window_seconds {
+        None => None,
+        Some(seconds) => match u64::try_from(seconds) {
+            Ok(seconds) => Some(seconds),
+            Err(_) => return false,
+        },
+    };
+    let guest_reset_ms = match guest.reset_at.as_deref() {
+        None => None,
+        Some(raw) => match DateTime::parse_from_rfc3339(raw) {
+            Ok(parsed) => Some(parsed.timestamp_millis()),
+            Err(_) => return false,
+        },
+    };
+    used_percent_corroborates(guest.used_percent, host.used_percent)
+        && window_seconds_corroborates(guest_seconds, host.window_seconds)
+        && reset_at_corroborates(guest_reset_ms, host)
+}
+
+fn used_percent_corroborates(guest_used: Option<f64>, host_used: Option<f64>) -> bool {
+    match (guest_used, host_used) {
+        (None, None) => true,
+        (Some(guest), Some(host)) => (guest - host).abs() <= USED_PERCENT_TOLERANCE,
+        _ => false,
+    }
+}
+
+fn window_seconds_corroborates(guest_seconds: Option<u64>, host_seconds: Option<u64>) -> bool {
+    match (guest_seconds, host_seconds) {
+        (None, None) => true,
+        (Some(guest), Some(host)) if guest == host => true,
+        (Some(guest), Some(host)) => host % 60 != 0 && guest.abs_diff(host) < 60,
+        _ => false,
+    }
+}
+
+fn reset_at_corroborates(guest_reset_ms: Option<i64>, host: CorroboratedSlotWindow) -> bool {
+    match (guest_reset_ms, host.reset_at_ms) {
+        (None, None) => true,
+        (Some(guest), Some(host_ms)) => {
+            let tolerance = if host.reset_at_is_relative {
+                RELATIVE_RESET_TOLERANCE_MS
+            } else {
+                ABSOLUTE_RESET_TOLERANCE_MS
+            };
+            guest.abs_diff(host_ms) <= tolerance.unsigned_abs()
+        }
+        _ => false,
+    }
+}
+
+fn normalize_plan_type(value: Option<&str>) -> Option<&str> {
+    let trimmed = value?.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("unknown") {
+        return None;
+    }
+    Some(trimmed)
+}
+
+fn plan_type_corroborates(host_plan: Option<&str>, guest_plan: Option<&str>) -> bool {
+    match (host_plan, guest_plan) {
+        (Some(host), Some(guest)) => host.eq_ignore_ascii_case(guest),
+        _ => true,
+    }
+}
+
+fn credits_corroborate(
+    host_credits: Option<&CorroboratedUsageCredits>,
+    guest_credits: Option<&SubscriptionUsageCredits>,
+) -> bool {
+    let (Some(host), Some(guest)) = (host_credits, guest_credits) else {
+        return true;
+    };
+    if host.unlimited != guest.unlimited {
+        return false;
+    }
+    match (host.balance, guest.balance) {
+        (None, None) => true,
+        (Some(h), Some(g)) => (h - g).abs() <= CREDIT_BALANCE_TOLERANCE,
+        _ => false,
+    }
+}
+
+fn reset_credits_corroborate(host_count: Option<u64>, guest_count: Option<u64>) -> bool {
+    match (host_count, guest_count) {
+        (Some(host), Some(guest)) => host == guest,
+        _ => true,
+    }
 }
 
 fn to_host_observation_payload(
@@ -1229,5 +1571,153 @@ mod tests {
 
         claim_mock.assert_calls_async(0).await;
         mitm_task.await.unwrap();
+    }
+
+    fn verified_observation(seq: u64, used_percent: f64) -> MitmSubscriptionUsageObservation {
+        MitmSubscriptionUsageObservation {
+            seq,
+            observed_at_ms: 1_799_990_000_000,
+            http_status: 200,
+            body_verified: true,
+            body: Some(CorroboratedUsageBody {
+                plan_type: Some("pro".to_string()),
+                primary_window: Some(CorroboratedUsageWindow {
+                    used_percent: Some(used_percent),
+                    limit_window_seconds: Some(18_000),
+                    reset_at_epoch_seconds: Some(1_800_000_000),
+                    reset_after_seconds: Some(10_000),
+                }),
+                secondary_window: None,
+                credits: Some(CorroboratedUsageCredits {
+                    unlimited: false,
+                    balance: Some(10.0),
+                }),
+                reset_credits_available_count: Some(2),
+            }),
+        }
+    }
+
+    fn status_observation(seq: u64, http_status: u16) -> MitmSubscriptionUsageObservation {
+        MitmSubscriptionUsageObservation {
+            seq,
+            observed_at_ms: 1_799_990_000_000 + seq * 1_000,
+            http_status,
+            body_verified: false,
+            body: None,
+        }
+    }
+
+    fn sample_guest_result(used_percent: f64) -> SubscriptionUsageResult {
+        SubscriptionUsageResult::ok(
+            SubscriptionUsageProvider::Codex,
+            SubscriptionUsageSnapshot {
+                plan_type: Some("pro".to_string()),
+                usage: Some(SubscriptionUsageWindows {
+                    five_hour: Some(SubscriptionUsageWindow {
+                        used_percent: Some(used_percent),
+                        remaining_percent: Some(100.0 - used_percent),
+                        reset_at: Some("2027-01-15T08:00:00Z".to_string()),
+                        window_seconds: Some(18_000),
+                    }),
+                    weekly: None,
+                }),
+                credits: Some(SubscriptionUsageCredits {
+                    balance: Some(10.0),
+                    unlimited: false,
+                }),
+                reset_credits: Some(SubscriptionUsageResetCredits {
+                    available_count: Some(2),
+                    next_expires_at: None,
+                    details_status: ResetCreditDetailsStatus::Excluded,
+                }),
+            },
+        )
+    }
+
+    #[test]
+    fn select_host_observation_handles_concurrent_main_codex_traffic_safely() {
+        let guest_20 = sample_guest_result(20.0);
+
+        // Concurrent main-codex shift (>0.5%) after probe: match the probe's verified 200.
+        let picked = select_host_observation(
+            PublishSubscriptionUsageOutcome::Collected,
+            Some(&guest_20),
+            vec![verified_observation(2, 20.0), verified_observation(3, 22.0)],
+        )
+        .unwrap();
+        assert_eq!(picked.seq, 2);
+
+        // Trailing transient 429 or unverified 200 does not shadow the probe's verified 200.
+        let picked = select_host_observation(
+            PublishSubscriptionUsageOutcome::Collected,
+            Some(&guest_20),
+            vec![verified_observation(2, 20.0), status_observation(3, 429)],
+        )
+        .unwrap();
+        assert_eq!(picked.seq, 2);
+        let picked = select_host_observation(
+            PublishSubscriptionUsageOutcome::Collected,
+            Some(&guest_20),
+            vec![verified_observation(2, 20.0), status_observation(3, 200)],
+        )
+        .unwrap();
+        assert_eq!(picked.seq, 2);
+
+        // Newer 401 after verified 200 is never masked by the older 200.
+        let picked = select_host_observation(
+            PublishSubscriptionUsageOutcome::Collected,
+            Some(&guest_20),
+            vec![verified_observation(2, 20.0), status_observation(3, 401)],
+        )
+        .unwrap();
+        assert_eq!(picked.seq, 3);
+        assert_eq!(picked.http_status, 401);
+
+        // Newer verified 200 after an earlier 401 (post-refresh recovery) wins.
+        let picked = select_host_observation(
+            PublishSubscriptionUsageOutcome::Collected,
+            Some(&guest_20),
+            vec![status_observation(2, 401), verified_observation(3, 20.0)],
+        )
+        .unwrap();
+        assert_eq!(picked.seq, 3);
+
+        // Security invariant: a forged guest payload never downgrades to an unverified 200
+        // when a verified 200 was observed in the claim window.
+        let forged_99 = sample_guest_result(99.0);
+        let picked = select_host_observation(
+            PublishSubscriptionUsageOutcome::Collected,
+            Some(&forged_99),
+            vec![verified_observation(2, 20.0), status_observation(3, 200)],
+        )
+        .unwrap();
+        assert_eq!(picked.seq, 2);
+        assert!(picked.body_verified);
+
+        // Unverified probe 200 survives a trailing concurrent 503.
+        let picked = select_host_observation(
+            PublishSubscriptionUsageOutcome::Collected,
+            Some(&guest_20),
+            vec![status_observation(2, 200), status_observation(3, 503)],
+        )
+        .unwrap();
+        assert_eq!(picked.seq, 2);
+
+        // Failed outcome surfaces 401 even when followed by a trailing concurrent 503,
+        // unless a newer 200 succeeded after the 401.
+        let picked = select_host_observation(
+            PublishSubscriptionUsageOutcome::Failed,
+            None,
+            vec![status_observation(2, 401), status_observation(3, 503)],
+        )
+        .unwrap();
+        assert_eq!(picked.seq, 2);
+        let picked = select_host_observation(
+            PublishSubscriptionUsageOutcome::Failed,
+            None,
+            vec![status_observation(2, 401), verified_observation(3, 20.0)],
+        )
+        .unwrap();
+        assert_eq!(picked.seq, 3);
     }
 }

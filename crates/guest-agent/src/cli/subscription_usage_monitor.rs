@@ -205,14 +205,14 @@ async fn run_monitor_loop<R, C, F>(
                     Err(_) => break,
                 }
             }
-            // Rollout compatibility fallback (docs/fallback.md):
-            // - Surface: new guest-agent -> old runner during rolling deployment
+            // Soft-exit fallback (docs/fallback.md, docs/deployment-compatibility.md):
+            // - Surface: mixed local/dev builds lacking `subscription_usage.*`
             //   (`UnknownMethod`), plus local/ineligible sandboxes (`Unavailable`).
             // - Why acceptable: exits the background monitor silently without
             //   affecting user Codex execution; EphemeralTask reads remain active.
-            // - Removal gate: `UnknownMethod` may be removed after all production
-            //   runners serve `subscription_usage.*` (tracked under #55793);
-            //   `Unavailable` remains permanent for ineligible/local runs.
+            // - Removal gate: `Unavailable` remains permanent for ineligible/local
+            //   runs; `UnknownMethod` stays harmless defensive parity with
+            //   `runner_rpc_client`.
             Response::Error {
                 code: ErrorCode::UnknownMethod | ErrorCode::Unavailable,
                 ..

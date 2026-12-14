@@ -817,3 +817,158 @@ test("model-window limit on healthy cached snapshot issues zero targeted GET /ap
   expect(modelCard).toHaveTextContent(/4pm/i);
   expect(detailCalls).toBe(0);
 });
+
+test("reconnecting or resetting an account refreshes the recovery card instead of sticking on a stale targeted GET cache", async () => {
+  const thread = crypto.randomUUID();
+  const { codex } = accountModels(context, [sol, luna], sol);
+  const initialStale = connectedPersonalCodexProvider({
+    id: codex.id,
+    isActive: true,
+    accountEmail: "reconnect-reset@example.com",
+    updatedAt: "2026-08-01T10:00:00.000Z",
+    subscriptionResetCredits: 2,
+    subscriptionUsage: {
+      fiveHour: {
+        usedPercent: 25,
+        remainingPercent: 75,
+        windowSeconds: 18_000,
+        resetAt: "2026-08-01T12:00:00.000Z",
+      },
+      weekly: null,
+    },
+  });
+  const detailNeedsReconnect = connectedPersonalCodexProvider({
+    id: codex.id,
+    isActive: true,
+    needsReconnect: true,
+    accountEmail: "reconnect-reset@example.com",
+    updatedAt: "2026-08-01T10:01:00.000Z",
+    subscriptionResetCredits: 2,
+    subscriptionUsage: null,
+  });
+  const reconnectedList = connectedPersonalCodexProvider({
+    id: codex.id,
+    isActive: true,
+    needsReconnect: false,
+    accountEmail: "reconnect-reset@example.com",
+    updatedAt: "2026-08-01T10:02:00.000Z",
+    subscriptionResetCredits: 2,
+    subscriptionUsage: null,
+  });
+  const detailReconnectedExhausted = connectedPersonalCodexProvider({
+    id: codex.id,
+    isActive: true,
+    needsReconnect: false,
+    accountEmail: "reconnect-reset@example.com",
+    updatedAt: "2026-08-01T10:02:00.000Z",
+    subscriptionResetCredits: 2,
+    subscriptionUsage: {
+      fiveHour: {
+        usedPercent: 100,
+        remainingPercent: 0,
+        windowSeconds: 18_000,
+        resetAt: "2026-08-01T15:00:00.000Z",
+      },
+      weekly: null,
+    },
+  });
+  const postExternalResetList = connectedPersonalCodexProvider({
+    id: codex.id,
+    isActive: true,
+    needsReconnect: false,
+    accountEmail: "reconnect-reset@example.com",
+    updatedAt: "2026-08-01T10:02:00.000Z",
+    subscriptionResetCredits: 1,
+    subscriptionUsage: null,
+  });
+  const detailAfterReset = connectedPersonalCodexProvider({
+    id: codex.id,
+    isActive: true,
+    needsReconnect: false,
+    accountEmail: "reconnect-reset@example.com",
+    updatedAt: "2026-08-01T10:02:00.000Z",
+    subscriptionResetCredits: 1,
+    subscriptionUsage: {
+      fiveHour: {
+        usedPercent: 0,
+        remainingPercent: 100,
+        windowSeconds: 18_000,
+        resetAt: "2026-08-01T15:00:00.000Z",
+      },
+      weekly: null,
+    },
+  });
+
+  let currentListProvider = initialStale;
+  let currentDetailProvider = detailNeedsReconnect;
+  let listCalls = 0;
+  let detailCalls = 0;
+  context.mocks.data.personalModelProviders([initialStale]);
+  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+    listCalls += 1;
+    return respond(200, { subscriptions: [currentListProvider] });
+  });
+  context.mocks.api(personalSubscriptionsContract.get, ({ respond }) => {
+    detailCalls += 1;
+    return respond(200, currentDetailProvider);
+  });
+
+  const lifecycle = mockChatLifecycle(context, {
+    threadId: thread,
+    selectedModel: sol,
+    chatEvents: [],
+  });
+  await setupPage({ context, path: "/chats/" + thread });
+
+  await sendText("Trigger reconnect flow");
+  await screen.findByText("Trigger reconnect flow");
+  lifecycle.failRun("Current subscription limit reached", "usage_limit");
+
+  const recovery = await card();
+  expect(recovery).toHaveTextContent("Personal subscription disconnected");
+  expect(detailCalls).toBe(1);
+
+  const reloadViaUsagePanel = async () => {
+    const before = listCalls;
+    const subscriptionUsageButton = await findFastControl(
+      "button",
+      /^Subscription usage/,
+    );
+    click(subscriptionUsageButton);
+    const usagePanel = await screen.findByRole("dialog", {
+      name: /^Subscription usage/,
+    });
+    await waitFor(() => {
+      return expect(listCalls).toBeGreaterThan(before);
+    });
+    click(subscriptionUsageButton);
+    await waitFor(() => {
+      return expect(usagePanel).not.toBeInTheDocument();
+    });
+  };
+
+  // Account is reconnected with newer updatedAt: must invalidate disconnected cache and re-fetch.
+  currentListProvider = reconnectedList;
+  currentDetailProvider = detailReconnectedExhausted;
+  await reloadViaUsagePanel();
+
+  await expect(
+    findFastControl("button", /Reset.*2 left/, recovery),
+  ).resolves.toBeEnabled();
+  expect(detailCalls).toBe(2);
+
+  // External reset clears usage and decrements reset credits: must refresh instead of returning stale 2-left snapshot.
+  currentListProvider = postExternalResetList;
+  currentDetailProvider = detailAfterReset;
+  await reloadViaUsagePanel();
+
+  await expect(
+    findFastControl("button", /Reset.*1 left/, recovery),
+  ).resolves.toBeEnabled();
+  expect(detailCalls).toBe(3);
+
+  // Subsequent reload returning the post-reset healthy snapshot stays cached without looping.
+  currentListProvider = detailAfterReset;
+  await reloadViaUsagePanel();
+  expect(detailCalls).toBe(3);
+});

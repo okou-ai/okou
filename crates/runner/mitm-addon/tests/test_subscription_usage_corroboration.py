@@ -425,6 +425,47 @@ def test_unknown_plan_type_is_omitted_without_failing_body_verification(real_flo
     assert _as_dict(body["primaryWindow"])["usedPercent"] == 37.5
 
 
+@pytest.mark.parametrize("raw_balance", [-1, "-1", {"amount": 5}, True])
+def test_invalid_credits_balance_is_omitted_without_discarding_valid_quotas(real_flow, raw_balance):
+    sandbox = _sandbox_entry(run_id="run-bad-balance")
+    _register_sandboxes({"10.0.0.1": sandbox})
+    flow = _make_usage_flow(
+        real_flow,
+        run_id="run-bad-balance",
+        sandbox=sandbox,
+        resolved_secrets=["CHATGPT_ACCESS_TOKEN", "CHATGPT_ACCOUNT_ID"],
+    )
+    payload = _valid_usage_payload()
+    payload["credits"]["balance"] = raw_balance
+    _deliver_response(flow, [json.dumps(payload).encode("utf-8")])
+
+    result = subscription_usage_corroboration.observations("run-bad-balance", after_seq=0)
+    [obs] = _available_observations(result)
+    assert obs["httpStatus"] == 200
+    assert obs["bodyVerified"] is True
+    body = _as_dict(obs["body"])
+    assert body["credits"] == {"unlimited": False}
+    assert _as_dict(body["primaryWindow"])["usedPercent"] == 37.5
+
+
+def test_proxy_replaced_bad_gateway_does_not_emit_synthetic_observation(real_flow):
+    sandbox = _sandbox_entry(run_id="run-local-502")
+    _register_sandboxes({"10.0.0.1": sandbox})
+    flow = _make_usage_flow(
+        real_flow,
+        run_id="run-local-502",
+        sandbox=sandbox,
+        resolved_secrets=["CHATGPT_ACCESS_TOKEN", "CHATGPT_ACCOUNT_ID"],
+    )
+    response_streaming.replace_with_empty_bad_gateway(flow)
+    subscription_usage_corroboration.finalize_response(flow)
+
+    result = subscription_usage_corroboration.observations("run-local-502", after_seq=0)
+    assert result["state"] == "available"
+    assert result["latestSeq"] == 0
+    assert result["observations"] == []
+
+
 def test_non_200_records_status_without_body_and_aborted_flow_emits_nothing(real_flow):
     sandbox = _sandbox_entry(run_id="run-401")
     _register_sandboxes({"10.0.0.1": sandbox})

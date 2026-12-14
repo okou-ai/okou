@@ -2062,6 +2062,7 @@ async def request(flow: http.HTTPFlow) -> None:
         aws_sigv4_body_admission.release_from_flow(flow)
         public_destination_body_admission.release_from_flow(flow)
         managed_openrouter.release_from_flow(flow)
+        subscription_usage_corroboration.release_flow(flow)
         terminal_usage.release_tracked_flow(flow)
         raise
     finally:

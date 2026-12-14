@@ -629,6 +629,7 @@ def _discard_upstream_response_body(_chunk: bytes) -> bytes:
 
 def replace_with_empty_bad_gateway(flow: http.HTTPFlow) -> None:
     """Replace the response with an empty 502 and discard the upstream body."""
+    subscription_usage_corroboration.release_flow(flow)
     flow.response = http.Response.make(
         _HTTP_STATUS_BAD_GATEWAY,
         b"",

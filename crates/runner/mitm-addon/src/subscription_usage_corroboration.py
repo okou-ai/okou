@@ -520,11 +520,8 @@ def _extract_credits(raw: object) -> dict[str, object] | None:
                     credits_out["balance"] = numeric + 0.0
         elif isinstance(raw_balance, (int, float)) and not isinstance(raw_balance, bool):
             numeric = float(raw_balance)
-            if not math.isfinite(numeric) or numeric < 0.0:
-                raise ValueError("credits.balance must be non-negative finite")
-            credits_out["balance"] = numeric + 0.0
-        else:
-            raise TypeError("credits.balance must be string or number")
+            if math.isfinite(numeric) and numeric >= 0.0:
+                credits_out["balance"] = numeric + 0.0
     return credits_out
 
 
