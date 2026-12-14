@@ -52,11 +52,55 @@ Both nodes need delegation support. Older managed nodes support direct delegatio
 
 ## Install
 
-Linux (`x86_64`, `aarch64`) and macOS (`arm64`, `x86_64`) standalone binaries (no Docker, `tar`, or Node.js required):
+Run these commands on the target Mac or Linux machine as the account that
+will run the node. No root access is required. Use the browser link printed
+by `login` to authorize the device.
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/okou-ai/okou/main/crates/okou-node/install.sh | sh
+```sh
+curl -fsSL https://node.okou.ai | sh
+~/.local/bin/okou-node login
+~/.local/bin/okou-node install
 ```
+
+`login` enrolls the device. `install` writes the user service, starts it and
+waits up to 30 seconds for the node to report a live connection. Check
+`~/.local/bin/okou-node status` to see enrollment, the service file, the
+running mode and connectivity separately. For example, a registered device
+can have an installed service file while the process is stopped.
+
+- **macOS** uses launchd. An SSH-only session uses Background in
+  `user/<uid>`. A desktop session uses Aqua in `gui/<uid>`. A user agent
+  requires its launchd domain and cannot guarantee startup before the first
+  login after a reboot.
+- **Linux with a systemd user manager** uses `systemctl --user`. This includes
+  typical Ubuntu, Debian, Fedora, Rocky Linux, AlmaLinux and Amazon Linux
+  installations. If logout stops the service, check
+  `loginctl show-user "$USER" -p Linger`. Where permitted,
+  `loginctl enable-linger "$USER"` keeps the user manager available after
+  logout and starts it at boot. The installer never changes this setting.
+- **No user manager** (for example Alpine, many containers or WSL without
+  systemd): use `~/.local/bin/okou-node run` in the foreground or supervise
+  that command with the environment's process manager. Keep the terminal
+  open for a foreground run. Stop the foreground node before installing a
+  background service.
+
+For configuration management, `install --no-start` writes the definition
+without contacting a service manager to start the node. When using a custom
+config path, configure the service environment explicitly.
+
+### Troubleshooting
+
+If startup or connection verification fails, inspect the service logs and
+run `okou-node status` again. A network timeout can leave the process
+running and retrying. On macOS use `tail -n 30 ~/Library/Logs/Okou/node.stderr.log`.
+On Linux use `journalctl --user -u okou-node.service -n 30`. Older installations
+may use `okou-gateway.service` or `ai.okou.gateway`. Check the path in
+`status` before using a service name.
+
+### Installation options
+
+Standalone binaries support Linux (`x86_64`, `aarch64`) and macOS
+(`arm64`, `x86_64`). No Docker, `tar`, or Node.js is required.
 
 For upgrades, use the same install directory to preserve existing scripts and service definitions. Restart the service after installing. New installations use `~/.config/okou/node.json`. Existing installations reuse the previous configuration file and service name.
 
@@ -71,35 +115,13 @@ cargo build --release --manifest-path crates/Cargo.toml -p okou-node
 install -m 755 crates/target/release/okou-node ~/.local/bin/okou-node
 ```
 
-## Usage
-
-```bash
-# 1. Authorize this host via browser device flow
-okou-node login
-
-# 2. Run in the foreground
-okou-node run
-
-# 3. Or install as a user service (systemd on Linux, launchd on macOS)
-okou-node install
-
-# Inspect status or clear local credentials
-okou-node status
-okou-node logout
-```
-
-On macOS, follow the commands printed by `okou-node install` to start and
-inspect the agent. Stop any foreground node first. An SSH-only session uses
-the Background agent in `user/<uid>`. A graphical session uses Aqua in
-`gui/<uid>`. The agent runs under the installing user and requires that
-user's launchd domain to exist. Installing a user agent does not guarantee
-startup before login after a reboot.
-
 ## Updates
 
 The official unpinned installer enables background updates for the user service.
-After upgrading from an older release, run `okou-node install` again and reload
-the service once to pick up the new launch arguments. Pinned and custom-source
+For older versions, stop the old foreground process or unload the old
+service before running `okou-node install`. Older processes cannot report
+their connection to the new CLI. Reinstalling does not force a running node
+to restart or release its connections. Pinned and custom-source
 installations default to manual updates. Foreground runs never replace themselves.
 
 ```sh

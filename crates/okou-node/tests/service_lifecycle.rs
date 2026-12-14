@@ -1,0 +1,120 @@
+#![cfg(test)]
+
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+
+use okou_node::instance::{self, Instance, RunningNode};
+
+fn cli(home: &Path) -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_okou-node"));
+    cmd.env_clear().env("HOME", home).env("PATH", home);
+    cmd
+}
+
+fn enrolled(home: &Path) -> std::path::PathBuf {
+    let path = home.join(".config/okou/node.json");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, r#"{"apiUrl":"http://127.0.0.1:1","installationId":"local-test","hostCredential":"test","hostName":"test-box"}"#).unwrap();
+    path
+}
+
+#[test]
+fn foreground_blocks_install_and_stale_connection_state_does_not_survive_exit() {
+    let home = tempfile::tempdir().unwrap();
+    let path = enrolled(home.path());
+    let node = RunningNode::acquire(&path, Instance::Foreground).unwrap();
+    node.set_connected(true).unwrap();
+    let duplicate = cli(home.path()).arg("install").output().unwrap();
+    assert!(!duplicate.status.success());
+    assert!(String::from_utf8_lossy(&duplicate.stderr).contains("foreground node"));
+    assert!(RunningNode::acquire(&path, Instance::Service).is_err());
+    assert!(instance::status(&path).unwrap().unwrap().connected);
+    drop(node);
+    assert!(instance::status(&path).unwrap().is_none());
+    let service = RunningNode::acquire(&path, Instance::Service).unwrap();
+    assert!(!instance::status(&path).unwrap().unwrap().connected);
+    service.set_connected(true).unwrap();
+    service.set_connected(false).unwrap();
+    let status = cli(home.path()).arg("status").output().unwrap();
+    let output = String::from_utf8(status.stdout).unwrap();
+    assert!(output.contains("background service"), "{output}");
+    assert!(
+        output
+            .lines()
+            .any(|s| s.starts_with("Connected:") && s.ends_with("no"))
+    );
+}
+
+#[cfg(target_os = "linux")]
+mod linux {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn command(home: &Path, name: &str, script: &str) {
+        let path = home.join(name);
+        fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+
+    #[test]
+    fn missing_manager_and_unreachable_user_bus_offer_foreground_mode() {
+        let home = tempfile::tempdir().unwrap();
+        enrolled(home.path());
+        for with_systemctl in [false, true] {
+            if with_systemctl {
+                command(
+                    home.path(),
+                    "systemctl",
+                    "echo 'No medium found' >&2; exit 1",
+                );
+            }
+            let out = cli(home.path()).arg("install").output().unwrap();
+            assert!(!out.status.success());
+            assert!(String::from_utf8_lossy(&out.stderr).contains("okou-node run"));
+            assert!(
+                !home
+                    .path()
+                    .join(".config/systemd/user/okou-node.service")
+                    .exists()
+            );
+        }
+    }
+
+    #[test]
+    fn enabled_service_is_verified_and_linger_is_only_queried() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        let path = enrolled(home);
+        command(home, "systemctl", r#"echo "$*" >> "$HOME/calls""#);
+        command(home, "loginctl", r#"echo "$*" >> "$HOME/calls"; echo no"#);
+        let node = RunningNode::acquire(&path, Instance::Service).unwrap();
+        node.set_connected(true).unwrap();
+        let output = cli(home).arg("install").output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(stdout.contains("Device enrolled: test-box"));
+        assert!(stdout.contains("Connected to Okou"));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("loginctl enable-linger"));
+        let calls = fs::read_to_string(home.join("calls")).unwrap();
+        assert!(calls.contains("--user daemon-reload\n--user enable --now okou-node.service"));
+        assert!(calls.lines().last().unwrap().starts_with("show-user "));
+        assert!(!calls.contains("enable-linger"));
+    }
+
+    #[test]
+    fn service_manager_failure_does_not_report_a_successful_connection() {
+        let home = tempfile::tempdir().unwrap();
+        enrolled(home.path());
+        command(
+            home.path(),
+            "systemctl",
+            r#"if [ "$2" = enable ]; then echo "Unit masked" >&2; exit 1; fi"#,
+        );
+        let out = cli(home.path()).arg("install").output().unwrap();
+        assert!(!out.status.success());
+        let message = String::from_utf8_lossy(&out.stderr);
+        assert!(message.contains("Unit masked") && message.contains("journalctl"));
+        assert!(!String::from_utf8_lossy(&out.stdout).contains("Connected to Okou"));
+    }
+}

@@ -57,7 +57,22 @@ pub struct LaunchdSession {
 
 impl LaunchdSession {
     #[cfg(target_os = "macos")]
-    pub fn current() -> io::Result<Self> {
+    pub fn current(label: &str) -> io::Result<Self> {
+        // Reinstalling from another session must not create a second job.
+        // SAFETY: getuid has no preconditions.
+        let uid = unsafe { libc::getuid() };
+        for name in ["Background", "Aqua"] {
+            let session = Self::from_manager_name(name)?;
+            let target = format!("{}/{uid}/{label}", session.domain);
+            if std::process::Command::new("/bin/launchctl")
+                .args(["print", &target])
+                .output()?
+                .status
+                .success()
+            {
+                return Ok(session);
+            }
+        }
         let output = std::process::Command::new("/bin/launchctl")
             .arg("managername")
             .output()?;
@@ -172,11 +187,11 @@ pub fn service_file(home: &Path) -> io::Result<ServiceFile> {
 }
 
 pub fn install_user_service(
-    home: &Path,
+    service: &ServiceFile,
+    #[cfg(target_os = "macos")] home: &Path,
     opts: &InstallOptions,
     #[cfg(target_os = "macos")] session: LaunchdSession,
-) -> io::Result<ServiceFile> {
-    let service = service_file(home)?;
+) -> io::Result<()> {
     if let Some(parent) = service.path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -189,8 +204,7 @@ pub fn install_user_service(
     #[cfg(not(target_os = "macos"))]
     let content = render_systemd_unit(opts)?;
 
-    fs::write(&service.path, content)?;
-    Ok(service)
+    fs::write(&service.path, content)
 }
 
 pub fn uninstall_user_service(home: &Path) -> io::Result<Option<PathBuf>> {

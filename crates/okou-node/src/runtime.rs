@@ -11,6 +11,7 @@ use crate::api::{
 };
 use crate::config::{NODE_VERSION, os_version_string};
 use crate::directories::DirectoryBrowser;
+use crate::instance::{Instance, RunningNode};
 use crate::node::context::{NodeContext, NodeContextOptions, NodeKind};
 use crate::node::ticket::TicketKeys;
 use crate::node::wake::WakeDispatcher;
@@ -23,6 +24,7 @@ const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
 const EXEC_TERMINATION_GRACE: Duration = Duration::from_millis(2500);
 
 pub struct NodeRuntimeOptions {
+    pub config_path: PathBuf,
     pub shareable: bool,
     pub api_url: String,
     pub token_manager: Arc<TokenManager>,
@@ -47,6 +49,13 @@ pub async fn run_node_service(
     shutdown: CancellationToken,
     service: Option<PathBuf>,
 ) -> Result<(), String> {
+    let instance = if service.is_some() {
+        Instance::Service
+    } else {
+        Instance::Foreground
+    };
+    let running = RunningNode::acquire(&options.config_path, instance)
+        .map_err(|err| format!("Cannot start node: {err}"))?;
     let api = ApiClient::with_token_manager(&options.api_url, options.token_manager.clone())
         .map_err(|err| err.to_string())?;
 
@@ -249,6 +258,9 @@ pub async fn run_node_service(
                 event = sub.next() => {
                     match event {
                         Some(AblyEvent::Connected) => {
+                            if let Err(error) = running.set_connected(true) {
+                                tracing::warn!(%error, "Could not publish node status");
+                            }
                             tracing::info!("Ably presence active and subscribed");
                             let _ = api
                                 .report_connection_event(&host_id, generation, "ready", None)
@@ -266,12 +278,16 @@ pub async fn run_node_service(
                             }
                         }
                         Some(AblyEvent::Disconnected { reason }) => {
+                            if let Err(error) = running.set_connected(false) {
+                                tracing::warn!(%error, "Could not publish node status");
+                            }
                             tracing::warn!(?reason, "Ably disconnected; waiting for reconnect");
                             let _ = api
                                 .report_connection_event(&host_id, generation, "unavailable", None)
                                 .await;
                         }
                         Some(AblyEvent::Error { code, message }) => {
+                            let _ = running.set_connected(false);
                             tracing::error!(code, %message, "Ably terminal error");
                             let _ = api
                                 .report_connection_event(&host_id, generation, "unavailable", Some(code))
@@ -288,6 +304,7 @@ pub async fn run_node_service(
                 }
             }
         }
+        let _ = running.set_connected(false);
         let _ = sub.close_and_wait().await;
     } else {
         runtime_cancel.cancelled().await;
