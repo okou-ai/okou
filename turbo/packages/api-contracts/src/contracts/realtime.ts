@@ -1,4 +1,11 @@
-import { literal, number, object, string, type infer as zInfer } from "zod";
+import {
+  literal,
+  number,
+  object,
+  string,
+  uuid,
+  type infer as zInfer,
+} from "zod";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 import { runnerGroupSchema } from "./runner-primitives";
@@ -96,6 +103,7 @@ export const ablyTokenRequestSchema = object({
  */
 const ablyJwtTokenSchema = object({
   token: string().min(1),
+  rtcSession: uuid().optional(),
 });
 
 export const realtimeSubscriptionSchema = object({

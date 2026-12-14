@@ -286,12 +286,15 @@ test("computer-use-host-presence-002 issues current-generation realtime capabili
   if (!params) {
     throw new Error("Expected one Ably token request");
   }
-  const channels = Object.keys(params.capability);
-  expect(channels).toHaveLength(1);
-  const hostChannel = channels[0] ?? "";
-  expect(hostChannel).toContain(host.hostId);
+  const hostChannel = `computer-use-host:${host.actor.userId}:${host.actor.orgId}:${host.hostId}:${host.connectionGeneration}`;
   expect(params).toStrictEqual({
-    capability: { [hostChannel]: ["subscribe", "presence"] },
+    capability: {
+      [hostChannel]: ["subscribe", "presence"],
+      [`rtc-host:${host.hostId}:${host.connectionGeneration}:*`]: [
+        "subscribe",
+        "history",
+      ],
+    },
     ttl: 60 * 60 * 1000,
     clientId: host.actor.userId,
   });

@@ -130,7 +130,6 @@
     <string name="connector_access_policy">アクセス ポリシー</string>
     <string name="connector_access_timed">許可 · 残り %1$s</string>
     <string name="connector_access_deny">拒否</string>
-    <string name="connector_access_expired">アクセス期限切れ</string>
     <string name="connector_access_allow_always">常に許可</string>
     <string name="connector_access_allow_hour">1時間許可</string>
     <string name="connector_access_allow_day">24時間許可</string>

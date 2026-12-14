@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.OkouConfirmationDialog
-import ai.okou.android.ProvideDetailsCardWidth
 import ai.okou.android.R
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.api.generated.ResetSubscriptionResultOutcome
@@ -11,17 +10,14 @@ import ai.okou.android.settings.quotas
 import ai.okou.android.settingsDetailsStacked
 import android.text.format.DateUtils
 import androidx.annotation.StringRes
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -40,11 +36,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.NumberFormat
@@ -426,21 +418,6 @@ internal fun AssistantFailureCard(reason: String?, content: @Composable () -> Un
 }
 
 @Composable
-internal fun ConversationUnavailableActionCard(
-    modifier: Modifier = Modifier,
-    retiredRemoteAccess: Boolean = false,
-) {
-    FailureFeedbackCard(
-        title = R.string.conversation_action_unavailable_title,
-        modifier = modifier,
-        description =
-            if (retiredRemoteAccess) R.string.chat_remote_authorization_unavailable
-            else R.string.conversation_action_unavailable_description,
-        testTag = "conversation_unavailable_action_card",
-    )
-}
-
-@Composable
 internal fun FailureFeedbackCard(
     @StringRes title: Int?,
     modifier: Modifier = Modifier,
@@ -449,42 +426,17 @@ internal fun FailureFeedbackCard(
     titleText: String? = null,
     content: @Composable () -> Unit = {},
 ) {
-    Surface(
-        modifier.fillMaxWidth().conversationFrame().testTag(testTag),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        ProvideDetailsCardWidth {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                val heading = titleText ?: title?.let { stringResource(it) }
-                if (heading != null) Text(heading, style = MaterialTheme.typography.titleMedium)
-                if (description != null)
-                    Text(
-                        stringResource(description),
-                        modifier = Modifier.padding(top = 4.dp),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                content()
-            }
-        }
-    }
+    ConversationActionCard(
+        title = title,
+        modifier = modifier,
+        description = description,
+        testTag = testTag,
+        titleText = titleText,
+        content = content,
+    )
 }
 
 @Composable
-internal fun RecoveryNote(text: String, error: Boolean = false, announced: Boolean = error) {
-    Text(
-        text,
-        modifier =
-            Modifier.padding(top = 8.dp)
-                .then(
-                    if (announced) Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                    else Modifier,
-                ),
-        style = MaterialTheme.typography.bodyMedium,
-        color =
-            if (error) MaterialTheme.colorScheme.error
-            else MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+private fun RecoveryNote(text: String, error: Boolean = false, announced: Boolean = error) {
+    ConversationActionNote(text, error = error, announced = announced)
 }

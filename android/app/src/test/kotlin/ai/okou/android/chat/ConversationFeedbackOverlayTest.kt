@@ -463,7 +463,7 @@ class ConversationFeedbackOverlayTest {
         }
         fixture.setHistoryEvents(CHAT_PERSONAL, events)
         val model = createListModel()
-        val controlsModel = compose.runOnIdle {
+        val controlsModel = compose.runOnUiThread {
             ViewModelProvider(
                     owners,
                     viewModelFactory {
@@ -588,7 +588,7 @@ class ConversationFeedbackOverlayTest {
         }
     }
 
-    private fun createListModel(): ChatListModel = compose.runOnIdle {
+    private fun createListModel(): ChatListModel = compose.runOnUiThread {
         val storage = ChatCacheStore(compose.activity.application, temporary.newFolder())
         cache = storage
         ViewModelProvider(

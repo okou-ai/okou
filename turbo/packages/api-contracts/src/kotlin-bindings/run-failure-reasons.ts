@@ -12,7 +12,7 @@ export function renderKotlinRunFailureReasons(): string {
     kotlinHeader(defaultKotlinPackage),
     "",
     "// Known at build time. Keep transport and cache values as raw strings.",
-    "internal enum class KnownRunFailureReason(val wireValue: String) {",
+    "enum class KnownRunFailureReason(val wireValue: String) {",
     ...cases,
     "",
     "    companion object {",

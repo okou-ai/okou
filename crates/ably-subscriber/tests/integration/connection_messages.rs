@@ -456,3 +456,69 @@ async fn connection_closed_before_connected() {
         .await
         .unwrap();
 }
+
+#[tokio::test]
+async fn transient_channels_share_transport_and_detach_without_affecting_control() {
+    let http = MockServer::start();
+    let ws = MockAblyServer::start().await.unwrap();
+    mock_token_endpoint(&http, "testKey.testId");
+    let port = ws.port;
+    let server = tokio::spawn(async move {
+        let mut conn = ws.accept_and_handshake("control", "conn-1").await.unwrap();
+        for name in ["pipe-a", "pipe-b"] {
+            let msg = expect_protocol_msg(&mut conn, "transient ATTACH")
+                .await
+                .unwrap();
+            assert_eq!(msg.action, action::ATTACH);
+            assert_eq!(msg.channel.as_deref(), Some(name));
+            assert_eq!(
+                msg.params
+                    .as_ref()
+                    .unwrap()
+                    .get("rewind")
+                    .map(String::as_str),
+                Some("30s")
+            );
+            assert_attach_resume(&msg, false);
+        }
+        send_message(&mut conn, "pipe-b", "rtc", serde_json::json!("second"))
+            .await
+            .unwrap();
+        send_message(&mut conn, "pipe-a", "rtc", serde_json::json!("first"))
+            .await
+            .unwrap();
+        let msg = expect_protocol_msg(&mut conn, "transient DETACH")
+            .await
+            .unwrap();
+        assert_eq!(msg.action, action::DETACH);
+        assert_eq!(msg.channel.as_deref(), Some("pipe-a"));
+        send_message(&mut conn, "pipe-a", "rtc", serde_json::json!("late"))
+            .await
+            .unwrap();
+        send_message(&mut conn, "control", "wake", serde_json::json!("control"))
+            .await
+            .unwrap();
+    });
+    let mut sub = subscribe(test_config(port, http.port(), "control"))
+        .await
+        .unwrap();
+    assert!(matches!(
+        expect_event(&mut sub, "connected").await.unwrap(),
+        Event::Connected
+    ));
+    let (tx, mut first) = tokio::sync::mpsc::channel(1);
+    sub.subscribe_transient("pipe-a".into(), tx);
+    let (tx, mut second) = tokio::sync::mpsc::channel(1);
+    sub.subscribe_transient("pipe-b".into(), tx);
+    tokio::time::timeout(TEST_IO_TIMEOUT, async {
+        assert_eq!(first.recv().await, Some(serde_json::json!("first")));
+        drop(first);
+        assert_eq!(second.recv().await, Some(serde_json::json!("second")));
+    })
+    .await
+    .unwrap();
+    assert!(
+        matches!(expect_event(&mut sub,"control").await.unwrap(),Event::Message(msg) if msg.data=="control")
+    );
+    join_server_task(server, "mock server").await.unwrap();
+}

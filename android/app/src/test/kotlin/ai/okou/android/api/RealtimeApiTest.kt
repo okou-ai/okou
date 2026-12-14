@@ -22,7 +22,14 @@ class RealtimeApiTest {
             for (jwt in listOf("first-jwt", "renewed-jwt")) server.enqueue(
                 MockResponse().setBody("""{"token":"$jwt"}"""),
             )
-            ApiClient(server.url("/"), { "workspace-token" }, version = "0.1.0").use { api ->
+            val api =
+                ApiClient(
+                    server.url("/"),
+                    { "workspace-token" },
+                    version = "0.1.0",
+                    allowLoopbackCleartext = true,
+                )
+            api.use {
                 val errors = mutableListOf<Exception>()
                 RealtimeTokenBridge(coroutineContext, api::realtimeToken, errors::add).use { bridge
                     ->
@@ -96,6 +103,7 @@ class RealtimeApiTest {
                     { "token" },
                     version = "0.1.0",
                     onUpdateRequired = { requirement = it },
+                    allowLoopbackCleartext = true,
                 )
                 .use { api ->
                     try {

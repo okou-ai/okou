@@ -296,7 +296,14 @@ class ConnectorConversationCardTest {
                     }
                 }
             server.start()
-            ApiClient(server.url("/"), { "workspace-token" }, version = "1.0.0").use { api ->
+            val api =
+                ApiClient(
+                    server.url("/"),
+                    { "workspace-token" },
+                    version = "1.0.0",
+                    allowLoopbackCleartext = true,
+                )
+            api.use {
                 renderConversation(
                     ConnectorService(api),
                     send = { error("No callback") },
@@ -848,9 +855,14 @@ class ConnectorConversationCardTest {
         MockWebServer().use { server ->
             server.dispatcher = apiFixture
             server.start()
-            ApiClient(server.url("/"), { "workspace-token" }, version = "1.0.0").use { api ->
-                verify(ConnectorService(api))
-            }
+            val api =
+                ApiClient(
+                    server.url("/"),
+                    { "workspace-token" },
+                    version = "1.0.0",
+                    allowLoopbackCleartext = true,
+                )
+            api.use { verify(ConnectorService(api)) }
         }
     }
 

@@ -259,7 +259,7 @@ class ConversationMotionRouteTest {
         cache = ChatCacheStore(compose.activity.application, temporary.newFolder())
         val identity = WorkspaceIdentity("https://fixture.example", "user", "session", "workspace")
         lease = cache.open(identity) { true }
-        model = compose.runOnIdle {
+        model = compose.runOnUiThread {
             ConversationHistoryModel(service, lease, scope, { true }, {}, {}).also {
                 it.open(
                     ConfirmedChat(
@@ -275,7 +275,7 @@ class ConversationMotionRouteTest {
                 )
             }
         }
-        val controlsModel = compose.runOnIdle {
+        val controlsModel = compose.runOnUiThread {
             ViewModelProvider(
                 controlsStore,
                 viewModelFactory {

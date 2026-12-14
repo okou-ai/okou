@@ -15,10 +15,6 @@ import kotlinx.serialization.Transient
 
 typealias ConfirmedChat = ChatArchiveChatThreadsItem
 
-internal fun requireChatWire(valid: Boolean) {
-    if (!valid) throw ApiFailure.IncompatibleResponse()
-}
-
 @Serializable
 data class ChatCursor(val eventId: String? = null, val seqId: Long = 0) {
     fun validate() {

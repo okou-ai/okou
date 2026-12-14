@@ -10,6 +10,7 @@ import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.MAX_SAVED_ARTIFACT_LINK_CHARS
 import ai.okou.android.artifacts.isInMemoryOnlyArtifactLink
+import ai.okou.android.artifacts.isVideoKind
 import ai.okou.android.chat.ComposerProjectNameInputLimit
 import ai.okou.android.chat.ConversationAnchor
 import ai.okou.android.chat.ConversationCodeTarget
@@ -919,6 +920,7 @@ internal data class ArtifactsDestination(
     val searchResultIsImage: Boolean = false,
     val searchResultIsVideo: Boolean = false,
     val searchResultIsPdf: Boolean = false,
+    val searchResultIsPresentation: Boolean = false,
 )
 
 internal data class ConversationLinkReturn(
@@ -984,6 +986,7 @@ private fun WorkspaceNavigation.savedFields(): HashMap<String, Any> {
         "settingsReturnDirectly" to settingsReturnDirectly.takeIf { it },
         "artifactIsVideo" to artifacts?.searchResultIsVideo?.takeIf { it },
         "artifactIsPdf" to artifacts?.searchResultIsPdf?.takeIf { it },
+        "artifactIsPresentation" to artifacts?.searchResultIsPresentation?.takeIf { it },
     )
 }
 
@@ -1006,6 +1009,7 @@ private fun restoreWorkspaceNavigation(fields: Map<*, *>): WorkspaceNavigation {
                 searchResultIsImage = fields["artifactIsImage"] == true,
                 searchResultIsVideo = fields["artifactIsVideo"] == true,
                 searchResultIsPdf = fields["artifactIsPdf"] == true,
+                searchResultIsPresentation = fields["artifactIsPresentation"] == true,
             )
         } else null
     val searchMessageAnchor =
@@ -1366,6 +1370,7 @@ internal data class ArtifactCatalogOpening(
     val isImage: Boolean,
     val isVideo: Boolean = false,
     val isPdf: Boolean = false,
+    val isPresentation: Boolean = false,
 )
 
 internal class ArtifactPageState(
@@ -1412,10 +1417,14 @@ internal fun rememberArtifactPageState(
                         resolvedKind?.let { kind -> kind == ArtifactKind.Image } ?: it.isImage
                     }
                     val openingVideo = opening?.let {
-                        resolvedKind?.let { kind -> kind == ArtifactKind.Video } ?: it.isVideo
+                        resolvedKind?.let { kind -> kind.isVideoKind } ?: it.isVideo
                     }
                     val openingPdf = opening?.let {
                         resolvedKind?.let { kind -> kind == ArtifactKind.Pdf } ?: it.isPdf
+                    }
+                    val openingPresentation = opening?.let {
+                        it.isPresentation &&
+                            (resolvedKind == null || resolvedKind == ArtifactKind.Presentation)
                     }
                     savedRecord(
                         "filter" to page.filter.name,
@@ -1429,6 +1438,7 @@ internal fun rememberArtifactPageState(
                         "openingOffset" to savedOpeningRow?.offset,
                         "openingVideo" to openingVideo,
                         "openingPdf" to openingPdf,
+                        "openingPresentation" to openingPresentation,
                     )
                 },
                 restore = { fields ->
@@ -1456,6 +1466,7 @@ internal fun rememberArtifactPageState(
                                     fields["openingImage"] as Boolean,
                                     fields["openingVideo"] == true,
                                     fields["openingPdf"] == true,
+                                    fields["openingPresentation"] == true,
                                 )
                             },
                     )

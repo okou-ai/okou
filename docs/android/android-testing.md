@@ -109,14 +109,16 @@ and report clearly which checks ran locally and which were deferred to CI.
 When a local Android SDK is installed in a memory-constrained sandbox
 (~4 GiB RAM, no swap), scope iterative verification to the affected surface:
 formatting (`spotlessCheck` / `spotlessApply`), relevant script or policy
-tests, targeted JVM tests (`:app:testDebugUnitTest --tests ...`), or
+tests, targeted JVM tests (`:core:api:test --tests ...` or `:app:testDebugUnitTest --tests ...`), or
 `:app:lintDebug`. Invoke Gradle through `bash android/scripts/gradle.sh` so the
 daemon heap adapts to available host/cgroup memory and warm runs reuse the local
 Gradle daemon instead of paying a cold JVM/classpath startup on every command.
 
-A `--tests` filter runs only after Gradle compiles `:app`'s complete Debug main
-and unit-test source sets. It shortens test execution, not Kotlin compilation
-memory or cold build time. Stop the idle Gradle daemon
+A `--tests` filter runs only after Gradle compiles the targeted module's
+complete main and unit-test source sets (`:core:api` for `:core:api:test`, or
+`:app`'s Debug main and unit-test source sets for `:app:testDebugUnitTest`). It
+shortens test execution, not Kotlin compilation memory or cold build time within
+that module. Stop the idle Gradle daemon
 (`bash android/scripts/gradle.sh --stop`) before switching to unrelated
 memory-heavy toolchains (such as Rust or TypeScript checks) in the same sandbox.
 A narrower local check—or skipping local SDK-dependent checks when no SDK is

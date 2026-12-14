@@ -7,13 +7,10 @@ import { createDesktopUpdatePublicApi } from "./helpers/desktop-update-public";
 const context = testContext();
 const desktop = createDesktopUpdatePublicApi(context);
 
-function publishOnly(version: string): void {
+function publishOnly(version: string, zipUrl: string): void {
   desktop.mockDesktopUpdateManifest(
     desktop.stableManifest(version, {
-      [version]: desktop.darwinArm64Release(
-        version,
-        desktop.okouZipUrl(version),
-      ),
+      [version]: desktop.darwinArm64Release(version, zipUrl),
     }),
   );
 }
@@ -43,15 +40,24 @@ async function readUpdateSurfaces() {
 }
 
 test("desktop-updates-28-freezes-the-electron-hop-while-native-updates-advance-001 keeps the Electron hop on 0.52.2 while Native and manual downloads follow the manifest", async () => {
-  publishOnly("0.53.0");
+  const cdn =
+    "https://static.okou.io/desktop-updates/okou/releases/Okou-darwin-arm64-0.53.1";
+  const github =
+    "https://github.com/okou-ai/okou/releases/download/okou-desktop-v0.53.0/Okou-darwin-arm64-0.53.0";
+  publishOnly("0.53.0", `${github}.zip`);
   const first = await readUpdateSurfaces();
   mockNow(now() + 60_000);
-  publishOnly("0.53.1");
+  publishOnly("0.53.1", `${cdn}.zip`);
   const second = await readUpdateSurfaces();
 
-  for (const [surfaces, version] of [
-    [first, "0.53.0"],
-    [second, "0.53.1"],
+  mockNow(now() + 60_000);
+  publishOnly("0.53.0", `${github}.zip`);
+  const rollback = await readUpdateSurfaces();
+
+  for (const [surfaces, version, base] of [
+    [first, "0.53.0", github],
+    [second, "0.53.1", cdn],
+    [rollback, "0.53.0", github],
   ] as const) {
     expect(surfaces.legacy.status).toBe(200);
     expect(surfaces.legacy.headers.get("cache-control")).toBe("no-store");
@@ -74,10 +80,8 @@ test("desktop-updates-28-freezes-the-electron-hop-while-native-updates-advance-0
     expect(surfaces.appcast.status).toBe(200);
     const xml = await surfaces.appcast.text();
     expect(xml).toContain(`<sparkle:version>${version}</sparkle:version>`);
-    expect(xml).toContain(`<enclosure url="${desktop.okouZipUrl(version)}"`);
+    expect(xml).toContain(`<enclosure url="${base}.zip"`);
 
-    expect(surfaces.dmg.headers.get("location")).toBe(
-      `https://github.com/okou-ai/okou/releases/download/okou-desktop-v${version}/Okou-darwin-arm64-${version}.dmg`,
-    );
+    expect(surfaces.dmg.headers.get("location")).toBe(`${base}.dmg`);
   }
 });

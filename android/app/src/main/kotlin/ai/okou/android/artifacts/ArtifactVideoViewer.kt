@@ -270,8 +270,10 @@ internal fun VideoViewerPage(
     val pagingModifier =
         if (needsViewportFocus) {
             val focus = remember { FocusRequester() }
-            val label =
-                description?.takeIf { it.isNotBlank() } ?: stringResource(R.string.artifact_video)
+            val fallbackLabel =
+                if (preview?.item?.kind == ArtifactKind.Avatar) R.string.artifact_avatar
+                else R.string.artifact_video
+            val label = description?.takeIf { it.isNotBlank() } ?: stringResource(fallbackLabel)
             val focusOnEntry: (() -> Boolean)? =
                 if (!focusForPaging || remember(adjacent) { preserveEntryFocus() }) null
                 else ({ !preserveEntryFocus() })

@@ -92,7 +92,7 @@ internal fun ElicitationActionCard(
         remember(request, source) {
             mutableStateOf(if (choice == null) emptyMap() else initialElicitationDraft(schema))
         }
-    FailureFeedbackCard(
+    ConversationActionCard(
         R.string.elicitation_title,
         modifier,
         testTag = "elicitation-action-card",
@@ -162,7 +162,7 @@ internal fun ElicitationActionCard(
                             Modifier.focusRequester(focus),
                             enabled = entry.operation == null,
                         ) {
-                            Text(stringResource(R.string.banking_check))
+                            Text(stringResource(R.string.conversation_action_check_status))
                         }
                     }
                 else -> Unit
@@ -176,19 +176,18 @@ internal fun ElicitationActionCard(
 internal fun ElicitationStatus(entry: ElicitationEntry) {
     val status =
         when {
-            entry.receipt == ElicitationReceipt.Answered -> R.string.elicitation_submitted to false
+            entry.receipt == ElicitationReceipt.Answered ->
+                ActionStatusNote(R.string.elicitation_submitted)
             entry.operation == ElicitationOperation.Responding &&
                 entry.receipt != ElicitationReceipt.Unconfirmed ->
-                R.string.elicitation_submitting to false
+                ActionStatusNote(R.string.elicitation_submitting)
             entry.receipt == ElicitationReceipt.Unconfirmed ->
-                R.string.elicitation_unconfirmed to false
+                ActionStatusNote(R.string.elicitation_unconfirmed)
             entry.problem == ElicitationProblem.ReadFailed ->
-                R.string.chat_remote_check_failed to false
+                ActionStatusNote(R.string.conversation_action_check_failed)
             entry.problem == ElicitationProblem.WriteFailed ->
-                R.string.elicitation_write_failed to true
+                ActionStatusNote(R.string.elicitation_write_failed, error = true)
             else -> null
         }
-    if (status != null) {
-        RecoveryNote(stringResource(status.first), error = status.second, announced = true)
-    }
+    status?.let { ConversationActionNote(it) }
 }

@@ -5,7 +5,6 @@
     <string name="chat_connector_review_permissions">Tinjau izin konektor</string>
     <string name="chat_connector_permission_count">Izin yang diminta: %1$d</string>
     <string name="chat_connector_review">Tinjau</string>
-    <string name="chat_connector_continue">Lanjutkan</string>
     <string name="chat_connector_allow">Izinkan</string>
     <string name="chat_connector_deny">Tolak</string>
     <string name="chat_connector_currently_allowed">Saat ini diizinkan</string>

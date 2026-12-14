@@ -5,7 +5,6 @@
     <string name="chat_connector_review_permissions">Revisar permissões do conector</string>
     <string name="chat_connector_permission_count">Permissões solicitadas: %1$d</string>
     <string name="chat_connector_review">Revisar</string>
-    <string name="chat_connector_continue">Continuar</string>
     <string name="chat_connector_allow">Permitir</string>
     <string name="chat_connector_deny">Negar</string>
     <string name="chat_connector_currently_allowed">Permitido no momento</string>

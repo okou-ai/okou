@@ -9,6 +9,7 @@ final class AblyCommandNotifications: CommandNotifications {
   private var tokenProvider: (@Sendable () async throws -> JSONValue)?
   private var continuation: AsyncStream<CommandNotificationEvent>.Continuation?
   private var generation = UUID()
+  private var offers: [String: Task<Void, Never>] = [:]
   private var recoveryAttempt = 0
   private var recoveryTask: Task<Void, Never>?
   private var authenticationTasks: [UUID: Task<Void, Never>] = [:]
@@ -51,6 +52,8 @@ final class AblyCommandNotifications: CommandNotifications {
   private func connect() {
     guard let subscription, tokenProvider != nil, continuation != nil else { return }
     generation = UUID()
+    for task in offers.values { task.cancel() }
+    offers.removeAll()
     presenceReady = false
     enteringPresence = false
     let expected = generation
@@ -118,6 +121,7 @@ final class AblyCommandNotifications: CommandNotifications {
       Task { @MainActor [weak self] in
         guard let self, generation == expected else { return }
         continuation?.yield(.pipeWake(payload))
+        subscribeToOffer(payload, generation: expected)
       }
     }
     channel.on { [weak self] change in
@@ -159,6 +163,38 @@ final class AblyCommandNotifications: CommandNotifications {
       }
     }
     realtime.connect()
+  }
+
+  // Subscribe on the existing host connection. Rewind covers a browser
+  // that published its offer before the wake reached Desktop.
+  private func subscribeToOffer(_ payload: JSONValue, generation expected: UUID) {
+    guard let realtime, let name = payload["rtcChannels"]["offer"].string,
+      let pipeId = payload["pipeId"].string, name.hasPrefix("rtc-host:"),
+      name.hasSuffix(":\(pipeId)"), offers[name] == nil, offers.count < 128
+    else { return }
+    let options = ARTRealtimeChannelOptions()
+    options.params = ["rewind": "30s"]
+    let channel = realtime.channels.get(name, options: options)
+    channel.subscribe("rtc") { [weak self] message in
+      guard let data = Self.decodeMessageData(message.data) else { return }
+      Task { @MainActor [weak self] in
+        guard let self, generation == expected, offers[name] != nil else { return }
+        continuation?.yield(.rtcSignal(pipeId, data))
+      }
+    }
+    // Normally rtcDone releases the channel. Bound its lifetime even if
+    // a wake is rejected or the child exits before acknowledging it.
+    offers[name] = Task { @MainActor [weak self] in
+      try? await Task.sleep(for: .seconds(4))
+      guard let self, !Task.isCancelled, generation == expected else { return }
+      await releaseOffer(name)
+    }
+  }
+
+  func releaseOffer(_ name: String) async {
+    guard let task = offers.removeValue(forKey: name) else { return }
+    task.cancel()
+    realtime?.channels.release(name)
   }
 
   nonisolated private static func decodeMessageData(_ raw: Any?) -> JSONValue? {
@@ -264,6 +300,8 @@ final class AblyCommandNotifications: CommandNotifications {
   func stop() async {
     presenceReady = false
     generation = UUID()
+    for task in offers.values { task.cancel() }
+    offers.removeAll()
     recoveryTask?.cancel()
     recoveryTask = nil
     realtime?.close()

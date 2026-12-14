@@ -794,15 +794,16 @@ private fun ModelAccountRow(
             val providerCredits = account.subscriptionCredits
             if (providerCredits is CanonicalOptional.Present) {
                 val credits = providerCredits.value
+                val balance = credits?.balance
                 val value =
                     when {
                         credits?.unlimited == true ->
                             stringResource(R.string.settings_credits_unlimited)
-                        credits?.balance == null ->
+                        balance == null ->
                             stringResource(R.string.settings_credits_unavailable_value)
-                        credits.balance > 0 && credits.balance < 0.01 ->
+                        balance > 0 && balance < 0.01 ->
                             stringResource(R.string.settings_credits_less_than, formatBalance(0.01))
-                        else -> formatBalance(credits.balance)
+                        else -> formatBalance(balance)
                     }
                 SettingsDetailRow(
                     stringResource(R.string.settings_provider_credit_balance, providerName),

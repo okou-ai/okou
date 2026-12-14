@@ -179,7 +179,7 @@ describe("selected Kotlin wire generation", () => {
       `${generatedKotlinRelativeDirectory}/BuiltInToolCatalog.kt`,
     );
     expect(catalog).toBeDefined();
-    expect(catalog).toContain("internal enum class ImageToolVendor {");
+    expect(catalog).toContain("\nenum class ImageToolVendor {");
     for (const vendor of [
       "OPEN_AI",
       "GOOGLE",

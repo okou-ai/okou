@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.BuildConfig
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.canRetryUnexecutedWrite
 import ai.okou.android.api.definitivelyRejectedWrite
@@ -427,9 +428,10 @@ internal constructor(
                         } == true
                     BankingWrite.Revoke ->
                         status.grant?.status != BankingWorkspaceStatusGrantStatus.ACTIVE
-                    BankingWrite.Connect ->
-                        status.session != null &&
-                            bankingCommitment(status.session.id) != operation.before
+                    BankingWrite.Connect -> {
+                        val session = status.session
+                        session != null && bankingCommitment(session.id) != operation.before
+                    }
                     null -> false
                 }
         val settled =
@@ -508,7 +510,10 @@ internal constructor(
                         ),
                     )
                 ensureActive()
-                val url = result.url.toHttpUrlOrNull()?.takeIf(::isAllowedTransportUrl)
+                val url =
+                    result.url.toHttpUrlOrNull()?.takeIf {
+                        isAllowedTransportUrl(it, allowLoopbackCleartext = BuildConfig.DEBUG)
+                    }
                 pending = null
                 writeCard = null
                 keepWriteFailed = url == null

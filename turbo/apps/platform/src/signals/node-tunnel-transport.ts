@@ -1,13 +1,19 @@
+import { prepareTrickle } from "@okouai/core/node-tunnel/trickle";
+import { rtcSignaling$ } from "./realtime.ts";
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
 import type { WorkspaceDirectoryListing } from "@okouai/api-contracts/contracts/chat-threads";
 import { workspaceDirectoryListingSchema } from "@okouai/api-contracts/contracts/desktop-directories-schemas";
-import type { NodeTunnelService } from "@okouai/api-contracts/contracts/node-tunnel";
+import type {
+  NodeTunnelService,
+  NodeTunnelPipeGrant,
+} from "@okouai/api-contracts/contracts/node-tunnel";
 import {
   workspaceFileSearchResponseSchema,
   type WorkspaceFileSearchResponse,
 } from "@okouai/api-contracts/validators/workspaces";
 import { nodeTunnelFetch } from "@okouai/core/node-tunnel/http";
 import {
+  type TunnelStage,
   RelayWakeTimeoutError,
   openWokenRelayTunnel,
 } from "@okouai/core/node-tunnel/index";
@@ -172,16 +178,37 @@ export const openTunnel$ = command(
   async (
     { get },
     connectionId: string,
-    ticket: { readonly nodeId: string; readonly ticket: string },
-    services: NodeTunnelService[],
+    ticket: {
+      readonly nodeId: string;
+      readonly ticket: string;
+      readonly grant?: NodeTunnelPipeGrant;
+    },
+    options: {
+      readonly services?: NodeTunnelService[];
+      readonly rtc?: ReturnType<typeof prepareTrickle>;
+      readonly onStage?: (stage: TunnelStage) => void;
+    },
     signal: AbortSignal,
   ): Promise<{ readonly session: NodeTunnelSession } | ResolvedTunnel> => {
+    // Older APIs issue only the ticket. Every retry needs a fresh wake.
+    let firstGrant = ticket.grant;
+    let session = options.rtc?.session;
     const [relay] = await Promise.allSettled([
       openWokenRelayTunnel({
+        onStage: options.onStage,
+        rtc: options.rtc,
         requestPipe: async () => {
+          const rtcSession = session;
+          session = undefined;
+          if (firstGrant) {
+            const grant = firstGrant;
+            firstGrant = undefined;
+            return grant;
+          }
           const pipe = await accept(
             get(apiClient$)(nodeTunnelContract).createPipe({
-              body: { connectionId, ...(services.length ? { services } : {}) },
+              query: { rtcSession },
+              body: { connectionId, services: options.services },
               fetchOptions: { signal },
             }),
             [200, 400, 403, 404, 409, 503],
@@ -269,6 +296,7 @@ const resolveTunnel$ = command(
       return { kind: "tunnel", tunnel: existing, reused: true };
     }
 
+    using rtc = prepareTrickle(get(rtcSignaling$), signal);
     const issued = await accept(
       get(apiClient$)(nodeTunnelContract).createTicket({
         body: { connectionId, services: [...TUNNEL_SERVICES] },
@@ -306,7 +334,13 @@ const resolveTunnel$ = command(
       set(dropTunnel$, connectionId, entry.session);
     }
 
-    const opened = await set(openTunnel$, connectionId, ticket, [], signal);
+    const opened = await set(
+      openTunnel$,
+      connectionId,
+      ticket,
+      { rtc },
+      signal,
+    );
     signal.throwIfAborted();
     if (!("session" in opened)) {
       return opened;

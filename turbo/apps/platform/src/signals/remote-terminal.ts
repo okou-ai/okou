@@ -1,3 +1,5 @@
+import { prepareTrickle } from "@okouai/core/node-tunnel/trickle";
+import { rtcSignaling$ } from "./realtime.ts";
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { openBrowserService } from "@okouai/core/node-tunnel/browser";
@@ -83,8 +85,10 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
           }
         };
         async function connect(connectionId: string) {
+          using rtc = prepareTrickle(get(rtcSignaling$), signal);
           const response = await accept(
             issue.openTerminal({
+              query: { rtcSession: rtc?.session },
               body: { connectionId },
               fetchOptions: { signal },
             }),
@@ -105,6 +109,7 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
 
           const { session, stream } = await openBrowserService({
             ...response.body,
+            rtc,
             target: "svc:terminal",
             version: __OKOU_APP_VERSION__,
             signal,

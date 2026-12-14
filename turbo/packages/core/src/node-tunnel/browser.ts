@@ -1,3 +1,4 @@
+import type { PreparedRtc } from "./webrtc";
 import { openRelayTunnel, type NodeTunnelPipeGrant } from "./index";
 import type { NodeTunnelStream } from "./session";
 
@@ -8,6 +9,7 @@ export async function openBrowserService(options: {
     readonly nodeId: string;
     readonly ticket: string;
   };
+  readonly rtc?: PreparedRtc;
   readonly grant: NodeTunnelPipeGrant;
   readonly version: string;
   readonly target: string;
@@ -20,7 +22,11 @@ export async function openBrowserService(options: {
     client: { kind: "web" as const, version: options.version },
     signal,
   };
-  const session = await openRelayTunnel({ ...link, grant: options.grant });
+  const session = await openRelayTunnel({
+    ...link,
+    grant: options.grant,
+    rtc: options.rtc,
+  });
   try {
     signal.throwIfAborted();
     if (!session.welcome.services.includes(target)) {

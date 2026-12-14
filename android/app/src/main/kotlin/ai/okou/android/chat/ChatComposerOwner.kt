@@ -818,9 +818,10 @@ internal class ChatComposerOwner(
         }
         replace(updated, debounce = true)
         val draft = serverTarget(key) ?: return
+        val threadId = draft.threadId
         if (connection.canUseRemote()) draftSynchronizer.synchronize(connection, draft)
-        else if (draft.threadId != null) {
-            openingThreadDrafts += draft.threadId
+        else if (threadId != null) {
+            openingThreadDrafts += threadId
             synchronizeOpeningThreadDrafts()
         }
     }
