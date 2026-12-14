@@ -173,40 +173,41 @@ function PrimaryFilterRow({
   });
 
   return (
-    // The workflow and artifact toolbars' trigger group: right-aligned neutral
-    // triggers on the input fill that drop their labels below 520px.
+    // The workflow and artifact toolbar row: the leading control holds the
+    // start of the row, the remaining triggers group at the end. Triggers use
+    // the input fill and drop their labels below 520px.
     <div className="flex items-center gap-2">
-      <div className="ml-auto flex shrink-0 items-center gap-2">
-        <Select
-          value={filters.timeRange}
-          onValueChange={(value) => {
-            if (value !== null && isAuditTimeRange(value)) {
-              runAuditCommand(setTimeRange(value, pageSignal));
-            }
-          }}
+      <Select
+        value={filters.timeRange}
+        onValueChange={(value) => {
+          if (value !== null && isAuditTimeRange(value)) {
+            runAuditCommand(setTimeRange(value, pageSignal));
+          }
+        }}
+      >
+        <SelectTrigger
+          variant="neutral"
+          aria-label={t(($) => {
+            return $.auditHistory.filters.anyTime;
+          })}
+          className={cn(PAGE_TOOLBAR_TRIGGER_CLASS, "w-auto")}
         >
-          <SelectTrigger
-            variant="neutral"
-            aria-label={t(($) => {
-              return $.auditHistory.filters.anyTime;
-            })}
-            className={cn(PAGE_TOOLBAR_TRIGGER_CLASS, "w-auto")}
-          >
-            <CalendarClock size={16} aria-hidden="true" />
-            <span className={PAGE_TOOLBAR_LABEL_CLASS}>
-              <SelectValue>{auditTimeRangeText(filters.timeRange)}</SelectValue>
-            </span>
-          </SelectTrigger>
-          <SelectContent align="end">
-            {AUDIT_TIME_RANGES.map((range) => {
-              return (
-                <SelectItem key={range} value={range}>
-                  {auditTimeRangeText(range)}
-                </SelectItem>
-              );
-            })}
-          </SelectContent>
-        </Select>
+          <CalendarClock size={16} aria-hidden="true" />
+          <span className={PAGE_TOOLBAR_LABEL_CLASS}>
+            <SelectValue>{auditTimeRangeText(filters.timeRange)}</SelectValue>
+          </span>
+        </SelectTrigger>
+        <SelectContent align="start">
+          {AUDIT_TIME_RANGES.map((range) => {
+            return (
+              <SelectItem key={range} value={range}>
+                {auditTimeRangeText(range)}
+              </SelectItem>
+            );
+          })}
+        </SelectContent>
+      </Select>
+      <div className="ml-auto flex shrink-0 items-center gap-2">
         <Collapsible.Trigger
           render={
             <Button
@@ -225,16 +226,19 @@ function PrimaryFilterRow({
             </span>
           )}
         </Collapsible.Trigger>
+        {/* An icon-only control is the shared 36px square on the toolbar's
+          input fill, not a padded trigger. */}
         <Button
           type="button"
           variant="neutral"
+          size="icon"
           showTooltip
           aria-label={refreshLabel}
           disabled={loading}
           onClick={() => {
             runAuditCommand(refresh(pageSignal));
           }}
-          className={PAGE_TOOLBAR_TRIGGER_CLASS}
+          className="shrink-0 bg-input"
         >
           <RefreshCw
             size={16}
