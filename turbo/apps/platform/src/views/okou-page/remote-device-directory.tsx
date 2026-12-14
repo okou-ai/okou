@@ -40,6 +40,7 @@ import {
   DropdownMenuTrigger,
   Input,
   Skeleton,
+  surfaceVariants,
   cn,
 } from "@okouai/ui";
 import {
@@ -628,15 +629,11 @@ function DeviceOptions({ device, row }: DeviceOptionsProps) {
       }}
     >
       <DropdownMenu>
-        <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-3 py-3 @md:flex @md:gap-3 @md:px-4">
-          <DeviceRowContent device={device} {...row} />
-          <div className="flex shrink-0 items-center gap-1">
-            {device.services && (
-              <ServicePermissionButton device={device} summary={row.summary} />
-            )}
-            {(links || hasActions) && <DeviceMenuTrigger device={device} />}
-          </div>
-        </div>
+        <DeviceCardContent
+          device={device}
+          row={row}
+          showMenu={!!links || hasActions}
+        />
         <DropdownMenuContent
           align="end"
           className="min-w-48 max-w-[var(--available-width)]"
@@ -1190,110 +1187,119 @@ function DeviceStatus({
       <NetworkQuality ms={host.ablyLatencyMs} />
     ) : null;
   return (
-    <span className="grid min-w-0 flex-1 grid-cols-1 gap-1">
-      <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium">
-        <SharingLabel device={device} />
-        <span className="truncate" title={device.displayName}>
-          {device.displayName}
+    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground empty:hidden">
+      {host && (
+        <span className="inline-flex items-center gap-1.5">
+          <span
+            className={cn(
+              "size-1.5 rounded-full",
+              online ? "bg-emerald-500" : "bg-muted-foreground/50",
+            )}
+            aria-hidden
+          />
+          {online ? (
+            <span className="sr-only">
+              {t(($) => {
+                return $.remoteDevices.online;
+              })}
+            </span>
+          ) : (
+            t(($) => {
+              return $.remoteDevices.offline;
+            })
+          )}
         </span>
-      </span>
-      <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-        {host && (
-          <span className="inline-flex items-center gap-1.5">
-            <span
-              className={cn(
-                "size-1.5 rounded-full",
-                online ? "bg-emerald-500" : "bg-muted-foreground/50",
-              )}
-              aria-hidden
-            />
-            {online ? (
-              <span className="sr-only">
-                {t(($) => {
-                  return $.remoteDevices.online;
-                })}
-              </span>
-            ) : (
-              t(($) => {
-                return $.remoteDevices.offline;
-              })
-            )}
-          </span>
-        )}
-        {device.supportsResources && host?.status !== "offline" ? (
-          <ResourcePreview
-            id={device.id}
-            name={device.displayName}
-            online={online}
-          >
-            {latency}
-          </ResourcePreview>
-        ) : (
-          latency
-        )}
-        {!online && lastSeen && (
-          <span>
-            {t(
-              ($) => {
-                return $.remoteDevices.lastSeen;
-              },
-              { time: formatRelativeTimestamp(lastSeen, relative, date) },
-            )}
-          </span>
-        )}
-      </span>
+      )}
+      {device.supportsResources && host?.status !== "offline" ? (
+        <ResourcePreview
+          id={device.id}
+          name={device.displayName}
+          online={online}
+        >
+          {latency}
+        </ResourcePreview>
+      ) : (
+        latency
+      )}
+      {!online && lastSeen && (
+        <span>
+          {t(
+            ($) => {
+              return $.remoteDevices.lastSeen;
+            },
+            { time: formatRelativeTimestamp(lastSeen, relative, date) },
+          )}
+        </span>
+      )}
     </span>
   );
 }
 
-function DeviceRowContent({
+function DeviceCardContent({
   device,
-  allowed,
-  summary,
-}: {
-  readonly device: RemoteDeviceDirectoryItem;
-  readonly allowed: boolean;
-  readonly summary: string;
-}) {
-  const { t } = useTranslation();
+  row,
+  showMenu,
+}: DeviceOptionsProps & { readonly showMenu: boolean }) {
   const paired =
     device.connections.find((c) => {
       return c.kind === "desktop";
     }) ?? device.connections[0];
   const Icon = connectionIcons[paired?.kind ?? "desktop"];
-  const Lock = allowed ? LockKeyholeOpen : LockKeyhole;
   return (
     <>
-      <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-divider/60 bg-gray-50">
-        <Icon size={18} aria-hidden />
-      </span>
-      <DeviceStatus device={device} paired={paired} />
-      {!device.services && (
+      <div className="flex h-14 items-center gap-2.5 px-5">
+        <Icon size={20} className="shrink-0" aria-hidden />
         <span
-          className={cn(
-            "col-span-2 col-start-2 row-start-2 inline-flex items-center gap-1.5 text-xs tabular-nums @md:max-w-[38%] @md:justify-end @md:text-right @2xl:w-44 @2xl:text-sm",
-            !allowed && "text-muted-foreground",
-          )}
-          aria-label={t(
-            ($) => {
-              return $.remoteDevices.policy;
-            },
-            { device: device.displayName, status: summary },
-          )}
+          className="min-w-0 flex-1 truncate text-sm font-medium"
+          title={device.displayName}
         >
-          <Lock size={14} className="shrink-0" aria-hidden />
-          {!allowed
-            ? t(($) => {
-                return $.remoteDevices.accessOff;
-              })
-            : device.accessExpiresAt
-              ? summary
-              : t(($) => {
-                  return $.remoteDevices.alwaysAllowed;
-                })}
+          {device.displayName}
         </span>
-      )}
+        <SharingLabel device={device} />
+      </div>
+      <div className="flex min-h-11 flex-1 flex-wrap items-center gap-x-2 gap-y-1 border-t border-border/50 py-1.5 pl-5 pr-2">
+        <DeviceStatus device={device} paired={paired} />
+        <div className="ml-auto flex min-w-0 items-center gap-1">
+          {device.services ? (
+            <ServicePermissionButton device={device} summary={row.summary} />
+          ) : (
+            <DevicePolicySummary device={device} row={row} />
+          )}
+          {showMenu && <DeviceMenuTrigger device={device} />}
+        </div>
+      </div>
     </>
+  );
+}
+
+function DevicePolicySummary({ device, row }: DeviceOptionsProps) {
+  const { t } = useTranslation();
+  const { allowed, summary } = row;
+  const Lock = allowed ? LockKeyholeOpen : LockKeyhole;
+  return (
+    <span
+      className={cn(
+        "inline-flex min-w-0 items-center gap-1.5 text-xs tabular-nums",
+        !allowed && "text-muted-foreground",
+      )}
+      aria-label={t(
+        ($) => {
+          return $.remoteDevices.policy;
+        },
+        { device: device.displayName, status: summary },
+      )}
+    >
+      <Lock size={14} className="shrink-0" aria-hidden />
+      {!allowed
+        ? t(($) => {
+            return $.remoteDevices.accessOff;
+          })
+        : device.accessExpiresAt
+          ? summary
+          : t(($) => {
+              return $.remoteDevices.alwaysAllowed;
+            })}
+    </span>
   );
 }
 
@@ -1317,7 +1323,11 @@ function DeviceEntry({
       : t(($) => {
           return $.remoteDevices.off;
         });
-  return <DeviceOptions device={device} row={{ allowed, summary }} />;
+  return (
+    <div className={surfaceVariants({ className: "flex min-w-0 flex-col" })}>
+      <DeviceOptions device={device} row={{ allowed, summary }} />
+    </div>
+  );
 }
 
 export function useDeviceExpiry(
@@ -1391,7 +1401,7 @@ export function RemoteDeviceDirectory() {
       ) : visible?.length ? (
         <div
           ref={hasDesktop ? monitor : undefined}
-          className="min-w-0 divide-y divide-divider overflow-hidden rounded-3xl border border-divider bg-card"
+          className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-3"
         >
           {visible.map((device) => {
             return <DeviceEntry key={device.id} device={device} time={time} />;

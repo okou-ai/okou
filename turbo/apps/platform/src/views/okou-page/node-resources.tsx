@@ -193,7 +193,7 @@ export function ResourcePreview({
         }
         openOnHover
         delay={0}
-        className="-mx-1 -my-1 inline-flex items-center gap-3 rounded-md p-1 tabular-nums hover:bg-state-hover hover:text-foreground focus-visible:bg-state-hover aria-expanded:bg-state-hover aria-expanded:text-foreground"
+        className="-mx-1 -my-1 inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md p-1 tabular-nums hover:bg-state-hover hover:text-foreground focus-visible:bg-state-hover aria-expanded:bg-state-hover aria-expanded:text-foreground"
       >
         <span className="sr-only">
           {name} · {label}
