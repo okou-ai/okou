@@ -170,9 +170,12 @@ function authHeaders() {
   return { authorization: "Bearer clerk-session" };
 }
 
-async function completeGoogleSignIn(): Promise<void> {
+async function completeGoogleSignIn(modelProviderId?: string): Promise<void> {
   const started = await accept(
-    deviceAuthClient.start({ headers: authHeaders(), body: {} }),
+    deviceAuthClient.start({
+      headers: authHeaders(),
+      body: modelProviderId ? { mode: "reconnect", modelProviderId } : {},
+    }),
     [200],
   );
   const redirect = new URL("http://localhost:51121/oauth-callback");
@@ -589,13 +592,53 @@ describe("Google AI subscription usage", () => {
     );
     expect(provider).toMatchObject(fallback);
     expect(quotaRequests).toHaveLength(1);
+    expect(refreshRequests).toHaveLength(1);
 
-    mockNow(firstRefreshMs + AUTH_RETRY_AFTER_MS);
-    await expect(listGoogleAccount()).resolves.toMatchObject({
+    const recoveredAt = firstRefreshMs + AUTH_RETRY_AFTER_MS;
+    mockNow(recoveredAt);
+    const recovered = await listGoogleAccount();
+    if (!recovered) {
+      throw new Error("Expected the connected Antigravity account");
+    }
+    expect(recovered).toMatchObject({
       planType: "pro",
       subscriptionUsage: { fiveHour: { remainingPercent: 80 } },
     });
     expect(quotaRequests).toHaveLength(2);
+    expect(refreshRequests).toHaveLength(2);
+
+    // A 403 during refresh must not clear tokenExpiresAt, so a detail probe
+    // while the cached access token is still valid reuses it without refreshing.
+    mockNow(recoveredAt + 6 * 60_000);
+    server.use(
+      http.post(
+        RETRIEVE_USER_QUOTA_SUMMARY,
+        () => {
+          deniedQuotaRequests += 1;
+          return HttpResponse.text("Forbidden", { status: 403 });
+        },
+        { once: true },
+      ),
+    );
+    await expect(listGoogleAccount()).resolves.toMatchObject(fallback);
+    expect(deniedQuotaRequests).toBe(2);
+    expect(refreshRequests).toHaveLength(2);
+
+    const probed = await accept(
+      subscriptionsClient.get({
+        headers: authHeaders(),
+        params: { id: recovered.id },
+      }),
+      [200],
+    );
+    expect(probed.body).toMatchObject({
+      id: recovered.id,
+      needsReconnect: false,
+      planType: "pro",
+      subscriptionUsage: { fiveHour: { remainingPercent: 80 } },
+    });
+    expect(quotaRequests).toHaveLength(3);
+    expect(refreshRequests).toHaveLength(2);
   });
 
   it("clears an active 60-minute quota denial backoff when the account reconnects", async () => {
@@ -651,7 +694,7 @@ describe("Google AI subscription usage", () => {
         { once: true },
       ),
     );
-    await completeGoogleSignIn();
+    await completeGoogleSignIn(denied.id);
 
     mockNow(baseTimeMs + 11 * 60_000);
     await expect(listGoogleAccount()).resolves.toMatchObject({
