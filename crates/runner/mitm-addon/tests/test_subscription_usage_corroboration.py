@@ -24,6 +24,29 @@ from tests.control_helpers import exchange, running_control_server
 from tests.flow_helpers import response_stream
 
 
+def _available_observations(result: dict[str, object]) -> list[dict[str, object]]:
+    assert result["state"] == "available"
+    raw = result["observations"]
+    assert isinstance(raw, list)
+    items: list[dict[str, object]] = []
+    for entry in raw:
+        assert isinstance(entry, dict)
+        items.append(entry)
+    return items
+
+
+def _result_data(reply: dict[str, object]) -> dict[str, object]:
+    assert reply["type"] == "result"
+    data = reply["data"]
+    assert isinstance(data, dict)
+    return data
+
+
+def _as_dict(value: object) -> dict[str, object]:
+    assert isinstance(value, dict)
+    return value
+
+
 def _sandbox_entry(
     *,
     run_id: str = "run-1",
@@ -175,14 +198,15 @@ def test_corroborates_exact_usage_response_across_content_encodings(real_flow, e
     _deliver_response(flow, [raw[:mid], raw[mid:]])
 
     result = subscription_usage_corroboration.observations("run-enc", after_seq=0)
-    assert result["state"] == "available"
     assert result["runId"] == "run-enc"
     assert result["latestSeq"] == 1
-    [obs] = result["observations"]
+    [obs] = _available_observations(result)
     assert obs["seq"] == 1
     assert obs["httpStatus"] == 200
     assert obs["bodyVerified"] is True
-    assert obs["observedAtMs"] > 0
+    observed_at_ms = obs["observedAtMs"]
+    assert isinstance(observed_at_ms, int)
+    assert observed_at_ms > 0
     assert obs["body"] == {
         "planType": "pro",
         "primaryWindow": {
@@ -304,8 +328,7 @@ def test_unverified_or_oversized_or_malformed_200_emits_body_verified_false(real
     _deliver_response(flow, [raw_body])
 
     result = subscription_usage_corroboration.observations("run-bad-body", after_seq=0)
-    assert result["state"] == "available"
-    [obs] = result["observations"]
+    [obs] = _available_observations(result)
     assert obs["httpStatus"] == 200
     assert obs["bodyVerified"] is False
     assert "body" not in obs
@@ -325,12 +348,12 @@ def test_unknown_plan_type_is_omitted_without_failing_body_verification(real_flo
     _deliver_response(flow, [json.dumps(payload).encode("utf-8")])
 
     result = subscription_usage_corroboration.observations("run-unknown-plan", after_seq=0)
-    assert result["state"] == "available"
-    [obs] = result["observations"]
+    [obs] = _available_observations(result)
     assert obs["httpStatus"] == 200
     assert obs["bodyVerified"] is True
-    assert "planType" not in obs["body"]
-    assert obs["body"]["primaryWindow"]["usedPercent"] == 37.5
+    body = _as_dict(obs["body"])
+    assert "planType" not in body
+    assert _as_dict(body["primaryWindow"])["usedPercent"] == 37.5
 
 
 def test_non_200_records_status_without_body_and_aborted_flow_emits_nothing(real_flow):
@@ -359,9 +382,8 @@ def test_non_200_records_status_without_body_and_aborted_flow_emits_nothing(real
     subscription_usage_corroboration.release_flow(flow_aborted)
 
     result = subscription_usage_corroboration.observations("run-401", after_seq=0)
-    assert result["state"] == "available"
     assert result["latestSeq"] == 1
-    [obs] = result["observations"]
+    [obs] = _available_observations(result)
     assert obs["httpStatus"] == 401
     assert obs["bodyVerified"] is False
     assert "body" not in obs
@@ -397,10 +419,9 @@ def test_control_socket_cursor_filtering_and_registry_reconcile_pruning(real_flo
                 "params": {"runId": "run-ctl", "afterSeq": 0},
             },
         )
-        assert full["type"] == "result"
-        assert full["data"]["state"] == "available"
-        assert full["data"]["latestSeq"] == 2
-        assert [obs["seq"] for obs in full["data"]["observations"]] == [1, 2]
+        full_data = _result_data(full)
+        assert full_data["latestSeq"] == 2
+        assert [obs["seq"] for obs in _available_observations(full_data)] == [1, 2]
 
         after_one = exchange(
             tmp_path,
@@ -411,9 +432,9 @@ def test_control_socket_cursor_filtering_and_registry_reconcile_pruning(real_flo
                 "params": {"runId": "run-ctl", "afterSeq": 1},
             },
         )
-        assert after_one["type"] == "result"
-        assert [obs["seq"] for obs in after_one["data"]["observations"]] == [2]
-        assert after_one["data"]["observations"][0]["body"]["primaryWindow"]["usedPercent"] == 25.0
+        after_one_obs = _available_observations(_result_data(after_one))
+        assert [obs["seq"] for obs in after_one_obs] == [2]
+        assert _as_dict(_as_dict(after_one_obs[0]["body"])["primaryWindow"])["usedPercent"] == 25.0
 
         # Re-registering the same runId with a new registeredAt or accountId prunes prior state.
         sandbox_b = _sandbox_entry(run_id="run-ctl", account_id="acct-b", registered_at=200)
@@ -427,10 +448,9 @@ def test_control_socket_cursor_filtering_and_registry_reconcile_pruning(real_flo
                 "params": {"runId": "run-ctl", "afterSeq": 0},
             },
         )
-        assert after_rereg["type"] == "result"
-        assert after_rereg["data"]["state"] == "available"
-        assert after_rereg["data"]["latestSeq"] == 0
-        assert after_rereg["data"]["observations"] == []
+        after_rereg_data = _result_data(after_rereg)
+        assert after_rereg_data["latestSeq"] == 0
+        assert _available_observations(after_rereg_data) == []
 
         # Unregistering removes the run immediately.
         _register_sandboxes({})
@@ -481,9 +501,8 @@ def test_mitm_addon_hooks_wire_corroboration_end_to_end(real_flow):
     )
 
     result = subscription_usage_corroboration.observations("run-e2e", after_seq=0)
-    assert result["state"] == "available"
     assert result["latestSeq"] == 1
-    assert result["observations"][0]["bodyVerified"] is True
+    assert _available_observations(result)[0]["bodyVerified"] is True
     # Confirm registry & auth modules expose our wired hooks without errors.
     assert callable(auth._finalize_firewall_auth_success)
     assert callable(registry.reset_cache_for_tests)

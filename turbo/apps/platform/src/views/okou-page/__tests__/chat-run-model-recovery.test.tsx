@@ -24,7 +24,6 @@ import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/mode
 import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
 import { personalSubscriptionsContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
-import { reloadThirdPartySubscriptions$ } from "../../../signals/external/third-party-subscriptions.ts";
 import { accountModels } from "./chat-account-model-fixture.ts";
 import { connectedPersonalCodexProvider } from "./sidebar-account-test-helpers.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
@@ -496,12 +495,24 @@ test("healthy cached list snapshot triggers one targeted GET /api/me/subscriptio
   ).resolves.toBeEnabled();
   expect(detailCalls).toBe(1);
 
-  // Account revision bumps must not loop GET /api/me/subscriptions/:id or lose
-  // the refreshed snapshot even if list() still returns a healthy cached view.
+  // Account revision bumps from a real UI reload must not loop
+  // GET /api/me/subscriptions/:id or lose the refreshed snapshot even if
+  // list() still returns a healthy cached view.
   const listCallsBeforeReload = listCalls;
-  context.store.set(reloadThirdPartySubscriptions$);
+  const subscriptionUsageButton = await findFastControl(
+    "button",
+    /^Subscription usage/,
+  );
+  click(subscriptionUsageButton);
+  const usagePanel = await screen.findByRole("dialog", {
+    name: /^Subscription usage/,
+  });
   await waitFor(() => {
     return expect(listCalls).toBeGreaterThan(listCallsBeforeReload);
+  });
+  click(subscriptionUsageButton);
+  await waitFor(() => {
+    return expect(usagePanel).not.toBeInTheDocument();
   });
   await expect(
     findFastControl("button", /Reset.*2 left/, recovery),

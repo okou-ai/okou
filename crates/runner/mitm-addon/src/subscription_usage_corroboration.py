@@ -54,13 +54,33 @@ _IDENTIFIER_RE = re.compile(r"[a-zA-Z0-9_.:/-]{1,192}")
 _CREDIT_BALANCE_RE = re.compile(r"^\d+(?:\.\d+)?$")
 
 
+@dataclass(slots=True, frozen=True)
+class _Observation:
+    seq: int
+    observed_at_ms: int
+    http_status: int
+    body_verified: bool
+    body: dict[str, object] | None = None
+
+    def to_wire(self) -> dict[str, object]:
+        record: dict[str, object] = {
+            "seq": self.seq,
+            "observedAtMs": self.observed_at_ms,
+            "httpStatus": self.http_status,
+            "bodyVerified": self.body_verified,
+        }
+        if self.body_verified and self.body is not None:
+            record["body"] = self.body
+        return record
+
+
 @dataclass(slots=True)
 class _RunBuffer:
     run_id: str
     registered_at: int | None
     account_id: str
     latest_seq: int = 0
-    observations: deque[dict[str, object]] = field(
+    observations: deque[_Observation] = field(
         default_factory=lambda: deque(maxlen=MAX_OBSERVATIONS_PER_RUN)
     )
     retained: bool = True
@@ -599,15 +619,15 @@ def finalize_response(flow: http.HTTPFlow) -> None:
             ):
                 return
             run.latest_seq += 1
-            record: dict[str, object] = {
-                "seq": run.latest_seq,
-                "observedAtMs": observed_at_ms,
-                "httpStatus": status_code,
-                "bodyVerified": body_verified,
-            }
-            if body_verified and extracted_body is not None:
-                record["body"] = extracted_body
-            run.observations.append(record)
+            run.observations.append(
+                _Observation(
+                    seq=run.latest_seq,
+                    observed_at_ms=observed_at_ms,
+                    http_status=status_code,
+                    body_verified=body_verified,
+                    body=extracted_body if body_verified else None,
+                )
+            )
     finally:
         state.clear_buffer()
 
@@ -625,7 +645,7 @@ def observations(run_id: str, after_seq: int = 0) -> dict[str, object]:
         run = _runs.get(run_id)
         if run is None or not run.retained:
             return {"state": "unavailable", "runId": run_id}
-        filtered = [obs for obs in run.observations if int(obs["seq"]) > after_seq]
+        filtered = [obs.to_wire() for obs in run.observations if obs.seq > after_seq]
         return {
             "state": "available",
             "runId": run_id,
