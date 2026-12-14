@@ -145,7 +145,7 @@ JSON decoding and Room work run off Main; canonical responses and signed archive
 are decoded from streams without a full response byte-array/String copy.
 The versioned database contains only rebuildable server-confirmed data;
 unsupported local schemas may be recreated, never migrated together with drafts
-or credentials. Room exports its schema under `app/schemas` through its Gradle/KSP
+or credentials. Room exports its schema under `core/database/schemas` through its Gradle/KSP
 integration. The private chat cache also stores the last confirmed unread map
 for each workspace and account, with its authorization scope. After authorized
 startup, the unread dots, filter, and collapsed Project counts can use that

@@ -305,7 +305,7 @@ fi
     assert result.stdout.splitlines() == [
         'scripts/gradle.test.py',
         'scripts/generate-open-source-licenses.test.py',
-        'spotlessCheck', ':app:testDebugUnitTest', ':app:lintDebug',
+        'spotlessCheck', ':app:testDebugUnitTest', ':core:database:lintDebug', ':app:lintDebug',
         ':app:assembleDebug', '--no-daemon',
         '--exclude-task', ':app:testDebugUnitTest', '--stacktrace',
     ], result.stdout
@@ -319,7 +319,7 @@ fi
         for heap in ('2304m', '3072m', '4g')
     }, local
     assert local[3:] == [
-        'spotlessCheck', ':app:testDebugUnitTest', ':app:lintDebug',
+        'spotlessCheck', ':app:testDebugUnitTest', ':core:database:lintDebug', ':app:lintDebug',
         ':app:assembleDebug',
     ], local
     assert '--no-daemon' not in local, local

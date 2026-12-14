@@ -16,4 +16,4 @@ python3 scripts/generate-open-source-licenses.test.py
 python3 scripts/check-saved-state.py
 python3 ../.github/scripts/checks/android_launcher.py ..
 bash scripts/gradle.sh spotlessCheck :app:testDebugUnitTest \
-  :app:lintDebug :app:assembleDebug "$@"
+  :core:database:lintDebug :app:lintDebug :app:assembleDebug "$@"
