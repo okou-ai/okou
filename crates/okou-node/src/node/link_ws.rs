@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use futures_util::{SinkExt, StreamExt};
+use http_body::Body as _;
 use hyper::header::{self, HeaderValue};
 use hyper::{Method, StatusCode, Version};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -36,6 +37,7 @@ pub fn prepare(mut req: Request, upgrade: UpgradeSlot, ctx: Arc<NodeContext>) ->
             && req.version() == Version::HTTP_11
             && *req.method() == Method::GET
             && http::has_upgrade(req.headers(), "websocket")
+            && req.body().is_end_stream()
     }) else {
         return http::error_response(
             StatusCode::BAD_REQUEST,

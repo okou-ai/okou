@@ -1732,6 +1732,61 @@ async fn upgrade_endpoints_reject_invalid_requests_and_support_chunked_exec() {
     origin_tcp.read_to_string(&mut origin_resp).await.unwrap();
     assert!(origin_resp.starts_with("HTTP/1.1 403"), "{origin_resp}");
 
+    // /v2/tunnel rejects requests carrying an HTTP body (would otherwise corrupt WebSocket framing)
+    // while still allowing an explicit Content-Length: 0 upgrade.
+    let body_tunnel = direct_http(
+        node.port,
+        &format!(
+            "GET /v2/tunnel HTTP/1.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {ws_key}\r\nContent-Length: 5\r\n\r\nhello"
+        ),
+    )
+    .await;
+    assert!(body_tunnel.starts_with("HTTP/1.1 400"), "{body_tunnel}");
+    assert!(
+        body_tunnel.contains("WebSocket upgrade required"),
+        "{body_tunnel}"
+    );
+
+    let chunked_tunnel = direct_http(
+        node.port,
+        &format!(
+            "GET /v2/tunnel HTTP/1.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {ws_key}\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n"
+        ),
+    )
+    .await;
+    assert!(
+        chunked_tunnel.starts_with("HTTP/1.1 400"),
+        "{chunked_tunnel}"
+    );
+    assert!(
+        chunked_tunnel.contains("WebSocket upgrade required"),
+        "{chunked_tunnel}"
+    );
+
+    let mut zero_len_tcp = TcpStream::connect(("127.0.0.1", node.port)).await.unwrap();
+    zero_len_tcp
+        .write_all(
+            format!(
+                "GET /v2/tunnel HTTP/1.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {ws_key}\r\nContent-Length: 0\r\n\r\n"
+            )
+            .as_bytes(),
+        )
+        .await
+        .unwrap();
+    let mut zero_len_head = Vec::new();
+    let mut zero_len_buf = [0u8; 1024];
+    loop {
+        let n = zero_len_tcp.read(&mut zero_len_buf).await.unwrap();
+        assert_ne!(n, 0, "unexpected EOF waiting for 101");
+        zero_len_head.extend_from_slice(&zero_len_buf[..n]);
+        if let Some(end) = zero_len_head.windows(4).position(|w| w == b"\r\n\r\n") {
+            let head = String::from_utf8_lossy(&zero_len_head[..end]).to_string();
+            assert!(head.starts_with("HTTP/1.1 101"), "{head}");
+            break;
+        }
+    }
+    drop(zero_len_tcp);
+
     // Non-UTF-8 Range header must be rejected with 416 rather than falling back to 200.
     let dir = tempfile::tempdir().unwrap();
     let sample_path = dir.path().join("sample.txt");
