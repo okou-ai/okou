@@ -13,8 +13,7 @@ use std::pin::Pin;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use guest_contracts::subscription_usage::{
-    SubscriptionUsageFailureCode, SubscriptionUsageResult, SubscriptionUsageStatus,
-    is_valid_account_id,
+    SubscriptionUsageResult, SubscriptionUsageStatus, is_valid_account_id,
 };
 use runner_rpc_proto::{ErrorCode, Response};
 use serde::{Deserialize, Serialize};
@@ -91,17 +90,15 @@ fn is_monitor_eligible(runtime: &CliRuntimeConfig<'_>) -> bool {
 #[serde(tag = "action", rename_all = "snake_case")]
 enum ClaimRpcResponse {
     #[serde(rename_all = "camelCase")]
-    Collect { attempt_id: Uuid, timeout_ms: u64 },
+    Collect {
+        attempt_id: Uuid,
+        timeout_ms: u64,
+    },
     #[serde(rename_all = "camelCase")]
     Skip {
-        #[serde(rename = "reason")]
-        _reason: String,
         next_check_at_ms: u64,
     },
-    Stop {
-        #[serde(rename = "reason")]
-        _reason: String,
-    },
+    Stop {},
 }
 
 #[derive(Debug, Serialize)]
@@ -189,16 +186,10 @@ async fn run_monitor_loop<R, C, F>(
                     Err(_) => break,
                 }
             }
-            // Soft-exit fallback (docs/fallback.md, docs/deployment-compatibility.md):
-            // - Surface: mixed local/dev builds lacking `subscription_usage.*`
-            //   (`UnknownMethod`), plus local/ineligible sandboxes (`Unavailable`).
-            // - Why acceptable: exits the background monitor silently without
-            //   affecting user Codex execution; EphemeralTask reads remain active.
-            // - Removal gate: `Unavailable` remains permanent for ineligible/local
-            //   runs; `UnknownMethod` stays harmless defensive parity with
-            //   `runner_rpc_client`.
+            // Local/ineligible sandboxes do not install the host handler and
+            // respond with Unavailable; exit silently without disturbing the turn.
             Response::Error {
-                code: ErrorCode::UnknownMethod | ErrorCode::Unavailable,
+                code: ErrorCode::Unavailable,
                 ..
             }
             | Response::Event { .. } => break,
@@ -211,10 +202,8 @@ async fn run_monitor_loop<R, C, F>(
         };
 
         match claim {
-            ClaimRpcResponse::Stop { .. } => break,
-            ClaimRpcResponse::Skip {
-                next_check_at_ms, ..
-            } => {
+            ClaimRpcResponse::Stop {} => break,
+            ClaimRpcResponse::Skip { next_check_at_ms } => {
                 let delay = compute_sleep_duration(now_ms(), next_check_at_ms);
                 if !sleep_cancellable(&cancel, delay).await {
                     break;
@@ -266,7 +255,7 @@ async fn run_monitor_loop<R, C, F>(
                         }
                     }
                     Response::Error {
-                        code: ErrorCode::UnknownMethod | ErrorCode::Unavailable,
+                        code: ErrorCode::Unavailable,
                         ..
                     }
                     | Response::Event { .. } => break,
@@ -283,17 +272,7 @@ async fn run_monitor_loop<R, C, F>(
 fn outcome_for_result(result: &SubscriptionUsageResult) -> &'static str {
     match result.status {
         SubscriptionUsageStatus::Ok => "collected",
-        SubscriptionUsageStatus::Error => {
-            if result
-                .failure
-                .as_ref()
-                .is_some_and(|failure| failure.code == SubscriptionUsageFailureCode::Cancelled)
-            {
-                "cancelled"
-            } else {
-                "failed"
-            }
-        }
+        SubscriptionUsageStatus::Error => "failed",
     }
 }
 
@@ -324,8 +303,8 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use guest_contracts::subscription_usage::{
-        ResetCreditDetailsStatus, SubscriptionUsageProvider, SubscriptionUsageResetCredits,
-        SubscriptionUsageSnapshot,
+        ResetCreditDetailsStatus, SubscriptionUsageFailureCode, SubscriptionUsageProvider,
+        SubscriptionUsageResetCredits, SubscriptionUsageSnapshot,
     };
     use runner_rpc_proto::Delivery;
     use tokio::sync::Notify;
@@ -402,11 +381,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn exits_silently_on_unknown_method_unavailable_or_stop() {
+    async fn exits_silently_on_unavailable_or_stop() {
         for response in [
-            Response::error(ErrorCode::UnknownMethod, Delivery::NotDispatched),
             Response::error(ErrorCode::Unavailable, Delivery::NotDispatched),
-            json_result(json!({ "action": "stop", "reason": "feature_disabled" })),
+            json_result(json!({ "action": "stop" })),
         ] {
             let rpc = ScriptedRpc::new(vec![response]);
             let collector = StubCollector::new(SubscriptionUsageResult::error(
@@ -438,15 +416,8 @@ mod tests {
                 "attemptId": attempt_id,
                 "timeoutMs": 60_000
             })),
-            json_result(json!({
-                "published": true,
-                "reason": "published",
-                "nextCheckAtMs": 1_002_000
-            })),
-            json_result(json!({
-                "action": "stop",
-                "reason": "run_inactive"
-            })),
+            json_result(json!({ "nextCheckAtMs": 1_002_000 })),
+            json_result(json!({ "action": "stop" })),
         ]);
         let collector = StubCollector::new(SubscriptionUsageResult::ok(
             SubscriptionUsageProvider::Codex,

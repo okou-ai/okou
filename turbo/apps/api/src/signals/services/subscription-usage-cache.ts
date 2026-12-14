@@ -165,17 +165,6 @@ export function usageAuthRetryAfterMs(nowMs: number): number {
   return nowMs + USAGE_AUTH_RETRY_AFTER_MS;
 }
 
-function liveWindowResetMs(
-  window: { readonly resetAt: string | null } | null | undefined,
-  nowMs: number,
-): number | undefined {
-  if (!window?.resetAt) {
-    return undefined;
-  }
-  const resetMs = Date.parse(window.resetAt);
-  return Number.isFinite(resetMs) && resetMs > nowMs ? resetMs : undefined;
-}
-
 function earliestLiveResetMs(
   usage: NonNullable<StoredSnapshot>["subscriptionUsage"],
   nowMs: number,
@@ -188,8 +177,15 @@ function earliestLiveResetMs(
     ...(usage?.modelWindows ?? []),
   ];
   for (const window of windows) {
-    const resetMs = liveWindowResetMs(window, nowMs);
-    if (resetMs !== undefined && resetMs < nextCheckAtMs) {
+    if (!window?.resetAt) {
+      continue;
+    }
+    const resetMs = Date.parse(window.resetAt);
+    if (
+      Number.isFinite(resetMs) &&
+      resetMs > nowMs &&
+      resetMs < nextCheckAtMs
+    ) {
       nextCheckAtMs = resetMs;
     }
   }
@@ -399,7 +395,6 @@ export interface ObservedSubscription {
   readonly snapshot: ModelProviderSubscriptionUsageCache;
   readonly usage: SubscriptionUsageMetadata | null | undefined;
   readonly startedAtMs: number;
-  readonly preserveLiveResetCreditExpiry?: boolean;
 }
 
 type StoredSnapshot = ReturnType<typeof storedSubscription>["snapshot"];
@@ -445,23 +440,24 @@ function liveFutureExpiry(
   return Number.isFinite(parsedMs) && parsedMs > nowMs ? expiry : null;
 }
 
+// `expiry === null` clears expiry (direct read observed no live expiry);
+// `expiry === undefined` means this read did not fetch expiry details, so a
+// live future prior expiry is preserved while reset credits remain available.
 function codexResetCreditExpiry(
   resetCredits: number | null,
   expiry: string | null | undefined,
   priorExpiry?: string | null,
-  preserveLivePriorExpiry = false,
   nowMs = 0,
 ): string | null {
   if (resetCredits === 0) {
     return null;
   }
-  if (expiry !== null && expiry !== undefined) {
+  if (expiry !== undefined) {
     return expiry;
   }
-  if (preserveLivePriorExpiry && resetCredits !== null && resetCredits > 0) {
-    return liveFutureExpiry(priorExpiry, nowMs);
-  }
-  return null;
+  return resetCredits !== null && resetCredits > 0
+    ? liveFutureExpiry(priorExpiry, nowMs)
+    : null;
 }
 
 function preservedCodexCredits(
@@ -503,7 +499,6 @@ function metadataOnlyCredits(ctx: CacheUpdateContext) {
         resetCredits,
         snapshot.subscriptionResetCreditsNextExpiresAt,
         prior?.subscriptionResetCreditsNextExpiresAt,
-        observed.preserveLiveResetCreditExpiry === true,
         nowMs,
       ),
       metadataObservedAtMs: startedAtMs,
@@ -578,7 +573,6 @@ function measuredQuotaUpdate(ctx: CacheUpdateContext) {
       resetCredits,
       observed.snapshot.subscriptionResetCreditsNextExpiresAt,
       prior?.subscriptionResetCreditsNextExpiresAt,
-      observed.preserveLiveResetCreditExpiry === true,
       nowMs,
     ),
     lastAttemptId: ctx.readId,

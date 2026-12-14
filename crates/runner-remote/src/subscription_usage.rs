@@ -20,7 +20,6 @@ use runner_network::proxy::{
 use runner_provider::{
     ClaimSubscriptionUsageRequest, ClaimSubscriptionUsageResponse, HostObservationPayload,
     PublishSubscriptionUsageOutcome, PublishSubscriptionUsageRequest, SubscriptionUsageHandle,
-    SubscriptionUsageProviderType,
 };
 use runner_rpc_proto::{ErrorCode, Response, ResponseWriter};
 use runner_types::{
@@ -156,26 +155,37 @@ enum ClaimRpcResponse {
     },
     #[serde(rename_all = "camelCase")]
     Skip {
-        reason: String,
         next_check_at_ms: u64,
     },
-    Stop {
-        reason: String,
-    },
+    Stop {},
+}
+
+#[derive(Clone, Copy, Eq, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum GuestReportOutcome {
+    Collected,
+    Failed,
+}
+
+impl From<GuestReportOutcome> for PublishSubscriptionUsageOutcome {
+    fn from(outcome: GuestReportOutcome) -> Self {
+        match outcome {
+            GuestReportOutcome::Collected => Self::Collected,
+            GuestReportOutcome::Failed => Self::Failed,
+        }
+    }
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ReportRpcParams {
     attempt_id: Uuid,
-    outcome: PublishSubscriptionUsageOutcome,
+    outcome: GuestReportOutcome,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ReportRpcResponse {
-    published: bool,
-    reason: String,
     next_check_at_ms: u64,
 }
 
@@ -189,8 +199,11 @@ impl<'a> ClaimInFlightGuard<'a> {
         Self { state, armed: true }
     }
 
-    fn disarm(&mut self) {
+    fn finish<R>(&mut self, update: impl FnOnce(&mut RunState) -> R) -> R {
+        let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
+        state.claim_in_flight = false;
         self.armed = false;
+        update(&mut state)
     }
 }
 
@@ -221,8 +234,41 @@ impl Run {
             state.active_attempt.take().map(|attempt| attempt.read_id)
         };
         if let Some(read_id) = active_read_id {
-            spawn_detached_cancel(self.api.clone(), self.run_id, self.account_id, read_id);
+            self.cancel_read(read_id);
         }
+    }
+
+    fn cancel_read(&self, read_id: Uuid) {
+        let Ok(handle) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let api = self.api.clone();
+        let run_id = self.run_id;
+        let account_id = self.account_id;
+        handle.spawn(async move {
+            let request = PublishSubscriptionUsageRequest {
+                read_id,
+                account_id,
+                outcome: PublishSubscriptionUsageOutcome::Cancelled,
+                host_observation: None,
+            };
+            if let Err(error) = api.cancel(run_id, &request).await {
+                tracing::warn!(
+                    %run_id,
+                    %read_id,
+                    %error,
+                    "detached subscription usage lease cancellation failed"
+                );
+            }
+        });
+    }
+
+    fn defer_claim(&self, claim_guard: &mut ClaimInFlightGuard<'_>) -> ClaimRpcResponse {
+        let next_check_at_ms = current_time_ms().saturating_add(ERROR_RETRY_MS);
+        claim_guard.finish(|state| {
+            state.next_check_at_ms = state.next_check_at_ms.max(next_check_at_ms);
+        });
+        ClaimRpcResponse::Skip { next_check_at_ms }
     }
 
     pub(crate) async fn dispatch(&self, request: guest_rpc::Request) {
@@ -280,9 +326,7 @@ impl Run {
         let immediate_response = {
             let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
             if state.stopped {
-                Some(ClaimRpcResponse::Stop {
-                    reason: "stopped".to_string(),
-                })
+                Some(ClaimRpcResponse::Stop {})
             } else {
                 if state
                     .active_attempt
@@ -293,14 +337,12 @@ impl Run {
                 }
                 if state.claim_in_flight || state.active_attempt.is_some() {
                     Some(ClaimRpcResponse::Skip {
-                        reason: "in_flight".to_string(),
                         next_check_at_ms: state
                             .next_check_at_ms
                             .max(now_ms.saturating_add(IN_FLIGHT_RETRY_MS)),
                     })
                 } else if now_ms < state.next_check_at_ms {
                     Some(ClaimRpcResponse::Skip {
-                        reason: "throttled".to_string(),
                         next_check_at_ms: state.next_check_at_ms,
                     })
                 } else {
@@ -325,22 +367,8 @@ impl Run {
         let baseline_seq = match work_scope.wait(self.mitm.observations(0)).await {
             Some(Ok(SubscriptionUsageObservations::Available { latest_seq, .. })) => latest_seq,
             Some(Ok(SubscriptionUsageObservations::Unavailable { .. })) => {
-                let next_check_at_ms = current_time_ms().saturating_add(ERROR_RETRY_MS);
-                {
-                    let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
-                    state.claim_in_flight = false;
-                    state.next_check_at_ms = state.next_check_at_ms.max(next_check_at_ms);
-                    claim_guard.disarm();
-                }
-                send_result(
-                    input,
-                    &scope,
-                    &ClaimRpcResponse::Skip {
-                        reason: "mitm_unavailable".to_string(),
-                        next_check_at_ms,
-                    },
-                )
-                .await;
+                let response = self.defer_claim(&mut claim_guard);
+                send_result(input, &scope, &response).await;
                 return;
             }
             Some(Err(error)) => {
@@ -349,29 +377,14 @@ impl Run {
                     %error,
                     "MITM subscription usage baseline read unavailable; deferring claim"
                 );
-                let next_check_at_ms = current_time_ms().saturating_add(ERROR_RETRY_MS);
-                {
-                    let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
-                    state.claim_in_flight = false;
-                    state.next_check_at_ms = state.next_check_at_ms.max(next_check_at_ms);
-                    claim_guard.disarm();
-                }
-                send_result(
-                    input,
-                    &scope,
-                    &ClaimRpcResponse::Skip {
-                        reason: "mitm_unavailable".to_string(),
-                        next_check_at_ms,
-                    },
-                )
-                .await;
+                let response = self.defer_claim(&mut claim_guard);
+                send_result(input, &scope, &response).await;
                 return;
             }
             None => return,
         };
 
         let claim_request = ClaimSubscriptionUsageRequest {
-            provider_type: SubscriptionUsageProviderType::CodexOauthToken,
             account_id: self.account_id,
         };
         let Some(claim_result) = work_scope
@@ -388,49 +401,44 @@ impl Run {
                 timeout_ms,
                 expires_at_ms,
             }) => {
-                let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
-                state.claim_in_flight = false;
-                claim_guard.disarm();
-                if state.stopped {
-                    drop(state);
-                    spawn_detached_cancel(self.api.clone(), self.run_id, self.account_id, read_id);
-                    ClaimRpcResponse::Stop {
-                        reason: "stopped".to_string(),
+                let (stopped, response) = claim_guard.finish(|state| {
+                    if state.stopped {
+                        (true, ClaimRpcResponse::Stop {})
+                    } else {
+                        let attempt_id = Uuid::new_v4();
+                        state.active_attempt = Some(ActiveAttempt {
+                            attempt_id,
+                            read_id,
+                            baseline_seq,
+                            expires_at_ms,
+                        });
+                        installed_attempt_id = Some(attempt_id);
+                        (
+                            false,
+                            ClaimRpcResponse::Collect {
+                                attempt_id,
+                                timeout_ms: timeout_ms
+                                    .clamp(MIN_GUEST_TIMEOUT_MS, MAX_GUEST_TIMEOUT_MS),
+                            },
+                        )
                     }
-                } else {
-                    let attempt_id = Uuid::new_v4();
-                    state.active_attempt = Some(ActiveAttempt {
-                        attempt_id,
-                        read_id,
-                        baseline_seq,
-                        expires_at_ms,
-                    });
-                    installed_attempt_id = Some(attempt_id);
-                    ClaimRpcResponse::Collect {
-                        attempt_id,
-                        timeout_ms: timeout_ms.clamp(MIN_GUEST_TIMEOUT_MS, MAX_GUEST_TIMEOUT_MS),
-                    }
+                });
+                if stopped {
+                    self.cancel_read(read_id);
                 }
+                response
             }
-            Ok(ClaimSubscriptionUsageResponse::Skip {
-                reason,
-                next_check_at_ms,
-            }) => {
-                let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
-                state.claim_in_flight = false;
-                state.next_check_at_ms = next_check_at_ms;
-                claim_guard.disarm();
-                ClaimRpcResponse::Skip {
-                    reason,
-                    next_check_at_ms,
-                }
+            Ok(ClaimSubscriptionUsageResponse::Skip { next_check_at_ms }) => {
+                claim_guard.finish(|state| {
+                    state.next_check_at_ms = next_check_at_ms;
+                });
+                ClaimRpcResponse::Skip { next_check_at_ms }
             }
-            Ok(ClaimSubscriptionUsageResponse::Stop { reason }) => {
-                let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
-                state.claim_in_flight = false;
-                state.stopped = true;
-                claim_guard.disarm();
-                ClaimRpcResponse::Stop { reason }
+            Ok(ClaimSubscriptionUsageResponse::Stop {}) => {
+                claim_guard.finish(|state| {
+                    state.stopped = true;
+                });
+                ClaimRpcResponse::Stop {}
             }
             Err(error) => {
                 tracing::warn!(
@@ -438,15 +446,7 @@ impl Run {
                     %error,
                     "subscription usage claim request failed"
                 );
-                let next_check_at_ms = current_time_ms().saturating_add(ERROR_RETRY_MS);
-                let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
-                state.claim_in_flight = false;
-                state.next_check_at_ms = state.next_check_at_ms.max(next_check_at_ms);
-                claim_guard.disarm();
-                ClaimRpcResponse::Skip {
-                    reason: "claim_error".to_string(),
-                    next_check_at_ms,
-                }
+                self.defer_claim(&mut claim_guard)
             }
         };
 
@@ -465,7 +465,7 @@ impl Run {
                 }
             };
             if let Some(read_id) = orphaned_read_id {
-                spawn_detached_cancel(self.api.clone(), self.run_id, self.account_id, read_id);
+                self.cancel_read(read_id);
             }
         }
     }
@@ -499,43 +499,33 @@ impl Run {
             deadline: scope.deadline - TERMINAL_RESERVE,
         };
 
-        let host_observation = if params.outcome == PublishSubscriptionUsageOutcome::Cancelled {
-            None
-        } else {
-            match work_scope
-                .wait(self.mitm.observations(active.baseline_seq))
-                .await
-            {
-                Some(Ok(SubscriptionUsageObservations::Available { observations, .. })) => {
-                    select_host_observation(params.outcome, observations)
-                        .map(to_host_observation_payload)
-                }
-                Some(Ok(SubscriptionUsageObservations::Unavailable { .. })) => None,
-                Some(Err(error)) => {
-                    tracing::warn!(
-                        run_id = %self.run_id,
-                        %error,
-                        "MITM subscription usage observation read failed"
-                    );
-                    None
-                }
-                None => {
-                    spawn_detached_cancel(
-                        self.api.clone(),
-                        self.run_id,
-                        self.account_id,
-                        active.read_id,
-                    );
-                    return;
-                }
+        let host_observation = match work_scope
+            .wait(self.mitm.observations(active.baseline_seq))
+            .await
+        {
+            Some(Ok(SubscriptionUsageObservations::Available { observations, .. })) => {
+                select_host_observation(params.outcome, observations)
+                    .map(to_host_observation_payload)
+            }
+            Some(Ok(SubscriptionUsageObservations::Unavailable { .. })) => None,
+            Some(Err(error)) => {
+                tracing::warn!(
+                    run_id = %self.run_id,
+                    %error,
+                    "MITM subscription usage observation read failed"
+                );
+                None
+            }
+            None => {
+                self.cancel_read(active.read_id);
+                return;
             }
         };
 
         let publish_request = PublishSubscriptionUsageRequest {
             read_id: active.read_id,
-            provider_type: SubscriptionUsageProviderType::CodexOauthToken,
             account_id: self.account_id,
-            outcome: params.outcome,
+            outcome: params.outcome.into(),
             host_observation,
         };
 
@@ -543,24 +533,15 @@ impl Run {
             .wait(self.api.publish(self.run_id, &publish_request))
             .await
         else {
-            spawn_detached_cancel(
-                self.api.clone(),
-                self.run_id,
-                self.account_id,
-                active.read_id,
-            );
+            self.cancel_read(active.read_id);
             return;
         };
 
-        let response = match publish_result {
+        let next_check_at_ms = match publish_result {
             Ok(resp) => {
                 let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
                 state.next_check_at_ms = resp.next_check_at_ms;
-                ReportRpcResponse {
-                    published: resp.published,
-                    reason: resp.reason,
-                    next_check_at_ms: resp.next_check_at_ms,
-                }
+                resp.next_check_at_ms
             }
             Err(error) => {
                 tracing::warn!(
@@ -571,15 +552,11 @@ impl Run {
                 let next_check_at_ms = current_time_ms().saturating_add(ERROR_RETRY_MS);
                 let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
                 state.next_check_at_ms = state.next_check_at_ms.max(next_check_at_ms);
-                ReportRpcResponse {
-                    published: false,
-                    reason: "publish_error".to_string(),
-                    next_check_at_ms,
-                }
+                next_check_at_ms
             }
         };
 
-        send_result(input, &scope, &response).await;
+        send_result(input, &scope, &ReportRpcResponse { next_check_at_ms }).await;
     }
 }
 
@@ -587,34 +564,6 @@ impl Drop for Run {
     fn drop(&mut self) {
         self.close();
     }
-}
-
-fn spawn_detached_cancel(
-    api: SubscriptionUsageHandle,
-    run_id: RunId,
-    account_id: Uuid,
-    read_id: Uuid,
-) {
-    let Ok(handle) = tokio::runtime::Handle::try_current() else {
-        return;
-    };
-    handle.spawn(async move {
-        let request = PublishSubscriptionUsageRequest {
-            read_id,
-            provider_type: SubscriptionUsageProviderType::CodexOauthToken,
-            account_id,
-            outcome: PublishSubscriptionUsageOutcome::Cancelled,
-            host_observation: None,
-        };
-        if let Err(error) = api.cancel(run_id, &request).await {
-            tracing::warn!(
-                %run_id,
-                %read_id,
-                %error,
-                "detached subscription usage lease cancellation failed"
-            );
-        }
-    });
 }
 
 /// Select the single trusted host MITM observation after `baseline_seq` for
@@ -638,14 +587,14 @@ fn spawn_detached_cancel(
 /// - For `Failed`, surface the newest HTTP 401 when no newer HTTP 200 succeeded
 ///   after it, even if a trailing concurrent 429/5xx arrived.
 fn select_host_observation(
-    outcome: PublishSubscriptionUsageOutcome,
+    outcome: GuestReportOutcome,
     mut observations: Vec<MitmSubscriptionUsageObservation>,
 ) -> Option<MitmSubscriptionUsageObservation> {
     if observations.is_empty() {
         return None;
     }
 
-    if outcome == PublishSubscriptionUsageOutcome::Collected {
+    if outcome == GuestReportOutcome::Collected {
         let mut newest_unverified_200: Option<usize> = None;
         for (index, observation) in observations.iter().enumerate().rev() {
             if observation.http_status == 200 {
@@ -677,13 +626,10 @@ fn select_host_observation(
 fn to_host_observation_payload(
     observation: MitmSubscriptionUsageObservation,
 ) -> HostObservationPayload {
-    let body = (observation.http_status == 200)
-        .then_some(observation.body)
-        .flatten();
     HostObservationPayload {
         observed_at_ms: observation.observed_at_ms,
         http_status: observation.http_status,
-        body,
+        body: observation.body,
     }
 }
 
@@ -952,9 +898,11 @@ mod tests {
 
         let claim_mock = server
             .mock_async(|when, then| {
-                when.method(POST).path(format!(
-                    "/api/runners/runs/{run_id}/subscription-usage/claim"
-                ));
+                when.method(POST)
+                    .path(format!(
+                        "/api/runners/runs/{run_id}/subscription-usage/claim"
+                    ))
+                    .json_body(serde_json::json!({ "accountId": account_id }));
                 then.status(200).json_body(serde_json::json!({
                     "action": "collect",
                     "readId": read_id,
@@ -973,7 +921,6 @@ mod tests {
                     .json_body_includes(
                         serde_json::json!({
                             "readId": read_id,
-                            "providerType": "codex-oauth-token",
                             "accountId": account_id,
                             "outcome": "collected",
                             "hostObservation": {
@@ -987,7 +934,6 @@ mod tests {
                         .to_string(),
                     );
                 then.status(200).json_body(serde_json::json!({
-                    "published": true,
                     "reason": "published",
                     "nextCheckAtMs": future_check_ms
                 }));
@@ -1013,7 +959,7 @@ mod tests {
         let attempt_id = claim_json["attemptId"].as_str().unwrap().to_string();
         assert_ne!(attempt_id, read_id.to_string());
 
-        // 2. Concurrent second claim while active returns in_flight skip without hitting API.
+        // 2. Concurrent second claim while active skips locally without hitting API.
         let Response::Result { data } =
             call_rpc(&run, "subscription_usage.claim", serde_json::json!({})).await
         else {
@@ -1021,7 +967,7 @@ mod tests {
         };
         let second_claim: serde_json::Value = serde_json::from_str(data.get()).unwrap();
         assert_eq!(second_claim["action"], "skip");
-        assert_eq!(second_claim["reason"], "in_flight");
+        assert!(second_claim["nextCheckAtMs"].as_u64().unwrap() >= now_ms + IN_FLIGHT_RETRY_MS);
 
         // 3. Wrong attemptId is rejected.
         let wrong = call_rpc(
@@ -1029,7 +975,7 @@ mod tests {
             "subscription_usage.report",
             serde_json::json!({
                 "attemptId": Uuid::new_v4(),
-                "outcome": "cancelled"
+                "outcome": "failed"
             }),
         )
         .await;
@@ -1055,8 +1001,7 @@ mod tests {
             panic!("expected publish result");
         };
         let report_json: serde_json::Value = serde_json::from_str(data.get()).unwrap();
-        assert_eq!(report_json["published"], true);
-        assert_eq!(report_json["reason"], "published");
+        assert_eq!(report_json["nextCheckAtMs"], future_check_ms);
 
         // 5. Replaying the same attemptId is rejected.
         let replay = call_rpc(
@@ -1064,7 +1009,7 @@ mod tests {
             "subscription_usage.report",
             serde_json::json!({
                 "attemptId": attempt_id,
-                "outcome": "cancelled"
+                "outcome": "failed"
             }),
         )
         .await;
@@ -1084,7 +1029,6 @@ mod tests {
         };
         let throttled: serde_json::Value = serde_json::from_str(data.get()).unwrap();
         assert_eq!(throttled["action"], "skip");
-        assert_eq!(throttled["reason"], "throttled");
         assert_eq!(throttled["nextCheckAtMs"], future_check_ms);
 
         claim_mock.assert_calls_async(1).await;
@@ -1129,12 +1073,10 @@ mod tests {
                     ))
                     .json_body(serde_json::json!({
                         "readId": read_id,
-                        "providerType": "codex-oauth-token",
                         "accountId": account_id,
                         "outcome": "cancelled"
                     }));
                 then.status(200).json_body(serde_json::json!({
-                    "published": false,
                     "reason": "cancelled",
                     "nextCheckAtMs": now_ms + 60_000
                 }));
@@ -1207,7 +1149,7 @@ mod tests {
         };
         let skip_json: serde_json::Value = serde_json::from_str(data.get()).unwrap();
         assert_eq!(skip_json["action"], "skip");
-        assert_eq!(skip_json["reason"], "mitm_unavailable");
+        assert!(skip_json["nextCheckAtMs"].as_u64().unwrap() > 0);
 
         claim_mock.assert_calls_async(0).await;
         mitm_task.await.unwrap();
@@ -1250,7 +1192,7 @@ mod tests {
         // Concurrent main-codex verified 200 after probe: newest verified 200 wins
         // because every MITM entry is authoritative for the exact same account.
         let picked = select_host_observation(
-            PublishSubscriptionUsageOutcome::Collected,
+            GuestReportOutcome::Collected,
             vec![verified_observation(2, 20.0), verified_observation(3, 22.0)],
         )
         .unwrap();
@@ -1258,13 +1200,13 @@ mod tests {
 
         // Trailing transient 429 or unverified 200 does not shadow a verified 200.
         let picked = select_host_observation(
-            PublishSubscriptionUsageOutcome::Collected,
+            GuestReportOutcome::Collected,
             vec![verified_observation(2, 20.0), status_observation(3, 429)],
         )
         .unwrap();
         assert_eq!(picked.seq, 2);
         let picked = select_host_observation(
-            PublishSubscriptionUsageOutcome::Collected,
+            GuestReportOutcome::Collected,
             vec![verified_observation(2, 20.0), status_observation(3, 200)],
         )
         .unwrap();
@@ -1272,7 +1214,7 @@ mod tests {
 
         // Newer 401 after verified 200 is never masked by the older 200.
         let picked = select_host_observation(
-            PublishSubscriptionUsageOutcome::Collected,
+            GuestReportOutcome::Collected,
             vec![verified_observation(2, 20.0), status_observation(3, 401)],
         )
         .unwrap();
@@ -1281,7 +1223,7 @@ mod tests {
 
         // Newer verified 200 after an earlier 401 (post-refresh recovery) wins.
         let picked = select_host_observation(
-            PublishSubscriptionUsageOutcome::Collected,
+            GuestReportOutcome::Collected,
             vec![status_observation(2, 401), verified_observation(3, 20.0)],
         )
         .unwrap();
@@ -1290,7 +1232,7 @@ mod tests {
         // Unverified 200 after a 401 prevents false 401 cooldown and does not
         // publish stale pre-401 verified data.
         let picked = select_host_observation(
-            PublishSubscriptionUsageOutcome::Collected,
+            GuestReportOutcome::Collected,
             vec![
                 verified_observation(2, 20.0),
                 status_observation(3, 401),
@@ -1303,7 +1245,7 @@ mod tests {
 
         // Unverified probe 200 survives a trailing concurrent 503.
         let picked = select_host_observation(
-            PublishSubscriptionUsageOutcome::Collected,
+            GuestReportOutcome::Collected,
             vec![status_observation(2, 200), status_observation(3, 503)],
         )
         .unwrap();
@@ -1312,13 +1254,13 @@ mod tests {
         // Failed outcome surfaces 401 even when followed by a trailing concurrent 503,
         // unless a newer 200 succeeded after the 401.
         let picked = select_host_observation(
-            PublishSubscriptionUsageOutcome::Failed,
+            GuestReportOutcome::Failed,
             vec![status_observation(2, 401), status_observation(3, 503)],
         )
         .unwrap();
         assert_eq!(picked.seq, 2);
         let picked = select_host_observation(
-            PublishSubscriptionUsageOutcome::Failed,
+            GuestReportOutcome::Failed,
             vec![status_observation(2, 401), verified_observation(3, 20.0)],
         )
         .unwrap();

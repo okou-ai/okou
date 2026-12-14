@@ -749,22 +749,6 @@ impl ApiClient {
         )
         .await?;
 
-        // Rollout compatibility fallback (docs/fallback.md):
-        // - Surface: new runner -> old API during rolling deployment before
-        //   `/api/runners/runs/:runId/subscription-usage/claim` is live.
-        // - Why acceptable: stops background usage polling for this Run cleanly
-        //   without disturbing user Run execution or isolated EphemeralTask reads.
-        // - Removal gate: remove after pre-route API is neither serving nor retained
-        //   as a production rollback target (tracked under #55793).
-        if matches!(
-            resp.status(),
-            StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED
-        ) {
-            return Ok(ClaimSubscriptionUsageResponse::Stop {
-                reason: "unsupported".to_string(),
-            });
-        }
-
         let resp = check_api_status(resp, LABEL).await?;
         decode_api_json(resp, LABEL).await
     }

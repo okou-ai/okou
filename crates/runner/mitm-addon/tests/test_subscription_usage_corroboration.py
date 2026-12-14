@@ -172,9 +172,9 @@ def _deliver_response(flow, chunks: list[bytes]) -> None:
 
 @pytest.fixture(autouse=True)
 def _reset_corroboration() -> Iterator[None]:
-    subscription_usage_corroboration.reset_for_tests()
+    subscription_usage_corroboration.initialize()
     yield
-    subscription_usage_corroboration.reset_for_tests()
+    subscription_usage_corroboration.initialize()
 
 
 def _valid_usage_payload() -> dict:
@@ -378,7 +378,6 @@ def test_ignores_ambiguous_or_mismatched_secret_bindings(real_flow):
         pytest.param(b'{"rate_limit":{"primary_window":{"used_percent":Infinity}}}', id="infinity"),
         pytest.param(b'{"rate_limit":{"primary_window":{"used_percent":true}}}', id="bool-percent"),
         pytest.param(b'{"plan_type":123}', id="non-string-plan-type"),
-        pytest.param(b'{"a":' + b"[" * 20 + b"1" + b"]" * 20 + b"}", id="depth-exceeded"),
         pytest.param(b"{" + b'"pad":"' + b"x" * (65 * 1024) + b'"}', id="oversized-65kb"),
         pytest.param(b"not json at all", id="malformed-json"),
     ],

@@ -1030,21 +1030,17 @@ export const runnersConnectorRuntimeSyncContract = c.router({
   },
 });
 
-export const runnerSubscriptionUsageProviderTypeSchema =
-  literal("codex-oauth-token");
-
-export const runnerSubscriptionUsageClaimRequestSchema = object({
-  providerType: runnerSubscriptionUsageProviderTypeSchema,
+const runnerSubscriptionUsageClaimRequestSchema = object({
   accountId: uuid(),
 }).strict();
 
-export const runnerSubscriptionUsageSkipReasonSchema = zEnum([
+const runnerSubscriptionUsageSkipReasonSchema = zEnum([
   "fresh",
   "cooldown",
   "in_progress",
 ]);
 
-export const runnerSubscriptionUsageStopReasonSchema = zEnum([
+const runnerSubscriptionUsageStopReasonSchema = zEnum([
   "feature_disabled",
   "run_inactive",
   "provider_mismatch",
@@ -1054,7 +1050,7 @@ export const runnerSubscriptionUsageStopReasonSchema = zEnum([
   "credentials_unavailable",
 ]);
 
-export const runnerSubscriptionUsageClaimResponseSchema = discriminatedUnion(
+const runnerSubscriptionUsageClaimResponseSchema = discriminatedUnion(
   "action",
   [
     object({
@@ -1075,19 +1071,19 @@ export const runnerSubscriptionUsageClaimResponseSchema = discriminatedUnion(
   ],
 );
 
-export const runnerSubscriptionUsageCorroboratedWindowSchema = object({
+const runnerSubscriptionUsageCorroboratedWindowSchema = object({
   usedPercent: number().min(0).max(100).nullable().optional(),
   limitWindowSeconds: number().int().positive().nullable().optional(),
   resetAtEpochSeconds: number().int().nonnegative().nullable().optional(),
   resetAfterSeconds: number().int().nonnegative().nullable().optional(),
 }).strict();
 
-export const runnerSubscriptionUsageCorroboratedCreditsSchema = object({
+const runnerSubscriptionUsageCorroboratedCreditsSchema = object({
   unlimited: boolean(),
   balance: number().nonnegative().nullable(),
 }).strict();
 
-export const runnerSubscriptionUsageCorroboratedBodySchema = object({
+const runnerSubscriptionUsageCorroboratedBodySchema = object({
   planType: string().min(1).max(64).nullable().optional(),
   primaryWindow: runnerSubscriptionUsageCorroboratedWindowSchema
     .nullable()
@@ -1105,21 +1101,20 @@ export const runnerSubscriptionUsageCorroboratedBodySchema = object({
     .optional(),
 }).strict();
 
-export const runnerSubscriptionUsageHostObservationSchema = object({
+const runnerSubscriptionUsageHostObservationSchema = object({
   observedAtMs: number().int().positive().max(Number.MAX_SAFE_INTEGER),
   httpStatus: number().int().min(100).max(599),
   body: runnerSubscriptionUsageCorroboratedBodySchema.nullable().optional(),
 }).strict();
 
-export const runnerSubscriptionUsagePublishOutcomeSchema = zEnum([
+const runnerSubscriptionUsagePublishOutcomeSchema = zEnum([
   "collected",
   "cancelled",
   "failed",
 ]);
 
-export const runnerSubscriptionUsagePublishRequestSchema = object({
+const runnerSubscriptionUsagePublishRequestSchema = object({
   readId: uuid(),
-  providerType: runnerSubscriptionUsageProviderTypeSchema,
   accountId: uuid(),
   outcome: runnerSubscriptionUsagePublishOutcomeSchema,
   hostObservation: runnerSubscriptionUsageHostObservationSchema
@@ -1127,7 +1122,7 @@ export const runnerSubscriptionUsagePublishRequestSchema = object({
     .optional(),
 }).strict();
 
-export const runnerSubscriptionUsagePublishReasonSchema = zEnum([
+const runnerSubscriptionUsagePublishReasonSchema = zEnum([
   "published",
   "cancelled",
   "auth_rejected",
@@ -1139,8 +1134,7 @@ export const runnerSubscriptionUsagePublishReasonSchema = zEnum([
   "account_unavailable",
 ]);
 
-export const runnerSubscriptionUsagePublishResponseSchema = object({
-  published: boolean(),
+const runnerSubscriptionUsagePublishResponseSchema = object({
   reason: runnerSubscriptionUsagePublishReasonSchema,
   nextCheckAtMs: number().int().positive().max(Number.MAX_SAFE_INTEGER),
 }).strict();

@@ -98,13 +98,13 @@ pub struct MitmRunSubscriptionUsage {
     admission: Arc<Semaphore>,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MitmSubscriptionUsageObservation {
     pub seq: u64,
     pub observed_at_ms: u64,
     pub http_status: u16,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub body: Option<ObservedSubscriptionUsageBody>,
 }
 

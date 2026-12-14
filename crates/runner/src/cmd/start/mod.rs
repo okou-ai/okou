@@ -772,7 +772,7 @@ async fn run_start_observed(
             runtime =
                 runtime.with_subscription_usage(runner_remote::subscription_usage::Runtime::new(
                     handle.clone(),
-                    crate::MitmSubscriptionUsageHandle::from(&mitm),
+                    crate::proxy::MitmSubscriptionUsageHandle::from(&mitm),
                 ));
         }
         runtime

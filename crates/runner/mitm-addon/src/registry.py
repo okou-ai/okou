@@ -159,7 +159,7 @@ def reset_cache_for_tests() -> None:
     _next_firewall_auth_registry_generation = 0
     registry_firewalls.reset_cache_for_tests()
     registry_observation.reset()
-    subscription_usage_corroboration.reset_for_tests()
+    subscription_usage_corroboration.initialize()
 
 
 def _allocate_firewall_auth_registry_generation() -> int:

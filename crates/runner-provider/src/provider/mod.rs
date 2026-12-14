@@ -20,7 +20,7 @@ pub use local::LocalProvider;
 pub use subscription_usage::{
     ClaimSubscriptionUsageRequest, ClaimSubscriptionUsageResponse, HostObservationPayload,
     PublishSubscriptionUsageOutcome, PublishSubscriptionUsageRequest,
-    PublishSubscriptionUsageResponse, SubscriptionUsageHandle, SubscriptionUsageProviderType,
+    PublishSubscriptionUsageResponse, SubscriptionUsageHandle,
 };
 
 use std::path::{Path, PathBuf};

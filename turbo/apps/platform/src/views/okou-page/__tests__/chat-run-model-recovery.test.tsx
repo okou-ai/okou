@@ -426,38 +426,75 @@ test("Claude Code text usage-limit does not attribute the active Google AI accou
   expect(recovery).not.toHaveTextContent(/Aug(?:ust)? 1,? 2026/i);
 });
 
+function codexFiveHourProvider(options: {
+  readonly id: string;
+  readonly accountEmail: string;
+  readonly subscriptionResetCredits: number;
+  readonly usedPercent: number | null;
+  readonly resetAt?: string;
+  readonly needsReconnect?: boolean;
+  readonly updatedAt?: string;
+}) {
+  return connectedPersonalCodexProvider({
+    id: options.id,
+    isActive: true,
+    accountEmail: options.accountEmail,
+    subscriptionResetCredits: options.subscriptionResetCredits,
+    ...(options.needsReconnect !== undefined
+      ? { needsReconnect: options.needsReconnect }
+      : {}),
+    ...(options.updatedAt !== undefined
+      ? { updatedAt: options.updatedAt }
+      : {}),
+    subscriptionUsage:
+      options.usedPercent === null
+        ? null
+        : {
+            fiveHour: {
+              usedPercent: options.usedPercent,
+              remainingPercent: 100 - options.usedPercent,
+              windowSeconds: 18_000,
+              resetAt: options.resetAt ?? "2026-08-01T12:00:00.000Z",
+            },
+            weekly: null,
+          },
+  });
+}
+
+async function reloadViaUsagePanel(getListCalls: () => number) {
+  const before = getListCalls();
+  const subscriptionUsageButton = await findFastControl(
+    "button",
+    /^Subscription usage/,
+  );
+  click(subscriptionUsageButton);
+  const usagePanel = await screen.findByRole("dialog", {
+    name: /^Subscription usage/,
+  });
+  await waitFor(() => {
+    return expect(getListCalls()).toBeGreaterThan(before);
+  });
+  click(subscriptionUsageButton);
+  await waitFor(() => {
+    return expect(usagePanel).not.toBeInTheDocument();
+  });
+}
+
 test("healthy cached list snapshot triggers one targeted GET /api/me/subscriptions/:id without looping across account revision bumps", async () => {
   const thread = crypto.randomUUID();
   const { codex } = accountModels(context, [sol, luna], sol);
-  const healthyCached = connectedPersonalCodexProvider({
+  const healthyCached = codexFiveHourProvider({
     id: codex.id,
-    isActive: true,
     accountEmail: "healthy-cached@example.com",
     subscriptionResetCredits: 0,
-    subscriptionUsage: {
-      fiveHour: {
-        usedPercent: 30,
-        remainingPercent: 70,
-        windowSeconds: 18_000,
-        resetAt: "2026-08-01T12:00:00.000Z",
-      },
-      weekly: null,
-    },
+    usedPercent: 30,
   });
-  const refreshedExhausted = connectedPersonalCodexProvider({
+  const refreshedExhausted = codexFiveHourProvider({
     id: codex.id,
-    isActive: true,
     accountEmail: "healthy-cached@example.com",
     subscriptionResetCredits: 2,
-    subscriptionUsage: {
-      fiveHour: {
-        usedPercent: 100,
-        remainingPercent: 0,
-        windowSeconds: 18_000,
-        resetAt: "2026-08-01T15:00:00.000Z",
-      },
-      weekly: null,
-    },
+    usedPercent: 100,
+    resetAt: "2026-08-01T15:00:00.000Z",
   });
 
   let listCalls = 0;
@@ -498,21 +535,8 @@ test("healthy cached list snapshot triggers one targeted GET /api/me/subscriptio
   // Account revision bumps from a real UI reload must not loop
   // GET /api/me/subscriptions/:id or lose the refreshed snapshot even if
   // list() still returns a healthy cached view.
-  const listCallsBeforeReload = listCalls;
-  const subscriptionUsageButton = await findFastControl(
-    "button",
-    /^Subscription usage/,
-  );
-  click(subscriptionUsageButton);
-  const usagePanel = await screen.findByRole("dialog", {
-    name: /^Subscription usage/,
-  });
-  await waitFor(() => {
-    return expect(listCalls).toBeGreaterThan(listCallsBeforeReload);
-  });
-  click(subscriptionUsageButton);
-  await waitFor(() => {
-    return expect(usagePanel).not.toBeInTheDocument();
+  await reloadViaUsagePanel(() => {
+    return listCalls;
   });
   await expect(
     findFastControl("button", /Reset.*2 left/, recovery),
@@ -531,35 +555,18 @@ test("healthy cached list snapshot triggers one targeted GET /api/me/subscriptio
 test("retries targeted GET /api/me/subscriptions/:id after a transient 500 without losing recovery or poisoning the cache", async () => {
   const thread = crypto.randomUUID();
   const { codex } = accountModels(context, [sol, luna], sol);
-  const healthyCached = connectedPersonalCodexProvider({
+  const healthyCached = codexFiveHourProvider({
     id: codex.id,
-    isActive: true,
     accountEmail: "transient-500@example.com",
     subscriptionResetCredits: 0,
-    subscriptionUsage: {
-      fiveHour: {
-        usedPercent: 15,
-        remainingPercent: 85,
-        windowSeconds: 18_000,
-        resetAt: "2026-08-01T12:00:00.000Z",
-      },
-      weekly: null,
-    },
+    usedPercent: 15,
   });
-  const refreshedExhausted = connectedPersonalCodexProvider({
+  const refreshedExhausted = codexFiveHourProvider({
     id: codex.id,
-    isActive: true,
     accountEmail: "transient-500@example.com",
     subscriptionResetCredits: 2,
-    subscriptionUsage: {
-      fiveHour: {
-        usedPercent: 100,
-        remainingPercent: 0,
-        windowSeconds: 18_000,
-        resetAt: "2026-08-01T15:00:00.000Z",
-      },
-      weekly: null,
-    },
+    usedPercent: 100,
+    resetAt: "2026-08-01T15:00:00.000Z",
   });
 
   let listCalls = 0;
@@ -605,21 +612,8 @@ test("retries targeted GET /api/me/subscriptions/:id after a transient 500 witho
 
   // Triggering a subscription reload retries GET /api/me/subscriptions/:id and
   // surfaces the refreshed reset window and reset-credit action.
-  const listCallsBeforeReload = listCalls;
-  const subscriptionUsageButton = await findFastControl(
-    "button",
-    /^Subscription usage/,
-  );
-  click(subscriptionUsageButton);
-  const usagePanel = await screen.findByRole("dialog", {
-    name: /^Subscription usage/,
-  });
-  await waitFor(() => {
-    return expect(listCalls).toBeGreaterThan(listCallsBeforeReload);
-  });
-  click(subscriptionUsageButton);
-  await waitFor(() => {
-    return expect(usagePanel).not.toBeInTheDocument();
+  await reloadViaUsagePanel(() => {
+    return listCalls;
   });
   await waitFor(() => {
     return expect(recovery).toHaveTextContent(/Aug(?:ust)? 1,? 2026/i);
@@ -630,17 +624,8 @@ test("retries targeted GET /api/me/subscriptions/:id after a transient 500 witho
   expect(detailCalls).toBe(2);
 
   // Once settled with 200, subsequent reloads stay cached and do not loop GET.
-  const listCallsAfterRecovery = listCalls;
-  click(subscriptionUsageButton);
-  const usagePanelAgain = await screen.findByRole("dialog", {
-    name: /^Subscription usage/,
-  });
-  await waitFor(() => {
-    return expect(listCalls).toBeGreaterThan(listCallsAfterRecovery);
-  });
-  click(subscriptionUsageButton);
-  await waitFor(() => {
-    return expect(usagePanelAgain).not.toBeInTheDocument();
+  await reloadViaUsagePanel(() => {
+    return listCalls;
   });
   expect(detailCalls).toBe(2);
 });
@@ -648,35 +633,18 @@ test("retries targeted GET /api/me/subscriptions/:id after a transient 500 witho
 test("deduplicates concurrent in-flight targeted GET /api/me/subscriptions/:id calls for the same failure event", async () => {
   const thread = crypto.randomUUID();
   const { codex } = accountModels(context, [sol, luna], sol);
-  const healthyCached = connectedPersonalCodexProvider({
+  const healthyCached = codexFiveHourProvider({
     id: codex.id,
-    isActive: true,
     accountEmail: "inflight-dedupe@example.com",
     subscriptionResetCredits: 0,
-    subscriptionUsage: {
-      fiveHour: {
-        usedPercent: 10,
-        remainingPercent: 90,
-        windowSeconds: 18_000,
-        resetAt: "2026-08-01T12:00:00.000Z",
-      },
-      weekly: null,
-    },
+    usedPercent: 10,
   });
-  const refreshedExhausted = connectedPersonalCodexProvider({
+  const refreshedExhausted = codexFiveHourProvider({
     id: codex.id,
-    isActive: true,
     accountEmail: "inflight-dedupe@example.com",
     subscriptionResetCredits: 3,
-    subscriptionUsage: {
-      fiveHour: {
-        usedPercent: 100,
-        remainingPercent: 0,
-        windowSeconds: 18_000,
-        resetAt: "2026-08-01T14:00:00.000Z",
-      },
-      weekly: null,
-    },
+    usedPercent: 100,
+    resetAt: "2026-08-01T14:00:00.000Z",
   });
 
   const detailStarted = context.mocks.deferred<void>();
@@ -715,21 +683,8 @@ test("deduplicates concurrent in-flight targeted GET /api/me/subscriptions/:id c
   // Trigger a subscription reload while the targeted GET is still in-flight:
   // list() re-runs, personalSubscriptionRecovery$ recomputes, and it must join
   // the active promise instead of issuing a second GET /api/me/subscriptions/:id.
-  const listCallsBeforeReload = listCalls;
-  const subscriptionUsageButton = await findFastControl(
-    "button",
-    /^Subscription usage/,
-  );
-  click(subscriptionUsageButton);
-  const usagePanel = await screen.findByRole("dialog", {
-    name: /^Subscription usage/,
-  });
-  await waitFor(() => {
-    return expect(listCalls).toBeGreaterThan(listCallsBeforeReload);
-  });
-  click(subscriptionUsageButton);
-  await waitFor(() => {
-    return expect(usagePanel).not.toBeInTheDocument();
+  await reloadViaUsagePanel(() => {
+    return listCalls;
   });
   expect(detailCalls).toBe(1);
 
@@ -770,20 +725,11 @@ test("model-window limit on healthy cached snapshot issues zero targeted GET /ap
   const thread = crypto.randomUUID();
   const run = crypto.randomUUID();
   const { codex } = accountModels(context, [sol, luna], sol);
-  const healthyCached = connectedPersonalCodexProvider({
+  const healthyCached = codexFiveHourProvider({
     id: codex.id,
-    isActive: true,
     accountEmail: "model-window@example.com",
     subscriptionResetCredits: 1,
-    subscriptionUsage: {
-      fiveHour: {
-        usedPercent: 20,
-        remainingPercent: 80,
-        windowSeconds: 18_000,
-        resetAt: "2026-08-01T12:00:00.000Z",
-      },
-      weekly: null,
-    },
+    usedPercent: 20,
   });
   context.mocks.data.personalModelProviders([healthyCached]);
   context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
@@ -821,82 +767,55 @@ test("model-window limit on healthy cached snapshot issues zero targeted GET /ap
 test("reconnecting or resetting an account refreshes the recovery card instead of sticking on a stale targeted GET cache", async () => {
   const thread = crypto.randomUUID();
   const { codex } = accountModels(context, [sol, luna], sol);
-  const initialStale = connectedPersonalCodexProvider({
+  const email = "reconnect-reset@example.com";
+  const initialStale = codexFiveHourProvider({
     id: codex.id,
-    isActive: true,
-    accountEmail: "reconnect-reset@example.com",
+    accountEmail: email,
     updatedAt: "2026-08-01T10:00:00.000Z",
     subscriptionResetCredits: 2,
-    subscriptionUsage: {
-      fiveHour: {
-        usedPercent: 25,
-        remainingPercent: 75,
-        windowSeconds: 18_000,
-        resetAt: "2026-08-01T12:00:00.000Z",
-      },
-      weekly: null,
-    },
+    usedPercent: 25,
   });
-  const detailNeedsReconnect = connectedPersonalCodexProvider({
+  const detailNeedsReconnect = codexFiveHourProvider({
     id: codex.id,
-    isActive: true,
+    accountEmail: email,
     needsReconnect: true,
-    accountEmail: "reconnect-reset@example.com",
     updatedAt: "2026-08-01T10:01:00.000Z",
     subscriptionResetCredits: 2,
-    subscriptionUsage: null,
+    usedPercent: null,
   });
-  const reconnectedList = connectedPersonalCodexProvider({
+  const reconnectedList = codexFiveHourProvider({
     id: codex.id,
-    isActive: true,
+    accountEmail: email,
     needsReconnect: false,
-    accountEmail: "reconnect-reset@example.com",
     updatedAt: "2026-08-01T10:02:00.000Z",
     subscriptionResetCredits: 2,
-    subscriptionUsage: null,
+    usedPercent: null,
   });
-  const detailReconnectedExhausted = connectedPersonalCodexProvider({
+  const detailReconnectedExhausted = codexFiveHourProvider({
     id: codex.id,
-    isActive: true,
+    accountEmail: email,
     needsReconnect: false,
-    accountEmail: "reconnect-reset@example.com",
     updatedAt: "2026-08-01T10:02:00.000Z",
     subscriptionResetCredits: 2,
-    subscriptionUsage: {
-      fiveHour: {
-        usedPercent: 100,
-        remainingPercent: 0,
-        windowSeconds: 18_000,
-        resetAt: "2026-08-01T15:00:00.000Z",
-      },
-      weekly: null,
-    },
+    usedPercent: 100,
+    resetAt: "2026-08-01T15:00:00.000Z",
   });
-  const postExternalResetList = connectedPersonalCodexProvider({
+  const postExternalResetList = codexFiveHourProvider({
     id: codex.id,
-    isActive: true,
+    accountEmail: email,
     needsReconnect: false,
-    accountEmail: "reconnect-reset@example.com",
     updatedAt: "2026-08-01T10:02:00.000Z",
     subscriptionResetCredits: 1,
-    subscriptionUsage: null,
+    usedPercent: null,
   });
-  const detailAfterReset = connectedPersonalCodexProvider({
+  const detailAfterReset = codexFiveHourProvider({
     id: codex.id,
-    isActive: true,
+    accountEmail: email,
     needsReconnect: false,
-    accountEmail: "reconnect-reset@example.com",
     updatedAt: "2026-08-01T10:02:00.000Z",
     subscriptionResetCredits: 1,
-    subscriptionUsage: {
-      fiveHour: {
-        usedPercent: 0,
-        remainingPercent: 100,
-        windowSeconds: 18_000,
-        resetAt: "2026-08-01T15:00:00.000Z",
-      },
-      weekly: null,
-    },
+    usedPercent: 0,
+    resetAt: "2026-08-01T15:00:00.000Z",
   });
 
   let currentListProvider = initialStale;
@@ -928,30 +847,16 @@ test("reconnecting or resetting an account refreshes the recovery card instead o
   expect(recovery).toHaveTextContent("Personal subscription disconnected");
   expect(detailCalls).toBe(1);
 
-  const reloadViaUsagePanel = async () => {
-    const before = listCalls;
-    const subscriptionUsageButton = await findFastControl(
-      "button",
-      /^Subscription usage/,
-    );
-    click(subscriptionUsageButton);
-    const usagePanel = await screen.findByRole("dialog", {
-      name: /^Subscription usage/,
-    });
-    await waitFor(() => {
-      return expect(listCalls).toBeGreaterThan(before);
-    });
-    click(subscriptionUsageButton);
-    await waitFor(() => {
-      return expect(usagePanel).not.toBeInTheDocument();
+  const reload = () => {
+    return reloadViaUsagePanel(() => {
+      return listCalls;
     });
   };
 
   // Account is reconnected with newer updatedAt: must invalidate disconnected cache and re-fetch.
   currentListProvider = reconnectedList;
   currentDetailProvider = detailReconnectedExhausted;
-  await reloadViaUsagePanel();
-
+  await reload();
   await expect(
     findFastControl("button", /Reset.*2 left/, recovery),
   ).resolves.toBeEnabled();
@@ -960,8 +865,7 @@ test("reconnecting or resetting an account refreshes the recovery card instead o
   // External reset clears usage and decrements reset credits: must refresh instead of returning stale 2-left snapshot.
   currentListProvider = postExternalResetList;
   currentDetailProvider = detailAfterReset;
-  await reloadViaUsagePanel();
-
+  await reload();
   await expect(
     findFastControl("button", /Reset.*1 left/, recovery),
   ).resolves.toBeEnabled();
@@ -969,6 +873,6 @@ test("reconnecting or resetting an account refreshes the recovery card instead o
 
   // Subsequent reload returning the post-reset healthy snapshot stays cached without looping.
   currentListProvider = detailAfterReset;
-  await reloadViaUsagePanel();
+  await reload();
   expect(detailCalls).toBe(3);
 });

@@ -34,7 +34,6 @@ import runtime_url_parsing
 MAX_RUNS = 256
 MAX_OBSERVATIONS_PER_RUN = 16
 MAX_DECODED_BYTES = 64 * 1024
-MAX_JSON_DEPTH = 16
 MAX_ID_BYTES = 1024
 MAX_SAFE_INT = (1 << 53) - 1
 
@@ -82,11 +81,6 @@ class _RunBuffer:
     observations: deque[_Observation] = field(
         default_factory=lambda: deque(maxlen=MAX_OBSERVATIONS_PER_RUN)
     )
-    retained: bool = True
-
-    def discard(self) -> None:
-        self.retained = False
-        self.observations.clear()
 
 
 @dataclass(slots=True)
@@ -95,13 +89,15 @@ class _FlowState:
     registered_at: int | None
     account_id: str
     auth_injected: bool = False
-    stream_hook_invoked: bool = False
-    stream_eof_seen: bool = False
-    body_unverifiable: bool = False
-    overflowed: bool = False
-    decode_failed: bool = False
+    stream_started: bool = False
+    stream_finished: bool = False
+    body_invalid: bool = False
     decoder: body_decoding.StreamDecodeSession | None = None
     buf: bytearray = field(default_factory=bytearray)
+
+    def invalidate_body(self) -> None:
+        self.body_invalid = True
+        self.buf.clear()
 
     def clear_buffer(self) -> None:
         self.buf.clear()
@@ -121,15 +117,8 @@ _store = _Store()
 def initialize() -> None:
     """Reset per-launch corroboration buffers before serving traffic."""
     with _lock:
-        for run in _store.runs.values():
-            run.discard()
         _store.runs.clear()
         _store.last_registry = None
-
-
-def reset_for_tests() -> None:
-    """Clear corroboration state between unit tests."""
-    initialize()
 
 
 def _valid_identifier(value: object) -> str | None:
@@ -148,9 +137,7 @@ def _extract_codex_binding(sandbox: dict) -> tuple[str, int | None, str] | None:
     if not isinstance(run_id, str) or not run_id or len(run_id.encode()) > MAX_ID_BYTES:
         return None
     identity = sandbox.get("subscriptionUsageIdentity")
-    if not isinstance(identity, dict):
-        return None
-    if identity.get("providerType") != _CODEX_PROVIDER_TYPE:
+    if not isinstance(identity, dict) or identity.get("providerType") != _CODEX_PROVIDER_TYPE:
         return None
     user_id = _valid_identifier(identity.get("userId"))
     org_id = _valid_identifier(identity.get("orgId"))
@@ -162,21 +149,21 @@ def _extract_codex_binding(sandbox: dict) -> tuple[str, int | None, str] | None:
     if not isinstance(metadata_map, dict):
         return None
 
-    codex_entries: dict[str, dict] = {}
-    for alias, entry in metadata_map.items():
-        if not isinstance(alias, str) or not isinstance(entry, dict):
-            continue
-        if (
-            entry.get("sourceType") == "model-provider"
-            and entry.get("metadataKey") == _CODEX_PROVIDER_TYPE
-        ):
-            codex_entries[alias] = entry
-
+    codex_entries = {
+        alias: entry
+        for alias, entry in metadata_map.items()
+        if isinstance(alias, str)
+        and isinstance(entry, dict)
+        and entry.get("sourceType") == "model-provider"
+        and entry.get("metadataKey") == _CODEX_PROVIDER_TYPE
+    }
     if not _REQUIRED_SECRET_ALIASES.issubset(codex_entries):
         return None
-    for entry in codex_entries.values():
-        if entry.get("sourceId") != account_id or entry.get("sourceUserId") != user_id:
-            return None
+    if any(
+        entry.get("sourceId") != account_id or entry.get("sourceUserId") != user_id
+        for entry in codex_entries.values()
+    ):
+        return None
 
     return run_id, _valid_registered_at(sandbox.get("registeredAt")), account_id
 
@@ -189,7 +176,6 @@ def reconcile(sandboxes: dict, registry_identity: object) -> None:
 
     # Project outside _lock; reject ambiguous duplicate runIds across sandboxes.
     seen_run_ids: set[str] = set()
-    ambiguous_run_ids: set[str] = set()
     eligible: dict[str, tuple[int | None, str]] = {}
     for entry in sandboxes.values():
         if not isinstance(entry, dict):
@@ -198,15 +184,13 @@ def reconcile(sandboxes: dict, registry_identity: object) -> None:
         if not isinstance(raw_run_id, str) or not raw_run_id:
             continue
         if raw_run_id in seen_run_ids:
-            ambiguous_run_ids.add(raw_run_id)
             eligible.pop(raw_run_id, None)
             continue
         seen_run_ids.add(raw_run_id)
         binding = _extract_codex_binding(entry)
         if binding is not None:
             run_id, registered_at, account_id = binding
-            if run_id not in ambiguous_run_ids:
-                eligible[run_id] = (registered_at, account_id)
+            eligible[run_id] = (registered_at, account_id)
 
     with _lock:
         if registry_identity is _store.last_registry:
@@ -217,14 +201,13 @@ def reconcile(sandboxes: dict, registry_identity: object) -> None:
             expected = eligible.get(run_id)
             current = _store.runs[run_id]
             if expected is None or (current.registered_at, current.account_id) != expected:
-                _store.runs.pop(run_id).discard()
+                _store.runs.pop(run_id)
 
         for run_id, (registered_at, account_id) in eligible.items():
             if run_id in _store.runs:
                 continue
             while len(_store.runs) >= MAX_RUNS:
-                oldest_run_id = next(iter(_store.runs))
-                _store.runs.pop(oldest_run_id).discard()
+                _store.runs.pop(next(iter(_store.runs)))
             _store.runs[run_id] = _RunBuffer(
                 run_id=run_id,
                 registered_at=registered_at,
@@ -251,21 +234,20 @@ def _is_expected_request_host(raw_host: str) -> bool:
 
 
 def _matches_exact_codex_usage_request(flow: http.HTTPFlow) -> bool:
-    if flow.request.method.upper() != "GET":
-        return False
-    if flow.request.scheme.lower() != "https":
-        return False
-    if flow.request.port != _HTTPS_PORT:
+    if (
+        flow.request.method.upper() != "GET"
+        or flow.request.scheme.lower() != "https"
+        or flow.request.port != _HTTPS_PORT
+        or flow.request.path != _EXPECTED_PATH
+        or bool(flow.request.query)
+    ):
         return False
     trusted_host = flow_metadata.trusted_authority_host(flow.metadata)
     if not trusted_host or trusted_host.lower() != _EXPECTED_HOST:
         return False
     if not _is_expected_request_host(flow.request.host or ""):
         return False
-    pretty_host = (flow.request.pretty_host or "").strip().rstrip(".").lower()
-    if pretty_host != _EXPECTED_HOST:
-        return False
-    if flow.request.path != _EXPECTED_PATH or bool(flow.request.query):
+    if (flow.request.pretty_host or "").strip().rstrip(".").lower() != _EXPECTED_HOST:
         return False
     original_url = flow_metadata.original_url(flow.metadata)
     if not original_url:
@@ -287,12 +269,18 @@ def _matches_exact_codex_usage_request(flow: http.HTTPFlow) -> bool:
     )
 
 
+def _is_blocked_or_errored(flow: http.HTTPFlow) -> bool:
+    return (
+        bool(flow.metadata.get(metadata_keys.FIREWALL_ERROR))
+        or bool(flow.metadata.get(metadata_keys.CONNECTOR_DIAGNOSTIC_SLUG))
+        or flow.metadata.get(metadata_keys.FIREWALL_ACTION) in ("DENY", "BLOCK")
+    )
+
+
 def prepare_flow(flow: http.HTTPFlow, firewall_name: str, sandbox_info: dict) -> None:
     """Attach corroboration tracking when the matched firewall and request are exact."""
     release_flow(flow)
-    if firewall_name != _CODEX_FIREWALL_NAME:
-        return
-    if not _matches_exact_codex_usage_request(flow):
+    if firewall_name != _CODEX_FIREWALL_NAME or not _matches_exact_codex_usage_request(flow):
         return
     binding = _extract_codex_binding(sandbox_info)
     if binding is None:
@@ -304,12 +292,7 @@ def prepare_flow(flow: http.HTTPFlow, firewall_name: str, sandbox_info: dict) ->
 
     with _lock:
         run = _store.runs.get(run_id)
-        if (
-            run is None
-            or not run.retained
-            or run.registered_at != registered_at
-            or run.account_id != account_id
-        ):
+        if run is None or run.registered_at != registered_at or run.account_id != account_id:
             return
 
     flow.metadata[_FLOW_STATE] = _FlowState(
@@ -324,20 +307,15 @@ def confirm_auth_injected(flow: http.HTTPFlow) -> None:
     state = flow.metadata.get(_FLOW_STATE)
     if not isinstance(state, _FlowState):
         return
+    resolved = flow.metadata.get(metadata_keys.AUTH_RESOLVED_SECRETS)
     if (
         not _matches_exact_codex_usage_request(flow)
         or flow.metadata.get(metadata_keys.FIREWALL_NAME) != _CODEX_FIREWALL_NAME
-        or flow.metadata.get(metadata_keys.FIREWALL_ACTION) in ("DENY", "BLOCK")
-        or bool(flow.metadata.get(metadata_keys.FIREWALL_ERROR))
+        or _is_blocked_or_errored(flow)
         or flow.metadata.get(metadata_keys.AUTH_URL_REWRITE) is True
+        or not isinstance(resolved, (list, tuple, set, frozenset))
+        or not _REQUIRED_SECRET_ALIASES.issubset(resolved)
     ):
-        release_flow(flow)
-        return
-    resolved = flow.metadata.get(metadata_keys.AUTH_RESOLVED_SECRETS)
-    if not isinstance(resolved, (list, tuple, set, frozenset)):
-        release_flow(flow)
-        return
-    if not _REQUIRED_SECRET_ALIASES.issubset(resolved):
         release_flow(flow)
         return
     state.auth_injected = True
@@ -347,24 +325,31 @@ def _create_body_decoder(state: _FlowState, headers: http.Headers) -> bool:
     encoding = content_encoding.read_folded(headers)
 
     def feed_decoded(decoded: bytes) -> None:
-        if state.overflowed:
+        if state.body_invalid:
             return
         if len(state.buf) + len(decoded) > MAX_DECODED_BYTES:
-            state.overflowed = True
-            state.buf.clear()
+            state.invalidate_body()
             return
         state.buf.extend(decoded)
 
     decoder = body_decoding.create_stream_decode_session(
         encoding,
         feed_decoded,
-        should_continue=lambda: not state.overflowed,
+        should_continue=lambda: not state.body_invalid,
     )
     if decoder is None:
-        state.body_unverifiable = True
+        state.invalidate_body()
         return False
     state.decoder = decoder
     return True
+
+
+def _finish_decoder(state: _FlowState) -> None:
+    if state.decoder is None or state.body_invalid:
+        return
+    state.decoder.feed(b"")
+    if state.decoder.finish_error() is not None:
+        state.invalidate_body()
 
 
 def response_stream_observer(flow: http.HTTPFlow) -> Callable[[bytes], None] | None:
@@ -372,32 +357,24 @@ def response_stream_observer(flow: http.HTTPFlow) -> Callable[[bytes], None] | N
     state = flow.metadata.get(_FLOW_STATE)
     if not isinstance(state, _FlowState) or not state.auth_injected or flow.response is None:
         return None
-    if (
-        bool(flow.metadata.get(metadata_keys.FIREWALL_ERROR))
-        or bool(flow.metadata.get(metadata_keys.CONNECTOR_DIAGNOSTIC_SLUG))
-        or flow.metadata.get(metadata_keys.FIREWALL_ACTION) in ("DENY", "BLOCK")
-    ):
+    if _is_blocked_or_errored(flow):
         release_flow(flow)
         return None
     if flow.response.status_code != _HTTP_STATUS_OK:
         return None
-    if not _create_body_decoder(state, flow.response.headers):
+    if not _create_body_decoder(state, flow.response.headers) or state.decoder is None:
         return None
 
     decoder = state.decoder
-    if decoder is None:
-        return None
 
     def observe(chunk: bytes) -> None:
-        state.stream_hook_invoked = True
+        state.stream_started = True
         if not chunk:
-            state.stream_eof_seen = True
-        if state.overflowed or state.decode_failed:
+            state.stream_finished = True
+            _finish_decoder(state)
             return
-        decoder.feed(chunk)
-        if not chunk and decoder.finish_error() is not None:
-            state.decode_failed = True
-            state.buf.clear()
+        if not state.body_invalid:
+            decoder.feed(chunk)
 
     return observe
 
@@ -413,32 +390,6 @@ def _strict_object_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
 
 def _reject_constant(_value: str) -> object:
     raise ValueError("non-finite JSON constant")
-
-
-def _check_json_depth(text: str, max_depth: int) -> bool:
-    in_string = False
-    escaped = False
-    depth = 0
-    for ch in text:
-        if in_string:
-            if escaped:
-                escaped = False
-            elif ch == "\\":
-                escaped = True
-            elif ch == '"':
-                in_string = False
-            continue
-        if ch == '"':
-            in_string = True
-        elif ch in ("{", "["):
-            depth += 1
-            if depth > max_depth:
-                return False
-        elif ch in ("}", "]"):
-            depth -= 1
-            if depth < 0:
-                return False
-    return True
 
 
 def _parse_int_bound(value: object, *, minimum: int, maximum: int = MAX_SAFE_INT) -> int:
@@ -505,17 +456,16 @@ def _extract_credits(raw: object) -> dict[str, object] | None:
         return None
     credits_out: dict[str, object] = {"unlimited": unlimited}
     raw_balance = raw.get("balance")
-    if raw_balance is not None:
-        if isinstance(raw_balance, str):
-            trimmed = raw_balance.strip()
-            if _CREDIT_BALANCE_RE.fullmatch(trimmed):
-                numeric = float(trimmed)
-                if math.isfinite(numeric) and numeric >= 0.0:
-                    credits_out["balance"] = numeric + 0.0
-        elif isinstance(raw_balance, (int, float)) and not isinstance(raw_balance, bool):
-            numeric = float(raw_balance)
+    if isinstance(raw_balance, str):
+        trimmed = raw_balance.strip()
+        if _CREDIT_BALANCE_RE.fullmatch(trimmed):
+            numeric = float(trimmed)
             if math.isfinite(numeric) and numeric >= 0.0:
                 credits_out["balance"] = numeric + 0.0
+    elif isinstance(raw_balance, (int, float)) and not isinstance(raw_balance, bool):
+        numeric = float(raw_balance)
+        if math.isfinite(numeric) and numeric >= 0.0:
+            credits_out["balance"] = numeric + 0.0
     return credits_out
 
 
@@ -532,11 +482,8 @@ def _extract_reset_credits_available_count(raw: object) -> int | None:
 
 def _extract_corroborated_body(raw_bytes: bytes) -> dict[str, object] | None:
     try:
-        text = raw_bytes.decode("utf-8")
-        if not _check_json_depth(text, MAX_JSON_DEPTH):
-            return None
         parsed: object = json.loads(
-            text,
+            raw_bytes.decode("utf-8"),
             object_pairs_hook=_strict_object_pairs,
             parse_constant=_reject_constant,
         )
@@ -581,49 +528,26 @@ def finalize_response(flow: http.HTTPFlow) -> None:
         return
 
     try:
-        if (
-            not state.auth_injected
-            or not _matches_exact_codex_usage_request(flow)
-            or flow.response is None
-            or bool(flow.metadata.get(metadata_keys.FIREWALL_ERROR))
-            or bool(flow.metadata.get(metadata_keys.CONNECTOR_DIAGNOSTIC_SLUG))
-            or flow.metadata.get(metadata_keys.FIREWALL_ACTION) in ("DENY", "BLOCK")
-        ):
+        if not state.auth_injected or flow.response is None or _is_blocked_or_errored(flow):
             return
 
         status_code = flow.response.status_code
-        if not isinstance(status_code, int) or isinstance(status_code, bool):
-            return
         if not _HTTP_STATUS_MIN <= status_code <= _HTTP_STATUS_MAX:
             return
 
         extracted_body: dict[str, object] | None = None
-
         if status_code == _HTTP_STATUS_OK:
-            if not state.stream_hook_invoked:
+            if not state.stream_started:
                 raw_content = flow.response.raw_content
-                if raw_content is not None and _create_body_decoder(state, flow.response.headers):
-                    decoder = state.decoder
-                    if decoder is not None:
-                        decoder.feed(raw_content)
-                        decoder.feed(b"")
-                        if decoder.finish_error() is not None:
-                            state.decode_failed = True
-                            state.buf.clear()
-                elif raw_content is None:
-                    state.body_unverifiable = True
-            elif (
-                not state.stream_eof_seen
-                and state.decoder is not None
-                and not state.overflowed
-                and not state.decode_failed
-            ):
-                state.decoder.feed(b"")
-                if state.decoder.finish_error() is not None:
-                    state.decode_failed = True
-                    state.buf.clear()
+                if raw_content is None:
+                    state.invalidate_body()
+                elif _create_body_decoder(state, flow.response.headers) and state.decoder:
+                    state.decoder.feed(raw_content)
+                    _finish_decoder(state)
+            elif not state.stream_finished:
+                _finish_decoder(state)
 
-            if not state.body_unverifiable and not state.overflowed and not state.decode_failed:
+            if not state.body_invalid:
                 extracted_body = _extract_corroborated_body(bytes(state.buf))
 
         observed_at_ms = time.time_ns() // 1_000_000
@@ -631,7 +555,6 @@ def finalize_response(flow: http.HTTPFlow) -> None:
             run = _store.runs.get(state.run_id)
             if (
                 run is None
-                or not run.retained
                 or run.registered_at != state.registered_at
                 or run.account_id != state.account_id
             ):
@@ -660,7 +583,7 @@ def observations(run_id: str, after_seq: int = 0) -> dict[str, object]:
     """Return bounded observations after ``after_seq`` for one registered run."""
     with _lock:
         run = _store.runs.get(run_id)
-        if run is None or not run.retained:
+        if run is None:
             return {"state": "unavailable", "runId": run_id}
         filtered = [obs.to_wire() for obs in run.observations if obs.seq > after_seq]
         return {

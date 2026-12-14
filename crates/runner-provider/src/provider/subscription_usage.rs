@@ -15,18 +15,10 @@ const CLAIM_TIMEOUT: Duration = Duration::from_secs(5);
 const PUBLISH_TIMEOUT: Duration = Duration::from_secs(5);
 const CANCEL_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// Supported provider type for running-sandbox subscription usage reads.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
-pub enum SubscriptionUsageProviderType {
-    #[serde(rename = "codex-oauth-token")]
-    CodexOauthToken,
-}
-
 /// Request body for `POST /api/runners/runs/:runId/subscription-usage/claim`.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClaimSubscriptionUsageRequest {
-    pub provider_type: SubscriptionUsageProviderType,
     pub account_id: Uuid,
 }
 
@@ -42,12 +34,9 @@ pub enum ClaimSubscriptionUsageResponse {
     },
     #[serde(rename_all = "camelCase")]
     Skip {
-        reason: String,
         next_check_at_ms: u64,
     },
-    Stop {
-        reason: String,
-    },
+    Stop {},
 }
 
 /// Terminal outcome for `POST /api/runners/runs/:runId/subscription-usage/publish`.
@@ -74,7 +63,6 @@ pub struct HostObservationPayload {
 #[serde(rename_all = "camelCase")]
 pub struct PublishSubscriptionUsageRequest {
     pub read_id: Uuid,
-    pub provider_type: SubscriptionUsageProviderType,
     pub account_id: Uuid,
     pub outcome: PublishSubscriptionUsageOutcome,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -85,8 +73,6 @@ pub struct PublishSubscriptionUsageRequest {
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PublishSubscriptionUsageResponse {
-    pub published: bool,
-    pub reason: String,
     pub next_check_at_ms: u64,
 }
 
@@ -151,55 +137,58 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn claim_decodes_collect_skip_stop_and_rollout_404_405_fallback() {
+    async fn claim_decodes_collect_skip_and_stop_responses() {
         let server = MockServer::start_async().await;
         let handle = test_handle(&server);
         let run_id = RunId::new_v4();
         let account_id = Uuid::new_v4();
         let read_id = Uuid::new_v4();
         let claim_path = format!("/api/runners/runs/{run_id}/subscription-usage/claim");
-        let req = ClaimSubscriptionUsageRequest {
-            provider_type: SubscriptionUsageProviderType::CodexOauthToken,
-            account_id,
-        };
+        let req = ClaimSubscriptionUsageRequest { account_id };
 
-        let mock = server
-            .mock_async(|when, then| {
-                when.method(POST)
-                    .path(&claim_path)
-                    .header("authorization", "Bearer vm0_official_test");
-                then.status(200).json_body(serde_json::json!({
+        for (body, expected) in [
+            (
+                serde_json::json!({
                     "action": "collect",
                     "readId": read_id,
                     "timeoutMs": 15000,
                     "expiresAtMs": 1_800_000_000_000_u64
-                }));
-            })
-            .await;
-        assert_eq!(
-            handle.claim(run_id, &req).await.unwrap(),
-            ClaimSubscriptionUsageResponse::Collect {
-                read_id,
-                timeout_ms: 15_000,
-                expires_at_ms: 1_800_000_000_000,
-            }
-        );
-        mock.delete_async().await;
-
-        for status in [404, 405] {
-            let fallback_mock = server
+                }),
+                ClaimSubscriptionUsageResponse::Collect {
+                    read_id,
+                    timeout_ms: 15_000,
+                    expires_at_ms: 1_800_000_000_000,
+                },
+            ),
+            (
+                serde_json::json!({
+                    "action": "skip",
+                    "reason": "fresh",
+                    "nextCheckAtMs": 1_800_000_300_000_u64
+                }),
+                ClaimSubscriptionUsageResponse::Skip {
+                    next_check_at_ms: 1_800_000_300_000,
+                },
+            ),
+            (
+                serde_json::json!({
+                    "action": "stop",
+                    "reason": "feature_disabled"
+                }),
+                ClaimSubscriptionUsageResponse::Stop {},
+            ),
+        ] {
+            let mock = server
                 .mock_async(|when, then| {
-                    when.method(POST).path(&claim_path);
-                    then.status(status);
+                    when.method(POST)
+                        .path(&claim_path)
+                        .header("authorization", "Bearer vm0_official_test")
+                        .json_body(serde_json::json!({ "accountId": account_id }));
+                    then.status(200).json_body(body);
                 })
                 .await;
-            assert_eq!(
-                handle.claim(run_id, &req).await.unwrap(),
-                ClaimSubscriptionUsageResponse::Stop {
-                    reason: "unsupported".to_string(),
-                }
-            );
-            fallback_mock.delete_async().await;
+            assert_eq!(handle.claim(run_id, &req).await.unwrap(), expected);
+            mock.delete_async().await;
         }
     }
 
@@ -219,12 +208,10 @@ mod tests {
                     .header("authorization", "Bearer vm0_official_test")
                     .json_body(serde_json::json!({
                         "readId": read_id,
-                        "providerType": "codex-oauth-token",
                         "accountId": account_id,
                         "outcome": "cancelled"
                     }));
                 then.status(200).json_body(serde_json::json!({
-                    "published": false,
                     "reason": "cancelled",
                     "nextCheckAtMs": 1_800_000_060_000_u64
                 }));
@@ -236,7 +223,6 @@ mod tests {
                 run_id,
                 &PublishSubscriptionUsageRequest {
                     read_id,
-                    provider_type: SubscriptionUsageProviderType::CodexOauthToken,
                     account_id,
                     outcome: PublishSubscriptionUsageOutcome::Cancelled,
                     host_observation: None,
@@ -247,8 +233,6 @@ mod tests {
         assert_eq!(
             response,
             PublishSubscriptionUsageResponse {
-                published: false,
-                reason: "cancelled".to_string(),
                 next_check_at_ms: 1_800_000_060_000,
             }
         );

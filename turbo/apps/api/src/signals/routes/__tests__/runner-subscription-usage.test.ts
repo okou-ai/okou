@@ -8,6 +8,7 @@ import {
 import {
   runnersSubscriptionUsageContract,
   type RunnerSubscriptionUsageHostObservation,
+  type RunnerSubscriptionUsagePublishRequest,
 } from "@okouai/api-contracts/contracts/runners";
 import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -79,6 +80,103 @@ function officialRunnerHeaders() {
 
 function app() {
   return setupApp({ context, routes });
+}
+
+async function claimUsage(runId: string, accountId: string) {
+  const res = await accept(
+    app()(runnersSubscriptionUsageContract).claim({
+      headers: officialRunnerHeaders(),
+      params: { runId },
+      body: { accountId },
+    }),
+    [200],
+  );
+  return res.body;
+}
+
+async function claimCollect(runId: string, accountId: string) {
+  const body = await claimUsage(runId, accountId);
+  expect(body.action).toBe("collect");
+  if (body.action !== "collect") {
+    throw new Error(`Expected collect, got ${body.action}`);
+  }
+  return body;
+}
+
+async function publishUsage(
+  runId: string,
+  body: RunnerSubscriptionUsagePublishRequest,
+) {
+  const res = await accept(
+    app()(runnersSubscriptionUsageContract).publish({
+      headers: officialRunnerHeaders(),
+      params: { runId },
+      body,
+    }),
+    [200],
+  );
+  return res.body;
+}
+
+async function listSubscription(actor: ApiTestUser, accountId: string) {
+  mocks.clerk.session(actor.userId, actor.orgId, "org:admin");
+  const listed = await accept(
+    app()(thirdPartySubscriptionsMainContract).list({ headers: userHeaders }),
+    [200],
+  );
+  return listed.body.subscriptions.find((sub) => {
+    return sub.id === accountId;
+  });
+}
+
+function completedEphemeralTaskResponse(
+  taskId: string,
+  options: { readonly usedPercent: number; readonly availableCount: number },
+) {
+  return HttpResponse.json({
+    taskId,
+    status: "completed",
+    exitCode: 0,
+    stdout: JSON.stringify({
+      provider: "codex",
+      status: "ok",
+      snapshot: {
+        planType: "pro",
+        usage: {
+          fiveHour: {
+            usedPercent: options.usedPercent,
+            remainingPercent: 100 - options.usedPercent,
+            resetAt: new Date(now() + 3_600_000).toISOString(),
+            windowSeconds: FIVE_HOURS,
+          },
+          weekly: null,
+        },
+        credits: { balance: 10, unlimited: false },
+        resetCredits: {
+          availableCount: options.availableCount,
+          nextExpiresAt: null,
+          detailsStatus: "fetched",
+        },
+      },
+      failure: null,
+    }),
+    stderr: "",
+    stdoutTruncated: false,
+    stderrTruncated: false,
+    files: [],
+    egress: {
+      requests: [
+        {
+          host: "chatgpt.com",
+          method: "GET",
+          path: "/backend-api/wham/usage",
+          status: 200,
+        },
+      ],
+      requestsTruncated: false,
+      deniedCount: 0,
+    },
+  });
 }
 
 function registerRunCleanup(actor: ApiTestUser, tokens: Map<string, string>) {
@@ -226,6 +324,30 @@ async function setupCodexRunEnvironment(options: {
   };
 }
 
+async function createCodexAccount(actor: ApiTestUser, accountId: string) {
+  return await runsApi.createPersonalModelProvider(actor, {
+    type: "codex-oauth-token",
+    authMethod: "auth_json",
+    secrets: {
+      CODEX_AUTH_JSON: makeCodexAuthJson({ accountId }),
+    },
+  });
+}
+
+async function launchCodexRun(
+  actor: ApiTestUser,
+  tokens: Map<string, string>,
+  prompt: string,
+) {
+  const launched = await chat.sendAndLaunch(actor, {
+    prompt,
+    model: "gpt-6-sol",
+  });
+  const execution = await runsApi.executionInput(launched.runId);
+  tokens.set(launched.runId, execution.sandboxToken);
+  return { runId: launched.runId, execution };
+}
+
 describe("Runner running-sandbox Codex subscription usage routes", () => {
   afterEach(() => {
     clearMockNow();
@@ -241,50 +363,27 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
         enableSandboxUsage: false,
       });
 
-      const accountA = await runsApi.createPersonalModelProvider(actor, {
-        type: "codex-oauth-token",
-        authMethod: "auth_json",
-        secrets: {
-          CODEX_AUTH_JSON: makeCodexAuthJson({
-            accountId: "ws-account-a",
-          }),
-        },
-      });
-      const launched = await chat.sendAndLaunch(actor, {
-        prompt: "Run on Codex Account A",
-        model: "gpt-6-sol",
-      });
-      const execution = await runsApi.executionInput(launched.runId);
-      tokens.set(launched.runId, execution.sandboxToken);
-
-      const subApi = app()(runnersSubscriptionUsageContract);
+      const accountA = await createCodexAccount(actor, "ws-account-a");
+      const { runId, execution } = await launchCodexRun(
+        actor,
+        tokens,
+        "Run on Codex Account A",
+      );
 
       // Non-Official Runner auth is rejected.
       await accept(
-        subApi.claim({
+        app()(runnersSubscriptionUsageContract).claim({
           headers: { authorization: "Bearer not-official" },
-          params: { runId: launched.runId },
-          body: {
-            providerType: "codex-oauth-token",
-            accountId: accountA.providerId,
-          },
+          params: { runId },
+          body: { accountId: accountA.providerId },
         }),
         [401, 403],
       );
 
       // Feature switch disabled stops the claim cleanly.
-      const disabledClaim = await accept(
-        subApi.claim({
-          headers: officialRunnerHeaders(),
-          params: { runId: launched.runId },
-          body: {
-            providerType: "codex-oauth-token",
-            accountId: accountA.providerId,
-          },
-        }),
-        [200],
-      );
-      expect(disabledClaim.body).toStrictEqual({
+      await expect(
+        claimUsage(runId, accountA.providerId),
+      ).resolves.toStrictEqual({
         action: "stop",
         reason: "feature_disabled",
       });
@@ -308,81 +407,37 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
       );
 
       // Run bound to Account A cannot claim for Account B even though B is now default.
-      const wrongAccountClaim = await accept(
-        subApi.claim({
-          headers: officialRunnerHeaders(),
-          params: { runId: launched.runId },
-          body: {
-            providerType: "codex-oauth-token",
-            accountId: accountBId,
-          },
-        }),
-        [200],
-      );
-      expect(wrongAccountClaim.body).toStrictEqual({
+      await expect(claimUsage(runId, accountBId)).resolves.toStrictEqual({
         action: "stop",
         reason: "account_mismatch",
       });
 
       // Run bound to Account A still claims & publishes strictly for Account A.
-      const claimA = await accept(
-        subApi.claim({
-          headers: officialRunnerHeaders(),
-          params: { runId: launched.runId },
-          body: {
-            providerType: "codex-oauth-token",
-            accountId: accountA.providerId,
-          },
+      const claimA = await claimCollect(runId, accountA.providerId);
+      const pubA = await publishUsage(runId, {
+        readId: claimA.readId,
+        accountId: accountA.providerId,
+        outcome: "collected",
+        hostObservation: makeHostObservation({
+          baseMs: now(),
+          planType: "plus",
+          fiveHourUsed: 33,
         }),
-        [200],
-      );
-      expect(claimA.body.action).toBe("collect");
-      if (claimA.body.action !== "collect") {
-        throw new Error("Expected collect action");
-      }
-      const hostObservation = makeHostObservation({
-        baseMs: now(),
-        planType: "plus",
-        fiveHourUsed: 33,
       });
-      const pubA = await accept(
-        subApi.publish({
-          headers: officialRunnerHeaders(),
-          params: { runId: launched.runId },
-          body: {
-            readId: claimA.body.readId,
-            providerType: "codex-oauth-token",
-            accountId: accountA.providerId,
-            outcome: "collected",
-            hostObservation,
-          },
-        }),
-        [200],
-      );
-      expect(pubA.body.published).toBeTruthy();
-      expect(pubA.body.reason).toBe("published");
+      expect(pubA.reason).toBe("published");
 
       // After the Run completes, further claims stop with run_inactive.
       await webhooks.requestAgentComplete(
-        { runId: launched.runId, exitCode: 0 },
+        { runId, exitCode: 0 },
         { authorization: `Bearer ${execution.sandboxToken}` },
         [200],
       );
-      tokens.delete(launched.runId);
+      tokens.delete(runId);
       await flushWaitUntilForTest();
 
-      const inactiveClaim = await accept(
-        subApi.claim({
-          headers: officialRunnerHeaders(),
-          params: { runId: launched.runId },
-          body: {
-            providerType: "codex-oauth-token",
-            accountId: accountA.providerId,
-          },
-        }),
-        [200],
-      );
-      expect(inactiveClaim.body).toStrictEqual({
+      await expect(
+        claimUsage(runId, accountA.providerId),
+      ).resolves.toStrictEqual({
         action: "stop",
         reason: "run_inactive",
       });
@@ -413,149 +468,77 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
         }),
       );
 
-      const account = await runsApi.createPersonalModelProvider(actor, {
-        type: "codex-oauth-token",
-        authMethod: "auth_json",
-        secrets: {
-          CODEX_AUTH_JSON: makeCodexAuthJson({
-            accountId: "ws-shared-lease",
-          }),
-        },
-      });
+      const account = await createCodexAccount(actor, "ws-shared-lease");
       // Reset counts after initial connect-time attempt so we assert zero
       // EphemeralTask / direct reads during the Run and post-Run list read.
       ephemeralCalls = 0;
       directCalls = 0;
-      const run1 = await chat.sendAndLaunch(actor, {
-        prompt: "First concurrent Codex run",
-        model: "gpt-6-sol",
-      });
-      const exec1 = await runsApi.executionInput(run1.runId);
-      tokens.set(run1.runId, exec1.sandboxToken);
+      const run1 = await launchCodexRun(
+        actor,
+        tokens,
+        "First concurrent Codex run",
+      );
       expect(
-        exec1.featureFlags?.[FeatureSwitchKey.SandboxSubscriptionUsage],
+        run1.execution.featureFlags?.[
+          FeatureSwitchKey.SandboxSubscriptionUsage
+        ],
       ).toBeTruthy();
 
-      const run2 = await chat.sendAndLaunch(actor, {
-        prompt: "Second concurrent Codex run",
-        model: "gpt-6-sol",
-      });
-      const exec2 = await runsApi.executionInput(run2.runId);
-      tokens.set(run2.runId, exec2.sandboxToken);
-
-      const subApi = app()(runnersSubscriptionUsageContract);
-
-      // Run 1 claims the single account lease.
-      const claim1 = await accept(
-        subApi.claim({
-          headers: officialRunnerHeaders(),
-          params: { runId: run1.runId },
-          body: {
-            providerType: "codex-oauth-token",
-            accountId: account.providerId,
-          },
-        }),
-        [200],
+      const run2 = await launchCodexRun(
+        actor,
+        tokens,
+        "Second concurrent Codex run",
       );
-      expect(claim1.body.action).toBe("collect");
-      if (claim1.body.action !== "collect") {
-        throw new Error("Expected collect for run1");
-      }
 
-      // Run 2 overlapping on the same account skips with in_progress.
-      const claim2 = await accept(
-        subApi.claim({
-          headers: officialRunnerHeaders(),
-          params: { runId: run2.runId },
-          body: {
-            providerType: "codex-oauth-token",
-            accountId: account.providerId,
-          },
-        }),
-        [200],
-      );
-      expect(claim2.body).toMatchObject({
+      // Run 1 claims the single account lease; overlapping Run 2 skips with in_progress.
+      const claim1 = await claimCollect(run1.runId, account.providerId);
+      await expect(
+        claimUsage(run2.runId, account.providerId),
+      ).resolves.toMatchObject({
         action: "skip",
         reason: "in_progress",
       });
 
       // Run 1 publishes host-observed usage.
-      const hostObservation = makeHostObservation({
-        baseMs: now(),
-        planType: "pro",
-        fiveHourUsed: 45,
-        weeklyUsed: 20,
-        balance: 18.5,
-        availableCount: 2,
-      });
-      const published = await accept(
-        subApi.publish({
-          headers: officialRunnerHeaders(),
-          params: { runId: run1.runId },
-          body: {
-            readId: claim1.body.readId,
-            providerType: "codex-oauth-token",
-            accountId: account.providerId,
-            outcome: "collected",
-            hostObservation,
-          },
+      const published = await publishUsage(run1.runId, {
+        readId: claim1.readId,
+        accountId: account.providerId,
+        outcome: "collected",
+        hostObservation: makeHostObservation({
+          baseMs: now(),
+          planType: "pro",
+          fiveHourUsed: 45,
+          weeklyUsed: 20,
+          balance: 18.5,
+          availableCount: 2,
         }),
-        [200],
-      );
-      expect(published.body.published).toBeTruthy();
-      expect(published.body.reason).toBe("published");
-      expect(published.body.nextCheckAtMs).toBeGreaterThanOrEqual(
+      });
+      expect(published.reason).toBe("published");
+      expect(published.nextCheckAtMs).toBeGreaterThanOrEqual(
         start + FIVE_MINUTES_MS,
       );
 
       // Subsequent list reads get the fresh snapshot with 0 EphemeralTasks and 0 direct reads.
-      mocks.clerk.session(actor.userId, actor.orgId, "org:admin");
-      const listed = await accept(
-        app()(thirdPartySubscriptionsMainContract).list({
-          headers: userHeaders,
-        }),
-        [200],
-      );
+      const item = await listSubscription(actor, account.providerId);
       expect(ephemeralCalls).toBe(0);
       expect(directCalls).toBe(0);
-      const item = listed.body.subscriptions.find((sub) => {
-        return sub.id === account.providerId;
-      });
       expect(item?.planType).toBe("pro");
       expect(item?.subscriptionUsage?.fiveHour?.usedPercent).toBe(45);
       expect(item?.subscriptionResetCredits).toBe(2);
 
       // Before TTL expires, claiming again skips as fresh.
-      const freshSkip = await accept(
-        subApi.claim({
-          headers: officialRunnerHeaders(),
-          params: { runId: run1.runId },
-          body: {
-            providerType: "codex-oauth-token",
-            accountId: account.providerId,
-          },
-        }),
-        [200],
-      );
-      expect(freshSkip.body).toMatchObject({
+      await expect(
+        claimUsage(run1.runId, account.providerId),
+      ).resolves.toMatchObject({
         action: "skip",
         reason: "fresh",
       });
 
       // Advancing past TTL on a long Run allows another claim.
       mockNow(start + FIVE_MINUTES_MS + 1000);
-      const nextClaim = await accept(
-        subApi.claim({
-          headers: officialRunnerHeaders(),
-          params: { runId: run1.runId },
-          body: {
-            providerType: "codex-oauth-token",
-            accountId: account.providerId,
-          },
-        }),
-        [200],
+      expect((await claimUsage(run1.runId, account.providerId)).action).toBe(
+        "collect",
       );
-      expect(nextClaim.body.action).toBe("collect");
     },
   );
 
@@ -600,116 +583,51 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
         }),
       );
 
-      const account = await runsApi.createPersonalModelProvider(actor, {
-        type: "codex-oauth-token",
-        authMethod: "auth_json",
-        secrets: {
-          CODEX_AUTH_JSON: makeCodexAuthJson({
-            accountId: "ws-host-only",
-          }),
-        },
-      });
+      const account = await createCodexAccount(actor, "ws-host-only");
       // Seed durable planType="team", credits=25, resetCredits={availableCount:3, nextExpiresAt}.
-      mocks.clerk.session(actor.userId, actor.orgId, "org:admin");
-      const seeded = await accept(
-        app()(thirdPartySubscriptionsMainContract).list({
-          headers: userHeaders,
-        }),
-        [200],
-      );
-      const seededSub = seeded.body.subscriptions.find((sub) => {
-        return sub.id === account.providerId;
-      });
+      const seededSub = await listSubscription(actor, account.providerId);
       expect(seededSub?.planType).toBe("team");
       expect(seededSub?.subscriptionResetCredits).toBe(3);
       expect(seededSub?.subscriptionResetCreditsNextExpiresAt).toBe(
         initialExpiryIso,
       );
 
-      const launched = await chat.sendAndLaunch(actor, {
-        prompt: "Host observation run",
-        model: "gpt-6-sol",
-      });
-      const execution = await runsApi.executionInput(launched.runId);
-      tokens.set(launched.runId, execution.sandboxToken);
-      const subApi = app()(runnersSubscriptionUsageContract);
+      const { runId } = await launchCodexRun(
+        actor,
+        tokens,
+        "Host observation run",
+      );
       directAvailable = false;
 
-      async function claimFresh(atMs: number) {
+      async function claimAt(atMs: number) {
         mockNow(atMs);
-        const res = await accept(
-          subApi.claim({
-            headers: officialRunnerHeaders(),
-            params: { runId: launched.runId },
-            body: {
-              providerType: "codex-oauth-token",
-              accountId: account.providerId,
-            },
-          }),
-          [200],
-        );
-        expect(res.body.action).toBe("collect");
-        if (res.body.action !== "collect") {
-          throw new Error(`Expected collect, got ${res.body.action}`);
-        }
-        return res.body.readId;
+        return (await claimCollect(runId, account.providerId)).readId;
       }
 
       // 1. Missing host observation fails closed without writing cache.
       let t = start + 121_000;
-      const readMissing = await claimFresh(t);
-      const missingRes = await accept(
-        subApi.publish({
-          headers: officialRunnerHeaders(),
-          params: { runId: launched.runId },
-          body: {
-            readId: readMissing,
-            providerType: "codex-oauth-token",
-            accountId: account.providerId,
-            outcome: "collected",
-            hostObservation: null,
-          },
-        }),
-        [200],
-      );
-      expect(missingRes.body.published).toBeFalsy();
-      expect(missingRes.body.reason).toBe("missing_observation");
+      const missingRes = await publishUsage(runId, {
+        readId: await claimAt(t),
+        accountId: account.providerId,
+        outcome: "collected",
+        hostObservation: null,
+      });
+      expect(missingRes.reason).toBe("missing_observation");
 
       // 2. HTTP 200 without verified body fails closed (no display-only write)
       //    and preserves seeded plan/credits/resetCredits untouched.
       t += 61_000;
-      const readUnverified = await claimFresh(t);
-      const unverifiedRes = await accept(
-        subApi.publish({
-          headers: officialRunnerHeaders(),
-          params: { runId: launched.runId },
-          body: {
-            readId: readUnverified,
-            providerType: "codex-oauth-token",
-            accountId: account.providerId,
-            outcome: "collected",
-            hostObservation: {
-              observedAtMs: t,
-              httpStatus: 200,
-            },
-          },
-        }),
-        [200],
-      );
-      expect(unverifiedRes.body.published).toBeFalsy();
-      expect(unverifiedRes.body.reason).toBe("missing_observation");
+      const unverifiedRes = await publishUsage(runId, {
+        readId: await claimAt(t),
+        accountId: account.providerId,
+        outcome: "collected",
+        hostObservation: { observedAtMs: t, httpStatus: 200 },
+      });
+      expect(unverifiedRes.reason).toBe("missing_observation");
 
-      mocks.clerk.session(actor.userId, actor.orgId, "org:admin");
-      const afterUnverified = await accept(
-        app()(thirdPartySubscriptionsMainContract).list({
-          headers: userHeaders,
-        }),
-        [200],
-      );
-      const subAfterUnverified = afterUnverified.body.subscriptions.find(
-        (sub) => {
-          return sub.id === account.providerId;
-        },
+      const subAfterUnverified = await listSubscription(
+        actor,
+        account.providerId,
       );
       expect(subAfterUnverified?.planType).toBe("team");
       expect(subAfterUnverified?.subscriptionCredits).toStrictEqual({
@@ -724,38 +642,22 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
       // 3. Host-observed body with availableCount>0 updates windows/plan/credits
       //    while preserving live future reset-credit expiry.
       t += 61_000;
-      const readPreserve = await claimFresh(t);
-      const preserveRes = await accept(
-        subApi.publish({
-          headers: officialRunnerHeaders(),
-          params: { runId: launched.runId },
-          body: {
-            readId: readPreserve,
-            providerType: "codex-oauth-token",
-            accountId: account.providerId,
-            outcome: "collected",
-            hostObservation: makeHostObservation({
-              baseMs: t,
-              planType: "pro",
-              fiveHourUsed: 65,
-              availableCount: 2,
-            }),
-          },
+      const preserveRes = await publishUsage(runId, {
+        readId: await claimAt(t),
+        accountId: account.providerId,
+        outcome: "collected",
+        hostObservation: makeHostObservation({
+          baseMs: t,
+          planType: "pro",
+          fiveHourUsed: 65,
+          availableCount: 2,
         }),
-        [200],
-      );
-      expect(preserveRes.body.published).toBeTruthy();
-      expect(preserveRes.body.reason).toBe("published");
-      mocks.clerk.session(actor.userId, actor.orgId, "org:admin");
-      const afterPreserve = await accept(
-        app()(thirdPartySubscriptionsMainContract).list({
-          headers: userHeaders,
-        }),
-        [200],
-      );
-      const subAfterPreserve = afterPreserve.body.subscriptions.find((sub) => {
-        return sub.id === account.providerId;
       });
+      expect(preserveRes.reason).toBe("published");
+      const subAfterPreserve = await listSubscription(
+        actor,
+        account.providerId,
+      );
       expect(subAfterPreserve?.planType).toBe("pro");
       expect(subAfterPreserve?.subscriptionUsage?.fiveHour?.usedPercent).toBe(
         65,
@@ -767,96 +669,44 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
 
       // 4. Host-observed availableCount === 0 clears stale reset-credit expiry.
       t += FIVE_MINUTES_MS + 1000;
-      const readZero = await claimFresh(t);
-      const zeroRes = await accept(
-        subApi.publish({
-          headers: officialRunnerHeaders(),
-          params: { runId: launched.runId },
-          body: {
-            readId: readZero,
-            providerType: "codex-oauth-token",
-            accountId: account.providerId,
-            outcome: "collected",
-            hostObservation: makeHostObservation({
-              baseMs: t,
-              planType: "pro",
-              fiveHourUsed: 75,
-              availableCount: 0,
-            }),
-          },
+      const zeroRes = await publishUsage(runId, {
+        readId: await claimAt(t),
+        accountId: account.providerId,
+        outcome: "collected",
+        hostObservation: makeHostObservation({
+          baseMs: t,
+          planType: "pro",
+          fiveHourUsed: 75,
+          availableCount: 0,
         }),
-        [200],
-      );
-      expect(zeroRes.body.published).toBeTruthy();
-      mocks.clerk.session(actor.userId, actor.orgId, "org:admin");
-      const afterZero = await accept(
-        app()(thirdPartySubscriptionsMainContract).list({
-          headers: userHeaders,
-        }),
-        [200],
-      );
-      const subAfterZero = afterZero.body.subscriptions.find((sub) => {
-        return sub.id === account.providerId;
       });
+      expect(zeroRes.reason).toBe("published");
+      const subAfterZero = await listSubscription(actor, account.providerId);
       expect(subAfterZero?.subscriptionResetCredits).toBe(0);
       expect(subAfterZero?.subscriptionResetCreditsNextExpiresAt).toBeNull();
 
       // 5. Failed outcome without host-observed 401 does NOT enter auth cooldown.
       t += FIVE_MINUTES_MS + 1000;
-      const readFailed500 = await claimFresh(t);
-      const failed500Res = await accept(
-        subApi.publish({
-          headers: officialRunnerHeaders(),
-          params: { runId: launched.runId },
-          body: {
-            readId: readFailed500,
-            providerType: "codex-oauth-token",
-            accountId: account.providerId,
-            outcome: "failed",
-            hostObservation: {
-              observedAtMs: t,
-              httpStatus: 500,
-            },
-          },
-        }),
-        [200],
-      );
-      expect(failed500Res.body.reason).toBe("failed");
+      const failed500Res = await publishUsage(runId, {
+        readId: await claimAt(t),
+        accountId: account.providerId,
+        outcome: "failed",
+        hostObservation: { observedAtMs: t, httpStatus: 500 },
+      });
+      expect(failed500Res.reason).toBe("failed");
 
       // 6. Host-observed 401 enters auth cooldown.
       t += 61_000;
-      const readHost401 = await claimFresh(t);
-      const host401Res = await accept(
-        subApi.publish({
-          headers: officialRunnerHeaders(),
-          params: { runId: launched.runId },
-          body: {
-            readId: readHost401,
-            providerType: "codex-oauth-token",
-            accountId: account.providerId,
-            outcome: "failed",
-            hostObservation: {
-              observedAtMs: t,
-              httpStatus: 401,
-            },
-          },
-        }),
-        [200],
-      );
-      expect(host401Res.body.reason).toBe("auth_rejected");
-
-      const cooldownClaim = await accept(
-        subApi.claim({
-          headers: officialRunnerHeaders(),
-          params: { runId: launched.runId },
-          body: {
-            providerType: "codex-oauth-token",
-            accountId: account.providerId,
-          },
-        }),
-        [200],
-      );
-      expect(cooldownClaim.body).toMatchObject({
+      const host401Res = await publishUsage(runId, {
+        readId: await claimAt(t),
+        accountId: account.providerId,
+        outcome: "failed",
+        hostObservation: { observedAtMs: t, httpStatus: 401 },
+      });
+      expect(host401Res.reason).toBe("auth_rejected");
+      await expect(
+        claimUsage(runId, account.providerId),
+      ).resolves.toMatchObject({
         action: "skip",
         reason: "cooldown",
       });
@@ -880,169 +730,47 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
         http.post(ephemeralUrl, async ({ request }) => {
           ephemeralCalls += 1;
           const body = (await request.json()) as { readonly taskId: string };
-          return HttpResponse.json({
-            taskId: body.taskId,
-            status: "completed",
-            exitCode: 0,
-            stdout: JSON.stringify({
-              provider: "codex",
-              status: "ok",
-              snapshot: {
-                planType: "pro",
-                usage: {
-                  fiveHour: {
-                    usedPercent: 12,
-                    remainingPercent: 88,
-                    resetAt: new Date(now() + 3_600_000).toISOString(),
-                    windowSeconds: FIVE_HOURS,
-                  },
-                  weekly: null,
-                },
-                credits: { balance: 10, unlimited: false },
-                resetCredits: {
-                  availableCount: 1,
-                  nextExpiresAt: null,
-                  detailsStatus: "fetched",
-                },
-              },
-              failure: null,
-            }),
-            stderr: "",
-            stdoutTruncated: false,
-            stderrTruncated: false,
-            files: [],
-            egress: {
-              requests: [
-                {
-                  host: "chatgpt.com",
-                  method: "GET",
-                  path: "/backend-api/wham/usage",
-                  status: 200,
-                },
-              ],
-              requestsTruncated: false,
-              deniedCount: 0,
-            },
+          return completedEphemeralTaskResponse(body.taskId, {
+            usedPercent: 12,
+            availableCount: 1,
           });
         }),
       );
 
-      const account = await runsApi.createPersonalModelProvider(actor, {
-        type: "codex-oauth-token",
-        authMethod: "auth_json",
-        secrets: {
-          CODEX_AUTH_JSON: makeCodexAuthJson({
-            accountId: "ws-lifecycle",
-          }),
-        },
-      });
-      const launched = await chat.sendAndLaunch(actor, {
-        prompt: "Lifecycle run",
-        model: "gpt-6-sol",
-      });
-      const execution = await runsApi.executionInput(launched.runId);
-      tokens.set(launched.runId, execution.sandboxToken);
-      const subApi = app()(runnersSubscriptionUsageContract);
+      const account = await createCodexAccount(actor, "ws-lifecycle");
+      const { runId } = await launchCodexRun(actor, tokens, "Lifecycle run");
 
       // Move past connect-time ephemeral refresh TTL so the first claim collects.
       mockNow(start + FIVE_MINUTES_MS + 1000);
 
-      // 1. Cancellation release immediately frees the lease.
-      const claimCancel = await accept(
-        subApi.claim({
-          headers: officialRunnerHeaders(),
-          params: { runId: launched.runId },
-          body: {
-            providerType: "codex-oauth-token",
-            accountId: account.providerId,
-          },
-        }),
-        [200],
-      );
-      expect(claimCancel.body.action).toBe("collect");
-      if (claimCancel.body.action !== "collect") {
-        throw new Error("Expected collect");
-      }
-      const cancelled = await accept(
-        subApi.publish({
-          headers: officialRunnerHeaders(),
-          params: { runId: launched.runId },
-          body: {
-            readId: claimCancel.body.readId,
-            providerType: "codex-oauth-token",
-            accountId: account.providerId,
-            outcome: "cancelled",
-          },
-        }),
-        [200],
-      );
-      expect(cancelled.body.published).toBeFalsy();
-      expect(cancelled.body.reason).toBe("cancelled");
+      // 1. Cancellation release immediately frees the lease; replay is rejected.
+      const claimCancel = await claimCollect(runId, account.providerId);
+      const cancelled = await publishUsage(runId, {
+        readId: claimCancel.readId,
+        accountId: account.providerId,
+        outcome: "cancelled",
+      });
+      expect(cancelled.reason).toBe("cancelled");
 
-      // Replaying cancelled readId is rejected.
-      const replayCancel = await accept(
-        subApi.publish({
-          headers: officialRunnerHeaders(),
-          params: { runId: launched.runId },
-          body: {
-            readId: claimCancel.body.readId,
-            providerType: "codex-oauth-token",
-            accountId: account.providerId,
-            outcome: "cancelled",
-          },
-        }),
-        [200],
-      );
-      expect(replayCancel.body.reason).toBe("claim_not_owned");
+      const replayCancel = await publishUsage(runId, {
+        readId: claimCancel.readId,
+        accountId: account.providerId,
+        outcome: "cancelled",
+      });
+      expect(replayCancel.reason).toBe("claim_not_owned");
 
       // 2. Lease expiry allows takeover and rejects expired publish.
-      const claimExpire = await accept(
-        subApi.claim({
-          headers: officialRunnerHeaders(),
-          params: { runId: launched.runId },
-          body: {
-            providerType: "codex-oauth-token",
-            accountId: account.providerId,
-          },
-        }),
-        [200],
-      );
-      expect(claimExpire.body.action).toBe("collect");
-      if (claimExpire.body.action !== "collect") {
-        throw new Error("Expected collect");
-      }
-      mockNow(claimExpire.body.expiresAtMs + 1000);
-      const claimAfterExpire = await accept(
-        subApi.claim({
-          headers: officialRunnerHeaders(),
-          params: { runId: launched.runId },
-          body: {
-            providerType: "codex-oauth-token",
-            accountId: account.providerId,
-          },
-        }),
-        [200],
-      );
-      expect(claimAfterExpire.body.action).toBe("collect");
-      const expiredPublish = await accept(
-        subApi.publish({
-          headers: officialRunnerHeaders(),
-          params: { runId: launched.runId },
-          body: {
-            readId: claimExpire.body.readId,
-            providerType: "codex-oauth-token",
-            accountId: account.providerId,
-            outcome: "cancelled",
-          },
-        }),
-        [200],
-      );
-      expect(expiredPublish.body.reason).toBe("claim_not_owned");
+      const claimExpire = await claimCollect(runId, account.providerId);
+      mockNow(claimExpire.expiresAtMs + 1000);
+      const claimAfterExpire = await claimCollect(runId, account.providerId);
+      const expiredPublish = await publishUsage(runId, {
+        readId: claimExpire.readId,
+        accountId: account.providerId,
+        outcome: "cancelled",
+      });
+      expect(expiredPublish.reason).toBe("claim_not_owned");
 
       // 3. Reconnecting credentials invalidates the in-flight claim (grant change).
-      if (claimAfterExpire.body.action !== "collect") {
-        throw new Error("Expected collect");
-      }
       mocks.clerk.session(actor.userId, actor.orgId, "org:admin");
       await accept(
         app()(personalModelProvidersMainContract).upsert({
@@ -1059,43 +787,24 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
         }),
         [200, 201],
       );
-      const staleGrantObservation = makeHostObservation({
-        baseMs: now(),
-        fiveHourUsed: 90,
-      });
-      const staleGrantPublish = await accept(
-        subApi.publish({
-          headers: officialRunnerHeaders(),
-          params: { runId: launched.runId },
-          body: {
-            readId: claimAfterExpire.body.readId,
-            providerType: "codex-oauth-token",
-            accountId: account.providerId,
-            outcome: "collected",
-            hostObservation: staleGrantObservation,
-          },
+      const staleGrantPublish = await publishUsage(runId, {
+        readId: claimAfterExpire.readId,
+        accountId: account.providerId,
+        outcome: "collected",
+        hostObservation: makeHostObservation({
+          baseMs: now(),
+          fiveHourUsed: 90,
         }),
-        [200],
-      );
-      expect(staleGrantPublish.body.published).toBeFalsy();
-      expect(staleGrantPublish.body.reason).toBe("claim_not_owned");
+      });
+      expect(staleGrantPublish.reason).toBe("claim_not_owned");
 
       // 4. Disabling _sandboxSubscriptionUsage immediately rolls back to isolated EphemeralTask reads.
       await setFeatureSwitches(actor, {
         [FeatureSwitchKey.SandboxSubscriptionUsage]: false,
       });
-      const rolledBackClaim = await accept(
-        subApi.claim({
-          headers: officialRunnerHeaders(),
-          params: { runId: launched.runId },
-          body: {
-            providerType: "codex-oauth-token",
-            accountId: account.providerId,
-          },
-        }),
-        [200],
-      );
-      expect(rolledBackClaim.body).toStrictEqual({
+      await expect(
+        claimUsage(runId, account.providerId),
+      ).resolves.toStrictEqual({
         action: "stop",
         reason: "feature_disabled",
       });
@@ -1103,17 +812,8 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
       ephemeralCalls = 0;
       mockNow(now() + FIVE_MINUTES_MS + 1000);
       await refreshRunnerHeartbeat();
-      mocks.clerk.session(actor.userId, actor.orgId, "org:admin");
-      const listed = await accept(
-        app()(thirdPartySubscriptionsMainContract).list({
-          headers: userHeaders,
-        }),
-        [200],
-      );
+      const item = await listSubscription(actor, account.providerId);
       expect(ephemeralCalls).toBe(1);
-      const item = listed.body.subscriptions.find((sub) => {
-        return sub.id === account.providerId;
-      });
       expect(item?.subscriptionUsage?.fiveHour?.usedPercent).toBe(12);
     },
   );
@@ -1135,128 +835,56 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
         http.post(ephemeralUrl, async ({ request }) => {
           ephemeralCalls += 1;
           const body = (await request.json()) as { readonly taskId: string };
-          return HttpResponse.json({
-            taskId: body.taskId,
-            status: "completed",
-            exitCode: 0,
-            stdout: JSON.stringify({
-              provider: "codex",
-              status: "ok",
-              snapshot: {
-                planType: "pro",
-                usage: {
-                  fiveHour: {
-                    usedPercent: 100,
-                    remainingPercent: 0,
-                    resetAt: new Date(now() + 3_600_000).toISOString(),
-                    windowSeconds: FIVE_HOURS,
-                  },
-                  weekly: null,
-                },
-                credits: { balance: 10, unlimited: false },
-                resetCredits: {
-                  availableCount: 2,
-                  nextExpiresAt: null,
-                  detailsStatus: "fetched",
-                },
-              },
-              failure: null,
-            }),
-            stderr: "",
-            stdoutTruncated: false,
-            stderrTruncated: false,
-            files: [],
-            egress: {
-              requests: [
-                {
-                  host: "chatgpt.com",
-                  method: "GET",
-                  path: "/backend-api/wham/usage",
-                  status: 200,
-                },
-              ],
-              requestsTruncated: false,
-              deniedCount: 0,
-            },
+          return completedEphemeralTaskResponse(body.taskId, {
+            usedPercent: 100,
+            availableCount: 2,
           });
         }),
       );
 
-      const account = await runsApi.createPersonalModelProvider(actor, {
-        type: "codex-oauth-token",
-        authMethod: "auth_json",
-        secrets: {
-          CODEX_AUTH_JSON: makeCodexAuthJson({
-            accountId: `ws-terminal-race-${outcome}`,
-          }),
-        },
-      });
-      const launched = await chat.sendAndLaunch(actor, {
-        prompt: "Terminal race run",
-        model: "gpt-6-sol",
-      });
-      const execution = await runsApi.executionInput(launched.runId);
-      tokens.set(launched.runId, execution.sandboxToken);
-      const subApi = app()(runnersSubscriptionUsageContract);
+      const account = await createCodexAccount(
+        actor,
+        `ws-terminal-race-${outcome}`,
+      );
+      const { runId, execution } = await launchCodexRun(
+        actor,
+        tokens,
+        "Terminal race run",
+      );
 
       // Expire the connect-time cache so the running sandbox claims a live read.
       mockNow(start + FIVE_MINUTES_MS + 1000);
       await refreshRunnerHeartbeat();
-
-      // Claim an in-flight read while the Run is running.
-      const claimBeforeEnd = await accept(
-        subApi.claim({
-          headers: officialRunnerHeaders(),
-          params: { runId: launched.runId },
-          body: {
-            providerType: "codex-oauth-token",
-            accountId: account.providerId,
-          },
-        }),
-        [200],
-      );
-      expect(claimBeforeEnd.body.action).toBe("collect");
-      if (claimBeforeEnd.body.action !== "collect") {
-        throw new Error("Expected collect");
-      }
+      const claimBeforeEnd = await claimCollect(runId, account.providerId);
 
       // Run terminates (e.g. usage_limit failure) and deletes active_agent_runs
       // before Runner publishes the in-flight attempt or teardown cancellation.
       await webhooks.requestAgentComplete(
-        { runId: launched.runId, exitCode: 1 },
+        { runId, exitCode: 1 },
         { authorization: `Bearer ${execution.sandboxToken}` },
         [200],
       );
-      tokens.delete(launched.runId);
+      tokens.delete(runId);
 
-      const postEndObservation = makeHostObservation({
-        baseMs: now(),
-        fiveHourUsed: 100,
-      });
-      const postEndPublish = await accept(
-        subApi.publish({
-          headers: officialRunnerHeaders(),
-          params: { runId: launched.runId },
-          body:
-            outcome === "cancelled"
-              ? {
-                  readId: claimBeforeEnd.body.readId,
-                  providerType: "codex-oauth-token",
-                  accountId: account.providerId,
-                  outcome: "cancelled",
-                }
-              : {
-                  readId: claimBeforeEnd.body.readId,
-                  providerType: "codex-oauth-token",
-                  accountId: account.providerId,
-                  outcome: "collected",
-                  hostObservation: postEndObservation,
-                },
-        }),
-        [200],
+      const postEndPublish = await publishUsage(
+        runId,
+        outcome === "cancelled"
+          ? {
+              readId: claimBeforeEnd.readId,
+              accountId: account.providerId,
+              outcome: "cancelled",
+            }
+          : {
+              readId: claimBeforeEnd.readId,
+              accountId: account.providerId,
+              outcome: "collected",
+              hostObservation: makeHostObservation({
+                baseMs: now(),
+                fiveHourUsed: 100,
+              }),
+            },
       );
-      expect(postEndPublish.body.published).toBeFalsy();
-      expect(postEndPublish.body.reason).toBe(
+      expect(postEndPublish.reason).toBe(
         outcome === "cancelled" ? "cancelled" : "run_inactive",
       );
 
@@ -1319,37 +947,20 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
         }),
       );
 
-      const account = await runsApi.createPersonalModelProvider(actor, {
-        type: "codex-oauth-token",
-        authMethod: "auth_json",
-        secrets: {
-          CODEX_AUTH_JSON: makeCodexAuthJson({ accountId: "ws-meta-only" }),
-        },
-      });
-      mocks.clerk.session(actor.userId, actor.orgId, "org:admin");
-      const seeded = await accept(
-        app()(thirdPartySubscriptionsMainContract).list({
-          headers: userHeaders,
-        }),
-        [200],
-      );
-      expect(
-        seeded.body.subscriptions.find((sub) => {
-          return sub.id === account.providerId;
-        }),
-      ).toMatchObject({
+      const account = await createCodexAccount(actor, "ws-meta-only");
+      await expect(
+        listSubscription(actor, account.providerId),
+      ).resolves.toMatchObject({
         subscriptionCredits: { unlimited: false, balance: 25 },
         subscriptionResetCredits: 3,
         subscriptionResetCreditsNextExpiresAt: futureExpiry,
       });
 
-      const launched = await chat.sendAndLaunch(actor, {
-        prompt: "Metadata-only host observation run",
-        model: "gpt-6-sol",
-      });
-      const execution = await runsApi.executionInput(launched.runId);
-      tokens.set(launched.runId, execution.sandboxToken);
-      const subApi = app()(runnersSubscriptionUsageContract);
+      const { runId } = await launchCodexRun(
+        actor,
+        tokens,
+        "Metadata-only host observation run",
+      );
       directAvailable = false;
 
       async function claimAndPublishMetadataOnly(
@@ -1363,56 +974,25 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
         },
       ) {
         mockNow(atMs);
-        const claimed = await accept(
-          subApi.claim({
-            headers: officialRunnerHeaders(),
-            params: { runId: launched.runId },
+        const claimed = await claimCollect(runId, account.providerId);
+        const published = await publishUsage(runId, {
+          readId: claimed.readId,
+          accountId: account.providerId,
+          outcome: "collected",
+          hostObservation: {
+            observedAtMs: atMs,
+            httpStatus: 200,
             body: {
-              providerType: "codex-oauth-token",
-              accountId: account.providerId,
+              planType: "pro",
+              primaryWindow: null,
+              secondaryWindow: null,
+              credits: fields.credits,
+              resetCreditsAvailableCount: fields.availableCount,
             },
-          }),
-          [200],
-        );
-        expect(claimed.body.action).toBe("collect");
-        if (claimed.body.action !== "collect") {
-          throw new Error(`Expected collect, got ${claimed.body.action}`);
-        }
-        const published = await accept(
-          subApi.publish({
-            headers: officialRunnerHeaders(),
-            params: { runId: launched.runId },
-            body: {
-              readId: claimed.body.readId,
-              providerType: "codex-oauth-token",
-              accountId: account.providerId,
-              outcome: "collected",
-              hostObservation: {
-                observedAtMs: atMs,
-                httpStatus: 200,
-                body: {
-                  planType: "pro",
-                  primaryWindow: null,
-                  secondaryWindow: null,
-                  credits: fields.credits,
-                  resetCreditsAvailableCount: fields.availableCount,
-                },
-              },
-            },
-          }),
-          [200],
-        );
-        expect(published.body.published).toBeTruthy();
-        mocks.clerk.session(actor.userId, actor.orgId, "org:admin");
-        const listed = await accept(
-          app()(thirdPartySubscriptionsMainContract).list({
-            headers: userHeaders,
-          }),
-          [200],
-        );
-        return listed.body.subscriptions.find((sub) => {
-          return sub.id === account.providerId;
+          },
         });
+        expect(published.reason).toBe("published");
+        return await listSubscription(actor, account.providerId);
       }
 
       // 1. Metadata-only publish with credits + resetCredits > 0 updates both

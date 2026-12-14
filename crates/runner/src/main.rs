@@ -42,8 +42,8 @@ mod addon_inventory_tests;
 // Source-observation API shared by the current-assignment usage composer.
 // (no-op Runner release marker refreshed for production delivery at 2026-11-06T21:06:45+08:00)
 pub use proxy::{
-    CoverageReason, MitmRunUsage, MitmSubscriptionUsageHandle, MitmUsageHandle,
-    RunUsageObservation, RunUsageSnapshot, TokenTotals,
+    CoverageReason, MitmRunUsage, MitmUsageHandle, RunUsageObservation, RunUsageSnapshot,
+    TokenTotals,
 };
 
 use std::path::Path;
