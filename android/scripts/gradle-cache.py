@@ -1,0 +1,153 @@
+"""Restore or publish the shared Android dependency archive on Linux CI.
+
+Run from the checkout with the workflow's Android cache settings and step-only
+AWS credentials. A miss allows conditional creation, an older seed allows
+conditional refresh. Other transfer failures leave Gradle online and skip writes.
+"""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+HOME = Path(os.environ.get("GRADLE_USER_HOME", Path.home() / ".gradle"))
+MODULES = Path("caches/modules-2")
+DISTS = Path("wrapper/dists")
+MAX_ARCHIVE = 1024**3
+MAX_EXPANDED = 2 * MAX_ARCHIVE
+
+
+def digest(path):
+    with path.open("rb") as source:
+        return hashlib.file_digest(source, "sha256").hexdigest()
+
+
+def transfer(operation, *args):
+    account = os.environ["R2_ACCOUNT_ID"]
+    if not re.fullmatch("[a-f0-9]{32}", account):
+        raise ValueError("invalid account")
+    wrapper = digest(Path("android/gradle/wrapper/gradle-wrapper.properties"))
+    platform = f"{os.environ['RUNNER_OS']}-{os.environ['RUNNER_ARCH']}"
+    key = f"android-gradle-dependencies/v1/{platform}/{wrapper}/dependencies.tar.zst"
+    result = subprocess.run(
+        ["aws", "s3api", operation, "--region", "auto", "--output", "json",
+         "--endpoint-url", f"https://{account}.r2.cloudflarestorage.com",
+         "--bucket", os.environ["ANDROID_GRADLE_R2_BUCKET"], "--key", key,
+         "--cli-connect-timeout", "4", "--cli-read-timeout", "15", *args],
+        env=dict(os.environ, AWS_MAX_ATTEMPTS="1", AWS_EC2_METADATA_DISABLED="true",
+                 AWS_REQUEST_CHECKSUM_CALCULATION="WHEN_REQUIRED",
+                 AWS_RESPONSE_CHECKSUM_VALIDATION="WHEN_REQUIRED"),
+        capture_output=True, timeout=45,
+    )
+    if operation == "get-object" and result.returncode and b"NoSuchKey" in result.stderr:
+        return None
+    result.check_returncode()
+    return json.loads(result.stdout)
+
+
+def unpack(archive, stage):
+    # Install only complete, verified downloads. Never extract links or honor
+    # archive ownership, device nodes or modes beyond the executable bit.
+    remaining = MAX_EXPANDED
+    with subprocess.Popen(["zstd", "-qdc", archive], stdout=subprocess.PIPE) as decoder:
+        try:
+            with tarfile.open(fileobj=decoder.stdout, mode="r|") as entries:
+                for member in entries:
+                    path = Path(member.name)
+                    if member.isdir():
+                        continue
+                    if (not member.isfile() or path.is_absolute() or ".." in path.parts
+                            or member.size > remaining or path.name.endswith((".lock", ".lck"))
+                            or path.name == "gc.properties"):
+                        raise ValueError("invalid archive entry")
+                    if not (path.is_relative_to(DISTS) or path.is_relative_to(MODULES / "files-2.1")
+                            or (path.is_relative_to(MODULES) and len(path.parts) >= 4
+                                and path.parts[2].startswith("metadata-"))):
+                        raise ValueError("unexpected cache path")
+                    remaining -= member.size
+                    target = stage / path
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    with entries.extractfile(member) as source, target.open("xb") as output:
+                        shutil.copyfileobj(source, output)
+                    if member.mode & 0o111:
+                        target.chmod(0o755)
+            # Consume tar padding so zstd also verifies its frame checksum.
+            if decoder.stdout.read(10241).strip(b"\0") or decoder.stdout.read(1) or decoder.wait():
+                raise ValueError("invalid compressed archive")
+        finally:
+            decoder.stdout.close()
+    for root in (MODULES, DISTS):
+        if not (stage / root).is_dir() or (HOME / root).exists():
+            raise ValueError("missing or occupied cache directory")
+        (HOME / root).parent.mkdir(parents=True, exist_ok=True)
+    for root in (MODULES, DISTS):
+        (stage / root).rename(HOME / root)
+
+
+def refresh_if(etag):
+    if etag != "missing" and not re.fullmatch('"[a-f0-9]{32}"', etag):
+        raise ValueError("invalid entity tag")
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+        print(f"refresh={etag}", file=output)
+
+
+def restore(archive, inputs):
+    result = transfer("get-object", "--range", f"bytes=0-{MAX_ARCHIVE}", archive)
+    if result is None:
+        refresh_if("missing")
+        print("Android dependencies: no R2 seed")
+        return
+    metadata = result["Metadata"]
+    try:
+        if archive.stat().st_size > MAX_ARCHIVE or digest(archive) != metadata.get("sha256"):
+            raise ValueError("invalid archive")
+        unpack(archive, archive.parent)
+    except (ValueError, tarfile.TarError, OSError):
+        refresh_if(result["ETag"])
+        raise
+    if metadata.get("inputs") != inputs:
+        refresh_if(result["ETag"])
+        print("Android dependencies: compatible R2 hit")
+    else:
+        print("Android dependencies: exact R2 hit")
+
+
+def publish(archive, inputs):
+    if (os.environ["GITHUB_EVENT_NAME"], os.environ["GITHUB_REF"], os.environ["SHARD_INDEX"]) != (
+        "push", "refs/heads/main", "0"
+    ):
+        raise ValueError("unauthorized publisher")
+    previous = os.environ["REFRESH"]
+    condition = ("--if-none-match", "*") if previous == "missing" else ("--if-match", previous)
+    roots = [DISTS, MODULES / "files-2.1", *[p.relative_to(HOME) for p in (HOME / MODULES).glob("metadata-*")]]
+    if len(roots) < 3 or not all((HOME / p).is_dir() for p in roots):
+        raise ValueError("incomplete cache")
+    subprocess.run(
+        ["tar", "--zstd", "--hard-dereference", "--exclude=*.lck", "--exclude=*.lock",
+         "--exclude=gc.properties", "-cf", archive, *roots],
+        cwd=HOME, check=True, timeout=45,
+    )
+    if archive.stat().st_size > MAX_ARCHIVE:
+        raise ValueError("archive too large")
+    transfer("put-object", *condition, "--body", archive,
+             "--metadata", f"inputs={inputs},sha256={digest(archive)}")
+    print("Android dependencies: published R2 seed")
+
+
+if __name__ == "__main__":
+    operation = {"restore": restore, "publish": publish}[sys.argv[1]]
+    try:
+        if not os.getenv("AWS_ACCESS_KEY_ID") or not os.getenv("AWS_SECRET_ACCESS_KEY"):
+            raise ValueError("credentials unavailable")
+        HOME.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=HOME) as temp:
+            operation(Path(temp) / "cache.tar.zst", os.environ["GRADLE_INPUTS"])
+    except (OSError, KeyError, ValueError, tarfile.TarError, subprocess.SubprocessError) as error:
+        # AWS and archive errors can contain private request or entry data.
+        print(f"::warning::Android dependency cache {operation.__name__} skipped ({type(error).__name__})")

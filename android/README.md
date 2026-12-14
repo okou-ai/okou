@@ -652,6 +652,41 @@ before adding exported components, deep links or external Intent handling.
 The validation workflow builds and tests the application; it does not publish
 releases or configure FCM credentials.
 
+### Gradle dependency cache
+
+Android validation, screenshot capture and both APK workflows share the Wrapper,
+Maven files and metadata. The Wrapper properties and runner platform determine
+compatibility. Gradle resolves missing dependencies online after a build script
+edit. Only instrumentation shard 0 on a successful main push can refresh the
+archive. Task outputs, local Gradle properties, APKs and signing material stay
+out of it.
+
+To enable private R2 storage, an administrator must configure the following
+before setting the bucket variable. The archive contains executable plugins and
+the unpacked Wrapper used by production, so restrict writes at the bucket and
+GitHub environment boundaries.
+
+1. Create a dedicated private R2 bucket for Android dependencies. Restrict
+   each token to that bucket. Set the repository variable
+   `ANDROID_GRADLE_R2_ACCOUNT_ID` and repository secrets
+   `ANDROID_GRADLE_R2_READ_KEY_ID` and `ANDROID_GRADLE_R2_READ_SECRET`
+   using an Object Read Only token.
+2. Restrict the `android-gradle-cache` GitHub environment to the `main` branch
+   only (no tags). Set `ANDROID_GRADLE_R2_WRITE_KEY_ID` and
+   `ANDROID_GRADLE_R2_WRITE_SECRET` there only, using an Object Read & Write
+   token. Keep the production user-storage credentials separate.
+3. Set repository variable `ANDROID_GRADLE_R2_BUCKET` to the dedicated bucket
+   name. Check that the next selected main push publishes a seed, then verify
+   an exact hit and a compatible hit on a dependency edit. Compare restore
+   time, runner minutes and gate P50/P90 on comparable revisions. Track a
+   median restore target of 10 seconds.
+
+With R2 enabled, missing credentials, rejected archives or unavailable storage
+leave Gradle to download dependencies normally. Conditional writes preserve a
+concurrent winner. Clear the bucket variable to return to GitHub Actions cache.
+Run `python3 android/scripts/gradle-cache.test.py` from the repository root
+with GNU tar and zstd to check the transfer contract without credentials.
+
 ## GitHub Releases
 
 Release Please manages the independent `android` component through

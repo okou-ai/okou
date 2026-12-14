@@ -6,6 +6,7 @@ import gzip
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -90,23 +91,52 @@ manual_workflow = json.loads(subprocess.check_output(
     ['yq', '-o=json', '.', str(root / '.github/workflows/android-release-apk.yml')], text=True))
 manual_job = manual_workflow['jobs']['build-release-apk']
 
-# A path or pin mismatch changes the Actions cache version even when the key matches.
+# Readers share one active provider and never inherit the production storage aliases.
+writer_gate = "matrix.shard == 0 && github.event_name == 'push' && github.ref == 'refs/heads/main'"
+bucket = "vars.ANDROID_GRADLE_R2_BUCKET"
+r2_readers = []
 restores = []
 for consumer in (android['build-test'], android['build'], android['instrumentation'],
                  android['release-smoke'], screenshots, job, manual_job):
     setup, = (step for step in consumer['steps'] if step.get('uses', '').startswith('gradle/actions/setup-gradle@'))
     assert setup['with']['cache-provider'] == 'external'
     restore, = (step for step in consumer['steps'] if step.get('uses', '').startswith('actions/cache/restore@'))
+    assert restore['if'] == f"{bucket} == ''"
+    prefix = restore['with']['restore-keys']
+    assert restore['with']['key'].startswith(prefix) and 'gradle-wrapper.properties' in prefix
     restores.append((restore['uses'], restore['with']))
+    reader, = (s for s in consumer['steps'] if 'ANDROID_GRADLE_R2_READ_SECRET' in str(s))
+    assert f"{bucket} != ''" in reader['if']
+    assert reader['continue-on-error']
+    assert reader['env']['ANDROID_GRADLE_R2_BUCKET'] == '${{ vars.ANDROID_GRADLE_R2_BUCKET }}'
+    assert reader['env']['R2_ACCOUNT_ID'] == '${{ vars.ANDROID_GRADLE_R2_ACCOUNT_ID }}'
+    assert reader['env']['AWS_ACCESS_KEY_ID'] == '${{ secrets.ANDROID_GRADLE_R2_READ_KEY_ID }}'
+    assert reader['env']['AWS_SECRET_ACCESS_KEY'] == '${{ secrets.ANDROID_GRADLE_R2_READ_SECRET }}'
+    r2_readers.append(reader['env']['GRADLE_INPUTS'])
+    if consumer is screenshots:
+        assert reader['env']['CACHE_DRIVER'] == '${{ github.workflow_sha }}'
+    elif consumer is not manual_job and consumer is not job:
+        assert 'github.event.pull_request.base.sha' in reader['env']['CACHE_DRIVER']
+        assert 'github.event.merge_group.base_sha' in reader['env']['CACHE_DRIVER']
+        assert "github.event.pull_request.head.repo.full_name == github.repository" in reader['if']
+        assert "dependabot[bot]" in reader['if']
+    writers = [s for s in consumer['steps'] if 'ANDROID_GRADLE_R2_WRITE_' in str(s)]
     saves = [step for step in consumer['steps'] if step.get('uses', '').startswith('actions/cache/save@')]
     if consumer is android['instrumentation']:
         save, = saves
         assert save['with']['path'] == restore['with']['path']
         assert save['with']['key'] == '${{ steps.' + restore['id'] + '.outputs.cache-primary-key }}'
-        assert "matrix.shard == 0 && github.event_name == 'push' && github.ref == 'refs/heads/main'" in save['if']
+        assert writer_gate in save['if'] and restore['if'] in save['if']
+        writer, = writers
+        assert writer_gate in writer['if'] and f"{bucket} != ''" in writer['if']
+        assert writer['env']['GRADLE_INPUTS'] == reader['env']['GRADLE_INPUTS']
+        assert writer['env']['REFRESH'] == '${{ steps.gradle-r2.outputs.refresh }}'
+        assert writer['continue-on-error']
+        assert 'android-gradle-cache' in consumer['environment']['name']
     else:
-        assert not saves
+        assert not saves and not writers
 assert all(spec == restores[0] for spec in restores)
+assert len(set(r2_readers)) == 1
 action = json.loads(subprocess.check_output(
     ['yq', '-o=json', '.', str(root / '.github/actions/detect-release/action.yml')], text=True))
 classify = action['runs']['steps'][0]['run']
@@ -585,8 +615,18 @@ else:
 
     manual_serialized = json.dumps(manual_workflow)
     for forbidden in ('gh release', 'publish-android-update.py', 'archive-android-mapping.py',
-                      'R2_', 'slackapi/slack-github-action'):
+                      'slackapi/slack-github-action'):
         assert forbidden not in manual_serialized, f'Manual APK workflow must not reference {forbidden}'
+
+    # The manual APK may only read the dedicated dependency bucket. Never give
+    # it the production update credentials or the cache publisher's token.
+    assert set(re.findall(r'\b(?:vars|secrets)\.\w*R2_\w+', manual_serialized)) == {
+        'vars.ANDROID_GRADLE_R2_BUCKET', 'vars.ANDROID_GRADLE_R2_ACCOUNT_ID',
+        'secrets.ANDROID_GRADLE_R2_READ_KEY_ID', 'secrets.ANDROID_GRADLE_R2_READ_SECRET',
+    }
+    for step in manual_steps:
+        if step.get('id') != 'gradle-r2':
+            assert 'secrets.ANDROID_GRADLE_R2_' not in json.dumps(step)
 
     # Exercise manual unshallow + build identity + fail-closed DSN + Sentry upload + summary steps.
     with tempfile.TemporaryDirectory() as manual_temp:
@@ -697,3 +737,4 @@ else:
 print('Android release selection, publication and failure propagation: ok')
 PY
 python3 "$root/.github/scripts/tests/android-update-publication.test.py"
+python3 "$root/android/scripts/gradle-cache.test.py"
