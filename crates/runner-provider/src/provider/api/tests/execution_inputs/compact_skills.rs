@@ -53,6 +53,46 @@ fn compact_and_literal_inputs_produce_identical_mounts_and_signed_urls() {
 }
 
 #[test]
+fn empty_compact_lists_still_require_a_valid_download_prefix() {
+    let mut skills = fixture()["compact"].take();
+    skills["entries"] = json!([]);
+    let empty = decode_execution_publication(&publication(json!([]))).unwrap();
+    assert_eq!(
+        decode_execution_publication(&publication(skills.clone()))
+            .unwrap()
+            .storage_manifest,
+        empty.storage_manifest
+    );
+    for prefix in [
+        "http://example.test/bundles/v1/",
+        "https://user:private-secret@example.test/bundles/v1/",
+        "example.test/bundles/v1/",
+    ] {
+        skills["prefix"] = json!(prefix);
+        assert_eq!(
+            decode_execution_publication(&publication(skills.clone())).unwrap_err(),
+            "Invalid startup inputs"
+        );
+    }
+}
+
+#[test]
+fn signature_text_in_a_query_value_is_preserved_verbatim() {
+    let mut sample = fixture();
+    let skills = &mut sample["compact"];
+    let extra = "&note=keep-X-Amz-Signature=example%2f%26";
+    skills["suffix"] = json!(skills["suffix"].as_str().unwrap().to_owned() + extra);
+    let context = decode_execution_publication(&publication(skills.take())).unwrap();
+    let original = sample["literal"][0]["bundle"]["downloadUrl"]
+        .as_str()
+        .unwrap();
+    assert_eq!(
+        context.storage_manifest.unwrap().storages[0].archive_url,
+        format!("{original}{extra}")
+    );
+}
+
+#[test]
 fn malformed_compact_entries_and_fragments_fail_without_echoing_input() {
     let skills = fixture()["compact"].take();
     for (path, value) in [
@@ -67,6 +107,11 @@ fn malformed_compact_entries_and_fragments_fail_without_echoing_input() {
         ("/entries/0/2", json!("A".repeat(86))), // missing padding
         ("/entries/0/2", json!("A".repeat(85) + "B==")), // nonzero trailing bits
         ("/prefix", json!("https://example.test/?key=/bundles/v1/")),
+        ("/prefix", json!("https://bundles/v1/")),
+        ("/prefix", json!("https:///bundles/v1/")),
+        ("/prefix", json!("https:///bucket/bundles/v1/")),
+        ("/prefix", json!("https:/example.test/bundles/v1/")),
+        ("/prefix", json!(r"https://example.test\bucket/bundles/v1/")),
         ("/prefix", json!("https://example.test/\n/bundles/v1/")),
         ("/between", json!(".tar.gz?X-Amz-Date=private-secret")),
         (
@@ -75,6 +120,12 @@ fn malformed_compact_entries_and_fragments_fail_without_echoing_input() {
         ),
         ("/suffix", json!("extra&X-Amz-SignedHeaders=host")),
         ("/suffix", json!("&X-Amz-Signature=private-secret")),
+        ("/suffix", json!("&%58-Amz-Signature=private-secret")),
+        (
+            "/between",
+            json!(".tar.gz?X-Amz-Signature&X-Amz-Signature="),
+        ),
+        ("/suffix", json!("&note=%2G")),
         ("/suffix", json!("&key=#private-secret")),
     ] {
         let mut invalid = skills.clone();

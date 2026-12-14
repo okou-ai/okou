@@ -1,6 +1,6 @@
 //! Read both literal Skill arrays and dispatches sharing signed URL fragments.
 
-use super::{BundleReference, NamedSkillBundle};
+use super::{BundleReference, NamedSkillBundle, is_bundle_url};
 use api_contracts::generated::constants::runners::DISPATCH_MAX_BODY_BYTES;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::de::value::{MapAccessDeserializer, SeqAccessDeserializer};
@@ -49,30 +49,70 @@ struct CompactSkills<'a> {
 #[derive(Deserialize)]
 struct CompactSkill<'a>(String, u64, #[serde(borrow)] Cow<'a, str>);
 
+// URL parsers can strip control characters or tolerate incomplete escapes.
+// The shared fragments must already be valid on the wire.
+fn valid_fragment(text: &str) -> bool {
+    let mut bytes = text.bytes();
+    while let Some(byte) = bytes.next() {
+        if byte == b'%' {
+            if !(0..2).all(|_| bytes.next().is_some_and(|b| b.is_ascii_hexdigit())) {
+                return false;
+            }
+        } else if !byte.is_ascii_graphic() || matches!(byte, b'#' | b'\\') {
+            return false;
+        }
+    }
+    true
+}
+
 impl CompactSkills<'_> {
+    fn valid_fragments(&self) -> bool {
+        // Require an explicit authority before the bundle path. Otherwise
+        // "https://bundles/v1/" would use "bundles" as the host.
+        let Some(location) = self
+            .prefix
+            .split_once(':')
+            .and_then(|(_, rest)| rest.strip_prefix("//"))
+        else {
+            return false;
+        };
+        if location.starts_with('/')
+            || !location.ends_with("/bundles/v1/")
+            || self.prefix.contains('?')
+        {
+            return false;
+        }
+        // Nonempty lists pass through the usual per-bundle URL checks.
+        if self.entries.is_empty() && !is_bundle_url(&self.prefix) {
+            return false;
+        }
+        let Some(before) = self
+            .between
+            .strip_prefix(".tar.gz?")
+            .and_then(|query| query.strip_suffix("&X-Amz-Signature="))
+        else {
+            return false;
+        };
+        // Inspect decoded keys only. Preserve the original bytes when joining.
+        (self.suffix.is_empty() || self.suffix.starts_with('&'))
+            && valid_fragment(&self.prefix)
+            && valid_fragment(&self.between)
+            && valid_fragment(&self.suffix)
+            && url::form_urlencoded::parse(before.as_bytes())
+                .chain(url::form_urlencoded::parse(self.suffix.as_bytes()))
+                .all(|(key, _)| key != "X-Amz-Signature")
+    }
+
     fn expand<E: Error>(self) -> Result<Vec<NamedSkillBundle>, E> {
+        if !self.valid_fragments() {
+            return Err(E::custom("invalid Skill URL fragments"));
+        }
         let Self {
             prefix,
             between,
             suffix,
             entries,
         } = self;
-
-        // Keep both substitutions in their signed slots. URL parsers can
-        // silently strip control characters, changing the signed bytes.
-        if !prefix.ends_with("/bundles/v1/")
-            || prefix.contains('?')
-            || !between.starts_with(".tar.gz?")
-            || !between.ends_with("&X-Amz-Signature=")
-            || between.matches("X-Amz-Signature=").count() != 1
-            || !(suffix.is_empty() || suffix.starts_with('&'))
-            || suffix.contains("X-Amz-Signature=")
-            || [&prefix, &between, &suffix]
-                .iter()
-                .any(|s| s.bytes().any(|b| !b.is_ascii_graphic() || b == b'#'))
-        {
-            return Err(E::custom("invalid Skill URL fragments"));
-        }
 
         // The ingress limit covers each fragment only once. Bound all new
         // strings before copying: URL (two hex values) plus the digest itself.

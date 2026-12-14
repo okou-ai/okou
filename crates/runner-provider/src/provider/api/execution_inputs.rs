@@ -140,6 +140,15 @@ impl TemplateBundle {
     }
 }
 
+fn is_bundle_url(value: &str) -> bool {
+    url::Url::parse(value).is_ok_and(|url| {
+        url.scheme() == "https"
+            && url.host_str().is_some()
+            && url.username().is_empty()
+            && url.password().is_none()
+    })
+}
+
 impl BundleReference {
     fn storage(
         self,
@@ -167,12 +176,7 @@ impl BundleReference {
         {
             return Err("Invalid content bundle identity or size".into());
         }
-        let url = url::Url::parse(&self.download_url).map_err(|_| "Invalid content bundle URL")?;
-        if url.scheme() != "https"
-            || url.host_str().is_none()
-            || !url.username().is_empty()
-            || url.password().is_some()
-        {
+        if !is_bundle_url(&self.download_url) {
             return Err("Invalid content bundle URL".into());
         }
         Ok(StorageEntry {
