@@ -4,6 +4,7 @@ import ai.okou.android.TestChatComposerService
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.BrowserAuthorizationRequest
+import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.chat.BrowserAuthorizationModel.ApprovalState
 import ai.okou.android.chat.BrowserAuthorizationModel.Entry
 import androidx.lifecycle.ViewModelStore
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -120,28 +122,85 @@ internal class BrowserAuthorizationModelTest {
     }
 
     @Test
-    fun prerequisiteLostTransitionsToUnavailableAndIgnoresHistoryReceipts() = runTest {
+    fun prerequisiteLostDuringFollowupRetryTransitionsToUnavailableAndIgnoresHistoryReceipts() =
+        runTest {
+            val request = ConversationWorkspaceRequest.Browser("token", thread, "Continue")
+            val history = MutableStateFlow(ConversationUiState())
+            var disabled = false
+            var sends = 0
+            val service =
+                fakeService(
+                    read = {
+                        BrowserAuthorizationRequest(
+                            id = browserId,
+                            chatThreadId = thread,
+                            expiresAt = "2026-12-08T01:00:00Z",
+                            completedAt = "2026-12-08T00:00:00Z",
+                            cloudBrowserEnabled = !disabled,
+                        )
+                    },
+                )
+            val composer =
+                object : ChatComposerService by TestChatComposerService() {
+                    override suspend fun observeInput(threadId: String, eventId: String) =
+                        InputObservation(threadId, eventId, null)
+
+                    override suspend fun sendInput(request: SendRequestVariant1): Nothing {
+                        sends++
+                        disabled = true
+                        throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0)
+                    }
+                }
+            withModel(service = service, composer = composer, history = history) { model ->
+                model.activate(request)
+                runCurrent()
+                assertEquals(
+                    Entry(ApprovalState.Authorized, browserId, FollowupState.Ready),
+                    model.state.value[request],
+                )
+
+                model.allow(request)
+                advanceUntilIdle()
+                assertEquals(1, sends)
+                assertEquals(ApprovalState.Unavailable, model.state.value[request]?.approval)
+                assertEquals(FollowupState.Idle, model.state.value[request]?.followup)
+
+                history.value = historyWithInput(thread, browserId, FollowupDelivery.Sent)
+                assertEquals(ApprovalState.Unavailable, model.observe(request).first().approval)
+            }
+        }
+
+    @Test
+    fun externalApprovalContinuePreflightFailureReportsReadFailedWithoutSending() = runTest {
         val request = ConversationWorkspaceRequest.Browser("token", thread, "Continue")
-        val history = MutableStateFlow(ConversationUiState())
-        var disabled = false
+        var failRead = false
+        var allowWrites = 0
+        var sendWrites = 0
         val service =
             fakeService(
                 read = {
+                    if (failRead) throw ApiFailure.Http(400, null, null, null)
                     BrowserAuthorizationRequest(
                         id = browserId,
                         chatThreadId = thread,
                         expiresAt = "2026-12-08T01:00:00Z",
                         completedAt = "2026-12-08T00:00:00Z",
-                        cloudBrowserEnabled = !disabled,
+                        cloudBrowserEnabled = true,
                     )
                 },
+                allow = { allowWrites++ },
             )
         val composer =
             object : ChatComposerService by TestChatComposerService() {
                 override suspend fun observeInput(threadId: String, eventId: String) =
                     InputObservation(threadId, eventId, null)
+
+                override suspend fun sendInput(request: SendRequestVariant1): Nothing {
+                    sendWrites++
+                    error("Preflight failed before sending")
+                }
             }
-        withModel(service = service, composer = composer, history = history) { model ->
+        withModel(service = service, composer = composer) { model ->
             model.activate(request)
             runCurrent()
             assertEquals(
@@ -149,14 +208,13 @@ internal class BrowserAuthorizationModelTest {
                 model.state.value[request],
             )
 
-            disabled = true
+            failRead = true
             model.allow(request)
             runCurrent()
-            assertEquals(ApprovalState.Unavailable, model.state.value[request]?.approval)
-            assertEquals(FollowupState.Idle, model.state.value[request]?.followup)
-
-            history.value = historyWithInput(thread, browserId, FollowupDelivery.Sent)
-            assertEquals(ApprovalState.Unavailable, model.observe(request).first().approval)
+            assertEquals(ApprovalState.ReadFailed, model.state.value[request]?.approval)
+            assertEquals(FollowupState.Ready, model.state.value[request]?.followup)
+            assertEquals(0, allowWrites)
+            assertEquals(0, sendWrites)
         }
     }
 

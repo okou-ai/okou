@@ -123,11 +123,13 @@ internal constructor(
     internal fun allow(request: BrowserRequest) {
         val entry = mutable.value[request] ?: return
         val id = entry.browserId ?: return
-        if (entry.approval == ApprovalState.Authorized && entry.followup == FollowupState.Ready) {
-            resumeFollowup(request, entry)
-            return
-        }
-        if (entry.approval != ApprovalState.Ready && entry.approval != ApprovalState.RetryApply)
+        val alreadyAuthorized =
+            entry.approval == ApprovalState.Authorized && entry.followup == FollowupState.Ready
+        if (
+            !alreadyAuthorized &&
+                entry.approval != ApprovalState.Ready &&
+                entry.approval != ApprovalState.RetryApply
+        )
             return
         if (inFlight.putIfAbsent(request.token, request) != null) return
         put(request, entry.copy(approval = ApprovalState.Applying))
@@ -140,11 +142,15 @@ internal constructor(
                         fail(request, entry, error, ApprovalState.ReadFailed)
                         return@launch
                     }
-                if (!before.isActive()) {
+                if (
+                    before == null ||
+                        before.completedAt == null && alreadyAuthorized ||
+                        before.completedAt != null && !before.cloudBrowserEnabled
+                ) {
                     put(request, Entry(ApprovalState.Unavailable, id))
                     return@launch
                 }
-                if (before?.completedAt == null) {
+                if (before.completedAt == null) {
                     try {
                         service.allowBrowser(request.token)
                     } catch (error: ApiFailure) {
@@ -157,11 +163,13 @@ internal constructor(
                                 fail(request, entry, readError, ApprovalState.ApprovalUnconfirmed)
                                 return@launch
                             }
-                        if (!after.isActive()) {
+                        if (
+                            after == null || after.completedAt != null && !after.cloudBrowserEnabled
+                        ) {
                             put(request, Entry(ApprovalState.Unavailable, id))
                             return@launch
                         }
-                        if (after?.completedAt == null) throw error
+                        if (after.completedAt == null) throw error
                     }
                 }
                 val prompt = request.prompt
@@ -321,9 +329,6 @@ internal constructor(
         return if (next == entry.followup) entry
         else entry.copy(approval = ApprovalState.Authorized, followup = next)
     }
-
-    private fun BrowserAuthorizationRequest?.isActive(): Boolean =
-        this != null && (completedAt == null || cloudBrowserEnabled)
 
     private fun fail(
         request: BrowserRequest,
