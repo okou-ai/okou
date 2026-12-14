@@ -1,5 +1,11 @@
 import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
-import { Popover, PopoverTrigger, PopoverContent } from "@okouai/ui";
+import {
+  Button,
+  cn,
+  Popover,
+  PopoverTrigger,
+  PopoverContent,
+} from "@okouai/ui";
 import { useGet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import type { ReactNode } from "react";
@@ -129,7 +135,18 @@ export function ThinkingUsageRow({
   }
   return (
     <Popover>
-      <PopoverTrigger openOnHover delay={0} className={className}>
+      <PopoverTrigger
+        render={
+          <Button
+            variant="quiet"
+            highlightWhenOpen
+            className={cn(
+              "justify-start px-0 text-base font-normal whitespace-normal",
+              className,
+            )}
+          />
+        }
+      >
         {children}
         {rate > 0 ? (
           <span className="ml-1 shrink-0 whitespace-nowrap text-sm tabular-nums text-muted-foreground/80 group-hover/thinking:text-foreground group-aria-expanded/thinking:text-foreground">
