@@ -80,7 +80,7 @@ fn empty_compact_lists_still_require_a_valid_download_prefix() {
 fn signature_text_in_a_query_value_is_preserved_verbatim() {
     let mut sample = fixture();
     let skills = &mut sample["compact"];
-    let extra = "&note=keep-X-Amz-Signature=example%2f%26";
+    let extra = "&note=keep-X-Amz-Signature=example%2f%26%22%27";
     skills["suffix"] = json!(skills["suffix"].as_str().unwrap().to_owned() + extra);
     let context = decode_execution_publication(&publication(skills.take())).unwrap();
     let original = sample["literal"][0]["bundle"]["downloadUrl"]
@@ -111,6 +111,17 @@ fn malformed_compact_entries_and_fragments_fail_without_echoing_input() {
         ("/prefix", json!("https:///bundles/v1/")),
         ("/prefix", json!("https:///bucket/bundles/v1/")),
         ("/prefix", json!("https:/example.test/bundles/v1/")),
+        // The HTTP client resolves dot segments and escapes raw query quotes.
+        (
+            "/prefix",
+            json!("https://example.test/bucket/../bundles/v1/"),
+        ),
+        (
+            "/prefix",
+            json!("https://example.test/bucket/%2e./bundles/v1/"),
+        ),
+        ("/between", json!(r#".tar.gz?note="raw"&X-Amz-Signature="#)),
+        ("/suffix", json!("&note=it's-raw")),
         ("/prefix", json!(r"https://example.test\bucket/bundles/v1/")),
         ("/prefix", json!("https://example.test/\n/bundles/v1/")),
         ("/between", json!(".tar.gz?X-Amz-Date=private-secret")),

@@ -67,23 +67,27 @@ fn valid_fragment(text: &str) -> bool {
 
 impl CompactSkills<'_> {
     fn valid_fragments(&self) -> bool {
-        // Require an explicit authority before the bundle path. Otherwise
-        // "https://bundles/v1/" would use "bundles" as the host.
-        let Some(location) = self
+        // The download client parses the signed target with the same URL
+        // parser. Reject path normalization (including encoded dot segments).
+        let Some((authority, path)) = self
             .prefix
             .split_once(':')
             .and_then(|(_, rest)| rest.strip_prefix("//"))
+            .and_then(|location| location.split_once('/'))
         else {
             return false;
         };
-        if location.starts_with('/')
-            || !location.ends_with("/bundles/v1/")
-            || self.prefix.contains('?')
+        let Ok(mut url) = url::Url::parse(&self.prefix) else {
+            return false;
+        };
+        if authority.is_empty()
+            || !url.path().ends_with("/bundles/v1/")
+            || url.path().strip_prefix('/') != Some(path)
         {
             return false;
         }
         // Nonempty lists pass through the usual per-bundle URL checks.
-        if self.entries.is_empty() && !is_bundle_url(&self.prefix) {
+        if self.entries.is_empty() && !is_bundle_url(&url) {
             return false;
         }
         let Some(before) = self
@@ -93,14 +97,17 @@ impl CompactSkills<'_> {
         else {
             return false;
         };
-        // Inspect decoded keys only. Preserve the original bytes when joining.
+        // Check each side of the hex signature once. Inspect decoded keys
+        // only after verifying the parser preserves the signed query bytes.
         (self.suffix.is_empty() || self.suffix.starts_with('&'))
             && valid_fragment(&self.prefix)
             && valid_fragment(&self.between)
             && valid_fragment(&self.suffix)
-            && url::form_urlencoded::parse(before.as_bytes())
-                .chain(url::form_urlencoded::parse(self.suffix.as_bytes()))
-                .all(|(key, _)| key != "X-Amz-Signature")
+            && [before, self.suffix.as_str()].into_iter().all(|query| {
+                url.set_query(Some(query));
+                url.query() == Some(query)
+                    && url.query_pairs().all(|(key, _)| key != "X-Amz-Signature")
+            })
     }
 
     fn expand<E: Error>(self) -> Result<Vec<NamedSkillBundle>, E> {
