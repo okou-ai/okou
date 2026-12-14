@@ -1,5 +1,6 @@
 import { Tokenizer, type MarkedExtension } from "marked";
 
+import { matchBareUrl } from "./bare-url.ts";
 import { maskMarkdownInlineMath } from "./math.ts";
 
 const CJK_END =
@@ -73,21 +74,44 @@ function maskRawBlocks(
 function maskBareUrls(
   source: string,
   upstreamMask: string,
-  tokenizer: Tokenizer,
+  openingLength: number,
 ): string {
   let masked = upstreamMask;
-  for (const match of source.matchAll(/(?:https?:\/\/|ftp:\/\/|www\.)/giu)) {
+  let cursor = openingLength;
+  for (const match of source.matchAll(
+    /(?:[hH][tT][tT][pP][sS]?|[fF][tT][pP]):\/\/|www\./gu,
+  )) {
     const start = match.index;
-    if (masked.slice(start, start + match[0].length) !== match[0]) {
+    if (
+      start < cursor ||
+      masked.slice(start, start + match[0].length) !== match[0]
+    ) {
       continue;
     }
-    const link = Tokenizer.prototype.url.call(tokenizer, source.slice(start));
-    if (link) {
-      masked =
-        masked.slice(0, start) +
-        "a".repeat(link.raw.length) +
-        masked.slice(start + link.raw.length);
+    // Inside an emphasis span, leading boundary context starts after the
+    // opening `*+` markers so `前**https://...` treats the URL as span-initial.
+    const link = matchBareUrl(
+      source.slice(start),
+      source.slice(openingLength, start),
+    );
+    if (!link) {
+      continue;
     }
+    const end = start + link.raw.length;
+    if (link.raw.includes("*")) {
+      // Mask only `*` inside the bare URL so trailing `/` remains visible to
+      // `maskCjkBoundaries` while URL-internal `*` cannot prematurely close emphasis.
+      let replacement = "";
+      for (let offset = 0; offset < link.raw.length; offset += 1) {
+        const maskedCharacter = masked[start + offset] ?? "";
+        replacement +=
+          link.raw[offset] === "*" && maskedCharacter === "*"
+            ? "a"
+            : maskedCharacter;
+      }
+      masked = masked.slice(0, start) + replacement + masked.slice(end);
+    }
+    cursor = end;
   }
   return masked;
 }
@@ -153,7 +177,7 @@ export function createCjkEmphasisExtension(options: {
         const rawMasked = maskRawBlocks(source, mathMasked, this);
         const protectedSource = this.lexer.state.inLink
           ? rawMasked
-          : maskBareUrls(source, rawMasked, this);
+          : maskBareUrls(source, rawMasked, openingRun[0].length);
         const normalized = maskCjkBoundaries(source, protectedSource);
         const opening = OPENING_PUNCTUATION.exec(source);
         const punctuation = opening?.[1];
@@ -163,7 +187,7 @@ export function createCjkEmphasisExtension(options: {
           (CJK_PUNCTUATION.test(punctuation) || CJK_END.test(previous))
             ? ""
             : previous;
-        if (normalized === protectedSource && previousCharacter === previous) {
+        if (normalized === masked && previousCharacter === previous) {
           return false;
         }
         const state = { ...this.lexer.state };

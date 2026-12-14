@@ -17,6 +17,7 @@ import {
   MARKDOWN_MERMAID_FENCE_ATTRIBUTE,
   rehypeMermaid,
 } from "../rehype-mermaid.ts";
+import { createBareUrlExtension } from "./bare-url.ts";
 import { findHexRgbColors } from "./hex-rgb-color.ts";
 import { createCjkEmphasisExtension } from "./cjk-emphasis.ts";
 import { createMarkdownMathContext } from "./math.ts";
@@ -131,6 +132,10 @@ export function escapeHtmlTags(source: string): string {
 }
 
 const FENCE_OPENING = /^ {0,3}(`{3,}|~{3,})/u;
+// Marked's `cleanUrl` uses `encodeURI`, which percent-encodes IPv6 host
+// brackets (`[`/`]` → `%5B`/`%5D`) and makes IPv6 destinations unparseable.
+const ENCODED_IPV6_AUTHORITY =
+  /^((?:https?|ftp):\/\/(?:[^/?#@]*@)?)%5B([0-9a-fA-F:.]+)%5D(?=$|[/:?#])/iu;
 
 function isMarkedCodeToken(token: Token): token is Tokens.Code {
   return (
@@ -616,6 +621,23 @@ function annotateTableColumnLabels(table: Element): void {
   }
 }
 
+function restoreIpv6AuthorityHref(node: Element): void {
+  if (
+    node.tagName !== "a" ||
+    typeof node.properties.href !== "string" ||
+    !ENCODED_IPV6_AUTHORITY.test(node.properties.href)
+  ) {
+    return;
+  }
+  const restored = node.properties.href.replace(
+    ENCODED_IPV6_AUTHORITY,
+    "$1[$2]",
+  );
+  if (URL.canParse(restored)) {
+    node.properties.href = restored;
+  }
+}
+
 /**
  * `react-markdown` ran this over the tree after the rehype chain, before
  * handing it to `hast-util-to-jsx-runtime`. It drops elements whose tag name
@@ -637,6 +659,7 @@ function postProcess(
       delete node.properties.title;
     }
     if (node.type === "element") {
+      restoreIpv6AuthorityHref(node);
       if (node.tagName === "table") {
         tables.push(node);
         if (tableExportThreadId !== undefined) {
@@ -697,6 +720,7 @@ export function parseMarkdownTree(
       }),
     );
   }
+  parser.use(createBareUrlExtension());
   parser.use(createCjkEmphasisExtension({ math: options.math === true }));
   const html = parser.parse(source, {
     async: false,
