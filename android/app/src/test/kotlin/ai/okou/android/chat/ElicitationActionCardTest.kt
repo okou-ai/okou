@@ -5,6 +5,7 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.UserPreferencesColorTheme
+import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.resolvePalette
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
@@ -240,10 +241,15 @@ class ElicitationActionCardTest {
     }
 
     private fun render(enabled: suspend () -> Boolean = { true }, content: @Composable () -> Unit) {
+        val switches =
+            WorkspaceFeatureSwitches({
+                if (enabled()) setOf("mcpFormElicitation") else emptySet()
+            })
+        store.put("switches", switches)
         val model =
             ElicitationActionModel(
                 api,
-                enabled,
+                switches,
                 MutableStateFlow(ConversationUiState()),
                 {},
                 { throw it },

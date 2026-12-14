@@ -11,6 +11,30 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.39.0](https://github.com/okou-ai/okou/compare/api-v3.38.1...api-v3.39.0) (2026-12-14)
+
+
+### Features
+
+* **app:** show an estimated duration while an okou auto artifact run works ([#55714](https://github.com/okou-ai/okou/issues/55714)) ([372239c](https://github.com/okou-ai/okou/commit/372239cdaaa877b52b08f787cae5f532bc501483))
+* batch mac access changes while enforcing individual service grants ([#56187](https://github.com/okou-ai/okou/issues/56187)) ([20081dc](https://github.com/okou-ai/okou/commit/20081dcd4b965dadbd0cfeb4237125c000637617))
+
+
+### Bug Fixes
+
+* **api:** recover early-invalidated codex tokens and back off 401 reads ([#56173](https://github.com/okou-ai/okou/issues/56173)) ([b4ab208](https://github.com/okou-ai/okou/commit/b4ab208d5d6fd26745428d6d16801bd8a4f46886))
+* separate shared device web access from agent permissions ([#56184](https://github.com/okou-ai/okou/issues/56184)) ([593e68e](https://github.com/okou-ai/okou/commit/593e68e3dbe47f6705cbb4c5cdbfc18346cb275e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.35.0
+    * @okouai/core bumped to 8.959.0
+    * @okouai/db bumped to 3.18.0
+    * @okouai/pi-agent-runtime bumped to 1.55.17
+
 ## [3.38.1](https://github.com/okou-ai/okou/compare/api-v3.38.0...api-v3.38.1) (2026-12-14)
 
 

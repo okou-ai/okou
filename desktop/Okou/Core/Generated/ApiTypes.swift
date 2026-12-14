@@ -583,6 +583,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
     public let ownerAccess: Bool?
     public let supportsResources: Bool?
     public let unifiedAccess: Bool?
+    public let batchAccess: Bool?
     public let services: [ServicesElement]?
     public let resourcePolicy: ResourcePolicy?
 
@@ -598,6 +599,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       ownerAccess: Bool? = nil,
       supportsResources: Bool? = nil,
       unifiedAccess: Bool? = nil,
+      batchAccess: Bool? = nil,
       services: [ServicesElement]? = nil,
       resourcePolicy: ResourcePolicy? = nil
     ) {
@@ -612,6 +614,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       self.ownerAccess = ownerAccess
       self.supportsResources = supportsResources
       self.unifiedAccess = unifiedAccess
+      self.batchAccess = batchAccess
       self.services = services
       self.resourcePolicy = resourcePolicy
     }
@@ -628,6 +631,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       case ownerAccess = "ownerAccess"
       case supportsResources = "supportsResources"
       case unifiedAccess = "unifiedAccess"
+      case batchAccess = "batchAccess"
       case services = "services"
       case resourcePolicy = "resourcePolicy"
     }
@@ -652,6 +656,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       ownerAccess = try container.decodeIfPresent(Bool.self, forKey: .ownerAccess)
       supportsResources = try container.decodeIfPresent(Bool.self, forKey: .supportsResources)
       unifiedAccess = try container.decodeIfPresent(Bool.self, forKey: .unifiedAccess)
+      batchAccess = try container.decodeIfPresent(Bool.self, forKey: .batchAccess)
       services = try container.decodeIfPresent([ServicesElement].self, forKey: .services)
       resourcePolicy = try container.decodeIfPresent(ResourcePolicy.self, forKey: .resourcePolicy)
     }
@@ -669,6 +674,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       try container.encodeIfPresent(ownerAccess, forKey: .ownerAccess)
       try container.encodeIfPresent(supportsResources, forKey: .supportsResources)
       try container.encodeIfPresent(unifiedAccess, forKey: .unifiedAccess)
+      try container.encodeIfPresent(batchAccess, forKey: .batchAccess)
       try container.encodeIfPresent(services, forKey: .services)
       try container.encodeIfPresent(resourcePolicy, forKey: .resourcePolicy)
     }

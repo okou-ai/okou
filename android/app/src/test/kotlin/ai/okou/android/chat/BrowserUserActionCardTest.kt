@@ -17,7 +17,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
@@ -405,14 +404,11 @@ class BrowserUserActionCardTest {
                 val model = checkNotNull(LocalBrowserUserActions.current)
                 LaunchedEffect(model) {
                     model.observe(browserInputRequest).first {
-                        it?.followup == BrowserFollowup.Revoked && it.operation == null
+                        it?.followup == FollowupState.Revoked && it.operation == null
                     }
                     settled.countDown()
                 }
-                val receipts = history.collectAsState().value.transcript?.inputReceipts.orEmpty()
-                CompositionLocalProvider(LocalConversationInputReceipts provides receipts) {
-                    BrowserUserActionCard(browserInputRequest, "card")
-                }
+                BrowserUserActionCard(browserInputRequest, "card")
             }
             try {
                 compose.waitUntilAtLeastOneExists(hasText("Continue") and isEnabled(), 5_000)
@@ -457,24 +453,30 @@ class BrowserUserActionCardTest {
                     MockResponse().setResponseCode(503)
                 else handler(call)
             }
-            val receipts = mutableStateOf<Map<String, FollowupDelivery>>(emptyMap())
-            render(api) {
-                CompositionLocalProvider(LocalConversationInputReceipts provides receipts.value) {
-                    BrowserUserActionCard(browserInputRequest, "card")
-                }
+            val history = MutableStateFlow(ConversationUiState())
+            render(api, history = history) {
+                BrowserUserActionCard(browserInputRequest, "card")
             }
             compose.waitUntilAtLeastOneExists(hasText("Couldn’t check this request."), 5_000)
             compose.onNodeWithText("Check status").assertIsDisplayed()
             compose.runOnIdle {
-                receipts.value =
-                    mapOf(action.callbackIds.cancellation.clientEventId to FollowupDelivery.Revoked)
+                history.value =
+                    historyWithInput(
+                        browserInputRequest.threadId,
+                        action.callbackIds.cancellation.clientEventId,
+                        FollowupDelivery.Revoked,
+                    )
             }
             compose.onNodeWithText("Check status").assertIsDisplayed()
             compose.runOnIdle {
-                receipts.value =
-                    mapOf(action.callbackIds.success.clientEventId to FollowupDelivery.Revoked)
+                history.value =
+                    historyWithInput(
+                        browserInputRequest.threadId,
+                        action.callbackIds.success.clientEventId,
+                        FollowupDelivery.Revoked,
+                    )
             }
-            compose.onNodeWithText("Follow-up revoked").assertIsDisplayed()
+            compose.waitUntilAtLeastOneExists(hasText("Follow-up revoked"), 5_000)
             compose.onNodeWithText("Check status").assertDoesNotExist()
             compose.onNodeWithText("Continue").assertDoesNotExist()
             assertTrue(api.composer.requests.none { it.method == "POST" })

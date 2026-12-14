@@ -839,6 +839,9 @@
       "deviceCreated": "Device added",
       "deviceDeleted": "Device deleted",
       "deviceRenamed": "Device renamed",
+      "nodeAdded": "Node added",
+      "nodeRemoved": "Node removed",
+      "nodeShared": "Node shared",
       "operationCompleted": "Remote operation completed",
       "permissionChanged": "Permission updated",
       "requestCompleted": "Connector request completed",
@@ -856,12 +859,10 @@
       "vnc": "VNC"
     },
     "dates": {
-      "dayWithZone": "{{day}} · {{zone}}",
       "today": "Today, {{date}}",
       "yesterday": "Yesterday, {{date}}"
     },
     "deletedMarker": "Deleted",
-    "description": "Review your connector and remote device activity.",
     "detail": {
       "access": "Access",
       "accessAllowed": "Allowed",
@@ -871,9 +872,9 @@
       "authMethod": "Auth method",
       "changedFields": "Changed fields",
       "close": "Close event details",
-      "connectionSubtitle": "{{kind}} connection",
       "conversation": "Conversation",
       "copyEventId": "Copy event ID",
+      "copyRequestId": "Copy request ID",
       "copyRunId": "Copy run ID",
       "copySessionId": "Copy session ID",
       "eventId": "Event ID",
@@ -887,11 +888,13 @@
       "permissions": "Permissions",
       "reason": "Reason",
       "request": "Request",
+      "requestId": "Request ID",
       "resource": "Resource",
       "run": "Run",
       "scopeNotice": "Only your activity in this workspace is shown.",
       "sessionId": "Session ID",
-      "status": "Status"
+      "status": "Status",
+      "technicalDetails": "Technical details"
     },
     "eventTitles": {
       "accountAccessAllowed": "Account access allowed",
@@ -902,6 +905,8 @@
       "deviceAccessRevoked": "Device access revoked",
       "operationBlocked": "Remote operation blocked",
       "operationFailed": "Remote operation failed",
+      "permissionGranted": "Permission granted",
+      "permissionsGranted": "{{total}} permissions granted",
       "requestBlocked": "Connector request blocked",
       "requestFailed": "Connector request failed"
     },
@@ -917,23 +922,15 @@
       "allResults": "All results",
       "anyTime": "Any time",
       "clearRunFilter": "Clear run filter",
-      "clearSearch": "Clear search",
       "clearThreadFilter": "Clear conversation filter",
       "deletedResourceOption": "{{name}} (Deleted)",
       "refresh": "Refresh history",
       "runChip": "Run {{id}}",
-      "searchAriaLabel": "Search audit history",
-      "searchPlaceholder": "Search resources, events, or IDs",
+      "showFilters": "Filters",
       "threadChip": "Conversation {{id}}",
       "typeAriaLabel": "Audit type"
     },
     "inspectEventAriaLabel": "{{event}} on {{resource}}",
-    "journey": {
-      "backgroundRun": "Run {{id}}",
-      "otherChanges": "Other changes",
-      "recordsOnPage_one": "{{count}} record on this page",
-      "recordsOnPage_other": "{{count}} records on this page"
-    },
     "outcomes": {
       "denied": "Denied",
       "failure": "Failed",
@@ -952,15 +949,6 @@
       "default": "default",
       "deny": "deny"
     },
-    "scope": {
-      "currentWorkspace": "Your activity in this workspace",
-      "inWorkspace": "Your activity in {{workspace}}"
-    },
-    "scopeBadges": {
-      "connector": "Connector",
-      "mixed": "Connector + remote device",
-      "remoteDevice": "Remote device"
-    },
     "states": {
       "clearFilters": "Clear filters",
       "emptyDescription": "Your connector and remote device activity will appear here.",
@@ -971,15 +959,9 @@
       "errorTitle": "Couldn’t load activity",
       "loadingFooter": "Loading activity…",
       "loadingHeader": "Your activity",
-      "noResultsDescription": "Try a different search or clear your filters.",
       "noResultsTitle": "No matching activity",
       "tryAgain": "Try again",
       "viewConnectors": "View connectors"
-    },
-    "summary": {
-      "permissionAllowed": "Permission allowed",
-      "permissionDefault": "Default access restored",
-      "permissionDenied": "Permission denied"
     },
     "tabs": {
       "all": "All activity",
@@ -992,7 +974,7 @@
       "last30Days": "Last 30 days",
       "last7Days": "Last 7 days"
     },
-    "title": "Audit history"
+    "title": "Activity history"
   },
   "auth": {
     "documentTitles": {
@@ -5123,6 +5105,7 @@
     "back": "Back",
     "clearLocalFolder": "Clear folder",
     "close": "Close",
+    "cloud": "Cloud",
     "collapse": "Collapse",
     "confirmDeleteThreads": "Permanently delete",
     "create": "Create Project",
@@ -5156,6 +5139,7 @@
     "name": "Project name",
     "new": "New Project",
     "noMatches": "No projects found",
+    "noProject": "No project",
     "openExistingProject": "Open project",
     "openHome": "New chat in {{name}}",
     "options": "Options for {{name}}",
@@ -5169,7 +5153,9 @@
     "saveError": "Could not save Project",
     "saving": "Saving…",
     "search": "Search projects…",
+    "searchLocation": "Search projects, devices or folders",
     "selectFolder": "Select folder",
+    "selectProject": "Select project",
     "showPath": "Show full path",
     "threadsChanged": "The threads in this Project have changed. Review the updated list and confirm again.",
     "toggle": "Show or hide chats in {{name}}",
@@ -5293,6 +5279,7 @@
     "empty": "No remote devices yet.",
     "fair": "Fair",
     "fast": "Good",
+    "fileAccessWarning": "Commands can still read and write files when file access is off.",
     "find": "Search devices",
     "ios": "iOS",
     "lastSeen": "Last seen {{time}}",

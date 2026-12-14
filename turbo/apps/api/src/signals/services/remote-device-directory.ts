@@ -201,21 +201,36 @@ function browserFeatures(capabilities: readonly string[] | undefined) {
   };
 }
 
+function commonPolicy(services: readonly RemoteServicePolicy[]) {
+  const first = services[0];
+  return first &&
+    services.every((policy) => {
+      return (
+        policy.action === first.action && policy.expiresAt === first.expiresAt
+      );
+    })
+    ? first
+    : undefined;
+}
+
 function directoryAccess(
   services: RemoteServicePolicy[] | undefined,
-  unified: boolean,
+  batch: boolean,
 ) {
   if (!services) {
     return {};
   }
-  const policy = unified ? services[0] : undefined;
+  const uniform = batch && commonPolicy(services);
   return {
     services,
-    ...(policy ? { unifiedAccess: true } : {}),
+    ...(batch && services.length ? { batchAccess: true } : {}),
+    // Old Web, Desktop and Runner clients read the first policy as the whole
+    // device. Retire this projection after client floors and Runner drain.
+    ...(uniform ? { unifiedAccess: true } : {}),
     accessAllowed: services.some((item) => {
       return item.action === "allow";
     }),
-    accessExpiresAt: policy?.expiresAt ?? null,
+    accessExpiresAt: uniform ? uniform.expiresAt : null,
   };
 }
 
@@ -248,13 +263,12 @@ function directoryDevice(
   const node = row.sessionId && isNodeHostSessionId(row.sessionId);
   const managed = node && row.capabilities?.includes(REMOTE_SHARE_CAPABILITY);
   const features = browserFeatures(row.capabilities);
-  const unified = node === false;
+  const batch = node === false;
   const services =
     kind === "desktop"
       ? supported
         ? servicePolicies(supportsRemoteDesktop, saved ?? [], row, nowDate(), {
             resources: features.supportsResources,
-            unified,
           })
         : []
       : undefined;
@@ -265,7 +279,7 @@ function directoryDevice(
     ...(includeSharing && (managed || share)
       ? { sharing: audience(share ?? null) }
       : {}),
-    ...directoryAccess(services, unified),
+    ...directoryAccess(services, batch),
     connections: [
       {
         id: row.id,

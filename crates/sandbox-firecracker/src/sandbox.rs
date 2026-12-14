@@ -1069,6 +1069,8 @@ impl FirecrackerSandbox {
                                     request_timeout: Duration::from_millis(
                                         u64::from(timeout_ms) + 5_000,
                                     ),
+                                    allow_concurrent_with_predecessor: request
+                                        .allow_concurrent_with_predecessor,
                                 }
                             })
                             .collect();

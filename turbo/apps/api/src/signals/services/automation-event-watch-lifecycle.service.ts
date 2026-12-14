@@ -1,13 +1,11 @@
 import { bestEffort } from "../utils";
 import { command } from "ccstate";
-import {
-  googleCalendarEventCancelledEventConfigSchema,
-  googleCalendarEventCreatedEventConfigSchema,
-  googleCalendarEventUpdatedEventConfigSchema,
-  googleFormsResponseSubmittedEventConfigSchema,
-} from "@okouai/api-contracts/contracts/workflows";
+import { googleFormsResponseSubmittedEventConfigSchema } from "@okouai/api-contracts/contracts/workflows";
 import { reconcileGmailWatchesForUser$ } from "./gmail-automation-watch.service";
-import { reconcileGoogleCalendarWatchesForUser$ } from "./google-calendar-automation-watch.service";
+import {
+  parseGoogleCalendarEventAutomationConfig,
+  reconcileGoogleCalendarWatchesForUser$,
+} from "./google-calendar-automation-watch.service";
 import { reconcileGoogleFormsWatchesForUser$ } from "./google-forms-automation-watch.service";
 import { reconcileGoogleMeetSubscriptionsForUser$ } from "./google-meet-automation-watch.service";
 
@@ -21,7 +19,7 @@ interface AutomationEventWatchAutomation {
 
 type AutomationEventWatchTarget =
   | {
-      readonly provider: "gmail";
+      readonly provider: "gmail" | "google_forms" | "google_meet";
       readonly orgId: string;
       readonly userId: string;
       readonly connectorId: string | null;
@@ -32,44 +30,7 @@ type AutomationEventWatchTarget =
       readonly userId: string;
       readonly connectorId: string | null;
       readonly calendarId: string;
-    }
-  | {
-      readonly provider: "google_forms";
-      readonly orgId: string;
-      readonly userId: string;
-      readonly formId: string;
-      readonly connectorId: string;
-    }
-  | {
-      readonly provider: "google_meet";
-      readonly orgId: string;
-      readonly userId: string;
-      readonly connectorId: string;
     };
-
-function googleCalendarId(
-  automation: AutomationEventWatchAutomation,
-): string | null {
-  if (automation.eventType === "google-calendar-event-created") {
-    const config = googleCalendarEventCreatedEventConfigSchema.safeParse(
-      automation.eventConfig,
-    );
-    return config.success ? config.data.calendarId : null;
-  }
-  if (automation.eventType === "google-calendar-event-updated") {
-    const config = googleCalendarEventUpdatedEventConfigSchema.safeParse(
-      automation.eventConfig,
-    );
-    return config.success ? config.data.calendarId : null;
-  }
-  if (automation.eventType === "google-calendar-event-cancelled") {
-    const config = googleCalendarEventCancelledEventConfigSchema.safeParse(
-      automation.eventConfig,
-    );
-    return config.success ? config.data.calendarId : null;
-  }
-  return null;
-}
 
 function automationEventWatchTarget(
   automation: AutomationEventWatchAutomation,
@@ -100,46 +61,54 @@ function automationEventWatchTarget(
       provider: "google_forms",
       orgId: automation.orgId,
       userId: automation.ownerUserId,
-      formId: config.data.form.id,
       connectorId: automation.eventConnectorId,
     };
   }
   if (automation.eventType === "google-meet-transcript-generated") {
-    if (automation.eventConnectorId === null) {
-      return null;
-    }
-    return {
-      provider: "google_meet",
-      orgId: automation.orgId,
-      userId: automation.ownerUserId,
-      connectorId: automation.eventConnectorId,
-    };
+    return automation.eventConnectorId === null
+      ? null
+      : {
+          provider: "google_meet",
+          orgId: automation.orgId,
+          userId: automation.ownerUserId,
+          connectorId: automation.eventConnectorId,
+        };
   }
-  const calendarId = googleCalendarId(automation);
-  if (calendarId === null) {
-    return null;
-  }
-  return {
-    provider: "google_calendar",
-    orgId: automation.orgId,
-    userId: automation.ownerUserId,
-    connectorId: automation.eventConnectorId ?? null,
-    calendarId,
-  };
+  const calendar = parseGoogleCalendarEventAutomationConfig(automation);
+  return calendar
+    ? {
+        provider: "google_calendar",
+        orgId: automation.orgId,
+        userId: automation.ownerUserId,
+        connectorId: automation.eventConnectorId ?? null,
+        calendarId: calendar.calendarId,
+      }
+    : null;
 }
 
 function targetKey(target: AutomationEventWatchTarget): string {
-  if (target.provider === "gmail") {
-    return `gmail:${target.orgId}:${target.userId}:${target.connectorId ?? "unavailable"}`;
-  }
   if (target.provider === "google_forms") {
     return `google_forms:${target.orgId}:${target.userId}`;
   }
-  if (target.provider === "google_meet") {
-    return `google_meet:${target.orgId}:${target.userId}:${target.connectorId}`;
-  }
-  return `google_calendar:${target.orgId}:${target.userId}:${target.connectorId ?? "unavailable"}:${target.calendarId}`;
+  const base = `${target.provider}:${target.orgId}:${target.userId}:${target.connectorId ?? "unavailable"}`;
+  return target.provider === "google_calendar"
+    ? `${base}:${target.calendarId}`
+    : base;
 }
+
+const OWNER_WATCH_RECONCILERS = {
+  gmail: reconcileGmailWatchesForUser$,
+  google_forms: reconcileGoogleFormsWatchesForUser$,
+  google_meet: reconcileGoogleMeetSubscriptionsForUser$,
+} as const;
+
+const CONNECTOR_SLUG_WATCH_RECONCILERS = {
+  gmail: reconcileGmailWatchesForUser$,
+  "google-calendar": reconcileGoogleCalendarWatchesForUser$,
+  "google-forms": reconcileGoogleFormsWatchesForUser$,
+  "google-meet": reconcileGoogleMeetSubscriptionsForUser$,
+} as const;
+
 export const reconcileAutomationEventWatches$ = command(
   async (
     { set },
@@ -157,54 +126,25 @@ export const reconcileAutomationEventWatches$ = command(
     }
     let succeeded = true;
     for (const target of targets.values()) {
-      if (target.provider === "gmail") {
-        const reconciled = await set(
-          reconcileGmailWatchesForUser$,
-          {
-            orgId: target.orgId,
-            userId: target.userId,
-          },
-          signal,
-        );
-        succeeded &&= reconciled;
-        continue;
-      }
-      if (target.provider === "google_forms") {
-        const reconciled = await set(
-          reconcileGoogleFormsWatchesForUser$,
-          {
-            orgId: target.orgId,
-            userId: target.userId,
-          },
-          signal,
-        );
-        succeeded &&= reconciled;
-        continue;
-      }
-      if (target.provider === "google_meet") {
-        const reconciled = await set(
-          reconcileGoogleMeetSubscriptionsForUser$,
-          {
-            orgId: target.orgId,
-            userId: target.userId,
-          },
-          signal,
-        );
-        succeeded &&= reconciled;
-        continue;
-      }
-      const reconciled = await set(
-        reconcileGoogleCalendarWatchesForUser$,
-        {
-          orgId: target.orgId,
-          userId: target.userId,
-          ...(target.connectorId === null
-            ? {}
-            : { connectorId: target.connectorId }),
-          calendarId: target.calendarId,
-        },
-        signal,
-      );
+      const reconciled =
+        target.provider === "google_calendar"
+          ? await set(
+              reconcileGoogleCalendarWatchesForUser$,
+              {
+                orgId: target.orgId,
+                userId: target.userId,
+                ...(target.connectorId === null
+                  ? {}
+                  : { connectorId: target.connectorId }),
+                calendarId: target.calendarId,
+              },
+              signal,
+            )
+          : await set(
+              OWNER_WATCH_RECONCILERS[target.provider],
+              { orgId: target.orgId, userId: target.userId },
+              signal,
+            );
       succeeded &&= reconciled;
     }
     return succeeded;
@@ -222,36 +162,17 @@ export const reconcileAccountBoundAutomationWatches$ = command(
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    const owner = { orgId: args.orgId, userId: args.userId };
-    switch (args.connectorSlug) {
-      case "gmail": {
-        await bestEffort(
-          set(reconcileGmailWatchesForUser$, owner, signal),
-          signal,
-        );
-        return;
-      }
-      case "google-calendar": {
-        await bestEffort(
-          set(reconcileGoogleCalendarWatchesForUser$, owner, signal),
-          signal,
-        );
-        return;
-      }
-      case "google-forms": {
-        await bestEffort(
-          set(reconcileGoogleFormsWatchesForUser$, owner, signal),
-          signal,
-        );
-        return;
-      }
-      case "google-meet": {
-        await bestEffort(
-          set(reconcileGoogleMeetSubscriptionsForUser$, owner, signal),
-          signal,
-        );
-        return;
-      }
+    const reconciler =
+      args.connectorSlug in CONNECTOR_SLUG_WATCH_RECONCILERS
+        ? CONNECTOR_SLUG_WATCH_RECONCILERS[
+            args.connectorSlug as keyof typeof CONNECTOR_SLUG_WATCH_RECONCILERS
+          ]
+        : null;
+    if (reconciler) {
+      await bestEffort(
+        set(reconciler, { orgId: args.orgId, userId: args.userId }, signal),
+        signal,
+      );
     }
   },
 );

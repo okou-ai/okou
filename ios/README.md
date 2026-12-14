@@ -466,14 +466,19 @@ the actual sampling interval is one second at 20 ms. Process enumeration allows
 Sampled compile-script entry, observer launch/readiness and compiler creation
 are separate milestones, so shell/Python startup is visible as well.
 
-`ios-build-cache.yml` refreshes shared caches after iOS changes reach main and
-after a same-repository iOS workflow actually starts its native `build-test`
-job, including failed or cancelled builds. A Linux check filters out workflows
-whose native job was skipped. Shared cache writers always check out the trusted
-main revision and consume no PR code or artifacts. The simulator warmer also
-seeds the Staging compiler cache on the same Mac. Exact hits skip rebuilding.
-Active writers finish before a newer request starts. Manual dispatch on main
-remains available for recovery.
+`ios-build-cache.yml` refreshes shared caches after iOS changes reach main.
+Same-repository runs that start `build-test` also refresh the simulator and
+Staging caches, including failed or cancelled builds. Only a merge group that
+reports missing locked sources or no compatible compiler cache requests a
+Release refill on completion. A Linux check reads job metadata. Shared writers
+always check out the trusted main revision and consume no PR code or artifacts.
+Each writer finishes before the latest pending request rechecks exact hits.
+Manual dispatch on main can select either writer or both.
+
+The background Release writer saves and verifies locked sources before compiling.
+A failed cache write or lookup fails the refill but does not prevent publishing
+independently validated compilations. Both background writers have a 30-minute
+cold-start budget. Required device archives retain their 15-minute limit.
 
 The `ci-gate-ios` check succeeds only after the required build/tests pass, or
 after change detection confirms they are unnecessary. Detection failures,

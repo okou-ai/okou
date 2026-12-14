@@ -16,6 +16,7 @@ import {
 } from "../route.ts";
 import { onRef } from "../utils.ts";
 import {
+  currentServiceAction,
   deviceAccessAllowed,
   invalidateRemoteDeviceDirectory$,
   remoteDeviceDirectory$,
@@ -81,33 +82,52 @@ export function parseRemoteDeviceApprovalUrl(
   };
 }
 
+function approvalStatus(action: RemoteDeviceApprovalDescriptor) {
+  return computed(async (get) => {
+    const device = (await get(remoteDeviceDirectory$)).find(({ id }) => {
+      return id === action.deviceId;
+    });
+    if (!device || !device.services) {
+      return !device || action.service
+        ? ({ device: undefined, allowed: false, scope: undefined } as const)
+        : ({
+            device,
+            allowed: deviceAccessAllowed(device, now()),
+            scope: undefined,
+          } as const);
+    }
+    const batch =
+      !action.service && Boolean(device.batchAccess || device.unifiedAccess);
+    const requested = device.services.filter((item) => {
+      return action.service
+        ? !device.unifiedAccess && item.service === action.service
+        : batch;
+    });
+    if (
+      !requested.length ||
+      requested.some((item) => {
+        return item.action === "deny";
+      })
+    ) {
+      return { device: undefined, allowed: false, scope: undefined } as const;
+    }
+    const time = now();
+    return {
+      device,
+      scope: batch ? "batch" : device.batchAccess ? action.service : undefined,
+      allowed: requested.every((item) => {
+        return currentServiceAction(item, time) === "allow";
+      }),
+    } as const;
+  });
+}
+
 function createRemoteDeviceApprovalSignals(
   action: RemoteDeviceApprovalDescriptor,
 ) {
   const cancelled$ = state(false);
   const needsContinuation$ = state(false);
-  const status$ = computed(async (get) => {
-    const device = (await get(remoteDeviceDirectory$)).find(({ id }) => {
-      return id === action.deviceId;
-    });
-    const policy = device?.services?.find((item) => {
-      return device.unifiedAccess
-        ? !action.service
-        : item.service === action.service;
-    });
-    if (
-      !device ||
-      (device.services
-        ? !policy || policy.action === "deny"
-        : Boolean(action.service))
-    ) {
-      return { device: undefined, allowed: false } as const;
-    }
-    return {
-      device,
-      allowed: deviceAccessAllowed(device, now(), action.service),
-    } as const;
-  });
+  const status$ = approvalStatus(action);
   const cancel$ = command(({ get, set }) => {
     if (!get(cancelled$)) {
       set(cancelled$, true);
@@ -123,7 +143,13 @@ function createRemoteDeviceApprovalSignals(
       return;
     }
     if (!current.allowed) {
-      const service = current.device.unifiedAccess ? "mac" : action.service;
+      const service =
+        action.service ??
+        (current.device.batchAccess
+          ? "all"
+          : current.device.unifiedAccess
+            ? "mac"
+            : undefined);
       if (service) {
         await accept(
           get(apiClient$)(remoteDevicesContract).setServiceAccess({

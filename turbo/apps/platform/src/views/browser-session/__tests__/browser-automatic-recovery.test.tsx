@@ -309,7 +309,7 @@ test("browser-automatic-recovery-017 Other's capability failure has its own repo
       context: expect.objectContaining({
         tags: expect.objectContaining({ browser_event: "recovery-stopped" }),
         contexts: expect.objectContaining({
-          browser_recovery: { outcome: "terminal" },
+          browser_recovery: { outcome: "terminal", phase: "acquisition" },
         }),
       }),
       error: expect.objectContaining({
@@ -512,7 +512,7 @@ test.each(["during", "after"] as const)(
           contexts: expect.objectContaining({
             browser_http: { status: 409, code: "CONFLICT" },
             browser_viewer: { kind: "protocol", transient: false },
-            browser_recovery: { outcome: "terminal" },
+            browser_recovery: { outcome: "terminal", phase: "acquisition" },
           }),
         }),
       }),
@@ -952,7 +952,7 @@ test("The descriptor conflict is consumed before the terminal protocol report re
       context: expect.objectContaining({
         contexts: expect.objectContaining({
           browser_http: { code: "CONFLICT", status: 409 },
-          browser_recovery: { outcome: "terminal" },
+          browser_recovery: { outcome: "terminal", phase: "acquisition" },
           browser_viewer: { kind: "protocol", transient: false },
         }),
       }),

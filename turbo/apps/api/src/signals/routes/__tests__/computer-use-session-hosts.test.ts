@@ -1,6 +1,8 @@
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { projectRoutes } from "../projects";
 import { v7 } from "uuid";
+import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
+import { auditEventsRoutes } from "../audit-events";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
 import { publicChatActor } from "./helpers/public-chat-actor";
@@ -810,6 +812,60 @@ describe("Native Computer Use session authentication", () => {
     return register.body.hostId;
   }
 
+  it("keeps Node additions, shares and removals in the owner's history only", async () => {
+    const { owner, oauthHeaders } = standaloneOwner();
+    const recipient = {
+      ...createBddApi(context).user({ orgRole: "org:member" }),
+      orgId: owner.orgId,
+    };
+    const deviceId = await registerShareableNode(oauthHeaders);
+    const devices = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDevicesContract,
+    );
+    const audit = setupApp({ context, routes: auditEventsRoutes })(
+      auditEventsContract,
+    );
+    const headers = sessionHeaders;
+    const params = { deviceId };
+    const history = async () => {
+      const result = await accept(
+        audit.list({ headers, query: { deviceId } }),
+        [200],
+      );
+      return result.body.events.map((event) => {
+        return [event.action, event.details.displayName];
+      });
+    };
+    for (const actor of [owner, recipient]) {
+      await updateFeatureSwitchesForUser(context, actor, {
+        [FeatureSwitchKey.AuditEvents]: true,
+      });
+    }
+    setProviderAuthority(recipient, "sess_" + recipient.userId);
+    setAuthToken(owner, "sess_" + owner.userId);
+    const share = () => {
+      return accept(
+        devices.setSharing({
+          headers,
+          params,
+          body: { scope: "members", userIds: [recipient.userId] },
+        }),
+        [204],
+      );
+    };
+    await share();
+    await share();
+    signInDesktop(recipient);
+    await expect(history()).resolves.toStrictEqual([]);
+    signInDesktop(owner);
+    await accept(devices.delete({ headers, params, body: undefined }), [204]);
+    await expect(history()).resolves.toStrictEqual([
+      ["connection.node_removed", "Shared Linux"],
+      ["connection.node_shared", "Shared Linux"],
+      ["connection.node_added", "Shared Linux"],
+    ]);
+  });
+
   it(
     "inspects a node's audience and live status without granting access to the Run",
     { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
@@ -1040,7 +1096,7 @@ describe("Native Computer Use session authentication", () => {
     await expect(read()).resolves.toMatchObject({ accessAllowed: false });
   });
 
-  it("respects unified Mac denial on the installed iOS approval route", async () => {
+  it("protects custom Mac permissions from device-wide approvals on installed iOS", async () => {
     const owner = createBddApi(context).user({ orgRole: "org:admin" });
     signInDesktop(owner);
     const registered = await accept(
@@ -1057,6 +1113,35 @@ describe("Native Computer Use session authentication", () => {
       devices.setServiceAccess({
         headers: sessionHeaders,
         params: { deviceId },
+        body: { service: "fs", action: "ask" },
+      }),
+      [204],
+    );
+    await accept(devices.approveConnection(approval), [404]);
+    const ios = await accept(
+      devices.list({ headers: sessionHeaders, extraHeaders: installedIOS }),
+      [200],
+    );
+    expect(ios.body.devices).not.toContainEqual(
+      expect.objectContaining({ id: deviceId }),
+    );
+    const current = await accept(
+      devices.list({ headers: sessionHeaders }),
+      [200],
+    );
+    expect(current.body.devices).toContainEqual(
+      expect.objectContaining({
+        id: deviceId,
+        services: expect.arrayContaining([
+          expect.objectContaining({ service: "fs", action: "ask" }),
+          expect.objectContaining({ service: "exec", action: "allow" }),
+        ]),
+      }),
+    );
+    await accept(
+      devices.setServiceAccess({
+        headers: sessionHeaders,
+        params: { deviceId },
         body: { service: "mac", action: "deny" },
       }),
       [204],
@@ -1067,7 +1152,7 @@ describe("Native Computer Use session authentication", () => {
       list.body.devices.find((item) => {
         return item.id === deviceId;
       }),
-    ).toMatchObject({ accessAllowed: false, unifiedAccess: true });
+    ).toMatchObject({ accessAllowed: false, batchAccess: true });
   });
 
   it("binds a folder to a private project only while the node is shared with the member", async () => {

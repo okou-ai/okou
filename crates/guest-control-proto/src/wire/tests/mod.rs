@@ -87,6 +87,11 @@ fn message_type_wire_values_are_stable() {
             MSG_GUEST_STORAGE_MANIFEST_NEXT,
             0x2A,
         ),
+        (
+            "MSG_GUEST_STORAGE_MANIFEST_CONCURRENT",
+            MSG_GUEST_STORAGE_MANIFEST_CONCURRENT,
+            0x2B,
+        ),
     ];
 
     for (name, actual, expected) in message_types {

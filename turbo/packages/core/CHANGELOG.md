@@ -17,6 +17,21 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.959.0](https://github.com/okou-ai/okou/compare/core-v8.958.1...core-v8.959.0) (2026-12-14)
+
+
+### Features
+
+* **app:** choose projects above the composer and collapse queued automations ([#56188](https://github.com/okou-ai/okou/issues/56188)) ([ecf72bf](https://github.com/okou-ai/okou/commit/ecf72bf7d24a22cc3df90e598858bc13b352588d))
+* **app:** show an estimated duration while an okou auto artifact run works ([#55714](https://github.com/okou-ai/okou/issues/55714)) ([372239c](https://github.com/okou-ai/okou/commit/372239cdaaa877b52b08f787cae5f532bc501483))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.35.0
+
 ## [8.958.1](https://github.com/okou-ai/okou/compare/core-v8.958.0...core-v8.958.1) (2026-12-14)
 
 

@@ -52,7 +52,7 @@ members = [
 edition = "2024"
 
 [workspace.dependencies]
-sysinfo = { version = "0.37", default-features = false, features = ["system", "network", "disk"] }
+sysinfo = { version = "0.39", default-features = false, features = ["system", "network", "disk"] }
 # Internal crates
 ably-subscriber = { path = "ably-subscriber" }
 api-contracts = { path = "api-contracts" }
@@ -160,7 +160,7 @@ unicode-normalization = { version = "0.1", default-features = false }
 ureq = { version = "3", default-features = false }
 url = { version = "2", default-features = false }
 uuid = { version = "1", default-features = false }
-vt100 = { version = "0.16", default-features = false }
+vt100 = { version = "0.17", default-features = false, features = ["std"] }
 webpki-roots = { version = "1", default-features = false }
 which = { version = "8", default-features = false }
 webrtc = { version = "0.17.3", default-features = false }

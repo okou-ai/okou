@@ -167,7 +167,7 @@ function RemoteDeviceApprovalLayout({
   presentation,
   title,
   reason: purpose,
-  unified,
+  scope,
   refreshing,
   showSkeleton,
   busy,
@@ -177,7 +177,7 @@ function RemoteDeviceApprovalLayout({
   readonly presentation: "inline" | "dialog";
   readonly title: string;
   readonly reason: string;
-  readonly unified?: boolean;
+  readonly scope?: string;
   readonly refreshing: boolean;
   readonly showSkeleton: boolean;
   readonly busy: boolean;
@@ -185,13 +185,20 @@ function RemoteDeviceApprovalLayout({
   readonly actions: ReactNode;
 }) {
   const { t } = useTranslation();
-  const reason = unified
-    ? t(($) => {
-        return $.remoteDevices.macAccessScope;
-      }) +
-      "\n" +
-      purpose
-    : purpose;
+  const reason =
+    scope === "batch"
+      ? t(($) => {
+          return $.remoteDevices.macAccessScope;
+        }) +
+        "\n" +
+        purpose
+      : scope === "exec"
+        ? t(($) => {
+            return $.remoteDevices.fileAccessWarning;
+          }) +
+          "\n" +
+          purpose
+        : purpose;
   if (presentation === "dialog") {
     return (
       <>
@@ -303,7 +310,7 @@ export function RemoteDeviceApprovalCard({
           : title
       }
       reason={signals.action.reason}
-      unified={device?.unifiedAccess}
+      scope={statusData?.scope}
       refreshing={loading}
       showSkeleton={loading && !device}
       busy={loading || pending}

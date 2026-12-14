@@ -14,11 +14,12 @@ use bytes::Bytes;
 use guest_control_proto::{
     self, BorrowedRawMessage, MSG_EXEC_CANCEL, MSG_EXEC_CONTROL, MSG_EXEC_START,
     MSG_FILE_WRITE_STATUS, MSG_FILE_WRITE_STATUS_RESULT, MSG_GUEST_DNS_READINESS,
-    MSG_GUEST_STATE_RESTORE, MSG_GUEST_STORAGE_MANIFEST, MSG_GUEST_STORAGE_MANIFEST_NEXT,
-    MSG_HOME_DRIVE_MOUNT, MSG_MEMORY_SNAPSHOT, MSG_MEMORY_SNAPSHOT_RESULT, MSG_OPERATIONS_QUIESCED,
-    MSG_OPERATIONS_RESUMED, MSG_QUIESCE_OPERATIONS, MSG_RESUME_OPERATIONS,
-    MSG_RUN_ACTIVITY_SNAPSHOT, MSG_RUN_ACTIVITY_SNAPSHOT_RESULT, MSG_WRITE_FILE, MSG_WRITE_FILES,
-    MSG_WRITE_PRIVATE_FILES, RUN_ACTIVITY_SNAPSHOT_MAX_JSON_BYTES,
+    MSG_GUEST_STATE_RESTORE, MSG_GUEST_STORAGE_MANIFEST, MSG_GUEST_STORAGE_MANIFEST_CONCURRENT,
+    MSG_GUEST_STORAGE_MANIFEST_NEXT, MSG_HOME_DRIVE_MOUNT, MSG_MEMORY_SNAPSHOT,
+    MSG_MEMORY_SNAPSHOT_RESULT, MSG_OPERATIONS_QUIESCED, MSG_OPERATIONS_RESUMED,
+    MSG_QUIESCE_OPERATIONS, MSG_RESUME_OPERATIONS, MSG_RUN_ACTIVITY_SNAPSHOT,
+    MSG_RUN_ACTIVITY_SNAPSHOT_RESULT, MSG_WRITE_FILE, MSG_WRITE_FILES, MSG_WRITE_PRIVATE_FILES,
+    RUN_ACTIVITY_SNAPSHOT_MAX_JSON_BYTES,
 };
 
 use super::ConnectionPrograms;
@@ -302,6 +303,10 @@ impl ConnectionDispatcher {
                 })?,
             MSG_GUEST_STORAGE_MANIFEST_NEXT => self
                 .handle_guest_storage_manifest_next(msg, |manifest| {
+                    StorageInput::Bytes(Bytes::copy_from_slice(manifest))
+                })?,
+            MSG_GUEST_STORAGE_MANIFEST_CONCURRENT => self
+                .handle_guest_storage_manifest_concurrent(msg, |manifest| {
                     StorageInput::Bytes(Bytes::copy_from_slice(manifest))
                 })?,
             MSG_HOME_DRIVE_MOUNT => self.handle_home_drive_mount(msg)?,
@@ -631,6 +636,8 @@ impl ConnectionDispatcher {
         let retain = |manifest: &[u8]| StorageInput::Bytes(payload.slice_ref(manifest));
         if msg_type == MSG_GUEST_STORAGE_MANIFEST_NEXT {
             self.handle_guest_storage_manifest_next(msg, retain)
+        } else if msg_type == MSG_GUEST_STORAGE_MANIFEST_CONCURRENT {
+            self.handle_guest_storage_manifest_concurrent(msg, retain)
         } else {
             self.handle_guest_storage_manifest(msg, retain)
         }
@@ -669,6 +676,8 @@ impl ConnectionDispatcher {
         };
         if msg_type == MSG_GUEST_STORAGE_MANIFEST_NEXT {
             self.handle_guest_storage_manifest_next(msg, retain)
+        } else if msg_type == MSG_GUEST_STORAGE_MANIFEST_CONCURRENT {
+            self.handle_guest_storage_manifest_concurrent(msg, retain)
         } else {
             self.handle_guest_storage_manifest(msg, retain)
         }
@@ -720,35 +729,74 @@ impl ConnectionDispatcher {
         msg: BorrowedRawMessage<'_>,
         retain_manifest: impl FnOnce(&[u8]) -> StorageInput,
     ) -> io::Result<()> {
-        if !require_non_zero_sequence(msg.seq, "guest storage manifest next", &self.writer)?
+        self.handle_guest_storage_manifest_followup(
+            msg,
+            "guest storage manifest next",
+            false,
+            retain_manifest,
+        )
+    }
+
+    fn handle_guest_storage_manifest_concurrent(
+        &self,
+        msg: BorrowedRawMessage<'_>,
+        retain_manifest: impl FnOnce(&[u8]) -> StorageInput,
+    ) -> io::Result<()> {
+        self.handle_guest_storage_manifest_followup(
+            msg,
+            "guest storage manifest concurrent",
+            true,
+            retain_manifest,
+        )
+    }
+
+    fn handle_guest_storage_manifest_followup(
+        &self,
+        msg: BorrowedRawMessage<'_>,
+        operation_name: &'static str,
+        allow_concurrent: bool,
+        retain_manifest: impl FnOnce(&[u8]) -> StorageInput,
+    ) -> io::Result<()> {
+        if !require_non_zero_sequence(msg.seq, operation_name, &self.writer)?
             || reject_operation_if_quiescing(&self.operation_state, msg.seq, &self.writer)?
         {
             return Ok(());
         }
-        let decoded =
-            match guest_control_proto::decode_guest_storage_manifest_next_request(msg.payload) {
-                Ok(decoded) => decoded,
-                Err(error) => {
-                    send_error_response(msg.seq, &error.to_string(), &self.writer)?;
-                    return Ok(());
-                }
-            };
-        self.finish_storage_manifest_submit(
-            msg.seq,
-            self.guest_storage_manifest_worker.submit_next(
+        let decoded = match if allow_concurrent {
+            guest_control_proto::decode_guest_storage_manifest_concurrent_request(msg.payload)
+        } else {
+            guest_control_proto::decode_guest_storage_manifest_next_request(msg.payload)
+        } {
+            Ok(decoded) => decoded,
+            Err(error) => {
+                send_error_response(msg.seq, &error.to_string(), &self.writer)?;
+                return Ok(());
+            }
+        };
+        let submission = GuestStorageManifestSubmission {
+            instruction_operation: None,
+            seq: msg.seq,
+            timeout_ms: decoded.request.timeout_ms,
+            run_id: decoded.request.run_id,
+            runtime_dir: decoded.request.runtime_dir,
+            manifest_json: decoded.request.manifest_json,
+        };
+        let result = if allow_concurrent {
+            self.guest_storage_manifest_worker.submit_concurrent(
                 decoded.after_seq,
-                GuestStorageManifestSubmission {
-                    instruction_operation: None,
-                    seq: msg.seq,
-                    timeout_ms: decoded.request.timeout_ms,
-                    run_id: decoded.request.run_id,
-                    runtime_dir: decoded.request.runtime_dir,
-                    manifest_json: decoded.request.manifest_json,
-                },
+                submission,
                 retain_manifest,
                 &self.operation_state,
-            ),
-        )
+            )
+        } else {
+            self.guest_storage_manifest_worker.submit_next(
+                decoded.after_seq,
+                submission,
+                retain_manifest,
+                &self.operation_state,
+            )
+        };
+        self.finish_storage_manifest_submit(msg.seq, result)
     }
 
     fn finish_storage_manifest_submit(

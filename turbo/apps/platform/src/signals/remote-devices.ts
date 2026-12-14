@@ -419,7 +419,7 @@ export const updateRemoteDeviceAccess$ = command(
 );
 
 type AccessPane =
-  "actions" | "services" | "mac" | "device" | RemoteServicePolicy["service"];
+  "actions" | "services" | "device" | RemoteServiceChange["service"];
 export function createFolderAccess() {
   const pane$ = state<AccessPane>("actions");
   const clock$ = state(0);

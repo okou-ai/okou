@@ -302,6 +302,7 @@ export interface ComposerSignals {
   readonly threadId?: string;
   /** Present on a new chat's page composer, which can start it in a Project. */
   readonly project?: ComposerProjectSignals;
+  readonly activeProject$: Computed<Project | null>;
   /** The active local-folder Project for this thread or new-chat composer, if any. */
   readonly localProject$: Computed<Project | null>;
   readonly editor: ComposerEditorSignals;
@@ -408,7 +409,7 @@ function composerEditorSignals(
   };
 }
 
-function createActiveLocalProjectSignal(
+function createActiveProjectSignal(
   options: Pick<CreateComposerSignalsOptions, "threadId" | "project">,
 ): Computed<Project | null> {
   return computed((get): Project | null => {
@@ -423,10 +424,7 @@ function createActiveLocalProjectSignal(
     const project = get(projects$).find((item) => {
       return item.id === projectId;
     });
-    if (!project?.connectionId || !project.path) {
-      return null;
-    }
-    return project;
+    return project ?? null;
   });
 }
 
@@ -690,7 +688,11 @@ export function createComposerSignals(
   const eventSignals = createComposerChatEventSignals(options.eventSignals);
   const draft = options.draft.signals;
   const ui = createComposerUiSignals();
-  const localProject$ = createActiveLocalProjectSignal(options);
+  const activeProject$ = createActiveProjectSignal(options);
+  const localProject$ = computed((get) => {
+    const project = get(activeProject$);
+    return project?.connectionId && project.path ? project : null;
+  });
   const mentionSources = createComposerMentionSources(options, localProject$);
   const workflowComposer = createWorkflowComposerSignals(
     draft,
@@ -734,6 +736,7 @@ export function createComposerSignals(
   });
   return {
     threadId: options.threadId,
+    activeProject$,
     localProject$,
     folderAccess: createFolderAccess(),
     followup: options.followup ?? noThreadFollowup(),

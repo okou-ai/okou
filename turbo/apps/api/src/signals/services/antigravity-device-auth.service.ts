@@ -6,7 +6,7 @@ import { number, object, string } from "zod";
 
 import { logger } from "../../lib/log";
 import { ANTIGRAVITY_FIREWALL_SECRET } from "../../lib/model-provider-firewalls";
-import { nowDate } from "../../lib/time";
+import { now, nowDate } from "../../lib/time";
 import { settle, settleIncludingAbort } from "../utils";
 import type { DeviceAccount } from "./model-provider-device-session.service";
 import {
@@ -14,7 +14,6 @@ import {
   antigravityOAuthClient,
 } from "./antigravity-oauth-client";
 import {
-  antigravityQuotaRetryAfterMs,
   AntigravityCloudCodeForbiddenError,
   fetchAntigravitySubscriptionMetadata,
 } from "./antigravity-usage.service";
@@ -22,6 +21,7 @@ import { userFeatureSwitchContext } from "./feature-switches.service";
 import type { PersonalProviderAccountMetadata } from "./model-provider-account-identity";
 import { upsertPersonalModelProviderAccount$ } from "./model-provider-account.service";
 import { buildUsageCacheSnapshot } from "./model-provider-subscription-usage.service";
+import { usageAuthRetryAfterMs } from "./subscription-usage-cache";
 
 const L = logger("antigravity-device-auth.service");
 
@@ -213,7 +213,7 @@ async function readInitialSubscriptionMetadata(
     return error instanceof AntigravityCloudCodeForbiddenError
       ? {
           subscriptionUsageCache: {
-            usageRetryAfterMs: antigravityQuotaRetryAfterMs(),
+            usageRetryAfterMs: usageAuthRetryAfterMs(now()),
           },
         }
       : {};

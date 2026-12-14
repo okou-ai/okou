@@ -67,13 +67,27 @@ export function serviceLabel(service: RemoteServicePolicy["service"]) {
     }
   }
 }
+function consistent(services: RemoteServicePolicy[], time: number) {
+  const first = services[0];
+  return (
+    first &&
+    services.every((item) => {
+      const action = currentServiceAction(item, time);
+      return (
+        action === currentServiceAction(first, time) &&
+        (action !== "allow" || first.expiresAt === item.expiresAt)
+      );
+    })
+  );
+}
+
 export function serviceSummary(
   services: RemoteServicePolicy[],
   time: number,
   unified?: boolean,
 ) {
   const policy = services[0];
-  if (unified && policy) {
+  if (unified && policy && consistent(services, time)) {
     const action = currentServiceAction(policy, time);
     if (action === "allow") {
       return permissionDurationLabel({
@@ -100,24 +114,26 @@ export function serviceSummary(
 
 function ServiceRow({
   policy,
-  unified,
+  batch,
+  mixed,
   pending,
   change,
 }: {
   readonly policy: RemoteServicePolicy;
-  readonly unified: boolean;
+  readonly batch?: "mac" | "all";
+  readonly mixed?: boolean;
   readonly pending: boolean;
   readonly change: (body: RemoteServiceChange) => void;
 }) {
   const { t } = useTranslation();
   const { expiresAt } = policy;
-  const service = unified ? "mac" : policy.service;
-  const label = unified
+  const service = batch ?? policy.service;
+  const label = batch
     ? t(($) => {
         return $.remoteDevices.agentAccess;
       })
     : serviceLabel(policy.service);
-  const action = currentServiceAction(policy, now());
+  const action = mixed ? "mixed" : currentServiceAction(policy, now());
   return (
     <div
       role="group"
@@ -179,13 +195,22 @@ export function ServiceDialogContent({
   const signal = useGet(pageSignal$);
   const pending = useGet(remoteDeviceAccessPending$).has(device.id);
   const [result, save] = useLoadableSet(updateRemoteDeviceAccess$);
+  const first = device.services?.[0];
+  const batch = device.batchAccess
+    ? "all"
+    : device.unifiedAccess
+      ? "mac"
+      : undefined;
+  function change(body: RemoteServiceChange) {
+    detach(save(device.id, body, signal), Reason.DomCallback);
+  }
   return (
     <DialogContent maxWidth="lg">
       <DialogHeader>
         <DialogTitle>{device.displayName}</DialogTitle>
         <DialogDescription>
           {t(($) => {
-            return device.unifiedAccess
+            return batch
               ? $.remoteDevices.macAccessScope
               : $.remoteDevices.accessScope;
           })}
@@ -193,29 +218,35 @@ export function ServiceDialogContent({
       </DialogHeader>
       <DialogBody>
         <div className="divide-y divide-divider">
-          {(device.unifiedAccess
-            ? device.services?.slice(0, 1)
-            : device.services
-          )?.map((policy) => {
-            return (
-              <ServiceRow
-                key={policy.service}
-                policy={policy}
-                unified={Boolean(device.unifiedAccess)}
-                pending={pending}
-                change={(body) => {
-                  detach(save(device.id, body, signal), Reason.DomCallback);
-                }}
-              />
-            );
-          })}
+          {batch && first && (
+            <ServiceRow
+              policy={first}
+              batch={batch}
+              mixed={device.services && !consistent(device.services, now())}
+              pending={pending}
+              change={change}
+            />
+          )}
+          {!device.unifiedAccess &&
+            device.services?.map((policy) => {
+              return (
+                <ServiceRow
+                  key={policy.service}
+                  policy={policy}
+                  pending={pending}
+                  change={change}
+                />
+              );
+            })}
         </div>
         {!device.unifiedAccess && (
           <p className="text-xs text-muted-foreground">
             {t(($) => {
-              return device.managed
-                ? $.remoteDevices.managedHelp
-                : $.remoteDevices.serviceHelp;
+              return device.batchAccess
+                ? $.remoteDevices.fileAccessWarning
+                : device.managed
+                  ? $.remoteDevices.managedHelp
+                  : $.remoteDevices.serviceHelp;
             })}
           </p>
         )}

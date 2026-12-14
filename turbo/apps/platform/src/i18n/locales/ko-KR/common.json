@@ -838,6 +838,9 @@
       "deviceCreated": "기기 추가됨",
       "deviceDeleted": "기기 삭제됨",
       "deviceRenamed": "기기 이름 변경됨",
+      "nodeAdded": "노드 추가됨",
+      "nodeRemoved": "노드 삭제됨",
+      "nodeShared": "노드 공유됨",
       "operationCompleted": "원격 작업 완료",
       "permissionChanged": "권한 업데이트됨",
       "requestCompleted": "커넥터 요청 완료",
@@ -855,12 +858,10 @@
       "vnc": "VNC"
     },
     "dates": {
-      "dayWithZone": "{{day}} · {{zone}}",
       "today": "오늘, {{date}}",
       "yesterday": "어제, {{date}}"
     },
     "deletedMarker": "삭제됨",
-    "description": "커넥터와 원격 기기 활동을 확인하세요.",
     "detail": {
       "access": "액세스",
       "accessAllowed": "허용됨",
@@ -870,9 +871,9 @@
       "authMethod": "인증 방식",
       "changedFields": "변경된 필드",
       "close": "이벤트 세부 정보 닫기",
-      "connectionSubtitle": "{{kind}} 연결",
       "conversation": "대화",
       "copyEventId": "이벤트 ID 복사",
+      "copyRequestId": "요청 ID 복사",
       "copyRunId": "실행 ID 복사",
       "copySessionId": "세션 ID 복사",
       "eventId": "이벤트 ID",
@@ -886,11 +887,13 @@
       "permissions": "권한",
       "reason": "사유",
       "request": "요청",
+      "requestId": "요청 ID",
       "resource": "리소스",
       "run": "실행",
       "scopeNotice": "이 워크스페이스에서의 내 활동만 표시됩니다.",
       "sessionId": "세션 ID",
-      "status": "상태"
+      "status": "상태",
+      "technicalDetails": "기술 세부 정보"
     },
     "eventTitles": {
       "accountAccessAllowed": "계정 액세스 허용됨",
@@ -901,6 +904,8 @@
       "deviceAccessRevoked": "기기 액세스 철회됨",
       "operationBlocked": "원격 작업 차단됨",
       "operationFailed": "원격 작업 실패",
+      "permissionGranted": "권한 부여됨",
+      "permissionsGranted": "권한 {{total}}개 부여됨",
       "requestBlocked": "커넥터 요청 차단됨",
       "requestFailed": "커넥터 요청 실패"
     },
@@ -916,23 +921,15 @@
       "allResults": "모든 결과",
       "anyTime": "전체 기간",
       "clearRunFilter": "실행 필터 지우기",
-      "clearSearch": "검색 지우기",
       "clearThreadFilter": "대화 필터 지우기",
       "deletedResourceOption": "{{name}} (삭제됨)",
       "refresh": "기록 새로고침",
       "runChip": "실행 {{id}}",
-      "searchAriaLabel": "감사 기록 검색",
-      "searchPlaceholder": "리소스, 이벤트 또는 ID 검색",
+      "showFilters": "필터",
       "threadChip": "대화 {{id}}",
       "typeAriaLabel": "감사 유형"
     },
     "inspectEventAriaLabel": "{{resource}}의 {{event}}",
-    "journey": {
-      "backgroundRun": "실행 {{id}}",
-      "otherChanges": "기타 변경",
-      "recordsOnPage_one": "이 페이지의 기록 {{count}}개",
-      "recordsOnPage_other": "이 페이지의 기록 {{count}}개"
-    },
     "outcomes": {
       "denied": "거부됨",
       "failure": "실패",
@@ -951,15 +948,6 @@
       "default": "기본값",
       "deny": "거부"
     },
-    "scope": {
-      "currentWorkspace": "이 워크스페이스에서의 내 활동",
-      "inWorkspace": "{{workspace}}에서의 내 활동"
-    },
-    "scopeBadges": {
-      "connector": "커넥터",
-      "mixed": "커넥터 + 원격 기기",
-      "remoteDevice": "원격 기기"
-    },
     "states": {
       "clearFilters": "필터 지우기",
       "emptyDescription": "커넥터와 원격 기기 활동이 여기에 표시됩니다.",
@@ -970,15 +958,9 @@
       "errorTitle": "활동을 불러올 수 없습니다",
       "loadingFooter": "활동 불러오는 중…",
       "loadingHeader": "내 활동",
-      "noResultsDescription": "다른 검색어를 입력하거나 필터를 지워 보세요.",
       "noResultsTitle": "일치하는 활동 없음",
       "tryAgain": "다시 시도",
       "viewConnectors": "커넥터 보기"
-    },
-    "summary": {
-      "permissionAllowed": "권한 허용",
-      "permissionDefault": "기본 접근 권한 복원",
-      "permissionDenied": "권한 거부"
     },
     "tabs": {
       "all": "전체 활동",
@@ -991,7 +973,7 @@
       "last30Days": "지난 30일",
       "last7Days": "지난 7일"
     },
-    "title": "감사 기록"
+    "title": "활동 기록"
   },
   "auth": {
     "documentTitles": {
@@ -5097,6 +5079,7 @@
     "back": "Back",
     "clearLocalFolder": "폴더 지우기",
     "close": "Close",
+    "cloud": "클라우드",
     "collapse": "접기",
     "confirmDeleteThreads": "Permanently delete",
     "create": "Create Project",
@@ -5126,8 +5109,9 @@
     "moveTitle": "Move chat",
     "moveTo": "{{name}}(으)로 이동",
     "name": "Project name",
-    "new": "New Project",
-    "noMatches": "No projects found",
+    "new": "새 프로젝트",
+    "noMatches": "검색된 프로젝트가 없습니다",
+    "noProject": "프로젝트 없음",
     "openExistingProject": "프로젝트 열기",
     "openHome": "{{name}}에서 새 채팅",
     "options": "Options for {{name}}",
@@ -5141,7 +5125,9 @@
     "saveError": "Could not save Project",
     "saving": "Saving…",
     "search": "Search projects…",
+    "searchLocation": "프로젝트, 기기 또는 폴더 검색",
     "selectFolder": "폴더 선택",
+    "selectProject": "프로젝트 선택",
     "showPath": "전체 경로 표시",
     "threadsChanged": "The threads in this Project have changed. Review the updated list and confirm again.",
     "toggle": "Show or hide chats in {{name}}",
@@ -5265,6 +5251,7 @@
     "empty": "아직 원격 기기가 없습니다.",
     "fair": "보통",
     "fast": "원활",
+    "fileAccessWarning": "파일 접근을 꺼도 명령어로 파일을 읽고 쓸 수 있습니다.",
     "find": "기기 검색",
     "ios": "iOS",
     "lastSeen": "마지막 접속 {{time}}",
