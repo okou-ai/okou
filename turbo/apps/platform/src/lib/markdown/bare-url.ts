@@ -13,53 +13,52 @@ interface BareUrlMatchOptions {
 const BARE_URL_EXTENSION = "okou-bare-url";
 const BARE_URL_PREFIX = /^(?:[hH][tT][tT][pP][sS]?|[fF][tT][pP]):\/\/|^www\./u;
 const BARE_URL_START = /(?:[hH][tT][tT][pP][sS]?|[fF][tT][pP]):\/\/|www\./u;
-// Mirrors Marked's GFM email autolink rule so addresses starting with `www.`
-// (e.g. `www.support@example.com`) stay intact instead of splitting into
-// literal `w` plus `mailto:ww....`.
+// Mirrors Marked's GFM email autolink rule so `www.` email addresses
+// (e.g. `www.support@example.org`) stay intact as a single `mailto:` link.
 const GFM_EMAIL_AUTOLINK =
   /^[A-Za-z0-9._+-]+@[a-zA-Z0-9-_]+(?:\.[a-zA-Z0-9-_]*[a-zA-Z0-9])+(?![-_])/u;
+
+// Leading-boundary rules shared with `parse-body-blocks.ts`.
 const CJK_LETTER =
   /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]$/u;
-const URI_STRUCTURAL_DELIMITER = /^[/?=&#+:([{_-]$/u;
 const TYPOGRAPHIC_DELIMITER =
   /^[\p{Pd}\p{Pe}\p{Pf}\p{Pi}\p{Po}\p{Ps}\p{Sm}\p{So}]$/u;
 const EMBEDDING_DELIMITER = /^[-./\\_*;~=&%+@#?[\]]$/u;
 const COMBINING_OR_MODIFIER = /^[\p{M}\p{Sk}]$/u;
 const TRAILING_EMOJI_SEQUENCE =
   /(?:[#*0-9]\uFE0F?\u20E3|\u{1F3F4}[\u{E0061}-\u{E007A}]+\u{E007F})$/u;
-const EXCLUDED_BODY_DELIMITERS: ReadonlySet<string> = new Set(
-  "<>\"'`\\。、…—•",
-);
-// Exclude non-ASCII brackets/quotes (`【】《》「」『』〈〉〔〕（）［］｛｝“”‘’«»‹›„`),
-// Unicode symbols/emoji, arrows, zero-width separators, and fullwidth/halfwidth
-// CJK punctuation (including `，；：！？～`).
-const EXCLUDED_BODY_SYMBOL =
-  /[\p{Pe}\p{Pf}\p{Pi}\p{Ps}\p{So}\u200B\u2060\u2190-\u21FF\uFEFF\uFF01-\uFF0F\uFF1A-\uFF20\uFF3B-\uFF40\uFF5B-\uFF64]/u;
+
+// Structured authority grammar (`[userinfo@] (IPv6 | domain) [:port]`).
+const ASCII_ALPHANUMERIC = /^[A-Za-z0-9]$/u;
+const ASCII_HOST_LABEL = /^[A-Za-z0-9_-]+$/u;
+const ASCII_LABEL_PATTERN = String.raw`[A-Za-z0-9]+(?:[_-]+[A-Za-z0-9]+)*`;
+const DOMAIN_LABEL_PATTERN = String.raw`(?:${ASCII_LABEL_PATTERN}|(?:(?![A-Za-z0-9])[\p{L}\p{N}])(?:[\p{L}\p{N}-]*[\p{L}\p{N}])?)`;
+const SCHEME_AUTHORITY_PATTERN = String.raw`(?:[A-Za-z0-9._~!$&'*+,;=:%-]+@)?(\[[0-9a-fA-F:.]+\]|${DOMAIN_LABEL_PATTERN}(?:\.${DOMAIN_LABEL_PATTERN})*)(?::(\d+))?`;
+const WWW_AUTHORITY_PATTERN = String.raw`www(?:\.${ASCII_LABEL_PATTERN}){2,}(?::(\d+))?`;
+
+// Positive character whitelist for path, query, and fragment: RFC 3986 ASCII
+// characters (plus `{}` for balanced braces) and Unicode letters/numbers/marks
+// plus common wiki punctuation (`·`, `・`, `–`). Everything else (CJK/fullwidth
+// punctuation, quotes, emojis, symbols, backticks, backslashes, whitespace)
+// stops the URL automatically.
+const PATH_ASCII_CHAR = /^[A-Za-z0-9\-._~:/?#[\]@!$&()*+,;=%{}]$/u;
+const PATH_UNICODE_CHAR = /^[\p{L}\p{N}\p{M}·・–]$/u;
+const URI_STRUCTURAL_DELIMITER = /^[/?=&#+:([{_-]$/u;
+const OPEN_BRACKETS: ReadonlySet<string> = new Set(["(", "[", "{"]);
+const MATCHING_OPEN_BRACKET: ReadonlyMap<string, string> = new Map([
+  [")", "("],
+  ["]", "["],
+  ["}", "{"],
+]);
+const MAX_BRACKET_DEPTH = 32;
+
+// Trailing sentence punctuation and HTML entity trimming.
+const TRAILING_PUNCTUATION: ReadonlySet<string> = new Set("?!.,:;*_~");
 const MAX_HTML_ENTITY_LENGTH = 64;
 const TRAILING_HTML_ENTITY =
   /&(?:#(?:\d{1,7}|[xX][0-9a-fA-F]{1,6})|[A-Za-z0-9]{1,62});$/u;
-const TRAILING_PUNCTUATION: ReadonlySet<string> = new Set("?!.,:;*_~");
-const AUTHORITY_TRAILING_PUNCTUATION: ReadonlySet<string> = new Set(
-  "?!.,:;*_~+-",
-);
-const AUTHORITY_IDN_LABEL_CHAR = /^[\p{L}\p{N}-]$/u;
-const AUTHORITY_LABEL_START = /^[\p{L}\p{N}]$/u;
-const MAX_BRACKET_DEPTH = 32;
-const WWW_DOMAIN_LABEL = /^[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?$/u;
-const HOSTNAME_LABEL = /^[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?$/u;
-const HOSTNAME_FINAL_LABEL = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u;
-const PORT_SUFFIX = /^\d+$/u;
-
-function hasTrailingEmojiSequence(prefix: string): boolean {
-  return (
-    (prefix.endsWith("\u20E3") || prefix.endsWith("\u{E007F}")) &&
-    TRAILING_EMOJI_SEQUENCE.test(prefix)
-  );
-}
 
 function precedingGraphemeBase(prefix: string): string {
-  // Walk backwards from the end so long runs of combining marks stay linear
-  // instead of triggering regex backtracking across the full prefix.
   let index = prefix.length;
   while (index > 0) {
     const low = prefix.charCodeAt(index - 1);
@@ -88,20 +87,19 @@ function precedingGraphemeBase(prefix: string): string {
  * typographic delimiter).
  */
 export function hasBareUrlLeadingBoundary(prefix: string): boolean {
-  if (prefix === "" || hasTrailingEmojiSequence(prefix)) {
-    return true;
-  }
-  const previousCodePoint = precedingGraphemeBase(prefix);
   if (
-    previousCodePoint === "" ||
-    /\s/u.test(previousCodePoint) ||
-    CJK_LETTER.test(previousCodePoint)
+    prefix === "" ||
+    ((prefix.endsWith("\u20E3") || prefix.endsWith("\u{E007F}")) &&
+      TRAILING_EMOJI_SEQUENCE.test(prefix))
   ) {
     return true;
   }
+  const previous = precedingGraphemeBase(prefix);
+  if (previous === "" || /\s/u.test(previous) || CJK_LETTER.test(previous)) {
+    return true;
+  }
   return (
-    TYPOGRAPHIC_DELIMITER.test(previousCodePoint) &&
-    !EMBEDDING_DELIMITER.test(previousCodePoint)
+    TYPOGRAPHIC_DELIMITER.test(previous) && !EMBEDDING_DELIMITER.test(previous)
   );
 }
 
@@ -125,164 +123,99 @@ function plainTokenText(token: Token): string {
   return "a";
 }
 
-function precedingTokenText(tokens: readonly Token[]): string {
-  const last = tokens.at(-1);
-  return last ? plainTokenText(last) : "";
+function validateHostEnd(
+  host: string,
+  end: number,
+  port: string | undefined,
+  isWww: boolean,
+): number | undefined {
+  if (isWww) {
+    return host
+      .split(".")
+      .slice(-2)
+      .some((label) => {
+        return label.includes("_");
+      })
+      ? undefined
+      : end;
+  }
+  if (host.startsWith("[")) {
+    return end;
+  }
+  const labels = host.split(".");
+  const last = labels.at(-1)!;
+  const previous = labels.at(-2);
+  let resolvedEnd = end;
+  // Stop before a `.CJK` prose tail attached to an ASCII host (`example.com.说明`).
+  if (
+    port === undefined &&
+    previous !== undefined &&
+    ASCII_HOST_LABEL.test(previous) &&
+    CJK_LETTER.test(String.fromCodePoint(last.codePointAt(0) ?? 0))
+  ) {
+    labels.pop();
+    resolvedEnd -= last.length + 1;
+  }
+  return labels.at(-1)!.includes("_") ? undefined : resolvedEnd;
 }
 
-function isExcludedBodyCharacter(
+function parseAuthorityEnd(
+  source: string,
+  prefixLength: number,
+  isWww: boolean,
+): number | undefined {
+  const regex = new RegExp(
+    isWww ? WWW_AUTHORITY_PATTERN : SCHEME_AUTHORITY_PATTERN,
+    "yu",
+  );
+  regex.lastIndex = isWww ? 0 : prefixLength;
+  const match = regex.exec(source);
+  if (!match) {
+    return undefined;
+  }
+
+  const port = isWww ? match[1] : match[2];
+  const host = isWww
+    ? match[0].slice(0, port ? -(port.length + 1) : undefined)
+    : match[1]!;
+  const end = validateHostEnd(host, regex.lastIndex, port, isWww);
+  if (end === undefined) {
+    return undefined;
+  }
+
+  const next = source[end] ?? "";
+  if (
+    (port !== undefined && ASCII_ALPHANUMERIC.test(next)) ||
+    (port === undefined &&
+      next === ":" &&
+      ASCII_ALPHANUMERIC.test(source[end + 1] ?? ""))
+  ) {
+    return undefined;
+  }
+
+  const authority = source.slice(0, end);
+  return URL.canParse(isWww ? `http://${authority}` : authority)
+    ? end
+    : undefined;
+}
+
+function isAllowedPathCharacter(
   character: string,
-  codePoint: number,
+  isAscii: boolean,
   nextCharacter: string | undefined,
 ): boolean {
   return (
-    codePoint <= 0x1f ||
-    codePoint === 0x7f ||
-    /\s/u.test(character) ||
-    EXCLUDED_BODY_DELIMITERS.has(character) ||
-    (codePoint > 0x7f && EXCLUDED_BODY_SYMBOL.test(character)) ||
-    // Stop before Markdown footnote references like `https://example.com/doc[^1]`.
-    (character === "[" && nextCharacter === "^")
+    (isAscii
+      ? PATH_ASCII_CHAR.test(character)
+      : PATH_UNICODE_CHAR.test(character)) &&
+    !(character === "[" && nextCharacter === "^")
   );
 }
 
-function hasContinuingAuthorityDot(source: string, offset: number): boolean {
-  let index = offset;
-  let sawLabelChar = false;
-  while (index < source.length) {
-    const codePoint = source.codePointAt(index);
-    if (codePoint === undefined) {
-      return false;
-    }
-    const character = String.fromCodePoint(codePoint);
-    if (character === ".") {
-      if (!sawLabelChar) {
-        return false;
-      }
-      const nextCodePoint = source.codePointAt(index + 1);
-      return (
-        nextCodePoint !== undefined &&
-        AUTHORITY_LABEL_START.test(String.fromCodePoint(nextCodePoint))
-      );
-    }
-    if (!AUTHORITY_IDN_LABEL_CHAR.test(character)) {
-      return false;
-    }
-    sawLabelChar = true;
-    index += character.length;
-  }
-  return false;
-}
-
-interface BodyScanState {
-  inAuthority: boolean;
-  sawNonAscii: boolean;
-  previousAuthorityLabelSawNonAscii: boolean;
-  previous: string;
-  end: number;
-}
-
-function shouldStopBeforeAuthorityCjkLetter(
-  source: string,
-  state: Readonly<BodyScanState>,
-  isWww: boolean,
-): boolean {
-  if (isWww) {
-    return true;
-  }
-  if (state.previous === "/" || state.previous === "@") {
-    return false;
-  }
-  if (state.previous === ".") {
-    return (
-      !state.previousAuthorityLabelSawNonAscii &&
-      !hasContinuingAuthorityDot(source, state.end)
-    );
-  }
-  return !(state.sawNonAscii && AUTHORITY_IDN_LABEL_CHAR.test(state.previous));
-}
-
-function shouldStopBeforePathCjkLetter(
-  previous: string,
-  sawNonAscii: boolean,
-): boolean {
-  // Stop before CJK prose immediately after emphasis/strikethrough marks,
-  // or glued directly onto an ASCII URL tail without a structural delimiter.
-  return (
-    previous === "*" ||
-    previous === "~" ||
-    (!sawNonAscii && !URI_STRUCTURAL_DELIMITER.test(previous))
-  );
-}
-
-function advanceScanCharacterState(
-  source: string,
-  character: string,
-  codePoint: number,
-  isWww: boolean,
-  state: BodyScanState,
-): boolean {
-  if (codePoint > 0x7f) {
-    if (
-      CJK_LETTER.test(character) &&
-      (state.inAuthority
-        ? shouldStopBeforeAuthorityCjkLetter(source, state, isWww)
-        : shouldStopBeforePathCjkLetter(state.previous, state.sawNonAscii))
-    ) {
-      return false;
-    }
-    if (state.inAuthority && !AUTHORITY_IDN_LABEL_CHAR.test(character)) {
-      state.previousAuthorityLabelSawNonAscii = false;
-      state.sawNonAscii = false;
-    } else {
-      state.sawNonAscii = true;
-    }
-    return true;
-  }
-  if (!state.inAuthority) {
-    return true;
-  }
-  if (character === ".") {
-    state.previousAuthorityLabelSawNonAscii = state.sawNonAscii;
-    state.sawNonAscii = false;
-  } else if (!AUTHORITY_IDN_LABEL_CHAR.test(character)) {
-    state.previousAuthorityLabelSawNonAscii = false;
-    state.sawNonAscii = false;
-  }
-  return true;
-}
-
-interface OpenBracket {
-  readonly opener: string;
-  readonly offset: number;
-}
-
-const OPEN_BRACKETS: ReadonlySet<string> = new Set(["(", "[", "{"]);
-const MATCHING_OPEN_BRACKET: ReadonlyMap<string, string> = new Map([
-  [")", "("],
-  ["]", "["],
-  ["}", "{"],
-]);
-
-function isDisallowedAuthorityBracket(
-  character: string,
-  isWww: boolean,
-  end: number,
-  prefixLength: number,
-  previous: string,
-): boolean {
-  if (character === "(" || character === "{") {
-    return true;
-  }
-  return (
-    character === "[" && (isWww || (end !== prefixLength && previous !== "@"))
-  );
-}
-
-function updateOpenBrackets(
+function updateBrackets(
   character: string,
   offset: number,
-  openBrackets: OpenBracket[],
+  openBrackets: { readonly opener: string; readonly offset: number }[],
 ): boolean {
   if (OPEN_BRACKETS.has(character)) {
     if (openBrackets.length >= MAX_BRACKET_DEPTH) {
@@ -291,104 +224,78 @@ function updateOpenBrackets(
     openBrackets.push({ opener: character, offset });
     return true;
   }
-  const expectedOpener = MATCHING_OPEN_BRACKET.get(character);
-  if (expectedOpener === undefined) {
+  const expected = MATCHING_OPEN_BRACKET.get(character);
+  if (expected === undefined) {
     return true;
   }
-  if (openBrackets.at(-1)?.opener !== expectedOpener) {
+  if (openBrackets.at(-1)?.opener !== expected) {
     return false;
   }
   openBrackets.pop();
   return true;
 }
 
-function isAuthorityTerminator(character: string): boolean {
-  return character === "/" || character === "?" || character === "#";
-}
+function scanPathEnd(source: string, start: number): number {
+  const first = source[start];
+  if (first !== "/" && first !== "?" && first !== "#") {
+    return start;
+  }
+  const openBrackets: { readonly opener: string; readonly offset: number }[] =
+    [];
+  let sawNonAscii = false;
+  let previous = source[start - 1] ?? "";
+  let end = start;
 
-function scanBareUrlBody(
-  source: string,
-  prefixLength: number,
-  isWww: boolean,
-): string {
-  const openBrackets: OpenBracket[] = [];
-  const state: BodyScanState = {
-    inAuthority: true,
-    sawNonAscii: false,
-    previousAuthorityLabelSawNonAscii: false,
-    previous: source[prefixLength - 1] ?? "",
-    end: prefixLength,
-  };
-
-  for (const character of source.slice(prefixLength)) {
-    const codePoint = character.codePointAt(0) ?? 0;
-    if (isExcludedBodyCharacter(character, codePoint, source[state.end + 1])) {
-      break;
-    }
-    if (state.inAuthority && isAuthorityTerminator(character)) {
-      state.inAuthority = false;
-      state.sawNonAscii = false;
-      state.previousAuthorityLabelSawNonAscii = false;
-      if (
-        openBrackets.length > 0 ||
-        !hasValidAuthority(source.slice(0, state.end), prefixLength, isWww)
-      ) {
-        break;
-      }
-    }
-    if (
-      state.inAuthority &&
-      isDisallowedAuthorityBracket(
-        character,
-        isWww,
-        state.end,
-        prefixLength,
-        state.previous,
-      )
-    ) {
+  while (end < source.length) {
+    const codePoint = source.codePointAt(end)!;
+    const character = String.fromCodePoint(codePoint);
+    const isAscii = codePoint <= 0x7f;
+    if (!isAllowedPathCharacter(character, isAscii, source[end + 1])) {
       break;
     }
     if (
-      !updateOpenBrackets(character, state.end, openBrackets) ||
-      !advanceScanCharacterState(source, character, codePoint, isWww, state)
+      !isAscii &&
+      CJK_LETTER.test(character) &&
+      (previous === "*" ||
+        previous === "~" ||
+        (!sawNonAscii && !URI_STRUCTURAL_DELIMITER.test(previous)))
     ) {
       break;
     }
-
-    state.previous = character;
-    state.end += character.length;
+    if (!updateBrackets(character, end, openBrackets)) {
+      break;
+    }
+    if (!isAscii) {
+      sawNonAscii = true;
+    }
+    previous = character;
+    end += character.length;
   }
 
-  return source.slice(0, openBrackets[0]?.offset ?? state.end);
+  return openBrackets[0]?.offset ?? end;
 }
 
-function trimTrailingPunctuation(
+function trimTrailing(
   candidate: string,
-  prefixLength: number,
+  minEnd: number,
   options?: BareUrlMatchOptions,
 ): string {
-  const authorityOnly = !/[/?#]/u.test(candidate.slice(prefixLength));
-  const trailingPunctuation = authorityOnly
-    ? AUTHORITY_TRAILING_PUNCTUATION
-    : TRAILING_PUNCTUATION;
   let end = candidate.length;
-  while (end > 0) {
-    const lastCharacter = candidate[end - 1] ?? "";
-    if (lastCharacter === ";") {
-      const tailStart = Math.max(0, end - MAX_HTML_ENTITY_LENGTH);
-      const entityMatch = TRAILING_HTML_ENTITY.exec(
-        candidate.slice(tailStart, end),
-      );
-      if (entityMatch) {
-        end = tailStart + entityMatch.index;
+  while (end > minEnd) {
+    const last = candidate[end - 1] ?? "";
+    if (last === ";") {
+      const tailStart = Math.max(minEnd, end - MAX_HTML_ENTITY_LENGTH);
+      const entity = TRAILING_HTML_ENTITY.exec(candidate.slice(tailStart, end));
+      if (entity) {
+        end = tailStart + entity.index;
         continue;
       }
     }
-    if (!trailingPunctuation.has(lastCharacter)) {
+    if (!TRAILING_PUNCTUATION.has(last)) {
       break;
     }
     if (
-      lastCharacter === "_" &&
+      last === "_" &&
       options?.keepTrailingUnderscore?.(candidate.slice(0, end)) === true
     ) {
       break;
@@ -398,81 +305,10 @@ function trimTrailingPunctuation(
   return candidate.slice(0, end);
 }
 
-function isValidUrlHostname(hostname: string): boolean {
-  if (hostname.startsWith("[") && hostname.endsWith("]")) {
-    return true;
-  }
-  const normalized = hostname.endsWith(".") ? hostname.slice(0, -1) : hostname;
-  if (normalized === "") {
-    return false;
-  }
-  const labels = normalized.split(".");
-  const lastLabel = labels.at(-1);
-  return (
-    lastLabel !== undefined &&
-    HOSTNAME_FINAL_LABEL.test(lastLabel) &&
-    labels.every((label) => {
-      return HOSTNAME_LABEL.test(label);
-    })
-  );
-}
-
-function hasValidWwwAuthority(candidate: string): boolean {
-  const authorityEnd = candidate.search(/[/?#]/u);
-  const authority =
-    authorityEnd === -1 ? candidate : candidate.slice(0, authorityEnd);
-  if (authority.includes("@")) {
-    return false;
-  }
-  const colonIndex = authority.indexOf(":");
-  if (colonIndex !== -1 && !PORT_SUFFIX.test(authority.slice(colonIndex + 1))) {
-    return false;
-  }
-  const host = colonIndex === -1 ? authority : authority.slice(0, colonIndex);
-  const labels = host.split(".");
-  if (
-    labels.length < 3 ||
-    labels.slice(-2).some((label) => {
-      return label.includes("_");
-    }) ||
-    !labels.every((label) => {
-      return WWW_DOMAIN_LABEL.test(label);
-    })
-  ) {
-    return false;
-  }
-  return URL.canParse(`http://${candidate}`);
-}
-
-function hasValidSchemeAuthority(
-  candidate: string,
-  prefixLength: number,
-): boolean {
-  const remainder = candidate.slice(prefixLength);
-  const authorityEnd = remainder.search(/[/?#]/u);
-  const authority =
-    authorityEnd === -1 ? remainder : remainder.slice(0, authorityEnd);
-  if (authority === "" || !URL.canParse(candidate)) {
-    return false;
-  }
-  return isValidUrlHostname(new URL(candidate).hostname);
-}
-
-function hasValidAuthority(
-  candidate: string,
-  prefixLength: number,
-  isWww: boolean,
-): boolean {
-  return isWww
-    ? hasValidWwwAuthority(candidate)
-    : hasValidSchemeAuthority(candidate, prefixLength);
-}
-
 /**
  * Matches a bare `http://`, `https://`, `ftp://`, or `www.` URL at the start
- * of `source`, stopping before CJK/fullwidth delimiters, symbols, backslashes,
- * backticks, quotes, unmatched brackets, trailing punctuation, and glued CJK
- * prose tails.
+ * of `source` using a phased whitelist grammar (leading boundary -> authority
+ * -> path/query/fragment -> trailing punctuation trim).
  */
 export function matchBareUrl(
   source: string,
@@ -484,14 +320,12 @@ export function matchBareUrl(
     return undefined;
   }
   const isWww = prefixMatch[0] === "www.";
-  const scanned = scanBareUrlBody(source, prefixMatch[0].length, isWww);
-  const text = trimTrailingPunctuation(scanned, prefixMatch[0].length, options);
-  if (
-    text.length <= prefixMatch[0].length ||
-    !hasValidAuthority(text, prefixMatch[0].length, isWww)
-  ) {
+  const authorityEnd = parseAuthorityEnd(source, prefixMatch[0].length, isWww);
+  if (authorityEnd === undefined) {
     return undefined;
   }
+  const end = scanPathEnd(source, authorityEnd);
+  const text = trimTrailing(source.slice(0, end), authorityEnd, options);
   return {
     raw: text,
     text,
@@ -555,9 +389,10 @@ export function createBareUrlExtension(
           ) {
             return undefined;
           }
+          const lastToken = tokens.at(-1);
           const matched = matchBareUrl(
             source,
-            precedingTokenText(tokens),
+            lastToken ? plainTokenText(lastToken) : "",
             options,
           );
           if (!matched) {
