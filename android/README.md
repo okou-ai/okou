@@ -686,21 +686,22 @@ Only instrumentation shard 0 on a successful main push refreshes the Wrapper,
 Maven files and metadata. It validates the archive with the same checks as
 readers before replacing the previous seed. A conditional upload protects a
 concurrent winner. Without a trusted checksum, only the writer probes R2
-for the ETag with a one-byte range request.
-After a successful upload, the job saves just the SHA-256 in GitHub Actions
-cache. Readers verify that independent checksum before extracting anything
-from the shared bucket. Until a checksum is available, CI and screenshots
-can bootstrap from the previous exact Actions archive. No job renews that
-archive. Signed builds without a checksum use normal Gradle downloads.
+for the ETag with a one-byte range request. After a successful upload, the
+job saves just the SHA-256 in GitHub Actions cache.
+
+Readers verify that independent checksum before extracting anything from
+the shared bucket. If the checksum is missing, the archive fails validation
+or storage is unavailable, CI, screenshots and signed builds use normal
+Gradle downloads.
+
 Fork and Dependabot PRs skip credentialed reads. Cache commands require the
 repository account and keys and reject any bucket without the `-dev` suffix
-before contacting R2. A configuration error fails the step. Invalid archives
-and unavailable storage leave Gradle online.
+before contacting R2. A configuration error fails the step.
 
-Check the first main upload, then compare exact and compatible restores,
-runner minutes and gate P50/P90 on comparable runs. Target a median restore
-within 10 seconds. To roll back, revert the cache change without modifying
-the shared R2 settings. Run `python3 android/scripts/gradle-cache.test.py`
+Compare exact and compatible restores, runner minutes and gate P50/P90
+on comparable runs. Target a median restore within 10 seconds. To roll
+back, revert the cache change without modifying the shared R2 settings.
+Run `python3 android/scripts/gradle-cache.test.py`
 from the repository root with GNU tar and zstd for offline transfer tests.
 
 ## GitHub Releases

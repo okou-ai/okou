@@ -120,18 +120,6 @@ jobs:
             exit 0
           fi
           python3 -I "$RUNNER_TEMP/gradle-cache.py" restore
-      # Remove the old Android archive reader after main publishes and CI verifies an R2 restore (#56231).
-      - &android-cache-bootstrap
-        name: Bootstrap from the pre-migration cache
-        if: steps.gradle-checksum.outputs.cache-matched-key == ''
-        continue-on-error: true
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.gradle/wrapper/dists
-            ~/.gradle/caches/modules-2/files-2.1
-            ~/.gradle/caches/modules-2/metadata-*
-          key: android-instrumentation-gradle-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('android/**/*.gradle', 'android/**/*.gradle.kts', 'android/**/gradle.properties', 'android/gradle/**/*.toml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
       - &android-complete-history
         name: Fetch complete history for versioned builds
         # versionCode counts the ancestors of this checkout.
@@ -173,7 +161,6 @@ jobs:
       - *android-gradle
       - *android-cache-checksum
       - *restore-android-r2
-      - *android-cache-bootstrap
       - name: Verify dependency discovery with shallow history
         if: needs.detect.outputs.shallow-discovery == 'true'
         run: |
@@ -230,7 +217,6 @@ jobs:
           cache-provider: external
       - *android-cache-checksum
       - *restore-android-r2
-      - *android-cache-bootstrap
       - name: Install Android SDK
         run: bash android/scripts/setup-sdk.sh --accept-licenses
       - name: Enable emulator hardware acceleration
@@ -317,7 +303,6 @@ jobs:
           cache-provider: external
       - *android-cache-checksum
       - *restore-android-r2
-      - *android-cache-bootstrap
       - name: Install Android SDK
         run: bash android/scripts/setup-sdk.sh --accept-licenses
       - name: Enable emulator hardware acceleration
