@@ -9,8 +9,8 @@
     "detail": {
       "errorGuidance": {
         "concurrentRunLimitReached": {
-          "guidance": "Aguarde a conclusão da execução atual antes de iniciar outra.",
-          "title": "Limite de execuções simultâneas atingido"
+          "guidance": "Tente novamente quando um computador na nuvem estiver disponível.",
+          "title": "Todos os computadores na nuvem estão ocupados"
         },
         "paidPlanRequired": {
           "title": "Plano pago necessário"
@@ -799,49 +799,49 @@
     },
     "concurrency": {
       "activeUntil": "Ativa até {{date}}",
-      "addSlots": "Adicionar vagas",
+      "addSlots": "Adicionar computadores na nuvem",
       "billedMonthly": "Cobrança mensal",
       "buyAmount": "Comprar por {{amount}}",
-      "buyButton": "Comprar simultaneidade",
-      "buyTitle": "Comprar simultaneidade",
-      "cancelDescription": "Isso interrompe a renovação no fim do período de cobrança atual. As vagas existentes continuam ativas até lá.",
+      "buyButton": "Adicionar computadores na nuvem",
+      "buyTitle": "Adicionar computadores na nuvem",
+      "cancelDescription": "Isso interrompe a renovação no fim do período de cobrança atual. Os computadores na nuvem existentes continuam ativos até lá.",
       "cancelEntireOption": "Cancelar toda a assinatura",
       "cancellationScheduled": "Cancelamento agendado",
       "changeButton": "Alterar",
       "changeQuantityOptionDescription": "Os aumentos entram em vigor imediatamente. As reduções começam na próxima data de cobrança.",
-      "changeTitle": "Alterar simultaneidade",
-      "concurrentRun_one": "{{value}} execução simultânea",
-      "concurrentRun_many": "{{value}} execuções simultâneas",
-      "concurrentRun_other": "{{value}} execuções simultâneas",
-      "decreaseAria": "Diminuir a quantidade adicional de simultaneidade",
+      "changeTitle": "Gerenciar computadores na nuvem",
+      "concurrentRun_one": "{{value}} computador na nuvem",
+      "concurrentRun_many": "{{value}} computadores na nuvem",
+      "concurrentRun_other": "{{value}} computadores na nuvem",
+      "decreaseAria": "Reduzir o número de computadores na nuvem",
       "dueNow": "A pagar agora",
       "dueToday": "A pagar hoje",
-      "emptyDescription": "Compre execuções simultâneas adicionais para este workspace.",
-      "emptyTitle": "Nenhuma assinatura de simultaneidade",
+      "emptyDescription": "Adicione computadores na nuvem a este espaço de trabalho com cobrança mensal.",
+      "emptyTitle": "Nenhuma assinatura de computadores na nuvem",
       "includedWithPlan": "incluídos no seu plano",
-      "increaseAria": "Aumentar a quantidade adicional de simultaneidade",
+      "increaseAria": "Aumentar o número de computadores na nuvem",
       "monthlyTotal": "Total mensal",
       "paidAddOn": "adicional pago",
-      "payAndAddSlots": "Pagar e adicionar vagas",
+      "payAndAddSlots": "Pagar e adicionar computadores na nuvem",
       "payAndUpdate": "Pagar e atualizar",
-      "restoreConcurrency": "Restaurar concorrência",
-      "restoreQuantityDescription": "Isso restaura a renovação da sua concorrência paga ({{quantity}}). Seu plano não será alterado.",
+      "restoreConcurrency": "Restaurar computadores na nuvem",
+      "restoreQuantityDescription": "Isso restaura a renovação da sua assinatura de computadores na nuvem ({{quantity}}). Seu plano não será alterado.",
       "restoreTeamPlan": "Restaurar plano Team",
-      "restoreTitle": "Restaurar assinatura de simultaneidade?",
+      "restoreTitle": "Restaurar assinatura de computadores na nuvem?",
       "reviewChange": "Revisar alteração",
       "reviewDescription": "Revise o valor a pagar agora e sua assinatura mensal atualizada.",
       "reviewPurchase": "Revisar compra",
-      "reviewPurchaseTitle": "Revisar compra de simultaneidade",
-      "reviewTitle": "Revisar alteração de simultaneidade",
+      "reviewPurchaseTitle": "Revisar compra de computadores na nuvem",
+      "reviewTitle": "Revisar alteração de computadores na nuvem",
       "scheduleChange": "Agendar alteração",
       "scheduledChange": "Muda para {{quantity}} em {{date}}",
-      "scheduledReviewDescription": "As vagas atuais permanecem ativas durante este período de cobrança. A quantidade menor começa na renovação, sem reembolso nem crédito na conta.",
-      "slot_one": "{{value}} vaga",
-      "slot_many": "{{value}} vagas",
-      "slot_other": "{{value}} vagas",
-      "slots": "Vagas",
-      "title": "Simultaneidade",
-      "updateSlots": "Atualizar vagas"
+      "scheduledReviewDescription": "Os computadores na nuvem atuais permanecem ativos durante este período de cobrança. A quantidade menor começa na renovação, sem reembolso nem crédito na conta.",
+      "slot_one": "{{value}} computador na nuvem",
+      "slot_many": "{{value}} computadores na nuvem",
+      "slot_other": "{{value}} computadores na nuvem",
+      "slots": "Computadores na nuvem",
+      "title": "Computadores na nuvem",
+      "updateSlots": "Atualizar computadores na nuvem"
     },
     "credits": {
       "amount": "Valor",
@@ -864,8 +864,8 @@
     "downgrade": {
       "cancelSubscription": "Cancelar assinatura",
       "chooseTarget": "Escolha o plano para o qual deseja fazer downgrade.",
-      "concurrencyEndsDate": "Sua concorrência paga ({{quantity}}) permanecerá ativa até {{date}} e depois terminará junto com seu plano Team. Todos os slots adicionados até lá terminarão na mesma data.",
-      "concurrencyEndsPeriod": "Sua concorrência paga ({{quantity}}) permanecerá ativa até o fim do período de cobrança e depois terminará junto com seu plano Team. Todos os slots adicionados até lá terminarão ao mesmo tempo.",
+      "concurrencyEndsDate": "Sua assinatura de computadores na nuvem ({{quantity}}) permanecerá ativa até {{date}} e depois terminará junto com seu plano Team. Todos os computadores na nuvem adicionados até lá terminarão na mesma data.",
+      "concurrencyEndsPeriod": "Sua assinatura de computadores na nuvem ({{quantity}}) permanecerá ativa até o fim do período de cobrança e depois terminará junto com seu plano Team. Todos os computadores na nuvem adicionados até lá terminarão ao mesmo tempo.",
       "confirmProCancellation": "Tem certeza de que deseja cancelar seu plano Pro?",
       "confirmTarget": "Fazer downgrade para {{plan}}?",
       "inProgress": "Fazendo downgrade...",
@@ -904,7 +904,7 @@
         "name": "Grátis"
       },
       "highlights": {
-        "addOnConcurrency": "Adicione capacidade",
+        "addOnConcurrency": "Adicionar computadores na nuvem",
         "advancedTools": "Dezenas de ferramentas avançadas integradas",
         "appPermissions": "Acesso a apps específico e temporário",
         "browserAndComputer": "Uso do navegador e computador",
@@ -950,7 +950,7 @@
         "bonusCredits": "Créditos bônus",
         "bonusIncluded": "{{credits}} de bônus incluídos",
         "choosePlan": "Escolha um plano",
-        "concurrentSlots": "Slots simultâneos",
+        "concurrentSlots": "Computadores na nuvem",
         "configurePackages": "Configurar pacotes dos membros",
         "credits": "Créditos",
         "currentMember": "Membro atual",
@@ -1017,13 +1017,13 @@
     "restore": {
       "cancellationDescription": "Isso desfará o cancelamento agendado do seu plano {{plan}}.",
       "cancellationDescriptionDate": "Isso desfará o cancelamento agendado do seu plano {{plan}}. Ele será renovado em {{date}}.",
-      "concurrencyContinues": "Sua concorrência paga ({{quantity}}) permanecerá ativa e continuará sendo renovada com seu plano.",
+      "concurrencyContinues": "Sua assinatura de computadores na nuvem ({{quantity}}) permanecerá ativa e continuará sendo renovada com seu plano.",
       "downgradeDescription": "Isso cancelará o downgrade agendado para {{target}}. Seu plano {{plan}} continuará sendo renovado.",
       "inProgress": "Restaurando...",
       "title": "Restaurar o plano {{plan}}?"
     },
     "sidebar": {
-      "description": "Mais créditos e execuções simultâneas",
+      "description": "Mais créditos e computadores na nuvem",
       "getPlan": "Obter {{plan}}"
     },
     "toasts": {
@@ -1031,12 +1031,12 @@
       "cancellationScheduledDate": "Cancelamento agendado. Seu plano atual permanece ativo até {{date}}.",
       "cancellationScheduledPeriod": "Cancelamento agendado. Seu plano atual permanece ativo até o fim do período de cobrança.",
       "checkoutCompleted": "Checkout do plano {{plan}} concluído. Os créditos serão adicionados após o pagamento da fatura.",
-      "concurrencyAdded": "Simultaneidade adicionada. Suas novas vagas ficarão disponíveis após o Stripe confirmar a assinatura.",
-      "concurrencyCanceled": "Assinatura de simultaneidade cancelada.",
-      "concurrencyCanceledDate": "Assinatura de simultaneidade cancelada. As vagas permanecem ativas até {{date}}.",
-      "concurrencyChanged": "Alteração de simultaneidade confirmada. A quantidade de vagas será atualizada depois que a Stripe processar a alteração.",
-      "concurrencyReduced": "A redução de simultaneidade está programada para a próxima data de cobrança.",
-      "concurrencyRestored": "Assinatura de simultaneidade restaurada.",
+      "concurrencyAdded": "Computadores na nuvem adicionados. Seus novos computadores na nuvem ficarão disponíveis após o Stripe confirmar a assinatura.",
+      "concurrencyCanceled": "Assinatura de computadores na nuvem cancelada.",
+      "concurrencyCanceledDate": "Assinatura de computadores na nuvem cancelada. Os computadores na nuvem permanecem ativos até {{date}}.",
+      "concurrencyChanged": "Alteração de computadores na nuvem confirmada. A quantidade de computadores na nuvem será atualizada depois que a Stripe processar a alteração.",
+      "concurrencyReduced": "A redução de computadores na nuvem está programada para a próxima data de cobrança.",
+      "concurrencyRestored": "Assinatura de computadores na nuvem restaurada.",
       "creditPurchaseConfirmed": "Pagamento confirmado. Os créditos aparecerão depois que a Stripe processar a fatura.",
       "creditsAdded": "Créditos adicionados. Você pode continuar conversando com o {{assistantName}}.",
       "downgradeScheduledDate": "Downgrade agendado. Seu plano atual permanece ativo até {{date}}.",
@@ -4908,39 +4908,39 @@
     "untitledThread": "Untitled thread"
   },
   "queue": {
-    "concurrentRuns_one": "{{count}} execução simultânea",
-    "concurrentRuns_many": "{{count}} execuções simultâneas",
-    "concurrentRuns_other": "{{count}} execuções simultâneas",
-    "description": "Veja quantas execuções simultâneas estão em uso e faça upgrade para evitar a espera.",
+    "concurrentRuns_one": "{{count}} computador na nuvem",
+    "concurrentRuns_many": "{{count}} computadores na nuvem",
+    "concurrentRuns_other": "{{count}} computadores na nuvem",
+    "description": "Sua tarefa está na fila e começará automaticamente quando um computador na nuvem estiver disponível.",
     "perMonth": "/ mês",
     "pricePerMonth": "{{price}} / mês",
     "purchase": {
       "addOn": "Adicional",
-      "addsToLimit": "Adiciona ao limite atual de simultaneidade",
+      "addsToLimit": "Aumenta o número de computadores na nuvem",
       "appliedAfterCheckout": "Aplicado imediatamente após o checkout",
-      "buy": "Comprar por {{price}} / mês",
-      "decreaseQuantity": "Diminuir quantidade",
-      "description": "Adicione slots dedicados de execução simultânea ao plano atual do workspace.",
-      "increaseQuantity": "Aumentar quantidade",
+      "buy": "Adicionar · {{price}}/mês",
+      "decreaseQuantity": "Reduzir o número de computadores na nuvem",
+      "description": "Adicione computadores na nuvem a este espaço de trabalho com cobrança mensal.",
+      "increaseQuantity": "Aumentar o número de computadores na nuvem",
       "quantity": "Quantidade",
-      "subscription_one": "{{count}} execução simultânea adicional",
-      "subscription_many": "{{count}} execuções simultâneas adicionais",
-      "subscription_other": "{{count}} execuções simultâneas adicionais",
-      "title": "Slots de simultaneidade"
+      "subscription_one": "{{count}} computador na nuvem com cobrança mensal",
+      "subscription_many": "{{count}} computadores na nuvem com cobrança mensal",
+      "subscription_other": "{{count}} computadores na nuvem com cobrança mensal",
+      "title": "Adicionar computadores na nuvem"
     },
     "redirecting": "Redirecionando...",
     "status": {
       "availableNow": "Disponível agora",
-      "inUse_one": "{{active}} de {{limit}} slot em uso",
-      "inUse_many": "{{active}} de {{limit}} slots em uso",
-      "inUse_other": "{{active}} de {{limit}} slots em uso"
+      "inUse_one": "{{active}} de {{limit}} computador na nuvem em uso",
+      "inUse_many": "{{active}} de {{limit}} computadores na nuvem em uso",
+      "inUse_other": "{{active}} de {{limit}} computadores na nuvem em uso"
     },
     "tiers": {
       "free": "Grátis",
       "pro": "Pro",
       "team": "Team"
     },
-    "title": "Sua solicitação está na fila",
+    "title": "Todos os computadores na nuvem estão ocupados",
     "upgrade": {
       "action": "Fazer upgrade para {{plan}}",
       "features": {
@@ -4952,7 +4952,9 @@
       "proDescription": "Plano Pro com um pacote de uso por membro de {{price}}.",
       "recommended": "Recomendado",
       "teamDescription": "Execute mais tarefas em paralelo com o Team."
-    }
+    },
+    "usageDescription": "Cada computador na nuvem executa uma tarefa por vez.",
+    "usageTitle": "Uso dos computadores na nuvem"
   },
   "remoteAccessGuide": {
     "bannerTitle": "Como usar o acesso remoto"

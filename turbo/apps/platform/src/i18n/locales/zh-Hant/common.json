@@ -9,8 +9,8 @@
     "detail": {
       "errorGuidance": {
         "concurrentRunLimitReached": {
-          "guidance": "請等當前執行結束後再發起新的執行。",
-          "title": "已達併發執行上限"
+          "guidance": "請等雲端電腦空閒後再試。",
+          "title": "所有雲端電腦都在忙"
         },
         "paidPlanRequired": {
           "title": "需要付費套餐"
@@ -786,47 +786,47 @@
     },
     "concurrency": {
       "activeUntil": "有效期至{{date}}",
-      "addSlots": "增加名額",
+      "addSlots": "增加雲端電腦",
       "billedMonthly": "按月計費",
       "buyAmount": "購買 {{amount}}",
-      "buyButton": "購買併發",
-      "buyTitle": "購買併發",
-      "cancelDescription": "這會在當前帳單週期結束時停止續訂，已有名額在那之前仍然有效。",
+      "buyButton": "增加雲端電腦",
+      "buyTitle": "增加雲端電腦",
+      "cancelDescription": "這會在當前帳單週期結束時停止續訂，已有雲端電腦在那之前仍然有效。",
       "cancelEntireOption": "取消整個訂閱",
       "cancellationScheduled": "已安排取消",
       "changeButton": "變更",
       "changeQuantityOptionDescription": "增加立即生效，減少從下個帳單日開始。",
-      "changeTitle": "變更併發",
-      "concurrentRun_one": "{{value}} 個併發執行",
-      "concurrentRun_other": "{{value}} 個併發執行",
-      "decreaseAria": "減少額外併發數量",
+      "changeTitle": "管理雲端電腦",
+      "concurrentRun_one": "{{value}} 台雲端電腦",
+      "concurrentRun_other": "{{value}} 台雲端電腦",
+      "decreaseAria": "減少雲端電腦數量",
       "dueNow": "現在應付",
       "dueToday": "今日應付",
-      "emptyDescription": "為這個工作區購買額外的併發執行。",
-      "emptyTitle": "暫無併發訂閱",
+      "emptyDescription": "為工作區增加雲端電腦，按月計費。",
+      "emptyTitle": "暫無雲端電腦訂閱",
       "includedWithPlan": "套餐已包含",
-      "increaseAria": "增加額外併發數量",
+      "increaseAria": "增加雲端電腦數量",
       "monthlyTotal": "每月合計",
       "paidAddOn": "付費加購",
-      "payAndAddSlots": "支付並增加名額",
+      "payAndAddSlots": "支付並增加雲端電腦",
       "payAndUpdate": "支付並更新",
-      "restoreConcurrency": "恢復併發",
-      "restoreQuantityDescription": "這會恢復你已付費併發（{{quantity}}）的續訂，套餐不會變化。",
+      "restoreConcurrency": "恢復雲端電腦",
+      "restoreQuantityDescription": "這會恢復你已付費雲端電腦訂閱（{{quantity}}）的續訂，套餐不會變化。",
       "restoreTeamPlan": "恢復 Team 套餐",
-      "restoreTitle": "恢復併發訂閱？",
+      "restoreTitle": "恢復雲端電腦訂閱？",
       "reviewChange": "確認變更",
       "reviewDescription": "確認現在應付的金額和更新後的月度訂閱。",
       "reviewPurchase": "確認購買",
-      "reviewPurchaseTitle": "確認併發購買",
-      "reviewTitle": "確認併發變更",
+      "reviewPurchaseTitle": "確認雲端電腦購買",
+      "reviewTitle": "確認雲端電腦變更",
       "scheduleChange": "安排變更",
       "scheduledChange": "將於{{date}}變更為{{quantity}}",
-      "scheduledReviewDescription": "你當前的名額在本帳單週期內仍然有效。較少的數量從續訂時開始生效，不退款，也不返還帳戶餘額。",
-      "slot_one": "{{value}} 個名額",
-      "slot_other": "{{value}} 個名額",
-      "slots": "名額",
-      "title": "併發",
-      "updateSlots": "更新名額"
+      "scheduledReviewDescription": "你當前的雲端電腦在本帳單週期內仍然有效。較少的數量從續訂時開始生效，不退款，也不返還帳戶餘額。",
+      "slot_one": "{{value}} 台雲端電腦",
+      "slot_other": "{{value}} 台雲端電腦",
+      "slots": "雲端電腦",
+      "title": "雲端電腦",
+      "updateSlots": "更新雲端電腦"
     },
     "credits": {
       "amount": "金額",
@@ -849,8 +849,8 @@
     "downgrade": {
       "cancelSubscription": "取消訂閱",
       "chooseTarget": "選擇要降級到的套餐。",
-      "concurrencyEndsDate": "你已付費的併發（{{quantity}}）會持續到{{date}}，然後隨 Team 套餐一起結束。在那之前新增的名額也會在同一天結束。",
-      "concurrencyEndsPeriod": "你已付費的併發（{{quantity}}）會持續到本帳單週期結束，然後隨 Team 套餐一起結束。在那之前新增的名額也會在同一時間結束。",
+      "concurrencyEndsDate": "你已付費的雲端電腦訂閱（{{quantity}}）會持續到{{date}}，然後隨 Team 套餐一起結束。在那之前新增的雲端電腦也會在同一天結束。",
+      "concurrencyEndsPeriod": "你已付費的雲端電腦訂閱（{{quantity}}）會持續到本帳單週期結束，然後隨 Team 套餐一起結束。在那之前新增的雲端電腦也會在同一時間結束。",
       "confirmProCancellation": "確定要取消 Pro 套餐嗎？",
       "confirmTarget": "降級到{{plan}}？",
       "inProgress": "降級中…",
@@ -889,7 +889,7 @@
         "name": "免費版"
       },
       "highlights": {
-        "addOnConcurrency": "隨時擴充任務容量",
+        "addOnConcurrency": "增加雲端電腦",
         "advancedTools": "內建數十種進階工具",
         "appPermissions": "依操作和期限授權",
         "browserAndComputer": "瀏覽器與電腦操作",
@@ -935,7 +935,7 @@
         "bonusCredits": "贈送積分",
         "bonusIncluded": "含 {{credits}} 贈送積分",
         "choosePlan": "選擇套餐",
-        "concurrentSlots": "併發名額",
+        "concurrentSlots": "雲端電腦",
         "configurePackages": "配置成員套包",
         "credits": "積分",
         "currentMember": "當前成員",
@@ -995,20 +995,20 @@
         "selectUsage": "{{name}}的用量",
         "stepOfTotal": "第 {{current}} 步，共 {{total}} 步",
         "taskEstimate": "約 {{everyday}} 個日常任務或 {{research}} 個研究任務",
-        "teamCapacitySummary": "包含 {{plan}} 全部功能，更多雲端電腦支援並行執行。",
+        "teamCapacitySummary": "包含 {{plan}} 全部功能，可用更多雲端電腦同時處理多項任務。",
         "totalCreditsWithBonus": "{{credits}} 積分 · 贈送 {{bonus}}"
       }
     },
     "restore": {
       "cancellationDescription": "這會撤銷你{{plan}}套餐已安排的取消。",
       "cancellationDescriptionDate": "這會撤銷你{{plan}}套餐已安排的取消，套餐將於{{date}}續訂。",
-      "concurrencyContinues": "你已付費的併發（{{quantity}}）會繼續有效，並隨套餐一起續訂。",
+      "concurrencyContinues": "你已付費的雲端電腦訂閱（{{quantity}}）會繼續有效，並隨套餐一起續訂。",
       "downgradeDescription": "這會取消降級到{{target}}的安排，你的{{plan}}套餐會繼續續訂。",
       "inProgress": "恢復中…",
       "title": "恢復{{plan}}套餐？"
     },
     "sidebar": {
-      "description": "更多積分和併發執行",
+      "description": "更多積分和雲端電腦",
       "getPlan": "獲取{{plan}}"
     },
     "toasts": {
@@ -1016,12 +1016,12 @@
       "cancellationScheduledDate": "已安排取消。你當前的套餐在{{date}}前仍然有效。",
       "cancellationScheduledPeriod": "已安排取消。你當前的套餐在本帳單週期結束前仍然有效。",
       "checkoutCompleted": "{{plan}}結算完成。帳單支付後會新增積分。",
-      "concurrencyAdded": "併發已新增。Stripe 確認訂閱後，新名額即可使用。",
-      "concurrencyCanceled": "併發訂閱已取消。",
-      "concurrencyCanceledDate": "併發訂閱已取消。名額在 {{date}} 前仍然有效。",
-      "concurrencyChanged": "併發調整已確認。Stripe 處理完成後，名額數量會隨之更新。",
-      "concurrencyReduced": "併發縮減將在下個帳單日生效。",
-      "concurrencyRestored": "併發訂閱已恢復。",
+      "concurrencyAdded": "雲端電腦已新增。Stripe 確認訂閱後，新雲端電腦即可使用。",
+      "concurrencyCanceled": "雲端電腦訂閱已取消。",
+      "concurrencyCanceledDate": "雲端電腦訂閱已取消。雲端電腦在 {{date}} 前仍然有效。",
+      "concurrencyChanged": "雲端電腦調整已確認。Stripe 處理完成後，雲端電腦數量會隨之更新。",
+      "concurrencyReduced": "雲端電腦數量將在下個帳單日減少。",
+      "concurrencyRestored": "雲端電腦訂閱已恢復。",
       "creditPurchaseConfirmed": "付款已確認。Stripe 處理帳單後，積分就會到賬。",
       "creditsAdded": "積分已到賬，你可以繼續和 {{assistantName}} 對話。",
       "downgradeScheduledDate": "降級已安排。當前套餐在 {{date}} 前仍然有效。",
@@ -4822,36 +4822,36 @@
     "untitledThread": "未命名聊天"
   },
   "queue": {
-    "concurrentRuns_one": "{{count}} 個併發執行",
-    "concurrentRuns_other": "{{count}} 個併發執行",
-    "description": "檢視正在使用的併發執行數，升級即可免去等待。",
+    "concurrentRuns_one": "{{count}} 台雲端電腦",
+    "concurrentRuns_other": "{{count}} 台雲端電腦",
+    "description": "你的任務已排入佇列，雲端電腦空閒後將自動開始。",
     "perMonth": "/月",
     "pricePerMonth": "{{price}}/月",
     "purchase": {
       "addOn": "附加包",
       "addsToLimit": "在當前上限基礎上疊加",
       "appliedAfterCheckout": "支付完成後生效",
-      "buy": "購買 {{price}}/月",
-      "decreaseQuantity": "減少併發數量",
-      "description": "為該工作區增加專屬併發執行，按月計費。",
-      "increaseQuantity": "增加併發數量",
+      "buy": "增加雲端電腦 · {{price}}/月",
+      "decreaseQuantity": "減少雲端電腦數量",
+      "description": "為工作區增加雲端電腦，按月計費。",
+      "increaseQuantity": "增加雲端電腦數量",
       "quantity": "數量",
-      "subscription_one": "{{count}} 個名額的月度訂閱",
-      "subscription_other": "{{count}} 個名額月度訂閱",
-      "title": "增加併發數"
+      "subscription_one": "{{count}} 台雲端電腦，按月計費",
+      "subscription_other": "{{count}} 台雲端電腦，按月計費",
+      "title": "增加雲端電腦"
     },
     "redirecting": "正在跳轉…",
     "status": {
       "availableNow": "當前可用",
-      "inUse_one": "{{limit}} 個名額中已使用 {{active}} 個",
-      "inUse_other": "{{limit}} 個名額中已使用 {{active}} 個"
+      "inUse_one": "共 {{limit}} 台雲端電腦，{{active}} 台使用中",
+      "inUse_other": "共 {{limit}} 台雲端電腦，{{active}} 台使用中"
     },
     "tiers": {
       "free": "免費",
       "pro": "Pro",
       "team": "Team"
     },
-    "title": "你的請求正在排隊",
+    "title": "所有雲端電腦都在忙",
     "upgrade": {
       "action": "升級到{{plan}}",
       "features": {
@@ -4863,7 +4863,9 @@
       "proDescription": "Pro 方案，包含 {{price}} 的成員用量包。",
       "recommended": "推薦",
       "teamDescription": "升級 Team，支援更多任務並行。"
-    }
+    },
+    "usageDescription": "每台雲端電腦一次可以處理一項任務。",
+    "usageTitle": "雲端電腦使用情況"
   },
   "remoteAccessGuide": {
     "bannerTitle": "如何使用遠端存取"

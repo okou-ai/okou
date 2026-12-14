@@ -42,9 +42,9 @@ const REDIRECTS = Object.freeze({
 });
 const RETURN_URL = `${APP_ORIGIN}/settings/billing`;
 const PLAN_ENDING_REDUCE_MESSAGE =
-  "Restore your Plan before reducing concurrency while a Plan downgrade or cancellation is scheduled.";
+  "Restore your Plan before reducing the number of cloud computers while a Plan downgrade or cancellation is scheduled.";
 const PLAN_ENDING_CANCEL_MESSAGE =
-  "Restore your Plan before canceling concurrency while a Plan downgrade or cancellation is scheduled.";
+  "Restore your Plan before canceling your cloud computer subscription while a Plan downgrade or cancellation is scheduled.";
 
 const app = setupApp({
   context,
@@ -497,7 +497,7 @@ describe("POST /api/billing/concurrency-checkout", () => {
 
     expect(response.body).toStrictEqual({
       error: {
-        message: "Only org admins can manage concurrency subscriptions",
+        message: "Only org admins can manage cloud computer subscriptions",
         code: "FORBIDDEN",
       },
     });
@@ -509,7 +509,8 @@ describe("POST /api/billing/concurrency-checkout", () => {
     signIn(actor);
     const teamRequired = {
       code: "BAD_REQUEST",
-      message: "Additional concurrency is only available for Team workspaces",
+      message:
+        "Additional cloud computers are only available for Team workspaces",
     };
 
     const preview = await accept(
@@ -545,7 +546,8 @@ describe("POST /api/billing/concurrency-checkout", () => {
 
     expect(response.body).toStrictEqual({
       error: {
-        message: "Additional concurrency is only available for Team workspaces",
+        message:
+          "Additional cloud computers are only available for Team workspaces",
         code: "BAD_REQUEST",
       },
     });
@@ -776,7 +778,7 @@ describe("POST /api/billing/concurrency-checkout", () => {
     expect(response.body).toStrictEqual({
       error: {
         message:
-          "Restore the existing concurrency subscription before buying more slots",
+          "Restore the existing cloud computer subscription before adding more cloud computers",
         code: "BAD_REQUEST",
       },
     });
@@ -3332,7 +3334,8 @@ describe("POST /api/billing/concurrency-checkout", () => {
     const expectedError = {
       error: {
         code: "CONFLICT",
-        message: "Complete the pending concurrency update before adding slots",
+        message:
+          "Complete the pending cloud computer update before adding cloud computers",
       },
     };
     expect(preview.body).toStrictEqual(expectedError);

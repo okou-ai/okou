@@ -816,9 +816,7 @@ test(
       }),
     ).toStrictEqual([first.runId]);
     expect(inbox.userNotices()).toContainEqual(
-      expect.stringContaining(
-        "The workspace has reached its concurrent run limit",
-      ),
+      expect.stringContaining("All cloud computers are busy"),
     );
     await runs.requestCancelRun(inbox.actor, first.runId, [200]);
     await complete(first);

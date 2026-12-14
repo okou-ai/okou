@@ -9,8 +9,8 @@
     "detail": {
       "errorGuidance": {
         "concurrentRunLimitReached": {
-          "guidance": "Tunggu run saat ini selesai sebelum menjalankan run baru.",
-          "title": "Batas run bersamaan tercapai"
+          "guidance": "Coba lagi saat komputer cloud tersedia.",
+          "title": "Semua komputer cloud sedang digunakan"
         },
         "paidPlanRequired": {
           "title": "Paket berbayar diperlukan"
@@ -786,47 +786,47 @@
     },
     "concurrency": {
       "activeUntil": "Aktif hingga {{date}}",
-      "addSlots": "Tambahkan slot",
+      "addSlots": "Tambah komputer cloud",
       "billedMonthly": "Ditagih bulanan",
       "buyAmount": "Beli {{amount}}",
-      "buyButton": "Beli concurrency",
-      "buyTitle": "Beli concurrency",
-      "cancelDescription": "Ini menghentikan perpanjangan di akhir periode tagihan saat ini. Slot yang ada tetap aktif sampai saat itu.",
+      "buyButton": "Tambah komputer cloud",
+      "buyTitle": "Tambah komputer cloud",
+      "cancelDescription": "Ini menghentikan perpanjangan di akhir periode tagihan saat ini. Komputer cloud yang ada tetap aktif sampai saat itu.",
       "cancelEntireOption": "Batalkan seluruh langganan",
       "cancellationScheduled": "Pembatalan dijadwalkan",
       "changeButton": "Ubah",
       "changeQuantityOptionDescription": "Penambahan berlaku segera. Pengurangan dimulai pada tanggal penagihan berikutnya.",
-      "changeTitle": "Ubah concurrency",
-      "concurrentRun_one": "{{value}} eksekusi concurrent",
-      "concurrentRun_other": "{{value}} eksekusi concurrent",
-      "decreaseAria": "Kurangi jumlah concurrency tambahan",
+      "changeTitle": "Kelola komputer cloud",
+      "concurrentRun_one": "{{value}} komputer cloud",
+      "concurrentRun_other": "{{value}} komputer cloud",
+      "decreaseAria": "Kurangi jumlah komputer cloud",
       "dueNow": "Jatuh tempo sekarang",
       "dueToday": "Jatuh tempo hari ini",
-      "emptyDescription": "Beli eksekusi concurrent tambahan untuk ruang kerja ini.",
-      "emptyTitle": "Tidak ada langganan concurrency",
+      "emptyDescription": "Tambahkan komputer cloud ke ruang kerja ini dengan tagihan bulanan.",
+      "emptyTitle": "Tidak ada langganan komputer cloud",
       "includedWithPlan": "termasuk dalam paket Anda",
-      "increaseAria": "Tambah jumlah concurrency tambahan",
+      "increaseAria": "Tambah jumlah komputer cloud",
       "monthlyTotal": "Total bulanan",
       "paidAddOn": "add-on berbayar",
-      "payAndAddSlots": "Bayar dan tambahkan slot",
+      "payAndAddSlots": "Bayar dan tambahkan komputer cloud",
       "payAndUpdate": "Bayar dan perbarui",
-      "restoreConcurrency": "Pulihkan konkurensi",
-      "restoreQuantityDescription": "Tindakan ini memulihkan perpanjangan konkurensi berbayar Anda ({{quantity}}). Paket Anda tidak akan berubah.",
+      "restoreConcurrency": "Pulihkan komputer cloud",
+      "restoreQuantityDescription": "Tindakan ini memulihkan perpanjangan langganan komputer cloud Anda ({{quantity}}). Paket Anda tidak akan berubah.",
       "restoreTeamPlan": "Pulihkan paket Team",
-      "restoreTitle": "Pulihkan langganan concurrency?",
+      "restoreTitle": "Pulihkan langganan komputer cloud?",
       "reviewChange": "Tinjau perubahan",
       "reviewDescription": "Tinjau jumlah yang harus dibayar sekarang dan langganan bulanan Anda yang diperbarui.",
       "reviewPurchase": "Tinjau pembelian",
-      "reviewPurchaseTitle": "Tinjau pembelian kapasitas bersamaan",
-      "reviewTitle": "Tinjau perubahan kapasitas bersamaan",
+      "reviewPurchaseTitle": "Tinjau pembelian komputer cloud",
+      "reviewTitle": "Tinjau perubahan komputer cloud",
       "scheduleChange": "Jadwalkan perubahan",
       "scheduledChange": "Berubah menjadi {{quantity}} pada {{date}}",
-      "scheduledReviewDescription": "Slot saat ini tetap aktif hingga periode penagihan ini berakhir. Jumlah yang lebih rendah berlaku saat perpanjangan, tanpa pengembalian dana atau kredit akun.",
-      "slot_one": "{{value}} slot",
-      "slot_other": "{{value}} slot",
-      "slots": "Slot",
-      "title": "Concurrency",
-      "updateSlots": "Perbarui slot"
+      "scheduledReviewDescription": "Komputer cloud saat ini tetap aktif hingga periode penagihan ini berakhir. Jumlah yang lebih rendah berlaku saat perpanjangan, tanpa pengembalian dana atau kredit akun.",
+      "slot_one": "{{value}} komputer cloud",
+      "slot_other": "{{value}} komputer cloud",
+      "slots": "Komputer cloud",
+      "title": "Komputer cloud",
+      "updateSlots": "Perbarui komputer cloud"
     },
     "credits": {
       "amount": "Jumlah",
@@ -849,8 +849,8 @@
     "downgrade": {
       "cancelSubscription": "Batalkan langganan",
       "chooseTarget": "Pilih paket yang ingin diturunkan.",
-      "concurrencyEndsDate": "Konkurensi berbayar Anda ({{quantity}}) akan tetap aktif hingga {{date}}, lalu berakhir bersama paket Team Anda. Semua slot yang ditambahkan sebelum itu akan berakhir pada tanggal yang sama.",
-      "concurrencyEndsPeriod": "Konkurensi berbayar Anda ({{quantity}}) akan tetap aktif hingga akhir periode penagihan, lalu berakhir bersama paket Team Anda. Semua slot yang ditambahkan sebelum itu akan berakhir pada waktu yang sama.",
+      "concurrencyEndsDate": "Langganan komputer cloud Anda ({{quantity}}) akan tetap aktif hingga {{date}}, lalu berakhir bersama paket Team Anda. Semua komputer cloud yang ditambahkan sebelum itu akan berakhir pada tanggal yang sama.",
+      "concurrencyEndsPeriod": "Langganan komputer cloud Anda ({{quantity}}) akan tetap aktif hingga akhir periode penagihan, lalu berakhir bersama paket Team Anda. Semua komputer cloud yang ditambahkan sebelum itu akan berakhir pada waktu yang sama.",
       "confirmProCancellation": "Yakin ingin membatalkan paket Pro Anda?",
       "confirmTarget": "Turunkan ke {{plan}}?",
       "inProgress": "Menurunkan paket...",
@@ -889,7 +889,7 @@
         "name": "Gratis"
       },
       "highlights": {
-        "addOnConcurrency": "Tambah kapasitas",
+        "addOnConcurrency": "Tambah komputer cloud",
         "advancedTools": "Puluhan alat canggih bawaan",
         "appPermissions": "Akses aplikasi spesifik dan berbatas waktu",
         "browserAndComputer": "Penggunaan browser dan komputer",
@@ -935,7 +935,7 @@
         "bonusCredits": "Kredit bonus",
         "bonusIncluded": "termasuk {{credits}} bonus",
         "choosePlan": "Pilih paket",
-        "concurrentSlots": "Slot bersamaan",
+        "concurrentSlots": "Komputer cloud",
         "configurePackages": "Konfigurasikan paket anggota",
         "credits": "Kredit",
         "currentMember": "Anggota saat ini",
@@ -1002,13 +1002,13 @@
     "restore": {
       "cancellationDescription": "Ini akan membatalkan pembatalan terjadwal untuk paket {{plan}} Anda.",
       "cancellationDescriptionDate": "Ini akan membatalkan pembatalan terjadwal untuk paket {{plan}} Anda. Paket akan diperbarui pada {{date}}.",
-      "concurrencyContinues": "Konkurensi berbayar Anda ({{quantity}}) akan tetap aktif dan terus diperpanjang bersama paket Anda.",
+      "concurrencyContinues": "Langganan komputer cloud Anda ({{quantity}}) akan tetap aktif dan terus diperpanjang bersama paket Anda.",
       "downgradeDescription": "Ini akan membatalkan penurunan paket terjadwal ke {{target}}. Paket {{plan}} Anda akan terus diperbarui.",
       "inProgress": "Memulihkan...",
       "title": "Pulihkan paket {{plan}}?"
     },
     "sidebar": {
-      "description": "Lebih banyak kredit & eksekusi bersamaan",
+      "description": "Lebih banyak kredit dan komputer cloud",
       "getPlan": "Dapatkan {{plan}}"
     },
     "toasts": {
@@ -1016,12 +1016,12 @@
       "cancellationScheduledDate": "Pembatalan dijadwalkan. Paket Anda saat ini tetap aktif hingga {{date}}.",
       "cancellationScheduledPeriod": "Pembatalan dijadwalkan. Paket Anda saat ini tetap aktif hingga periode tagihan berakhir.",
       "checkoutCompleted": "Checkout {{plan}} selesai. Kredit akan ditambahkan setelah tagihan dibayar.",
-      "concurrencyAdded": "Kapasitas bersamaan ditambahkan. Slot baru Anda akan tersedia setelah Stripe mengonfirmasi langganan.",
-      "concurrencyCanceled": "Langganan kapasitas bersamaan dibatalkan.",
-      "concurrencyCanceledDate": "Langganan kapasitas bersamaan dibatalkan. Slot tetap aktif hingga {{date}}.",
-      "concurrencyChanged": "Perubahan kapasitas bersamaan dikonfirmasi. Jumlah slot akan diperbarui setelah Stripe memproses perubahan.",
-      "concurrencyReduced": "Pengurangan concurrency dijadwalkan untuk tanggal penagihan berikutnya.",
-      "concurrencyRestored": "Langganan kapasitas bersamaan dipulihkan.",
+      "concurrencyAdded": "Komputer cloud ditambahkan. Komputer cloud baru Anda akan tersedia setelah Stripe mengonfirmasi langganan.",
+      "concurrencyCanceled": "Langganan komputer cloud dibatalkan.",
+      "concurrencyCanceledDate": "Langganan komputer cloud dibatalkan. Komputer cloud tetap aktif hingga {{date}}.",
+      "concurrencyChanged": "Perubahan komputer cloud dikonfirmasi. Jumlah komputer cloud akan diperbarui setelah Stripe memproses perubahan.",
+      "concurrencyReduced": "Pengurangan komputer cloud dijadwalkan untuk tanggal penagihan berikutnya.",
+      "concurrencyRestored": "Langganan komputer cloud dipulihkan.",
       "creditPurchaseConfirmed": "Pembayaran dikonfirmasi. Kredit akan muncul setelah Stripe memproses faktur.",
       "creditsAdded": "Kredit ditambahkan. Anda dapat melanjutkan mengobrol dengan {{assistantName}}.",
       "downgradeScheduledDate": "Penurunan paket dijadwalkan. Paket Anda saat ini tetap aktif hingga {{date}}.",
@@ -4822,36 +4822,36 @@
     "untitledThread": "Untitled thread"
   },
   "queue": {
-    "concurrentRuns_one": "{{count}} eksekusi bersamaan",
-    "concurrentRuns_other": "{{count}} eksekusi bersamaan",
-    "description": "Lihat berapa banyak eksekusi bersamaan yang sedang digunakan dan upgrade untuk melewati waktu tunggu.",
+    "concurrentRuns_one": "{{count}} komputer cloud",
+    "concurrentRuns_other": "{{count}} komputer cloud",
+    "description": "Tugas Anda masuk antrean dan akan dimulai otomatis saat komputer cloud tersedia.",
     "perMonth": "/bulan",
     "pricePerMonth": "{{price}}/bulan",
     "purchase": {
       "addOn": "Add-on",
       "addsToLimit": "Menambah batas Anda saat ini",
       "appliedAfterCheckout": "Diterapkan setelah checkout selesai",
-      "buy": "Beli {{price}}/bulan",
-      "decreaseQuantity": "Kurangi jumlah concurrency",
-      "description": "Tambahkan eksekusi bersamaan khusus ke ruang kerja ini, ditagih bulanan.",
-      "increaseQuantity": "Tambah jumlah concurrency",
+      "buy": "Tambah · {{price}}/bulan",
+      "decreaseQuantity": "Kurangi jumlah komputer cloud",
+      "description": "Tambahkan komputer cloud ke ruang kerja ini dengan tagihan bulanan.",
+      "increaseQuantity": "Tambah jumlah komputer cloud",
       "quantity": "Jumlah",
-      "subscription_one": "Langganan bulanan {{count}} slot",
-      "subscription_other": "Langganan bulanan {{count}} slot",
-      "title": "Concurrency tambahan"
+      "subscription_one": "{{count}} komputer cloud, ditagih bulanan",
+      "subscription_other": "{{count}} komputer cloud, ditagih bulanan",
+      "title": "Tambah komputer cloud"
     },
     "redirecting": "Mengalihkan...",
     "status": {
       "availableNow": "Tersedia sekarang",
-      "inUse_one": "{{active}} dari {{limit}} slot digunakan",
-      "inUse_other": "{{active}} dari {{limit}} slot digunakan"
+      "inUse_one": "{{active}} dari {{limit}} komputer cloud digunakan",
+      "inUse_other": "{{active}} dari {{limit}} komputer cloud digunakan"
     },
     "tiers": {
       "free": "Gratis",
       "pro": "Pro",
       "team": "Tim"
     },
-    "title": "Permintaan Anda sedang mengantre",
+    "title": "Semua komputer cloud sedang digunakan",
     "upgrade": {
       "action": "Upgrade ke {{plan}}",
       "features": {
@@ -4863,7 +4863,9 @@
       "proDescription": "Paket Pro dengan paket penggunaan anggota seharga {{price}}.",
       "recommended": "Direkomendasikan",
       "teamDescription": "Jalankan lebih banyak tugas secara paralel dengan Team."
-    }
+    },
+    "usageDescription": "Setiap komputer cloud menangani satu tugas dalam satu waktu.",
+    "usageTitle": "Penggunaan komputer cloud"
   },
   "remoteAccessGuide": {
     "bannerTitle": "Cara menggunakan akses jarak jauh"

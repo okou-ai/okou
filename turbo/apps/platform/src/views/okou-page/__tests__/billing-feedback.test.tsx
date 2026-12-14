@@ -531,7 +531,7 @@ test("the queue upgrade attributes its plan and member-pack Stripe checkout", as
   );
   await setupPage({ context, path: "/?queue=1", host: "app.okou.ai" });
   const drawer = await screen.findByRole("dialog", {
-    name: "Your request is queued",
+    name: "All cloud computers are busy",
   });
   await waitFor(() => {
     return expect(button("Upgrade to Pro", drawer)).toBeEnabled();
@@ -648,20 +648,20 @@ test.each([false, true])(
     );
     await setupPage({ context, path: "/?queue=1", host: "app.okou.ai" });
     const drawer = await screen.findByRole("dialog", {
-      name: "Your request is queued",
+      name: "All cloud computers are busy",
     });
     await fill(
       await within(drawer).findByRole("textbox", { name: "Quantity" }),
       "1",
     );
-    click(button("Buy $5/month", drawer));
+    click(button("Add cloud computers · $5/month", drawer));
     if (reviewAvailable) {
       const review = await screen.findByRole("dialog", {
-        name: "Review concurrency purchase",
+        name: "Review cloud computer purchase",
       });
-      click(button("Pay and add slots", review));
+      click(button("Pay and add cloud computers", review));
     }
-    await screen.findByText(/^Concurrency added\./u);
+    await screen.findByText(/^Cloud computers added\./u);
     const entry = telemetry.events.find((event) => {
       return event.name === "billing_entry_clicked";
     });
