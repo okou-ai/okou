@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.147.0](https://github.com/okou-ai/okou/compare/android-v0.146.0...android-v0.147.0) (2026-12-14)
+
+
+### Features
+
+* **android:** support workspace invitations and creation on sign-in and workspace switcher ([#56324](https://github.com/okou-ai/okou/issues/56324)) ([e921634](https://github.com/okou-ai/okou/commit/e9216349f90216033b5c20dd734ee73e6f661efb))
+* **android:** unify preview framing, full-viewport presentations, and video avatars ([#56300](https://github.com/okou-ai/okou/issues/56300)) ([741e898](https://github.com/okou-ai/okou/commit/741e8982f547bcd56c7bc9c2bcbb670ff03f6e53))
+
+
+### Performance Improvements
+
+* speed up resource cold starts with realtime signaling and trickle ice ([#56360](https://github.com/okou-ai/okou/issues/56360)) ([24b9d13](https://github.com/okou-ai/okou/commit/24b9d132d5475258c36676377a9215ee0108bc9b))
+
 ## [0.146.0](https://github.com/okou-ai/okou/compare/android-v0.145.0...android-v0.146.0) (2026-12-14)
 
 
