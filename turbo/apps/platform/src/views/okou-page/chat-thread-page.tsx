@@ -279,8 +279,10 @@ import {
 import {
   buildGmailLabelAppliedEventConfig,
   buildGmailNewMessageEventConfig,
-  GMAIL_TEXT_FIELDS,
+  GMAIL_TEXT_FIELD_NAMES,
   WorkflowIntervalField,
+  decomposeIntervalSeconds,
+  gmailTextFieldLabel,
   localDateTimeInputValue,
   readIntervalSchedule,
   readOnceSchedule,
@@ -1413,29 +1415,16 @@ function formatHeaderClockTime(
 }
 
 function formatHeaderIntervalSeconds(seconds: number): string {
-  if (seconds % 3600 === 0) {
-    const hours = seconds / 3600;
-    return i18n.t(
-      ($) => {
-        return $.chat.automations.everyHour;
-      },
-      { count: hours },
-    );
-  }
-  if (seconds % 60 === 0) {
-    const minutes = seconds / 60;
-    return i18n.t(
-      ($) => {
-        return $.chat.automations.everyMinute;
-      },
-      { count: minutes },
-    );
-  }
+  const { unit, count } = decomposeIntervalSeconds(seconds);
   return i18n.t(
     ($) => {
-      return $.chat.automations.everySecond;
+      return unit === "hour"
+        ? $.chat.automations.everyHour
+        : unit === "minute"
+          ? $.chat.automations.everyMinute
+          : $.chat.automations.everySecond;
     },
-    { count: seconds },
+    { count },
   );
 }
 
@@ -1560,60 +1549,48 @@ type HeaderGmailNewMessageAutomation = Extract<
   { readonly eventType: "gmail-new-message" }
 >;
 
-function headerAutomationFilterSummary(
-  values: readonly string[] | undefined,
-  fallback: string,
-): string {
-  return values?.join(", ") ?? fallback;
-}
-
 function headerWorkflowAutomationMatchSummary(
   automation: ChatThreadWorkflowAutomation,
 ): string | null {
   if (automation.kind !== "event") {
     return null;
   }
-  switch (automation.eventType) {
-    case "github-pull-request": {
-      return `${automation.eventConfig.repository} · ${automation.eventConfig.action}`;
-    }
-    case "github-workflow-run-completed":
-    case "github-workflow-job-completed": {
-      return headerAutomationFilterSummary(
-        automation.eventConfig.filters.conclusions,
-        i18n.t(($) => {
-          return $.chat.automations.matchSummary.anyResult;
-        }),
-      );
-    }
-    case "github-pull-request-review-submitted": {
-      return headerAutomationFilterSummary(
-        automation.eventConfig.filters.reviewStates,
-        i18n.t(($) => {
-          return $.chat.automations.matchSummary.anyReview;
-        }),
-      );
-    }
-    case "github-deployment-status-created": {
-      return headerAutomationFilterSummary(
-        automation.eventConfig.filters.states,
-        i18n.t(($) => {
-          return $.chat.automations.matchSummary.anyDeploymentState;
-        }),
-      );
-    }
-    case "github-issue-comment-created": {
-      return headerAutomationFilterSummary(
-        automation.eventConfig.filters.commentPrefixes,
-        i18n.t(($) => {
-          return $.chat.automations.matchSummary.anyComment;
-        }),
-      );
-    }
-    default: {
-      return workflowAutomationMatchSummary(automation, "chat");
-    }
+  if (automation.eventType === "github-pull-request") {
+    return `${automation.eventConfig.repository} · ${automation.eventConfig.action}`;
   }
+  const githubValues =
+    automation.eventType === "github-workflow-run-completed" ||
+    automation.eventType === "github-workflow-job-completed"
+      ? automation.eventConfig.filters.conclusions
+      : automation.eventType === "github-pull-request-review-submitted"
+        ? automation.eventConfig.filters.reviewStates
+        : automation.eventType === "github-deployment-status-created"
+          ? automation.eventConfig.filters.states
+          : automation.eventType === "github-issue-comment-created"
+            ? automation.eventConfig.filters.commentPrefixes
+            : undefined;
+  if (
+    automation.eventType === "github-workflow-run-completed" ||
+    automation.eventType === "github-workflow-job-completed" ||
+    automation.eventType === "github-pull-request-review-submitted" ||
+    automation.eventType === "github-deployment-status-created" ||
+    automation.eventType === "github-issue-comment-created"
+  ) {
+    if (githubValues) {
+      return githubValues.join(", ");
+    }
+    const eventType = automation.eventType;
+    return i18n.t(($) => {
+      return eventType === "github-pull-request-review-submitted"
+        ? $.chat.automations.matchSummary.anyReview
+        : eventType === "github-deployment-status-created"
+          ? $.chat.automations.matchSummary.anyDeploymentState
+          : eventType === "github-issue-comment-created"
+            ? $.chat.automations.matchSummary.anyComment
+            : $.chat.automations.matchSummary.anyResult;
+    });
+  }
+  return workflowAutomationMatchSummary(automation, "chat");
 }
 
 function headerWorkflowAutomationRows(
@@ -1974,69 +1951,46 @@ function HeaderScheduleFields({
   readonly displayTimezone: string;
 }) {
   const { t } = useTranslation();
+  if (schedule.type === "loop") {
+    return (
+      <WorkflowIntervalField
+        label={t(($) => {
+          return $.chat.automations.every;
+        })}
+        disabled={saving}
+        defaultIntervalSeconds={schedule.intervalSeconds}
+      />
+    );
+  }
+  const once = schedule.type === "once";
+  const label = t(($) => {
+    return once ? $.chat.automations.runAt : $.chat.automations.cronExpression;
+  });
   return (
-    <>
-      {schedule.type === "loop" ? (
-        <WorkflowIntervalField
-          label={t(($) => {
-            return $.chat.automations.every;
-          })}
-          disabled={saving}
-          defaultIntervalSeconds={schedule.intervalSeconds}
-        />
-      ) : null}
-      {schedule.type === "once" ? (
-        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          {t(($) => {
-            return $.chat.automations.runAt;
-          })}
-          <Input
-            name="atTime"
-            aria-label={t(($) => {
-              return $.chat.automations.runAt;
-            })}
-            type="datetime-local"
-            defaultValue={localDateTimeInputValue(schedule.atTime)}
-            disabled={saving}
-          />
-          <span>
-            {t(
-              ($) => {
-                return $.chat.automations.displaysIn;
-              },
-              {
-                timezone: displayTimezone,
-              },
-            )}
-          </span>
-        </label>
-      ) : null}
-      {schedule.type === "cron" ? (
-        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          {t(($) => {
-            return $.chat.automations.cronExpression;
-          })}
-          <Input
-            name="cronExpression"
-            aria-label={t(($) => {
-              return $.chat.automations.cronExpression;
-            })}
-            defaultValue={schedule.cronExpression}
-            disabled={saving}
-          />
-          <span>
-            {t(
-              ($) => {
-                return $.chat.automations.runsIn;
-              },
-              {
-                timezone: schedule.timezone,
-              },
-            )}
-          </span>
-        </label>
-      ) : null}
-    </>
+    <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+      {label}
+      <Input
+        name={once ? "atTime" : "cronExpression"}
+        aria-label={label}
+        type={once ? "datetime-local" : undefined}
+        defaultValue={
+          once
+            ? localDateTimeInputValue(schedule.atTime)
+            : schedule.cronExpression
+        }
+        disabled={saving}
+      />
+      <span>
+        {t(
+          ($) => {
+            return once
+              ? $.chat.automations.displaysIn
+              : $.chat.automations.runsIn;
+          },
+          { timezone: once ? displayTimezone : schedule.timezone },
+        )}
+      </span>
+    </label>
   );
 }
 
@@ -2116,6 +2070,12 @@ function HeaderGmailThreadIdFields({
   );
 }
 
+const HEADER_GMAIL_MATCHER_INPUTS = [
+  { key: "contains", suffix: "Contains" },
+  { key: "containsAny", suffix: "ContainsAny" },
+  { key: "doesNotContain", suffix: "DoesNotContain" },
+] as const;
+
 function HeaderGmailTextMatcherFields({
   eventConfig,
   disabled,
@@ -2126,60 +2086,36 @@ function HeaderGmailTextMatcherFields({
   const { t } = useTranslation();
   return (
     <div className="grid gap-3 sm:grid-cols-2">
-      {GMAIL_TEXT_FIELDS.map(({ field, chatLabel: label }) => {
-        const doesNotContainLabel = t(
-          ($) => {
-            return $.chat.automations.gmail.doesNotContain;
-          },
-          { field: label },
-        );
-        const containsAnyLabel = t(
-          ($) => {
-            return $.chat.automations.gmail.containsAny;
-          },
-          { field: label },
-        );
-        const containsLabel = t(
-          ($) => {
-            return $.chat.automations.gmail.contains;
-          },
-          { field: label },
-        );
+      {GMAIL_TEXT_FIELD_NAMES.map((field) => {
+        const chatLabel = gmailTextFieldLabel(field, true);
         return (
           <div key={field} className="grid grid-cols-3 gap-2">
-            <Input
-              name={`${field}Contains`}
-              aria-label={containsLabel}
-              defaultValue={gmailMatcherDefaultValue(
-                eventConfig,
-                field,
-                "contains",
-              )}
-              disabled={disabled}
-              placeholder={containsLabel}
-            />
-            <Input
-              name={`${field}ContainsAny`}
-              aria-label={containsAnyLabel}
-              defaultValue={gmailMatcherDefaultValue(
-                eventConfig,
-                field,
-                "containsAny",
-              )}
-              disabled={disabled}
-              placeholder={containsAnyLabel}
-            />
-            <Input
-              name={`${field}DoesNotContain`}
-              aria-label={doesNotContainLabel}
-              defaultValue={gmailMatcherDefaultValue(
-                eventConfig,
-                field,
-                "doesNotContain",
-              )}
-              disabled={disabled}
-              placeholder={doesNotContainLabel}
-            />
+            {HEADER_GMAIL_MATCHER_INPUTS.map(({ key, suffix }) => {
+              const label = t(
+                ($) => {
+                  return key === "contains"
+                    ? $.chat.automations.gmail.contains
+                    : key === "containsAny"
+                      ? $.chat.automations.gmail.containsAny
+                      : $.chat.automations.gmail.doesNotContain;
+                },
+                { field: chatLabel },
+              );
+              return (
+                <Input
+                  key={key}
+                  name={`${field}${suffix}`}
+                  aria-label={label}
+                  defaultValue={gmailMatcherDefaultValue(
+                    eventConfig,
+                    field,
+                    key,
+                  )}
+                  disabled={disabled}
+                  placeholder={label}
+                />
+              );
+            })}
           </div>
         );
       })}
