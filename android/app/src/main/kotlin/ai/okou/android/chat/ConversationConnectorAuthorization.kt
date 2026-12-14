@@ -33,8 +33,8 @@ internal class ConversationConnectorAuthorization(internal val connector: Connec
         if (!isAvailableFor(requester)) return false
         mutableOwner.value = requester
         connector.dismissAction()
-        connector.select(slug)
         connector.setOpen(true, loadBrowse = false)
+        connector.select(slug)
         return true
     }
 

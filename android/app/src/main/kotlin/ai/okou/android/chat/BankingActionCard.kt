@@ -46,7 +46,9 @@ internal fun BankingActionCard(
         }
     val card by
         remember(model, key, block.request) { model.observe(key, block.request) }
-            .collectAsStateWithLifecycle(model.currentCard(key, block.request))
+            .collectAsStateWithLifecycle(
+                remember(model, key, block.request) { model.currentCard(key, block.request) },
+            )
     val state = card.workspace
     val followup = card.followup
     val overlayEpoch = LocalConversationOverlayEpoch.current

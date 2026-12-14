@@ -49,7 +49,7 @@ internal fun BrowserUserActionCard(
     }
     val current by
         remember(model, request) { model.observe(request) }
-            .collectAsStateWithLifecycle(model.currentEntry(request))
+            .collectAsStateWithLifecycle(remember(model, request) { model.currentEntry(request) })
     val entry = current
     val editor = entry?.editor?.takeIf { it.source == source }
     val focus = remember(model, request) { FocusRequester() }

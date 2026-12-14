@@ -194,9 +194,12 @@ internal constructor(
                     Switches(
                         batchEnabled = batch ?: current.batchEnabled,
                         bounceEnabled =
-                            if (resumedSwitchObservers > 0) bounce ?: current.bounceEnabled
-                            else current.bounceEnabled,
-                        failed = false,
+                            when {
+                                bounce == false -> false
+                                resumedSwitchObservers > 0 && bounce != null -> bounce
+                                else -> current.bounceEnabled
+                            },
+                        failed = if (batch != null && bounce != null) false else current.failed,
                     )
             }
         }

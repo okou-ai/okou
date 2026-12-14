@@ -2,6 +2,7 @@ package ai.okou.android.auth
 
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.EnabledFeatureSwitches
 import ai.okou.android.api.generated.FeatureSwitches
 import ai.okou.android.api.generated.LabFeatureSwitches
@@ -9,11 +10,20 @@ import ai.okou.android.api.generated.LabFeatureSwitchesItemsItem
 import ai.okou.android.api.generated.LabFeatureSwitchesItemsItemRolloutStage
 import ai.okou.android.chat.ChatComposerService
 import ai.okou.android.chat.InputObservation
+import ai.okou.android.chat.MailDraftModel
+import ai.okou.android.chat.MailDraftService
 import ai.okou.android.chat.elicitationFixtureRequest
+import ai.okou.android.settings.ConversationSwitches
+import ai.okou.android.settings.DefaultModelStore
+import ai.okou.android.settings.WorkspaceSettingsModel
 import ai.okou.android.state.SettingsDestination
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
+import java.io.File
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.io.path.createTempDirectory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -312,6 +322,138 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
             runCurrent()
             assertEquals(false, mail.switches.value.batchEnabled)
             assertEquals(1, reads.get())
+        }
+    }
+
+    @Test
+    fun partialSwitchUpdatesKeepFailedStateAndDisableBounceWhilePaused() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        try {
+            var failRead = true
+            val switches =
+                WorkspaceFeatureSwitches(
+                    readEnabled = {
+                        if (failRead) throw ApiFailure.Network(IOException("offline"))
+                        setOf("mailBatchSend", "mailBounceStatus")
+                    },
+                )
+            store.put("switches", switches)
+            val mailService =
+                object : MailDraftService {
+                    override suspend fun get(id: String) = error("unused")
+
+                    override suspend fun getBatch(id: String) = error("unused")
+
+                    override suspend fun part(id: String, partId: String, maxBytes: Long) =
+                        error("unused")
+
+                    override suspend fun downloadPart(
+                        id: String,
+                        partId: String,
+                        file: File,
+                        maxBytes: Long,
+                    ) = error("unused")
+
+                    override suspend fun send(id: String) = error("unused")
+
+                    override suspend fun delete(id: String) = error("unused")
+                }
+            val mail = MailDraftModel(mailService, switches, { throw it })
+            store.put("mail", mail)
+
+            mail.mountSwitches()
+            mail.observeSwitches()
+            mail.switches.first { it.failed }
+
+            // Updating only one switch must not clear failure while the other switch is
+            // unconfirmed.
+            switches.applyEffective(mapOf("mailBatchSend" to true))
+            runCurrent()
+            assertEquals(true, mail.switches.value.batchEnabled)
+            assertTrue(mail.switches.value.failed)
+
+            failRead = false
+            mail.retrySwitches()
+            mail.switches.first { !it.failed && it.bounceEnabled }
+
+            // Disabling bounce while paused must take effect immediately without waiting for
+            // resume.
+            mail.stopObservingSwitches()
+            switches.applyEffective(mapOf("mailBounceStatus" to false))
+            runCurrent()
+            assertFalse(mail.switches.value.bounceEnabled)
+        } finally {
+            val owner = store.viewModelJob()
+            store.clear()
+            runCurrent()
+            owner?.join()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun partialSwitchUpdateDoesNotFabricateUnconfirmedSettingsSwitches() {
+        check(
+            configure = { resource ->
+                resource.readFeatureSwitches = { throw ApiFailure.Network(IOException("offline")) }
+            },
+        ) { model, resources ->
+            runCurrent()
+            val store = ViewModelStore()
+            val dir = createTempDirectory("switches-settings").toFile()
+            try {
+                var failRead = true
+                val switches =
+                    WorkspaceFeatureSwitches(
+                        readEnabled = {
+                            if (failRead) throw ApiFailure.Network(IOException("offline"))
+                            setOf("_debug")
+                        },
+                    )
+                store.put("switches", switches)
+                val defaultModelStore =
+                    DefaultModelStore(
+                        PreferenceDataStoreFactory.create(scope = backgroundScope) {
+                            File(dir, "default-model.preferences_pb")
+                        },
+                        backgroundScope,
+                    )
+                val settings =
+                    WorkspaceSettingsModel(
+                        resources.last(),
+                        checkNotNull(model.uiState.value.ready).identity,
+                        defaultModelStore,
+                        initialWorkspaceAdmin = false,
+                        readWorkspaceAdmin = { false },
+                        authorized = { true },
+                        onSessionFailure = { throw it },
+                        workspaceFeatureSwitches = switches,
+                    )
+                store.put("settings", settings)
+
+                settings.showConversation(true)
+                settings.uiState.first { it.conversationOptions.unavailable }
+                assertNull(settings.uiState.value.conversationOptions.value)
+
+                switches.applyEffective(mapOf("_debug" to true))
+                runCurrent()
+                assertNull(settings.uiState.value.conversationOptions.value)
+
+                failRead = false
+                switches.read()
+                val populated = settings.uiState.first { it.conversationOptions.value != null }
+                assertEquals(
+                    ConversationSwitches(debug = true, usageSubscriptionTokens = false),
+                    populated.conversationOptions.value,
+                )
+            } finally {
+                val owner = store.viewModelJob()
+                store.clear()
+                runCurrent()
+                owner?.join()
+                dir.deleteRecursively()
+            }
         }
     }
 

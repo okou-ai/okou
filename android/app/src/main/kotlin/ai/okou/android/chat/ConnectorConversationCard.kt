@@ -78,7 +78,8 @@ internal fun ConnectorConversationCard(
     }
     val id = remember(block, messageKey) { connectorConversationId(block, messageKey) }
     val card by
-        remember(model, id) { model.observe(id) }.collectAsStateWithLifecycle(model.currentCard(id))
+        remember(model, id) { model.observe(id) }
+            .collectAsStateWithLifecycle(remember(model, id) { model.currentCard(id) })
     val entry = card.entry
     LifecycleResumeEffect(id, model) {
         model.activate(id, request)

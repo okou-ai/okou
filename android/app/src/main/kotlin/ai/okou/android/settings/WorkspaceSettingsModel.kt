@@ -333,6 +333,7 @@ internal constructor(
                     val usage = snapshot["usageSubscriptionTokens"]
                     if (debug == null && usage == null) return@collect
                     val current = mutable.value.conversationOptions
+                    if (current.value == null && (debug == null || usage == null)) return@collect
                     val base = current.value ?: ConversationSwitches()
                     val next =
                         ConversationSwitches(

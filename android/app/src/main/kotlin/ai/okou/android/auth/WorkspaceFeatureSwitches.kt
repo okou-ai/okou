@@ -7,6 +7,8 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,6 +36,7 @@ internal class WorkspaceFeatureSwitches(
     private val pendingMutations = mutableMapOf<String, Boolean>()
 
     suspend fun read(): Set<String> {
+        currentCoroutineContext().ensureActive()
         val deferred =
             synchronized(lock) {
                 val active = inFlight?.takeIf { it.isActive }

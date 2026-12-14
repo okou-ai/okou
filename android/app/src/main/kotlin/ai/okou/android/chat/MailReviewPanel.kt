@@ -438,7 +438,7 @@ internal fun MailReviewPanel(
     val reconnect by model.reconnect.collectAsStateWithLifecycle()
     val overlayBusy by
         remember(model) { model.overlayOccupiedByOtherOwner }
-            .collectAsStateWithLifecycle(model.isOverlayOccupiedByOtherOwner())
+            .collectAsStateWithLifecycle(remember(model) { model.isOverlayOccupiedByOtherOwner() })
     val reconnectDraftId = id.takeUnless { entry?.unavailable == true }
     DisposableEffect(model, reconnectDraftId) {
         onDispose { reconnectDraftId?.let(model::hideReconnect) }
