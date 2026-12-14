@@ -1,5 +1,5 @@
 {
-  "id": "66499b6c-7a85-424f-8cb0-38232d7933ab",
+  "id": "331c36be-a806-40b8-bde0-ed42ea303875",
   "prevId": "9382f148-8e33-47e5-8e2e-dd6fc3e8dd0a",
   "version": "7",
   "dialect": "postgresql",
@@ -26872,6 +26872,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "image_credits": {
+          "name": "image_credits",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
         "steered": {
           "name": "steered",
           "type": "boolean",
@@ -26917,7 +26923,7 @@
       "checkConstraints": {
         "run_estimate_outcomes_totals_check": {
           "name": "run_estimate_outcomes_totals_check",
-          "value": "\"run_estimate_outcomes\".\"actual_seconds\" >= 0 AND \"run_estimate_outcomes\".\"actual_credits\" >= 0"
+          "value": "\"run_estimate_outcomes\".\"actual_seconds\" >= 0 AND \"run_estimate_outcomes\".\"image_credits\" BETWEEN 0 AND \"run_estimate_outcomes\".\"actual_credits\""
         }
       },
       "isRLSEnabled": false

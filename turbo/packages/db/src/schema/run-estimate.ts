@@ -66,6 +66,7 @@ export const runEstimateOutcomes = pgTable(
     settledAt: timestamp("settled_at").notNull(),
     actualSeconds: integer("actual_seconds").notNull(),
     actualCredits: bigint("actual_credits", { mode: "number" }).notNull(),
+    imageCredits: bigint("image_credits", { mode: "number" }).notNull(),
     steered: boolean("steered").notNull(),
   },
   (table) => {
@@ -73,7 +74,7 @@ export const runEstimateOutcomes = pgTable(
       index("idx_run_estimate_outcomes_completed_at").on(table.completedAt),
       check(
         "run_estimate_outcomes_totals_check",
-        sql`${table.actualSeconds} >= 0 AND ${table.actualCredits} >= 0`,
+        sql`${table.actualSeconds} >= 0 AND ${table.imageCredits} BETWEEN 0 AND ${table.actualCredits}`,
       ),
     ];
   },
@@ -87,6 +88,7 @@ export const runEstimateParameters = pgTable(
     baseline: text("baseline").notNull(),
     asOf: date("as_of").notNull(),
     secondsPerUnit: integer("seconds_per_unit").notNull(),
+    // Excludes generation charges. Standalone images only publish timing changes.
     creditsPerUnit: integer("credits_per_unit").notNull(),
     trainingRuns: integer("training_runs").notNull(),
     validationRuns: integer("validation_runs").notNull(),

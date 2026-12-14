@@ -4,8 +4,9 @@ CREATE TABLE "run_estimate_outcomes" (
 	"settled_at" timestamp NOT NULL,
 	"actual_seconds" integer NOT NULL,
 	"actual_credits" bigint NOT NULL,
+	"image_credits" bigint NOT NULL,
 	"steered" boolean NOT NULL,
-	CONSTRAINT "run_estimate_outcomes_totals_check" CHECK ("run_estimate_outcomes"."actual_seconds" >= 0 AND "run_estimate_outcomes"."actual_credits" >= 0)
+	CONSTRAINT "run_estimate_outcomes_totals_check" CHECK ("run_estimate_outcomes"."actual_seconds" >= 0 AND "run_estimate_outcomes"."image_credits" BETWEEN 0 AND "run_estimate_outcomes"."actual_credits")
 );
 --> statement-breakpoint
 CREATE TABLE "run_estimate_parameters" (

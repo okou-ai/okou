@@ -15,6 +15,7 @@ const sample = {
   images: 0,
   actualSeconds: 540,
   actualCredits: 140,
+  imageCredits: 0,
 };
 
 function runs(
@@ -140,13 +141,14 @@ describe("run estimate calibration", () => {
     ).toBeNull();
   });
 
-  it("fits per slide after subtracting the one-minute batch and per-image credit cost", () => {
+  it("fits slides using settled image costs even when the requested count was wrong", () => {
     const deck = {
       kind: "presentation" as const,
       pages: 10,
       images: 3,
       actualSeconds: 560,
-      actualCredits: 410,
+      actualCredits: 194,
+      imageCredits: 84,
     };
     const rates = calibrateRunEstimate(
       INITIAL_RUN_ESTIMATE_RATES.presentation,
@@ -155,9 +157,10 @@ describe("run estimate calibration", () => {
         ...runs(10, 1, {
           ...deck,
           pages: 6,
-          images: 0,
-          actualSeconds: 300,
+          images: 4,
+          actualSeconds: 360,
           actualCredits: 74,
+          imageCredits: 0,
         }),
       ],
       end,
@@ -165,40 +168,84 @@ describe("run estimate calibration", () => {
     expect(rates).toMatchObject({ secondsPerUnit: 50, creditsPerUnit: 9 });
     if (rates) {
       expect(
-        predictRunEstimate({ ...deck, pages: 6, images: 4 }, rates),
+        predictRunEstimate({ ...deck, pages: 6, images: 4 }, rates, 42),
       ).toEqual({
         estimatedSeconds: 360,
-        estimatedCredits: 474,
+        estimatedCredits: 242,
       });
     }
   });
 
-  it("fits standalone images per item while keeping the fixed fee and half-minute labels", () => {
+  it("excludes unrequested images during both training and validation", () => {
+    const document = {
+      ...sample,
+      kind: "document" as const,
+      actualSeconds: 300,
+      actualCredits: 122,
+      imageCredits: 42,
+    };
+    const history = [
+      ...runs(30, 2, document),
+      ...runs(10, 1, { ...document, actualCredits: 481, imageCredits: 401 }),
+    ];
+    // Scoring against the full 481 would prefer the current 100 over 80.
+    expect(
+      calibrateRunEstimate(INITIAL_RUN_ESTIMATE_RATES.document, history, end),
+    ).toMatchObject({ creditsPerUnit: 80 });
+  });
+
+  it("only calibrates standalone image timing and quotes the selected model separately", () => {
     const image = {
       kind: "image" as const,
       pages: null,
       images: 2,
       actualSeconds: 414,
       actualCredits: 175,
+      imageCredits: 160,
+    };
+    const rates = calibrateRunEstimate(
+      INITIAL_RUN_ESTIMATE_RATES.image,
+      [
+        ...runs(30, 2, image),
+        ...runs(10, 1, {
+          ...image,
+          images: 1,
+          actualSeconds: 210,
+          actualCredits: 95,
+          imageCredits: 80,
+        }),
+      ],
+      end,
+    );
+    expect(rates).toMatchObject({ secondsPerUnit: 210, creditsPerUnit: 0 });
+    if (rates) {
+      expect(predictRunEstimate(image, rates, 42)).toEqual({
+        estimatedSeconds: 420,
+        estimatedCredits: 99,
+      });
+      expect(predictRunEstimate(image, rates, 80).estimatedCredits).toBe(175);
+    }
+    expect(
+      runEstimateMinuteRange({ kind: "image", estimatedSeconds: 210 }),
+    ).toEqual({ low: 2.5, high: 4.5 });
+  });
+
+  it("does not publish a new image rate for credit changes alone", () => {
+    const image = {
+      ...sample,
+      kind: "image" as const,
+      images: 1,
+      actualSeconds: 150,
+      actualCredits: 440,
+      imageCredits: 401,
     };
     expect(
       calibrateRunEstimate(
         INITIAL_RUN_ESTIMATE_RATES.image,
-        [
-          ...runs(30, 2, image),
-          ...runs(10, 1, {
-            ...image,
-            images: 1,
-            actualSeconds: 210,
-            actualCredits: 95,
-          }),
-        ],
+        [...runs(30, 2, image), ...runs(10, 1, image)],
         end,
       ),
-    ).toMatchObject({ secondsPerUnit: 210, creditsPerUnit: 80 });
-    expect(
-      runEstimateMinuteRange({ kind: "image", estimatedSeconds: 210 }),
-    ).toEqual({ low: 2.5, high: 4.5 });
+    ).toBeNull();
   });
 
   it("scores against the rounded chat interval, including the short-task upper bound", () => {

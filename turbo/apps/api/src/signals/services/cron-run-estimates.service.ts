@@ -92,6 +92,10 @@ export const reconcileRunEstimates$ = command(
         actualCredits: sql`${sum(usageEvent.creditsCharged)}::bigint`
           .mapWith(pgInt8ToSafeIntegerDecoder)
           .as("actual_credits"),
+        imageCredits:
+          sql`coalesce(${sum(usageEvent.creditsCharged)} filter (where ${eq(usageEvent.kind, "image")}), 0)::bigint`
+            .mapWith(pgInt8ToSafeIntegerDecoder)
+            .as("image_credits"),
         steered: steered.mapWith(pgBooleanDecoder).as("steered"),
       })
       .from(runEstimates)
@@ -156,6 +160,7 @@ export const reconcileRunEstimates$ = command(
         set: {
           settledAt: sql`excluded.settled_at`,
           actualCredits: sql`excluded.actual_credits`,
+          imageCredits: sql`excluded.image_credits`,
         },
         setWhere: sql`${runEstimateOutcomes.settledAt} < excluded.settled_at`,
       });
@@ -179,6 +184,7 @@ export const calibrateRunEstimates$ = command(
         completedAt: runEstimateOutcomes.completedAt,
         actualSeconds: runEstimateOutcomes.actualSeconds,
         actualCredits: runEstimateOutcomes.actualCredits,
+        imageCredits: runEstimateOutcomes.imageCredits,
       })
       .from(runEstimateOutcomes)
       .innerJoin(

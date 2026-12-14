@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { chatThreadEstimatesContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { cronRunEstimatesContract } from "@okouai/api-contracts/contracts/cron";
+import { imageModelContextPart } from "@okouai/api-contracts/contracts/image-model-context";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http } from "msw";
 import { describe, expect, it } from "vitest";
@@ -128,7 +129,7 @@ describe("chat thread run estimates", () => {
             pages: 12,
             images: 1,
             estimatedSeconds: 540,
-            estimatedCredits: 204,
+            estimatedCredits: 157,
           },
         ],
       });
@@ -141,20 +142,59 @@ describe("chat thread run estimates", () => {
   it.each([
     {
       classification: { kind: "image", count: 3 },
+      imageModel: "google/nano-banana-2-lite",
       prompt: "Draw three watercolor foxes",
       images: 3,
       estimatedSeconds: 450,
-      estimatedCredits: 315,
+      estimatedCredits: 141,
+    },
+    {
+      classification: { kind: "image", count: 3 },
+      imageModel: "fal-ai/nano-banana-2",
+      prompt: "Draw three watercolor foxes",
+      images: 3,
+      estimatedSeconds: 450,
+      estimatedCredits: 255,
     },
     {
       classification: { kind: "image" },
+      imageModel: "gpt-image-2",
       prompt: "Draw a watercolor fox",
       images: 1,
       estimatedSeconds: 150,
-      estimatedCredits: 115,
+      estimatedCredits: 68,
+    },
+    {
+      classification: {
+        kind: "image",
+        imageSize: "1536x1024",
+        imageQuality: "high",
+      },
+      imageModel: "gpt-image-2",
+      prompt: "Draw a watercolor fox in high quality at 1536x1024",
+      images: 1,
+      estimatedSeconds: 150,
+      estimatedCredits: 416,
+    },
+    {
+      classification: { kind: "image" },
+      imageModel: "gpt-image-2.5-flare",
+      prompt: "Draw a lighthouse",
+      images: 1,
+      estimatedSeconds: 150,
+      estimatedCredits: 22,
+    },
+    {
+      classification: { kind: "image", imageSize: "1536x1024" },
+      imageModel: "fal-ai/flux-2-pro",
+      prompt: "Draw a lighthouse at 1536x1024",
+      images: 1,
+      estimatedSeconds: 150,
+      estimatedCredits: 60,
     },
     {
       classification: { kind: "website" },
+      imageModel: "gpt-image-2",
       prompt: "Create a portfolio website",
       images: 0,
       estimatedSeconds: 480,
@@ -162,31 +202,35 @@ describe("chat thread run estimates", () => {
     },
     {
       classification: { kind: "website", images: 3 },
+      imageModel: "google/gemini-nano-banana-3",
       prompt: "Create a portfolio website and generate three images",
       images: 3,
       estimatedSeconds: 540,
-      estimatedCredits: 420,
+      estimatedCredits: 246,
     },
     {
       classification: { kind: "document", images: 1 },
+      imageModel: "google/nano-banana-2-lite",
       prompt: "Write a handbook and generate one cover image",
       images: 1,
       estimatedSeconds: 360,
-      estimatedCredits: 200,
+      estimatedCredits: 142,
     },
     {
       classification: { kind: "report", images: 2 },
+      imageModel: "ideogram/v4",
       prompt:
         "Research solar panels and generate two illustrations for the report",
       images: 2,
       estimatedSeconds: 480,
-      estimatedCredits: 310,
+      estimatedCredits: 140,
     },
-  ])(
-    "chat-threads-estimates-003 estimates time and credits for $prompt",
+  ] as const)(
+    "chat-threads-estimates-003 estimates time and credits with $imageModel for $prompt",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async ({
       classification,
+      imageModel,
       prompt,
       images,
       estimatedSeconds,
@@ -206,6 +250,13 @@ describe("chat thread run estimates", () => {
       const run = await fixture.sendChatRun(actor, {
         prompt,
         model: null,
+        userMessage: {
+          version: 1,
+          parts: [
+            { type: "text", text: prompt },
+            imageModelContextPart(imageModel),
+          ],
+        },
       });
 
       const read = await accept(
@@ -326,7 +377,7 @@ describe("chat thread run estimates", () => {
         [200],
       );
       expect(initial.body.runs).toMatchObject([
-        { estimatedSeconds: 540, estimatedCredits: 420 },
+        { estimatedSeconds: 540, estimatedCredits: 279 },
       ]);
       const { execution, sandboxHeaders } = await fixture.runExecution(
         run.runId,
@@ -364,6 +415,13 @@ describe("chat thread run estimates", () => {
               provider: "gpt-6-astra",
               category: "tokens.output",
               quantity: 10_000,
+            },
+            {
+              idempotencyKey: randomUUID(),
+              kind: "image",
+              provider: "google/nano-banana-2-lite",
+              category: "output_image",
+              quantity: 2,
             },
           ],
         },

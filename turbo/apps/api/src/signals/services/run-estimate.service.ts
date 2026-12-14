@@ -1,3 +1,7 @@
+import {
+  DEFAULT_IMAGE_MODEL,
+  isImageModelId,
+} from "@okouai/api-contracts/contracts/image-models";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import {
@@ -19,6 +23,7 @@ import {
   literal,
   number,
   object,
+  string,
   enum as zEnum,
   type infer as zInfer,
 } from "zod";
@@ -35,6 +40,10 @@ import {
   type RecordAuxiliaryGenerationDetail,
 } from "./auxiliary-generation.service";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
+import {
+  estimateImageUnitCredits,
+  imagePricing$,
+} from "./image-generation.service";
 
 const log = logger("api:run-estimate");
 
@@ -54,6 +63,11 @@ const estimateKindSchema = zEnum([
 ]);
 
 const looseCount = number().int().optional();
+const IMAGE_QUALITIES = ["low", "medium", "high"] as const;
+const imageSpec = {
+  imageQuality: zEnum(IMAGE_QUALITIES).optional(),
+  imageSize: string().optional(),
+} as const;
 
 /**
  * Each kind carries only the counts that drive its estimate, and every count
@@ -63,15 +77,17 @@ const looseCount = number().int().optional();
 const classificationSchema = discriminatedUnion("kind", [
   object({
     kind: literal("presentation"),
+    ...imageSpec,
     slidesMin: looseCount,
     slidesMax: looseCount,
     images: looseCount,
   }),
   object({
     kind: zEnum(["document", "report", "website"]),
+    ...imageSpec,
     images: looseCount,
   }),
-  object({ kind: literal("image"), count: looseCount }),
+  object({ kind: literal("image"), count: looseCount, ...imageSpec }),
   object({ kind: literal("none") }),
 ]);
 
@@ -83,6 +99,19 @@ const IMAGES_PROPERTY = {
     "Number of new images the user explicitly asks to generate. Omit when none are requested.",
 } as const;
 
+const IMAGE_SPEC_PROPERTIES = {
+  imageQuality: {
+    type: "string",
+    enum: IMAGE_QUALITIES,
+    description: "Only the explicitly requested image generation quality.",
+  },
+  imageSize: {
+    type: "string",
+    description:
+      "Only explicit image dimensions in pixels, e.g. 1536x1024. Omit for aspect ratios or slide dimensions.",
+  },
+} as const;
+
 const CLASSIFICATION_JSON_SCHEMA = Object.freeze({
   anyOf: [
     {
@@ -91,6 +120,7 @@ const CLASSIFICATION_JSON_SCHEMA = Object.freeze({
       required: ["kind"],
       properties: {
         kind: { type: "string", enum: ["presentation"] },
+        ...IMAGE_SPEC_PROPERTIES,
         slidesMin: {
           type: "integer",
           description:
@@ -110,6 +140,7 @@ const CLASSIFICATION_JSON_SCHEMA = Object.freeze({
       required: ["kind"],
       properties: {
         kind: { type: "string", enum: ["document", "report", "website"] },
+        ...IMAGE_SPEC_PROPERTIES,
         images: IMAGES_PROPERTY,
       },
     },
@@ -119,6 +150,7 @@ const CLASSIFICATION_JSON_SCHEMA = Object.freeze({
       required: ["kind"],
       properties: {
         kind: { type: "string", enum: ["image"] },
+        ...IMAGE_SPEC_PROPERTIES,
         count: {
           type: "integer",
           description:
@@ -168,11 +200,8 @@ function presentationPages(
 }
 
 function estimateWorkload(
-  classification: RunEstimateClassification,
-): RunEstimateWorkload | null {
-  if (classification.kind === "none") {
-    return null;
-  }
+  classification: Exclude<RunEstimateClassification, { kind: "none" }>,
+): RunEstimateWorkload {
   if (classification.kind === "image") {
     return {
       kind: classification.kind,
@@ -255,7 +284,10 @@ export const estimateLaunchedRun$ = command(
           return;
         }
         const [run] = await get(db$)
-          .select({ modelProvider: activeAgentRuns.modelProvider })
+          .select({
+            modelProvider: activeAgentRuns.modelProvider,
+            selectedImageModel: activeAgentRuns.selectedImageModel,
+          })
           .from(activeAgentRuns)
           .where(eq(activeAgentRuns.runId, args.runId))
           .limit(1);
@@ -277,12 +309,21 @@ export const estimateLaunchedRun$ = command(
           signal,
         );
         signal.throwIfAborted();
-        const workload = classification
-          ? estimateWorkload(classification)
-          : null;
-        if (!workload) {
+        if (!classification || classification.kind === "none") {
           return;
         }
+        const workload = estimateWorkload(classification);
+        const creditsPerImage =
+          workload.images > 0
+            ? estimateImageUnitCredits(
+                await get(imagePricing$),
+                isImageModelId(run.selectedImageModel)
+                  ? run.selectedImageModel
+                  : DEFAULT_IMAGE_MODEL,
+                classification,
+              )
+            : 0;
+        signal.throwIfAborted();
         const db = set(writeDb$);
         const [published] = await db
           .select()
@@ -308,7 +349,7 @@ export const estimateLaunchedRun$ = command(
               ? `${RUN_ESTIMATE_BASELINE}/${published.asOf}`
               : RUN_ESTIMATE_BASELINE,
             ...workload,
-            ...predictRunEstimate(workload, rates),
+            ...predictRunEstimate(workload, rates, creditsPerImage),
           })
           .onConflictDoNothing({ target: runEstimates.runId });
       })(),

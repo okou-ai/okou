@@ -7,18 +7,19 @@ export type RunEstimateWorkload = Pick<
 
 interface RunEstimateRates {
   readonly secondsPerUnit: number;
+  /** Base credits only. Image generation is priced separately at launch. */
   readonly creditsPerUnit: number;
 }
 
 // Change this key when the formula or its fixed terms change. Older versions
 // stay attached to the predictions originally shown to users.
-export const RUN_ESTIMATE_BASELINE = "2026-12-14-v3";
+export const RUN_ESTIMATE_BASELINE = "2026-12-14-v4";
 
 export const INITIAL_RUN_ESTIMATE_RATES: Readonly<
   Record<RunEstimateWorkload["kind"], RunEstimateRates>
 > = {
   presentation: { secondsPerUnit: 40, creditsPerUnit: 7 },
-  image: { secondsPerUnit: 150, creditsPerUnit: 100 },
+  image: { secondsPerUnit: 150, creditsPerUnit: 0 },
   document: { secondsPerUnit: 300, creditsPerUnit: 100 },
   report: { secondsPerUnit: 420, creditsPerUnit: 110 },
   website: { secondsPerUnit: 480, creditsPerUnit: 120 },
@@ -32,22 +33,30 @@ function estimateTerms({ kind, pages, images }: RunEstimateWorkload) {
   if (kind === "image") {
     return { units, fixedSeconds: 0, fixedCredits: 15 };
   }
-  // Generated illustrations add a minute once, but cost credits per image.
   return {
     units,
     fixedSeconds: images > 0 ? 60 : 0,
-    fixedCredits: (kind === "presentation" ? 20 : 0) + images * 100,
+    fixedCredits: kind === "presentation" ? 20 : 0,
+  };
+}
+
+function predictBase(workload: RunEstimateWorkload, rates: RunEstimateRates) {
+  const { units, fixedSeconds, fixedCredits } = estimateTerms(workload);
+  return {
+    estimatedSeconds: fixedSeconds + units * rates.secondsPerUnit,
+    baseCredits: fixedCredits + units * rates.creditsPerUnit,
   };
 }
 
 export function predictRunEstimate(
   workload: RunEstimateWorkload,
   rates: RunEstimateRates,
+  creditsPerImage: number,
 ) {
-  const { units, fixedSeconds, fixedCredits } = estimateTerms(workload);
+  const { estimatedSeconds, baseCredits } = predictBase(workload, rates);
   return {
-    estimatedSeconds: fixedSeconds + units * rates.secondsPerUnit,
-    estimatedCredits: fixedCredits + units * rates.creditsPerUnit,
+    estimatedSeconds,
+    estimatedCredits: baseCredits + workload.images * creditsPerImage,
   };
 }
 
@@ -65,6 +74,12 @@ export interface RunEstimateSample extends RunEstimateWorkload {
   readonly completedAt: Date;
   readonly actualSeconds: number;
   readonly actualCredits: number;
+  readonly imageCredits: number;
+}
+
+// A run can generate more or fewer images than the user requested.
+function actualBaseCredits(sample: RunEstimateSample) {
+  return sample.actualCredits - sample.imageCredits;
 }
 
 function median(values: number[]): number {
@@ -84,13 +99,15 @@ function score(samples: readonly RunEstimateSample[], rates: RunEstimateRates) {
   let creditsError = 0;
   let hits = 0;
   for (const sample of samples) {
-    const prediction = predictRunEstimate(sample, rates);
+    const prediction = predictBase(sample, rates);
     secondsError += Math.abs(
       prediction.estimatedSeconds - sample.actualSeconds,
     );
-    creditsError += Math.abs(
-      prediction.estimatedCredits - sample.actualCredits,
-    );
+    if (sample.kind !== "image") {
+      creditsError += Math.abs(
+        prediction.baseCredits - actualBaseCredits(sample),
+      );
+    }
     const { low, high } = runEstimateMinuteRange({
       kind: sample.kind,
       estimatedSeconds: prediction.estimatedSeconds,
@@ -154,12 +171,16 @@ export function calibrateRunEstimate(
   for (const sample of training) {
     const { units, fixedSeconds, fixedCredits } = estimateTerms(sample);
     seconds.push((sample.actualSeconds - fixedSeconds) / units);
-    credits.push((sample.actualCredits - fixedCredits) / units);
+    if (!isImage) {
+      credits.push((actualBaseCredits(sample) - fixedCredits) / units);
+    }
   }
   // Preserve half-minute image labels and avoid a negative display bound.
   const step = isImage ? 30 : 1;
   const secondsPerUnit = Math.round(median(seconds) / step) * step;
-  const creditsPerUnit = Math.round(median(credits));
+  const creditsPerUnit = isImage
+    ? current.creditsPerUnit
+    : Math.round(median(credits));
   const candidate = {
     secondsPerUnit:
       secondsPerUnit >= (isImage ? 60 : 1)
