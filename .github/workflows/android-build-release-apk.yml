@@ -11,9 +11,9 @@ on:
         required: true
     secrets:
       CACHE_ACCESS_KEY_ID:
-        required: false
+        required: true
       CACHE_SECRET_ACCESS_KEY:
-        required: false
+        required: true
       # Only the protected production environment supplies these three secrets.
       ANDROID_RELEASE_KEYSTORE_BASE64:
         required: false
@@ -84,7 +84,6 @@ jobs:
       - name: Restore verified Android dependencies from the development bucket
         id: gradle-r2
         if: steps.gradle-checksum.outputs.cache-matched-key != ''
-        continue-on-error: true
         env:
           R2_BUCKET_NAME: ${{ inputs.cache-bucket }}
           R2_ACCOUNT_ID: ${{ inputs.cache-account }}

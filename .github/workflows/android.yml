@@ -103,7 +103,6 @@ jobs:
           (github.event_name != 'pull_request' ||
           (github.event.pull_request.user.login != 'dependabot[bot]' &&
           github.event.pull_request.head.repo.full_name == github.repository))
-        continue-on-error: true
         env:
           R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
           R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
@@ -114,9 +113,12 @@ jobs:
           CACHE_DRIVER: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.workflow_sha }}
         run: |
           # Keep the repository credentials out of the target revision's code.
-          timeout 10s gh api -H 'Accept: application/vnd.github.raw+json' \
+          if ! timeout 10s gh api -H 'Accept: application/vnd.github.raw+json' \
             "repos/$GITHUB_REPOSITORY/contents/android/scripts/gradle-cache.py?ref=$CACHE_DRIVER" \
-            > "$RUNNER_TEMP/gradle-cache.py"
+            > "$RUNNER_TEMP/gradle-cache.py"; then
+            echo "::warning::Unable to fetch the Android cache helper"
+            exit 0
+          fi
           python3 -I "$RUNNER_TEMP/gradle-cache.py" restore
       # Remove the old Android archive reader after main publishes and CI verifies an R2 restore (#56231).
       - &android-cache-bootstrap
@@ -277,7 +279,6 @@ jobs:
       - name: Refresh Android dependencies in R2
         id: publish-gradle
         if: matrix.shard == 0 && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.gradle-r2.outputs.refresh != ''
-        continue-on-error: true
         env:
           R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
           R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}

@@ -674,8 +674,10 @@ cache. Readers verify that independent checksum before extracting anything
 from the shared bucket. Until a checksum is available, CI and screenshots
 can bootstrap from the previous exact Actions archive. No job renews that
 archive. Signed builds without a checksum use normal Gradle downloads.
-Fork and Dependabot PRs skip credentialed reads. Missing credentials, invalid
-archives and unavailable storage leave Gradle online.
+Fork and Dependabot PRs skip credentialed reads. Cache commands require the
+repository account and keys and reject any bucket without the `-dev` suffix
+before contacting R2. A configuration error fails the step. Invalid archives
+and unavailable storage leave Gradle online.
 
 Check the first main upload, then compare exact and compatible restores,
 runner minutes and gate P50/P90 on comparable runs. Target a median restore

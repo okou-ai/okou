@@ -14,6 +14,7 @@ SCRIPT = Path(__file__).with_name("gradle-cache.py").resolve()
 AWS = r'''#!/usr/bin/env python3
 import hashlib, json, os, pathlib, shutil, sys
 
+pathlib.Path("aws-called").touch()
 args = sys.argv
 def option(name):
     return args[args.index(name) + 1]
@@ -65,13 +66,13 @@ class CacheTest(unittest.TestCase):
             (self.home / path).write_text("seed")
         (self.home / self.binary).chmod(0o755)
 
-    def invoke(self, action, home, **extra):
+    def invoke(self, action, home, *, status=0, **extra):
         output = self.root / "outputs"
         output.write_text("")
         env = dict(PATH=f"{self.root}:{os.environ['PATH']}", GRADLE_USER_HOME=str(home),
                    RUNNER_OS="Linux", RUNNER_ARCH="X64", GITHUB_OUTPUT=str(output),
                    GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/main", SHARD_INDEX="0",
-                   R2_ACCOUNT_ID="1" * 32, R2_BUCKET_NAME="dependencies",
+                   R2_ACCOUNT_ID="1" * 32, R2_BUCKET_NAME="dependencies-dev",
                    AWS_ACCESS_KEY_ID="id", AWS_SECRET_ACCESS_KEY="private-diagnostic", GRADLE_INPUTS="base")
         trusted = home / "android-r2.sha256"
         if action == "restore" and self.checksum.is_file():
@@ -79,7 +80,7 @@ class CacheTest(unittest.TestCase):
             trusted.write_text(self.checksum.read_text())
         result = subprocess.run([sys.executable, "-I", SCRIPT, action], cwd=self.root,
                                 env=env | extra, text=True, capture_output=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.returncode, status, result.stderr)
         self.assertNotIn("private-diagnostic", result.stdout + result.stderr)
         if output.read_text().strip() == "published=true":
             self.checksum.write_text(trusted.read_text())
@@ -87,7 +88,7 @@ class CacheTest(unittest.TestCase):
 
     def seed(self):
         self.assertEqual(self.invoke("publish", self.home, REFRESH="missing"), "published=true")
-        blob, = (self.root / "store/dependencies/android-gradle-dependencies/v1/Linux-X64").rglob("*.tar.zst")
+        blob, = (self.root / "store/dependencies-dev/android-gradle-dependencies/v1/Linux-X64").rglob("*.tar.zst")
         self.assertEqual(self.checksum.read_text().strip(), hashlib.sha256(blob.read_bytes()).hexdigest())
         return blob
 
@@ -114,9 +115,17 @@ class CacheTest(unittest.TestCase):
         self.wrapper.write_text("different distribution")
         self.assertEqual(self.invoke("restore", self.root / "different"), "missing")
 
+    def test_require_development_configuration_before_any_transfer(self):
+        for settings in (dict(R2_BUCKET_NAME="dependencies-prod"), dict(R2_BUCKET_NAME=""),
+                         dict(R2_ACCOUNT_ID=""), dict(AWS_ACCESS_KEY_ID=""),
+                         dict(AWS_SECRET_ACCESS_KEY="")):
+            with self.subTest(field=next(iter(settings))):
+                self.assertFalse(self.invoke("restore", self.root / "cold", status=1, **settings))
+                self.assertFalse(self.invoke("publish", self.home, status=1, REFRESH="missing", **settings))
+                self.assertFalse((self.root / "aws-called").exists())
+
     def test_unavailable_cache_and_untrusted_writers(self):
-        for settings in (dict(AWS_SECRET_ACCESS_KEY=""), dict(DENY="1")):
-            self.assertFalse(self.invoke("restore", self.root / "cold", **settings))
+        self.assertFalse(self.invoke("restore", self.root / "cold", DENY="1"))
         for settings in (dict(GITHUB_EVENT_NAME="pull_request"), dict(SHARD_INDEX="1"),
                          dict(GITHUB_REF="refs/heads/feature"), dict(DENY="1")):
             self.invoke("publish", self.home, REFRESH="missing", **settings)

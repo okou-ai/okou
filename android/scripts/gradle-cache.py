@@ -6,7 +6,8 @@ AWS credentials, RUNNER_OS, RUNNER_ARCH and the GRADLE_INPUTS fingerprint.
 GRADLE_USER_HOME defaults to ~/.gradle. Restore writes a refresh condition to
 GITHUB_OUTPUT for a missing, stale or corrupt seed. Publish takes that
 REFRESH value on main shard 0 and signals published=true only after upload.
-Cache failures warn and exit successfully so Gradle can resolve online.
+Configuration errors fail the step. Cache misses and transport failures
+leave Gradle free to resolve dependencies online.
 """
 
 import hashlib
@@ -35,8 +36,6 @@ def digest(path):
 
 def transfer(operation, *args):
     account = os.environ["R2_ACCOUNT_ID"]
-    if not re.fullmatch("[a-f0-9]{32}", account):
-        raise ValueError("invalid account")
     wrapper = digest(Path("android/gradle/wrapper/gradle-wrapper.properties"))
     platform = f"{os.environ['RUNNER_OS']}-{os.environ['RUNNER_ARCH']}"
     key = f"android-gradle-dependencies/v1/{platform}/{wrapper}/dependencies.tar.zst"
@@ -163,9 +162,15 @@ def publish(archive, inputs):
 
 if __name__ == "__main__":
     operation = {"restore": restore, "publish": publish}[sys.argv[1]]
+    # Both repository and production define the same user-storage settings.
+    # Reject a production override before any read or write, even on a miss.
+    if not os.getenv("R2_BUCKET_NAME", "").endswith("-dev"):
+        sys.exit("Android cache requires the repository development bucket (-dev)")
+    if not re.fullmatch("[a-f0-9]{32}", os.getenv("R2_ACCOUNT_ID", "")):
+        sys.exit("Android cache requires a valid R2 account")
+    if not os.getenv("AWS_ACCESS_KEY_ID") or not os.getenv("AWS_SECRET_ACCESS_KEY"):
+        sys.exit("Android cache requires repository R2 credentials")
     try:
-        if not os.getenv("AWS_ACCESS_KEY_ID") or not os.getenv("AWS_SECRET_ACCESS_KEY"):
-            raise ValueError("credentials unavailable")
         HOME.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=HOME) as temp:
             operation(Path(temp) / "cache.tar.zst", os.environ["GRADLE_INPUTS"])

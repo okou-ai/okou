@@ -71,7 +71,6 @@ jobs:
       - name: Restore Android dependencies from R2
         id: gradle-r2
         if: steps.gradle-checksum.outputs.cache-matched-key != ''
-        continue-on-error: true
         env:
           R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
           R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
@@ -82,9 +81,12 @@ jobs:
           CACHE_DRIVER: ${{ github.workflow_sha }}
         run: |
           # Keep the repository credentials out of the target revision's code.
-          timeout 10s gh api -H 'Accept: application/vnd.github.raw+json' \
+          if ! timeout 10s gh api -H 'Accept: application/vnd.github.raw+json' \
             "repos/$GITHUB_REPOSITORY/contents/android/scripts/gradle-cache.py?ref=$CACHE_DRIVER" \
-            > "$RUNNER_TEMP/gradle-cache.py"
+            > "$RUNNER_TEMP/gradle-cache.py"; then
+            echo "::warning::Unable to fetch the Android cache helper"
+            exit 0
+          fi
           python3 -I "$RUNNER_TEMP/gradle-cache.py" restore
       # Remove the old Android archive reader after main publishes and CI verifies an R2 restore (#56231).
       - name: Bootstrap from the pre-migration cache

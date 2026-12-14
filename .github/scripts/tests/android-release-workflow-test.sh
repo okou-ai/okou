@@ -28,6 +28,8 @@ def signed_job(caller, workflow_name, job_name):
     definition = json.loads(subprocess.check_output(
         ['yq', '-o=json', '.', str(root / caller['uses'])], text=True))
     assert set(definition['on']) == {'workflow_call'}
+    for key in ('CACHE_ACCESS_KEY_ID', 'CACHE_SECRET_ACCESS_KEY'):
+        assert definition['on']['workflow_call']['secrets'][key]['required']
     assert set(definition['jobs']) == {job_name}
     signed = definition['jobs'][job_name]
     assert signed['environment'] == 'production'
@@ -139,7 +141,8 @@ for consumer in (android['build-test'], android['build'], android['instrumentati
     checksum, = (s for s in steps if s.get('id') == 'gradle-checksum')
     reader, = (s for s in steps if s.get('id') == 'gradle-r2')
     assert steps.index(checksum) < steps.index(reader)
-    assert checksum['continue-on-error'] and reader['continue-on-error']
+    assert checksum['continue-on-error']
+    assert not reader.get('continue-on-error', False)
     checksums.append((checksum['uses'], checksum['with'], reader['env']['GRADLE_INPUTS']))
     assert checksum['with']['path'] == '~/.gradle/android-r2.sha256'
     assert 'gradle-wrapper.properties' in checksum['with']['restore-keys']
@@ -180,7 +183,8 @@ for consumer in (android['build-test'], android['build'], android['instrumentati
         save, = saves
         for step in (writer, save):
             assert "matrix.shard == 0 && github.event_name == 'push' && github.ref == 'refs/heads/main'" in step['if']
-            assert step['continue-on-error']
+        assert not writer.get('continue-on-error', False)
+        assert save['continue-on-error']
         assert credentials.items() <= writer['env'].items()
         assert writer['env']['GRADLE_INPUTS'] == reader['env']['GRADLE_INPUTS']
         assert writer['env']['REFRESH'] == '${{ steps.gradle-r2.outputs.refresh }}'
