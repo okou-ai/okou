@@ -24,7 +24,6 @@ export interface ConnectorDirectoryModel {
   readonly matchedConnected: readonly PlatformConnectorCatalogStatusItem[];
   readonly discover: readonly PlatformConnectorCatalogStatusItem[];
   readonly custom: readonly CustomConnectorResponse[];
-  readonly categorySections: readonly ConnectorCategorySection<PlatformConnectorCatalogStatusItem>[];
   /**
    * The categories the chip row offers. They come from the browse response
    * rather than from what is currently shown, because a chip row that empties
@@ -41,20 +40,19 @@ export interface ConnectorDirectoryModel {
 }
 
 function matchesCustomConnectorSearch(
-  search: string,
+  needle: string,
   connector: CustomConnectorResponse,
 ): boolean {
-  const needle = search.trim().toLowerCase();
-  if (!needle) {
-    return true;
-  }
-  return [
-    connector.displayName,
-    connector.slug,
-    customConnectorTarget(connector),
-  ].some((value) => {
-    return value.toLowerCase().includes(needle);
-  });
+  return (
+    !needle ||
+    [
+      connector.displayName,
+      connector.slug,
+      customConnectorTarget(connector),
+    ].some((value) => {
+      return value.toLowerCase().includes(needle);
+    })
+  );
 }
 
 /**
@@ -85,30 +83,36 @@ export function buildConnectorDirectoryModel({
   readonly categoryCounts: Readonly<Record<string, number>> | undefined;
   readonly headShelfLabel: string;
 }): ConnectorDirectoryModel {
-  const connected = connectors.filter((connector) => {
-    return connectedTargets?.has(`builtin:${connector.slug}`) === true;
-  });
-  const unconnected = connectors.filter((connector) => {
-    return (
-      connectedTargets !== undefined &&
-      !connectedTargets.has(`builtin:${connector.slug}`)
-    );
-  });
-  const connectedCustom = customConnectors.filter((connector) => {
-    return isIntegrationManagedCustomConnector(connector)
-      ? connector.connected
-      : connectedTargets?.has(`custom:${connector.id}`) === true;
-  });
-  const unconnectedCustom = customConnectors.filter((connector) => {
-    return (
-      !isIntegrationManagedCustomConnector(connector) &&
-      connectedTargets !== undefined &&
-      !connectedTargets.has(`custom:${connector.id}`)
-    );
-  });
-  const matchedConnected = connected.filter((connector) => {
-    return matchesConnectorDirectorySearch(search, connector);
-  });
+  const connected: PlatformConnectorCatalogStatusItem[] = [];
+  const unconnected: PlatformConnectorCatalogStatusItem[] = [];
+  if (connectedTargets !== undefined) {
+    for (const connector of connectors) {
+      (connectedTargets.has(`builtin:${connector.slug}`)
+        ? connected
+        : unconnected
+      ).push(connector);
+    }
+  }
+  const connectedCustom: CustomConnectorResponse[] = [];
+  const unconnectedCustom: CustomConnectorResponse[] = [];
+  for (const connector of customConnectors) {
+    if (isIntegrationManagedCustomConnector(connector)) {
+      if (connector.connected) {
+        connectedCustom.push(connector);
+      }
+    } else if (connectedTargets !== undefined) {
+      (connectedTargets.has(`custom:${connector.id}`)
+        ? connectedCustom
+        : unconnectedCustom
+      ).push(connector);
+    }
+  }
+  const needle = search.trim().toLowerCase();
+  const matchedConnected = needle
+    ? connected.filter((connector) => {
+        return matchesConnectorDirectorySearch(search, connector);
+      })
+    : [];
   const discover = unconnected.filter((connector) => {
     return (
       matchesConnectorDirectorySearch(search, connector) &&
@@ -117,7 +121,7 @@ export function buildConnectorDirectoryModel({
   });
   const matchedCustom = [...connectedCustom, ...unconnectedCustom].filter(
     (connector) => {
-      return matchesCustomConnectorSearch(search, connector);
+      return matchesCustomConnectorSearch(needle, connector);
     },
   );
   const categoryMetadata = connectorCategoryLabels(
@@ -137,14 +141,6 @@ export function buildConnectorDirectoryModel({
     });
   };
   const categorySections = sectionsOf(unconnected);
-  const chipSections = sectionsOf(chipCatalog);
-  const shelfLayout = buildConnectorShelves({
-    sections: categorySections,
-    categoryCounts,
-    headLabel: headShelfLabel,
-    // The dialog's card grid is two wide, so four is two whole rows.
-    previewSize: 4,
-  });
   const categoryLabels = new Map(
     categorySections.map((section) => {
       return [section.category, section.label];
@@ -152,12 +148,17 @@ export function buildConnectorDirectoryModel({
   );
 
   return {
-    matchedConnected: search.trim() ? matchedConnected : [],
+    matchedConnected,
     discover,
     custom: matchedCustom,
-    categorySections,
-    chipSections,
-    shelfLayout,
+    chipSections: sectionsOf(chipCatalog),
+    shelfLayout: buildConnectorShelves({
+      sections: categorySections,
+      categoryCounts,
+      headLabel: headShelfLabel,
+      // The dialog's card grid is two wide, so four is two whole rows.
+      previewSize: 4,
+    }),
     bySlug: new Map(
       [...connected, ...unconnected].map((connector) => {
         return [connector.slug, connector];

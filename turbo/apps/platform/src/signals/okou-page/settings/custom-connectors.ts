@@ -102,6 +102,28 @@ async function readCustomConnectorCompletion(
   );
 }
 
+const finishCustomConnectorMutation$ = command(
+  (
+    { get, set },
+    args: {
+      readonly dialog: DialogState;
+      readonly toastMessage: string;
+      readonly createdId?: string;
+    },
+  ) => {
+    set(bumpReload$);
+    toast.success(args.toastMessage);
+    if (get(internalDialog$) === args.dialog) {
+      set(closeCustomConnectorDialog$);
+      if (args.createdId) {
+        // The create dialog lives in the connector directory, which reveals
+        // the new connector in its custom scope.
+        set(showCreatedDirectoryConnector$, args.createdId);
+      }
+    }
+  },
+);
+
 export const createCustomConnector$ = command(
   async (
     { get, set },
@@ -109,10 +131,8 @@ export const createCustomConnector$ = command(
     signal: AbortSignal,
   ): Promise<CustomConnectorResponse> => {
     const dialog = get(internalDialog$);
-    const createClient = get(apiClient$);
-    const client = createClient(customConnectorsContract);
     const result = await accept(
-      client.create({
+      get(apiClient$)(customConnectorsContract).create({
         body,
         fetchOptions: { signal },
       }),
@@ -120,21 +140,16 @@ export const createCustomConnector$ = command(
     );
     signal.throwIfAborted();
     const connector = customConnectorResponseSchema.parse(result.body);
-    set(bumpReload$);
-    toast.success(
-      i18n.t(
+    set(finishCustomConnectorMutation$, {
+      dialog,
+      toastMessage: i18n.t(
         ($) => {
           return $.connectors.custom.toasts.created;
         },
         { connector: connector.displayName },
       ),
-    );
-    if (get(internalDialog$) === dialog) {
-      set(closeCustomConnectorDialog$);
-      // The create dialog lives in the connector directory, which reveals
-      // the new connector in its custom scope.
-      set(showCreatedDirectoryConnector$, connector.id);
-    }
+      createdId: connector.id,
+    });
     return connector;
   },
 );
@@ -149,10 +164,8 @@ export const updateCustomConnector$ = command(
     signal: AbortSignal,
   ): Promise<CustomConnectorResponse> => {
     const dialog = get(internalDialog$);
-    const createClient = get(apiClient$);
-    const client = createClient(customConnectorByIdContract);
     const result = await accept(
-      client.update({
+      get(apiClient$)(customConnectorByIdContract).update({
         params: { id: args.id },
         body: args.body,
         fetchOptions: { signal },
@@ -161,18 +174,15 @@ export const updateCustomConnector$ = command(
     );
     signal.throwIfAborted();
     const connector = customConnectorResponseSchema.parse(result.body);
-    set(bumpReload$);
-    toast.success(
-      i18n.t(
+    set(finishCustomConnectorMutation$, {
+      dialog,
+      toastMessage: i18n.t(
         ($) => {
           return $.connectors.custom.toasts.updated;
         },
         { connector: connector.displayName },
       ),
-    );
-    if (get(internalDialog$) === dialog) {
-      set(closeCustomConnectorDialog$);
-    }
+    });
     return connector;
   },
 );
@@ -180,25 +190,20 @@ export const updateCustomConnector$ = command(
 export const deleteCustomConnector$ = command(
   async ({ get, set }, id: string, signal: AbortSignal): Promise<void> => {
     const dialog = get(internalDialog$);
-    const createClient = get(apiClient$);
-    const client = createClient(customConnectorByIdContract);
     await accept(
-      client.delete({
+      get(apiClient$)(customConnectorByIdContract).delete({
         params: { id },
         fetchOptions: { signal },
       }),
       [204],
     );
     signal.throwIfAborted();
-    set(bumpReload$);
-    toast.success(
-      i18n.t(($) => {
+    set(finishCustomConnectorMutation$, {
+      dialog,
+      toastMessage: i18n.t(($) => {
         return $.connectors.custom.toasts.deleted;
       }),
-    );
-    if (get(internalDialog$) === dialog) {
-      set(closeCustomConnectorDialog$);
-    }
+    });
   },
 );
 
@@ -382,39 +387,31 @@ const authorizeCustomConnector$ = command(
       }
     });
     signal.throwIfAborted();
+    let connector: CustomConnectorResponse | undefined;
+    let connectionId: string | null;
     if (startResult.result === "connected") {
-      const connectionId = completedCustomConnectorAccountId(
-        startResult,
-        account,
-      );
-      const connected = await readCustomConnectorCompletion(
+      connector = startResult.connector;
+      connectionId = completedCustomConnectorAccountId(startResult, account);
+      set(bumpReload$);
+    } else {
+      await waitForCustomConnectorAuthorizationWindow(authWindow, signal);
+      set(bumpReload$);
+      const connectors = await get(customConnectors$);
+      signal.throwIfAborted();
+      connector = connectors.find((candidate) => {
+        return candidate.id === args.id;
+      });
+      connectionId = await readConnectorOAuthCompletion(
         get(apiClient$),
-        startResult.connector,
-        args.id,
-        connectionId,
+        { kind: "custom", customConnectorId: args.id },
+        account,
+        startResult.oauthAttemptId,
         signal,
       );
-      set(bumpReload$);
       signal.throwIfAborted();
-      return connected ? { connectionId, attemptSignal: signal } : false;
-    }
-    await waitForCustomConnectorAuthorizationWindow(authWindow, signal);
-    set(bumpReload$);
-    const connectors = await get(customConnectors$);
-    signal.throwIfAborted();
-    const connector = connectors.find((candidate) => {
-      return candidate.id === args.id;
-    });
-    const connectionId = await readConnectorOAuthCompletion(
-      get(apiClient$),
-      { kind: "custom", customConnectorId: args.id },
-      account,
-      startResult.oauthAttemptId,
-      signal,
-    );
-    signal.throwIfAborted();
-    if (connectionId === null) {
-      return false;
+      if (connectionId === null) {
+        return false;
+      }
     }
     const connected = await readCustomConnectorCompletion(
       get(apiClient$),
@@ -513,18 +510,29 @@ export const customConnectorEditConfirmation$ = computed((get) => {
 });
 const resetIconSelection$ = resetSignal();
 
+const openCustomConnectorFormDialog$ = command(
+  (
+    { set },
+    dialog: Extract<DialogState, { kind: "create" | "edit" }>,
+    form: CustomConnectorCreateForm,
+  ) => {
+    set(resetIconSelection$);
+    set(internalCreateForm$, form);
+    set(internalEditConfirmation$, null);
+    set(internalDialog$, dialog);
+  },
+);
+
 export const openCustomConnectorCreateDialog$ = command(({ set }) => {
-  set(resetIconSelection$);
-  set(internalCreateForm$, CREATE_FORM_DEFAULTS);
-  set(internalEditConfirmation$, null);
-  set(internalDialog$, { kind: "create" });
+  set(openCustomConnectorFormDialog$, { kind: "create" }, CREATE_FORM_DEFAULTS);
 });
 export const openCustomConnectorEditDialog$ = command(
   ({ set }, connector: CustomConnectorResponse) => {
-    set(resetIconSelection$);
-    set(internalCreateForm$, createFormFromConnector(connector));
-    set(internalEditConfirmation$, null);
-    set(internalDialog$, { kind: "edit", connector });
+    set(
+      openCustomConnectorFormDialog$,
+      { kind: "edit", connector },
+      createFormFromConnector(connector),
+    );
   },
 );
 export const openCustomConnectorEditConfirmationDialog$ = command(
@@ -608,7 +616,7 @@ export interface CustomConnectorCreateForm {
   mcpEndpoint: string;
   headerName: string;
   headerTemplate: string;
-  authMethodTypes: readonly CustomConnectorAuthMethodType[];
+  authMethodType: CustomConnectorAuthMethodType | null;
   oauthAuthorizationUrl: string;
   oauthTokenUrl: string;
   oauthScopesRaw: string;
@@ -659,9 +667,19 @@ const CREATE_FORM_DEFAULTS = {
   mcpEndpoint: "",
   headerName: "Authorization",
   headerTemplate: "Bearer {{secret}}",
-  authMethodTypes: [],
+  authMethodType: null,
   ...OAUTH_CREATE_FORM_DEFAULTS,
 } as const satisfies CustomConnectorCreateForm;
+
+const AUTH_METHOD_TYPE_BY_MODE = {
+  none: "none",
+  automatic: "automatic",
+  oauth: "oauth2",
+  manual: "api",
+} as const satisfies Record<
+  CustomConnectorResponse["authMode"],
+  CustomConnectorAuthMethodType
+>;
 
 function oauthCreateFormFromConnector(
   connector: CustomConnectorResponse,
@@ -703,15 +721,7 @@ function createFormFromConnector(
         "{{secrets.secret}}",
         "{{secret}}",
       ) ?? CREATE_FORM_DEFAULTS.headerTemplate,
-    authMethodTypes: [
-      connector.authMode === "none"
-        ? "none"
-        : connector.authMode === "automatic"
-          ? "automatic"
-          : connector.authMode === "oauth"
-            ? "oauth2"
-            : "api",
-    ],
+    authMethodType: AUTH_METHOD_TYPE_BY_MODE[connector.authMode],
     ...oauthCreateFormFromConnector(connector),
   };
 }
@@ -728,57 +738,46 @@ export const selectCustomConnectorIcon$ = command(
     parentSignal: AbortSignal,
   ): Promise<ConnectorIconError | null> => {
     const signal = set(resetIconSelection$, parentSignal);
-    if (!file) {
-      set(internalCreateForm$, {
-        ...get(internalCreateForm$),
-        iconDataUrl: "",
-      });
-      return null;
+    let iconDataUrl = "";
+    if (file) {
+      const result = await normalizeConnectorIcon(file, signal);
+      signal.throwIfAborted();
+      if ("error" in result) {
+        return result.error;
+      }
+      iconDataUrl = result.dataUrl;
     }
-    const result = await normalizeConnectorIcon(file, signal);
-    signal.throwIfAborted();
-    if ("error" in result) {
-      return result.error;
-    }
-    set(internalCreateForm$, {
-      ...get(internalCreateForm$),
-      iconDataUrl: result.dataUrl,
-    });
+    set(internalCreateForm$, { ...get(internalCreateForm$), iconDataUrl });
     return null;
   },
 );
 export const setCustomConnectorCreateField$ = command(
   (
     { get, set },
-    field: Exclude<keyof CustomConnectorCreateForm, "authMethodTypes" | "kind">,
+    field: Exclude<keyof CustomConnectorCreateForm, "authMethodType" | "kind">,
     value: string,
   ) => {
-    const prev = get(internalCreateForm$);
-    set(internalCreateForm$, { ...prev, [field]: value });
+    set(internalCreateForm$, { ...get(internalCreateForm$), [field]: value });
   },
 );
 export const setCustomConnectorCreateKind$ = command(
   ({ get, set }, kind: CustomConnectorResponse["kind"]) => {
     const form = get(internalCreateForm$);
-    const authMethodTypes =
-      kind === "mcp" && form.authMethodTypes.length === 0
-        ? (["automatic"] as const)
-        : kind === "http" && form.authMethodTypes.includes("automatic")
-          ? []
-          : form.authMethodTypes;
-    set(internalCreateForm$, { ...form, kind, authMethodTypes });
+    const authMethodType =
+      kind === "mcp" && form.authMethodType === null
+        ? "automatic"
+        : kind === "http" && form.authMethodType === "automatic"
+          ? null
+          : form.authMethodType;
+    set(internalCreateForm$, { ...form, kind, authMethodType });
   },
 );
 export const selectCustomConnectorAuthMethod$ = command(
   ({ get, set }, type: CustomConnectorAuthMethodType) => {
     const form = get(internalCreateForm$);
-    if (form.authMethodTypes.includes(type)) {
-      return;
+    if (form.authMethodType !== type) {
+      set(internalCreateForm$, { ...form, authMethodType: type });
     }
-    set(internalCreateForm$, {
-      ...form,
-      authMethodTypes: [type],
-    });
   },
 );
 // ---------------------------------------------------------------------------

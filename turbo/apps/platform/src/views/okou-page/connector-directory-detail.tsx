@@ -187,21 +187,19 @@ export function ConnectorDetailPanel({
                       { count: connector.permissionSummary.permissionCount },
                     )}
                   </span>
-                  {connector.permissionSummary.hasPermissions && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="xs"
-                      className="gap-1.5"
-                      disabled={!hasAccounts}
-                      onClick={onConfigurePermissions}
-                    >
-                      <SlidersHorizontal size={14} aria-hidden="true" />
-                      {t(($) => {
-                        return $.chat.connectors.directory.configure;
-                      })}
-                    </Button>
-                  )}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    className="gap-1.5"
+                    disabled={!hasAccounts}
+                    onClick={onConfigurePermissions}
+                  >
+                    <SlidersHorizontal size={14} aria-hidden="true" />
+                    {t(($) => {
+                      return $.chat.connectors.directory.configure;
+                    })}
+                  </Button>
                 </div>
               </div>
             </>
