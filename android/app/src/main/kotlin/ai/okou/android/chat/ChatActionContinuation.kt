@@ -102,7 +102,7 @@ internal fun <K, E> StateFlow<Map<K, E>>.observeEntry(
     reconcile: (E, ConversationUiState?) -> E = { entry, _ -> entry },
 ): Flow<E> {
     val base = map { it[key] ?: default }.distinctUntilChanged()
-    return (history?.let { combine(base, it, reconcile) } ?: base).distinctUntilChanged()
+    return history?.let { combine(base, it, reconcile).distinctUntilChanged() } ?: base
 }
 
 internal class ChatActionContinuation(

@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -167,6 +168,75 @@ internal class BrowserAuthorizationModelTest {
 
                 history.value = historyWithInput(thread, browserId, FollowupDelivery.Sent)
                 assertEquals(ApprovalState.Unavailable, model.observe(request).first().approval)
+            }
+        }
+
+    @Test
+    fun targetUnavailableDuringFollowupClearsPendingFollowupAndDoesNotResurrectOnResync() =
+        runTest {
+            val request = ConversationWorkspaceRequest.Browser("token", thread, "Continue")
+            val invalidations = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+            var reads = 0
+            var sends = 0
+            val service =
+                fakeService(
+                    read = {
+                        reads++
+                        if (reads >= 3) throw ApiFailure.Http(404, null, null, null)
+                        BrowserAuthorizationRequest(
+                            id = browserId,
+                            chatThreadId = thread,
+                            expiresAt = "2026-12-08T01:00:00Z",
+                            completedAt = "2026-12-08T00:00:00Z",
+                            cloudBrowserEnabled = true,
+                        )
+                    },
+                )
+            val composer =
+                object : ChatComposerService by TestChatComposerService() {
+                    override suspend fun observeInput(threadId: String, eventId: String) =
+                        InputObservation(threadId, eventId, null)
+
+                    override suspend fun sendInput(request: SendRequestVariant1): Nothing {
+                        sends++
+                        throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0)
+                    }
+                }
+            withModel(
+                service = service,
+                composer = composer,
+                invalidations = invalidations,
+            ) { model ->
+                model.activate(request)
+                runCurrent()
+                model.allow(request)
+                advanceUntilIdle()
+
+                assertEquals(1, sends)
+                assertEquals(3, reads)
+                assertEquals(
+                    Entry(ApprovalState.Unavailable, browserId, FollowupState.Idle),
+                    model.state.value[request],
+                )
+
+                check(invalidations.tryEmit(ChatChanges(resync = true)))
+                advanceUntilIdle()
+                assertEquals(1, sends)
+                assertEquals(3, reads)
+                assertEquals(
+                    Entry(ApprovalState.Unavailable, browserId, FollowupState.Idle),
+                    model.state.value[request],
+                )
+
+                model.deactivate(request)
+                model.activate(request)
+                advanceUntilIdle()
+                assertEquals(1, sends)
+                assertEquals(3, reads)
+                assertEquals(
+                    Entry(ApprovalState.Unavailable, browserId, FollowupState.Idle),
+                    model.state.value[request],
+                )
             }
         }
 

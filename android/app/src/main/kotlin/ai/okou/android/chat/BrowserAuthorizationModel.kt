@@ -336,8 +336,10 @@ internal constructor(
         error: ApiFailure,
         fallback: ApprovalState,
     ) {
-        val approval = if (error.targetUnavailable()) ApprovalState.Unavailable else fallback
-        put(request, entry.copy(approval = approval))
+        val next =
+            if (error.targetUnavailable()) Entry(ApprovalState.Unavailable, entry.browserId)
+            else entry.copy(approval = fallback)
+        put(request, next)
         if (error.isWorkspaceSessionFailure()) onFailure(error)
     }
 
