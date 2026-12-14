@@ -83,6 +83,13 @@ function SuggestionSendStatus({
   ) : null;
 }
 
+function isCreditReminder(card: ForYouDeck["cards"][number] | undefined) {
+  return (
+    card?.kind === "event" &&
+    card.entry.item.content.eventType === "purchased-credit-expiry"
+  );
+}
+
 function ForYouStack({ deck }: { readonly deck: ForYouDeck }) {
   const settleCard = useSet(settleForYouCardOnRef$);
   const markHandled = useSet(markForYouCardHandledOnRef$);
@@ -90,9 +97,11 @@ function ForYouStack({ deck }: { readonly deck: ForYouDeck }) {
   const count = deck.remainingIds?.length;
   const complete = count === 0 && cards.length === 0;
   const foreground = cards[0];
+  // Keep the last reminder content-sized through its exit animation.
+  const compact = isCreditReminder(foreground ?? settled.at(-1));
   const displayed = [...(foreground ? [foreground] : []), ...settled];
   return (
-    <div className={STACK_FRAME}>
+    <div className={cn(STACK_FRAME, compact && "before:hidden")}>
       {STACK_LAYERS.slice(0, Math.max(0, (count ?? 0) - 1)).map((layer) => {
         return (
           <Card
@@ -120,6 +129,7 @@ function ForYouStack({ deck }: { readonly deck: ForYouDeck }) {
               outcome
                 ? cn(
                     "pointer-events-none inset-0 z-5 motion-safe:animate-card-fly-out motion-reduce:invisible",
+                    isCreditReminder(card) && "bottom-auto",
                     // The last card keeps its layout footprint while it
                     // flies away, so completion does not move its origin.
                     complete && entry === settled.at(-1)?.entry
