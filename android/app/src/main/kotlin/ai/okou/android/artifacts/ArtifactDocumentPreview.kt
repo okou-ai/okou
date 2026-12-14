@@ -146,11 +146,6 @@ internal class ArtifactDocumentStack {
     fun ancestorDocumentIds(): MutableSet<String> =
         layers.mapTo(mutableSetOf()) { it.openerArtifactId }
 
-    fun hasMarkdownScope(id: String): Boolean =
-        layers.any { it.openerArtifactId == id } ||
-            (pendingReturn?.artifactId == id && pendingReturn?.revision != null) ||
-            pendingCodeReturn?.artifactId == id
-
     fun push(depth: Int, layer: ArtifactDocumentLayer): Boolean {
         if (depth != layers.size) return false
         if (
@@ -358,8 +353,9 @@ internal fun ArtifactDocumentHost(
     onSource: ((ConversationLink.Chat) -> Unit)?,
     root: @Composable () -> Unit,
 ) {
-    val stack = model.documentStack
-    val layers = stack.layers
+    val interactive = LocalDestinationInteractive.current
+    val stack = retainLivePageContent(interactive, model.documentStack)
+    val layers = retainLivePageContent(interactive, stack.layers)
     val currentLayer = layers.lastOrNull()
     val destination = currentLayer?.layerId ?: RootDocumentLayerKey
     val previous =

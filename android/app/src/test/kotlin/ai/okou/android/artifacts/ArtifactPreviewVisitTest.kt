@@ -28,6 +28,9 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
+import okio.ByteString.Companion.encodeUtf8
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -159,6 +162,73 @@ class ArtifactPreviewVisitTest {
             assertPage(second)
             compose.waitUntil(5_000) { clipboard.cancelled.isCompleted }
             compose.onNodeWithText("Couldn’t copy link.").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun sourceDetourPreservesStandaloneStackAndSelectNullKeepsVisitStack() {
+        ChatListApiFixture().use { api ->
+            val fixture = ArtifactApiFixture(api).apply { install() }
+            val model = compose.runOnIdle {
+                ViewModelProvider(
+                    compose.activity,
+                    viewModelFactory {
+                        initializer {
+                            ArtifactCatalogModel(api.service.artifacts, sessionFailure = {})
+                        }
+                    },
+                )[ArtifactCatalogModel::class.java]
+            }
+            val summary =
+                ArtifactItem(fixture.summary.id, fixture.summary.title, ArtifactKind.File, null)
+            val checklist =
+                ArtifactItem(fixture.checklist.id, fixture.checklist.title, ArtifactKind.File, null)
+            val rev = "rev-1".encodeUtf8()
+            val nestedLayer =
+                ArtifactDocumentLayer.Visit(
+                    openerArtifactId = summary.id,
+                    openerRevision = rev,
+                    openingFocus = "link:checklist",
+                    visit = ArtifactPreviewVisit(null, listOf(checklist.previewEntry()), 0),
+                    initiallyExpanded = false,
+                )
+
+            compose.runOnIdle {
+                model.select(summary.id, summary)
+                assertTrue(model.documentStack.push(0, nestedLayer))
+                assertTrue(model.documentStack.openChat(1, checklist.id, rev, "link:chat"))
+                val originalStack = model.documentStack
+
+                model.retainSourcePreview()
+                model.showArtifactVisit(null)
+                assertTrue(model.documentStack !== originalStack)
+                assertTrue(model.documentStack.layers.isEmpty())
+                assertEquals(1, originalStack.layers.size)
+
+                model.finishSourceDetour(restore = true)
+                assertSame(originalStack, model.documentStack)
+                assertEquals(1, model.documentStack.layers.size)
+                assertEquals("link:chat", model.documentStack.pendingReturn?.openingFocus)
+
+                model.retainSourcePreview()
+                model.showArtifactVisit(null)
+                model.finishSourceDetour(restore = false)
+                assertTrue(model.documentStack.layers.isEmpty())
+
+                val visit =
+                    ArtifactPreviewVisit(
+                        CHAT_PERSONAL,
+                        listOf(summary.previewEntry(), checklist.previewEntry()),
+                        0,
+                    )
+                model.showArtifactVisit(visit)
+                assertTrue(visit.documentStack.push(0, nestedLayer))
+                model.select(null)
+                assertEquals(1, visit.documentStack.layers.size)
+
+                model.select(checklist.id, checklist)
+                assertTrue(visit.documentStack.layers.isEmpty())
+            }
         }
     }
 

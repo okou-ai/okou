@@ -298,6 +298,77 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         compose.onNodeWithTag("conversation_full_code").assertDoesNotExist()
     }
 
+    @Test
+    fun resourcesNestedDocumentSurvivesLinkedChatResourcesDetour() = withHardwareKeyboard {
+        val fixture = ArtifactApiFixture(app.fixture)
+        fixture.install()
+        val previousEvents = app.fixture.events
+        app.fixture.events = { request ->
+            if (request.requestUrl?.queryParameter("sinceSeqId") == null) {
+                jsonResponse(
+                    """{"events":[${chatEventWire(title = fixture.sourceTitle)},${chatEventWire(id = "77777777-7777-4777-8777-777777777777", seq = 23, thread = CHAT_IN_PROJECT, title = "Second chat")}],"hasMore":false}""",
+                )
+            } else previousEvents(request)
+        }
+        app.fixture.setHistoryEvents(
+            CHAT_IN_PROJECT,
+            listOf(
+                historyEventWire(
+                    "input-second",
+                    18,
+                    CHAT_IN_PROJECT,
+                    "input.prompt",
+                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Second prompt"}]}}""",
+                ),
+                historyEventWire(
+                    "output-second",
+                    25,
+                    CHAT_IN_PROJECT,
+                    payload = """{"content":"Second chat reply."}""",
+                ),
+                historyEventWire(
+                    "88888888-8888-4888-8888-888888888889",
+                    38,
+                    CHAT_IN_PROJECT,
+                    "run.completed",
+                    "null",
+                ),
+            ),
+        )
+        val respond = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            when (request.requestUrl?.encodedPath) {
+                "/artifact-bytes/summary" ->
+                    MockResponse().setBody("[Checklist](/artifacts/checklist1.md)")
+                "/artifact-bytes/checklist" ->
+                    MockResponse().setBody("[Second chat](/chats/$CHAT_IN_PROJECT)")
+                else -> respond(request)
+            }
+        }
+
+        awaitSourceChat(fixture.sourceTitle)
+        openChatResources(fixture.sourceTitle)
+        awaitText(fixture.summary.title)
+        compose.onNodeWithText(fixture.summary.title).performClick()
+        awaitText("Checklist")
+        compose.onNodeWithText("Checklist").performFirstLinkClick()
+        awaitText("Second chat", partial = true)
+        compose.onNodeWithText("Second chat", substring = true).performFirstLinkClick()
+        awaitText("Second chat reply.")
+
+        compose.onNodeWithContentDescription("Chat actions").performClick()
+        compose.onNodeWithText("Chat resources").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("chat_artifact_resources"), 10_000)
+        compose.onNodeWithContentDescription("Back").performClick()
+        awaitText("Second chat reply.")
+
+        val back = compose.onNodeWithContentDescription("Back to artifact preview")
+        back.performClick()
+        assertLinkFocused("Second chat")
+        back.performClick()
+        assertLinkFocused("Checklist")
+    }
+
     private fun awaitUnavailableImage() {
         compose.waitUntilExactlyOneExists(
             hasContentDescription("Launch measurement") and
@@ -589,14 +660,6 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         }
     }
 
-    private fun assertLinkFocused(text: String) {
-        awaitText(text, partial = true)
-        val link =
-            SemanticsMatcher.keyIsDefined(SemanticsProperties.LinkTestMarker) and
-                hasAnyAncestor(hasText(text, substring = true))
-        compose.onNode(link, useUnmergedTree = true).assertIsFocused()
-    }
-
     @Test
     fun artifactAndChatLinksReturnToTheirDocument() = withHardwareKeyboard {
         openDocument(
@@ -687,17 +750,6 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         assertEquals(original, link.getUnclippedBoundsInRoot())
         compose.onNodeWithText("Hide source").assertExists()
         compose.onNodeWithText("flowchart TD", substring = true).assertExists()
-    }
-
-    private fun withHardwareKeyboard(run: () -> Unit) {
-        val input = InstrumentationRegistry.getInstrumentation()
-        input.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
-            run()
-        } finally {
-            input.resetInTouchMode()
-        }
     }
 
     @Test
@@ -917,6 +969,25 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
 }
 
 internal abstract class ArtifactMarkdownRootFixture : ArtifactCatalogRootTestFixture() {
+    protected fun withHardwareKeyboard(run: () -> Unit) {
+        val input = InstrumentationRegistry.getInstrumentation()
+        input.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            run()
+        } finally {
+            input.resetInTouchMode()
+        }
+    }
+
+    protected fun assertLinkFocused(text: String) {
+        awaitText(text, partial = true)
+        val link =
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.LinkTestMarker) and
+                hasAnyAncestor(hasText(text, substring = true))
+        compose.onNode(link, useUnmergedTree = true).assertIsFocused()
+    }
+
     protected fun openDocument(
         images: InlineImageFixture = InlineImageFixture(app.fixture),
         markdown: String? = null,

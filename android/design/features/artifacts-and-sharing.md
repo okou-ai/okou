@@ -149,8 +149,8 @@ same expand and collapse controls on wide screens. Keep horizontal drags
 inside overflowing tables and code, even at either end. Swiping elsewhere
 can still change pages. Mermaid diagrams toggle source and open the
 zoomable diagram viewer on tap. Preserve each diagram's source visibility
-on return. Keep its space while it redraws so the content below it stays
-in place.
+on return and reuse cached diagram bitmaps on the first layout so the
+content below stays in place.
 
 Keep each document's reading position when paging away and back, even at
 the end of a long file. Preserve expanded diagrams and the reading position

@@ -1158,8 +1158,8 @@ internal fun OkouApp(
                     chatArtifactFocusKey = if (inlineLinkFocus != null) null else savedFocus,
                 )
             if (!preservePage) {
-                chatArtifacts?.select(null)
                 chatArtifacts?.showArtifactVisit(null)
+                chatArtifacts?.select(null)
                 if (
                     pageKey != null &&
                         linkReturns.none { it.navigation.inlineArtifactPageKey() == pageKey }
@@ -1175,8 +1175,8 @@ internal fun OkouApp(
         if (!returnToActions) restoreConversationActionsFocus = false
         navigation = navigation.copy(chatResourcesId = null)
         if (!preservePage) {
-            chatArtifacts?.select(null)
             chatArtifacts?.showArtifactVisit(null)
+            chatArtifacts?.select(null)
             if (linkReturns.none { it.navigation.chatResourcesId == resourcesThread }) {
                 resourcesPageState.removeState(resourcesPageKey(resourcesThread))
             }
@@ -1785,6 +1785,7 @@ internal fun OkouApp(
                 linkReturns = next.takeLast(16)
                 linkDepth++
                 retireLinkPages(next.dropLast(16))
+                if (fromArtifact) chatArtifacts?.showArtifactVisit(null)
                 linkPosition =
                     ConversationLinkPosition(
                         destination =

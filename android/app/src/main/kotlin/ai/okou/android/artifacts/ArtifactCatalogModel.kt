@@ -167,6 +167,8 @@ internal constructor(
         private set
 
     private var sourceReturnVisit: ArtifactPreviewVisit? = null
+    private var sourceReturnRootId: String? = null
+    private var sourceReturnStack: ArtifactDocumentStack? = null
 
     private var rootPreviewId: String? = null
     private var standaloneDocumentStack by mutableStateOf(ArtifactDocumentStack())
@@ -476,7 +478,7 @@ internal constructor(
                     if (standaloneDocumentStack.hasState) {
                         standaloneDocumentStack = ArtifactDocumentStack()
                     }
-                } else {
+                } else if (id != null && previewVisit?.entries?.any { it.source == id } == true) {
                     previewVisit?.documentStack?.clear()
                 }
             }
@@ -524,12 +526,30 @@ internal constructor(
 
     internal fun retainSourcePreview() {
         sourceReturnVisit = previewVisit
+        if (previewVisit == null && (rootPreviewId != null || standaloneDocumentStack.hasState)) {
+            sourceReturnRootId = rootPreviewId
+            sourceReturnStack = standaloneDocumentStack
+        } else {
+            sourceReturnRootId = null
+            sourceReturnStack = null
+        }
     }
 
     internal fun finishSourceDetour(restore: Boolean) {
-        val retained = sourceReturnVisit
+        val retainedVisit = sourceReturnVisit
+        val retainedRootId = sourceReturnRootId
+        val retainedStack = sourceReturnStack
         sourceReturnVisit = null
-        if (restore) showArtifactVisit(retained)
+        sourceReturnRootId = null
+        sourceReturnStack = null
+        if (!restore) return
+        if (retainedVisit != null) {
+            showArtifactVisit(retainedVisit)
+        } else if (retainedStack != null) {
+            restoreStandaloneDocumentStack(retainedRootId, retainedStack)
+        } else {
+            showArtifactVisit(null)
+        }
     }
 
     internal fun showArtifactVisit(visit: ArtifactPreviewVisit?) {
