@@ -1,5 +1,15 @@
 import { command } from "ccstate";
-import { and, eq, exists, inArray, ne, notInArray, or, sql } from "drizzle-orm";
+import {
+  and,
+  arrayContained,
+  eq,
+  exists,
+  inArray,
+  ne,
+  notInArray,
+  or,
+  sql,
+} from "drizzle-orm";
 
 import type { RemoteAudience } from "@okouai/api-contracts/contracts/remote-devices";
 import { computerUseHosts as hosts } from "@okouai/db/runtime/computer-use-host";
@@ -14,6 +24,7 @@ import { publishRemoteDevicesChangedSafely } from "../external/realtime";
 import { sharedThreadMember$ } from "./shared-thread-access.service";
 import type { RemoteDeviceOwner } from "./remote-device-access";
 import { revokeRemotePipes$, departedPipes } from "./remote-pipes";
+import { remoteConnectionAuditSql } from "./audit-event-sql";
 import { shareableHost } from "./remote-audience";
 
 export function audience(
@@ -107,7 +118,11 @@ const saveAudience$ = command(
           target: shares.connectionId,
           set: { organization, members },
         })
-        .returning({ id: shares.connectionId }),
+        .returning({
+          id: shares.connectionId,
+          organization: shares.organization,
+          members: shares.members,
+        }),
     );
     // Commit the new audience and grant removal together. Check the old
     // audience too, so a grant that raced a removal cannot be restored on
@@ -142,8 +157,22 @@ const saveAudience$ = command(
     );
     const result = await db
       .with(saved, removed)
-      .select({ id: saved.id })
-      .from(saved);
+      .select({
+        id: saved.id,
+        // Only expansion of the audience is a share. Saving the same members,
+        // reordering them and withdrawing access are not new invitations.
+        auditEventId: remoteConnectionAuditSql(
+          hosts,
+          "desktop",
+          "connection.node_shared",
+          sql`${shares.connectionId} IS NULL OR
+           (NOT ${shares.organization} AND (${saved.organization} OR NOT (${arrayContained(saved.members, shares.members)})))
+          `,
+        ),
+      })
+      .from(saved)
+      .innerJoin(hosts, eq(hosts.id, saved.id))
+      .leftJoin(shares, eq(shares.connectionId, saved.id));
     signal.throwIfAborted();
     return result;
   },

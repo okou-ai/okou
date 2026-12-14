@@ -5,18 +5,14 @@ import type {
   AuditOutcome,
 } from "@okouai/api-contracts/contracts/audit-events";
 import { i18n } from "../../i18n/index.ts";
-import type {
-  AuditJourneyScopeKind,
-  AuditTimeRange,
-} from "../../signals/audit-page/audit-page-model.ts";
+import type { AuditTimeRange } from "../../signals/audit-page/audit-page-model.ts";
 import type { AuditFormatters } from "../../signals/locale-formatters.ts";
 
 // Keep every i18n.t selector static so i18next-cli extracts all keys.
-function connectorActionLabel(
+function otherActionLabel(
   action: Exclude<
     AuditAction,
     | `device.${string}`
-    | `connection.${string}`
     | "operation.completed"
     | `session.${string}`
     | `credential.${string}`
@@ -93,29 +89,29 @@ function connectorActionLabel(
         return $.auditHistory.actions.connectorDeleted;
       });
     }
+    default: {
+      return connectionActionLabel(action);
+    }
   }
 }
 
-export function auditActionFilterLabel(action: AuditAction): string {
+function connectionActionLabel(
+  action: Extract<AuditAction, `connection.${string}`>,
+): string {
   switch (action) {
-    case "device.created": {
+    case "connection.node_added": {
       return i18n.t(($) => {
-        return $.auditHistory.actions.deviceCreated;
+        return $.auditHistory.actions.nodeAdded;
       });
     }
-    case "device.renamed": {
+    case "connection.node_removed": {
       return i18n.t(($) => {
-        return $.auditHistory.actions.deviceRenamed;
+        return $.auditHistory.actions.nodeRemoved;
       });
     }
-    case "device.access_changed": {
+    case "connection.node_shared": {
       return i18n.t(($) => {
-        return $.auditHistory.actions.deviceAccessChanged;
-      });
-    }
-    case "device.deleted": {
-      return i18n.t(($) => {
-        return $.auditHistory.actions.deviceDeleted;
+        return $.auditHistory.actions.nodeShared;
       });
     }
     case "connection.created": {
@@ -153,6 +149,31 @@ export function auditActionFilterLabel(action: AuditAction): string {
         return $.auditHistory.actions.connectionAccessChanged;
       });
     }
+  }
+}
+
+export function auditActionFilterLabel(action: AuditAction): string {
+  switch (action) {
+    case "device.created": {
+      return i18n.t(($) => {
+        return $.auditHistory.actions.deviceCreated;
+      });
+    }
+    case "device.renamed": {
+      return i18n.t(($) => {
+        return $.auditHistory.actions.deviceRenamed;
+      });
+    }
+    case "device.access_changed": {
+      return i18n.t(($) => {
+        return $.auditHistory.actions.deviceAccessChanged;
+      });
+    }
+    case "device.deleted": {
+      return i18n.t(($) => {
+        return $.auditHistory.actions.deviceDeleted;
+      });
+    }
     case "operation.completed": {
       return i18n.t(($) => {
         return $.auditHistory.actions.operationCompleted;
@@ -184,7 +205,7 @@ export function auditActionFilterLabel(action: AuditAction): string {
       });
     }
     default: {
-      return connectorActionLabel(action);
+      return otherActionLabel(action);
     }
   }
 }
@@ -341,26 +362,6 @@ export function auditConnectionKindText(
     case "ios": {
       return i18n.t(($) => {
         return $.auditHistory.connectionKinds.ios;
-      });
-    }
-  }
-}
-
-export function auditJourneyScopeText(scope: AuditJourneyScopeKind): string {
-  switch (scope) {
-    case "mixed": {
-      return i18n.t(($) => {
-        return $.auditHistory.scopeBadges.mixed;
-      });
-    }
-    case "connector": {
-      return i18n.t(($) => {
-        return $.auditHistory.scopeBadges.connector;
-      });
-    }
-    case "remote_device": {
-      return i18n.t(($) => {
-        return $.auditHistory.scopeBadges.remoteDevice;
       });
     }
   }

@@ -1,0 +1,300 @@
+import type { Project } from "@okouai/api-contracts/validators/projects";
+import { folderBasename, projectDevice } from "./composer-project.tsx";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import {
+  Button,
+  Input,
+  Popover,
+  PopoverClose,
+  PopoverContent,
+  PopoverItem,
+  PopoverSeparator,
+  PopoverTrigger,
+} from "@okouai/ui";
+import { useGet, useLastResolved, useSet } from "ccstate-react";
+import {
+  Check,
+  ChevronDown,
+  CircleDashed,
+  Cloud,
+  Folder,
+  FolderPlus,
+  Laptop,
+  Search,
+} from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
+import type { ComposerProjectSignals } from "../../signals/projects/composer-project.ts";
+import { openProjectEditor$ } from "../../signals/projects/project-ui.ts";
+import { projects$ } from "../../signals/projects/projects.ts";
+import {
+  mountRemoteDeviceDirectory$,
+  remoteDeviceDirectory$,
+} from "../../signals/remote-devices.ts";
+import { detach, Reason } from "../../signals/utils.ts";
+import { ProjectFolderIcon, projectNameParts } from "./project-icon.tsx";
+
+export function useProjectPicker() {
+  return (
+    useLastResolved(featureSwitches$)?.[
+      FeatureSwitchKey.ComposerProjectPicker
+    ] === true
+  );
+}
+
+function ProjectLocation({
+  project,
+  device,
+  compact = false,
+}: {
+  project: Project;
+  device: string | undefined;
+  compact?: boolean;
+}) {
+  const { t } = useTranslation();
+  const local = project.connectionId && project.path;
+  const Icon = local ? Laptop : Cloud;
+  const location = local
+    ? [device, local].filter(Boolean).join(" · ")
+    : t(($) => {
+        return $.projects.cloud;
+      });
+  return (
+    <span
+      className="flex min-w-0 items-center gap-1 text-muted-foreground"
+      title={location}
+    >
+      <Icon size={14} className="shrink-0" aria-hidden />
+      {compact && local ? (
+        <>
+          {device && <span className="max-w-[45%] truncate">{device}</span>}
+          {device && <span aria-hidden>·</span>}
+          <span className="hidden truncate composer-wide:inline">{local}</span>
+          <span className="truncate composer-wide:hidden">
+            {folderBasename(local)}
+          </span>
+        </>
+      ) : (
+        <span className="break-all">{location}</span>
+      )}
+    </span>
+  );
+}
+
+function BoundLocation({ project }: { project: Project }) {
+  const devices = useLastResolved(remoteDeviceDirectory$);
+  const mount = useSet(mountRemoteDeviceDirectory$);
+  return (
+    <span className="min-w-0" ref={mount}>
+      <ProjectLocation
+        project={project}
+        compact
+        device={projectDevice(devices, project.connectionId)?.displayName}
+      />
+    </span>
+  );
+}
+
+function ProjectSummary({ project }: { project: Project }) {
+  return (
+    <>
+      <ProjectFolderIcon name={project.name} />
+      <span className="max-w-[40%] shrink-0 truncate">
+        {projectNameParts(project.name).text}
+      </span>
+      <span aria-hidden className="h-4 w-px shrink-0 bg-divider" />
+      {project.connectionId ? (
+        <BoundLocation project={project} />
+      ) : (
+        <ProjectLocation project={project} device={undefined} />
+      )}
+    </>
+  );
+}
+
+function ProjectOptions({ picker }: { picker: ComposerProjectSignals }) {
+  const { t } = useTranslation();
+  const projects = useGet(projects$);
+  const devices = useLastResolved(remoteDeviceDirectory$);
+  const mount = useSet(mountRemoteDeviceDirectory$);
+  const search = useGet(picker.search$);
+  const setSearch = useSet(picker.setSearch$);
+  const select = useSet(picker.select$);
+  const signal = useGet(pageSignal$);
+  const openEditor = useSet(openProjectEditor$);
+  const placeholder = t(($) => {
+    return $.projects.searchLocation;
+  });
+  const query = search.trim().toLocaleLowerCase();
+  const matches = projects.flatMap((project) => {
+    const device = projectDevice(devices, project.connectionId)?.displayName;
+    return [project.name, device, project.path].some((value) => {
+      return value?.toLocaleLowerCase().includes(query);
+    })
+      ? [{ project, device }]
+      : [];
+  });
+  return (
+    <div ref={mount} className="flex min-h-0 flex-col">
+      <div className="relative mx-2">
+        <Search
+          size={16}
+          aria-hidden
+          className="absolute top-1/2 left-0 -translate-y-1/2 text-muted-foreground"
+        />
+        <Input
+          type="search"
+          value={search}
+          aria-label={placeholder}
+          placeholder={placeholder}
+          className="border-0 bg-transparent pl-6 shadow-none"
+          onChange={(event) => {
+            setSearch(event.currentTarget.value);
+          }}
+        />
+      </div>
+      <PopoverSeparator />
+      <div className="min-h-0 overflow-y-auto">
+        {!query && (
+          <PopoverClose
+            render={
+              <PopoverItem
+                onClick={() => {
+                  detach(select(null, signal), Reason.DomCallback);
+                }}
+              />
+            }
+          >
+            <CircleDashed aria-hidden />
+            {t(($) => {
+              return $.projects.noProject;
+            })}
+            {!picker.projectId && <Check className="ml-auto" aria-hidden />}
+          </PopoverClose>
+        )}
+        {matches.map(({ project, device }) => {
+          const current = picker.projectId === project.id;
+          return (
+            <PopoverClose
+              key={project.id}
+              render={
+                <PopoverItem
+                  aria-current={current}
+                  className="aria-[current=true]:bg-state-hover"
+                  onClick={() => {
+                    detach(select(project.id, signal), Reason.DomCallback);
+                  }}
+                />
+              }
+            >
+              <ProjectFolderIcon name={project.name} />
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="truncate">
+                  {projectNameParts(project.name).text}
+                </span>
+                <span className="text-xs">
+                  <ProjectLocation project={project} device={device} />
+                </span>
+              </span>
+              {current && <Check aria-hidden />}
+            </PopoverClose>
+          );
+        })}
+        {query && matches.length === 0 && (
+          <p className="p-3 text-sm text-muted-foreground">
+            {t(($) => {
+              return $.projects.noMatches;
+            })}
+          </p>
+        )}
+      </div>
+      <PopoverSeparator />
+      <PopoverClose
+        render={
+          <PopoverItem
+            className="shrink-0"
+            onClick={() => {
+              openEditor();
+            }}
+          />
+        }
+      >
+        <FolderPlus aria-hidden />
+        {t(($) => {
+          return $.projects.new;
+        })}
+      </PopoverClose>
+    </div>
+  );
+}
+
+function ProjectPicker({
+  project,
+  picker,
+}: {
+  project: Project | null;
+  picker: ComposerProjectSignals;
+}) {
+  const { t } = useTranslation();
+  const setSearch = useSet(picker.setSearch$);
+  const label = t(($) => {
+    return $.projects.selectProject;
+  });
+  return (
+    <Popover
+      onOpenChange={(open) => {
+        if (open) {
+          setSearch("");
+        }
+      }}
+    >
+      <PopoverTrigger
+        render={
+          <Button
+            size="sm"
+            variant="quiet"
+            className="min-w-0 gap-2 px-2 text-foreground data-[popup-open]:bg-state-hover"
+          />
+        }
+      >
+        {project ? (
+          <ProjectSummary project={project} />
+        ) : (
+          <>
+            <Folder aria-hidden />
+            {t(($) => {
+              return $.projects.project;
+            })}
+          </>
+        )}
+        <ChevronDown size={12} aria-hidden />
+      </PopoverTrigger>
+      <PopoverContent
+        side="top"
+        align="start"
+        aria-label={label}
+        className="flex max-h-[min(26rem,var(--available-height))] w-88 max-w-[var(--available-width)] flex-col p-1"
+      >
+        <ProjectOptions picker={picker} />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+export function ComposerProjectRow({
+  project,
+  picker,
+}: {
+  project: Project | null;
+  picker: ComposerProjectSignals | undefined;
+}) {
+  if (picker) {
+    return <ProjectPicker picker={picker} project={project} />;
+  }
+  return project ? (
+    <div className="flex h-8 min-w-0 items-center gap-2 px-2 text-sm">
+      <ProjectSummary project={project} />
+    </div>
+  ) : null;
+}

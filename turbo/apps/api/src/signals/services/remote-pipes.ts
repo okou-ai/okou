@@ -99,7 +99,7 @@ export function servicePipes(
     eq(pipes.orgId, orgId),
     eq(pipes.connectionId, connectionId),
     eq(pipes.userId, userId),
-    service === "mac"
+    service === "all" || service === "mac"
       ? sql`cardinality(${pipes.services}) > 0`
       : sql`${service} = ANY(${pipes.services})`,
   );

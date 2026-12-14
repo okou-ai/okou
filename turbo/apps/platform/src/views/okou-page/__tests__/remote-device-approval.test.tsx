@@ -904,65 +904,86 @@ test("a computer row opens permissions directly and edits one grant without enab
   ]);
 });
 
-test("a single Mac permission replaces service counts and applies to every chat", async () => {
-  const user = userEvent.setup();
-  const changes: unknown[] = [];
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
-      devices: [
-        {
-          id: deviceId,
-          displayName: "Studio Mac",
-          accessAllowed: false,
-          accessExpiresAt: null,
-          unifiedAccess: true,
-          connections: [
-            {
-              id: deviceId,
-              kind: "desktop",
-              displayName: "Studio Mac",
-              lastSeenAt: null,
-              sshDependencyIds: [],
-            },
-          ],
-          services: [
-            { service: "exec", action: "ask", expiresAt: null },
-            { service: "fs", action: "ask", expiresAt: null },
-          ],
-        },
-      ],
-    });
-  });
-  context.mocks.api(
-    remoteDevicesContract.setServiceAccess,
-    ({ body, respond }) => {
-      changes.push(body);
-      return respond(204);
-    },
-  );
-  await setupPage({ context, path: "/connectors?scope=remote-control" });
-  const permissions = await screen.findByLabelText(
-    "Manage Studio Mac permissions",
-  );
-  permissions.focus();
-  await user.keyboard("{Enter}");
-  const group = await screen.findByRole("group", { name: "Agent permissions" });
-  await screen.findByText(/Across all your chats/);
-  await user.click(await findFastControl("button", "Deny", group));
-  expect(changes).toStrictEqual([{ service: "mac", action: "deny" }]);
-  await user.keyboard("{Escape}");
-  await waitFor(() => {
-    expect(permissions).toHaveFocus();
-  });
-});
-
 test.each([true, false])(
-  "a chat requests the displayed scope for unifiedAccess=%s",
-  async (unifiedAccess) => {
+  "manages Mac permissions with batchAccess=%s",
+  async (batchAccess) => {
+    const user = userEvent.setup();
+    const changes: unknown[] = [];
+    context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+      return respond(200, {
+        devices: [
+          {
+            id: deviceId,
+            displayName: "Studio Mac",
+            accessAllowed: false,
+            accessExpiresAt: null,
+            unifiedAccess: true,
+            batchAccess,
+            connections: [
+              {
+                id: deviceId,
+                kind: "desktop",
+                displayName: "Studio Mac",
+                lastSeenAt: null,
+                sshDependencyIds: [],
+              },
+            ],
+            services: [
+              { service: "exec", action: "ask", expiresAt: null },
+              { service: "fs", action: "ask", expiresAt: null },
+            ],
+          },
+        ],
+      });
+    });
+    context.mocks.api(
+      remoteDevicesContract.setServiceAccess,
+      ({ body, respond }) => {
+        changes.push(body);
+        return respond(204);
+      },
+    );
+    await setupPage({ context, path: "/connectors?scope=remote-control" });
+    const permissions = await screen.findByLabelText(
+      "Manage Studio Mac permissions",
+    );
+    permissions.focus();
+    await user.keyboard("{Enter}");
+    const group = await screen.findByRole("group", {
+      name: "Agent permissions",
+    });
+    await screen.findByText(/Across all your chats/);
+    await user.click(await findFastControl("button", "Deny", group));
+    if (batchAccess) {
+      await screen.findByText(/Commands can still read and write files/);
+      const files = await screen.findByRole("group", { name: "Access files" });
+      await user.click(await findFastControl("button", "Deny", files));
+    }
+    expect(changes).toStrictEqual(
+      batchAccess
+        ? [
+            { service: "all", action: "deny" },
+            { service: "fs", action: "deny" },
+          ]
+        : [{ service: "mac", action: "deny" }],
+    );
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(permissions).toHaveFocus();
+    });
+  },
+);
+
+test.each(["legacy", "batch", "single", "node"])(
+  "a chat requests the displayed scope for %s",
+  async (mode) => {
+    const unifiedAccess = mode === "legacy";
+    const batchAccess = mode === "batch" || mode === "single";
+    const all = unifiedAccess || mode === "batch";
     const link = new URL(
       authorizationLink("a0000000-0000-4000-8000-000000000004"),
     );
-    if (!unifiedAccess) {
+    if (!all) {
       link.searchParams.set("remoteService", "exec");
     }
     const changes: unknown[] = [];
@@ -973,6 +994,7 @@ test.each([true, false])(
             id: deviceId,
             displayName: "Build Mac",
             unifiedAccess,
+            batchAccess,
             accessAllowed: !unifiedAccess || changes.length > 0,
             accessExpiresAt: null,
             connections: [],
@@ -1014,7 +1036,7 @@ test.each([true, false])(
     });
     await setupPage({ context, path: `/chats/${context.resourceId}` });
     const card = await screen.findByTestId("remote-device-approval-card");
-    if (unifiedAccess) {
+    if (all) {
       await within(card).findByText("Allow access to Build Mac?");
       await within(card).findByText(/Across all your chats/);
     } else {
@@ -1022,13 +1044,16 @@ test.each([true, false])(
         "Run commands · Allow access to Build Mac?",
       );
     }
+    if (mode === "single") {
+      await within(card).findByText(/Commands can still read and write files/);
+    }
     click(await findFastControl("button", "Allow for 1 hour", card));
     await within(card).findByText("Device access granted");
     expect(changes).toStrictEqual([
       {
         deviceId,
         body: {
-          service: unifiedAccess ? "mac" : "exec",
+          service: unifiedAccess ? "mac" : all ? "all" : "exec",
           action: "approve",
           threadId: context.resourceId,
         },
@@ -1105,7 +1130,7 @@ test("the owner can select a workspace member without granting any service", asy
   ]);
 });
 
-async function setupSharedMachine(terminal: boolean) {
+async function setupSharedMachine(terminal: boolean, desktop = false) {
   context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
     return respond(200, { enabled: [FeatureSwitchKey.WebTerminal] });
   });
@@ -1119,6 +1144,7 @@ async function setupSharedMachine(terminal: boolean) {
           accessAllowed: false,
           accessExpiresAt: null,
           sharedWithMe: true,
+          ownerAccess: desktop,
           managed: true,
           services: [{ service: "exec", action: "ask", expiresAt: null }],
           connections: [
@@ -1127,7 +1153,7 @@ async function setupSharedMachine(terminal: boolean) {
               kind: "desktop",
               displayName: "Shared machine",
               lastSeenAt: null,
-              supportsRemoteDesktop: false,
+              supportsRemoteDesktop: desktop,
               supportsTerminal: terminal,
               sshDependencyIds: [],
             },
@@ -1161,6 +1187,19 @@ test("a shared machine with a terminal keeps only the terminal action in its men
   expect(items).toHaveLength(1);
   expect(items[0]).toHaveAccessibleName("Terminal");
   expect(within(menu).queryByRole("separator")).not.toBeInTheDocument();
+});
+
+test("a recipient can open the shared desktop and terminal without agent permissions", async () => {
+  const user = await setupSharedMachine(true, true);
+  await user.click(screen.getByLabelText("More options for Shared machine"));
+  const items = queryAllByRoleFast("menuitem", await screen.findByRole("menu"));
+  expect(items).toHaveLength(2);
+  expect(items[0]).toHaveAccessibleName("View desktop");
+  expect(items[0]).toHaveAttribute(
+    "href",
+    `/connectors?scope=remote-control&desktop=${deviceId}&sidebar=1`,
+  );
+  expect(items[1]).toHaveAccessibleName("Terminal");
 });
 
 function mockResourceDirectory() {

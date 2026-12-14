@@ -62,6 +62,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Show a default prompt in the empty web chat composer.",
     enabled: true,
   },
+  [FeatureSwitchKey.ComposerProjectPicker]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Choose a project above the new chat composer and show its location beside the collapsed automation queue in existing chats.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.ComposerTrayCategories]: {
     maintainer: "bingjie@okou.ai",
     description:
@@ -73,6 +80,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ethan@okou.ai",
     description:
       "Open persistent local shells on computers you own or that are shared with you.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.RunEstimate]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Show an estimated duration, and estimated credits for free plans, while an Okou Auto artifact task runs.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },

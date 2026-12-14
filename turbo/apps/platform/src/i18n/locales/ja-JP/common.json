@@ -838,6 +838,9 @@
       "deviceCreated": "デバイスを追加しました",
       "deviceDeleted": "デバイスを削除しました",
       "deviceRenamed": "デバイス名を変更しました",
+      "nodeAdded": "ノードを追加",
+      "nodeRemoved": "ノードを削除",
+      "nodeShared": "ノードを共有",
       "operationCompleted": "リモート操作が完了しました",
       "permissionChanged": "権限を更新しました",
       "requestCompleted": "コネクターリクエストが完了しました",
@@ -855,12 +858,10 @@
       "vnc": "VNC"
     },
     "dates": {
-      "dayWithZone": "{{day}} · {{zone}}",
       "today": "今日、{{date}}",
       "yesterday": "昨日、{{date}}"
     },
     "deletedMarker": "削除済み",
-    "description": "コネクターとリモートデバイスのアクティビティを確認します。",
     "detail": {
       "access": "アクセス",
       "accessAllowed": "許可",
@@ -870,9 +871,9 @@
       "authMethod": "認証方式",
       "changedFields": "変更フィールド",
       "close": "イベントの詳細を閉じる",
-      "connectionSubtitle": "{{kind}} 接続",
       "conversation": "会話",
       "copyEventId": "イベント ID をコピー",
+      "copyRequestId": "リクエスト ID をコピー",
       "copyRunId": "実行 ID をコピー",
       "copySessionId": "セッション ID をコピー",
       "eventId": "イベント ID",
@@ -886,11 +887,13 @@
       "permissions": "権限変更",
       "reason": "理由",
       "request": "リクエスト",
+      "requestId": "リクエスト ID",
       "resource": "リソース",
       "run": "実行",
       "scopeNotice": "このワークスペース内のあなたのアクティビティのみ表示されます。",
       "sessionId": "セッション ID",
-      "status": "ステータス"
+      "status": "ステータス",
+      "technicalDetails": "技術情報"
     },
     "eventTitles": {
       "accountAccessAllowed": "アカウントアクセスを許可しました",
@@ -901,6 +904,8 @@
       "deviceAccessRevoked": "デバイスアクセスを取り消しました",
       "operationBlocked": "リモート操作がブロックされました",
       "operationFailed": "リモート操作に失敗しました",
+      "permissionGranted": "権限を付与",
+      "permissionsGranted": "{{total}} 件の権限を付与",
       "requestBlocked": "コネクターリクエストがブロックされました",
       "requestFailed": "コネクターリクエストに失敗しました"
     },
@@ -916,23 +921,15 @@
       "allResults": "すべての結果",
       "anyTime": "すべての期間",
       "clearRunFilter": "実行フィルターをクリア",
-      "clearSearch": "検索をクリア",
       "clearThreadFilter": "会話フィルターをクリア",
       "deletedResourceOption": "{{name}}（削除済み）",
       "refresh": "履歴を更新",
       "runChip": "実行 {{id}}",
-      "searchAriaLabel": "監査履歴を検索",
-      "searchPlaceholder": "リソース、イベント、または ID を検索",
+      "showFilters": "フィルター",
       "threadChip": "会話 {{id}}",
       "typeAriaLabel": "監査タイプ"
     },
     "inspectEventAriaLabel": "{{resource}} の {{event}}",
-    "journey": {
-      "backgroundRun": "実行 {{id}}",
-      "otherChanges": "その他の変更",
-      "recordsOnPage_one": "このページに {{count}} 件の記録",
-      "recordsOnPage_other": "このページに {{count}} 件の記録"
-    },
     "outcomes": {
       "denied": "拒否",
       "failure": "失敗",
@@ -951,15 +948,6 @@
       "default": "デフォルト",
       "deny": "拒否"
     },
-    "scope": {
-      "currentWorkspace": "このワークスペースでのあなたのアクティビティ",
-      "inWorkspace": "{{workspace}} でのあなたのアクティビティ"
-    },
-    "scopeBadges": {
-      "connector": "コネクター",
-      "mixed": "コネクター + リモートデバイス",
-      "remoteDevice": "リモートデバイス"
-    },
     "states": {
       "clearFilters": "フィルターをクリア",
       "emptyDescription": "コネクターとリモートデバイスのアクティビティがここに表示されます。",
@@ -970,15 +958,9 @@
       "errorTitle": "アクティビティを読み込めませんでした",
       "loadingFooter": "アクティビティを読み込み中…",
       "loadingHeader": "あなたのアクティビティ",
-      "noResultsDescription": "別のキーワードを試すか、フィルターをクリアしてください。",
       "noResultsTitle": "一致するアクティビティがありません",
       "tryAgain": "再試行",
       "viewConnectors": "コネクターを表示"
-    },
-    "summary": {
-      "permissionAllowed": "権限を許可",
-      "permissionDefault": "既定のアクセスに戻しました",
-      "permissionDenied": "権限を拒否"
     },
     "tabs": {
       "all": "すべてのアクティビティ",
@@ -991,7 +973,7 @@
       "last30Days": "過去 30 日間",
       "last7Days": "過去 7 日間"
     },
-    "title": "監査履歴"
+    "title": "アクティビティ履歴"
   },
   "auth": {
     "documentTitles": {
@@ -2526,6 +2508,17 @@
         "secondsShort_one": "{{count}}秒",
         "secondsShort_other": "{{count}}秒"
       },
+      "estimate": {
+        "credits": "{{credits}}クレジット",
+        "details": "タスクの詳細",
+        "duration": "約{{duration}}",
+        "elapsed": "経過時間",
+        "minutes": "{{range}}分",
+        "takingLonger": "内容が多いため、丁寧に仕上げています。もう少々お待ちください",
+        "title": "タスクの見積もり",
+        "totalCredits": "推定クレジット",
+        "totalTime": "推定所要時間"
+      },
       "expandWorkHistory": "作業履歴を展開",
       "fastModelName": "{{model}} Fast",
       "fastModeOff": "Fastモード オフ",
@@ -2995,9 +2988,6 @@
       "open": "ワークフロー {{title}} を開く"
     },
     "workspace": {
-      "allowAccessPrompt": "フォルダを参照するには1時間のアクセス許可が必要です。",
-      "allowForOneHour": "1時間許可",
-      "allowingAccess": "許可中…",
       "back": "戻る",
       "browseFailed": "フォルダを読み込めませんでした。",
       "browseTimeout": "フォルダの読み込みがタイムアウトしました。",
@@ -3012,6 +3002,7 @@
       "pathPlaceholder": "~/Downloads/project",
       "permissionDenied": "このフォルダへのアクセス権限がありません。",
       "retry": "再試行",
+      "searchComputers": "コンピュータを検索…",
       "updateDesktopToBrowse": "フォルダを参照するには Okou Desktop を更新してください。",
       "upOneLevel": "親フォルダ"
     }
@@ -5089,6 +5080,7 @@
     "back": "Back",
     "clearLocalFolder": "フォルダをクリア",
     "close": "Close",
+    "cloud": "クラウド",
     "collapse": "折りたたむ",
     "confirmDeleteThreads": "Permanently delete",
     "create": "Create Project",
@@ -5118,8 +5110,9 @@
     "moveTitle": "Move chat",
     "moveTo": "{{name}} に移動",
     "name": "Project name",
-    "new": "New Project",
-    "noMatches": "No projects found",
+    "new": "新規プロジェクト",
+    "noMatches": "プロジェクトが見つかりません",
+    "noProject": "プロジェクトなし",
     "openExistingProject": "プロジェクトを開く",
     "openHome": "{{name}} で新しいチャット",
     "options": "Options for {{name}}",
@@ -5133,7 +5126,10 @@
     "saveError": "Could not save Project",
     "saving": "Saving…",
     "search": "Search projects…",
+    "searchLocation": "プロジェクト、デバイス、フォルダを検索",
     "selectFolder": "フォルダを選択",
+    "selectNamedFolder": "「{{name}}」を選択",
+    "selectProject": "プロジェクトを選択",
     "showPath": "フルパスを表示",
     "threadsChanged": "The threads in this Project have changed. Review the updated list and confirm again.",
     "toggle": "Show or hide chats in {{name}}",
@@ -5257,6 +5253,7 @@
     "empty": "リモートデバイスはまだありません。",
     "fair": "普通",
     "fast": "快適",
+    "fileAccessWarning": "ファイルアクセスをオフにしても、コマンドでファイルの読み書きができます。",
     "find": "デバイスを検索",
     "ios": "iOS",
     "lastSeen": "最終オンライン {{time}}",
@@ -5297,7 +5294,7 @@
     "shared": "共有中",
     "shareDevice": "コンピュータを共有",
     "sharedWithMe": "自分と共有",
-    "sharingHelp": "メンバーは自分のエージェントにコマンド実行、ファイルへのアクセス、このコンピュータから接続できる任意の TCP ポートの転送を許可できます。共有を管理できるのはあなただけです。 メンバーはローカルシェルを開き、既存の端末を閲覧、操作、終了できます。 取り消し後は全チャットで新規アクセスが停止します。既存の WebRTC 接続は続く場合があります。",
+    "sharingHelp": "メンバーは VNC でデスクトップを表示し、操作できます。メンバーは自分のエージェントにコマンド実行、ファイルへのアクセス、このコンピュータから接続できる任意の TCP ポートの転送を許可できます。共有を管理できるのはあなただけです。 メンバーはローカルシェルを開き、既存の端末を閲覧、操作、終了できます。 取り消し後は全チャットで新規アクセスが停止します。既存の WebRTC 接続は続く場合があります。",
     "slow": "遅延大",
     "specificMembers": "指定したメンバー",
     "title": "リモートデバイス",

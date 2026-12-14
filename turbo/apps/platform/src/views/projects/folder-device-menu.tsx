@@ -90,7 +90,6 @@ function DeviceMenuContent({ signals, device, threadId, connectionId }: Props) {
   const canTerminal = terminal && paired?.supportsTerminal;
   const canDesktop =
     paired?.supportsRemoteDesktop &&
-    !(device.services && device.sharedWithMe) &&
     (device.ownerAccess || deviceAccessAllowed(device, time, "desktop"));
   const individual = device.services && !device.unifiedAccess;
   const status = useAccessSummary(device, time);
@@ -198,6 +197,18 @@ function AccessChoices({
     return (
       <>
         {back}
+        {device.batchAccess && (
+          <PopoverItem
+            onClick={() => {
+              show("all");
+            }}
+          >
+            {t(($) => {
+              return $.remoteDevices.allServices;
+            })}
+            <ChevronRight />
+          </PopoverItem>
+        )}
         {device.services?.map((policy) => {
           return (
             <PopoverItem
@@ -226,7 +237,9 @@ function AccessChoices({
   if (
     pane === "device"
       ? device.services
-      : !policy || Boolean(device.unifiedAccess) !== (pane === "mac")
+      : pane === "all"
+        ? !device.batchAccess
+        : !policy || Boolean(device.unifiedAccess) !== (pane === "mac")
   ) {
     return back;
   }
@@ -246,12 +259,19 @@ function AccessChoices({
     <>
       {back}
       <div className="mb-1 border-b border-divider px-2 pb-1.5 text-xs text-muted-foreground">
-        {pane === "device" || pane === "mac"
+        {pane === "device" || pane === "mac" || pane === "all"
           ? t(($) => {
               return $.remoteDevices.allServices;
             })
           : serviceLabel(pane)}
       </div>
+      {device.batchAccess && (pane === "exec" || pane === "fs") && (
+        <p className="px-2 py-1 text-xs text-muted-foreground">
+          {t(($) => {
+            return $.remoteDevices.fileAccessWarning;
+          })}
+        </p>
+      )}
       <DurationOptions
         time={time}
         pending={pending}
@@ -278,7 +298,7 @@ function useAccessSummary(device: RemoteDeviceDirectoryItem, time: number) {
   const minutes = until ? Math.ceil((Date.parse(until) - time) / 60_000) : 0;
   const status =
     individual && device.services
-      ? serviceSummary(device.services, time)
+      ? serviceSummary(device.services, time, device.batchAccess)
       : !deviceAccessAllowed(device, time)
         ? t(($) => {
             return $.remoteDevices.off;

@@ -75,16 +75,18 @@ a v2-only build.
 
 A standalone node is private until its owner explicitly selects the organization
 or specific current organization members. Each member approves their own agent
-per service. Desktop control remains owner-only. A managed rsync transfer opens
+per service. Web sessions can control a shared desktop without agent approval. A managed rsync transfer opens
 a separate exec + fs pipe. All required services must be allowed, and the first
 expiry bounds the grant. Managed nodes do not offer a loopback port.
 
 Before waking a managed host, the API records the random pipe ID, organization,
 owner, caller, connection, service set and expiry, then checks access again.
-An owner session or an interactive member terminal has an empty grant set. Removing an agent permission leaves
-these pipes open. Removing the device or membership still revokes them.
+Interactive sessions have an empty grant set for both owners and sharing
+recipients. Revoking an agent permission leaves these pipes open. Removing
+the device, share or membership still revokes affected pipes.
 Managed nodes must advertise `node.resources.v1` before the API uses the
-new owner mask. Recipients cannot subscribe to host resource data.
+user-session mask for files, resources and VNC. Older nodes retain legacy
+file and VNC masks without requiring an agent grant.
 A removal, departure, deletion or service revocation selects affected unexpired
 pipes. The API sends each Worker object a DELETE to `/v1/pipes/{pipeId}?exp={exp}`
 with an `X-Pipe-Revocation` HMAC over `v5:revoke:{pipeId}:{exp}`. The object
@@ -226,7 +228,7 @@ base64url(header) "." base64url(payload) "." base64url(signature)
 | `iss`        | Always `okou-api`                                                         |
 | `aud`        | Host ID or context audience bound to one Sandbox pipe                     |
 | `sub`        | `<orgId>:<userId>`, suffixed with `:<access_exp>` for time-limited access |
-| `owner`      | Optional true for device-owner sessions. Also adds `:owner` to `sub`.     |
+| `owner`      | Optional true for interactive sessions. Also adds `:owner` to `sub`.      |
 | `access_exp` | Optional absolute grant deadline in Unix seconds                          |
 | `scope`      | Granted device services or the built-in context stream                    |
 | `iat`        | Issued-at, Unix seconds                                                   |
@@ -250,9 +252,9 @@ base64url(header) "." base64url(payload) "." base64url(signature)
   relay and WebRTC sessions.
 - On the generic ticket route, browser sessions may request `svc:meta`,
   `svc:fs` and, on capable nodes, `svc:resources`. The API
-  verifies the Clerk session against the registered owner
-  and organization for tickets, relay wakes and screen sharing. Agent grants
-  do not affect that decision. Shared devices retain service-specific grants.
+  verifies ownership or current sharing and organization membership for
+  tickets and relay wakes. Agent grants do not affect that decision.
+  The dedicated VNC route applies the same membership checks.
 - Agent tokens (the CLI) need the `computer-use:shell:write` capability and a
   device authorized for the run, and may request device scopes.
 
@@ -302,7 +304,8 @@ sends FIN after the response. `tcp://` streams carry raw bytes.
 ### Paired screen sharing
 
 `POST /api/node-tunnel/desktop` accepts a web session and a single
-`connectionId`. Both loopback and relay require the owner session or the legacy approval described above.
+`connectionId`. The caller must own the device or be a current sharing recipient.
+Shared devices use a managed relay and cannot use loopback.
 The no-store response includes a dedicated `svc:vnc` ticket, client relay
 grant and a fresh 32-byte base64url pairing key. Only the corresponding private
 host wake carries `desktop: {ticketId, pairingKey}`. The key never appears in a

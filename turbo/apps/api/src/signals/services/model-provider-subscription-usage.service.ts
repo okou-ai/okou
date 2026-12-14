@@ -16,6 +16,7 @@ import {
   subscriptionCacheUpdate,
   subscriptionResponse,
   subscriptionUsageDue,
+  usageAuthRetryAfterMs,
 } from "./subscription-usage-cache";
 import {
   invalidateCodexResetCreditExpiry,
@@ -33,7 +34,6 @@ import {
   refreshAntigravityAccessToken$,
 } from "./antigravity-run-credential.service";
 import {
-  antigravityQuotaRetryAfterMs,
   AntigravityCloudCodeForbiddenError,
   fetchAntigravitySubscriptionMetadata,
 } from "./antigravity-usage.service";
@@ -409,25 +409,38 @@ const refreshSubscription$ = command(
     }
     const metadata = result.ok ? result.value : null;
     const nowMs = now();
-    const update = subscriptionCacheUpdate({
-      account,
-      readId: pendingRead.id,
-      nowMs,
-      observed: metadata
-        ? {
-            snapshot: snapshotFields(metadata),
-            usage: metadata.subscriptionUsage,
-            startedAtMs: pendingRead.startedAtMs,
-          }
-        : undefined,
-      retryAfterMs:
-        !result.ok && result.error instanceof AntigravityCloudCodeForbiddenError
-          ? antigravityQuotaRetryAfterMs()
+    const codexAuthRejected =
+      !result.ok &&
+      account.type === "codex-oauth-token" &&
+      isCodexUsageRequestError(result.error) &&
+      result.error.status === 401;
+    const antigravityForbidden =
+      !result.ok && result.error instanceof AntigravityCloudCodeForbiddenError;
+    const usageRetryAfterMs =
+      codexAuthRejected || antigravityForbidden
+        ? usageAuthRetryAfterMs(nowMs)
+        : undefined;
+    const update = {
+      ...subscriptionCacheUpdate({
+        account,
+        readId: pendingRead.id,
+        nowMs,
+        observed: metadata
+          ? {
+              snapshot: snapshotFields(metadata),
+              usage: metadata.subscriptionUsage,
+              startedAtMs: pendingRead.startedAtMs,
+            }
           : undefined,
-    });
+        usageRetryAfterMs,
+      }),
+      // Clear tokenExpiresAt on Codex 401 so the hourly grouped refresh cron
+      // reconciles this account's shared refresh_token group on its next run.
+      ...(codexAuthRejected ? { tokenExpiresAt: null } : {}),
+    };
     const cache = modelProviderAccounts.subscriptionUsageCache;
-    // Reset, rebinding and terminal refresh failures revoke the attempt.
-    // Same-grant token renewal leaves it intact.
+    // Reset, rebinding, Codex cron rotation, and terminal refresh failures
+    // revoke the attempt. Same-grant Antigravity token renewal leaves it intact.
     const publish = set(writeDb$)
       .update(modelProviderAccounts)
       .set(update)

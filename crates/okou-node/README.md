@@ -6,7 +6,7 @@ Provides Okou Desktop's device capabilities without requiring a GUI app or Node.
 
 - **Per-host credential enrollment** (`okou-node login`): uses Clerk's OAuth 2.0 Device Authorization Grant without `offline_access` strictly in memory once during enrollment to mint a single-host `okou_gw_*` credential stored at `0600` in `~/.config/okou/node.json`. Revoking or deleting the host invalidates that credential immediately and never grants access to other hosts.
 - **Ably Presence and notifications** keep the host online, wake the node on `pipeWake` and end its sessions on `accessRevoked`.
-- **Node tunnel v2** carries `okou remote exec`, uploads, downloads, directory browsing, file search and loopback TCP forwarding. A new standalone host is private. Where team sharing is enabled, the owner can share it with the organization or selected members. Members grant their own agent permissions per service. Managed transfers require file and command access. Remote desktop stays with the owner. See the [wire contract](../../docs/node-tunnel-protocol.md).
+- **Node tunnel v2** carries `okou remote exec`, uploads, downloads, directory browsing, file search and loopback TCP forwarding. A new standalone host is private. Where team sharing is enabled, the owner can share it with the organization or selected members. Members grant their own agent permissions per service. Managed transfers require file and command access. Current sharing recipients can view and control the desktop via VNC in the web app. See the [wire contract](../../docs/node-tunnel-protocol.md).
 
 By default `okou-node run` is shareable with local activity logging off. Use
 `--no-shareable` to disable sharing and `--activity-log` to opt into local
@@ -60,7 +60,9 @@ curl -fsSL https://raw.githubusercontent.com/okou-ai/okou/main/crates/okou-node/
 
 For upgrades, use the same install directory to preserve existing scripts and service definitions. Restart the service after installing. New installations use `~/.config/okou/node.json`. Existing installations reuse the previous configuration file and service name.
 
-To pin a version or change the install directory, pass `--version` or `--dir` to the installer. Release tags use `okou-node-v<version>` and assets use `okou-node-<os>-<arch>`.
+To pin a version or change the install directory, pass `--version` or `--dir` to the installer (or set `OKOU_NODE_VERSION` / `OKOU_NODE_INSTALL_DIR`). Release tags use `okou-node-v<version>` and assets use `okou-node-<os>-<arch>`.
+
+Unpinned default installs resolve the latest version from `.release-please-manifest.json` and, if that release's assets are still publishing (HTTP 404 or missing platform asset), fall back to the newest published stable `okou-node-v*` release via the GitHub tag refs API. Pinned installs (`--version` / `OKOU_NODE_VERSION`), explicit `OKOU_NODE_BASE_URL`, non-404 errors, and checksum mismatches always fail closed. Override URLs (`OKOU_NODE_MANIFEST_URL`, `OKOU_NODE_RELEASE_URL_PREFIX`, `OKOU_NODE_REFS_URL`, `OKOU_NODE_BASE_URL`) are documented in `install.sh --help`.
 
 Or build from source:
 

@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.269.7](https://github.com/okou-ai/okou/compare/runner-rs-v0.269.6...runner-rs-v0.269.7) (2026-12-14)
+
+
+### Bug Fixes
+
+* **guest-agent:** classify antigravity opaque 404 notices ([#56185](https://github.com/okou-ai/okou/issues/56185)) ([b2f8d5e](https://github.com/okou-ai/okou/commit/b2f8d5e4100b2af63f650b4b381c328ddb84cc2a))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.269.6](https://github.com/okou-ai/okou/compare/runner-rs-v0.269.5...runner-rs-v0.269.6) (2026-12-14)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.269.5](https://github.com/okou-ai/okou/compare/runner-rs-v0.269.4...runner-rs-v0.269.5) (2026-12-14)
 
 ### Release Dependencies

@@ -916,7 +916,6 @@ function useDeviceLinks(device: RemoteDeviceDirectoryItem, menu = false) {
     return item.kind === "desktop" && item.supportsTerminal;
   });
   const desktopLink = desktop &&
-    !(menu && device.services && device.sharedWithMe) &&
     (device.ownerAccess || deviceAccessAllowed(device, now(), "desktop")) && (
       <DeviceLink
         menu={menu}
@@ -1324,7 +1323,11 @@ function DeviceEntry({
   const { t } = useTranslation();
   const allowed = deviceAccessAllowed(device, time);
   const summary = device.services
-    ? serviceSummary(device.services, time, device.unifiedAccess)
+    ? serviceSummary(
+        device.services,
+        time,
+        device.batchAccess || device.unifiedAccess,
+      )
     : allowed
       ? device.accessExpiresAt
         ? remoteDeviceAccessUntilText(device.accessExpiresAt)

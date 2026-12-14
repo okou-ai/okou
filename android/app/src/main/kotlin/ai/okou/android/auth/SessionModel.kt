@@ -21,6 +21,7 @@ import ai.okou.android.chat.CodexResetModel
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ConnectorConversationModel
 import ai.okou.android.chat.ConnectorPermissionInvalidation
+import ai.okou.android.chat.ConversationConnectorAuthorization
 import ai.okou.android.chat.ConversationHandoff
 import ai.okou.android.chat.ConversationHandoffModel
 import ai.okou.android.chat.ConversationWorkspaceRequest
@@ -1005,10 +1006,11 @@ class SessionModel(
                 val entries =
                     cached?.entries
                         ?: store.entryModels(owner, identity, role, chats, ticket, snapshot)
-                val connectorConversation =
+                val featureSwitches = store.workspaceFeatureSwitches(owner, ticket, snapshot)
+                val conversationConnectorAuthorization =
                     owner.connectors?.let { service ->
-                        val authorization =
-                            store.workspaceModel("transcript-connector-authorization") {
+                        ConversationConnectorAuthorization(
+                            store.workspaceModel("conversation-connector-authorization") {
                                 ConnectorModel(
                                     service,
                                     authorized = { current(ticket, snapshot) },
@@ -1020,12 +1022,16 @@ class SessionModel(
                                     },
                                     sessionFailure = { workspaceFailure(ticket, snapshot, it) },
                                 )
-                            }
+                            },
+                        )
+                    }
+                val connectorConversation =
+                    owner.connectors?.let { service ->
                         store.workspaceModel {
                             ConnectorConversationModel(
                                 service,
                                 owner,
-                                authorization,
+                                checkNotNull(conversationConnectorAuthorization),
                                 chats::refreshAfterSend,
                                 { workspaceFailure(ticket, snapshot, it) },
                                 recoveredEntries = recoveredActions?.connectors.orEmpty(),
@@ -1090,29 +1096,12 @@ class SessionModel(
                 val mailDrafts =
                     owner.mailDrafts?.let { service ->
                         val mailConnectors = owner.connectors
-                        val authorization = mailConnectors?.let {
-                            store.workspaceModel("mail-draft-authorization") {
-                                ConnectorModel(
-                                    it,
-                                    authorized = { current(ticket, snapshot) },
-                                    onAccountChanged = { slug, connectionId ->
-                                        entries.connectors?.invalidateExternalChange(
-                                            slug,
-                                            connectionId,
-                                        )
-                                    },
-                                    sessionFailure = { error ->
-                                        workspaceFailure(ticket, snapshot, error)
-                                    },
-                                )
-                            }
-                        }
                         store.workspaceModel {
                             MailDraftModel(
                                 service,
-                                readEnabledSwitches = { owner.featureSwitches().enabled },
+                                featureSwitches = featureSwitches,
                                 onSessionFailure = { workspaceFailure(ticket, snapshot, it) },
-                                authorization = authorization,
+                                overlayAuthorization = conversationConnectorAuthorization,
                                 providerMark = {
                                     mailConnectors?.detail(it.connectorSlug)?.entry?.icon
                                 },
@@ -1164,7 +1153,7 @@ class SessionModel(
                 val elicitationActions = store.workspaceModel {
                     ElicitationActionModel(
                         owner,
-                        { "mcpFormElicitation" in owner.featureSwitches().enabled },
+                        featureSwitches,
                         chats.history.uiState,
                         chats::refreshAfterSend,
                         { workspaceFailure(ticket, snapshot, it) },
@@ -1435,6 +1424,17 @@ class SessionModel(
         }
     }
 
+    private fun ViewModelStore.workspaceFeatureSwitches(
+        owner: WorkspaceSession,
+        ticket: Long,
+        snapshot: AuthenticationState,
+    ): WorkspaceFeatureSwitches = workspaceModel {
+        WorkspaceFeatureSwitches(
+            readEnabled = { owner.featureSwitches().enabled.toSet() },
+            authorized = { current(ticket, snapshot) },
+        )
+    }
+
     private fun ViewModelStore.entryModels(
         owner: WorkspaceSession,
         identity: WorkspaceIdentity,
@@ -1482,6 +1482,7 @@ class SessionModel(
                 { workspaceFailure(ticket, snapshot, it) },
             )
         }
+        val featureSwitches = workspaceFeatureSwitches(owner, ticket, snapshot)
         val settings = workspaceModel {
             WorkspaceSettingsModel(
                     owner,
@@ -1497,6 +1498,7 @@ class SessionModel(
                     { workspaceFailure(ticket, snapshot, it) },
                     cache = settingsCache,
                     onFeedSourcesChanged = chats::invalidateForYou,
+                    workspaceFeatureSwitches = featureSwitches,
                 )
                 .also { it.defaultModel.foreground(foreground.value) }
         }

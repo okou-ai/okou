@@ -14,6 +14,7 @@ struct DesktopView: View {
   @State private var selectedThreadFilter: LogsThreadFilter = .all
   @State private var logSearchQuery = ""
   @State private var selectedDetailTab: LogDetailTab = .output
+  @State private var showPermissions = false
   @State private var hoveredService: ServicePolicy.Service?
   @State private var hoveredLogId: String?
   @State private var hoveredThreadFilter: LogsThreadFilter?
@@ -218,7 +219,7 @@ struct DesktopView: View {
     VStack(spacing: 0) {
       VStack(spacing: 0) {
         if model.online {
-          let size: CGFloat = (model.accessState?.services?.count ?? 0) > 1 ? min(144, max(64, height - 458)) : 240
+          let size: CGFloat = (model.accessState?.services?.count ?? 0) > 1 && (model.accessState?.batchAccess != true || showPermissions) ? min(144, max(64, height - 458)) : 240
           Radar().scaleEffect(size / 240).frame(width: size, height: size)
         } else {
           BrandImage(name: "symbol").frame(width: 108, height: 108)
@@ -261,9 +262,53 @@ struct DesktopView: View {
       footerBar
     }
   }
+  private func accessMenu(_ target: ServicePolicy.Service, title: String, label: String) -> some View {
+    Menu {
+      ForEach(ServiceAccessOption.allCases, id: \.self) { option in
+        Button(option.title) { model.setAccess(.service(target, option)) }
+      }
+    } label: {
+      HStack {
+        Text(label).monospacedDigit().lineLimit(2)
+        Spacer()
+        Image(systemName: "chevron.down").foregroundStyle(muted)
+      }
+      .padding(.horizontal, 12).frame(width: target == .all ? 218 : 180, height: 36)
+      .contentShape(Rectangle())
+      .background(hoveredService == target ? foreground.opacity(0.035) : .clear,
+                  in: RoundedRectangle(cornerRadius: 8))
+      .overlay { RoundedRectangle(cornerRadius: 8).stroke(foreground.opacity(0.18)) }
+    }
+    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).frame(width: target == .all ? 218 : 180)
+    .onHover { hoveredService = $0 ? target : nil }
+    .accessibilityLabel(title)
+    .accessibilityValue(label)
+    .disabled(model.accessUpdating)
+  }
+
   private func serviceAccessCard(_ access: RemoteDeviceAccessState, services: [ServicePolicy]) -> some View {
     VStack(alignment: .leading, spacing: 0) {
-      if services.first?.service != .mac {
+      if access.batchAccess {
+        HStack {
+          Button {
+            showPermissions.toggle()
+          } label: {
+            HStack(spacing: 6) {
+              Image(systemName: showPermissions ? "chevron.down" : "chevron.right").font(.caption)
+              Text("Agent access").font(.system(size: 14, weight: .medium))
+            }
+          }
+          .buttonStyle(.plain)
+          .help(showPermissions ? "Hide permissions" : "Manage individual permissions")
+          Spacer()
+          accessMenu(.all, title: "Agent access", label: access.batchLabel(at: model.accessNow))
+        }.frame(height: 52)
+        if showPermissions {
+          Divider()
+          Text("Commands can still read and write files when file access is off.")
+            .font(.caption).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true).padding(.vertical, 6)
+        }
+      } else if services.first?.service != .mac {
         HStack {
           Text(access.ownerAccess ? "Agent permissions" : "Permissions").font(.system(size: 16, weight: .semibold))
           Spacer()
@@ -271,7 +316,7 @@ struct DesktopView: View {
         }.frame(height: 44)
         Divider()
       }
-      ForEach(services, id: \.service) { policy in
+      ForEach(access.batchAccess && !showPermissions ? [] : services, id: \.service) { policy in
         if policy.service != services.first?.service { Divider() }
         HStack(spacing: 10) {
           if policy.service != .mac {
@@ -282,27 +327,7 @@ struct DesktopView: View {
             if policy.service == .desktop { ScreenSharingStatus() }
           }
           Spacer()
-          Menu {
-            ForEach(ServiceAccessOption.allCases, id: \.self) { option in
-              Button(option.title) { model.setAccess(.service(policy.service, option)) }
-            }
-          } label: {
-            HStack {
-              Text(policy.label(at: model.accessNow)).monospacedDigit().lineLimit(2)
-              Spacer()
-              Image(systemName: "chevron.down").foregroundStyle(muted)
-            }
-            .padding(.horizontal, 12).frame(width: 180, height: 36)
-            .contentShape(Rectangle())
-            .background(hoveredService == policy.service ? foreground.opacity(0.035) : .clear,
-                        in: RoundedRectangle(cornerRadius: 8))
-            .overlay { RoundedRectangle(cornerRadius: 8).stroke(foreground.opacity(0.18)) }
-          }
-          .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).frame(width: 180)
-          .onHover { hoveredService = $0 ? policy.service : nil }
-          .accessibilityLabel(policy.title)
-          .accessibilityValue(policy.label(at: model.accessNow))
-          .disabled(model.accessUpdating)
+          accessMenu(policy.service, title: policy.title, label: policy.label(at: model.accessNow))
         }.frame(height: 52)
       }
       accessError
@@ -1329,7 +1354,7 @@ struct DesktopView: View {
         settingsPermissionRow(
           "Screen Recording", granted: model.permissions["screenRecording"].bool == true,
           screen: true)
-        if model.accessState?.services?.first?.service == .mac {
+        if model.accessState?.batchAccess == true || model.accessState?.services?.first?.service == .mac {
           ScreenSharingStatus()
         }
       }

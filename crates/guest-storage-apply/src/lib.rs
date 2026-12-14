@@ -362,7 +362,8 @@ fn run_manifest_with_files_in_runtime(
     };
     let plan_start = Instant::now();
     let mut plan = RunPlan::from_manifest(&manifest);
-    let check_inline_paths = archives.is_some() && !plan.cleanup_paths.is_empty();
+    let has_inline_archives = archives.is_some();
+    let check_inline_paths = has_inline_archives && !plan.cleanup_paths.is_empty();
     if let Some(archives) = archives {
         let started = Instant::now();
         let bound = bind_inline_archives(&mut plan.download_tasks, &archives);
@@ -470,6 +471,70 @@ fn run_manifest_with_files_in_runtime(
 
     // Resolve all logical and physical target identities before downloads.
     // The scheduler uses both identities to serialize overlapping extraction.
+    let pure_decoded_batch = cleanup_paths.is_empty()
+        && readiness.is_none()
+        && !has_inline_archives
+        && empty_artifacts.is_empty()
+        && download_tasks
+            .iter()
+            .all(download::DownloadTask::is_decoded_files);
+    if pure_decoded_batch {
+        let mut remaining = download_tasks;
+        loop {
+            let target_prepare_start = Instant::now();
+            match download::prepare_download_tasks_allowing_dangling_repair(remaining) {
+                Ok(download::PreparedBatch::Ready(prepared)) => {
+                    record_sandbox_op(
+                        "guest_storage_apply_target_prepare",
+                        target_prepare_start.elapsed(),
+                        true,
+                        None,
+                    );
+                    let scheduler_start = Instant::now();
+                    let result = download::download_all_parallel(prepared, None);
+                    record_sandbox_op(
+                        "guest_storage_apply_archive_scheduler",
+                        scheduler_start.elapsed(),
+                        result.is_ok(),
+                        None,
+                    );
+                    return result;
+                }
+                Ok(download::PreparedBatch::DeferredOnDanglingSymlink {
+                    ready,
+                    remaining: next_remaining,
+                }) => {
+                    record_sandbox_op(
+                        "guest_storage_apply_target_prepare",
+                        target_prepare_start.elapsed(),
+                        true,
+                        None,
+                    );
+                    let scheduler_start = Instant::now();
+                    let result = download::download_all_parallel(ready, None);
+                    record_sandbox_op(
+                        "guest_storage_apply_archive_scheduler",
+                        scheduler_start.elapsed(),
+                        result.is_ok(),
+                        None,
+                    );
+                    result?;
+                    remaining = next_remaining;
+                }
+                Err(e) => {
+                    record_sandbox_op(
+                        "guest_storage_apply_target_prepare",
+                        target_prepare_start.elapsed(),
+                        false,
+                        None,
+                    );
+                    log_error!(LOG_TAG, "{e}");
+                    return Err(e.failure);
+                }
+            }
+        }
+    }
+
     let target_prepare_start = Instant::now();
     let download_tasks = match download::prepare_download_tasks(download_tasks) {
         Ok(download_tasks) => {

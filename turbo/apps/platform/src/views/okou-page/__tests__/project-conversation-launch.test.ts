@@ -413,3 +413,18 @@ test("prompt-link-018 A file-only handoff opens a chat with the privately import
   expect(location.search).toBe("");
   await expect(screen.findByText(name)).resolves.toBeVisible();
 });
+
+test("the project picker keeps the draft and sends it to the selected cloud project", async () => {
+  const campaign = project("Campaign");
+  const ws = await projectEditor(context, [campaign], { projectPicker: true });
+  const message = "Prepare the spring campaign";
+  await fill(await findComposerEditor(), message);
+  click(await findFastControl("button", "Project"));
+  const picker = await screen.findByRole("dialog", { name: "Select project" });
+  click(await findFastControl("button", /Campaign.*Cloud/, picker));
+  await waitFor(() => {
+    expect(location.pathname).toBe("/projects/" + campaign.id);
+  });
+  await expect(findComposerEditor()).resolves.toHaveTextContent(message);
+  await confirmSent(ws, campaign.id, message);
+});

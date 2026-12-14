@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.140.0](https://github.com/okou-ai/okou/compare/android-v0.139.1...android-v0.140.0) (2026-12-14)
+
+
+### Features
+
+* batch mac access changes while enforcing individual service grants ([#56187](https://github.com/okou-ai/okou/issues/56187)) ([20081dc](https://github.com/okou-ai/okou/commit/20081dcd4b965dadbd0cfeb4237125c000637617))
+
+## [0.139.1](https://github.com/okou-ai/okou/compare/android-v0.139.0...android-v0.139.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **android:** preserve 404 confirmation when background detail checks overlap history deletion ([#56166](https://github.com/okou-ai/okou/issues/56166)) ([76502a8](https://github.com/okou-ai/okou/commit/76502a8e2bfcfd8fb3504697ba61f37dd034e1cc))
+
 ## [0.139.0](https://github.com/okou-ai/okou/compare/android-v0.138.0...android-v0.139.0) (2026-12-14)
 
 

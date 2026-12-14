@@ -9,11 +9,52 @@ import {
 import { monotonicNow } from "../../../lib/time.ts";
 
 import type { CdpClient } from "../cdp/client.ts";
-import { CdpFault } from "../cdp/errors.ts";
+import {
+  CdpFault,
+  type CdpFrameDropReason,
+  type CdpFrameObservation,
+  type CdpFramePhase,
+} from "../cdp/errors.ts";
 import type { FrameSink } from "../render/canvas.ts";
 import type { Viewport } from "../display/geometry.ts";
 import { sameCaptureSettings, type CaptureSettings } from "./capture.ts";
 import { maximumEncodedFrameLength } from "../display/limits.ts";
+
+interface CaptureCounters {
+  framesReceived: number;
+  framesDropped: number;
+  lastDropReason: CdpFrameDropReason | undefined;
+  framesPushed: number;
+  decodeStarted: number;
+  framesRejected: number;
+}
+
+function classifyFramePhase(
+  trigger: "timeout" | "oversized" | "decode-failed",
+  counters: CaptureCounters,
+  admitted: boolean,
+  hasPending: boolean,
+  hasPresenting: boolean,
+): CdpFramePhase {
+  if (trigger === "oversized") {
+    return "oversized-frame";
+  }
+  if (trigger === "decode-failed") {
+    return "decode-failed";
+  }
+  if (counters.framesRejected > 0) {
+    return "frame-rejected";
+  }
+  if (counters.decodeStarted > 0) {
+    return hasPresenting || !hasPending || admitted
+      ? "decoding"
+      : "awaiting-admission";
+  }
+  if (counters.framesPushed > 0) {
+    return "awaiting-admission";
+  }
+  return counters.framesReceived > 0 ? "frame-dropped" : "awaiting-frame";
+}
 
 interface ScreencastOwner {
   readonly client: CdpClient;
@@ -24,6 +65,7 @@ interface ScreencastOwner {
   readonly alive$: Computed<boolean>;
   /** Native pictures remain private until current selected membership is proved. */
   readonly admitted$: Computed<boolean>;
+  readonly fenced$: Computed<boolean>;
   readonly waitForAdmission$: Command<Promise<void>, [AbortSignal]>;
   /** starting$ invalidates the previous capture's accepted-paint proof. */
   readonly painted$: Computed<boolean>;
@@ -53,6 +95,7 @@ type LaneWaiter = CaptureLane & {
 };
 
 type CaptureState = ReturnType<typeof createCaptureState>;
+type CaptureObservation = ReturnType<typeof createCaptureObservation>;
 type CaptureLaneCommands = ReturnType<typeof createCaptureLane>;
 type CaptureCore = ReturnType<typeof createCaptureCore>;
 type CaptureStop = ReturnType<typeof createCaptureStop>;
@@ -130,6 +173,68 @@ function createCaptureState(owner: ScreencastOwner, settings: CaptureSettings) {
     acceptingFrames$,
     stopped$,
   };
+}
+
+/** Non-reactive per-capture counters; frozen only when reporting a frame fault. */
+function createCaptureObservation(owner: ScreencastOwner, graph: CaptureState) {
+  const counters: CaptureCounters = {
+    framesReceived: 0,
+    framesDropped: 0,
+    lastDropReason: undefined,
+    framesPushed: 0,
+    decodeStarted: 0,
+    framesRejected: 0,
+  };
+  const reset = () => {
+    counters.framesReceived = 0;
+    counters.framesDropped = 0;
+    counters.lastDropReason = undefined;
+    counters.framesPushed = 0;
+    counters.decodeStarted = 0;
+    counters.framesRejected = 0;
+  };
+  const recordDrop$ = command(({ get }, reason: CdpFrameDropReason) => {
+    if (
+      !get(graph.alive$) ||
+      get(graph.native$).kind !== "possible" ||
+      get(graph.halted$)
+    ) {
+      return;
+    }
+    counters.framesReceived += 1;
+    counters.framesDropped += 1;
+    counters.lastDropReason = reason;
+  });
+  const snapshot$ = command(
+    (
+      { get },
+      trigger: "timeout" | "oversized" | "decode-failed",
+    ): CdpFrameObservation => {
+      const admitted = get(owner.admitted$);
+      const fenced = get(owner.fenced$);
+      const phase = classifyFramePhase(
+        trigger,
+        counters,
+        admitted,
+        get(graph.pendingFrame$) !== null,
+        get(graph.presentingFrame$) !== null,
+      );
+      return Object.freeze({
+        phase,
+        frames_received: counters.framesReceived,
+        frames_dropped: counters.framesDropped,
+        ...(counters.lastDropReason
+          ? { last_drop_reason: counters.lastDropReason }
+          : {}),
+        frames_pushed: counters.framesPushed,
+        decode_started: counters.decodeStarted,
+        frames_rejected: counters.framesRejected,
+        admitted,
+        fenced,
+      });
+    },
+  );
+  return { counters, reset, recordDrop$, snapshot$ };
 }
 
 function createCaptureLane(graph: CaptureState) {
@@ -318,6 +423,7 @@ function createCaptureReadiness(
   owner: ScreencastOwner,
   graph: CaptureState,
   core: CaptureCore,
+  observation: CaptureObservation,
 ) {
   const { alive$, native$, halted$, resetFirstFrame$ } = graph;
   return command(({ get, set }, native: NativeCapture) => {
@@ -343,6 +449,9 @@ function createCaptureReadiness(
           new CdpFault(
             "frame",
             "The browser did not receive a usable image in time.",
+            undefined,
+            undefined,
+            { frame: set(observation.snapshot$, "timeout") },
           ),
           owner.client.signal,
         );
@@ -360,6 +469,7 @@ function createCaptureBegin(
   graph: CaptureState,
   ports: CaptureLaneCommands & CaptureStop,
   observeFirstFrame$: ReturnType<typeof createCaptureReadiness>,
+  observation: CaptureObservation,
 ) {
   const {
     native$,
@@ -411,6 +521,7 @@ function createCaptureBegin(
       }
       const native: NativeCapture = { kind: "possible", epoch: {} };
       set(resetFirstFrame$, AbortSignal.abort());
+      observation.reset();
       set(accepting$, true);
       set(native$, native);
       set(owner.starting$, next, signal);
@@ -448,6 +559,7 @@ function createCaptureBegin(
     if (!get(alive$) || get(halted$) || get(stopped$)) {
       return;
     }
+    observation.reset();
     set(accepting$, true);
     // A rejected stop can resume the acknowledged native capture without begin$.
     set(observeFirstFrame$, get(native$));
@@ -899,10 +1011,27 @@ function createCaptureRetry(
   return { retry$ };
 }
 
-function createCaptureFrames(
+function withFrameObservation(
+  error: unknown,
+  frame: () => CdpFrameObservation,
+): unknown {
+  if (!(error instanceof CdpFault) || error.kind !== "frame" || error.frame) {
+    return error;
+  }
+  return new CdpFault(error.kind, error.message, error.code, error.request, {
+    cause: error,
+    connection: error.connection,
+    window: error.window,
+    readOnly: error.readOnly,
+    frame: frame(),
+  });
+}
+
+function createFrameCallbacks(
   owner: ScreencastOwner,
   graph: CaptureState,
   core: CaptureCore,
+  observation: CaptureObservation,
 ) {
   const { acceptingFrames$, revision$, pendingFrame$, presentingFrame$ } =
     graph;
@@ -932,6 +1061,7 @@ function createCaptureFrames(
       }
       const accepted = frame.accept?.(raster) ?? true;
       if (!accepted) {
+        observation.counters.framesRejected += 1;
         set(release$, frame, true);
       }
       return accepted;
@@ -955,10 +1085,26 @@ function createCaptureFrames(
     ): Promise<void> => {
       signal.throwIfAborted();
       if (set(owns$, revision)) {
-        await set(fail$, error, signal);
+        const observed = withFrameObservation(error, () => {
+          return set(observation.snapshot$, "decode-failed");
+        });
+        await set(fail$, observed, signal);
       }
     },
   );
+  return { owns$, acceptPaint$, framePainted$, frameFailed$ };
+}
+
+function createCaptureFrames(
+  owner: ScreencastOwner,
+  graph: CaptureState,
+  core: CaptureCore,
+  observation: CaptureObservation,
+) {
+  const { acceptingFrames$, revision$, pendingFrame$, presentingFrame$ } =
+    graph;
+  const { owns$, acceptPaint$, framePainted$, frameFailed$ } =
+    createFrameCallbacks(owner, graph, core, observation);
   const present$ = command(({ get, set }) => {
     if (owner.client.signal.aborted || !get(owner.admitted$)) {
       return;
@@ -971,6 +1117,7 @@ function createCaptureFrames(
       return;
     }
     set(presentingFrame$, frame);
+    observation.counters.decodeStarted += 1;
     owner.sink.push(
       frame.data,
       (raster) => {
@@ -1001,6 +1148,7 @@ function createCaptureFrames(
       if (!get(acceptingFrames$)) {
         return;
       }
+      observation.counters.framesReceived += 1;
       const frame: CaptureFrame = {
         revision: get(revision$),
         data,
@@ -1012,7 +1160,13 @@ function createCaptureFrames(
           set(
             frameFailed$,
             frame.revision,
-            new CdpFault("frame", "The browser sent an oversized frame."),
+            new CdpFault(
+              "frame",
+              "The browser sent an oversized frame.",
+              undefined,
+              undefined,
+              { frame: set(observation.snapshot$, "oversized") },
+            ),
             owner.client.signal,
           ),
           Reason.DomCallback,
@@ -1020,6 +1174,7 @@ function createCaptureFrames(
         );
         return;
       }
+      observation.counters.framesPushed += 1;
       // One latest resource-owned observation; only present$ may expose it.
       set(pendingFrame$, frame);
       set(present$);
@@ -1034,15 +1189,22 @@ export function createScreencast(
   settings: CaptureSettings,
 ) {
   const graph = createCaptureState(owner, settings);
+  const observation = createCaptureObservation(owner, graph);
   const lane = createCaptureLane(graph);
   const core = createCaptureCore(owner, graph);
   const stop = createCaptureStop(owner, graph);
-  const observeFirstFrame$ = createCaptureReadiness(owner, graph, core);
+  const observeFirstFrame$ = createCaptureReadiness(
+    owner,
+    graph,
+    core,
+    observation,
+  );
   const begin = createCaptureBegin(
     owner,
     graph,
     { ...lane, ...stop },
     observeFirstFrame$,
+    observation,
   );
   const navigation = createCaptureNavigation(graph, core);
   const configuration = createCaptureConfiguration(owner, graph, {
@@ -1070,10 +1232,11 @@ export function createScreencast(
     ...configuration,
     ...cleanup,
   });
-  const frames = createCaptureFrames(owner, graph, core);
+  const frames = createCaptureFrames(owner, graph, core, observation);
   return {
     acceptingFrames$: graph.acceptingFrames$,
     stopped$: graph.stopped$,
+    recordDrop$: observation.recordDrop$,
     ...lifecycle,
     navigationStarted$: navigation.navigationStarted$,
     navigationFinished$: navigation.navigationFinished$,

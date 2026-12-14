@@ -151,7 +151,7 @@ class BankingActionModelTest {
                 model.state.first { !it.busy }
                 assertFalse(model.state.value.matches(bankingRequest))
                 assertEquals(
-                    BankingContinuation.Ready,
+                    FollowupState.Ready,
                     model.state.value.continuations[key.clientEventId],
                 )
                 assertTrue(api.composer.inputs.isEmpty())
@@ -186,7 +186,7 @@ class BankingActionModelTest {
                 model.state.first { !it.busy }
                 assertNull(model.state.value.activeGrant)
                 assertEquals(
-                    BankingContinuation.Ready,
+                    FollowupState.Ready,
                     model.state.value.continuations[key.clientEventId],
                 )
                 assertTrue(api.composer.inputs.isEmpty())
@@ -316,7 +316,7 @@ class BankingActionModelTest {
                 model.continueRequest(key, bankingRequest)
                 model.continueRequest(key, bankingRequest)
                 model.state.first {
-                    it.continuations[key.clientEventId] == BankingContinuation.Sent
+                    it.continuations[key.clientEventId] == FollowupState.Sent
                 }
                 assertEquals(1, api.composer.inputs.size)
                 val input = api.composer.inputs.getValue(key.clientEventId)
@@ -328,7 +328,7 @@ class BankingActionModelTest {
                 val recreated = model()
                 recreated.activate(key, bankingRequest)
                 recreated.state.first {
-                    it.continuations[key.clientEventId] == BankingContinuation.Sent
+                    it.continuations[key.clientEventId] == FollowupState.Sent
                 }
                 recreated.continueRequest(key, bankingRequest)
                 assertEquals(1, api.composer.inputs.size)
@@ -676,7 +676,7 @@ class BankingActionModelTest {
                 model.continueRequest(key, bankingRequest)
                 model.state.first { !it.busy }
                 assertEquals(
-                    BankingContinuation.Unconfirmed,
+                    FollowupState.Unconfirmed,
                     model.state.value.continuations[key.clientEventId],
                 )
                 val passiveRead = kotlinx.coroutines.CompletableDeferred<Unit>()
@@ -686,17 +686,17 @@ class BankingActionModelTest {
                 api.beforeRead = {}
                 model.state.first { !it.reading }
                 assertEquals(
-                    BankingContinuation.Unconfirmed,
+                    FollowupState.Unconfirmed,
                     model.state.value.continuations[key.clientEventId],
                 )
                 model.refresh()
                 model.state.first {
-                    it.continuations[key.clientEventId] == BankingContinuation.Ready && !it.reading
+                    it.continuations[key.clientEventId] == FollowupState.Ready && !it.reading
                 }
                 model.continueRequest(key, bankingRequest)
                 model.state.first { !it.busy }
                 assertEquals(
-                    BankingContinuation.Unconfirmed,
+                    FollowupState.Unconfirmed,
                     model.state.value.continuations[key.clientEventId],
                 )
                 api.composer.inputs[key.clientEventId] =
@@ -708,7 +708,7 @@ class BankingActionModelTest {
                     }
                 model.refresh()
                 model.state.first {
-                    it.continuations[key.clientEventId] == BankingContinuation.Sent && !it.reading
+                    it.continuations[key.clientEventId] == FollowupState.Sent && !it.reading
                 }
                 assertEquals(1, accepted.get())
                 store.clear()
@@ -951,7 +951,7 @@ class BankingActionModelTest {
                 releaseSecond.countDown()
                 model.state.first { !it.reading }
                 assertEquals(
-                    BankingContinuation.Sent,
+                    FollowupState.Sent,
                     model.state.value.continuations[secondKey.clientEventId],
                 )
                 assertTrue(model.state.value.writeFailed)
@@ -1016,7 +1016,7 @@ class BankingActionModelTest {
                 model.continueRequest(key, bankingRequest)
                 model.state.first { !it.busy }
                 assertEquals(
-                    BankingContinuation.Unconfirmed,
+                    FollowupState.Unconfirmed,
                     model.state.value.continuations[key.clientEventId],
                 )
                 assertFalse(model.state.value.writeFailed)

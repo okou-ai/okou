@@ -538,6 +538,50 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
   );
 
   it(
+    "browser-reuse-011 pure runner reuse extends the active window without emitting browserSessionChanged",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      mockNow(START);
+      onTestFinished(() => {
+        clearMockNow();
+      });
+
+      const { start } = await browserFixtures.fixture();
+      const chat = await start();
+      const request = runnerBrowserRequest(chat);
+      const created = await accept(browserFixtures.runner.use(request), [200]);
+      const windowA = requireActiveWindow(created.body.browser);
+      await flushWaitUntilForTest();
+      expect(browserSessionChangedEvents()).toStrictEqual([
+        { threadId: chat.threadId },
+      ]);
+      context.mocks.ably.publish.mockClear();
+
+      mockNow(START + MINUTE);
+      const reused = await accept(browserFixtures.runner.use(request), [200]);
+      await flushWaitUntilForTest();
+      expect(requireActiveWindow(reused.body.browser)).toStrictEqual(windowA);
+      expect(reused.body.browser.idleExpiresAt).toBe(
+        new Date(START + 11 * MINUTE).toISOString(),
+      );
+      expect(browserSessionChangedEvents()).toStrictEqual([]);
+
+      const renamed = await accept(
+        browserFixtures.runner.create({
+          ...request,
+          body: { ...request.body, name: "Renamed browser" },
+        }),
+        [201],
+      );
+      await flushWaitUntilForTest();
+      expect(renamed.body.browser.name).toBe("Renamed browser");
+      expect(browserSessionChangedEvents()).toStrictEqual([
+        { threadId: chat.threadId },
+      ]);
+    },
+  );
+
+  it(
     "browser-viewer-acquisition-003 read acquisition does not create a missing Browser and preserves stopped presentation",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {

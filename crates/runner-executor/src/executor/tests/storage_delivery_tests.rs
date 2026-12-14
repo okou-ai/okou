@@ -1201,8 +1201,15 @@ async fn oversized_artifact_manifest_compacts_urls_and_preserves_identity() {
     let (manifest, files) = fixture.prepare(&sandbox).await;
     assert_eq!(files.len(), 3);
     let mut expected = manifest.artifacts.clone();
-    for artifact in &mut expected {
-        artifact.archive_url = Some(storage_files::PACKED_BATCH_START_URL.into());
+    for (idx, artifact) in expected.iter_mut().enumerate() {
+        artifact.archive_url = Some(
+            if idx == 0 {
+                storage_files::PACKED_BATCH_START_URL
+            } else {
+                storage_files::PACKED_BATCH_FILE_URL
+            }
+            .into(),
+        );
     }
     apply_with_telemetry(&fixture, &sandbox, manifest, &files)
         .await
@@ -1234,7 +1241,7 @@ async fn mixed_decoded_batches_pack_to_the_exact_canonical_manifest_limit() {
     let compact_manifest = |mut storage: StorageEntry| {
         storage.archive_url = Some(storage_files::PACKED_BATCH_START_URL.into());
         let mut artifacts = manifest.artifacts.clone();
-        artifacts[0].archive_url = Some(storage_files::PACKED_BATCH_START_URL.into());
+        artifacts[0].archive_url = Some(storage_files::PACKED_BATCH_FILE_URL.into());
         Manifest {
             archive_readiness: None,
             storages: vec![storage],

@@ -1,5 +1,38 @@
 # Changelog
 
+## [11.22.0](https://github.com/okou-ai/okou/compare/cli-v11.21.4...cli-v11.22.0) (2026-12-14)
+
+
+### Features
+
+* batch mac access changes while enforcing individual service grants ([#56187](https://github.com/okou-ai/okou/issues/56187)) ([20081dc](https://github.com/okou-ai/okou/commit/20081dcd4b965dadbd0cfeb4237125c000637617))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.35.0
+    * @okouai/core bumped to 8.959.0
+    * @okouai/pi-agent-runtime bumped to 1.55.17
+
+## [11.21.4](https://github.com/okou-ai/okou/compare/cli-v11.21.3...cli-v11.21.4) (2026-12-14)
+
+
+### Bug Fixes
+
+* restore external artifact email invitations ([#56176](https://github.com/okou-ai/okou/issues/56176)) ([415a00e](https://github.com/okou-ai/okou/commit/415a00e3e237f3305e39f127cfca5b070e79b2a1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.34.1
+    * @okouai/connectors bumped to 3.32.5
+    * @okouai/core bumped to 8.958.1
+    * @okouai/pi-agent-runtime bumped to 1.55.16
+
 ## [11.21.3](https://github.com/okou-ai/okou/compare/cli-v11.21.2...cli-v11.21.3) (2026-12-14)
 
 

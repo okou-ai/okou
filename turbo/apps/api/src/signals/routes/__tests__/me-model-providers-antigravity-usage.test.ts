@@ -52,6 +52,7 @@ const LOAD_CODE_ASSIST =
   /^https:\/\/daily-cloudcode-pa\.googleapis\.com\/v1internal:loadCodeAssist$/;
 const RETRIEVE_USER_QUOTA_SUMMARY =
   /^https:\/\/daily-cloudcode-pa\.googleapis\.com\/v1internal:retrieveUserQuotaSummary$/;
+const AUTH_RETRY_AFTER_MS = 60 * 60 * 1000;
 
 interface QuotaSummaryBucketFixture {
   readonly bucketId: string;
@@ -169,20 +170,12 @@ function authHeaders() {
   return { authorization: "Bearer clerk-session" };
 }
 
-async function connectGoogleAccount(): Promise<{
-  readonly orgId: string;
-  readonly userId: string;
-}> {
-  const actor = {
-    orgId: createUniqueStaffOrgIdFixture(),
-    userId: `user_agy_usage_${randomUUID().slice(0, 8)}`,
-  };
-  await updateFeatureSwitchesForUser(context, actor, {
-    [FeatureSwitchKey.GeminiAntigravity]: true,
-  });
-  mocks.clerk.session(actor.userId, actor.orgId);
+async function completeGoogleSignIn(modelProviderId?: string): Promise<void> {
   const started = await accept(
-    deviceAuthClient.start({ headers: authHeaders(), body: {} }),
+    deviceAuthClient.start({
+      headers: authHeaders(),
+      body: modelProviderId ? { mode: "reconnect", modelProviderId } : {},
+    }),
     [200],
   );
   const redirect = new URL("http://localhost:51121/oauth-callback");
@@ -201,6 +194,21 @@ async function connectGoogleAccount(): Promise<{
     }),
     [200],
   );
+}
+
+async function connectGoogleAccount(): Promise<{
+  readonly orgId: string;
+  readonly userId: string;
+}> {
+  const actor = {
+    orgId: createUniqueStaffOrgIdFixture(),
+    userId: `user_agy_usage_${randomUUID().slice(0, 8)}`,
+  };
+  await updateFeatureSwitchesForUser(context, actor, {
+    [FeatureSwitchKey.GeminiAntigravity]: true,
+  });
+  mocks.clerk.session(actor.userId, actor.orgId);
+  await completeGoogleSignIn();
   return actor;
 }
 
@@ -345,7 +353,9 @@ describe("Google AI subscription usage", () => {
     });
   });
 
-  it("backs off after the optional sign-in read is denied and permits explicit refresh", async () => {
+  it("backs off for 60 minutes after the optional sign-in read is denied and permits explicit refresh", async () => {
+    const baseTimeMs = now();
+    mockNow(baseTimeMs);
     const { quotaRequests } = mockGoogle({
       tier: { id: "g1-pro-tier", name: "Google AI Pro" },
       groups: [
@@ -405,6 +415,19 @@ describe("Google AI subscription usage", () => {
     });
     expect(deniedQuotaRequests).toBe(0);
     expect(quotaRequests).toHaveLength(0);
+
+    // Ordinary reads stay backed off past the old 60-second window up to 60m - 1ms.
+    mockNow(baseTimeMs + AUTH_RETRY_AFTER_MS - 1);
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      id: account.id,
+      needsReconnect: false,
+      planType: null,
+      subscriptionUsageCachedAt: null,
+    });
+    expect(deniedQuotaRequests).toBe(0);
+    expect(quotaRequests).toHaveLength(0);
+
+    // Explicit refresh bypasses backoff; another 403 extends backoff for a fresh 60 minutes.
     const manual = await accept(
       providersListClient.list({
         headers: authHeaders(),
@@ -416,6 +439,15 @@ describe("Google AI subscription usage", () => {
       expect.objectContaining({ id: account.id, needsReconnect: false }),
     );
     expect(deniedQuotaRequests).toBe(1);
+    mockNow(baseTimeMs + 2 * AUTH_RETRY_AFTER_MS - 2);
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      id: account.id,
+      needsReconnect: false,
+      subscriptionUsageCachedAt: null,
+    });
+    expect(quotaRequests).toHaveLength(0);
+
+    // Single-account detail probe bypasses backoff and clears it on 200 recovery.
     const recovered = await accept(
       subscriptionsClient.get({
         headers: authHeaders(),
@@ -432,7 +464,7 @@ describe("Google AI subscription usage", () => {
     expect(quotaRequests).toHaveLength(1);
   });
 
-  it("clears the quota denial cooldown when a forced refresh succeeds with plan-only metadata", async () => {
+  it("clears the quota denial backoff when a forced refresh succeeds with plan-only metadata", async () => {
     const baseTimeMs = now();
     mockNow(baseTimeMs);
     const { quotaRequests } = mockGoogle({
@@ -461,7 +493,8 @@ describe("Google AI subscription usage", () => {
     );
     await connectGoogleAccount();
 
-    // Still inside the 60s cooldown: an ordinary read skips Cloud Code.
+    // Still inside the 60-minute backoff (past the old 60s window): an ordinary read skips Cloud Code.
+    mockNow(baseTimeMs + 5 * 60_000);
     await expect(listGoogleAccount()).resolves.toMatchObject({
       planType: null,
       subscriptionUsage: null,
@@ -469,8 +502,8 @@ describe("Google AI subscription usage", () => {
     });
     expect(quotaRequests).toHaveLength(0);
 
-    // Forced refresh succeeds with 200 plan-only metadata, clearing cooldown.
-    mockNow(baseTimeMs + 10_000);
+    // Forced refresh succeeds with 200 plan-only metadata, clearing backoff.
+    mockNow(baseTimeMs + 10 * 60_000);
     server.use(
       http.post(
         RETRIEVE_USER_QUOTA_SUMMARY,
@@ -495,8 +528,8 @@ describe("Google AI subscription usage", () => {
       }),
     );
 
-    // Next ordinary read before the old 60s deadline probes again and picks up quota.
-    mockNow(baseTimeMs + 20_000);
+    // Next ordinary read before the old 60-minute deadline probes again and picks up quota.
+    mockNow(baseTimeMs + 11 * 60_000);
     await expect(listGoogleAccount()).resolves.toMatchObject({
       planType: "pro",
       subscriptionUsage: { fiveHour: { remainingPercent: 80 } },
@@ -504,7 +537,7 @@ describe("Google AI subscription usage", () => {
     expect(quotaRequests).toHaveLength(1);
   });
 
-  it("shares a quota denial after token renewal across both automatic list routes", async () => {
+  it("shares a 60-minute quota denial backoff after token renewal across both automatic list routes", async () => {
     const baseTimeMs = now();
     mockNow(baseTimeMs);
     const { quotaRequests, refreshRequests } = mockGoogle({
@@ -546,7 +579,7 @@ describe("Google AI subscription usage", () => {
     expect(deniedQuotaRequests).toBe(1);
     expect(refreshRequests).toHaveLength(1);
 
-    mockNow(firstRefreshMs + 59_999);
+    mockNow(firstRefreshMs + AUTH_RETRY_AFTER_MS - 1);
     const [listed, provider] = await Promise.all([
       accept(
         thirdPartySubscriptionsClient.list({ headers: authHeaders() }),
@@ -559,13 +592,117 @@ describe("Google AI subscription usage", () => {
     );
     expect(provider).toMatchObject(fallback);
     expect(quotaRequests).toHaveLength(1);
+    expect(refreshRequests).toHaveLength(1);
 
-    mockNow(firstRefreshMs + 60_000);
-    await expect(listGoogleAccount()).resolves.toMatchObject({
+    const recoveredAt = firstRefreshMs + AUTH_RETRY_AFTER_MS;
+    mockNow(recoveredAt);
+    const recovered = await listGoogleAccount();
+    if (!recovered) {
+      throw new Error("Expected the connected Antigravity account");
+    }
+    expect(recovered).toMatchObject({
       planType: "pro",
       subscriptionUsage: { fiveHour: { remainingPercent: 80 } },
     });
     expect(quotaRequests).toHaveLength(2);
+    expect(refreshRequests).toHaveLength(2);
+
+    // A 403 during refresh must not clear tokenExpiresAt, so a detail probe
+    // while the cached access token is still valid reuses it without refreshing.
+    mockNow(recoveredAt + 6 * 60_000);
+    server.use(
+      http.post(
+        RETRIEVE_USER_QUOTA_SUMMARY,
+        () => {
+          deniedQuotaRequests += 1;
+          return HttpResponse.text("Forbidden", { status: 403 });
+        },
+        { once: true },
+      ),
+    );
+    await expect(listGoogleAccount()).resolves.toMatchObject(fallback);
+    expect(deniedQuotaRequests).toBe(2);
+    expect(refreshRequests).toHaveLength(2);
+
+    const probed = await accept(
+      subscriptionsClient.get({
+        headers: authHeaders(),
+        params: { id: recovered.id },
+      }),
+      [200],
+    );
+    expect(probed.body).toMatchObject({
+      id: recovered.id,
+      needsReconnect: false,
+      planType: "pro",
+      subscriptionUsage: { fiveHour: { remainingPercent: 80 } },
+    });
+    expect(quotaRequests).toHaveLength(3);
+    expect(refreshRequests).toHaveLength(2);
+  });
+
+  it("clears an active 60-minute quota denial backoff when the account reconnects", async () => {
+    const baseTimeMs = now();
+    mockNow(baseTimeMs);
+    const { quotaRequests } = mockGoogle({
+      tier: { id: "g1-pro-tier", name: "Google AI Pro" },
+      groups: [
+        {
+          displayName: "Gemini",
+          buckets: [
+            {
+              bucketId: "gemini-5h-primary",
+              window: "5h",
+              remainingFraction: 0.8,
+            },
+          ],
+        },
+      ],
+    });
+    server.use(
+      http.post(
+        LOAD_CODE_ASSIST,
+        () => {
+          return HttpResponse.text("Forbidden", { status: 403 });
+        },
+        { once: true },
+      ),
+    );
+    await connectGoogleAccount();
+
+    mockNow(baseTimeMs + 5 * 60_000);
+    const denied = await listGoogleAccount();
+    if (!denied) {
+      throw new Error("Expected the connected Antigravity account");
+    }
+    expect(denied).toMatchObject({
+      needsReconnect: false,
+      planType: null,
+      subscriptionUsage: null,
+      subscriptionUsageCachedAt: null,
+    });
+    expect(quotaRequests).toHaveLength(0);
+
+    // Reconnecting with a 200 plan-only read clears the active backoff immediately.
+    mockNow(baseTimeMs + 10 * 60_000);
+    server.use(
+      http.post(
+        RETRIEVE_USER_QUOTA_SUMMARY,
+        () => {
+          return HttpResponse.json({ groups: [] });
+        },
+        { once: true },
+      ),
+    );
+    await completeGoogleSignIn(denied.id);
+
+    mockNow(baseTimeMs + 11 * 60_000);
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      id: denied.id,
+      planType: "pro",
+      subscriptionUsage: { fiveHour: { remainingPercent: 80 } },
+    });
+    expect(quotaRequests).toHaveLength(1);
   });
 
   it("reuses cached access tokens across usage refreshes and forces refresh when a cached token returns 401", async () => {

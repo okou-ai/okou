@@ -24,7 +24,7 @@ const servicePolicy = object({
   action: zEnum(["ask", "allow", "deny"]),
   expiresAt: iso.datetime().nullable(),
 });
-const accessTarget = remoteServiceSchema.or(literal("mac"));
+const accessTarget = remoteServiceSchema.or(zEnum(["all", "mac"]));
 const serviceChange = discriminatedUnion("action", [
   object({
     service: accessTarget,
@@ -88,6 +88,7 @@ const directoryDevice = device.extend({
   ownerAccess: boolean().optional(),
   supportsResources: boolean().optional(),
   unifiedAccess: boolean().optional(),
+  batchAccess: boolean().optional(),
   services: array(servicePolicy).optional(),
 });
 // Installed directory readers decode a closed set of service names.

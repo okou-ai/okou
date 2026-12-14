@@ -248,7 +248,7 @@ function subscriptionMetadataValues(
     subscriptionUsageCache,
     subscriptionUsageCachedAt:
       subscriptionUsageCache &&
-      subscriptionUsageCache.antigravityQuotaRetryAfterMs === undefined &&
+      subscriptionUsageCache.usageRetryAfterMs === undefined &&
       hasMeasuredSubscriptionUsage(subscriptionUsageCache)
         ? nowDate()
         : null,

@@ -113,9 +113,35 @@ android {
         testInstrumentationRunner = "ai.okou.android.OkouTestRunner"
         testInstrumentationRunnerArguments["useTestStorageService"] = "true"
     }
+    androidResources {
+        // Keep the 12 app locales ("in" matches values-in; "id" drops it) plus matching
+        // third-party library region configs for Chinese and Brazilian Portuguese.
+        localeFilters +=
+            listOf(
+                "en",
+                "de",
+                "es",
+                "fr",
+                "hi",
+                "in",
+                "it",
+                "ja",
+                "ko",
+                "pt",
+                "pt-rBR",
+                "b+zh+Hans",
+                "b+zh+Hant",
+                "zh-rCN",
+                "zh-rTW",
+                "zh-rHK",
+            )
+    }
     buildTypes {
         debug { applicationIdSuffix = ".debug" }
-        release { optimization { enable = true } }
+        release {
+            optimization { enable = true }
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        }
     }
     testBuildType = "debug"
     buildFeatures {
@@ -143,6 +169,8 @@ android {
     }
     lint {
         warningsAsErrors = true
+        // Direct-distribution Release APKs intentionally exclude x86/x86_64 ABIs.
+        informational += "ChromeOsAbiSupport"
         // Upstream releases can change version suggestions without a source change.
         informational += "NewerVersionAvailable"
         informational += "GradleDependency"
@@ -473,6 +501,10 @@ androidComponents.onVariants { variant ->
     // The shared publishing builder consumes this unsigned APK filename.
     if (variant.buildType == "release") {
         variant.outputs.single().outputFileName.set("app-release.apk")
+        // Compress DEX and native libraries for direct-distribution APKs; leaves Debug
+        // uncompressed and keeps useLegacyPackagingFromBundle false for future AAB builds.
+        variant.packaging.dex.useLegacyPackaging.set(true)
+        variant.packaging.jniLibs.useLegacyPackaging.set(true)
     }
     val variantName = variant.name.replaceFirstChar { it.uppercaseChar() }
     val generateAppBuildConfig =

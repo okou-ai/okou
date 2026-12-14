@@ -153,6 +153,11 @@ function encryptedSecretValuesSql(
   return sql.join(valueRows, sql`, `);
 }
 
+function clearedUsageReadStateSql() {
+  const cache = modelProviderAccounts.subscriptionUsageCache;
+  return sql`CASE WHEN ${cache} IS NULL THEN NULL ELSE nullif(${cache} - ARRAY['pendingRead', 'usageRetryAfterMs']::text[], '{}'::jsonb) END`;
+}
+
 /**
  * Atomically persist refreshed personal-subscription secret rows and account
  * expiry only when the stored refresh grant still matches the ciphertext used
@@ -169,6 +174,9 @@ export const persistPersonalSubscriptionRefresh$ = command(
       readonly clearReconnectState?: boolean;
       readonly tokenExpiresAt: Date;
       readonly secretWrites: readonly PersonalSubscriptionSecretWrite[];
+      // Strips in-flight pendingRead and usageRetryAfterMs atomically on
+      // rotation; omitted by Antigravity whose renewal runs inside a read.
+      readonly clearUsageReadState?: boolean;
       readonly featureSwitchContext: FeatureSwitchContext;
     },
     signal: AbortSignal,
@@ -210,6 +218,9 @@ export const persistPersonalSubscriptionRefresh$ = command(
           tokenExpiresAt: args.tokenExpiresAt,
           ...(args.clearReconnectState === true
             ? { needsReconnect: false, lastRefreshErrorCode: null }
+            : {}),
+          ...(args.clearUsageReadState === true
+            ? { subscriptionUsageCache: clearedUsageReadStateSql() }
             : {}),
           updatedAt: nowDate(),
         })

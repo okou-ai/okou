@@ -105,12 +105,21 @@ abstract class SessionModelTestFixture {
             query: ai.okou.android.api.generated.SubscriptionTokenUsageQuery,
         ) = canonical.subscriptionTokenUsage(query)
 
-        override suspend fun featureSwitches() = canonical.featureSwitches()
+        var readFeatureSwitches:
+            suspend () -> ai.okou.android.api.generated.EnabledFeatureSwitches =
+            canonical::featureSwitches
+        var readLabFeatureSwitches: suspend () -> ai.okou.android.api.generated.LabFeatureSwitches =
+            canonical::labFeatureSwitches
+        var writeFeatureSwitches:
+            suspend (Map<String, Boolean>) -> ai.okou.android.api.generated.FeatureSwitches =
+            canonical::updateFeatureSwitches
 
-        override suspend fun labFeatureSwitches() = canonical.labFeatureSwitches()
+        override suspend fun featureSwitches() = readFeatureSwitches()
+
+        override suspend fun labFeatureSwitches() = readLabFeatureSwitches()
 
         override suspend fun updateFeatureSwitches(switches: Map<String, Boolean>) =
-            canonical.updateFeatureSwitches(switches)
+            writeFeatureSwitches(switches)
 
         override suspend fun resetFeatureSwitches() = canonical.resetFeatureSwitches()
 
