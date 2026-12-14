@@ -2446,7 +2446,7 @@
       "animation": "Add animations",
       "notes": "Add speaker notes",
       "video": "Convert to video",
-      "videoPrompt": "Turn this PPTX into a narrated video. Use the language I specified for narration or, if I didn’t specify one, the language of our conversation so far. Check the speaker notes and this chat for a usable script. If you find one, use it for the narration and sync each slide to it. Otherwise, ask if I want you to write a slide-by-slide script and wait for me to approve it before making the video."
+      "videoPrompt": "Turn this PPTX into a narrated video. Do not generate subtitles or captions unless I explicitly ask for them. Use the language I specified for narration or, if I didn’t specify one, the language of our conversation so far. Check the speaker notes and this chat for a usable script. If you find one, use it for the narration and sync each slide to it. Otherwise, ask if I want you to write a slide-by-slide script and wait for me to approve it before making the video."
     },
     "promptDocumentTitle": "Prompt",
     "queue": {
@@ -3025,6 +3025,7 @@
       "pathPlaceholder": "~/Downloads/project",
       "permissionDenied": "Permission denied for this folder.",
       "retry": "Retry",
+      "searchComputers": "Search computers…",
       "updateDesktopToBrowse": "Update Okou Desktop to browse folders.",
       "upOneLevel": "Parent folder"
     }
@@ -5105,7 +5106,6 @@
     "back": "Back",
     "clearLocalFolder": "Clear folder",
     "close": "Close",
-    "cloud": "Cloud",
     "collapse": "Collapse",
     "confirmDeleteThreads": "Permanently delete",
     "create": "Create Project",
@@ -5155,6 +5155,7 @@
     "search": "Search projects…",
     "searchLocation": "Search projects, devices or folders",
     "selectFolder": "Select folder",
+    "selectNamedFolder": "Select “{{name}}”",
     "selectProject": "Select project",
     "showPath": "Show full path",
     "threadsChanged": "The threads in this Project have changed. Review the updated list and confirm again.",

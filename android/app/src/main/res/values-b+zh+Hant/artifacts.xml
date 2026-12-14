@@ -128,4 +128,19 @@
     <string name="artifact_preview_collapse">縮回預覽</string>
     <string name="artifact_audio">音訊</string>
     <string name="artifact_pause">暫停</string>
+    <string name="artifact_pdf">PDF</string>
+    <string name="artifact_pdf_loading">正在載入 PDF…</string>
+    <string name="artifact_pdf_load_failed">暫時無法載入 PDF</string>
+    <string name="artifact_pdf_open_failed">無法開啟 PDF</string>
+    <string name="artifact_pdf_unavailable">PDF 無法使用</string>
+    <string name="artifact_pdf_password_title">需要密碼</string>
+    <string name="artifact_pdf_password_message">請輸入密碼以開啟此 PDF。</string>
+    <string name="artifact_pdf_password_label">密碼</string>
+    <string name="artifact_pdf_password_incorrect">密碼不正確，請重試。</string>
+    <string name="artifact_pdf_password_unlock">解鎖</string>
+    <string name="artifact_pdf_password_locked">此 PDF 受密碼保護</string>
+    <string name="artifact_pdf_password_unsupported">此裝置不支援開啟受密碼保護的 PDF</string>
+    <string name="artifact_pdf_link_title">開啟連結？</string>
+    <string name="artifact_pdf_link_open">開啟</string>
+    <string name="artifact_pdf_link_unsupported">無法開啟此連結。</string>
 </resources>

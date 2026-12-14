@@ -114,6 +114,10 @@ pub struct StorageManifestRequest<'a> {
     pub runtime_dir: &'a str,
     /// Guest-side helper timeout.
     pub timeout: Duration,
+    /// Allow Guest to execute this batch concurrently with its immediate
+    /// pipeline predecessor (`0x2B`) after Guest-side mount-disjointness
+    /// verification. Ignored for single requests and index 0 of a pipeline.
+    pub allow_concurrent_with_predecessor: bool,
 }
 
 /// Terminal outcome and host-measured duration for one batch in

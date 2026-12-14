@@ -8,7 +8,8 @@ use crate::read::{
     expect_consumed, read_slice, read_u16, read_u32,
 };
 use crate::wire::{
-    MSG_GUEST_STORAGE_MANIFEST, MSG_GUEST_STORAGE_MANIFEST_NEXT, MSG_GUEST_STORAGE_MANIFEST_RESULT,
+    MSG_GUEST_STORAGE_MANIFEST, MSG_GUEST_STORAGE_MANIFEST_CONCURRENT,
+    MSG_GUEST_STORAGE_MANIFEST_NEXT, MSG_GUEST_STORAGE_MANIFEST_RESULT,
 };
 use crate::{DecodedExecResult, ExecCapturedOutput, MAX_EXEC_STDIN_BYTES};
 
@@ -62,12 +63,13 @@ pub struct DecodedGuestStorageManifestRequest<'a> {
     pub manifest_json: &'a [u8],
 }
 
-/// Decoded pipelined follow-up guest storage-manifest request (`MSG_GUEST_STORAGE_MANIFEST_NEXT`).
+/// Decoded pipelined follow-up guest storage-manifest request
+/// (`MSG_GUEST_STORAGE_MANIFEST_NEXT` or `MSG_GUEST_STORAGE_MANIFEST_CONCURRENT`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DecodedGuestStorageManifestNextRequest<'a> {
     /// Non-zero sequence number of the immediate predecessor storage request.
     pub after_seq: u32,
-    /// Validated storage-manifest request to execute after `after_seq` succeeds.
+    /// Validated storage-manifest request bound to `after_seq`.
     pub request: DecodedGuestStorageManifestRequest<'a>,
 }
 
@@ -107,6 +109,32 @@ pub fn encode_guest_storage_manifest_request(
 /// Returns [`ProtocolError`] if `after_seq` is zero or if the inner request
 /// violates [`encode_guest_storage_manifest_request`] validation or message bounds.
 pub fn encode_guest_storage_manifest_next_request(
+    after_seq: u32,
+    timeout_ms: u32,
+    run_id: &str,
+    runtime_dir: &str,
+    manifest_json: &[u8],
+) -> Result<Vec<u8>, ProtocolError> {
+    encode_followup_request(after_seq, timeout_ms, run_id, runtime_dir, manifest_json)
+}
+
+/// Encode a concurrently eligible pipelined follow-up guest storage-manifest request payload (`0x2B`).
+///
+/// # Errors
+///
+/// Returns [`ProtocolError`] if `after_seq` is zero or if the inner request
+/// violates [`encode_guest_storage_manifest_request`] validation or message bounds.
+pub fn encode_guest_storage_manifest_concurrent_request(
+    after_seq: u32,
+    timeout_ms: u32,
+    run_id: &str,
+    runtime_dir: &str,
+    manifest_json: &[u8],
+) -> Result<Vec<u8>, ProtocolError> {
+    encode_followup_request(after_seq, timeout_ms, run_id, runtime_dir, manifest_json)
+}
+
+fn encode_followup_request(
     after_seq: u32,
     timeout_ms: u32,
     run_id: &str,
@@ -180,22 +208,65 @@ pub fn encode_guest_storage_manifest_next_request_frame_into(
     runtime_dir: &str,
     manifest_json: &[u8],
 ) -> Result<(), ProtocolError> {
-    validate_after_seq(after_seq)?;
-    let context = RunContext {
-        run_id,
-        runtime_dir,
-    };
-    let request = validate_request(timeout_ms, context, manifest_json, size_of::<u32>())?;
-    encode_into(
+    encode_followup_request_frame_into(
         frame,
         MSG_GUEST_STORAGE_MANIFEST_NEXT,
         seq,
-        request.payload_len,
-        |frame| {
-            frame.extend_from_slice(&after_seq.to_be_bytes());
-            append_request_payload(frame, timeout_ms, manifest_json, &request);
+        after_seq,
+        timeout_ms,
+        RunContext {
+            run_id,
+            runtime_dir,
         },
+        manifest_json,
     )
+}
+
+/// Encode a full concurrently eligible pipelined follow-up guest storage-manifest request frame
+/// (`0x2B`) into `frame`.
+///
+/// # Errors
+///
+/// Uses the same validation as [`encode_guest_storage_manifest_concurrent_request`].
+/// Validation runs before the shared frame encoder clears `frame`.
+pub fn encode_guest_storage_manifest_concurrent_request_frame_into(
+    frame: &mut Vec<u8>,
+    seq: u32,
+    after_seq: u32,
+    timeout_ms: u32,
+    run_id: &str,
+    runtime_dir: &str,
+    manifest_json: &[u8],
+) -> Result<(), ProtocolError> {
+    encode_followup_request_frame_into(
+        frame,
+        MSG_GUEST_STORAGE_MANIFEST_CONCURRENT,
+        seq,
+        after_seq,
+        timeout_ms,
+        RunContext {
+            run_id,
+            runtime_dir,
+        },
+        manifest_json,
+    )
+}
+
+fn encode_followup_request_frame_into(
+    frame: &mut Vec<u8>,
+    msg_type: u8,
+    seq: u32,
+    after_seq: u32,
+    timeout_ms: u32,
+    context: RunContext<'_>,
+    manifest_json: &[u8],
+) -> Result<(), ProtocolError> {
+    validate_after_seq(after_seq)?;
+    let request = validate_request(timeout_ms, context, manifest_json, size_of::<u32>())?;
+    encode_into(frame, msg_type, seq, request.payload_len, |frame| {
+        frame.extend_from_slice(&after_seq.to_be_bytes());
+        append_request_payload(frame, timeout_ms, manifest_json, &request);
+    })
 }
 
 /// Encode the outer frame prefix and borrow the validated storage-manifest payload slices.
@@ -247,6 +318,53 @@ pub fn encode_guest_storage_manifest_next_request_frame_parts<'a>(
     runtime_dir: &str,
     input: &'a guest_contracts::storage_files::VectoredStorageInput<'a>,
 ) -> Result<StorageManifestFrame<'a>, ProtocolError> {
+    encode_followup_request_frame_parts(
+        MSG_GUEST_STORAGE_MANIFEST_NEXT,
+        seq,
+        after_seq,
+        timeout_ms,
+        run_id,
+        runtime_dir,
+        input,
+    )
+}
+
+/// Encode the outer frame prefix for `MSG_GUEST_STORAGE_MANIFEST_CONCURRENT` (`0x2B`)
+/// and borrow the validated storage-manifest payload slices.
+///
+/// # Errors
+///
+/// Returns [`ProtocolError`] if `after_seq` is zero or if the inner request
+/// violates [`encode_guest_storage_manifest_request_frame_parts`] validation
+/// or message bounds.
+pub fn encode_guest_storage_manifest_concurrent_request_frame_parts<'a>(
+    seq: u32,
+    after_seq: u32,
+    timeout_ms: u32,
+    run_id: &str,
+    runtime_dir: &str,
+    input: &'a guest_contracts::storage_files::VectoredStorageInput<'a>,
+) -> Result<StorageManifestFrame<'a>, ProtocolError> {
+    encode_followup_request_frame_parts(
+        MSG_GUEST_STORAGE_MANIFEST_CONCURRENT,
+        seq,
+        after_seq,
+        timeout_ms,
+        run_id,
+        runtime_dir,
+        input,
+    )
+}
+
+fn encode_followup_request_frame_parts<'a>(
+    msg_type: u8,
+    seq: u32,
+    after_seq: u32,
+    timeout_ms: u32,
+    run_id: &str,
+    runtime_dir: &str,
+    input: &'a guest_contracts::storage_files::VectoredStorageInput<'a>,
+) -> Result<StorageManifestFrame<'a>, ProtocolError> {
     validate_after_seq(after_seq)?;
     let context = RunContext {
         run_id,
@@ -256,7 +374,7 @@ pub fn encode_guest_storage_manifest_next_request_frame_parts<'a>(
     let mut header = Vec::new();
     encode_with_borrowed_payload_into(
         &mut header,
-        MSG_GUEST_STORAGE_MANIFEST_NEXT,
+        msg_type,
         seq,
         size_of::<u32>() + request_prefix_len(&request.context),
         input.total_len(),
@@ -291,6 +409,13 @@ pub fn decode_guest_storage_manifest_next_request(
     ))?;
     let request = decode_guest_storage_manifest_request_with_prefix(inner, size_of::<u32>())?;
     Ok(DecodedGuestStorageManifestNextRequest { after_seq, request })
+}
+
+/// Decode a concurrently eligible pipelined follow-up guest storage-manifest request payload (`0x2B`).
+pub fn decode_guest_storage_manifest_concurrent_request(
+    payload: &[u8],
+) -> Result<DecodedGuestStorageManifestNextRequest<'_>, ProtocolError> {
+    decode_guest_storage_manifest_next_request(payload)
 }
 
 fn decode_guest_storage_manifest_request_with_prefix(

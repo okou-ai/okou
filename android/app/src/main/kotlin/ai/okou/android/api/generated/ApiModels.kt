@@ -18399,11 +18399,6 @@ data class RemoteDeviceDirectory(
 )
 
 @Serializable
-data class ApproveRemoteDeviceRequest(
-    val `deviceId`: String,
-)
-
-@Serializable
 data class ApproveRemoteConnectionRequest(
     val `deviceId`: String,
 )

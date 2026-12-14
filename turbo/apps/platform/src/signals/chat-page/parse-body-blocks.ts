@@ -1,5 +1,10 @@
 import { classifyMessageArtifact as classifyChatAttachment } from "@okouai/api-contracts/validators/message-artifact";
-import { getDefaults, Lexer, Tokenizer, type Token, type Tokens } from "marked";
+import { Lexer, Marked, type Token, type Tokens } from "marked";
+import {
+  createBareUrlExtension,
+  hasBareUrlLeadingBoundary,
+} from "../../lib/markdown/bare-url.ts";
+import { createCjkEmphasisExtension } from "../../lib/markdown/cjk-emphasis.ts";
 import { authenticatedWebFile, tryParseUrl } from "../../lib/message-url.ts";
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
 import { isArtifactPublicationFilePath } from "@okouai/api-contracts/contracts/artifact-delivery";
@@ -189,13 +194,6 @@ const PLATFORM_FILE_CDN_HOSTS = [
 ] as const;
 const HOSTED_SITE_SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u;
 const URL_TOKEN_PATTERN = String.raw`(?:https?:\/\/|\/(?:agents|connectors|elicitation|f|artifacts|browsers)\/|\/api\/web\/file-url\?|\/browser\/(?:actions|authorize)\/|\/subscriptions\/|\/mail\/drafts\/|\/\?settings=billing&billingView=)[^\s<>"'()（）【】《》「」『』“”‘’，。；：！？、]+`;
-const URL_TOKEN_TYPOGRAPHIC_DELIMITER_PATTERN =
-  /^[\p{Pd}\p{Pe}\p{Pf}\p{Pi}\p{Po}\p{Ps}\p{Sm}\p{So}]$/u;
-const URL_TOKEN_EMBEDDING_DELIMITER_PATTERN = /^[-./\\_*;~=&%+@#?]$/u;
-const URL_TOKEN_PRECEDING_GRAPHEME_BASE_PATTERN = /([\s\S])[\p{M}\p{Sk}]*$/u;
-const URL_TOKEN_TRAILING_EMOJI_SEQUENCE_PATTERN =
-  /(?:[#*0-9]\uFE0F?\u20E3|\u{1F3F4}[\u{E0061}-\u{E007A}]+\u{E007F})$/u;
-const MARKDOWN_LINK_TOKEN_PREFIX_PATTERN = /\[[^\]\n]+\]\($/u;
 
 // ---------------------------------------------------------------------------
 // classifyChatAttachment helpers
@@ -516,36 +514,7 @@ function trimPreviewUrl(value: string): string {
 }
 
 function hasUrlTokenBoundary(value: string, index: number): boolean {
-  const prefix = value.slice(0, index);
-  if (MARKDOWN_LINK_TOKEN_PREFIX_PATTERN.test(prefix)) {
-    return true;
-  }
-
-  // Keycaps and subdivision flags end in enclosing or tag characters whose
-  // bases are deliberately not general delimiters. Accept only their complete
-  // standard sequences instead of treating arbitrary digits or controls as a
-  // boundary.
-  if (URL_TOKEN_TRAILING_EMOJI_SEQUENCE_PATTERN.test(prefix)) {
-    return true;
-  }
-
-  // Presentation selectors, combining marks, and skin-tone modifiers belong
-  // to the preceding grapheme. Classifying its base keeps composite emoji as
-  // delimiters without treating a decomposed letter as punctuation.
-  const previousCodePoint =
-    URL_TOKEN_PRECEDING_GRAPHEME_BASE_PATTERN.exec(prefix)?.[1] ?? "";
-  if (!previousCodePoint || /\s/u.test(previousCodePoint)) {
-    return true;
-  }
-
-  // Marked splits both `label：https://...` and `prefixhttps://...` into a
-  // text token followed by a link token. Accept language-independent
-  // typographic delimiters, but keep identifier, path, glob, assignment,
-  // query and address connectors embedded in their original content.
-  return (
-    URL_TOKEN_TYPOGRAPHIC_DELIMITER_PATTERN.test(previousCodePoint) &&
-    !URL_TOKEN_EMBEDDING_DELIMITER_PATTERN.test(previousCodePoint)
-  );
+  return hasBareUrlLeadingBoundary(value.slice(0, index));
 }
 
 function createWalletActionBlock(url: string): CardDescriptorBlock | null {
@@ -560,23 +529,27 @@ function createWalletActionBlock(url: string): CardDescriptorBlock | null {
   return null;
 }
 
-class WalletActionTokenizer extends Tokenizer {
-  override url(source: string): Tokens.Link | undefined {
-    const candidate = new RegExp(`^${URL_TOKEN_PATTERN}`).exec(source)?.[0];
-    // Marked's GFM autolinker removes trailing underscores. Keep URL data in
-    // wallet signatures while leaving sentence punctuation outside bare links.
-    const url = candidate?.replace(/[)\]}>.,，。；;:：!！?？]+$/gu, "");
-    if (!url || !createWalletActionBlock(url)) {
-      return super.url(source);
-    }
-    return {
-      type: "link",
-      raw: url,
-      href: url,
-      text: url,
-      tokens: [{ type: "text", raw: url, text: url }],
-    };
-  }
+function lexMarkdownBlocks(content: string): readonly Token[] {
+  // Instantiate per call: Tiptap adds editor tokenizers to global Marked.
+  const parser = new Marked(
+    createBareUrlExtension(),
+    createCjkEmphasisExtension({ math: false }),
+  );
+  return parser.lexer(content);
+}
+
+function lexActionInline(source: string): readonly Token[] {
+  // Preserve trailing underscores in Link wallet signatures while keeping
+  // bare-URL and CJK-emphasis boundaries aligned with Markdown rendering.
+  const parser = new Marked(
+    createBareUrlExtension({
+      keepTrailingUnderscore: (candidate) => {
+        return createWalletActionBlock(candidate) !== null;
+      },
+    }),
+    createCjkEmphasisExtension({ math: false }),
+  );
+  return Lexer.lexInline(source, parser.defaults);
 }
 
 function actionCard<Kind extends string, Descriptor>(
@@ -840,7 +813,7 @@ export function markdownMailDraftBatchLinks(
       }
     }
   };
-  blocks(Lexer.lex(content, getDefaults()), requireUrlTerminator, true);
+  blocks(lexMarkdownBlocks(content), requireUrlTerminator, true);
   return links;
 }
 
@@ -880,19 +853,15 @@ function terminatedActionLinkUrl(
   offset: number,
   options: ActionLinkOptions,
 ): string | null {
-  const isBareLink = !token.raw.startsWith("[") && !token.raw.startsWith("<");
-  // GFM autolinks can include adjacent Chinese punctuation and prose.
-  // Keep the established URL boundary when extracting a bare action.
-  const candidate = isBareLink
-    ? new RegExp(`^${URL_TOKEN_PATTERN}`).exec(token.raw)?.[0]
-    : token.href;
   if (
-    candidate === undefined ||
     !isTerminatedActionLink(token, source, offset, options.requireUrlTerminator)
   ) {
     return null;
   }
-  return trimPreviewUrl(candidate);
+  const isBareLink = !token.raw.startsWith("[") && !token.raw.startsWith("<");
+  // `lexActionInline` uses `createBareUrlExtension` (including wallet trailing
+  // underscore preservation), so bare tokens already end at their URL boundary.
+  return isBareLink ? token.raw : trimPreviewUrl(token.href);
 }
 
 function actionLinkFromToken(
@@ -991,14 +960,10 @@ function actionLinksFromTokens(
   let offset = 0;
   for (const token of tokens) {
     let retained = token.raw;
-    if (
-      isLinkToken(token) &&
-      (token.raw.startsWith("[") ||
-        hasUrlTokenBoundary(
-          source,
-          offset + (token.raw.startsWith("<") ? 1 : 0),
-        ))
-    ) {
+    if (isLinkToken(token)) {
+      // Explicit links, `<url>` autolinks, and `createBareUrlExtension` bare
+      // URLs already enforce their leading boundaries (including after bold
+      // punctuation/CJK such as `**请审批：**https://...`).
       const link = actionLinkFromToken(
         source,
         token,
@@ -1047,13 +1012,9 @@ function actionLinksFromMarkdown(
   if (!new RegExp(URL_TOKEN_PATTERN).test(source)) {
     return { markdown: source, matches: [] };
   }
-  // Use original defaults: Tiptap adds editor tokenizers to global Marked.
   return actionLinksFromTokens(
     source,
-    Lexer.lexInline(source, {
-      ...getDefaults(),
-      tokenizer: new WalletActionTokenizer(),
-    }),
+    lexActionInline(source),
     chatActionContext,
     options,
   );
@@ -1066,7 +1027,7 @@ function standaloneMailDraftRows(content: string): ReadonlySet<number> {
     return rows;
   }
   let row = 0;
-  for (const token of Lexer.lex(content, getDefaults())) {
+  for (const token of lexMarkdownBlocks(content)) {
     if (token.type === "paragraph") {
       const meaningful = token.tokens?.filter((child) => {
         return child.type !== "text" || child.raw.trim() !== "";
@@ -1188,7 +1149,7 @@ function markdownCodeBoundaries(content: string): {
       row += lineBreaks;
     }
   };
-  visit(Lexer.lex(content, getDefaults()), 0);
+  visit(lexMarkdownBlocks(content), 0);
   return { rows, inlineBlockEndRows };
 }
 

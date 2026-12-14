@@ -169,7 +169,7 @@ class MessageArtifactLinkTest {
         val validUuid = "/artifacts/01937f5e1a2b7c3d8e4f5a6b7c8d9e0f.pdf"
         val parsed = parseMessageArtifact(validUuid) as? MessageArtifact.Reference
         assertEquals("01937f5e1a2b7c3d8e4f5a6b7c8d9e0f.pdf", parsed?.reference)
-        assertEquals(ArtifactKind.File, parsed?.kind)
+        assertEquals(ArtifactKind.Pdf, parsed?.kind)
 
         assertNull(parseMessageArtifact("/artifacts/${"0".repeat(32)}.pdf"))
         assertNull(parseMessageArtifact("/artifacts/${"f".repeat(32)}.pdf"))

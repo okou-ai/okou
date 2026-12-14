@@ -1,5 +1,5 @@
 {
-  "id": "331c36be-a806-40b8-bde0-ed42ea303875",
+  "id": "5a51c62b-abc3-41bd-889a-15da51c69fd4",
   "prevId": "9382f148-8e33-47e5-8e2e-dd6fc3e8dd0a",
   "version": "7",
   "dialect": "postgresql",
@@ -15740,17 +15740,17 @@
           "name": "get_started_target_check",
           "value": "(\"get_started_claims\".\"quest_key\" = 'slack' AND \"get_started_claims\".\"reward_target\" = 'org' AND \"get_started_claims\".\"beneficiary_user_id\" IS NULL) OR (\"get_started_claims\".\"quest_key\" <> 'slack' AND \"get_started_claims\".\"reward_target\" = 'user' AND \"get_started_claims\".\"beneficiary_user_id\" IS NOT NULL)"
         },
-        "get_started_grant_check": {
-          "name": "get_started_grant_check",
-          "value": "(\"get_started_claims\".\"status\" = 'granted' AND \"get_started_claims\".\"reward_key\" IS NOT NULL AND \"get_started_claims\".\"granted_at\" IS NOT NULL AND \"get_started_claims\".\"expires_at\" IS NOT NULL AND \"get_started_claims\".\"expires_at\" = \"get_started_claims\".\"granted_at\" + interval '168 hours' AND ((\"get_started_claims\".\"reward_target\" = 'user' AND \"get_started_claims\".\"member_credit_grant_id\" IS NOT NULL AND \"get_started_claims\".\"org_credit_record_id\" IS NULL) OR (\"get_started_claims\".\"reward_target\" = 'org' AND \"get_started_claims\".\"org_credit_record_id\" IS NOT NULL AND \"get_started_claims\".\"member_credit_grant_id\" IS NULL))) OR (\"get_started_claims\".\"status\" <> 'granted' AND \"get_started_claims\".\"reward_key\" IS NULL AND \"get_started_claims\".\"granted_at\" IS NULL AND \"get_started_claims\".\"expires_at\" IS NULL AND \"get_started_claims\".\"member_credit_grant_id\" IS NULL AND \"get_started_claims\".\"org_credit_record_id\" IS NULL)"
+        "get_started_grant_consistency": {
+          "name": "get_started_grant_consistency",
+          "value": "(\"get_started_claims\".\"status\" = 'granted' AND \"get_started_claims\".\"reward_key\" IS NOT NULL AND \"get_started_claims\".\"granted_at\" IS NOT NULL AND \"get_started_claims\".\"expires_at\" IS NOT NULL AND \"get_started_claims\".\"expires_at\" > \"get_started_claims\".\"granted_at\" AND ((\"get_started_claims\".\"reward_target\" = 'user' AND \"get_started_claims\".\"member_credit_grant_id\" IS NOT NULL AND \"get_started_claims\".\"org_credit_record_id\" IS NULL) OR (\"get_started_claims\".\"reward_target\" = 'org' AND \"get_started_claims\".\"org_credit_record_id\" IS NOT NULL AND \"get_started_claims\".\"member_credit_grant_id\" IS NULL))) OR (\"get_started_claims\".\"status\" <> 'granted' AND \"get_started_claims\".\"reward_key\" IS NULL AND \"get_started_claims\".\"granted_at\" IS NULL AND \"get_started_claims\".\"expires_at\" IS NULL AND \"get_started_claims\".\"member_credit_grant_id\" IS NULL AND \"get_started_claims\".\"org_credit_record_id\" IS NULL)"
         },
-        "get_started_slot_check": {
-          "name": "get_started_slot_check",
-          "value": "(\"get_started_claims\".\"status\" <> 'granted' AND \"get_started_claims\".\"reward_slot\" IS NULL) OR (\"get_started_claims\".\"status\" = 'granted' AND ((\"get_started_claims\".\"quest_key\" = 'invite' AND \"get_started_claims\".\"reward_slot\" BETWEEN 1 AND 15 AND \"get_started_claims\".\"reward_slot\" IS NOT NULL) OR (\"get_started_claims\".\"quest_key\" IN ('imessage', 'workflow', 'share') AND \"get_started_claims\".\"reward_slot\" = 1 AND \"get_started_claims\".\"reward_slot\" IS NOT NULL) OR (\"get_started_claims\".\"quest_key\" = 'connector' AND (\"get_started_claims\".\"reward_slot\" IS NULL OR \"get_started_claims\".\"reward_slot\" BETWEEN 1 AND 10)) OR (\"get_started_claims\".\"quest_key\" IN ('slack', 'checkin') AND \"get_started_claims\".\"reward_slot\" IS NULL)))"
+        "get_started_slot_consistency": {
+          "name": "get_started_slot_consistency",
+          "value": "(\"get_started_claims\".\"status\" <> 'granted' AND \"get_started_claims\".\"reward_slot\" IS NULL) OR (\"get_started_claims\".\"status\" = 'granted' AND ((\"get_started_claims\".\"quest_key\" = 'invite' AND \"get_started_claims\".\"reward_slot\" > 0 AND \"get_started_claims\".\"reward_slot\" IS NOT NULL) OR (\"get_started_claims\".\"quest_key\" IN ('imessage', 'workflow', 'share') AND \"get_started_claims\".\"reward_slot\" > 0 AND \"get_started_claims\".\"reward_slot\" IS NOT NULL) OR (\"get_started_claims\".\"quest_key\" = 'connector' AND (\"get_started_claims\".\"reward_slot\" IS NULL OR \"get_started_claims\".\"reward_slot\" > 0)) OR (\"get_started_claims\".\"quest_key\" IN ('slack', 'checkin') AND \"get_started_claims\".\"reward_slot\" IS NULL)))"
         },
-        "get_started_amount_check": {
-          "name": "get_started_amount_check",
-          "value": "\"get_started_claims\".\"reward_amount\" = CASE \"get_started_claims\".\"quest_key\" WHEN 'slack' THEN 2000 WHEN 'share' THEN 2000 WHEN 'imessage' THEN 1000 WHEN 'workflow' THEN 1000 ELSE 100 END"
+        "get_started_amount_consistency": {
+          "name": "get_started_amount_consistency",
+          "value": "\"get_started_claims\".\"reward_amount\" > 0 OR (\"get_started_claims\".\"status\" <> 'granted' AND \"get_started_claims\".\"reward_amount\" = 0)"
         }
       },
       "isRLSEnabled": false
@@ -26838,169 +26838,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.run_estimate_outcomes": {
-      "name": "run_estimate_outcomes",
-      "schema": "",
-      "columns": {
-        "run_id": {
-          "name": "run_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "completed_at": {
-          "name": "completed_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "settled_at": {
-          "name": "settled_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "actual_seconds": {
-          "name": "actual_seconds",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "actual_credits": {
-          "name": "actual_credits",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "image_credits": {
-          "name": "image_credits",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "steered": {
-          "name": "steered",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "idx_run_estimate_outcomes_completed_at": {
-          "name": "idx_run_estimate_outcomes_completed_at",
-          "columns": [
-            {
-              "expression": "completed_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "run_estimate_outcomes_run_id_run_estimates_run_id_fk": {
-          "name": "run_estimate_outcomes_run_id_run_estimates_run_id_fk",
-          "tableFrom": "run_estimate_outcomes",
-          "tableTo": "run_estimates",
-          "columnsFrom": [
-            "run_id"
-          ],
-          "columnsTo": [
-            "run_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "run_estimate_outcomes_totals_check": {
-          "name": "run_estimate_outcomes_totals_check",
-          "value": "\"run_estimate_outcomes\".\"actual_seconds\" >= 0 AND \"run_estimate_outcomes\".\"image_credits\" BETWEEN 0 AND \"run_estimate_outcomes\".\"actual_credits\""
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.run_estimate_parameters": {
-      "name": "run_estimate_parameters",
-      "schema": "",
-      "columns": {
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "baseline": {
-          "name": "baseline",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "as_of": {
-          "name": "as_of",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "seconds_per_unit": {
-          "name": "seconds_per_unit",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "credits_per_unit": {
-          "name": "credits_per_unit",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "training_runs": {
-          "name": "training_runs",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "validation_runs": {
-          "name": "validation_runs",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "run_estimate_parameters_baseline_kind_as_of_pk": {
-          "name": "run_estimate_parameters_baseline_kind_as_of_pk",
-          "columns": [
-            "baseline",
-            "kind",
-            "as_of"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "run_estimate_parameters_kind_check": {
-          "name": "run_estimate_parameters_kind_check",
-          "value": "\"run_estimate_parameters\".\"kind\" IN ('presentation', 'document', 'report', 'website', 'image')"
-        },
-        "run_estimate_parameters_values_check": {
-          "name": "run_estimate_parameters_values_check",
-          "value": "\"run_estimate_parameters\".\"seconds_per_unit\" > 0 AND \"run_estimate_parameters\".\"credits_per_unit\" >= 0 AND \"run_estimate_parameters\".\"training_runs\" > 0 AND \"run_estimate_parameters\".\"validation_runs\" > 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.run_estimates": {
       "name": "run_estimates",
       "schema": "",
@@ -27074,21 +26911,6 @@
         }
       },
       "indexes": {
-        "idx_run_estimates_created_at": {
-          "name": "idx_run_estimates_created_at",
-          "columns": [
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "idx_run_estimates_chat_thread": {
           "name": "idx_run_estimates_chat_thread",
           "columns": [

@@ -21,4 +21,5 @@
     <string name="chat_attachment_preview_unavailable">Vorschau nicht verfügbar</string>
     <string name="chat_attachment_save">Speichern</string>
     <string name="chat_attachment_open">Öffnen mit</string>
+    <string name="chat_attachment_type_pdf">PDF</string>
 </resources>

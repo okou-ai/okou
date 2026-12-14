@@ -1,12 +1,14 @@
 """Process-local egress policy and observations for non-Run sandboxes."""
 
+import math
 import re
 import threading
 import time
 import unicodedata
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from ipaddress import IPv4Address, ip_address
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 from urllib.parse import unquote
 from uuid import UUID
 
@@ -25,15 +27,35 @@ _MAX_RULES = 16
 _MAX_REQUESTS = 32
 _MAX_DENIED_COUNT = (1 << 32) - 1
 _MAX_ENTRIES = 256
+_MAX_RETRY_AFTER_LENGTH = 128
+_MAX_RETRY_AFTER_SECONDS = 24 * 60 * 60
+_TWO_DIGIT_YEAR_WINDOW = 50
+_CENTURY = 100
 _DNS_NAME = re.compile(r"[a-z0-9](?:[-a-z0-9]*[a-z0-9])?(?:\.[a-z0-9](?:[-a-z0-9]*[a-z0-9])?)+")
 _URI_PATH = re.compile(r"/[A-Za-z0-9._~!$&'()*+,=:@/%-]*")
+_IMF_FIXDATE = re.compile(
+    r"^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), (\d{2}) ([A-Z][a-z]{2}) (\d{4}) (\d{2}:\d{2}:\d{2}) GMT$"
+)
+_RFC850_DATE = re.compile(
+    r"^(Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday), "
+    r"(\d{2})-([A-Z][a-z]{2})-(\d{2}) (\d{2}:\d{2}:\d{2}) GMT$"
+)
+_ASCTIME_DATE = re.compile(
+    r"^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) ([A-Z][a-z]{2}) ( \d|\d{2}) (\d{2}:\d{2}:\d{2}) (\d{4})$"
+)
 _PATH_SEPARATORS = "/:;?#\\"
 _FORBIDDEN_METHODS = frozenset({"CONNECT", "TRACE", "TRACK"})
 METHOD_OVERRIDE_HEADERS = frozenset(
     {b"x-http-method-override", b"x-method-override", b"x-http-method"}
 )
-_REQUIRED_RULE_KEYS = {"scheme", "host", "methods", "pathPrefixes"}
-_OPTIONAL_RULE_KEYS = {"port", "injectHeaders", "stripHeaders"}
+_REQUIRED_RULE_KEYS = {"scheme", "host", "methods"}
+_OPTIONAL_RULE_KEYS = {
+    "port",
+    "pathPrefixes",
+    "exactPaths",
+    "injectHeaders",
+    "stripHeaders",
+}
 _PROTECTED_HEADERS = (
     frozenset(
         {
@@ -94,12 +116,60 @@ def _header_name(value: object) -> bytes:
     return name
 
 
+def parse_retry_after_seconds(value: str | None, *, now_epoch: float | None = None) -> int | None:
+    """Parse an HTTP Retry-After header into a bounded whole-second delay."""
+    if not value or len(value) > _MAX_RETRY_AFTER_LENGTH or not value.isascii():
+        return None
+    header = value.strip()
+    if not header:
+        return None
+    if header.isdigit():
+        seconds = int(header)
+        return seconds if seconds <= _MAX_RETRY_AFTER_SECONDS else None
+
+    current = time.time() if now_epoch is None else now_epoch
+    normalized = _normalize_http_date(header, current)
+    if normalized is None:
+        return None
+    try:
+        parsed = datetime.strptime(normalized, "%a, %d %b %Y %H:%M:%S GMT").replace(tzinfo=UTC)
+    except ValueError:
+        return None
+    if parsed.strftime("%a, %d %b %Y %H:%M:%S GMT") != normalized:
+        return None
+    delta = parsed.timestamp() - current
+    if delta < 0:
+        return None
+    seconds = math.ceil(delta)
+    return seconds if seconds <= _MAX_RETRY_AFTER_SECONDS else None
+
+
+def _normalize_http_date(header: str, now_epoch: float) -> str | None:
+    if _IMF_FIXDATE.fullmatch(header):
+        return header
+    if (match := _RFC850_DATE.fullmatch(header)) is not None:
+        weekday, day, month, year_text, clock = match.groups()
+        current_year = datetime.fromtimestamp(now_epoch, tz=UTC).year
+        full_year = (current_year // _CENTURY) * _CENTURY + int(year_text)
+        if full_year > current_year + _TWO_DIGIT_YEAR_WINDOW:
+            full_year -= _CENTURY
+        elif full_year < current_year - _TWO_DIGIT_YEAR_WINDOW:
+            full_year += _CENTURY
+        return f"{weekday[:3]}, {day} {month} {full_year:04d} {clock} GMT"
+    if (match := _ASCTIME_DATE.fullmatch(header)) is not None:
+        weekday, month, day_text, clock, year = match.groups()
+        day = f"0{day_text[1]}" if day_text.startswith(" ") else day_text
+        return f"{weekday}, {day} {month} {year} {clock} GMT"
+    return None
+
+
 @dataclass(frozen=True)
 class Rule:
     host: str
     port: int
     methods: frozenset[str]
     path_prefixes: tuple[str, ...]
+    exact_paths: frozenset[str]
     inject_headers: tuple[tuple[bytes, bytes], ...] = field(repr=False)
     strip_headers: frozenset[bytes]
 
@@ -108,12 +178,30 @@ class Rule:
             self.host == host
             and self.port == port
             and method in self.methods
-            and any(
-                path == prefix
-                or path.startswith(prefix if prefix.endswith("/") else (prefix + "/", prefix + ":"))
-                for prefix in self.path_prefixes
+            and (
+                path in self.exact_paths
+                or any(
+                    path == prefix
+                    or path.startswith(
+                        prefix if prefix.endswith("/") else (prefix + "/", prefix + ":")
+                    )
+                    for prefix in self.path_prefixes
+                )
             )
         )
+
+
+def _rule_paths(raw: dict[str, object], key: str) -> tuple[str, ...]:
+    if key not in raw:
+        return ()
+    paths = raw[key]
+    if (
+        not isinstance(paths, list)
+        or not paths
+        or any(not isinstance(path, str) or not valid_path(path) for path in paths)
+    ):
+        raise ValueError(f"invalid {key}")
+    return tuple(paths)
 
 
 def _rule(raw: object) -> Rule:
@@ -153,13 +241,10 @@ def _rule(raw: object) -> Rule:
         )
     ):
         raise ValueError("invalid HTTP methods")
-    paths = raw["pathPrefixes"]
-    if (
-        not isinstance(paths, list)
-        or not paths
-        or any(not isinstance(path, str) or not valid_path(path) for path in paths)
-    ):
-        raise ValueError("invalid path prefixes")
+    path_prefixes = _rule_paths(raw, "pathPrefixes")
+    exact_paths = _rule_paths(raw, "exactPaths")
+    if not path_prefixes and not exact_paths:
+        raise ValueError("missing path matcher")
     inject = raw.get("injectHeaders", {})
     strip = raw.get("stripHeaders", [])
     if not isinstance(inject, dict) or not isinstance(strip, list):
@@ -179,7 +264,8 @@ def _rule(raw: object) -> Rule:
         host,
         port,
         frozenset(methods),
-        tuple(paths),
+        path_prefixes,
+        frozenset(exact_paths),
         tuple(sorted(headers.items())),
         frozenset(_header_name(name) for name in strip),
     )
@@ -200,6 +286,7 @@ class Observation(TypedDict):
     method: str
     path: str
     status: int | None
+    retryAfterSeconds: NotRequired[int]
 
 
 @dataclass(repr=False)
@@ -309,11 +396,21 @@ class EphemeralRegistry:
             entry.requests.append({"host": host, "method": method, "path": path, "status": None})
             return True, index
 
-    def finish(self, client_ip: str, registration: int, index: int, status: int) -> None:
+    def finish(
+        self,
+        client_ip: str,
+        registration: int,
+        index: int,
+        status: int,
+        *,
+        retry_after_seconds: int | None = None,
+    ) -> None:
         with self._lock:
             entry = self.lookup(client_ip)
             if entry is not None and entry.registration == registration:
                 entry.requests[index]["status"] = status
+                if retry_after_seconds is not None:
+                    entry.requests[index]["retryAfterSeconds"] = retry_after_seconds
 
 
 registry = EphemeralRegistry()

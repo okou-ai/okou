@@ -4,10 +4,14 @@ use guest_control_proto::{
     DecodedExecResult, DecodedGuestStorageManifestNextRequest, DecodedGuestStorageManifestRequest,
     ExecCapturedOutput, ExecTermination, GUEST_STORAGE_MANIFEST_MAX_RUN_ID_BYTES,
     GUEST_STORAGE_MANIFEST_MAX_RUNTIME_DIR_BYTES, GUEST_STORAGE_MANIFEST_OUTPUT_LIMIT_BYTES,
-    MAX_EXEC_STDIN_BYTES, MSG_GUEST_STORAGE_MANIFEST, MSG_GUEST_STORAGE_MANIFEST_NEXT,
-    MSG_GUEST_STORAGE_MANIFEST_RESULT, ProtocolError, decode_guest_storage_manifest_next_request,
+    MAX_EXEC_STDIN_BYTES, MSG_GUEST_STORAGE_MANIFEST, MSG_GUEST_STORAGE_MANIFEST_CONCURRENT,
+    MSG_GUEST_STORAGE_MANIFEST_NEXT, MSG_GUEST_STORAGE_MANIFEST_RESULT, ProtocolError,
+    decode_guest_storage_manifest_concurrent_request, decode_guest_storage_manifest_next_request,
     decode_guest_storage_manifest_request, decode_guest_storage_manifest_result, encode,
-    encode_exec_result, encode_guest_storage_manifest_next_request,
+    encode_exec_result, encode_guest_storage_manifest_concurrent_request,
+    encode_guest_storage_manifest_concurrent_request_frame_into,
+    encode_guest_storage_manifest_concurrent_request_frame_parts,
+    encode_guest_storage_manifest_next_request,
     encode_guest_storage_manifest_next_request_frame_into,
     encode_guest_storage_manifest_next_request_frame_parts, encode_guest_storage_manifest_request,
     encode_guest_storage_manifest_request_frame_into,
@@ -372,6 +376,122 @@ fn storage_manifest_next_round_trips_and_rejects_zero_after_seq() {
         )
         .is_ok()
     );
+}
+
+#[test]
+fn storage_manifest_concurrent_round_trips_and_rejects_zero_after_seq() {
+    use guest_contracts::storage_files::{self, StorageFile};
+
+    let payload = encode_guest_storage_manifest_concurrent_request(
+        60,
+        1_500,
+        "run-concurrent",
+        "/run/vm0/runs/run-concurrent",
+        br#"{"storages":[]}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        decode_guest_storage_manifest_concurrent_request(&payload).unwrap(),
+        DecodedGuestStorageManifestNextRequest {
+            after_seq: 60,
+            request: DecodedGuestStorageManifestRequest {
+                timeout_ms: 1_500,
+                run_id: "run-concurrent",
+                runtime_dir: "/run/vm0/runs/run-concurrent",
+                manifest_json: br#"{"storages":[]}"#,
+            },
+        }
+    );
+
+    let expected_json_frame = encode(MSG_GUEST_STORAGE_MANIFEST_CONCURRENT, 61, &payload).unwrap();
+    let mut json_frame = Vec::new();
+    encode_guest_storage_manifest_concurrent_request_frame_into(
+        &mut json_frame,
+        61,
+        60,
+        1_500,
+        "run-concurrent",
+        "/run/vm0/runs/run-concurrent",
+        br#"{"storages":[]}"#,
+    )
+    .unwrap();
+    assert_eq!(json_frame, expected_json_frame);
+
+    let files = [StorageFile {
+        path: "beta.txt".into(),
+        mode: 0o644,
+        mtime: 9,
+        content: b"concurrent-body".to_vec(),
+    }];
+    let vectored = storage_files::encode_vectored_input(b"{}", &[("/m2", &files)]).unwrap();
+    let contiguous = vectored.to_vec();
+    let mut expected_binary_frame = Vec::new();
+    encode_guest_storage_manifest_concurrent_request_frame_into(
+        &mut expected_binary_frame,
+        62,
+        61,
+        2_000,
+        "run-concurrent",
+        "/run/vm0/runs/run-concurrent",
+        &contiguous,
+    )
+    .unwrap();
+    let parts = encode_guest_storage_manifest_concurrent_request_frame_parts(
+        62,
+        61,
+        2_000,
+        "run-concurrent",
+        "/run/vm0/runs/run-concurrent",
+        &vectored,
+    )
+    .unwrap();
+    assert!(
+        parts
+            .slices()
+            .any(|s| std::ptr::eq(s, files[0].content.as_slice()))
+    );
+    let collected: Vec<u8> = parts.slices().flatten().copied().collect();
+    assert_eq!(collected, expected_binary_frame);
+
+    let mut decoder = guest_control_proto::Decoder::new();
+    let msgs = decoder.decode(&collected).unwrap();
+    assert_eq!(msgs.len(), 1);
+    assert_eq!(msgs[0].msg_type, MSG_GUEST_STORAGE_MANIFEST_CONCURRENT);
+    assert_eq!(msgs[0].seq, 62);
+    let decoded = decode_guest_storage_manifest_concurrent_request(&msgs[0].payload).unwrap();
+    assert_eq!(decoded.after_seq, 61);
+    assert_eq!(decoded.request.timeout_ms, 2_000);
+    assert_eq!(decoded.request.manifest_json, contiguous);
+
+    assert!(
+        encode_guest_storage_manifest_concurrent_request(0, 100, "run", "/run", b"{}").is_err()
+    );
+    let mut untouched = b"keep".to_vec();
+    assert!(
+        encode_guest_storage_manifest_concurrent_request_frame_into(
+            &mut untouched,
+            2,
+            0,
+            100,
+            "run",
+            "/run",
+            b"{}",
+        )
+        .is_err()
+    );
+    assert_eq!(untouched, b"keep");
+    assert!(
+        encode_guest_storage_manifest_concurrent_request_frame_parts(
+            2, 0, 100, "run", "/run", &vectored
+        )
+        .is_err()
+    );
+    let mut bad_payload = 0u32.to_be_bytes().to_vec();
+    bad_payload.extend_from_slice(
+        &encode_guest_storage_manifest_request(100, "run", "/run", b"{}").unwrap(),
+    );
+    assert!(decode_guest_storage_manifest_concurrent_request(&bad_payload).is_err());
+    assert!(decode_guest_storage_manifest_concurrent_request(&[0, 0, 1]).is_err());
 }
 
 #[test]

@@ -1845,3 +1845,40 @@ test("A closed streaming Markdown batch link becomes reviewable before the run f
   await within(panel).findByRole("checkbox", { name: "Select Proposal 2" });
   expect(within(panel).getAllByTestId("mail-draft-batch-row")).toHaveLength(2);
 });
+
+test("an inline bare mail batch URL followed by CJK punctuation stays clickable without swallowing the note", async () => {
+  const ids = [batchMailId(1), batchMailId(2)];
+  installBatchMailApi(
+    context,
+    ids.map((id, index) => {
+      return [id, batchGmailDraft(index + 1)] as const;
+    }),
+  );
+  const url = batchMailUrl(context, ids, "CJK inline batch");
+  installCapabilityChat({
+    events: completedConversation(`请查看 ${url}（共两封）`),
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    ...batchMailPageFixture(),
+  });
+  await readyChat();
+
+  const link = await waitFor(() => {
+    const found = queryAllByRoleFast("link").find((candidate) => {
+      return candidate.getAttribute("href") === url;
+    });
+    if (!found) {
+      throw new Error("Expected inline batch mail link");
+    }
+    return found;
+  });
+  expect(link.textContent).not.toContain("（共两封）");
+  expect(link.closest("p")?.textContent).toContain("（共两封）");
+  click(link);
+  const panel = await screen.findByTestId("mail-draft-batch-panel");
+  expect(panel).toHaveAttribute("aria-label", "CJK inline batch");
+  await within(panel).findByRole("checkbox", { name: "Select Proposal 2" });
+});

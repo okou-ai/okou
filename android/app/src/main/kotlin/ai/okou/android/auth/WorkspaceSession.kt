@@ -710,6 +710,7 @@ class CanonicalWorkspaceSession(
 
     override fun close() {
         artifacts.images.close()
+        artifacts.pdfs.close()
         try {
             api.close()
         } finally {

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.47](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.46...guest-control-client-v0.24.47) (2026-12-14)
+
+
+### Performance Improvements
+
+* **runner:** execute disjoint storage batches concurrently in guest ([#56139](https://github.com/okou-ai/okou/issues/56139)) ([783baac](https://github.com/okou-ai/okou/commit/783baac1eae2e05f0c332500afde8ebb9af819dd))
+
 ## [0.24.46](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.45...guest-control-client-v0.24.46) (2026-12-13)
 
 ## [0.24.45](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.44...guest-control-client-v0.24.45) (2026-12-13)

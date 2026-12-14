@@ -2494,7 +2494,7 @@
       "animation": "Añadir animaciones",
       "notes": "Añadir notas del orador",
       "video": "Convertir en vídeo",
-      "videoPrompt": "Convierte este PPTX en un vídeo narrado. Usa el idioma que indiqué para la narración o, si no indiqué ninguno, el de nuestra conversación hasta ahora. Busca un guion adecuado en las notas del orador y en este chat. Si lo encuentras, úsalo para narrar y sincroniza cada diapositiva con la voz. Si no, pregúntame si quiero que redactes un guion por diapositivas y espera a que lo apruebe antes de crear el vídeo."
+      "videoPrompt": "Convierte este PPTX en un vídeo narrado. No generes subtítulos a menos que te lo pida expresamente. Usa el idioma que indiqué para la narración o, si no indiqué ninguno, el de nuestra conversación hasta ahora. Busca un guion adecuado en las notas del orador y en este chat. Si lo encuentras, úsalo para narrar y sincroniza cada diapositiva con la voz. Si no, pregúntame si quiero que redactes un guion por diapositivas y espera a que lo apruebe antes de crear el vídeo."
     },
     "promptDocumentTitle": "Prompt",
     "queue": {
@@ -3082,6 +3082,7 @@
       "pathPlaceholder": "~/Downloads/project",
       "permissionDenied": "Permiso denegado para esta carpeta.",
       "retry": "Reintentar",
+      "searchComputers": "Buscar equipos…",
       "updateDesktopToBrowse": "Actualiza Okou Desktop para explorar carpetas.",
       "upOneLevel": "Carpeta superior"
     }
@@ -5174,7 +5175,6 @@
     "back": "Back",
     "clearLocalFolder": "Quitar carpeta",
     "close": "Close",
-    "cloud": "Nube",
     "collapse": "Contraer",
     "confirmDeleteThreads": "Permanently delete",
     "create": "Create Project",
@@ -5226,6 +5226,7 @@
     "search": "Search projects…",
     "searchLocation": "Buscar proyectos, dispositivos o carpetas",
     "selectFolder": "Seleccionar carpeta",
+    "selectNamedFolder": "Seleccionar «{{name}}»",
     "selectProject": "Seleccionar proyecto",
     "showPath": "Mostrar ruta completa",
     "threadsChanged": "The threads in this Project have changed. Review the updated list and confirm again.",

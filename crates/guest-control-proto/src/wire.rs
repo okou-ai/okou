@@ -137,6 +137,10 @@ pub const MSG_RUN_ACTIVITY_SNAPSHOT_RESULT: u8 = 0x29;
 /// Host-to-guest pipelined follow-up storage manifest request (`[4B after_seq][storage_manifest]`).
 pub const MSG_GUEST_STORAGE_MANIFEST_NEXT: u8 = 0x2A;
 
+/// Host-to-guest pipelined follow-up storage manifest request opting into bounded Guest
+/// concurrency when disjoint from its predecessor (`[4B after_seq][storage_manifest]`).
+pub const MSG_GUEST_STORAGE_MANIFEST_CONCURRENT: u8 = 0x2B;
+
 /// Guest-to-host protocol error response.
 pub const MSG_ERROR: u8 = 0xFF;
 

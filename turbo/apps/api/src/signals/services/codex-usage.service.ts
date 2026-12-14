@@ -137,7 +137,9 @@ interface CodexUsageRequestError extends Error {
   readonly status: number;
 }
 
-function createCodexUsageRequestError(status: number): CodexUsageRequestError {
+export function createCodexUsageRequestError(
+  status: number,
+): CodexUsageRequestError {
   const err = new Error(`Codex usage request failed with status ${status}`);
   err.name = "CodexUsageRequestError";
   return Object.assign(err, { status }) as CodexUsageRequestError;
