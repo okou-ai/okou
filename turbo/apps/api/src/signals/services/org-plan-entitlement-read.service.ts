@@ -41,16 +41,21 @@ export function orgPlanCapabilitySelection() {
 
 export const ORG_PLAN_CAPABILITY_SELECTION = orgPlanCapabilitySelection();
 
+export function isInvoiceGrantStatus(status: string | null): boolean {
+  return status === "invoice_grant" || status === "atom_grant";
+}
+
 export function runtimeStatusForEntitlement(
   status: string,
 ): OrgPlanCapabilities["status"] {
+  if (isInvoiceGrantStatus(status)) {
+    return "active";
+  }
   switch (status) {
     case "active":
     case "trialing":
     case "past_due":
     case "unpaid":
-    case "invoice_grant":
-    case "atom_grant":
     case "manual_active": {
       return "active";
     }

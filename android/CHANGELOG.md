@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.144.0](https://github.com/okou-ai/okou/compare/android-v0.143.0...android-v0.144.0) (2026-12-14)
+
+
+### Features
+
+* parse and display claude model-scoped weekly subscription usage ([#56286](https://github.com/okou-ai/okou/issues/56286)) ([3101410](https://github.com/okou-ai/okou/commit/31014100a8e8974885de46bb94495c190e2034de))
+
+
+### Refactoring
+
+* **android:** make conversation history and artifact catalog state key-addressed ([#56143](https://github.com/okou-ai/okou/issues/56143)) ([63411bb](https://github.com/okou-ai/okou/commit/63411bbd6db09f55a9db4f45f3840dcb3f5cdcb9))
+
 ## [0.143.0](https://github.com/okou-ai/okou/compare/android-v0.142.0...android-v0.143.0) (2026-12-14)
 
 

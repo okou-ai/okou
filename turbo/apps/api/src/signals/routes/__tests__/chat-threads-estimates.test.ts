@@ -80,6 +80,17 @@ describe("chat thread run estimates", () => {
     return actor;
   }
 
+  async function enableEstimates(actor: ApiTestUser) {
+    if (!actor.orgId) {
+      throw new Error("Expected the actor's workspace");
+    }
+    await updateFeatureSwitchesForUser(
+      context,
+      { userId: actor.userId, orgId: actor.orgId, orgRole: actor.orgRole },
+      { [FeatureSwitchKey.RunEstimate]: true },
+    );
+  }
+
   function readEstimates(
     actor: ApiTestUser,
     threadId: string,
@@ -103,14 +114,7 @@ describe("chat thread run estimates", () => {
         images: 1,
       });
       const actor = await autoActor();
-      if (!actor.orgId) {
-        throw new Error("Expected the actor's workspace");
-      }
-      await updateFeatureSwitchesForUser(
-        context,
-        { userId: actor.userId, orgId: actor.orgId, orgRole: actor.orgRole },
-        { [FeatureSwitchKey.RunEstimate]: true },
-      );
+      await enableEstimates(actor);
 
       const prompt =
         "Make a 10-13 slide deck about rooftop solar and generate one illustration";
@@ -129,7 +133,7 @@ describe("chat thread run estimates", () => {
             pages: 12,
             images: 1,
             estimatedSeconds: 540,
-            estimatedCredits: 157,
+            estimatedCredits: 116,
           },
         ],
       });
@@ -162,7 +166,65 @@ describe("chat thread run estimates", () => {
       prompt: "Draw a watercolor fox",
       images: 1,
       estimatedSeconds: 150,
+      estimatedCredits: 226,
+    },
+    {
+      classification: { kind: "image", imageShape: "non-square" },
+      imageModel: "gpt-image-2",
+      prompt: "Draw a 16:9 watercolor fox",
+      images: 1,
+      estimatedSeconds: 150,
+      estimatedCredits: 416,
+    },
+    {
+      classification: { kind: "image", imageQuality: "medium" },
+      imageModel: "gpt-image-2",
+      prompt: "Draw a medium quality watercolor fox",
+      images: 1,
+      estimatedSeconds: 150,
       estimatedCredits: 68,
+    },
+    {
+      classification: {
+        kind: "image",
+        count: 3,
+        imageQuality: "low",
+        imageSize: "1024x1024",
+      },
+      imageModel: "gpt-image-2",
+      prompt: "Draw three low quality 1024x1024 sketches",
+      images: 3,
+      estimatedSeconds: 450,
+      estimatedCredits: 33,
+    },
+    {
+      classification: { kind: "image" },
+      imageModel: "google/gemini-nano-banana-3",
+      prompt: "Draw a watercolor fox",
+      images: 1,
+      estimatedSeconds: 150,
+      estimatedCredits: 93,
+    },
+    {
+      classification: { kind: "image" },
+      imageModel: "gpt-image-2.5-sunburst",
+      prompt: "Draw a lighthouse",
+      images: 1,
+      estimatedSeconds: 150,
+      estimatedCredits: 23,
+    },
+    {
+      classification: {
+        kind: "website",
+        images: 1,
+        imageQuality: "high",
+        imageShape: "square",
+      },
+      imageModel: "gpt-image-2",
+      prompt: "Build a website with a high quality square illustration",
+      images: 1,
+      estimatedSeconds: 540,
+      estimatedCredits: 331,
     },
     {
       classification: {
@@ -206,7 +268,7 @@ describe("chat thread run estimates", () => {
       prompt: "Create a portfolio website and generate three images",
       images: 3,
       estimatedSeconds: 540,
-      estimatedCredits: 246,
+      estimatedCredits: 345,
     },
     {
       classification: { kind: "document", images: 1 },
@@ -238,14 +300,7 @@ describe("chat thread run estimates", () => {
     }) => {
       mockClassifier(classification);
       const actor = await autoActor();
-      if (!actor.orgId) {
-        throw new Error("Expected the actor's workspace");
-      }
-      await updateFeatureSwitchesForUser(
-        context,
-        { userId: actor.userId, orgId: actor.orgId, orgRole: actor.orgRole },
-        { [FeatureSwitchKey.RunEstimate]: true },
-      );
+      await enableEstimates(actor);
 
       const run = await fixture.sendChatRun(actor, {
         prompt,
@@ -284,14 +339,7 @@ describe("chat thread run estimates", () => {
     async () => {
       mockClassifier({ kind: "document", slidesMin: 500, images: -2 });
       const actor = await autoActor();
-      if (!actor.orgId) {
-        throw new Error("Expected the actor's workspace");
-      }
-      await updateFeatureSwitchesForUser(
-        context,
-        { userId: actor.userId, orgId: actor.orgId, orgRole: actor.orgRole },
-        { [FeatureSwitchKey.RunEstimate]: true },
-      );
+      await enableEstimates(actor);
 
       const run = await fixture.sendChatRun(actor, {
         prompt: "Write a 500-page handbook",
@@ -339,6 +387,127 @@ describe("chat thread run estimates", () => {
   );
 
   it.each([
+    {
+      followUp: "continue",
+      classification: { kind: "image" },
+      expected: [{ kind: "image", images: 1 }],
+    },
+    {
+      followUp: "继续，改成三张",
+      classification: { kind: "image", count: 3 },
+      expected: [{ kind: "image", images: 3 }],
+    },
+    {
+      followUp: "Why did it stop?",
+      classification: { kind: "none" },
+      expected: [],
+    },
+    {
+      followUp: "Build a website instead",
+      classification: { kind: "website" },
+      expected: [{ kind: "website", images: 0 }],
+    },
+  ])(
+    "chat-threads-estimates-006 separates the cancelled image request from the current request: $followUp",
+    async ({ followUp, classification, expected }) => {
+      const prompts = mockClassifier(classification);
+      const actor = await autoActor();
+      const original = await fixture.sendChatRun(actor, {
+        model: null,
+        prompt: "create a dog",
+        userMessage: {
+          version: 1,
+          parts: [
+            { type: "additional_info", text: "Create an image." },
+            { type: "text", text: "create a dog" },
+          ],
+        },
+      });
+      const { sandboxHeaders } = await fixture.runExecution(original.runId);
+      await fixture.cancelChatRun(actor, original.runId, sandboxHeaders);
+
+      // The interrupted run need not have had an estimate of its own.
+      await enableEstimates(actor);
+      const next = await fixture.sendChatRun(actor, {
+        threadId: original.threadId,
+        model: null,
+        prompt: followUp,
+      });
+      expect(prompts).toStrictEqual([
+        JSON.stringify({
+          incompleteRequests: ["Create an image.\n\ncreate a dog"],
+          currentRequest: followUp,
+        }),
+      ]);
+      const read = await accept(
+        readEstimates(actor, next.threadId, [original.runId, next.runId]),
+        [200],
+      );
+      expect(read.body.runs).toMatchObject(expected);
+    },
+  );
+
+  it("chat-threads-estimates-007 keeps the latest changes ahead of long history and excludes assistant replies", async () => {
+    const prompts = mockClassifier({ kind: "presentation", slidesMin: 15 });
+    const actor = await autoActor();
+    const brief = "Make a 10-slide deck about " + "solar energy ".repeat(400);
+    const first = await fixture.sendChatRun(actor, {
+      prompt: brief,
+      model: null,
+    });
+    const { sandboxHeaders } = await fixture.runExecution(first.runId);
+    await fixture.webhooks.requestAgentEvents(
+      {
+        runId: first.runId,
+        events: [
+          {
+            type: "assistant",
+            sequenceNumber: 0,
+            message: {
+              content: [{ type: "text", text: "I suggest 20 slides." }],
+            },
+          },
+        ],
+      },
+      sandboxHeaders,
+      [200],
+    );
+    await fixture.failChatRun(first.runId, sandboxHeaders, "Interrupted");
+    await flushWaitUntilForTest();
+
+    const revision = "Continue with 15 slides";
+    const second = await fixture.sendChatRun(actor, {
+      threadId: first.threadId,
+      model: null,
+      prompt: revision,
+    });
+    await fixture.cancelAndCompleteChatRun(actor, second.runId);
+    await enableEstimates(actor);
+    const currentRequest = "Try again";
+    const next = await fixture.sendChatRun(actor, {
+      threadId: first.threadId,
+      model: null,
+      prompt: currentRequest,
+    });
+    expect(prompts).toStrictEqual([
+      JSON.stringify({
+        incompleteRequests: [
+          brief.slice(0, 4000 - currentRequest.length - revision.length),
+          revision,
+        ],
+        currentRequest,
+      }),
+    ]);
+    const read = await accept(
+      readEstimates(actor, next.threadId, [next.runId]),
+      [200],
+    );
+    expect(read.body.runs).toMatchObject([
+      { runId: next.runId, kind: "presentation", pages: 15 },
+    ]);
+  });
+
+  it.each([
     { scenario: "uses an unmodified run", steer: false, samples: 1 },
     { scenario: "excludes a steered run", steer: true, samples: 0 },
   ])(
@@ -363,14 +532,7 @@ describe("chat thread run estimates", () => {
       mockNow(midnight - 60_000);
       mockClassifier({ kind: "website", images: 3 });
       const actor = await autoActor();
-      if (!actor.orgId) {
-        throw new Error("Expected the actor's workspace");
-      }
-      await updateFeatureSwitchesForUser(
-        context,
-        { userId: actor.userId, orgId: actor.orgId, orgRole: actor.orgRole },
-        { [FeatureSwitchKey.RunEstimate]: true },
-      );
+      await enableEstimates(actor);
       const run = await fixture.sendChatRun(actor, {
         prompt: "Build a portfolio site and generate three images",
         model: null,
@@ -380,7 +542,7 @@ describe("chat thread run estimates", () => {
         [200],
       );
       expect(initial.body.runs).toMatchObject([
-        { estimatedSeconds: 540, estimatedCredits: 279 },
+        { estimatedSeconds: 540, estimatedCredits: 156 },
       ]);
       const { execution, sandboxHeaders } = await fixture.runExecution(
         run.runId,

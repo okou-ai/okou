@@ -168,12 +168,14 @@ function localizedModelAvailability(message: string): string | undefined {
           .title;
       });
     }
-    case "Concurrent run limit reached": {
+    case "Concurrent run limit reached":
+    case "All cloud computers are busy": {
       return i18n.t(($) => {
         return $.activity.detail.errorGuidance.concurrentRunLimitReached.title;
       });
     }
-    case "Wait for your current run to complete before starting a new one.": {
+    case "Wait for your current run to complete before starting a new one.":
+    case "Wait for a cloud computer to become available, then try again.": {
       return i18n.t(($) => {
         return $.activity.detail.errorGuidance.concurrentRunLimitReached
           .guidance;

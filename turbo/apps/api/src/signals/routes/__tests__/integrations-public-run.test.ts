@@ -941,9 +941,7 @@ describe("Slack and Telegram conversations through provider entry points", () =>
         expect.objectContaining({
           channel: waiting.channel,
           thread_ts: waiting.ts,
-          text: expect.stringContaining(
-            "The workspace has reached its concurrent run limit",
-          ),
+          text: expect.stringContaining("All cloud computers are busy"),
         }),
       );
       const events = await threadEvents(inbox.owner.actor);

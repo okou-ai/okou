@@ -803,8 +803,28 @@ function QueueDrawerContent() {
   );
 }
 
-export function QueueDrawer() {
+function QueueDrawerHeader() {
   const { t } = useTranslation();
+  const queue = useLastLoadable(queueData$);
+  const busy =
+    queue.state === "hasData" && queue.data.concurrency.available <= 0;
+  return (
+    <SheetHeader className="shrink-0">
+      <SheetTitle>
+        {t(($) => {
+          return busy ? $.queue.title : $.queue.usageTitle;
+        })}
+      </SheetTitle>
+      <SheetDescription>
+        {t(($) => {
+          return busy ? $.queue.description : $.queue.usageDescription;
+        })}
+      </SheetDescription>
+    </SheetHeader>
+  );
+}
+
+export function QueueDrawer() {
   const open = useGet(queueDrawerOpen$);
   const setOpen = useSet(setQueueDrawerOpen$);
 
@@ -823,18 +843,7 @@ export function QueueDrawer() {
           className="w-[400px] max-w-full sm:max-w-[400px] flex flex-col"
           initialFocus={false}
         >
-          <SheetHeader className="shrink-0">
-            <SheetTitle>
-              {t(($) => {
-                return $.queue.title;
-              })}
-            </SheetTitle>
-            <SheetDescription>
-              {t(($) => {
-                return $.queue.description;
-              })}
-            </SheetDescription>
-          </SheetHeader>
+          <QueueDrawerHeader />
 
           {/* The list scrolls to the sheet's own padding edges so its scrollbar
             sits at the edge, then re-applies that padding inside itself. The

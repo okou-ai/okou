@@ -87,10 +87,11 @@ private val imageCorner = 12.dp
 @Composable
 internal fun InlineArtifactImages.visibleImageState(
     request: InlineImageRequest,
+    fetch: Boolean = true,
 ): InlineImageState? {
     val interactive = LocalDestinationInteractive.current
-    return remember(this, request, interactive) {
-            if (interactive) observe(request) else observeCached(request)
+    return remember(this, request, interactive, fetch) {
+            if (interactive && fetch) observe(request) else observeCached(request)
         }
         .collectAsStateWithLifecycle(initialValue = get(request))
         .value

@@ -5,6 +5,7 @@ import {
   Popover,
   PopoverTrigger,
   PopoverContent,
+  Skeleton,
 } from "@okouai/ui";
 import { useGet, useSet, useLastLoadable } from "ccstate-react";
 import { useTranslation } from "react-i18next";
@@ -117,6 +118,40 @@ function UsageRows({
   );
 }
 
+function UsageSkeleton() {
+  const { t } = useTranslation();
+  return (
+    <div
+      role="status"
+      aria-label={t(($) => {
+        return $.settings.shared.loading;
+      })}
+      className="space-y-1.5"
+    >
+      <div className="mb-2.5 space-y-1 border-b pb-2.5">
+        <div className="flex h-4 items-center justify-between">
+          <Skeleton className="h-2.5 w-14" />
+          <Skeleton className="h-2.5 w-12" />
+        </div>
+        <Skeleton className="aspect-[4/1] w-full" />
+        <div className="flex h-4 items-center justify-between">
+          <Skeleton className="h-2.5 w-10" />
+          <Skeleton className="h-2.5 w-16" />
+          <Skeleton className="h-2.5 w-6" />
+        </div>
+      </div>
+      {["w-20", "w-24", "w-16", "w-28", "w-14"].map((width) => {
+        return (
+          <div key={width} className="flex h-5 items-center justify-between">
+            <Skeleton className={cn("h-3", width)} />
+            <Skeleton className="h-3 w-12" />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function LiveUsage({
   diagnostics,
 }: {
@@ -124,19 +159,13 @@ function LiveUsage({
 }) {
   const { t } = useTranslation();
   const frame = useLastLoadable(diagnostics.frame$);
-  if (frame.state === "loading") {
-    return (
-      <span role="status">
-        {t(($) => {
-          return $.settings.shared.loading;
-        })}
-      </span>
-    );
-  }
   if (frame.state === "hasData" && frame.data === undefined) {
     return null;
   }
-  if (frame.state === "hasError" || !frame.data?.liveRates) {
+  if (
+    frame.state === "hasError" ||
+    (frame.state === "hasData" && frame.data === null)
+  ) {
     return (
       <span className="text-muted-foreground">
         {t(($) => {
@@ -144,6 +173,10 @@ function LiveUsage({
         })}
       </span>
     );
+  }
+  // The stream can send cached usage before the first live speed sample.
+  if (frame.state === "loading" || !frame.data?.liveRates) {
+    return <UsageSkeleton />;
   }
   return (
     <UsageRows

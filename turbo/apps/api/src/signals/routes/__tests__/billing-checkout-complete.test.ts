@@ -11,12 +11,14 @@ import { describe, expect, it } from "vitest";
 import { apiTestEnvironment } from "../../../__tests__/test-environment";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { mockOptionalEnv } from "../../../lib/env";
+import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { billingCheckoutRoutes } from "../billing-checkout";
 import { billingStatusRoutes } from "../billing-status";
 import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
 import { webhooksStripeRoutes } from "../webhooks-stripe";
+import { createBddApi } from "./helpers/api-bdd";
+import { grantInvoice, teamPrice } from "./helpers/stripe-invoice-grants";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -49,6 +51,7 @@ function setup() {
     id: admin.orgId,
     slug: `billing-${admin.orgId.slice(-8)}`,
     name: "Checkout Complete Org",
+    maxAllowedMemberships: 3,
     createdBy: admin.userId,
     createdAt: now(),
   });
@@ -159,7 +162,7 @@ function setup() {
     ]);
     context.mocks.stripe.prices.retrieve.mockImplementation((id: unknown) => {
       const pack = typeof id === "string" ? packs.get(id) : undefined;
-      const [usd, bonusCredits] = pack ?? [0, 0];
+      const [usd, bonusCredits] = pack ?? [20, 0];
       return Promise.resolve({
         id,
         active: true,
@@ -451,6 +454,22 @@ describe("POST /api/billing/checkout/complete", () => {
   });
 
   it("billing-checkout-complete-002 grants a paid usage pack checkout once even when the webhook arrives later", async () => {
+    const status = await settleUsagePackCheckout(
+      "pro",
+      USAGE_PACK_PLAN_PRO_PRICE,
+    );
+    expect(status.tier).toBe("pro");
+  });
+
+  it("settles a gifted Team workspace's paid Team checkout once before the webhook arrives", async () => {
+    const status = await settleUsagePackCheckout(
+      "team",
+      apiTestEnvironment.OKOU_PRICE_USAGE_PACK_PLAN_TEAM,
+    );
+    expect(status.tier).toBe("team");
+  });
+
+  async function settleUsagePackCheckout(tier: "team" | "pro", price: string) {
     mockNow(Date.parse("2026-03-02T00:00:00.000Z"));
     const api = setup();
     api.mockUsagePackCatalog();
@@ -473,6 +492,31 @@ describe("POST /api/billing/checkout/complete", () => {
     context.mocks.stripe.customers.create.mockResolvedValueOnce({
       id: customerId,
     });
+    if (tier === "team") {
+      const bdd = createBddApi(context);
+      await bdd.bootstrapLimitedFreeOnboarding(bdd.user(api.admin));
+      mockEnv("OKOU_PRICE_PLAN_GRANT_TEAM", teamPrice);
+      context.mocks.stripe.subscriptions.list.mockResolvedValue({
+        data: [],
+        has_more: false,
+      });
+      const grant = grantInvoice(customerId, teamPrice, 1, {
+        orgId: api.admin.orgId,
+        planExpiresAt: new Date(now() + 7 * 86_400_000).toISOString(),
+      });
+      await accept(
+        api.deliverStripeEvent({
+          type: "invoice.paid",
+          data: { object: grant },
+        }),
+        [200],
+      );
+      await expect(api.readStatus()).resolves.toMatchObject({
+        tier: "team",
+        hasSubscription: false,
+      });
+    }
+    const before = await api.readCredits();
     let checkoutMetadata: Record<string, unknown> = {};
     context.mocks.stripe.checkout.sessions.create.mockImplementationOnce(
       (input: unknown) => {
@@ -493,7 +537,7 @@ describe("POST /api/billing/checkout/complete", () => {
       api.usagePackCheckout.create({
         headers,
         body: {
-          tier: "pro",
+          tier,
           memberUsagePacks: [{ memberId: api.admin.userId, usagePackUsd: 20 }],
           successUrl: `${APP_ORIGIN}/billing?billing=success`,
           cancelUrl: `${APP_ORIGIN}/billing?billing=canceled`,
@@ -505,7 +549,7 @@ describe("POST /api/billing/checkout/complete", () => {
     const shape: SubscriptionShape = {
       subscriptionId: `sub_${randomUUID().slice(0, 8)}`,
       customerId,
-      prices: [USAGE_PACK_20_PRICE, USAGE_PACK_PLAN_PRO_PRICE],
+      prices: [USAGE_PACK_20_PRICE, price],
       periodEnd: seconds(now()) + 30 * 86_400,
       metadata: checkoutMetadata,
     };
@@ -522,7 +566,14 @@ describe("POST /api/billing/checkout/complete", () => {
 
     const pending = await accept(api.complete(sessionId), [200]);
     expect(pending.body).toStrictEqual({ completed: false });
-    expect((await api.readStatus()).tier).not.toBe("pro");
+    if (tier === "team") {
+      await expect(api.readStatus()).resolves.toMatchObject({
+        tier,
+        hasSubscription: false,
+      });
+    } else {
+      expect((await api.readStatus()).tier).not.toBe("pro");
+    }
 
     context.mocks.stripe.subscriptions.retrieve.mockResolvedValue(
       stripeSubscription(shape, paidInvoice),
@@ -538,7 +589,6 @@ describe("POST /api/billing/checkout/complete", () => {
 
     const reconciled = await api.readStatus();
     expect(reconciled).toMatchObject({
-      tier: "pro",
       subscriptionStatus: "active",
       hasSubscription: true,
       currentPeriodEnd: new Date(shape.periodEnd * 1000).toISOString(),
@@ -546,11 +596,13 @@ describe("POST /api/billing/checkout/complete", () => {
     const reconciledCredits = await api.readCredits();
     expect(reconciledCredits).toMatchObject({
       hasUsagePack: true,
-      totalCredits: 20_400,
+      totalCredits: before.totalCredits + 20_400,
       purchasedCredits: 20_000,
-      bonusCredits: 400,
+      bonusCredits: before.bonusCredits + 400,
     });
-    expect(reconciledCredits.creditGrants).toHaveLength(2);
+    expect(reconciledCredits.creditGrants).toHaveLength(
+      before.creditGrants.length + 2,
+    );
 
     await accept(
       api.deliverStripeEvent({
@@ -562,5 +614,6 @@ describe("POST /api/billing/checkout/complete", () => {
 
     await expect(api.readStatus()).resolves.toStrictEqual(reconciled);
     await expect(api.readCredits()).resolves.toStrictEqual(reconciledCredits);
-  });
+    return reconciled;
+  }
 });

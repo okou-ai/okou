@@ -9,8 +9,8 @@
     "detail": {
       "errorGuidance": {
         "concurrentRunLimitReached": {
-          "guidance": "Warten Sie, bis Ihre aktuelle Ausführung abgeschlossen ist, bevor Sie eine neue starten.",
-          "title": "Das Limit für die gleichzeitige Ausführung wurde erreicht"
+          "guidance": "Versuchen Sie es erneut, sobald ein Cloud-Computer frei ist.",
+          "title": "Alle Cloud-Computer sind belegt"
         },
         "paidPlanRequired": {
           "title": "Bezahlter Plan erforderlich"
@@ -790,47 +790,47 @@
     },
     "concurrency": {
       "activeUntil": "Aktiv bis {{date}}",
-      "addSlots": "Slots hinzufügen",
+      "addSlots": "Cloud-Computer hinzufügen",
       "billedMonthly": "Wird monatlich abgerechnet",
       "buyAmount": "Kaufen Sie {{amount}}",
-      "buyButton": "Parallelität kaufen",
-      "buyTitle": "Kaufen Sie Parallelität",
-      "cancelDescription": "Dadurch wird die Verlängerung am Ende des aktuellen Abrechnungszeitraums gestoppt. Bestehende Slots bleiben bis dahin aktiv.",
+      "buyButton": "Cloud-Computer hinzufügen",
+      "buyTitle": "Cloud-Computer hinzufügen",
+      "cancelDescription": "Dadurch wird die Verlängerung am Ende des aktuellen Abrechnungszeitraums gestoppt. Bestehende Cloud-Computer bleiben bis dahin aktiv.",
       "cancelEntireOption": "Gesamtes Abonnement kündigen",
       "cancellationScheduled": "Stornierung geplant",
       "changeButton": "Ändern",
       "changeQuantityOptionDescription": "Erhöhungen gelten sofort. Reduzierungen beginnen am nächsten Abrechnungstag.",
-      "changeTitle": "Parallelität ändern",
-      "concurrentRun_one": "{{value}} gleichzeitige Ausführung",
-      "concurrentRun_other": "{{value}} gleichzeitige Ausführungen",
-      "decreaseAria": "Verringern Sie die zusätzliche Parallelitätsmenge",
+      "changeTitle": "Cloud-Computer verwalten",
+      "concurrentRun_one": "{{value}} Cloud-Computer",
+      "concurrentRun_other": "{{value}} Cloud-Computer",
+      "decreaseAria": "Anzahl der Cloud-Computer verringern",
       "dueNow": "Jetzt fällig",
       "dueToday": "Heute fällig",
-      "emptyDescription": "Kaufen Sie zusätzliche gleichzeitige Ausführungen für diesen Arbeitsbereich.",
-      "emptyTitle": "Keine Parallelitätsabonnements",
+      "emptyDescription": "Fügen Sie diesem Arbeitsbereich Cloud-Computer mit monatlicher Abrechnung hinzu.",
+      "emptyTitle": "Keine Cloud-Computer-Abos",
       "includedWithPlan": "in Ihrem Tarif enthalten",
-      "increaseAria": "Erhöhen Sie die zusätzliche Parallelitätsmenge",
+      "increaseAria": "Anzahl der Cloud-Computer erhöhen",
       "monthlyTotal": "Monatlicher Gesamtbetrag",
       "paidAddOn": "kostenpflichtiges Add-on",
-      "payAndAddSlots": "Bezahlen und Slots hinzufügen",
+      "payAndAddSlots": "Bezahlen und Cloud-Computer hinzufügen",
       "payAndUpdate": "Bezahlen und aktualisieren",
-      "restoreConcurrency": "Parallelität wiederherstellen",
-      "restoreQuantityDescription": "Dadurch wird die Verlängerung Ihrer kostenpflichtigen Parallelität ({{quantity}}) wiederhergestellt. Ihr Plan ändert sich nicht.",
+      "restoreConcurrency": "Cloud-Computer wiederherstellen",
+      "restoreQuantityDescription": "Dadurch wird die Verlängerung Ihrer gebuchten Cloud-Computer ({{quantity}}) wiederhergestellt. Ihr Plan ändert sich nicht.",
       "restoreTeamPlan": "Team-Plan wiederherstellen",
-      "restoreTitle": "Parallelitätsabonnement wiederherstellen?",
+      "restoreTitle": "Cloud-Computer-Abo wiederherstellen?",
       "reviewChange": "Änderung prüfen",
       "reviewDescription": "Prüfen Sie den jetzt fälligen Betrag und Ihr aktualisiertes Monatsabonnement.",
       "reviewPurchase": "Kauf prüfen",
-      "reviewPurchaseTitle": "Kauf von Parallelitäts-Slots prüfen",
-      "reviewTitle": "Änderung der Parallelität prüfen",
+      "reviewPurchaseTitle": "Kauf von Cloud-Computern prüfen",
+      "reviewTitle": "Änderung der Anzahl der Cloud-Computer prüfen",
       "scheduleChange": "Änderung planen",
       "scheduledChange": "Änderung auf {{quantity}} am {{date}}",
-      "scheduledReviewDescription": "Ihre aktuellen Slots bleiben bis zum Ende dieses Abrechnungszeitraums aktiv. Die niedrigere Anzahl gilt ab der Verlängerung, ohne Rückerstattung oder Kontogutschrift.",
-      "slot_one": "{{value}} Slot",
-      "slot_other": "{{value}} Slots",
-      "slots": "Slots",
-      "title": "Parallelität",
-      "updateSlots": "Slots aktualisieren"
+      "scheduledReviewDescription": "Ihre aktuellen Cloud-Computer bleiben bis zum Ende dieses Abrechnungszeitraums aktiv. Die niedrigere Anzahl gilt ab der Verlängerung, ohne Rückerstattung oder Kontogutschrift.",
+      "slot_one": "{{value}} Cloud-Computer",
+      "slot_other": "{{value}} Cloud-Computer",
+      "slots": "Cloud-Computer",
+      "title": "Cloud-Computer",
+      "updateSlots": "Cloud-Computer aktualisieren"
     },
     "credits": {
       "amount": "Betrag",
@@ -853,8 +853,8 @@
     "downgrade": {
       "cancelSubscription": "Abo kündigen",
       "chooseTarget": "Wählen Sie den Plan aus, auf den Sie ein Downgrade durchführen möchten.",
-      "concurrencyEndsDate": "Ihre kostenpflichtige Parallelität ({{quantity}}) bleibt bis zum {{date}} aktiv und endet dann zusammen mit Ihrem Team-Plan. Alle bis dahin hinzugefügten Slots enden am selben Datum.",
-      "concurrencyEndsPeriod": "Ihre kostenpflichtige Parallelität ({{quantity}}) bleibt bis zum Ende des Abrechnungszeitraums aktiv und endet dann zusammen mit Ihrem Team-Plan. Alle bis dahin hinzugefügten Slots enden zum selben Zeitpunkt.",
+      "concurrencyEndsDate": "Ihre gebuchten Cloud-Computer ({{quantity}}) bleiben bis zum {{date}} aktiv und enden dann zusammen mit Ihrem Team-Plan. Alle bis dahin hinzugefügten Cloud-Computer enden am selben Datum.",
+      "concurrencyEndsPeriod": "Ihre gebuchten Cloud-Computer ({{quantity}}) bleiben bis zum Ende des Abrechnungszeitraums aktiv und enden dann zusammen mit Ihrem Team-Plan. Alle bis dahin hinzugefügten Cloud-Computer enden zum selben Zeitpunkt.",
       "confirmProCancellation": "Sind Sie sicher, dass Sie Ihren Pro-Plan kündigen möchten?",
       "confirmTarget": "Downgrade auf {{plan}}?",
       "inProgress": "Herabstufung...",
@@ -893,7 +893,7 @@
         "name": "Frei"
       },
       "highlights": {
-        "addOnConcurrency": "Mehr Kapazität hinzufügen",
+        "addOnConcurrency": "Cloud-Computer hinzufügen",
         "advancedTools": "Dutzende integrierte Profi-Tools",
         "appPermissions": "Gezielte, zeitlich begrenzte App-Zugriffe",
         "browserAndComputer": "Browser- und Computernutzung",
@@ -939,7 +939,7 @@
         "bonusCredits": "Bonus-Credits",
         "bonusIncluded": "inklusive {{credits}} Bonus",
         "choosePlan": "Plan auswählen",
-        "concurrentSlots": "Gleichzeitige Slots",
+        "concurrentSlots": "Cloud-Computer",
         "configurePackages": "Mitgliederpakete konfigurieren",
         "credits": "Credits",
         "currentMember": "Aktuelles Mitglied",
@@ -1006,13 +1006,13 @@
     "restore": {
       "cancellationDescription": "Dadurch wird die geplante Kündigung für Ihren {{plan}}-Plan rückgängig gemacht.",
       "cancellationDescriptionDate": "Dadurch wird die geplante Kündigung für Ihren {{plan}}-Plan rückgängig gemacht. Es wird am {{date}} erneuert.",
-      "concurrencyContinues": "Ihre kostenpflichtige Parallelität ({{quantity}}) bleibt aktiv und wird zusammen mit Ihrem Plan weiter verlängert.",
+      "concurrencyContinues": "Ihre gebuchten Cloud-Computer ({{quantity}}) bleiben aktiv und werden zusammen mit Ihrem Plan weiter verlängert.",
       "downgradeDescription": "Dadurch wird das geplante Downgrade auf {{target}} abgebrochen. Ihr {{plan}}-Plan wird weiterhin verlängert.",
       "inProgress": "Wiederherstellung...",
       "title": "{{plan}}-Plan wiederherstellen?"
     },
     "sidebar": {
-      "description": "Mehr Credits und gleichzeitige Ausführungen",
+      "description": "Mehr Credits und Cloud-Computer",
       "getPlan": "Holen Sie sich {{plan}}"
     },
     "toasts": {
@@ -1020,12 +1020,12 @@
       "cancellationScheduledDate": "Stornierung geplant. Ihr aktueller Plan bleibt bis {{date}} aktiv.",
       "cancellationScheduledPeriod": "Stornierung geplant. Ihr aktueller Plan bleibt bis zum Ende des Abrechnungszeitraums aktiv.",
       "checkoutCompleted": "{{plan}} Kasse abgeschlossen. Credits werden nach Begleichung der Rechnung gutgeschrieben.",
-      "concurrencyAdded": "Parallelität hinzugefügt. Ihre neuen Slots werden verfügbar, nachdem Stripe das Abonnement bestätigt hat.",
-      "concurrencyCanceled": "Parallelitätsabonnement gekündigt.",
-      "concurrencyCanceledDate": "Parallelitätsabonnement gekündigt. Slots bleiben bis {{date}} aktiv.",
-      "concurrencyChanged": "Änderung der Parallelität bestätigt. Ihre Slot-Anzahl wird aktualisiert, sobald Stripe die Änderung verarbeitet hat.",
-      "concurrencyReduced": "Die Reduzierung der Parallelität ist für den nächsten Abrechnungstag geplant.",
-      "concurrencyRestored": "Parallelitätsabonnement wiederhergestellt.",
+      "concurrencyAdded": "Cloud-Computer hinzugefügt. Ihre neuen Cloud-Computer werden verfügbar, nachdem Stripe das Abonnement bestätigt hat.",
+      "concurrencyCanceled": "Cloud-Computer-Abo gekündigt.",
+      "concurrencyCanceledDate": "Cloud-Computer-Abo gekündigt. Cloud-Computer bleiben bis {{date}} aktiv.",
+      "concurrencyChanged": "Änderung der Anzahl der Cloud-Computer bestätigt. Die Anzahl Ihrer Cloud-Computer wird aktualisiert, sobald Stripe die Änderung verarbeitet hat.",
+      "concurrencyReduced": "Die Reduzierung der Anzahl der Cloud-Computer ist für den nächsten Abrechnungstag geplant.",
+      "concurrencyRestored": "Cloud-Computer-Abo wiederhergestellt.",
       "creditPurchaseConfirmed": "Zahlung bestätigt. Die Credits werden angezeigt, sobald Stripe die Rechnung verarbeitet hat.",
       "creditsAdded": "Credits hinzugefügt. Sie können weiterhin mit {{assistantName}} chatten.",
       "downgradeScheduledDate": "Downgrade geplant. Ihr aktueller Plan bleibt bis {{date}} aktiv.",
@@ -4852,36 +4852,36 @@
     "untitledThread": "Untitled thread"
   },
   "queue": {
-    "concurrentRuns_one": "{{count}} gleichzeitige Ausführung",
-    "concurrentRuns_other": "{{count}} gleichzeitige Ausführungen",
-    "description": "Sehen Sie, wie viele gleichzeitige Ausführungen belegt sind, und führen Sie ein Upgrade durch, um das Warten zu vermeiden.",
+    "concurrentRuns_one": "{{count}} Cloud-Computer",
+    "concurrentRuns_other": "{{count}} Cloud-Computer",
+    "description": "Ihre Aufgabe ist in der Warteschlange und startet automatisch, sobald ein Cloud-Computer frei wird.",
     "perMonth": "/Monat",
     "pricePerMonth": "{{price}}/Monat",
     "purchase": {
       "addOn": "Hinzufügen Auf",
       "addsToLimit": "Erhöht Ihr aktuelles Limit",
       "appliedAfterCheckout": "Wird nach Abschluss des Bezahlvorgangs angewendet",
-      "buy": "Kaufen Sie {{price}}/Monat",
-      "decreaseQuantity": "Gleichzeitigkeitsmenge verringern",
-      "description": "Fügen Sie diesem Arbeitsbereich dedizierte gleichzeitige Ausführungen hinzu, die monatlich abgerechnet werden.",
-      "increaseQuantity": "Erhöhen Sie die Anzahl der gleichzeitigen Zugriffe",
+      "buy": "Hinzufügen · {{price}}/Monat",
+      "decreaseQuantity": "Anzahl der Cloud-Computer verringern",
+      "description": "Fügen Sie diesem Arbeitsbereich Cloud-Computer mit monatlicher Abrechnung hinzu.",
+      "increaseQuantity": "Anzahl der Cloud-Computer erhöhen",
       "quantity": "Menge",
-      "subscription_one": "Monatliches Abonnement für {{count}} Slot",
-      "subscription_other": "Monatliches Abonnement für {{count}} Slots",
-      "title": "Zusätzliche Parallelität"
+      "subscription_one": "{{count}} Cloud-Computer, monatliche Abrechnung",
+      "subscription_other": "{{count}} Cloud-Computer, monatliche Abrechnung",
+      "title": "Cloud-Computer hinzufügen"
     },
     "redirecting": "Weiterleitung...",
     "status": {
       "availableNow": "Jetzt verfügbar",
-      "inUse_one": "{{active}} von {{limit}} Slot belegt",
-      "inUse_other": "{{active}} von {{limit}} Slots belegt"
+      "inUse_one": "{{active}} von {{limit}} Cloud-Computer belegt",
+      "inUse_other": "{{active}} von {{limit}} Cloud-Computern belegt"
     },
     "tiers": {
       "free": "Frei",
       "pro": "Pro",
       "team": "Team"
     },
-    "title": "Deine Anfrage ist in der Warteschlange",
+    "title": "Alle Cloud-Computer sind belegt",
     "upgrade": {
       "action": "Upgrade auf {{plan}}",
       "features": {
@@ -4893,7 +4893,9 @@
       "proDescription": "Pro-Tarif mit einem Mitglieds-Nutzungspaket für {{price}}.",
       "recommended": "Empfohlen",
       "teamDescription": "Mit Team mehr Aufgaben parallel ausführen."
-    }
+    },
+    "usageDescription": "Jeder Cloud-Computer kann jeweils eine Aufgabe bearbeiten.",
+    "usageTitle": "Auslastung der Cloud-Computer"
   },
   "remoteAccessGuide": {
     "bannerTitle": "So nutzt du den Fernzugriff"
@@ -4935,12 +4937,11 @@
     "setupGuide": "VNC unter macOS oder Linux einrichten",
     "signInTo": "Bei {{name}} anmelden",
     "stats": "Verbindungsstatistik",
-    "title": "Remotedesktop",
+    "title": "Desktop",
     "unavailable": "Prüfe, ob die Bildschirmfreigabe aktiviert ist.",
     "unsupported": "Aktualisiere Okou Desktop für den Remotezugriff.",
     "upload": "Upload",
     "username": "Benutzername",
-    "view": "Desktop anzeigen",
     "watching": "Nur Ansicht"
   },
   "remoteDevices": {
@@ -4970,6 +4971,7 @@
     "deleteDescription": "Das Gerät und alle zugehörigen Verbindungen werden dauerhaft gelöscht.",
     "deleteDevice": "Gerät löschen",
     "deleteTitle": "{{device}} löschen?",
+    "devicePermissions": "Geräteberechtigungen",
     "empty": "Noch keine Remote-Geräte.",
     "fair": "Mittel",
     "fast": "Gut",
@@ -5016,7 +5018,7 @@
     "shared": "Geteilt",
     "shareDevice": "Computer teilen",
     "sharedWithMe": "Mit mir geteilt",
-    "sharingHelp": "Mitglieder können den Desktop über VNC sehen und steuern. Mitglieder können ihren Agenten erlauben, Befehle auszuführen, auf Dateien zuzugreifen und alle von diesem Computer erreichbaren TCP-Ports weiterzuleiten. Nur du verwaltest die Freigabe. Mitglieder können eine lokale Shell öffnen und bestehende Terminals ansehen, übernehmen oder beenden. Der Widerruf sperrt neue Zugriffe in allen Chats. Bestehende WebRTC-Verbindungen können offen bleiben.",
+    "sharingHelp": "Mitglieder können den Desktop sehen und steuern. Mitglieder können ihren Agenten erlauben, Befehle auszuführen, auf Dateien zuzugreifen und alle von diesem Computer erreichbaren TCP-Ports weiterzuleiten. Nur du verwaltest die Freigabe. Mitglieder können eine lokale Shell öffnen und bestehende Terminals ansehen, übernehmen oder beenden. Der Widerruf sperrt neue Zugriffe in allen Chats. Bestehende WebRTC-Verbindungen können offen bleiben.",
     "slow": "Hohe Latenz",
     "specificMembers": "Bestimmte Mitglieder",
     "title": "Remote-Geräte",
@@ -5034,7 +5036,6 @@
       "unavailable": "Ressourcen nicht verfügbar",
       "upload": "↑ Upload"
     },
-    "vnc": "VNC",
     "wholeOrganization": "Gesamte Organisation"
   },
   "runErrors": {

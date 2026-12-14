@@ -1372,123 +1372,86 @@ describe("POST /api/webhooks/gmail", () => {
     };
   }
 
-  it(
-    "webhooks-gmail-009 retries history pagination after rate limiting without losing or duplicating events",
-    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const mailbox = gmailAccount("ratelimit");
-      let pageTwoAvailable = false;
-      const watchHistoryIds = ["100"];
-      server.use(
-        http.post(`${GMAIL_API}/watch`, () => {
-          return HttpResponse.json({
-            historyId: watchHistoryIds.shift() ?? "100",
-            expiration: String(now() + 7 * 24 * 60 * 60 * 1000),
-          });
-        }),
-        http.get(`${GMAIL_API}/history`, ({ request }) => {
-          const pageToken = new URL(request.url).searchParams.get("pageToken");
-          if (pageToken === "page-2") {
-            if (!pageTwoAvailable) {
-              return HttpResponse.json(
-                { error: { code: 429, message: "Too Many Requests" } },
-                { status: 429 },
-              );
-            }
-            return HttpResponse.json({ history: [], historyId: "101" });
-          }
+  it("webhooks-gmail-009 acknowledges a rate-limited page and starts the next push past the dropped history", async () => {
+    const mailbox = gmailAccount("ratelimit");
+    const gmail = mockGmailApi(["100"]);
+    const { admin, runner } = await setupGmailRunMember([mailbox]);
+    await createNewMessageAutomation(admin);
+
+    server.use(
+      http.get(`${GMAIL_API}/history`, ({ request }) => {
+        const params = new URL(request.url).searchParams;
+        const start = params.get("startHistoryId") ?? "";
+        gmail.historyReads.push(start);
+        if (params.get("pageToken") === "page-2") {
+          return HttpResponse.json(
+            { error: { code: 429, message: "Too Many Requests" } },
+            { status: 429 },
+          );
+        }
+        if (start === "100") {
           return HttpResponse.json({
             history: [
               {
                 id: "101",
                 messagesAdded: [
-                  {
-                    message: {
-                      id: "msg-rate-1",
-                      threadId: "gmail-thread-rate-1",
-                      labelIds: ["INBOX"],
-                    },
-                  },
+                  { message: { id: "msg-dropped", labelIds: ["INBOX"] } },
                 ],
               },
             ],
             nextPageToken: "page-2",
-            historyId: "101",
           });
-        }),
-        http.get(`${GMAIL_API}/messages/msg-rate-1`, () => {
-          return HttpResponse.json(
-            gmailFullMessagePayload({
-              id: "msg-rate-1",
-              threadId: "gmail-thread-rate-1",
-              from: "Billing <billing@example.com>",
-              to: mailbox.email,
-              subject: "Rate limit retry test",
-              bodyText: "Retry body",
-            }),
-          );
-        }),
-      );
+        }
+        return HttpResponse.json({ history: [] });
+      }),
+    );
 
-      const { admin, runner } = await setupGmailRunMember([mailbox]);
-      const automation = await createNewMessageAutomation(admin);
-      if (!automation.chatThreadId) {
-        throw new Error("Expected automation chatThreadId");
-      }
+    const dropped = await accept(pushGmail(mailbox.email, "101"), [200]);
+    expect(dropped.body).toStrictEqual({
+      success: true,
+      watchStates: 1,
+      dispatched: 0,
+      duplicates: 0,
+    });
+    await accept(pushGmail(mailbox.email, "102"), [200]);
+    expect(gmail.historyReads).toStrictEqual(["100", "100", "101"]);
+    expect(runner.acceptedOrder).toHaveLength(0);
+  });
 
-      const rateLimited = await accept(pushGmail(mailbox.email, "101"), [503]);
-      expect(rateLimited.body).toStrictEqual({
-        error:
-          "Gmail history is temporarily unavailable; retry this notification",
-      });
-      const beforeRetry = await accept(
-        automationsApi.get({
-          headers: admin.authenticate(),
-          params: { id: automation.id },
-        }),
-        [200],
-      );
-      expect(beforeRetry.body.lastRunAt).toBeNull();
-      expect(runner.acceptedOrder).toHaveLength(0);
+  it("acknowledges a failed message read and keeps the cursor ahead of late notifications", async () => {
+    const mailbox = gmailAccount("invalid-message");
+    const gmail = mockGmailApi(["999"]);
+    const { admin, runner } = await setupGmailRunMember([mailbox]);
+    await createNewMessageAutomation(admin);
+    server.use(
+      http.get(
+        `${GMAIL_API}/history`,
+        () => {
+          return HttpResponse.json({
+            history: [
+              {
+                id: "1000",
+                messagesAdded: [
+                  { message: { id: "invalid", labelIds: ["INBOX"] } },
+                ],
+              },
+            ],
+          });
+        },
+        { once: true },
+      ),
+      http.get(`${GMAIL_API}/messages/invalid`, () => {
+        return HttpResponse.json({ payload: "invalid" });
+      }),
+    );
 
-      pageTwoAvailable = true;
-      const retried = await accept(pushGmail(mailbox.email, "101"), [200]);
-      await flushWaitUntilForTest();
-      expect(retried.body).toStrictEqual({
-        success: true,
-        watchStates: 1,
-        dispatched: 1,
-        duplicates: 0,
-      });
-      const eventsAfterRetry = await readProjectedChatEvents(context, {
-        threadId: automation.chatThreadId,
-        headers: admin.authenticate(),
-      });
-      const runsAfterRetry = eventsAfterRetry.filter((event) => {
-        return event.eventType === "input.prompt" && event.runId !== undefined;
-      });
-      expect(runsAfterRetry).toHaveLength(1);
-      expect(runner.acceptedOrder).toHaveLength(1);
-
-      const duplicate = await accept(pushGmail(mailbox.email, "101"), [200]);
-      await flushWaitUntilForTest();
-      expect(duplicate.body).toStrictEqual({
-        success: true,
-        watchStates: 1,
-        dispatched: 0,
-        duplicates: 1,
-      });
-      const eventsAfterDup = await readProjectedChatEvents(context, {
-        threadId: automation.chatThreadId,
-        headers: admin.authenticate(),
-      });
-      const runsAfterDup = eventsAfterDup.filter((event) => {
-        return event.eventType === "input.prompt" && event.runId !== undefined;
-      });
-      expect(runsAfterDup).toHaveLength(1);
-      expect(runner.acceptedOrder).toHaveLength(1);
-    },
-  );
+    const push = await accept(pushGmail(mailbox.email, "1000"), [200]);
+    expect(push.body.dispatched).toBe(0);
+    await accept(pushGmail(mailbox.email, "999"), [200]);
+    await accept(pushGmail(mailbox.email, "1001"), [200]);
+    expect(gmail.historyReads.at(-1)).toBe("1000");
+    expect(runner.acceptedOrder).toHaveLength(0);
+  });
 
   it(
     "webhooks-gmail-014 dispatches matching new inbound messages and de-duplicates retries",

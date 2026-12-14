@@ -13,13 +13,13 @@ interface RunEstimateRates {
 
 // Change this key when the formula or its fixed terms change. Older versions
 // stay attached to the predictions originally shown to users.
-export const RUN_ESTIMATE_BASELINE = "2026-12-14-v4";
+export const RUN_ESTIMATE_BASELINE = "2026-12-14-v5";
 
 export const INITIAL_RUN_ESTIMATE_RATES: Readonly<
   Record<RunEstimateWorkload["kind"], RunEstimateRates>
 > = {
   presentation: { secondsPerUnit: 40, creditsPerUnit: 7 },
-  image: { secondsPerUnit: 150, creditsPerUnit: 0 },
+  image: { secondsPerUnit: 150, creditsPerUnit: 15 },
   document: { secondsPerUnit: 300, creditsPerUnit: 100 },
   report: { secondsPerUnit: 420, creditsPerUnit: 110 },
   website: { secondsPerUnit: 480, creditsPerUnit: 120 },
@@ -30,21 +30,21 @@ function estimateTerms({ kind, pages, images }: RunEstimateWorkload) {
   if (!units) {
     throw new Error("An estimate requires a positive unit count");
   }
-  if (kind === "image") {
-    return { units, fixedSeconds: 0, fixedCredits: 15 };
-  }
   return {
-    units,
-    fixedSeconds: images > 0 ? 60 : 0,
+    timeUnits: units,
+    // Standalone images take time per image, but share one Okou model run.
+    creditUnits: kind === "image" ? 1 : units,
+    fixedSeconds: kind !== "image" && images > 0 ? 60 : 0,
     fixedCredits: kind === "presentation" ? 20 : 0,
   };
 }
 
 function predictBase(workload: RunEstimateWorkload, rates: RunEstimateRates) {
-  const { units, fixedSeconds, fixedCredits } = estimateTerms(workload);
+  const { timeUnits, creditUnits, fixedSeconds, fixedCredits } =
+    estimateTerms(workload);
   return {
-    estimatedSeconds: fixedSeconds + units * rates.secondsPerUnit,
-    baseCredits: fixedCredits + units * rates.creditsPerUnit,
+    estimatedSeconds: fixedSeconds + timeUnits * rates.secondsPerUnit,
+    baseCredits: fixedCredits + creditUnits * rates.creditsPerUnit,
   };
 }
 
@@ -61,12 +61,8 @@ export function predictRunEstimate(
 }
 
 /** Use the exact band shown in chat when scoring a held-out run. */
-export function runEstimateMinuteRange({
-  kind,
-  estimatedSeconds,
-}: Pick<ChatThreadRunEstimate, "kind" | "estimatedSeconds">) {
-  const minutes = estimatedSeconds / 60;
-  const center = kind === "image" ? minutes : Math.ceil(minutes);
+export function runEstimateMinuteRange(estimatedSeconds: number) {
+  const center = Math.ceil(estimatedSeconds / 60);
   return { low: center - 1, high: center + 1 };
 }
 
@@ -103,15 +99,10 @@ function score(samples: readonly RunEstimateSample[], rates: RunEstimateRates) {
     secondsError += Math.abs(
       prediction.estimatedSeconds - sample.actualSeconds,
     );
-    if (sample.kind !== "image") {
-      creditsError += Math.abs(
-        prediction.baseCredits - actualBaseCredits(sample),
-      );
-    }
-    const { low, high } = runEstimateMinuteRange({
-      kind: sample.kind,
-      estimatedSeconds: prediction.estimatedSeconds,
-    });
+    creditsError += Math.abs(
+      prediction.baseCredits - actualBaseCredits(sample),
+    );
+    const { low, high } = runEstimateMinuteRange(prediction.estimatedSeconds);
     if (sample.actualSeconds >= low * 60 && sample.actualSeconds <= high * 60) {
       hits++;
     }
@@ -169,18 +160,15 @@ export function calibrateRunEstimate(
   const seconds: number[] = [];
   const credits: number[] = [];
   for (const sample of training) {
-    const { units, fixedSeconds, fixedCredits } = estimateTerms(sample);
-    seconds.push((sample.actualSeconds - fixedSeconds) / units);
-    if (!isImage) {
-      credits.push((actualBaseCredits(sample) - fixedCredits) / units);
-    }
+    const { timeUnits, creditUnits, fixedSeconds, fixedCredits } =
+      estimateTerms(sample);
+    seconds.push((sample.actualSeconds - fixedSeconds) / timeUnits);
+    credits.push((actualBaseCredits(sample) - fixedCredits) / creditUnits);
   }
-  // Preserve half-minute image labels and avoid a negative display bound.
+  // Fit image rates in 30-second steps before rounding the total for display.
   const step = isImage ? 30 : 1;
   const secondsPerUnit = Math.round(median(seconds) / step) * step;
-  const creditsPerUnit = isImage
-    ? current.creditsPerUnit
-    : Math.round(median(credits));
+  const creditsPerUnit = Math.round(median(credits));
   const candidate = {
     secondsPerUnit:
       secondsPerUnit >= (isImage ? 60 : 1)

@@ -9,8 +9,8 @@
     "detail": {
       "errorGuidance": {
         "concurrentRunLimitReached": {
-          "guidance": "Wait for your current run to complete before starting a new one.",
-          "title": "Concurrent run limit reached"
+          "guidance": "Wait for a cloud computer to become available, then try again.",
+          "title": "All cloud computers are busy"
         },
         "paidPlanRequired": {
           "title": "Paid plan required"
@@ -790,47 +790,47 @@
     },
     "concurrency": {
       "activeUntil": "Active until {{date}}",
-      "addSlots": "Add slots",
+      "addSlots": "Add cloud computers",
       "billedMonthly": "Billed monthly",
       "buyAmount": "Buy {{amount}}",
-      "buyButton": "Buy concurrency",
-      "buyTitle": "Buy concurrency",
-      "cancelDescription": "This stops renewal at the end of the current billing period. Existing slots stay active until then.",
+      "buyButton": "Add cloud computers",
+      "buyTitle": "Add cloud computers",
+      "cancelDescription": "This stops renewal at the end of the current billing period. Existing cloud computers stay active until then.",
       "cancelEntireOption": "Cancel entire subscription",
       "cancellationScheduled": "Cancellation scheduled",
       "changeButton": "Change",
       "changeQuantityOptionDescription": "Increases apply immediately. Decreases start on the next billing date.",
-      "changeTitle": "Change concurrency",
-      "concurrentRun_one": "{{value}} concurrent run",
-      "concurrentRun_other": "{{value}} concurrent runs",
-      "decreaseAria": "Decrease additional concurrency quantity",
+      "changeTitle": "Manage cloud computers",
+      "concurrentRun_one": "{{value}} cloud computer",
+      "concurrentRun_other": "{{value}} cloud computers",
+      "decreaseAria": "Decrease cloud computer count",
       "dueNow": "Due now",
       "dueToday": "Due today",
-      "emptyDescription": "Buy additional concurrent runs for this workspace.",
-      "emptyTitle": "No concurrency subscriptions",
+      "emptyDescription": "Add cloud computers to this workspace, billed monthly.",
+      "emptyTitle": "No cloud computer subscriptions",
       "includedWithPlan": "included with your plan",
-      "increaseAria": "Increase additional concurrency quantity",
+      "increaseAria": "Increase cloud computer count",
       "monthlyTotal": "Monthly total",
       "paidAddOn": "paid add-on",
-      "payAndAddSlots": "Pay and add slots",
+      "payAndAddSlots": "Pay and add cloud computers",
       "payAndUpdate": "Pay and update",
-      "restoreConcurrency": "Restore concurrency",
-      "restoreQuantityDescription": "This restores renewal for your paid concurrency ({{quantity}}). Your plan will not change.",
+      "restoreConcurrency": "Restore cloud computers",
+      "restoreQuantityDescription": "This restores renewal for your cloud computer subscription ({{quantity}}). Your plan will not change.",
       "restoreTeamPlan": "Restore Team plan",
-      "restoreTitle": "Restore concurrency subscription?",
+      "restoreTitle": "Restore cloud computer subscription?",
       "reviewChange": "Review change",
       "reviewDescription": "Review the amount due now and your updated monthly subscription.",
       "reviewPurchase": "Review purchase",
-      "reviewPurchaseTitle": "Review concurrency purchase",
-      "reviewTitle": "Review concurrency change",
+      "reviewPurchaseTitle": "Review cloud computer purchase",
+      "reviewTitle": "Review cloud computer change",
       "scheduleChange": "Schedule change",
       "scheduledChange": "Changes to {{quantity}} on {{date}}",
-      "scheduledReviewDescription": "Your current slots stay active through this billing period. The lower quantity starts at renewal with no refund or account credit.",
-      "slot_one": "{{value}} slot",
-      "slot_other": "{{value}} slots",
-      "slots": "Slots",
-      "title": "Concurrency",
-      "updateSlots": "Update slots"
+      "scheduledReviewDescription": "Your current cloud computers stay active through this billing period. The lower quantity starts at renewal with no refund or account credit.",
+      "slot_one": "{{value}} cloud computer",
+      "slot_other": "{{value}} cloud computers",
+      "slots": "Cloud computers",
+      "title": "Cloud computers",
+      "updateSlots": "Update cloud computers"
     },
     "credits": {
       "amount": "Amount",
@@ -853,8 +853,8 @@
     "downgrade": {
       "cancelSubscription": "Cancel subscription",
       "chooseTarget": "Choose which plan to downgrade to.",
-      "concurrencyEndsDate": "Your paid concurrency ({{quantity}}) will remain active until {{date}}, then end with your Team plan. Any slots added before then will end on the same date.",
-      "concurrencyEndsPeriod": "Your paid concurrency ({{quantity}}) will remain active until the end of the billing period, then end with your Team plan. Any slots added before then will end at the same time.",
+      "concurrencyEndsDate": "Your cloud computer subscription ({{quantity}}) will remain active until {{date}}, then end with your Team plan. Any cloud computers added before then will end on the same date.",
+      "concurrencyEndsPeriod": "Your cloud computer subscription ({{quantity}}) will remain active until the end of the billing period, then end with your Team plan. Any cloud computers added before then will end at the same time.",
       "confirmProCancellation": "Are you sure you want to cancel your Pro plan?",
       "confirmTarget": "Downgrade to {{plan}}?",
       "inProgress": "Downgrading...",
@@ -893,7 +893,7 @@
         "name": "Free"
       },
       "highlights": {
-        "addOnConcurrency": "Add more capacity",
+        "addOnConcurrency": "Add cloud computers",
         "advancedTools": "Dozens of advanced tools, built in",
         "appPermissions": "Scoped, time-limited app access",
         "browserAndComputer": "Browser & computer use",
@@ -939,7 +939,7 @@
         "bonusCredits": "Bonus credits",
         "bonusIncluded": "{{credits}} bonus included",
         "choosePlan": "Choose a plan",
-        "concurrentSlots": "Concurrent slots",
+        "concurrentSlots": "Cloud computers",
         "configurePackages": "Configure member packages",
         "credits": "Credits",
         "currentMember": "Current member",
@@ -999,20 +999,20 @@
         "selectUsage": "Usage for {{name}}",
         "stepOfTotal": "Step {{current}} of {{total}}",
         "taskEstimate": "≈ {{everyday}} everyday tasks or ≈ {{research}} research tasks",
-        "teamCapacitySummary": "Everything in {{plan}}, with more cloud computers for parallel runs.",
+        "teamCapacitySummary": "Everything in {{plan}}, with more cloud computers to handle tasks at the same time.",
         "totalCreditsWithBonus": "{{credits}} credits · {{bonus}} bonus"
       }
     },
     "restore": {
       "cancellationDescription": "This will undo the scheduled cancellation for your {{plan}} plan.",
       "cancellationDescriptionDate": "This will undo the scheduled cancellation for your {{plan}} plan. It will renew on {{date}}.",
-      "concurrencyContinues": "Your paid concurrency ({{quantity}}) will remain active and continue renewing with your plan.",
+      "concurrencyContinues": "Your cloud computer subscription ({{quantity}}) will remain active and continue renewing with your plan.",
       "downgradeDescription": "This will cancel the scheduled downgrade to {{target}}. Your {{plan}} plan will continue renewing.",
       "inProgress": "Restoring...",
       "title": "Restore {{plan}} plan?"
     },
     "sidebar": {
-      "description": "More credits & concurrent runs",
+      "description": "More credits & cloud computers",
       "getPlan": "Get {{plan}}"
     },
     "toasts": {
@@ -1020,12 +1020,12 @@
       "cancellationScheduledDate": "Cancellation scheduled. Your current plan stays active until {{date}}.",
       "cancellationScheduledPeriod": "Cancellation scheduled. Your current plan stays active until the billing period ends.",
       "checkoutCompleted": "{{plan}} checkout completed. Credits will be added after the invoice is paid.",
-      "concurrencyAdded": "Concurrency added. Your new slots will become available after Stripe confirms the subscription.",
-      "concurrencyCanceled": "Concurrency subscription canceled.",
-      "concurrencyCanceledDate": "Concurrency subscription canceled. Slots stay active until {{date}}.",
-      "concurrencyChanged": "Concurrency change confirmed. Your slot count will update after Stripe processes the change.",
-      "concurrencyReduced": "Concurrency reduction scheduled for the next billing date.",
-      "concurrencyRestored": "Concurrency subscription restored.",
+      "concurrencyAdded": "Cloud computers added. Your new cloud computers will become available after Stripe confirms the subscription.",
+      "concurrencyCanceled": "Cloud computer subscription canceled.",
+      "concurrencyCanceledDate": "Cloud computer subscription canceled. Cloud computers stay active until {{date}}.",
+      "concurrencyChanged": "Cloud computer change confirmed. Your cloud computer count will update after Stripe processes the change.",
+      "concurrencyReduced": "You’ll have fewer cloud computers starting on your next billing date.",
+      "concurrencyRestored": "Cloud computer subscription restored.",
       "creditPurchaseConfirmed": "Payment confirmed. Credits will appear after Stripe processes the invoice.",
       "creditsAdded": "Credits added. You can continue chatting with {{assistantName}}.",
       "downgradeScheduledDate": "Downgrade scheduled. Your current plan stays active until {{date}}.",
@@ -4850,36 +4850,36 @@
     "untitledThread": "Untitled thread"
   },
   "queue": {
-    "concurrentRuns_one": "{{count}} concurrent run",
-    "concurrentRuns_other": "{{count}} concurrent runs",
-    "description": "See how many concurrent runs are in use and upgrade to skip the wait.",
+    "concurrentRuns_one": "{{count}} cloud computer",
+    "concurrentRuns_other": "{{count}} cloud computers",
+    "description": "Your task is queued and will start automatically when a cloud computer becomes available.",
     "perMonth": "/month",
     "pricePerMonth": "{{price}}/month",
     "purchase": {
       "addOn": "Add-on",
       "addsToLimit": "Adds to your current limit",
       "appliedAfterCheckout": "Applied after checkout completes",
-      "buy": "Buy {{price}}/month",
-      "decreaseQuantity": "Decrease concurrency quantity",
-      "description": "Add dedicated concurrent runs to this workspace, billed monthly.",
-      "increaseQuantity": "Increase concurrency quantity",
+      "buy": "Add cloud computers · {{price}}/month",
+      "decreaseQuantity": "Decrease cloud computer count",
+      "description": "Add cloud computers to this workspace, billed monthly.",
+      "increaseQuantity": "Increase cloud computer count",
       "quantity": "Quantity",
-      "subscription_one": "{{count}} slot monthly subscription",
-      "subscription_other": "{{count}} slots monthly subscription",
-      "title": "Additional concurrency"
+      "subscription_one": "{{count}} cloud computer billed monthly",
+      "subscription_other": "{{count}} cloud computers billed monthly",
+      "title": "Add cloud computers"
     },
     "redirecting": "Redirecting...",
     "status": {
       "availableNow": "Available now",
-      "inUse_one": "{{active}} of {{limit}} slot in use",
-      "inUse_other": "{{active}} of {{limit}} slots in use"
+      "inUse_one": "{{active}} of {{limit}} cloud computer in use",
+      "inUse_other": "{{active}} of {{limit}} cloud computers in use"
     },
     "tiers": {
       "free": "Free",
       "pro": "Pro",
       "team": "Team"
     },
-    "title": "Your request is queued",
+    "title": "All cloud computers are busy",
     "upgrade": {
       "action": "Upgrade to {{plan}}",
       "features": {
@@ -4891,7 +4891,9 @@
       "proDescription": "Pro plan with a {{price}} member usage pack.",
       "recommended": "Recommended",
       "teamDescription": "Run more tasks in parallel with Team."
-    }
+    },
+    "usageDescription": "Each cloud computer can work on one task at a time.",
+    "usageTitle": "Cloud computer usage"
   },
   "remoteAccessGuide": {
     "bannerTitle": "How to use remote access"
@@ -4933,12 +4935,11 @@
     "setupGuide": "Set up VNC on macOS or Linux",
     "signInTo": "Sign in to {{name}}",
     "stats": "Connection stats",
-    "title": "Remote desktop",
+    "title": "Desktop",
     "unavailable": "Can’t reach the desktop. Check that Screen Sharing is enabled.",
     "unsupported": "Update Okou Desktop to use remote desktop.",
     "upload": "Upload",
     "username": "Username",
-    "view": "View desktop",
     "watching": "View only"
   },
   "remoteDevices": {
@@ -4968,6 +4969,7 @@
     "deleteDescription": "This permanently deletes this connection.",
     "deleteDevice": "Delete device",
     "deleteTitle": "Delete {{device}}?",
+    "devicePermissions": "Device permissions",
     "empty": "No remote devices yet.",
     "fair": "Fair",
     "fast": "Good",
@@ -5014,7 +5016,7 @@
     "shared": "Shared",
     "shareDevice": "Share computer",
     "sharedWithMe": "Shared with me",
-    "sharingHelp": "Members can view and control the desktop via VNC. Members can authorize their own agents to run commands, access files and forward any TCP port this computer can reach. Only you can manage sharing. Members can open a local shell and view, take over or end existing terminals. Revocation blocks new access across chats. Existing WebRTC connections may stay open.",
+    "sharingHelp": "Members can view and control the desktop. Members can authorize their own agents to run commands, access files and forward any TCP port this computer can reach. Only you can manage sharing. Members can open a local shell and view, take over or end existing terminals. Revocation blocks new access across chats. Existing WebRTC connections may stay open.",
     "slow": "High latency",
     "specificMembers": "Specific members",
     "title": "Remote devices",
@@ -5032,7 +5034,6 @@
       "unavailable": "Resources unavailable",
       "upload": "↑ Upload"
     },
-    "vnc": "VNC",
     "wholeOrganization": "Entire organization"
   },
   "runErrors": {

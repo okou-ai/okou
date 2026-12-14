@@ -44,6 +44,7 @@ export interface PreparedRunPrompt {
   readonly appendedSystemPrompt: string;
   readonly userPrompt: string;
   readonly titlePrompt: string;
+  readonly incompleteRequests: readonly string[];
   readonly userTimezone: string | undefined;
   readonly selectedImageModel: ImageModel | null;
 }
@@ -381,7 +382,7 @@ export function createPromptAndPackageSignals(
     const combined = mergeRunPrompt([
       agent,
       integration,
-      ...(continuation ? [continuation] : []),
+      ...(continuation ? [continuation.prompt] : []),
       ...(templates ? [templates] : []),
       user,
       deviceUse,
@@ -401,6 +402,7 @@ export function createPromptAndPackageSignals(
       appendedSystemPrompt: prompts.systemPrompt,
       userPrompt: prompts.userPrompt,
       titlePrompt: combined.userPromptVariables.message ?? "",
+      incompleteRequests: continuation?.userRequests ?? [],
       // createUserPrompt already consumed this memoized member observation.
       userTimezone:
         (await get(memberMetadata$)).preferences?.timezone ?? undefined,

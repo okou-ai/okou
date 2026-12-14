@@ -198,12 +198,15 @@ async function open(
     path: "/?queue=1",
   });
   const drawer = await screen.findByRole("dialog", {
-    name: "Your request is queued",
+    name:
+      queue.available <= 0
+        ? "All cloud computers are busy"
+        : "Cloud computer usage",
   });
   await within(drawer).findByText((text) => {
     return [
-      queue.active + " of " + queue.limit + " slot in use",
-      queue.active + " of " + queue.limit + " slots in use",
+      queue.active + " of " + queue.limit + " cloud computer in use",
+      queue.active + " of " + queue.limit + " cloud computers in use",
     ].some((label) => {
       return text.includes(label);
     });
@@ -212,6 +215,9 @@ async function open(
 }
 test("queue-001 Closing the full Team queue dismisses its deep-linked drawer", async () => {
   const { drawer } = await open(plan("team", 10));
+  expect(drawer).toHaveAccessibleDescription(
+    "Your task is queued and will start automatically when a cloud computer becomes available.",
+  );
   click(await findFastControl("button", "Close", drawer));
   await waitFor(() => {
     return expect(drawer).not.toBeInTheDocument();
@@ -222,8 +228,8 @@ test("queue-003 A Team member sees exhausted capacity without purchase actions",
   const { drawer } = await open(q);
   const view = within(drawer);
   expect(view.getByText("Team")).toBeInTheDocument();
-  expect(view.getByText("0 slots")).toBeInTheDocument();
-  expect(view.queryByText("Additional concurrency")).toBeNull();
+  expect(view.getByText("0 cloud computers")).toBeInTheDocument();
+  expect(view.queryByText("Add cloud computers")).toBeNull();
   expect(view.queryByText(/^Upgrade to /)).toBeNull();
   expect(view.queryByText(/^Buy\b/)).toBeNull();
 });
@@ -251,9 +257,11 @@ test("queue-007 Named members account for the active slots in the Team drawer", 
   const view = within(drawer);
   for (const member of usage) {
     const row = view.getByText(member.displayName).closest("li")!;
-    expect(within(row).getByText(member.active + " slots")).toBeInTheDocument();
+    expect(
+      within(row).getByText(member.active + " cloud computers"),
+    ).toBeInTheDocument();
   }
-  expect(view.getByText("63 slots")).toBeInTheDocument();
+  expect(view.getByText("63 cloud computers")).toBeInTheDocument();
 });
 test("queue-009 A full workspace offers Pro then Team as the billing tier changes", async () => {
   packages(context);
@@ -268,7 +276,7 @@ test("queue-009 A full workspace offers Pro then Team as the billing tier change
   triggerAblyEvent("billing:changed");
   triggerAblyEvent("runQueueChanged");
   const view = within(drawer);
-  await view.findByText("3 of 3 slots in use");
+  await view.findByText("3 of 3 cloud computers in use");
   expect(view.getByText("Pro")).toBeInTheDocument();
   await expect(
     findFastControl("button", "Upgrade to Team", drawer),
@@ -290,8 +298,19 @@ test("The queue drawer receives the active organization's capacity update on its
   api.setQueueResponse(queueResponse(plan("team", 7, 4)));
   context.mocks.ably.triggerOnChannel("user:test-user-123", topic);
   const view = within(drawer);
-  expect(view.getByText("6 of 7 slots in use")).toBeVisible();
+  expect(view.getByText("6 of 7 cloud computers in use")).toBeVisible();
   context.mocks.ably.triggerOnChannel(organization, topic);
-  await expect(view.findByText("4 of 7 slots in use")).resolves.toBeVisible();
-  expect(view.getByText("3 slots")).toBeVisible();
+  await expect(
+    view.findByText("4 of 7 cloud computers in use"),
+  ).resolves.toBeVisible();
+  expect(view.getByText("3 cloud computers")).toBeVisible();
+  api.setQueueResponse(queueResponse(plan("team", 7, 7)));
+  context.mocks.ably.triggerOnChannel(organization, topic);
+  await view.findByText("All cloud computers are busy");
+  api.setQueueResponse(queueResponse(plan("team", 7, 6)));
+  context.mocks.ably.triggerOnChannel(organization, topic);
+  await view.findByText("Cloud computer usage");
+  expect(drawer).toHaveAccessibleDescription(
+    "Each cloud computer can work on one task at a time.",
+  );
 });

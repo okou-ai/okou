@@ -111,15 +111,43 @@ jobs:
           GRADLE_INPUTS: ${{ hashFiles('android/**/*.gradle', 'android/**/*.gradle.kts', 'android/**/gradle.properties', 'android/gradle/**/*.toml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
           GH_TOKEN: ${{ github.token }}
           CACHE_DRIVER: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.workflow_sha }}
+          PULL_REQUEST_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           # Keep the repository credentials out of the target revision's code.
-          if ! timeout 10s gh api -H 'Accept: application/vnd.github.raw+json' \
-            "repos/$GITHUB_REPOSITORY/contents/android/scripts/gradle-cache.py?ref=$CACHE_DRIVER" \
+          helper_start=""
+          if [[ -r /proc/uptime ]]; then
+            read -r helper_start _ < /proc/uptime || helper_start=""
+          fi
+          driver="${CACHE_DRIVER:-}"
+          if [[ "${GITHUB_REF:-}" =~ ^refs/pull/[0-9]+/merge$ ]]; then
+            if [[ ! "${GITHUB_SHA:-}" =~ ^[0-9a-f]{40}$ || ! "${PULL_REQUEST_HEAD_SHA:-}" =~ ^[0-9a-f]{40}$ ]] ||
+               ! commit_json=$(timeout 10s gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA") ||
+               ! driver=$(jq -er --arg merge "$GITHUB_SHA" --arg head "$PULL_REQUEST_HEAD_SHA" \
+                 'select(.sha == $merge and (.parents | arrays | length) == 2 and .parents[1].sha == $head) | .parents[0].sha | strings' \
+                 <<< "$commit_json") ||
+               [[ ! "$driver" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::warning::Unable to resolve the trusted Android cache helper revision"
+              exit 0
+            fi
+          fi
+          if [[ ! "$driver" =~ ^[0-9a-f]{40}$ ]] || ! timeout 10s gh api -H 'Accept: application/vnd.github.raw+json' \
+            "repos/$GITHUB_REPOSITORY/contents/android/scripts/gradle-cache.py?ref=$driver" \
             > "$RUNNER_TEMP/gradle-cache.py"; then
             echo "::warning::Unable to fetch the Android cache helper"
             exit 0
           fi
-          python3 -I "$RUNNER_TEMP/gradle-cache.py" restore
+          helper_ms=""
+          if [[ "$helper_start" =~ ^([0-9]+)\.([0-9]{2})$ && -r /proc/uptime ]]; then
+            start_cs=$((10#${BASH_REMATCH[1]} * 100 + 10#${BASH_REMATCH[2]}))
+            read -r helper_end _ < /proc/uptime || helper_end=""
+            if [[ "$helper_end" =~ ^([0-9]+)\.([0-9]{2})$ ]]; then
+              end_cs=$((10#${BASH_REMATCH[1]} * 100 + 10#${BASH_REMATCH[2]}))
+              if ((end_cs >= start_cs)); then
+                helper_ms=$(((end_cs - start_cs) * 10))
+              fi
+            fi
+          fi
+          GRADLE_CACHE_HELPER_FETCH_MS="$helper_ms" python3 -I "$RUNNER_TEMP/gradle-cache.py" restore
       - &android-complete-history
         name: Fetch complete history for versioned builds
         # versionCode counts the ancestors of this checkout.
@@ -270,7 +298,7 @@ jobs:
           R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          GRADLE_INPUTS: ${{ hashFiles('android/**/*.gradle', 'android/**/*.gradle.kts', 'android/**/gradle.properties', 'android/gradle/**/*.toml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          GRADLE_INPUTS: ${{ steps.gradle-r2.outputs.inputs }}
           REFRESH: ${{ steps.gradle-r2.outputs.refresh }}
         run: python3 -I android/scripts/gradle-cache.py publish
       - name: Save the checksum for the winning R2 upload

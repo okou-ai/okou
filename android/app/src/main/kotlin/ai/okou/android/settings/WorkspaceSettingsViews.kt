@@ -774,11 +774,15 @@ private fun ModelAccountRow(
                 showStacked ->
                     quotas.forEach { QuotaView(it, Modifier.fillMaxWidth(), currentTime) }
                 else ->
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        for (quota in quotas) QuotaView(quota, Modifier.weight(1f), currentTime)
+                    quotas.chunked(2).forEach { rowQuotas ->
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            for (quota in rowQuotas) {
+                                QuotaView(quota, Modifier.weight(1f), currentTime)
+                            }
+                        }
                     }
             }
             val providerCredits = account.subscriptionCredits
@@ -882,9 +886,14 @@ private fun ModelAccountResetSection(
 
 @Composable
 internal fun modelAccountQuotaLabel(quota: ModelAccountQuota): String {
+    val modelLabel = quota.modelLabel?.trim()?.takeIf(String::isNotEmpty)
+    if (quota.period == QuotaPeriod.ModelWeek && modelLabel != null) {
+        return stringResource(R.string.settings_model_weekly_quota, modelLabel)
+    }
     val seconds = quota.windowSeconds
+    val isWeekly = quota.period == QuotaPeriod.Week || quota.period == QuotaPeriod.ModelWeek
     return when {
-        seconds == 604_800.0 || seconds == null && quota.period == QuotaPeriod.Week ->
+        seconds == 604_800.0 || seconds == null && isWeekly ->
             stringResource(R.string.settings_weekly_quota)
         seconds != null && seconds >= 86_400 && seconds % 86_400 == 0.0 ->
             stringResource(R.string.settings_day_quota, (seconds / 86_400).toInt())
