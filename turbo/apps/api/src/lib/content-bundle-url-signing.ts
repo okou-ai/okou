@@ -33,7 +33,8 @@ function bundleAddress({
     url.hostname.startsWith("[") ||
     !/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/u.test(bucket) ||
     bucket.includes("..") ||
-    bucket.endsWith("--x-s3") ||
+    // Express and Outposts can change the signing service even on custom endpoints.
+    /--(?:x|xa|op)-s3$/u.test(bucket) ||
     (!forcePathStyle && url.protocol === "http:" && bucket.includes("."))
   ) {
     return undefined;
@@ -141,7 +142,7 @@ export function createContentBundleUrlSigner(config: BundleSigningConfig) {
   if (
     !address ||
     config.credentials.sessionToken !== undefined ||
-    !/^[a-z0-9-]+$/u.test(config.region) ||
+    !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u.test(config.region) ||
     config.region === "aws-global" ||
     config.region.includes("fips")
   ) {

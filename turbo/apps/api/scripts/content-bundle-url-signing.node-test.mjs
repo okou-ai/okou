@@ -154,6 +154,24 @@ test("session credentials and nonstandard endpoints require the SDK signer", () 
   );
 });
 
+test("S3 Express buckets and Express or Outposts aliases require the SDK signer", () => {
+  for (const bucket of [
+    "bundles--usw2-az1--x-s3",
+    "bundles--usw2-az1--xa-s3",
+    `bundles-o${"a".repeat(42)}--op-s3`,
+  ]) {
+    const sign = createContentBundleUrlSigner({ ...r2, bucket });
+    assert.equal(sign, undefined, bucket);
+  }
+});
+
+test("the SDK retains validation of malformed region labels", () => {
+  for (const region of ["-region", "region-", "a".repeat(64)]) {
+    const sign = createContentBundleUrlSigner({ ...r2, region });
+    assert.equal(sign, undefined, region);
+  }
+});
+
 test("median signing time for 250 distinct content bundles is below 5 ms", (t) => {
   const sign = createContentBundleUrlSigner(r2);
   assert.ok(sign);
