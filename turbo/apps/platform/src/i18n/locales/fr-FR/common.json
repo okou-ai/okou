@@ -2494,7 +2494,7 @@
       "animation": "Ajouter des animations",
       "notes": "Ajouter des notes de présentation",
       "video": "Convertir en vidéo",
-      "videoPrompt": "Transforme ce PPTX en vidéo avec voix off. Utilise la langue que j’ai indiquée pour la narration ou, à défaut, celle de nos échanges jusqu’ici. Cherche un script adapté dans les notes de présentation et dans cette conversation. Si tu en trouves un, utilise-le pour la voix off et synchronise chaque diapositive avec la narration. Sinon, demande-moi si je souhaite que tu rédiges un script diapositive par diapositive et attends que je le valide avant de créer la vidéo."
+      "videoPrompt": "Transforme ce PPTX en vidéo avec voix off. Ne génère des sous-titres que si je te le demande explicitement. Utilise la langue que j’ai indiquée pour la narration ou, à défaut, celle de nos échanges jusqu’ici. Cherche un script adapté dans les notes de présentation et dans cette conversation. Si tu en trouves un, utilise-le pour la voix off et synchronise chaque diapositive avec la narration. Sinon, demande-moi si je souhaite que tu rédiges un script diapositive par diapositive et attends que je le valide avant de créer la vidéo."
     },
     "promptDocumentTitle": "Prompt",
     "queue": {

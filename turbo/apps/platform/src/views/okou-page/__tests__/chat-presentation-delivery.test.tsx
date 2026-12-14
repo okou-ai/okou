@@ -47,7 +47,7 @@ const labels = [
 
 function expectedPrompt(label: string) {
   return label === "Convert to video"
-    ? "Turn this PPTX into a narrated video. Use the language I specified for narration or, if I didn’t specify one, the language of our conversation so far. Check the speaker notes and this chat for a usable script. If you find one, use it for the narration and sync each slide to it. Otherwise, ask if I want you to write a slide-by-slide script and wait for me to approve it before making the video."
+    ? "Turn this PPTX into a narrated video. Do not generate subtitles or captions unless I explicitly ask for them. Use the language I specified for narration or, if I didn’t specify one, the language of our conversation so far. Check the speaker notes and this chat for a usable script. If you find one, use it for the narration and sync each slide to it. Otherwise, ask if I want you to write a slide-by-slide script and wait for me to approve it before making the video."
     : label;
 }
 

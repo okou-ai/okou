@@ -2494,7 +2494,7 @@
       "animation": "Adicionar animações",
       "notes": "Adicionar anotações do apresentador",
       "video": "Converter em vídeo",
-      "videoPrompt": "Transforme este PPTX em um vídeo narrado. Use o idioma que indiquei para a narração ou, se eu não tiver indicado nenhum, o da nossa conversa até agora. Procure um roteiro adequado nas anotações do apresentador e nesta conversa. Se encontrar um, use-o na narração e sincronize cada slide com a fala. Caso contrário, pergunte se quero que você escreva um roteiro slide a slide e aguarde minha aprovação do roteiro antes de criar o vídeo."
+      "videoPrompt": "Transforme este PPTX em um vídeo narrado. Só gere legendas se eu pedir explicitamente. Use o idioma que indiquei para a narração ou, se eu não tiver indicado nenhum, o da nossa conversa até agora. Procure um roteiro adequado nas anotações do apresentador e nesta conversa. Se encontrar um, use-o na narração e sincronize cada slide com a fala. Caso contrário, pergunte se quero que você escreva um roteiro slide a slide e aguarde minha aprovação do roteiro antes de criar o vídeo."
     },
     "promptDocumentTitle": "Prompt",
     "queue": {

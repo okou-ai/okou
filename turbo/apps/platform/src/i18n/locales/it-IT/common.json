@@ -2494,7 +2494,7 @@
       "animation": "Aggiungi animazioni",
       "notes": "Aggiungi note del relatore",
       "video": "Converti in video",
-      "videoPrompt": "Trasforma questo PPTX in un video con voce narrante. Usa la lingua che ho indicato per la narrazione o, se non ne ho indicata una, quella usata finora nella conversazione. Cerca un copione adatto nelle note del relatore e in questa chat. Se lo trovi, usalo per la narrazione e sincronizza ogni diapositiva con la voce. Altrimenti chiedimi se voglio che prepari un copione diapositiva per diapositiva e aspetta che lo approvi prima di creare il video."
+      "videoPrompt": "Trasforma questo PPTX in un video con voce narrante. Non generare sottotitoli a meno che non te lo chieda esplicitamente. Usa la lingua che ho indicato per la narrazione o, se non ne ho indicata una, quella usata finora nella conversazione. Cerca un copione adatto nelle note del relatore e in questa chat. Se lo trovi, usalo per la narrazione e sincronizza ogni diapositiva con la voce. Altrimenti chiedimi se voglio che prepari un copione diapositiva per diapositiva e aspetta che lo approvi prima di creare il video."
     },
     "promptDocumentTitle": "Prompt",
     "queue": {
