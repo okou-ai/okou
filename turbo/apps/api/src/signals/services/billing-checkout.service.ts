@@ -38,6 +38,7 @@ import {
   addStripeConcurrencySubscriptionItem$,
   previewStripeConcurrencySubscriptionChange$,
 } from "./billing-concurrency-subscription.service";
+import { isInvoiceGrantStatus } from "./org-plan-entitlement-read.service";
 import { stripePreviewMetadata } from "./stripe-preview-metadata.service";
 import { completeBillingOperationInvoice } from "./billing-operation-invoice.service";
 import {
@@ -374,8 +375,7 @@ export function isSameTierPlanGrant(
 ): boolean {
   return (
     metadata?.stripeSubscriptionId === null &&
-    (metadata.subscriptionStatus === "atom_grant" ||
-      metadata.subscriptionStatus === "invoice_grant") &&
+    isInvoiceGrantStatus(metadata.subscriptionStatus) &&
     metadata.tier === targetTier
   );
 }
