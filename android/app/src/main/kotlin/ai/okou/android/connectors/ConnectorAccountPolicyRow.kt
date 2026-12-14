@@ -58,7 +58,7 @@ internal fun ConnectorAccountPolicyRow(
             policy == null -> null
             !policy.allowed -> stringResource(R.string.connector_access_deny)
             remaining == null -> stringResource(R.string.connector_access_allow_always)
-            remaining <= Duration.ZERO -> stringResource(R.string.connector_access_expired)
+            remaining <= Duration.ZERO -> stringResource(R.string.access_expired)
             else ->
                 stringResource(
                     R.string.connector_access_timed,

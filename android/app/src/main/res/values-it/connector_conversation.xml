@@ -5,7 +5,6 @@
     <string name="chat_connector_review_permissions">Verifica le autorizzazioni del connettore</string>
     <string name="chat_connector_permission_count">Autorizzazioni richieste: %1$d</string>
     <string name="chat_connector_review">Verifica</string>
-    <string name="chat_connector_continue">Continua</string>
     <string name="chat_connector_allow">Consenti</string>
     <string name="chat_connector_deny">Nega</string>
     <string name="chat_connector_currently_allowed">Attualmente consentito</string>

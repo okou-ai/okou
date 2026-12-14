@@ -230,7 +230,9 @@ internal fun MailReviewCard(
     val entry =
         if (model != null && single != null) observeMailDrafts(model, listOf(single.id))[single.id]
         else null
-    if (model != null && !entry?.draft?.bounces.isNullOrEmpty()) ObserveMailSwitches(model)
+    if (model != null && (batchLink != null || !entry?.draft?.bounces.isNullOrEmpty())) {
+        ObserveMailSwitches(model)
+    }
     val switches = model?.switches?.collectAsStateWithLifecycle()?.value
     val batchEnabled = switches?.batchEnabled
     val showBounces = switches?.bounceEnabled == true

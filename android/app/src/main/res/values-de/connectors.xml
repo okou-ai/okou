@@ -134,7 +134,6 @@
     <string name="connector_access_policy">Zugriffsrichtlinie</string>
     <string name="connector_access_timed">Erlaubt · noch %1$s</string>
     <string name="connector_access_deny">Ablehnen</string>
-    <string name="connector_access_expired">Zugriff abgelaufen</string>
     <string name="connector_access_allow_always">Immer zulassen</string>
     <string name="connector_access_allow_hour">1 Stunde zulassen</string>
     <string name="connector_access_allow_day">24 Stunden zulassen</string>

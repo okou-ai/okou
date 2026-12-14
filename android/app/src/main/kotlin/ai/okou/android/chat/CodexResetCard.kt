@@ -92,7 +92,7 @@ internal fun CodexResetCard(
                 }
             else -> null
         }
-    FailureFeedbackCard(
+    ConversationActionCard(
         R.string.conversation_reset_title,
         modifier,
         testTag = "conversation_codex_reset",
@@ -103,7 +103,7 @@ internal fun CodexResetCard(
             ConversationActionSkeleton(request, "conversation_reset_skeleton")
         }
         status?.let {
-            RecoveryNote(
+            ConversationActionNote(
                 stringResource(it),
                 error =
                     status == R.string.conversation_reset_reconnect ||

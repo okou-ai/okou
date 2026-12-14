@@ -255,12 +255,6 @@ internal fun HistoryMarkdown(
         code != null,
         readOnlyImageLabel,
     ) {
-        val mailModel = LocalMailDrafts.current
-        if (
-            mailModel != null && actionContext?.mail != null && source.contains(MailDraftBatchPath)
-        ) {
-            ObserveMailSwitches(mailModel)
-        }
         val inlineImages = artifacts?.images != null
         val showCards = artifacts != null && !compactReply
         val (blocks, layoutCurrent) =
@@ -1280,7 +1274,14 @@ private fun HistoryMarkdownContent.renderedLinkKeys(
     showCards: Boolean,
 ): Sequence<String> = sequence {
     for (action in actions) {
-        if (action.block is ConversationActionBlock.Mail) yield("$focusPrefix/${action.start}")
+        if (action.block is ConversationActionBlock.Mail) {
+            yield("$focusPrefix/${action.start}")
+            yieldAll(
+                text
+                    .subSequence(action.start, action.end)
+                    .inlineLinkKeys("$focusPrefix/${action.start}"),
+            )
+        }
     }
     val visibleImages = images.takeIf { showImages }.orEmpty()
     val visibleCards = cards.takeIf { showCards }.orEmpty()
@@ -1681,9 +1682,9 @@ private fun Node.historyMarkdownBlock(
             val text =
                 if (this is Paragraph) rendered
                 else rendered.subSequence(0, rendered.text.trimEnd('\n').length)
-            if (this is Paragraph && parent is Document && actionContext?.mail != null) {
+            if (this is Paragraph && parent is Document && actionContext != null) {
                 standaloneMailDestination(requireUrlTerminator)?.let { destination ->
-                    actionContext.mail.reviewLink(destination)?.let { review ->
+                    mailReviewLink(destination)?.let { review ->
                         actions?.add(
                             MarkdownAction(
                                 0,

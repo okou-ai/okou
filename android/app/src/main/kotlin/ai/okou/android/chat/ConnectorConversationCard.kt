@@ -105,7 +105,7 @@ internal fun ConnectorConversationCard(
         entry != null &&
             (entry.label != null || entry.member != null || entry.permissions.isNotEmpty())
     var review by remember(id, LocalConversationOverlayEpoch.current) { mutableStateOf(false) }
-    FailureFeedbackCard(title, modifier, testTag = "connector-conversation-card") {
+    ConversationActionCard(title, modifier, testTag = "connector-conversation-card") {
         when (action) {
             is Authorize -> {
                 Row(
@@ -128,7 +128,7 @@ internal fun ConnectorConversationCard(
                     ConversationActionText(stringResource(R.string.connector_connected))
                 }
                 if (entry?.defaultAccountMismatch == true) {
-                    RecoveryNote(
+                    ConversationActionNote(
                         stringResource(R.string.chat_connector_default_account_changed),
                         error = true,
                         announced = true,
@@ -169,7 +169,7 @@ internal fun ConnectorConversationCard(
                     ConversationActionText(stringResource(R.string.connector_connected))
                 }
                 if (entry?.defaultAccountMismatch == true) {
-                    RecoveryNote(
+                    ConversationActionNote(
                         stringResource(R.string.chat_connector_default_account_changed),
                         error = true,
                         announced = true,
@@ -203,7 +203,7 @@ internal fun ConnectorConversationCard(
                         ConversationActionText(stringResource(R.string.chat_connector_member_scope))
                     }
                     if (member.reconnectRequired) {
-                        RecoveryNote(
+                        ConversationActionNote(
                             stringResource(R.string.connector_needs_auth),
                             error = true,
                             announced = true,
@@ -244,36 +244,28 @@ internal fun ConnectorConversationCard(
             }
         }
         val status =
-            when {
-                followup == FollowupState.Sending -> R.string.chat_connector_sending
-                followup == FollowupState.Unconfirmed -> R.string.chat_connector_followup_failed
-                followup == FollowupState.Sent -> R.string.chat_remote_followup_sent
-                followup == FollowupState.Refused || followup == FollowupState.Rejected ->
-                    R.string.chat_followup_rejected
-                followup == FollowupState.Revoked -> R.string.chat_followup_revoked
-                else ->
-                    when (phase) {
-                        Phase.Reading -> R.string.chat_remote_checking.takeIf { hasDetails }
-                        Phase.ReadFailed -> R.string.chat_remote_check_failed
-                        Phase.ApplyFailed -> R.string.chat_connector_apply_failed
-                        Phase.Applied ->
-                            if (isAuthorization) R.string.connector_connected
-                            else R.string.chat_connector_saved
-                        Phase.CheckingPolicy -> R.string.chat_remote_checking
-                        Phase.Applying -> R.string.chat_connector_saving
-                        else -> null
-                    }
-            }
-        status?.let {
-            RecoveryNote(
-                stringResource(it),
-                error =
-                    phase == Phase.ApplyFailed ||
-                        followup == FollowupState.Refused ||
-                        followup.isFinalReceipt,
-                announced = true,
+            followupStatusCopy(
+                followup,
+                sendingRes = R.string.chat_connector_sending,
+                unconfirmedRes = R.string.chat_connector_followup_failed,
             )
-        }
+                ?: when (phase) {
+                    Phase.Reading ->
+                        if (hasDetails) ActionStatusNote(R.string.conversation_action_checking)
+                        else null
+                    Phase.ReadFailed -> ActionStatusNote(R.string.conversation_action_check_failed)
+                    Phase.ApplyFailed ->
+                        ActionStatusNote(R.string.chat_connector_apply_failed, error = true)
+                    Phase.Applied ->
+                        ActionStatusNote(
+                            if (isAuthorization) R.string.connector_connected
+                            else R.string.chat_connector_saved,
+                        )
+                    Phase.CheckingPolicy -> ActionStatusNote(R.string.conversation_action_checking)
+                    Phase.Applying -> ActionStatusNote(R.string.chat_connector_saving)
+                    else -> null
+                }
+        status?.let { ConversationActionNote(it) }
         if (
             followup == FollowupState.Idle &&
                 (phase == Phase.Initial || phase == Phase.Reading && !hasDetails)
@@ -291,11 +283,14 @@ internal fun ConnectorConversationCard(
                         is CustomConnect,
                         is CustomReconnect ->
                             if (reuseAccount)
-                                R.string.chat_connector_continue.takeIf { request.prompt != null }
+                                R.string.conversation_action_continue.takeIf {
+                                    request.prompt != null
+                                }
                             else title
                         is MemberApproval ->
-                            if (entry?.needsPolicyChange == true) R.string.chat_remote_allow
-                            else R.string.chat_connector_continue
+                            if (entry?.needsPolicyChange == true)
+                                R.string.conversation_action_allow_hour
+                            else R.string.conversation_action_continue
                         is Permissions -> R.string.chat_connector_review
                     }
                 else -> null
@@ -413,8 +408,8 @@ internal fun ConnectorAccountAuthorizationHost(
                     state.accounts.failure != null ||
                     connectionId != null && state.accounts.data != null
             if (failed) {
-                RecoveryNote(
-                    stringResource(R.string.chat_remote_check_failed),
+                ConversationActionNote(
+                    stringResource(R.string.conversation_action_check_failed),
                     announced = true,
                 )
             } else {
@@ -450,7 +445,7 @@ private fun PermissionReviewSheet(
     val reading = entry.phase == Phase.Reading
     val needed = entry.needsPolicyChange
     val canConfirm = needed || entry.request.prompt != null
-    val continueLabel = stringResource(R.string.chat_connector_continue)
+    val continueLabel = stringResource(R.string.conversation_action_continue)
     val changeLabel =
         stringResource(
             if (action.allow) R.string.chat_connector_allow else R.string.chat_connector_deny,
@@ -538,9 +533,15 @@ private fun PermissionReviewSheet(
         when (entry.phase) {
             Phase.Reading,
             Phase.CheckingPolicy ->
-                RecoveryNote(stringResource(R.string.chat_remote_checking), announced = true)
+                ConversationActionNote(
+                    stringResource(R.string.conversation_action_checking),
+                    announced = true,
+                )
             Phase.ApplyFailed ->
-                RecoveryNote(stringResource(R.string.chat_connector_apply_failed), error = true)
+                ConversationActionNote(
+                    stringResource(R.string.chat_connector_apply_failed),
+                    error = true,
+                )
             else -> Unit
         }
     }
