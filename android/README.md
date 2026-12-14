@@ -366,17 +366,28 @@ bash android/scripts/check.sh
 This audits source-manifest entry points, Kotlin/Gradle formatting,
 state-holder tests, Robolectric Compose/lifecycle interactions, Android lint, and debug APK
 assembly. Android Lint treats warnings as errors and reports newer dependency
-and Gradle toolchain versions as informational hints. Verification uses two Gradle
-workers, a 1536 MB build heap and in-process Kotlin compilation by default for
-small sandboxes. Android CI also verifies generated palettes using the pinned Node
-and pnpm toolchain.
+and Gradle toolchain versions as informational hints. `gradle.properties` sets two Gradle
+workers, a 2304 MB baseline build heap, and in-process Kotlin compilation for
+small sandboxes. Local runs through `bash android/scripts/gradle.sh` (used by `check.sh`)
+reuse the local Gradle daemon and size the daemon heap to available host/cgroup memory
+(`< 6 GiB` -> `2304m`, `6 GiB .. < 12 GiB` -> `3072m`, `>= 12 GiB` -> `4g`). Set
+`OKOU_ANDROID_GRADLE_HEAP` (for example `OKOU_ANDROID_GRADLE_HEAP=3g`) or pass an explicit
+`-Dorg.gradle.jvmargs=...` argument to override it, and run `bash android/scripts/gradle.sh --stop`
+before switching to unrelated heavy toolchains in a small sandbox. CI passes `--no-daemon`
+explicitly with a 4 GiB workflow heap and also verifies generated palettes using the pinned
+Node and pnpm toolchain.
+
+In memory-constrained local sandboxes (~4 GiB RAM, no swap), scope iterative runs to formatting,
+relevant script/policy checks, and targeted JVM tests or lint rather than repeating the full
+unsharded `check.sh` suite; see
+[Local Sandbox Verification](../docs/android/android-testing.md#local-sandbox-verification).
 
 Run the app's local JVM tests through Android Gradle Plugin with the configured
 Android SDK; no emulator is needed:
 
 ```bash
 cd android
-./gradlew :app:testDebugUnitTest --no-daemon
+bash scripts/gradle.sh :app:testDebugUnitTest
 ```
 
 The chat suites exercise real disk reopening, the generated canonical HTTP/codec
@@ -490,10 +501,13 @@ Activity recreation cases run the same Debug budget check; there is no separate
 From `android/`:
 
 ```bash
-./gradlew spotlessApply
-./gradlew :app:lintDebug :app:assembleDebug
+bash scripts/gradle.sh spotlessApply
+bash scripts/gradle.sh :app:testDebugUnitTest --tests ai.okou.android.BuildMetadataTest
+bash scripts/gradle.sh :app:lintDebug :app:assembleDebug
+bash scripts/gradle.sh --stop
 pnpm --dir scripts/theme install --frozen-lockfile --ignore-scripts
 node scripts/theme/generate.mjs --check
+python3 scripts/gradle.test.py
 python3 scripts/ci-changed.test.py
 ```
 
@@ -1140,7 +1154,7 @@ Regenerate from the repository root with the Turbo workspace dependencies instal
 cd turbo
 pnpm -F @okouai/api-contracts generate:kotlin
 cd ../android
-./gradlew spotlessApply
+bash scripts/gradle.sh spotlessApply
 ```
 
 The generated source is committed, so ordinary Android builds need no Node/pnpm.
@@ -1197,7 +1211,7 @@ fixture drift; consumption lint checks the production generated-client boundary.
 Run the reader proof from `android/`, with the SDK configured as above:
 
 ```bash
-./gradlew :app:testDebugUnitTest --tests ai.okou.android.api.ChatReadBindingsTest --no-daemon
+bash scripts/gradle.sh :app:testDebugUnitTest --tests ai.okou.android.api.ChatReadBindingsTest
 ```
 
 Drift comparison ignores comments, whitespace and optional trailing commas;

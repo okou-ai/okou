@@ -3,6 +3,7 @@ set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root"
 export ANDROID_HOME=${ANDROID_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/android-sdk}
+python3 scripts/gradle.test.py
 python3 scripts/release-signing.test.py
 python3 scripts/release-diagnostics.test.py
 python3 scripts/retrace-release.test.py
@@ -14,5 +15,5 @@ python3 scripts/check-jvm-test-counts.test.py
 python3 scripts/generate-open-source-licenses.test.py
 python3 scripts/check-saved-state.py
 python3 ../.github/scripts/checks/android_launcher.py ..
-./gradlew spotlessCheck :app:testDebugUnitTest \
-  :app:lintDebug :app:assembleDebug --no-daemon "$@"
+bash scripts/gradle.sh spotlessCheck :app:testDebugUnitTest \
+  :app:lintDebug :app:assembleDebug "$@"
