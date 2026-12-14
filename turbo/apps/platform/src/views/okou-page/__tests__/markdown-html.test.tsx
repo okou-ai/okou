@@ -19,7 +19,7 @@ const featureSwitches = Object.freeze({
 const source = '<div style="color:green">Growth 24%</div>';
 const fence = "```html-preview\n" + source + "\n```";
 
-test("Chat waits for the committed reply before loading a streamed visual", async () => {
+async function startStreamingReply() {
   const chat = createMarkdownChatFixture(context);
   const runId = crypto.randomUUID();
   const eventId = crypto.randomUUID();
@@ -54,32 +54,91 @@ test("Chat waits for the committed reply before loading a streamed visual", asyn
       delta,
     });
   };
-  const start = "Sales rose.\n\n" + fence.slice(0, -3);
-  const end = "```\n\nMore details.";
+  const save = (content: string) => {
+    rows.push(
+      chat.outputMessage(content, {
+        seqId: 2,
+        runId,
+        id: eventId,
+        runEventId,
+      }),
+      chat.runCompleted({ seqId: 3, runId }),
+    );
+    context.mocks.ably.trigger(chat.realtimeTopic);
+  };
+  return { chunk, save };
+}
+
+test("Chat paints a partial visual and keeps its frame as the fence closes and the reply is saved", async () => {
+  const { chunk, save } = await startStreamingReply();
+  const start = "Sales rose.\n\n" + fence.slice(0, -3) + "<svg><text>Trend";
+  const end = "</text></svg>\n```\n\nMore details.";
   chunk(0, start);
   const reply = (await screen.findByText("Sales rose.")).closest(
     '[data-role="assistant"]',
   );
   expect(reply?.querySelector('[aria-busy="true"]')).toBeInTheDocument();
   expect(reply).not.toHaveTextContent("Growth 24%");
-  chunk(1, end);
-  await screen.findByText("More details.");
-  expect(screen.queryByTitle("HTML content")).toBeNull();
-  rows.push(
-    chat.outputMessage(start + end, {
-      seqId: 2,
-      runId,
-      id: eventId,
-      runEventId,
-    }),
-    chat.runCompleted({ seqId: 3, runId }),
-  );
-  context.mocks.ably.trigger(chat.realtimeTopic);
   const frame = await screen.findByTitle<HTMLIFrameElement>("HTML content");
   await waitFor(() => {
     expect(frame.srcdoc).toContain("Growth 24%");
   });
-  expect(screen.getByText("More details.")).toBeInTheDocument();
+  const initial = frame.srcdoc;
+  const embedded = new DOMParser().parseFromString(initial, "text/html");
+  expect(embedded.querySelector("svg")).toBeNull();
+  chunk(1, end);
+  await screen.findByText("More details.");
+  expect(screen.getByTitle("HTML content")).toBe(frame);
+  expect(frame.closest("[aria-busy]")).toHaveAttribute("aria-busy", "false");
+  expect(frame.srcdoc).toBe(initial);
+  save(start + end + " Saved.");
+  await screen.findByText("More details. Saved.");
+  expect(screen.getByTitle("HTML content")).toBe(frame);
+  expect(frame.srcdoc).toBe(initial);
+});
+
+test("Chat waits for a complete style and drops a cancelled preview when the saved fence is incomplete", async () => {
+  const { chunk, save } = await startStreamingReply();
+  const start = "```html-preview\n<style>p{color:green";
+  chunk(0, start);
+  const frame = await screen.findByTitle<HTMLIFrameElement>("HTML content");
+  expect(frame.srcdoc).toBe("");
+  const middle = "}</style><p>Sales</p>";
+  chunk(1, middle);
+  await waitFor(() => {
+    expect(frame.srcdoc).toContain("<p>Sales</p>");
+  });
+  const tail = "<p>Returns";
+  chunk(2, tail);
+  save(start + middle + tail);
+  await waitFor(() => {
+    expect(document.querySelector("pre code")).toHaveTextContent("Returns");
+  });
+  expect(screen.queryByTitle("HTML content")).toBeNull();
+});
+
+test("Chat defers image loading while streaming and rejects an external image when its fence closes", async () => {
+  const requests: Request[] = [];
+  const url = "https://tracker.example.test/image";
+  context.mocks.http.get(url, ({ request }) => {
+    requests.push(request);
+    return new HttpResponse(null, { status: 403 });
+  });
+  const { chunk } = await startStreamingReply();
+  const content = '<p>Growth</p><img src="' + url + '">';
+  chunk(0, "```html-preview\n" + content);
+  const frame = await screen.findByTitle<HTMLIFrameElement>("HTML content");
+  await waitFor(() => {
+    expect(frame.srcdoc).toContain("Growth");
+  });
+  expect(frame.srcdoc).not.toContain(url);
+  chunk(1, "\n```\n\nStill writing.");
+  await screen.findByText("Still writing.");
+  await screen.findByText("This section could not be displayed.", {
+    exact: false,
+  });
+  expect(screen.getByText(content)).toBeInTheDocument();
+  expect(requests).toHaveLength(0);
 });
 
 test("Chat visuals are isolated from navigation and surrounding code examples", async () => {

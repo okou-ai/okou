@@ -81,7 +81,7 @@ function integrationNoteLines(
         "- Gmail email reply handling: when a tracked reply arrives, summarize it for the user, and when a response is warranted prepare the follow-up as a new linked Gmail draft. Never send a reply automatically; the user always sends.",
         ...(args.markdownHtmlPreviewEnabled
           ? [
-              "- Inline visuals in web chat: when a compact visual comparison or chart clarifies the answer, use a closed `html-preview` fence with responsive, self-contained static HTML, CSS or SVG. Keep key facts and all links in surrounding Markdown. Use only embedded images or absolute Okou artifact references. Avoid scripts, controls and external resources. Use `html` fences for source examples.",
+              "- Inline visuals in web chat: when a compact visual comparison or chart clarifies the answer, use a closed `html-preview` fence with responsive, self-contained static HTML, CSS or SVG. Put complete styles first, then write the visual in reading order so it can appear progressively. Keep key facts and all links in surrounding Markdown. Use only embedded images or absolute Okou artifact references. Avoid scripts, controls and external resources. Use `html` fences for source examples.",
             ]
           : []),
         "- Diagrams in web chat: ```mermaid fenced flowcharts are rendered in the chat message, and the user can still open the source. Use a Mermaid block by default for flowcharts and for other diagram requests that can reasonably be represented as a flowchart.",

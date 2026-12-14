@@ -10,9 +10,11 @@ import { htmlPreviewBridge } from "./html-preview-bridge.ts";
 export interface HtmlPreviewBlock {
   readonly html: string;
   readonly surface: "chat" | "report";
+  readonly streaming: boolean;
 }
 
 interface HtmlPreviewTemplate {
+  readonly hasContent: boolean;
   readonly html: string;
   readonly images: readonly string[];
 }
@@ -152,13 +154,36 @@ function rewriteImages(
   }
 }
 
+// Never paint a partial stylesheet or an incomplete vector. The sanitizer
+// below still processes every revision, including the final unmodified source.
+function streamingPrefix(source: string): string {
+  let start = -1;
+  let depth = 0;
+  for (const match of source.matchAll(
+    /<(\/?)(?:svg|style)(?=[\s/>])[^>]*>/giu,
+  )) {
+    if (match[1]) {
+      depth = Math.max(0, depth - 1);
+    } else if (!match[0].endsWith("/>")) {
+      if (depth === 0) {
+        start = match.index;
+      }
+      depth++;
+    }
+  }
+  // Closing Markdown fence markers may themselves arrive in pieces.
+  const prefix = depth ? source.slice(0, start) : source;
+  return prefix.replace(/(?:^|\n) {0,3}(?:`{1,2}|~{1,2})$/u, "");
+}
+
 /** Called outside React render, once for each document's source revision. */
 export function createHtmlPreviewTemplate(
   block: HtmlPreviewBlock,
   baseUrl: string,
   replacements: ReadonlyMap<string, string> = new Map(),
 ): HtmlPreviewTemplate {
-  const clean = DOMPurify.sanitize(block.html, {
+  const source = block.streaming ? streamingPrefix(block.html) : block.html;
+  const clean = DOMPurify.sanitize(source, {
     FORCE_BODY: true,
     USE_PROFILES: { html: true, svg: true, svgFilters: true },
     ADD_TAGS: ["style"],
@@ -199,6 +224,9 @@ export function createHtmlPreviewTemplate(
   }
   const images = new Set<string>();
   const image = (value: string): string => {
+    if (block.streaming) {
+      return "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
+    }
     const reference = imageReference(value, baseUrl, block.surface);
     images.add(reference);
     return replacements.get(reference) ?? reference;
@@ -238,6 +266,7 @@ export function createHtmlPreviewTemplate(
   const csp =
     "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'";
   return {
+    hasContent: body.trim().length > 0,
     images: [...images],
     // The first layer's !important rules outrank authored stylesheets, keeping
     // the measured root content-sized so percentages never reach the viewport.
@@ -250,6 +279,7 @@ export function htmlPreviewWithBridge(
   html: string,
   session: string,
   parentOrigin: string,
+  block: HtmlPreviewBlock,
 ): string {
   const document = new DOMParser().parseFromString(html, "text/html");
   const csp = document.head.querySelector<HTMLMetaElement>(
@@ -269,7 +299,7 @@ export function htmlPreviewWithBridge(
     /<\/script/giu,
     String.raw`<\/script`,
   );
-  const bridge = `<script type="module" nonce="${session}" data-session="${session}" data-target-origin="${encodeURIComponent(targetOrigin)}">${scriptSource}</script>`;
+  const bridge = `<script type="module" nonce="${session}" data-session="${session}" data-streaming="${block.streaming}" data-target-origin="${encodeURIComponent(targetOrigin)}">${scriptSource}</script>`;
   return `<!doctype html><html><head>${document.head.innerHTML}</head><body>${document.body.innerHTML}${bridge}</body></html>`;
 }
 
