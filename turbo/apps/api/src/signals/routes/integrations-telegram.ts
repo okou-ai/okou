@@ -7,6 +7,12 @@ import { CLIENT_REQUEST_ID_HEADER } from "@okouai/api-contracts/contracts/client
 import { telegramAuthCallbackV2Response } from "../../lib/telegram-auth-callback";
 import { inferMimetype } from "../../lib/mimetype";
 import {
+  buildDownloadFileHeaders,
+  INTEGRATION_DOWNLOAD_MAX_BYTES,
+  jsonErrorResponse,
+  parseContentLength,
+} from "../../lib/uploads-constants";
+import {
   organizationAuthContext$,
   requiredAuthContext$,
 } from "../auth/auth-context";
@@ -34,18 +40,6 @@ import { settle, tapError } from "../utils";
 import type { RouteEntry } from "../route-entry";
 import { requireTelegramFileAccess$ } from "../services/telegram-access.service";
 
-function errorResponse(
-  status: number,
-  message: string,
-  code: string,
-): Response {
-  return new Response(JSON.stringify({ error: { message, code } }), {
-    status,
-    headers: { "Content-Type": "application/json" },
-  });
-}
-
-const MAX_FILE_SIZE_BYTES = 100 * 1024 * 1024;
 const MAX_AVATAR_SIZE_BYTES = 10 * 1024 * 1024;
 const FALLBACK_AVATAR_SVG = [
   `<svg width="40" height="40" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Telegram bot avatar fallback">`,
@@ -64,29 +58,13 @@ const FALLBACK_AVATAR_SVG = [
   `</svg>`,
 ].join("");
 
-function parseContentLength(value: string | null): number | undefined {
-  if (!value) {
-    return undefined;
-  }
-  const size = Number(value);
-  if (!Number.isSafeInteger(size) || size < 0) {
-    return undefined;
-  }
-  return size;
-}
-
-function payloadTooLargeResponse(): Response {
-  return errorResponse(
+function tooLargeResponse(
+  label: "File" | "Avatar",
+  maxBytes: number,
+): Response {
+  return jsonErrorResponse(
     413,
-    `File exceeds maximum size of ${MAX_FILE_SIZE_BYTES} bytes`,
-    "PAYLOAD_TOO_LARGE",
-  );
-}
-
-function avatarPayloadTooLargeResponse(): Response {
-  return errorResponse(
-    413,
-    `Avatar exceeds maximum size of ${MAX_AVATAR_SIZE_BYTES} bytes`,
+    `${label} exceeds maximum size of ${maxBytes} bytes`,
     "PAYLOAD_TOO_LARGE",
   );
 }
@@ -164,7 +142,7 @@ const getTelegramDownloadFileInner$ = command(
       : null;
 
     if (!botToken) {
-      return errorResponse(404, "Telegram bot not found", "NOT_FOUND");
+      return jsonErrorResponse(404, "Telegram bot not found", "NOT_FOUND");
     }
 
     const auth = get(organizationAuthContext$);
@@ -174,7 +152,7 @@ const getTelegramDownloadFileInner$ = command(
       signal,
     );
     if (access.kind === "denied") {
-      return errorResponse(
+      return jsonErrorResponse(
         access.response.status,
         access.response.body.error.message,
         access.response.body.error.code,
@@ -182,11 +160,34 @@ const getTelegramDownloadFileInner$ = command(
     }
 
     const response = await tapError(
-      downloadTelegramFile({ botToken, fileId: query.file_id }, signal),
+      fetchTelegramMediaResponse(
+        {
+          botToken,
+          fileId: query.file_id,
+          maxBytes: INTEGRATION_DOWNLOAD_MAX_BYTES,
+          sizeLabel: "File",
+          downloadErrorKind: "file",
+          missingPathResponse: () => {
+            return jsonErrorResponse(
+              404,
+              "Telegram file does not have a downloadable path",
+              "NOT_FOUND",
+            );
+          },
+          buildHeaders: ({ mimetype, fileName, contentLength }) => {
+            return buildDownloadFileHeaders({
+              contentType: mimetype,
+              filename: fileName,
+              contentLength,
+            });
+          },
+        },
+        signal,
+      ),
     );
     signal.throwIfAborted();
     if (!response) {
-      return errorResponse(
+      return jsonErrorResponse(
         502,
         "Failed to download file from Telegram",
         "BAD_GATEWAY",
@@ -196,37 +197,43 @@ const getTelegramDownloadFileInner$ = command(
   },
 );
 
-async function downloadTelegramFile(
+async function fetchTelegramMediaResponse(
   args: {
     readonly botToken: string;
     readonly fileId: string;
+    readonly maxBytes: number;
+    readonly sizeLabel: "File" | "Avatar";
+    readonly downloadErrorKind: "file" | "avatar";
+    readonly missingPathResponse: () => Response;
+    readonly buildHeaders: (meta: {
+      readonly mimetype: string;
+      readonly fileName: string;
+      readonly contentLength: string | null;
+    }) => Headers;
   },
   signal: AbortSignal,
 ): Promise<Response> {
   const file = await getFile(args.botToken, args.fileId);
   signal.throwIfAborted();
   if (!file.file_path) {
-    return errorResponse(
-      404,
-      "Telegram file does not have a downloadable path",
-      "NOT_FOUND",
-    );
+    return args.missingPathResponse();
   }
-  if (file.file_size && file.file_size > MAX_FILE_SIZE_BYTES) {
-    return payloadTooLargeResponse();
+  if (file.file_size && file.file_size > args.maxBytes) {
+    return tooLargeResponse(args.sizeLabel, args.maxBytes);
   }
 
-  const fileName = file.file_path.split("/").pop() ?? args.fileId;
-  const downloadUrl = buildFileDownloadUrl(args.botToken, file.file_path);
-  const downloaded = await settle(accept(fetch(downloadUrl), [200]), signal);
+  const downloaded = await settle(
+    accept(fetch(buildFileDownloadUrl(args.botToken, file.file_path)), [200]),
+    signal,
+  );
   signal.throwIfAborted();
   if (!downloaded.ok) {
     if (!(downloaded.error instanceof HttpStatusError)) {
       throw downloaded.error;
     }
-    return errorResponse(
+    return jsonErrorResponse(
       502,
-      `Failed to download file from Telegram: ${downloaded.error.status}`,
+      `Failed to download ${args.downloadErrorKind} from Telegram: ${downloaded.error.status}`,
       "BAD_GATEWAY",
     );
   }
@@ -234,7 +241,7 @@ async function downloadTelegramFile(
   const fileResponse = downloaded.value;
   const responseContentType = fileResponse.headers.get("content-type") ?? "";
   if (responseContentType.includes("text/html")) {
-    return errorResponse(
+    return jsonErrorResponse(
       502,
       "Telegram returned an unexpected response",
       "BAD_GATEWAY",
@@ -243,23 +250,16 @@ async function downloadTelegramFile(
 
   const contentLength = fileResponse.headers.get("content-length");
   const contentLengthBytes = parseContentLength(contentLength);
-  if (
-    contentLengthBytes !== undefined &&
-    contentLengthBytes > MAX_FILE_SIZE_BYTES
-  ) {
-    return payloadTooLargeResponse();
+  if (contentLengthBytes !== undefined && contentLengthBytes > args.maxBytes) {
+    return tooLargeResponse(args.sizeLabel, args.maxBytes);
   }
 
+  const fileName = file.file_path.split("/").pop() ?? args.fileId;
   const mimetype = responseContentType || inferMimetype(fileName);
-  const headers = new Headers();
-  headers.set("Content-Type", mimetype);
-  headers.set("X-File-Name", encodeURIComponent(fileName));
-  headers.set("X-File-Mimetype", mimetype);
-  if (contentLength) {
-    headers.set("Content-Length", contentLength);
-  }
-
-  return new Response(fileResponse.body, { status: 200, headers });
+  return new Response(fileResponse.body, {
+    status: 200,
+    headers: args.buildHeaders({ mimetype, fileName, contentLength }),
+  });
 }
 
 const getIntegrationTelegramAvatar$ = command(
@@ -267,26 +267,12 @@ const getIntegrationTelegramAvatar$ = command(
     const pathParams = get(pathParamsOf(integrationsTelegramContract.avatar));
     const query = get(queryOf(integrationsTelegramContract.avatar));
 
-    let botToken: string | null = null;
-    let profileUserId: string | number = telegramProfileUserId(
-      pathParams.botId,
-    );
-
     const hasValidSignature = verifyTelegramBotAvatarUrlSignature({
       botId: pathParams.botId,
       expiresAt: query.exp,
       signature: query.sig,
     });
-
-    if (hasValidSignature) {
-      if (isOfficialTelegramBotId(pathParams.botId)) {
-        const config = getOfficialTelegramBotConfig();
-        if (config.botToken && config.botId) {
-          botToken = config.botToken;
-          profileUserId = telegramProfileUserId(config.botId);
-        }
-      }
-    } else {
+    if (!hasValidSignature) {
       const auth = await set(requiredAuthContext$, telegramReadAuth, signal);
       signal.throwIfAborted();
       if ("status" in auth) {
@@ -295,25 +281,27 @@ const getIntegrationTelegramAvatar$ = command(
           headers: { "Content-Type": "application/json" },
         });
       }
-      if (isOfficialTelegramBotId(pathParams.botId)) {
-        const config = getOfficialTelegramBotConfig();
-        if (config.botToken && config.botId) {
-          botToken = config.botToken;
-          profileUserId = telegramProfileUserId(config.botId);
-        }
-      }
     }
 
-    if (!botToken) {
-      return errorResponse(404, "Telegram bot not found", "NOT_FOUND");
+    const config = isOfficialTelegramBotId(pathParams.botId)
+      ? getOfficialTelegramBotConfig()
+      : null;
+    if (!config?.botToken || !config.botId) {
+      return jsonErrorResponse(404, "Telegram bot not found", "NOT_FOUND");
     }
 
     const response = await tapError(
-      loadTelegramAvatar({ botToken, profileUserId }, signal),
+      loadTelegramAvatar(
+        {
+          botToken: config.botToken,
+          profileUserId: telegramProfileUserId(config.botId),
+        },
+        signal,
+      ),
     );
     signal.throwIfAborted();
     if (!response) {
-      return errorResponse(
+      return jsonErrorResponse(
         502,
         "Failed to load Telegram bot avatar",
         "BAD_GATEWAY",
@@ -339,69 +327,30 @@ async function loadTelegramAvatar(
   if (!photo) {
     return fallbackAvatarResponse();
   }
-
   if (photo.file_size && photo.file_size > MAX_AVATAR_SIZE_BYTES) {
-    return avatarPayloadTooLargeResponse();
+    return tooLargeResponse("Avatar", MAX_AVATAR_SIZE_BYTES);
   }
-
-  const file = await getFile(args.botToken, photo.file_id);
-  signal.throwIfAborted();
-  if (!file.file_path) {
-    return fallbackAvatarResponse();
-  }
-  if (file.file_size && file.file_size > MAX_AVATAR_SIZE_BYTES) {
-    return avatarPayloadTooLargeResponse();
-  }
-
-  const downloaded = await settle(
-    accept(fetch(buildFileDownloadUrl(args.botToken, file.file_path)), [200]),
+  return await fetchTelegramMediaResponse(
+    {
+      botToken: args.botToken,
+      fileId: photo.file_id,
+      maxBytes: MAX_AVATAR_SIZE_BYTES,
+      sizeLabel: "Avatar",
+      downloadErrorKind: "avatar",
+      missingPathResponse: fallbackAvatarResponse,
+      buildHeaders: ({ mimetype, contentLength }) => {
+        const headers = new Headers({
+          "Content-Type": mimetype,
+          "Cache-Control": "private, max-age=300",
+        });
+        if (contentLength) {
+          headers.set("Content-Length", contentLength);
+        }
+        return headers;
+      },
+    },
     signal,
   );
-  signal.throwIfAborted();
-  if (!downloaded.ok) {
-    if (!(downloaded.error instanceof HttpStatusError)) {
-      throw downloaded.error;
-    }
-    return errorResponse(
-      502,
-      `Failed to download avatar from Telegram: ${downloaded.error.status}`,
-      "BAD_GATEWAY",
-    );
-  }
-  const downloadResponse = downloaded.value;
-
-  const responseContentType =
-    downloadResponse.headers.get("content-type") ?? "";
-  if (responseContentType.includes("text/html")) {
-    return errorResponse(
-      502,
-      "Telegram returned an unexpected response",
-      "BAD_GATEWAY",
-    );
-  }
-
-  const contentLength = downloadResponse.headers.get("content-length");
-  const contentLengthBytes = parseContentLength(contentLength);
-  if (
-    contentLengthBytes !== undefined &&
-    contentLengthBytes > MAX_AVATAR_SIZE_BYTES
-  ) {
-    return avatarPayloadTooLargeResponse();
-  }
-
-  const fileName = file.file_path.split("/").pop() ?? photo.file_id;
-  const mimetype = responseContentType || inferMimetype(fileName);
-  const headers = new Headers();
-  headers.set("Content-Type", mimetype);
-  headers.set("Cache-Control", "private, max-age=300");
-  if (contentLength) {
-    headers.set("Content-Length", contentLength);
-  }
-
-  return new Response(downloadResponse.body, {
-    status: 200,
-    headers,
-  });
 }
 
 const getIntegrationTelegramAuthCallback$ = computed((get): Response => {

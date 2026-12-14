@@ -3,15 +3,11 @@ import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { teamsChatThreadRoutes } from "@okouai/db/schema/teams-chat-thread-route";
 import { and, eq, sql } from "drizzle-orm";
 import { object, string, uuid } from "zod";
-import { parseRawRows } from "../../lib/db-raw-rows";
 
 import { writeDb$ } from "../external/db";
 import { command } from "ccstate";
-import { randomUUID } from "node:crypto";
-import { loadNewChatThreadDefaults$ } from "./chat-thread-defaults.service";
 import {
-  integrationChatThreadValues,
-  integrationRouteAndThreadCreationSql,
+  createEnsureIntegrationChatThreadRoute,
   requiredRouteRow,
   type IntegrationChatThreadCreation,
 } from "./integration-chat-thread-publication";
@@ -57,25 +53,11 @@ const createdRouteSchema = object({
   chatThreadId: uuid(),
 });
 
-/**
- * The unique route and its new thread/event commit in this command alone.
- * One `INSERT … ON CONFLICT DO NOTHING` decides a concurrent create; the loser
- * reads the committed winner once. The thread row is inserted by the same
- * statement only when the route insert wins.
- */
-export const ensureTeamsChatThreadRoute$ = command(
-  async (
-    { set },
-    args: TeamsChatThreadRouteKey & IntegrationChatThreadCreation,
-    signal: AbortSignal,
-  ): Promise<TeamsChatThreadRouteBinding> => {
-    const defaults = await set(
-      loadNewChatThreadDefaults$,
-      { orgId: args.orgId, userId: args.userId },
-      signal,
-    );
-    const db = set(writeDb$);
-    let [route] = await db
+type TeamsRouteArgs = TeamsChatThreadRouteKey & IntegrationChatThreadCreation;
+
+const readTeamsRoute$ = command(
+  async ({ set }, args: TeamsRouteArgs, signal: AbortSignal) => {
+    const [route] = await set(writeDb$)
       .select(ROUTE_COLUMNS)
       .from(teamsChatThreadRoutes)
       .innerJoin(
@@ -85,62 +67,42 @@ export const ensureTeamsChatThreadRoute$ = command(
       .where(routeWhere(args))
       .limit(1);
     signal.throwIfAborted();
-    if (!route) {
-      const thread = integrationChatThreadValues(args, randomUUID(), defaults);
-      const routeInsert = db
-        .insert(teamsChatThreadRoutes)
-        .values({
-          connectionId: args.connectionId,
-          conversationId: args.conversationId,
-          threadId: args.threadId,
-          userId: args.userId,
-          chatThreadId: thread.id,
-          createdAt: args.currentTime,
-        })
-        .onConflictDoNothing({
-          target: [
-            teamsChatThreadRoutes.connectionId,
-            teamsChatThreadRoutes.conversationId,
-            teamsChatThreadRoutes.threadId,
-            teamsChatThreadRoutes.userId,
-          ],
-        })
-        .returning(ROUTE_COLUMNS);
-      const [inserted] = parseRawRows(
-        createdRouteSchema,
-        await db.execute(
-          integrationRouteAndThreadCreationSql({
-            orgId: args.orgId,
-            thread,
-            routeCteName: "inserted_teams_route",
-            threadCteName: "inserted_teams_thread",
-            routeInsertSql: routeInsert.getSQL(),
-            resultSql: sql`SELECT id, connection_id AS "connectionId",
-              conversation_id AS "conversationId", thread_id AS "threadId",
-              user_id AS "userId", chat_thread_id AS "chatThreadId"
-              FROM inserted_teams_route`,
-          }),
-        ),
-      );
-      signal.throwIfAborted();
-      if (inserted) {
-        return inserted;
-      }
-      // ON CONFLICT waited for the winner's commit; read it once.
-      route = requiredRouteRow(
-        await db
-          .select(ROUTE_COLUMNS)
-          .from(teamsChatThreadRoutes)
-          .innerJoin(
-            chatThreads,
-            eq(chatThreads.id, teamsChatThreadRoutes.chatThreadId),
-          )
-          .where(routeWhere(args))
-          .limit(1),
-        "Failed to resolve Teams chat thread route after conflict",
-      );
-      signal.throwIfAborted();
-    }
+    return route;
+  },
+);
+
+const insertTeamsRouteSql$ = command(
+  ({ set }, args: TeamsRouteArgs, chatThreadId: string) => {
+    return set(writeDb$)
+      .insert(teamsChatThreadRoutes)
+      .values({
+        connectionId: args.connectionId,
+        conversationId: args.conversationId,
+        threadId: args.threadId,
+        userId: args.userId,
+        chatThreadId,
+        createdAt: args.currentTime,
+      })
+      .onConflictDoNothing({
+        target: [
+          teamsChatThreadRoutes.connectionId,
+          teamsChatThreadRoutes.conversationId,
+          teamsChatThreadRoutes.threadId,
+          teamsChatThreadRoutes.userId,
+        ],
+      })
+      .returning(ROUTE_COLUMNS)
+      .getSQL();
+  },
+);
+
+const syncTeamsDmDestination$ = command(
+  async (
+    { set },
+    route: TeamsChatThreadRouteBinding,
+    args: TeamsRouteArgs,
+    signal: AbortSignal,
+  ): Promise<TeamsChatThreadRouteBinding> => {
     if (
       args.threadId !== INTEGRATION_DM_SESSION_KEY ||
       route.conversationId === args.conversationId
@@ -148,7 +110,7 @@ export const ensureTeamsChatThreadRoute$ = command(
       return route;
     }
     const updated = requiredRouteRow(
-      await db
+      await set(writeDb$)
         .update(teamsChatThreadRoutes)
         .set({ conversationId: args.conversationId })
         .where(and(eq(teamsChatThreadRoutes.id, route.id), routeWhere(args)))
@@ -159,3 +121,22 @@ export const ensureTeamsChatThreadRoute$ = command(
     return { ...route, ...updated };
   },
 );
+
+export const ensureTeamsChatThreadRoute$ =
+  createEnsureIntegrationChatThreadRoute<
+    TeamsRouteArgs,
+    TeamsChatThreadRouteBinding
+  >({
+    routeCteName: "inserted_teams_route",
+    threadCteName: "inserted_teams_thread",
+    resultSql: sql`SELECT id, connection_id AS "connectionId",
+      conversation_id AS "conversationId", thread_id AS "threadId",
+      user_id AS "userId", chat_thread_id AS "chatThreadId"
+      FROM inserted_teams_route`,
+    schema: createdRouteSchema,
+    conflictErrorMessage:
+      "Failed to resolve Teams chat thread route after conflict",
+    readRoute$: readTeamsRoute$,
+    routeInsertSql$: insertTeamsRouteSql$,
+    syncRoute$: syncTeamsDmDestination$,
+  });

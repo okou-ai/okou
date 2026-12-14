@@ -1,9 +1,5 @@
 import { getMemberRoleAndUpdateCache$ } from "./auth.service";
 import {
-  publishChatThreadMessageCreated$,
-  projectCommittedChatThreadSearch$,
-} from "./chat-event-publication.service";
-import {
   OFFICIAL_TELEGRAM_BOT_ID,
   integrationsTelegramContract,
 } from "@okouai/api-contracts/contracts/integrations-telegram";
@@ -30,7 +26,6 @@ import { request$ } from "../context/hono";
 import { pathParamsOf } from "../context/request";
 import { waitUntil } from "../context/wait-until";
 import { db$, writeDb$ } from "../external/db";
-import { publishThreadListChangedSafely } from "../external/realtime";
 import {
   sendChatAction,
   sendMessage,
@@ -43,14 +38,11 @@ import {
 import { safeJsonParse, settle, tapError } from "../utils";
 import type { CanonicalInputAsset } from "./canonical-asset.service";
 import { createChatEventSourcePart } from "./chat-event-annotation.service";
-import { chatQueueWaitNotice$ } from "./chat-queue-wait-notice";
-import {
-  enqueuedChatQueueWaitReason$,
-  notifyRunningChatRunOfPendingInput$,
-  pickEnqueuedChatThread$,
-} from "./chat-thread-queue-drain.service";
 import { createUserMessageDocument } from "./chat-user-message.service";
-import { resolveAndEnqueueIntegrationChatInput$ } from "./integration-chat-queue.service";
+import {
+  createEnqueuedChannelChatScheduler,
+  resolveAndEnqueueIntegrationChatInput$,
+} from "./integration-chat-queue.service";
 import {
   canonicalInputFilePrompt,
   integrationInputMessageFiles,
@@ -59,7 +51,6 @@ import {
   type IntegrationInputFile,
 } from "./integration-input-assets.service";
 import { resolveDefaultModelFirstPin$ } from "./model-selection.service";
-import { touchNativeChatThread$ } from "./native-chat-event-write.service";
 import { resolveOptionalChatEnrichment } from "./queued-launch-enrichment.service";
 import {
   bindTelegramReplyMessageRoute$,
@@ -1267,98 +1258,27 @@ const runAgentForTelegram$ = command(
       return;
     }
 
-    waitUntil(
-      (async () => {
-        const picked = await settle(
-          set(
-            pickEnqueuedChatThread$,
-            {
-              orgId: args.source.orgId,
-              chatThreadId: persisted.chatThreadId,
-            },
-            signal,
-          ),
-        );
-        await set(
-          touchNativeChatThread$,
-          {
-            chatThreadId: persisted.chatThreadId,
-            createdAt: new Date(args.source.apiStartTime),
-            eventId: persisted.chatEventId,
-          },
-          signal,
-        );
-        await publishThreadListChangedSafely({
-          userId: args.source.userLink.userId,
-          orgId: args.source.orgId,
-        });
-        waitUntil(
-          set(
-            projectCommittedChatThreadSearch$,
-            {
-              userId: args.source.userLink.userId,
-              orgId: args.source.orgId,
-              threadId: persisted.chatThreadId,
-            },
-            signal,
-          ),
-        );
-        await set(
-          publishChatThreadMessageCreated$,
-          {
-            userId: args.source.userLink.userId,
-            orgId: args.source.orgId,
-            threadId: persisted.chatThreadId,
-          },
-          signal,
-        );
-        const noticed = await settle(
-          (async () => {
-            const pick = await set(
-              enqueuedChatQueueWaitReason$,
-              {
-                orgId: args.source.orgId,
-                chatThreadId: persisted.chatThreadId,
-                eventId: persisted.chatEventId,
-              },
-              signal,
-            );
-            await set(
-              replyTelegramChatQueueWait$,
-              {
-                botToken: args.source.botToken,
-                chatId: args.chatId,
-                replyToMessageId: args.source.message.message_id,
-              },
-              await set(
-                chatQueueWaitNotice$,
-                pick.reason,
-                pick.orgId,
-                args.source.userLink.userId,
-                signal,
-              ),
-              signal,
-            );
-          })(),
-        );
-        if (!picked.ok && !noticed.ok) {
-          throw new AggregateError(
-            [picked.error, noticed.error],
-            "Enqueued chat thread pick and wait notice failed",
-          );
-        }
-        if (!picked.ok) {
-          throw picked.error;
-        }
-        if (!noticed.ok) {
-          throw noticed.error;
-        }
-      })(),
-    );
-    waitUntil(
-      set(notifyRunningChatRunOfPendingInput$, persisted.chatThreadId, signal),
+    set(
+      scheduleTelegramChannelChat$,
+      {
+        orgId: args.source.orgId,
+        userId: args.source.userLink.userId,
+        chatThreadId: persisted.chatThreadId,
+        createdAt: new Date(args.source.apiStartTime),
+        eventId: persisted.chatEventId,
+        waitPayload: {
+          botToken: args.source.botToken,
+          chatId: args.chatId,
+          replyToMessageId: args.source.message.message_id,
+        },
+      },
+      signal,
     );
   },
+);
+
+const scheduleTelegramChannelChat$ = createEnqueuedChannelChatScheduler(
+  replyTelegramChatQueueWait$,
 );
 
 const loadTelegramContext$ = command(

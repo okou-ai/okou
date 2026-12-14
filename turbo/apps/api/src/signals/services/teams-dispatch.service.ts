@@ -1,7 +1,3 @@
-import {
-  publishChatThreadMessageCreated$,
-  projectCommittedChatThreadSearch$,
-} from "./chat-event-publication.service";
 import { sendTeamsRunStartIndicator } from "./teams-thinking-indicator.service";
 import type {
   TeamsInboundActivity,
@@ -27,9 +23,7 @@ import { logger } from "../../lib/log";
 import { inferMimetype } from "../../lib/mimetype";
 import { teamsBotDisplayName } from "../../lib/teams-official-app";
 import { nowDate } from "../../lib/time";
-import { waitUntil } from "../context/wait-until";
 import { writeDb$ } from "../external/db";
-import { publishThreadListChangedSafely } from "../external/realtime";
 import {
   checkTeamsConversationMember,
   fetchTeamsChannelMessage,
@@ -45,14 +39,11 @@ import {
 import { safeJsonParse, settle } from "../utils";
 import type { ApiDispatchTimingCollector } from "./api-dispatch-timing.service";
 import { createChatEventSourcePart } from "./chat-event-annotation.service";
-import { chatQueueWaitNotice$ } from "./chat-queue-wait-notice";
-import {
-  enqueuedChatQueueWaitReason$,
-  notifyRunningChatRunOfPendingInput$,
-  pickEnqueuedChatThread$,
-} from "./chat-thread-queue-drain.service";
 import { createUserMessageDocument } from "./chat-user-message.service";
-import { resolveAndEnqueueIntegrationChatInput$ } from "./integration-chat-queue.service";
+import {
+  createEnqueuedChannelChatScheduler,
+  resolveAndEnqueueIntegrationChatInput$,
+} from "./integration-chat-queue.service";
 import {
   integrationInputMessageFiles,
   materializeIntegrationInputAssets$,
@@ -61,7 +52,6 @@ import {
   type IntegrationInputFile,
 } from "./integration-input-assets.service";
 import { resolveDefaultModelFirstPin$ } from "./model-selection.service";
-import { touchNativeChatThread$ } from "./native-chat-event-write.service";
 import { resolveOptionalChatEnrichment } from "./queued-launch-enrichment.service";
 import { ensureTeamsChatThreadRoute$ } from "./teams-chat-ingress.service";
 import {
@@ -1298,95 +1288,24 @@ const runAgentForTeams$ = command(
       return { kind: "ignored" };
     }
 
-    waitUntil(
-      (async () => {
-        const picked = await settle(
-          set(
-            pickEnqueuedChatThread$,
-            {
-              orgId: args.installation.executionOrgId,
-              chatThreadId: persisted.chatThreadId,
-            },
-            signal,
-          ),
-        );
-        await set(
-          touchNativeChatThread$,
-          {
-            chatThreadId: persisted.chatThreadId,
-            createdAt: new Date(args.apiStartTime),
-            eventId: persisted.chatEventId,
-          },
-          signal,
-        );
-        await publishThreadListChangedSafely({
-          userId: args.connection.userId,
-          orgId: args.installation.executionOrgId,
-        });
-        waitUntil(
-          set(
-            projectCommittedChatThreadSearch$,
-            {
-              userId: args.connection.userId,
-              orgId: args.installation.executionOrgId,
-              threadId: persisted.chatThreadId,
-            },
-            signal,
-          ),
-        );
-        await set(
-          publishChatThreadMessageCreated$,
-          {
-            userId: args.connection.userId,
-            orgId: args.installation.executionOrgId,
-            threadId: persisted.chatThreadId,
-          },
-          signal,
-        );
-        const noticed = await settle(
-          (async () => {
-            const pick = await set(
-              enqueuedChatQueueWaitReason$,
-              {
-                orgId: args.installation.executionOrgId,
-                chatThreadId: persisted.chatThreadId,
-                eventId: persisted.chatEventId,
-              },
-              signal,
-            );
-            await set(
-              replyTeamsChatQueueWait$,
-              args.activity,
-              await set(
-                chatQueueWaitNotice$,
-                pick.reason,
-                pick.orgId,
-                args.connection.userId,
-                signal,
-              ),
-              signal,
-            );
-          })(),
-        );
-        if (!picked.ok && !noticed.ok) {
-          throw new AggregateError(
-            [picked.error, noticed.error],
-            "Enqueued chat thread pick and wait notice failed",
-          );
-        }
-        if (!picked.ok) {
-          throw picked.error;
-        }
-        if (!noticed.ok) {
-          throw noticed.error;
-        }
-      })(),
-    );
-    waitUntil(
-      set(notifyRunningChatRunOfPendingInput$, persisted.chatThreadId, signal),
+    set(
+      scheduleTeamsChannelChat$,
+      {
+        orgId: args.installation.executionOrgId,
+        userId: args.connection.userId,
+        chatThreadId: persisted.chatThreadId,
+        createdAt: new Date(args.apiStartTime),
+        eventId: persisted.chatEventId,
+        waitPayload: args.activity,
+      },
+      signal,
     );
     return { kind: "accepted" };
   },
+);
+
+const scheduleTeamsChannelChat$ = createEnqueuedChannelChatScheduler(
+  replyTeamsChatQueueWait$,
 );
 
 function connectNotice(

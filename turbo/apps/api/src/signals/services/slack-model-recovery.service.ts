@@ -1,4 +1,7 @@
-import { continueIntegrationRecovery$ } from "./integration-recovery-continuation.service";
+import {
+  loadIntegrationModelRecoveryChoices$,
+  saveAndContinueIntegrationModelChoice$,
+} from "./integration-recovery-continuation.service";
 import { command } from "ccstate";
 import { eq } from "drizzle-orm";
 import { array, literal, object, string } from "zod";
@@ -14,9 +17,7 @@ import { integrationModelRecoveryIdentity$ } from "./integration-model-recovery-
 import {
   MODEL_RECOVERY_ACTION,
   MODEL_RECOVERY_STALE,
-  loadIntegrationModelChoices$,
   modelRecoveryStateSchema,
-  saveIntegrationModelChoice$,
 } from "./integration-model-recovery.service";
 
 const base = object({
@@ -85,9 +86,9 @@ export const handleSlackModelRecovery$ = command(
         },
         signal,
       );
-      const saved = identity
+      const message = identity
         ? await set(
-            saveIntegrationModelChoice$,
+            saveAndContinueIntegrationModelChoice$,
             {
               ...identity,
               model:
@@ -97,13 +98,10 @@ export const handleSlackModelRecovery$ = command(
             },
             signal,
           )
-        : { message: MODEL_RECOVERY_STALE, input: null };
-      if (saved.input) {
-        waitUntil(set(continueIntegrationRecovery$, saved.input, signal));
-      }
+        : MODEL_RECOVERY_STALE;
       return Response.json({
         response_action: "update",
-        view: noticeView(saved.message),
+        view: noticeView(message),
       });
     }
     const opened = openSchema.safeParse(payload);
@@ -173,8 +171,8 @@ const populateSlackModelRecovery$ = command(
     const action = { value: args.eventId };
     const result = await settle(
       (async () => {
-        const identity = await set(
-          integrationModelRecoveryIdentity$,
+        const recovery = await set(
+          loadIntegrationModelRecoveryChoices$,
           {
             channel: "slack",
             eventId: action.value,
@@ -184,9 +182,6 @@ const populateSlackModelRecovery$ = command(
           },
           signal,
         );
-        const recovery = identity
-          ? await set(loadIntegrationModelChoices$, identity, signal)
-          : null;
         let view = noticeView(MODEL_RECOVERY_STALE);
         if (recovery) {
           const options = recovery.choices.slice(0, 100).map((choice) => {

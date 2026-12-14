@@ -1,7 +1,3 @@
-import {
-  publishChatThreadMessageCreated$,
-  projectCommittedChatThreadSearch$,
-} from "./chat-event-publication.service";
 import type { ChatSlackMessageAssets } from "@okouai/db/jsonb-contracts/chat-slack-context";
 import { slackChatIngress } from "@okouai/db/schema/slack-chat-ingress";
 import { slackChatThreadRoutes } from "@okouai/db/schema/slack-chat-thread-route";
@@ -36,7 +32,6 @@ import {
 } from "../../lib/slack-webhook-context";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
-import { publishThreadListChangedSafely } from "../external/realtime";
 import {
   createSlackClient,
   isOptionalSlackConversationContextFailure,
@@ -44,7 +39,6 @@ import {
   type SlackClient,
 } from "../external/slack-message-client";
 import { settle, tapError } from "../utils";
-import { waitUntil } from "../context/wait-until";
 import {
   canonicalInputMessageFiles,
   materializeCanonicalSlackInputAssets$,
@@ -55,13 +49,6 @@ import {
   clearCanonicalSlackThreadStatusIfIdle$,
 } from "./canonical-slack-thread-status.service";
 import { createChatEventSourcePart } from "./chat-event-annotation.service";
-import { chatQueueWaitNotice$ } from "./chat-queue-wait-notice";
-import type { ChatQueueWaitReason } from "./chat-queue-wait-reason";
-import {
-  pickEnqueuedChatThread$,
-  enqueuedChatQueueWaitReason$,
-  notifyRunningChatRunOfPendingInput$,
-} from "./chat-thread-queue-drain.service";
 import { createUserMessageDocument } from "./chat-user-message.service";
 import { decryptPersistentSecretValue } from "./crypto.utils";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
@@ -70,11 +57,11 @@ import {
   CANONICAL_INGRESS_STALE_AFTER_MS,
   CANONICAL_INGRESS_SWEEP_LIMIT,
   claimableRetryableIngressCondition,
+  createEnqueuedChannelChatScheduler,
   drainCanonicalIngressRows,
   isRetryableIngressSystemErrorCode,
   resolveAndEnqueueIntegrationChatInput$,
 } from "./integration-chat-queue.service";
-import { touchNativeChatThread$ } from "./native-chat-event-write.service";
 import { resolveOptionalChatEnrichment } from "./queued-launch-enrichment.service";
 import {
   isSlackDirectMessageSessionThreadTs,
@@ -438,17 +425,10 @@ const settleCanonicalSlackStatusAfterPick$ = command(
     args: {
       readonly ingress: PersistedCanonicalSlackIngress;
       readonly ingressId: string;
-      readonly reason: ChatQueueWaitReason;
     },
+    notice: string | null,
     signal: AbortSignal,
   ): Promise<void> => {
-    const notice = await set(
-      chatQueueWaitNotice$,
-      args.reason,
-      args.ingress.orgId,
-      args.ingress.userId,
-      signal,
-    );
     if (notice) {
       await postCanonicalSlackWaitNotice(args.ingress, args.ingressId, notice);
       signal.throwIfAborted();
@@ -806,91 +786,8 @@ const persistClaimedCanonicalSlackIngress$ = command(
   },
 );
 
-const finishCanonicalSlackEnqueue$ = command(
-  async (
-    { set },
-    ingress: PersistedCanonicalSlackIngress,
-    ingressId: string,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const picked = await settle(
-      set(
-        pickEnqueuedChatThread$,
-        {
-          orgId: ingress.orgId,
-          chatThreadId: ingress.chatThreadId,
-        },
-        signal,
-      ),
-    );
-    signal.throwIfAborted();
-    await set(
-      touchNativeChatThread$,
-      {
-        chatThreadId: ingress.chatThreadId,
-        createdAt: ingress.createdAt,
-        eventId: ingressId,
-      },
-      signal,
-    );
-    waitUntil(
-      set(
-        projectCommittedChatThreadSearch$,
-        {
-          userId: ingress.userId,
-          orgId: ingress.orgId,
-          threadId: ingress.chatThreadId,
-        },
-        signal,
-      ),
-    );
-    await set(
-      publishChatThreadMessageCreated$,
-      {
-        userId: ingress.userId,
-        orgId: ingress.orgId,
-        threadId: ingress.chatThreadId,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    await publishThreadListChangedSafely({
-      userId: ingress.userId,
-      orgId: ingress.orgId,
-    });
-    signal.throwIfAborted();
-    const noticed = await settle(
-      (async () => {
-        const pick = await set(
-          enqueuedChatQueueWaitReason$,
-          {
-            orgId: ingress.orgId,
-            chatThreadId: ingress.chatThreadId,
-            eventId: ingressId,
-          },
-          signal,
-        );
-        await set(
-          settleCanonicalSlackStatusAfterPick$,
-          { ingress, ingressId, reason: pick.reason },
-          signal,
-        );
-      })(),
-    );
-    signal.throwIfAborted();
-    if (!picked.ok && !noticed.ok) {
-      throw new AggregateError(
-        [picked.error, noticed.error],
-        "Enqueued chat thread pick and wait notice failed",
-      );
-    }
-    if (!picked.ok) {
-      throw picked.error;
-    }
-    if (!noticed.ok) {
-      throw noticed.error;
-    }
-  },
+const scheduleSlackChannelChat$ = createEnqueuedChannelChatScheduler(
+  settleCanonicalSlackStatusAfterPick$,
 );
 
 export const processCanonicalSlackIngress$ = command(
@@ -940,15 +837,17 @@ export const processCanonicalSlackIngress$ = command(
           }
           return false;
         }
-        waitUntil(
-          set(finishCanonicalSlackEnqueue$, ingress, args.ingressId, signal),
-        );
-        waitUntil(
-          set(
-            notifyRunningChatRunOfPendingInput$,
-            ingress.chatThreadId,
-            signal,
-          ),
+        set(
+          scheduleSlackChannelChat$,
+          {
+            orgId: ingress.orgId,
+            userId: ingress.userId,
+            chatThreadId: ingress.chatThreadId,
+            createdAt: ingress.createdAt,
+            eventId: args.ingressId,
+            waitPayload: { ingress, ingressId: args.ingressId },
+          },
+          signal,
         );
         return true;
       })(),

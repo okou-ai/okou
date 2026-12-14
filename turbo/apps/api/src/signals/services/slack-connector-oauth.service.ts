@@ -55,16 +55,10 @@ import {
 import { resolveOAuthRequestedScopeSnapshot } from "./connector-oauth-scope-snapshot.service";
 import { connectSlackAccount$ } from "./slack-workspace-identity.service";
 import { createSlackClient } from "../external/slack-message-client";
+import { noStoreRedirect } from "./integration-oauth-callback";
 
 const L = logger("SlackConnectorOAuth");
 const slackOAuthResolver$ = connectorActionResolver(["slack"]);
-
-function redirect(url: string): Response {
-  return new Response(null, {
-    status: 307,
-    headers: { location: url, "Cache-Control": "no-store" },
-  });
-}
 
 function failed(
   message: string,
@@ -84,8 +78,29 @@ function failed(
   if (context?.threadTs) {
     url.searchParams.set("t", context.threadTs);
   }
-  return redirect(url.toString());
+  return noStoreRedirect(url.toString());
 }
+
+const authorizeSlackOAuthMember$ = command(
+  async ({ set }, context: SlackConnectorOAuthContext, signal: AbortSignal) => {
+    const member = await set(
+      getMemberRoleAndUpdateCache$,
+      context.orgId,
+      context.userId,
+      signal,
+    );
+    if (
+      member.kind !== "member" ||
+      (context.flow === "install" && member.role !== "admin")
+    ) {
+      return failed(
+        "You do not have permission to connect this Slack workspace.",
+        context,
+      );
+    }
+    return member;
+  },
+);
 
 const resolveSlackOAuthMethod$ = command(
   async ({ get }, starting: boolean, signal: AbortSignal) => {
@@ -138,20 +153,9 @@ export const startSlackConnectorOAuth$ = command(
         "This Slack connection link is invalid or expired. Please start again.",
       );
     }
-    const member = await set(
-      getMemberRoleAndUpdateCache$,
-      context.orgId,
-      context.userId,
-      signal,
-    );
-    if (
-      member.kind !== "member" ||
-      (context.flow === "install" && member.role !== "admin")
-    ) {
-      return failed(
-        "You do not have permission to connect this Slack workspace.",
-        context,
-      );
+    const member = await set(authorizeSlackOAuthMember$, context, signal);
+    if (member instanceof Response) {
+      return member;
     }
     const { resolved, client, scopes } = await set(
       resolveSlackOAuthMethod$,
@@ -189,7 +193,7 @@ export const startSlackConnectorOAuth$ = command(
       signal,
     );
     signal.throwIfAborted();
-    return redirect(url.toString());
+    return noStoreRedirect(url.toString());
   },
 );
 
@@ -286,20 +290,9 @@ const resolveSlackConnectorCallback$ = command(
         context,
       );
     }
-    const member = await set(
-      getMemberRoleAndUpdateCache$,
-      context.orgId,
-      context.userId,
-      signal,
-    );
-    if (
-      member.kind !== "member" ||
-      (context.flow === "install" && member.role !== "admin")
-    ) {
-      return failed(
-        "You do not have permission to connect this Slack workspace.",
-        context,
-      );
+    const member = await set(authorizeSlackOAuthMember$, context, signal);
+    if (member instanceof Response) {
+      return member;
     }
     const { resolved, client, scopes } = await set(
       resolveSlackOAuthMethod$,
@@ -493,10 +486,10 @@ function slackConnectionSuccess(
   if (context.reinstall) {
     url.searchParams.set("updated", "1");
   }
-  return redirect(url.toString());
+  return noStoreRedirect(url.toString());
 }
 
-const finishSlackAccountConnection$ = command(
+const promoteSlackAccountConnection$ = command(
   async (
     { set },
     args: {
@@ -506,7 +499,7 @@ const finishSlackAccountConnection$ = command(
       >;
     },
     signal: AbortSignal,
-  ): Promise<Response> => {
+  ): Promise<Response | null> => {
     const { context, oauth } = args;
     const account = await set(
       connectSlackAccount$,
@@ -520,8 +513,29 @@ const finishSlackAccountConnection$ = command(
       },
       signal,
     );
-    if (account.kind !== "ok") {
-      return failed(account.message, context);
+    return account.kind === "ok" ? null : failed(account.message, context);
+  },
+);
+
+const finishSlackAccountConnection$ = command(
+  async (
+    { set },
+    args: {
+      readonly context: SlackConnectorOAuthContext;
+      readonly oauth: Awaited<
+        ReturnType<typeof exchangeSlackOAuthCodeForConnector>
+      >;
+    },
+    signal: AbortSignal,
+  ): Promise<Response> => {
+    const { context, oauth } = args;
+    const accountError = await set(
+      promoteSlackAccountConnection$,
+      args,
+      signal,
+    );
+    if (accountError) {
+      return accountError;
     }
     await set(
       publishSlackAdminSignal$,
@@ -550,37 +564,6 @@ const finishSlackAccountConnection$ = command(
       ),
     );
     return slackConnectionSuccess(context, oauth);
-  },
-);
-
-const promoteSlackAccountConnection$ = command(
-  async (
-    { set },
-    args: {
-      readonly context: SlackConnectorOAuthContext;
-      readonly oauth: Awaited<
-        ReturnType<typeof exchangeSlackOAuthCodeForConnector>
-      >;
-    },
-    signal: AbortSignal,
-  ): Promise<Response | null> => {
-    const { context, oauth } = args;
-    const account = await set(
-      connectSlackAccount$,
-      {
-        orgId: context.orgId,
-        userId: context.userId,
-        workspaceId: oauth.teamId,
-        workspaceName: oauth.teamName,
-        slackUserId: oauth.userId,
-        replace: context.flow === "switch",
-      },
-      signal,
-    );
-    if (account.kind !== "ok") {
-      return failed(account.message, context);
-    }
-    return null;
   },
 );
 

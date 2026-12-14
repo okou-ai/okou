@@ -528,6 +528,42 @@ function shouldAuthorizeTeamsFileDownload(url: string): boolean {
   );
 }
 
+function fetchTeamsGraphGet(
+  args: {
+    readonly url: string;
+    readonly accessToken: string;
+    readonly okStatuses: readonly [number, ...number[]];
+    readonly redirect?: RequestInit["redirect"];
+    readonly onHttpError?: (
+      error: HttpStatusError,
+      signal: AbortSignal,
+    ) => Promise<TeamsApiErrorResult> | TeamsApiErrorResult;
+  },
+  signal: AbortSignal,
+) {
+  return fetchTeamsResponse(
+    {
+      url: args.url,
+      init: {
+        method: "GET",
+        headers: { authorization: `Bearer ${args.accessToken}` },
+        ...(args.redirect ? { redirect: args.redirect } : {}),
+      },
+      okStatuses: args.okStatuses,
+      onHttpError:
+        args.onHttpError ??
+        ((error, s) => {
+          return teamsTextHttpError(
+            error,
+            s,
+            "Microsoft Graph API returned HTTP",
+          );
+        }),
+    },
+    signal,
+  );
+}
+
 async function fetchTeamsGraphJson<T>(
   args: {
     readonly tenantId: string;
@@ -544,21 +580,11 @@ async function fetchTeamsGraphJson<T>(
     return accessToken;
   }
 
-  const responseResult = await fetchTeamsResponse(
+  const responseResult = await fetchTeamsGraphGet(
     {
       url: args.url,
-      init: {
-        method: "GET",
-        headers: { authorization: `Bearer ${accessToken.accessToken}` },
-      },
+      accessToken: accessToken.accessToken,
       okStatuses: [200],
-      onHttpError: (error, s) => {
-        return teamsTextHttpError(
-          error,
-          s,
-          "Microsoft Graph API returned HTTP",
-        );
-      },
     },
     signal,
   );
@@ -606,14 +632,11 @@ async function resolveTeamsGraphFileUrl(
   if (accessToken.kind === "teams-error") {
     return accessToken;
   }
-  const result = await fetchTeamsResponse(
+  const result = await fetchTeamsGraphGet(
     {
       url: teamsGraphShareContentUrl(args.url),
-      init: {
-        method: "GET",
-        headers: { authorization: `Bearer ${accessToken.accessToken}` },
-        redirect: "manual",
-      },
+      accessToken: accessToken.accessToken,
+      redirect: "manual",
       okStatuses: [302],
       onHttpError: async (error, s) => {
         const status = error.response.status;
@@ -722,21 +745,11 @@ export async function fetchTeamsUsers(
 
   const users = new Map<string, TeamsGraphUserInfo>();
   for (const userId of [...new Set(args.userIds)].slice(0, 20)) {
-    const responseResult = await fetchTeamsResponse(
+    const responseResult = await fetchTeamsGraphGet(
       {
         url: teamsGraphUserUrl(userId),
-        init: {
-          method: "GET",
-          headers: { authorization: `Bearer ${accessToken.accessToken}` },
-        },
+        accessToken: accessToken.accessToken,
         okStatuses: [200, 404],
-        onHttpError: (error, s) => {
-          return teamsTextHttpError(
-            error,
-            s,
-            "Microsoft Graph API returned HTTP",
-          );
-        },
       },
       signal,
     );
@@ -978,15 +991,16 @@ export async function createTeamsPersonalConversation(
   return { kind: "ok", conversationId: parsed.data.id };
 }
 
+interface TeamsReactionArgs {
+  readonly serviceUrl: string;
+  readonly conversationId: string;
+  readonly activityId: string;
+  readonly tenantId: string;
+  readonly reactionType: string;
+}
+
 async function requestTeamsReaction(
-  args: {
-    readonly method: "PUT" | "DELETE";
-    readonly serviceUrl: string;
-    readonly conversationId: string;
-    readonly activityId: string;
-    readonly tenantId: string;
-    readonly reactionType: string;
-  },
+  args: TeamsReactionArgs & { readonly method: "PUT" | "DELETE" },
   signal: AbortSignal,
 ): Promise<SendTeamsReactionResult> {
   const result = await fetchTeamsBotText(
@@ -1012,18 +1026,7 @@ export function sendTeamsMessageReply(
   },
   signal: AbortSignal,
 ): Promise<SendTeamsActivityResult> {
-  return sendTeamsMessage(
-    {
-      serviceUrl: args.serviceUrl,
-      conversationId: args.conversationId,
-      activityId: args.activityId,
-      tenantId: args.tenantId,
-      text: args.text,
-      card: args.card,
-      ...(args.entities ? { entities: args.entities } : {}),
-    },
-    signal,
-  );
+  return sendTeamsMessage(args, signal);
 }
 
 export function sendTeamsMessage(
@@ -1075,41 +1078,17 @@ export function sendTeamsMessage(
 }
 
 export function sendTeamsReaction(
-  args: {
-    readonly serviceUrl: string;
-    readonly conversationId: string;
-    readonly activityId: string;
-    readonly tenantId: string;
-    readonly reactionType: string;
-  },
+  args: TeamsReactionArgs,
   signal: AbortSignal,
 ): Promise<SendTeamsReactionResult> {
-  return requestTeamsReaction(
-    {
-      method: "PUT",
-      ...args,
-    },
-    signal,
-  );
+  return requestTeamsReaction({ method: "PUT", ...args }, signal);
 }
 
 export function deleteTeamsReaction(
-  args: {
-    readonly serviceUrl: string;
-    readonly conversationId: string;
-    readonly activityId: string;
-    readonly tenantId: string;
-    readonly reactionType: string;
-  },
+  args: TeamsReactionArgs,
   signal: AbortSignal,
 ): Promise<SendTeamsReactionResult> {
-  return requestTeamsReaction(
-    {
-      method: "DELETE",
-      ...args,
-    },
-    signal,
-  );
+  return requestTeamsReaction({ method: "DELETE", ...args }, signal);
 }
 
 export function sendTeamsTypingActivity(
@@ -1136,7 +1115,34 @@ export function sendTeamsTypingActivity(
   );
 }
 
-export async function fetchTeamsChannelMessages(
+async function fetchTeamsGraphMessages(
+  args: {
+    readonly tenantId: string;
+    readonly url: string;
+    readonly reverse?: boolean;
+  },
+  signal: AbortSignal,
+): Promise<FetchTeamsGraphMessagesResult> {
+  const result = await fetchTeamsGraphJson(
+    {
+      tenantId: args.tenantId,
+      url: args.url,
+      schema: teamsGraphMessagesResponseSchema,
+    },
+    signal,
+  );
+  if (result.kind === "teams-error") {
+    return result;
+  }
+  return {
+    kind: "ok",
+    messages: args.reverse
+      ? [...result.data.value].reverse()
+      : result.data.value,
+  };
+}
+
+export function fetchTeamsChannelMessages(
   args: {
     readonly tenantId: string;
     readonly teamId: string;
@@ -1145,25 +1151,16 @@ export async function fetchTeamsChannelMessages(
   },
   signal: AbortSignal,
 ): Promise<FetchTeamsGraphMessagesResult> {
-  const result = await fetchTeamsGraphJson(
+  return fetchTeamsGraphMessages(
     {
       tenantId: args.tenantId,
-      url: teamsGraphChannelMessageUrl({
-        teamId: args.teamId,
-        channelId: args.channelId,
-        limit: args.limit,
-      }),
-      schema: teamsGraphMessagesResponseSchema,
+      url: teamsGraphChannelMessageUrl(args),
     },
     signal,
   );
-  if (result.kind === "teams-error") {
-    return result;
-  }
-  return { kind: "ok", messages: result.data.value };
 }
 
-async function fetchTeamsChatMessages(
+function fetchTeamsChatMessages(
   args: {
     readonly tenantId: string;
     readonly chatId: string;
@@ -1171,21 +1168,14 @@ async function fetchTeamsChatMessages(
   },
   signal: AbortSignal,
 ): Promise<FetchTeamsGraphMessagesResult> {
-  const result = await fetchTeamsGraphJson(
+  return fetchTeamsGraphMessages(
     {
       tenantId: args.tenantId,
-      url: teamsGraphChatMessagesUrl({
-        chatId: args.chatId,
-        limit: args.limit,
-      }),
-      schema: teamsGraphMessagesResponseSchema,
+      url: teamsGraphChatMessagesUrl(args),
+      reverse: true,
     },
     signal,
   );
-  if (result.kind === "teams-error") {
-    return result;
-  }
-  return { kind: "ok", messages: [...result.data.value].reverse() };
 }
 
 export async function fetchTeamsPersonalChatMessages(
@@ -1256,11 +1246,7 @@ export async function fetchTeamsChannelMessage(
   const result = await fetchTeamsGraphJson(
     {
       tenantId: args.tenantId,
-      url: teamsGraphChannelMessageUrl({
-        teamId: args.teamId,
-        channelId: args.channelId,
-        messageId: args.messageId,
-      }),
+      url: teamsGraphChannelMessageUrl(args),
       schema: teamsGraphMessageSchema,
     },
     signal,
@@ -1271,7 +1257,7 @@ export async function fetchTeamsChannelMessage(
   return { kind: "ok", message: result.data };
 }
 
-export async function fetchTeamsChannelMessageReplies(
+export function fetchTeamsChannelMessageReplies(
   args: {
     readonly tenantId: string;
     readonly teamId: string;
@@ -1281,22 +1267,11 @@ export async function fetchTeamsChannelMessageReplies(
   },
   signal: AbortSignal,
 ): Promise<FetchTeamsGraphMessagesResult> {
-  const result = await fetchTeamsGraphJson(
+  return fetchTeamsGraphMessages(
     {
       tenantId: args.tenantId,
-      url: teamsGraphChannelMessageUrl({
-        teamId: args.teamId,
-        channelId: args.channelId,
-        messageId: args.messageId,
-        replies: true,
-        limit: args.limit,
-      }),
-      schema: teamsGraphMessagesResponseSchema,
+      url: teamsGraphChannelMessageUrl({ ...args, replies: true }),
     },
     signal,
   );
-  if (result.kind === "teams-error") {
-    return result;
-  }
-  return { kind: "ok", messages: result.data.value };
 }

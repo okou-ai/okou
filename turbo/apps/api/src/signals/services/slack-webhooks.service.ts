@@ -1,4 +1,3 @@
-import { buildWelcomeMessage } from "../../lib/slack-connect-blocks";
 import { rootSignal$ } from "../context/root";
 import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
 import { BRAND_PRESENTATION } from "@okouai/core/brand-presentation";
@@ -26,12 +25,13 @@ import {
   buildLoginMessage,
   buildLoginPromptMessage,
   buildSuccessMessage,
+  buildWelcomeMessage,
 } from "../../lib/slack-webhook-blocks";
 import type { SlackFile } from "../../lib/slack-webhook-context";
 import { nowDate } from "../../lib/time";
 import { request$ } from "../context/hono";
 import { waitUntil } from "../context/wait-until";
-import { db$, writeDb$ } from "../external/db";
+import { db$, writeDb$, type Db } from "../external/db";
 import { userFeatureSwitchOverrides } from "./feature-switches.service";
 import { getMemberRoleAndUpdateCache$ } from "./auth.service";
 import { removeSlackWorkspaceInstallation$ } from "./slack-workspace-identity.service";
@@ -115,9 +115,8 @@ interface SlackAppMentionEvent {
   readonly files?: readonly SlackFile[];
 }
 
-interface SlackDirectMessageEvent {
+interface SlackMessageEventBase {
   readonly type: "message";
-  readonly channel_type: "im";
   readonly user: string;
   readonly text: string;
   readonly ts: string;
@@ -128,17 +127,12 @@ interface SlackDirectMessageEvent {
   readonly files?: readonly SlackFile[];
 }
 
-interface SlackChannelMessageEvent {
-  readonly type: "message";
+interface SlackDirectMessageEvent extends SlackMessageEventBase {
+  readonly channel_type: "im";
+}
+
+interface SlackChannelMessageEvent extends SlackMessageEventBase {
   readonly channel_type?: "channel" | "group" | "mpim";
-  readonly user: string;
-  readonly text: string;
-  readonly ts: string;
-  readonly channel: string;
-  readonly thread_ts?: string;
-  readonly subtype?: string;
-  readonly bot_id?: string;
-  readonly files?: readonly SlackFile[];
 }
 
 interface SlackAppHomeOpenedEvent {
@@ -336,12 +330,43 @@ function buildNotInstalledMessage(detail?: string): unknown[] {
   ];
 }
 
-function buildOfficialSlackHelpMessage(args: {
-  readonly installation: SlackInstallation | undefined;
-}): SlackAnyBlock[] {
-  return buildHelpMessage({
-    botUserId: args.installation?.botUserId,
-  });
+async function findSlackInstallation(
+  db: ReturnType<typeof db$.read>,
+  workspaceId: string,
+): Promise<SlackInstallation | undefined> {
+  const [installation] = await db
+    .select()
+    .from(slackOrgInstallations)
+    .where(eq(slackOrgInstallations.slackWorkspaceId, workspaceId))
+    .limit(1);
+  return installation;
+}
+
+async function findSlackConnection(
+  db: ReturnType<typeof db$.read>,
+  slackUserId: string,
+  workspaceId: string,
+): Promise<SlackConnection | undefined> {
+  const [connection] = await db
+    .select()
+    .from(slackOrgConnections)
+    .where(
+      and(
+        eq(slackOrgConnections.slackUserId, slackUserId),
+        eq(slackOrgConnections.slackWorkspaceId, workspaceId),
+      ),
+    )
+    .limit(1);
+  return connection;
+}
+
+async function deleteSlackConnection(
+  db: Db,
+  connectionId: string,
+): Promise<void> {
+  await db
+    .delete(slackOrgConnections)
+    .where(eq(slackOrgConnections.id, connectionId));
 }
 
 function slackPersistentSecretContext(args: {
@@ -566,44 +591,18 @@ const resolveSlackAgentRouteAdmission$ = command(
     args: SlackAgentRouteArgs,
     signal: AbortSignal,
   ): Promise<SlackAgentRouteAdmission> => {
-    const installationDb = get(db$);
-    const installationWorkspaceId = args.workspaceId;
-    const installation = await (async (): Promise<
-      SlackInstallation | undefined
-    > => {
-      const [installation] = await installationDb
-        .select()
-        .from(slackOrgInstallations)
-        .where(
-          eq(slackOrgInstallations.slackWorkspaceId, installationWorkspaceId),
-        )
-        .limit(1);
-      return installation;
-    })();
+    const db = get(db$);
+    const installation = await findSlackInstallation(db, args.workspaceId);
     signal.throwIfAborted();
     let orgId = installation?.orgId;
     if (!installation) {
       return { kind: "ignored" };
     }
-    const connectionLookupDb = get(db$);
-    const connectionLookupWorkspaceId = args.workspaceId;
-    const connectionLookupSlackUserId = args.slackUserId;
-    let connection = await (async (): Promise<SlackConnection | undefined> => {
-      const [connection] = await connectionLookupDb
-        .select()
-        .from(slackOrgConnections)
-        .where(
-          and(
-            eq(slackOrgConnections.slackUserId, connectionLookupSlackUserId),
-            eq(
-              slackOrgConnections.slackWorkspaceId,
-              connectionLookupWorkspaceId,
-            ),
-          ),
-        )
-        .limit(1);
-      return connection;
-    })();
+    let connection = await findSlackConnection(
+      db,
+      args.slackUserId,
+      args.workspaceId,
+    );
     signal.throwIfAborted();
     const accountRoute = await set(
       resolveSlackAccountRoute$,
@@ -656,16 +655,7 @@ const cleanupWorkspaceInstallation$ = command(
     signal: AbortSignal,
   ): Promise<boolean> => {
     const db = set(writeDb$);
-    const installation = await (async (): Promise<
-      SlackInstallation | undefined
-    > => {
-      const [installation] = await db
-        .select()
-        .from(slackOrgInstallations)
-        .where(eq(slackOrgInstallations.slackWorkspaceId, workspaceId))
-        .limit(1);
-      return installation;
-    })();
+    const installation = await findSlackInstallation(db, workspaceId);
     signal.throwIfAborted();
     if (!installation) {
       return false;
@@ -690,27 +680,7 @@ const refreshOrgAppHome$ = command(
   ): Promise<void> => {
     const db = get(db$);
     const workspaceId = installation.slackWorkspaceId;
-    const connectionLookupDb = db;
-    const connectionLookupWorkspaceId = workspaceId;
-    const connectionLookupSlackUserId = slackUserId;
-    const connection = await (async (): Promise<
-      SlackConnection | undefined
-    > => {
-      const [connection] = await connectionLookupDb
-        .select()
-        .from(slackOrgConnections)
-        .where(
-          and(
-            eq(slackOrgConnections.slackUserId, connectionLookupSlackUserId),
-            eq(
-              slackOrgConnections.slackWorkspaceId,
-              connectionLookupWorkspaceId,
-            ),
-          ),
-        )
-        .limit(1);
-      return connection;
-    })();
+    const connection = await findSlackConnection(db, slackUserId, workspaceId);
     const botToken = await get(
       decryptSlackBotToken({
         installation,
@@ -780,53 +750,15 @@ export const handleSlackCommands$ = command(
     const db = set(writeDb$);
     const args = payload.text.trim().split(/\s+/);
     const subCommand = args[0]?.toLowerCase() ?? "";
-    const { installation, connection } = await (async (
-      signal: AbortSignal,
-    ): Promise<{
-      readonly installation: SlackInstallation | undefined;
-      readonly connection: SlackConnection | undefined;
-    }> => {
-      const installationWorkspaceId = payload.team_id;
-      const installation = await (async (): Promise<
-        SlackInstallation | undefined
-      > => {
-        const [installation] = await db
-          .select()
-          .from(slackOrgInstallations)
-          .where(
-            eq(slackOrgInstallations.slackWorkspaceId, installationWorkspaceId),
-          )
-          .limit(1);
-        return installation;
-      })();
-      signal.throwIfAborted();
-      let connection: SlackConnection | undefined;
-      if (installation) {
-        const lookupDb = db;
-        const workspaceId = payload.team_id;
-        const slackUserId = payload.user_id;
-        connection = await (async (): Promise<SlackConnection | undefined> => {
-          const [connection] = await lookupDb
-            .select()
-            .from(slackOrgConnections)
-            .where(
-              and(
-                eq(slackOrgConnections.slackUserId, slackUserId),
-                eq(slackOrgConnections.slackWorkspaceId, workspaceId),
-              ),
-            )
-            .limit(1);
-          return connection;
-        })();
-      }
-      signal.throwIfAborted();
-      return { installation, connection };
-    })(signal);
+    const installation = await findSlackInstallation(db, payload.team_id);
+    signal.throwIfAborted();
+    const connection = installation
+      ? await findSlackConnection(db, payload.user_id, payload.team_id)
+      : undefined;
+    signal.throwIfAborted();
     if (subCommand === "help" || subCommand === "") {
       return ephemeral(
-        buildOfficialSlackHelpMessage({
-          installation,
-        }),
+        buildHelpMessage({ botUserId: installation?.botUserId }),
       );
     }
 
@@ -857,12 +789,7 @@ export const handleSlackCommands$ = command(
       if (!connection) {
         return ephemeral(buildErrorMessage("You are not connected."));
       }
-      const connectionId = connection.id;
-      await (async (): Promise<void> => {
-        await db
-          .delete(slackOrgConnections)
-          .where(eq(slackOrgConnections.id, connectionId));
-      })();
+      await deleteSlackConnection(db, connection.id);
       signal.throwIfAborted();
       waitUntil(
         tapError(
@@ -883,11 +810,7 @@ export const handleSlackCommands$ = command(
       return slackCommandLoginResponse(payload);
     }
 
-    return ephemeral(
-      buildOfficialSlackHelpMessage({
-        installation,
-      }),
-    );
+    return ephemeral(buildHelpMessage({ botUserId: installation.botUserId }));
   },
 );
 
@@ -927,17 +850,7 @@ const handleAppHomeOpened$ = command(
     workspaceId: string,
     slackUserId: string,
   ): Promise<void> => {
-    const db = get(db$);
-    const installation = await (async (): Promise<
-      SlackInstallation | undefined
-    > => {
-      const [installation] = await db
-        .select()
-        .from(slackOrgInstallations)
-        .where(eq(slackOrgInstallations.slackWorkspaceId, workspaceId))
-        .limit(1);
-      return installation;
-    })();
+    const installation = await findSlackInstallation(get(db$), workspaceId);
     if (!installation) {
       return;
     }
@@ -954,20 +867,10 @@ const handleMessagesTabOpened$ = command(
       readonly channelId: string;
     },
   ): Promise<void> => {
-    const installationDb = get(db$);
-    const installationWorkspaceId = args.workspaceId;
-    const installation = await (async (): Promise<
-      SlackInstallation | undefined
-    > => {
-      const [installation] = await installationDb
-        .select()
-        .from(slackOrgInstallations)
-        .where(
-          eq(slackOrgInstallations.slackWorkspaceId, installationWorkspaceId),
-        )
-        .limit(1);
-      return installation;
-    })();
+    const installation = await findSlackInstallation(
+      get(db$),
+      args.workspaceId,
+    );
     if (!installation) {
       return;
     }
@@ -1427,49 +1330,16 @@ export const handleSlackEvents$ = command(
 const handleHomeDisconnect$ = command(
   async ({ set }, payload: SlackInteractivePayload): Promise<void> => {
     const db = set(writeDb$);
-    const connectionLookupDb = db;
-    const connectionLookupWorkspaceId = payload.team.id;
-    const connectionLookupSlackUserId = payload.user.id;
-    const connection = await (async (): Promise<
-      SlackConnection | undefined
-    > => {
-      const [connection] = await connectionLookupDb
-        .select()
-        .from(slackOrgConnections)
-        .where(
-          and(
-            eq(slackOrgConnections.slackUserId, connectionLookupSlackUserId),
-            eq(
-              slackOrgConnections.slackWorkspaceId,
-              connectionLookupWorkspaceId,
-            ),
-          ),
-        )
-        .limit(1);
-      return connection;
-    })();
+    const connection = await findSlackConnection(
+      db,
+      payload.user.id,
+      payload.team.id,
+    );
     if (!connection) {
       return;
     }
-    const connectionId = connection.id;
-    await (async (): Promise<void> => {
-      await db
-        .delete(slackOrgConnections)
-        .where(eq(slackOrgConnections.id, connectionId));
-    })();
-    const installationWorkspaceId = payload.team.id;
-    const installation = await (async (): Promise<
-      SlackInstallation | undefined
-    > => {
-      const [installation] = await db
-        .select()
-        .from(slackOrgInstallations)
-        .where(
-          eq(slackOrgInstallations.slackWorkspaceId, installationWorkspaceId),
-        )
-        .limit(1);
-      return installation;
-    })();
+    await deleteSlackConnection(db, connection.id);
+    const installation = await findSlackInstallation(db, payload.team.id);
     if (!installation) {
       return;
     }
