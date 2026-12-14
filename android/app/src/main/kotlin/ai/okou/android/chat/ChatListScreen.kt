@@ -52,7 +52,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItemShapes
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -1380,14 +1379,12 @@ private fun Modifier.replacingChat(swipe: ChatArchiveSwipe): Modifier =
 @Composable
 private fun NewProjectChatRow(enabled: Boolean, onClick: (() -> Unit)? = null) {
     if (!enabled) ChatNotice(R.string.chat_project_empty)
+    val colors = ListItemDefaults.colors(contentColor = MaterialTheme.colorScheme.primary)
     val label: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 painterResource(R.drawable.ic_edit_square),
                 contentDescription = null,
-                tint =
-                    if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
-                    else LocalContentColor.current,
                 modifier = Modifier.size(ChatListLeadingIconSize),
             )
             Spacer(Modifier.width(ChatListLeadingIconGap))
@@ -1399,13 +1396,14 @@ private fun NewProjectChatRow(enabled: Boolean, onClick: (() -> Unit)? = null) {
         }
     }
     if (onClick == null) {
-        ListItem(modifier = Modifier.fillMaxWidth()) { label() }
+        ListItem(modifier = Modifier.fillMaxWidth(), enabled = enabled, colors = colors) { label() }
     } else {
         WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface, inset = ChatListRowFocusInset) {
             ListItem(
                 onClick = onClick,
                 enabled = enabled,
                 shapes = chatRowShapes(),
+                colors = colors,
                 modifier =
                     Modifier.fillMaxWidth().cancelClickOnRowSwipe().semantics {
                         role = Role.Button
