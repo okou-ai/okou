@@ -839,12 +839,6 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: remoteDevicesContract.list,
   },
   {
-    name: "approveRemoteDevice",
-    request: "ApproveRemoteDeviceRequest",
-    response: "RemoteDevice",
-    route: remoteDevicesContract.approve,
-  },
-  {
     name: "approveRemoteConnection",
     request: "ApproveRemoteConnectionRequest",
     response: "RemoteDevice",
@@ -1874,11 +1868,6 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     name: "RemoteDeviceDirectory",
     schema: remoteDevicesContract.list.responses[200],
     direction: "output",
-  },
-  {
-    name: "ApproveRemoteDeviceRequest",
-    schema: remoteDevicesContract.approve.body,
-    direction: "input",
   },
   {
     name: "ApproveRemoteConnectionRequest",
