@@ -82,51 +82,49 @@ class ClerkAuthenticationTest {
 
     @Test
     fun requiredForWorkspaceActionClassifiesProviderFailures() {
+        fun failureOf(
+            result: ClerkResult<String, ClerkErrorResponse>,
+            allowSlugConflict: Boolean = false,
+            mapForbiddenToCreationDenied: Boolean = false,
+        ): Throwable? =
+            try {
+                result.requiredForWorkspaceAction(
+                    allowSlugConflict = allowSlugConflict,
+                    mapForbiddenToCreationDenied = mapForbiddenToCreationDenied,
+                )
+                null
+            } catch (error: Throwable) {
+                error
+            }
+
         assertEquals("ok", ClerkResult.success("ok").requiredForWorkspaceAction())
 
         val unauthorized: ClerkResult<String, ClerkErrorResponse> = ClerkResult.httpFailure(401)
-        assertTrue(
-            runCatching { unauthorized.requiredForWorkspaceAction() }.exceptionOrNull()
-                is ApiFailure.Unauthenticated,
-        )
+        assertTrue(failureOf(unauthorized) is ApiFailure.Unauthenticated)
 
         val forbidden: ClerkResult<String, ClerkErrorResponse> = ClerkResult.httpFailure(403)
-        assertTrue(
-            runCatching {
-                    forbidden.requiredForWorkspaceAction(mapForbiddenToCreationDenied = true)
-                }
-                .exceptionOrNull() is WorkspaceCreationForbiddenException,
-        )
-        assertTrue(
-            runCatching {
-                    forbidden.requiredForWorkspaceAction(mapForbiddenToCreationDenied = false)
-                }
-                .exceptionOrNull() is IllegalStateException,
-        )
+        val forbiddenDenied = failureOf(forbidden, mapForbiddenToCreationDenied = true)
+        assertTrue(forbiddenDenied is WorkspaceCreationForbiddenException)
+        val forbiddenDefault = failureOf(forbidden, mapForbiddenToCreationDenied = false)
+        assertTrue(forbiddenDefault is IllegalStateException)
 
         val slugConflict: ClerkResult<String, ClerkErrorResponse> =
             ClerkResult.httpFailure(
                 422,
                 ClerkErrorResponse(errors = listOf(Error(code = "form_identifier_exists"))),
             )
-        assertTrue(
-            runCatching { slugConflict.requiredForWorkspaceAction(allowSlugConflict = true) }
-                .exceptionOrNull() is WorkspaceSlugConflictException,
-        )
-        assertTrue(
-            runCatching { slugConflict.requiredForWorkspaceAction(allowSlugConflict = false) }
-                .exceptionOrNull() is IllegalStateException,
-        )
+        val conflictError = failureOf(slugConflict, allowSlugConflict = true)
+        assertTrue(conflictError is WorkspaceSlugConflictException)
+        val plainConflict = failureOf(slugConflict, allowSlugConflict = false)
+        assertTrue(plainConflict is IllegalStateException)
 
         val otherValidation: ClerkResult<String, ClerkErrorResponse> =
             ClerkResult.httpFailure(
                 422,
                 ClerkErrorResponse(errors = listOf(Error(code = "form_param_nil"))),
             )
-        assertTrue(
-            runCatching { otherValidation.requiredForWorkspaceAction(allowSlugConflict = true) }
-                .exceptionOrNull() is IllegalStateException,
-        )
+        val validationError = failureOf(otherValidation, allowSlugConflict = true)
+        assertTrue(validationError is IllegalStateException)
 
         val request = Request.Builder().url("https://clerk.example.test/v1/organizations").build()
         val response =
@@ -140,17 +138,12 @@ class ClerkAuthenticationTest {
         val throttled: ClerkResult<String, ClerkErrorResponse> =
             ClerkResult.httpFailure<ClerkErrorResponse>(429)
                 .withTags(mapOf(Response::class to response))
-        val httpError =
-            runCatching { throttled.requiredForWorkspaceAction() }.exceptionOrNull()
-                as ApiFailure.Http
+        val httpError = failureOf(throttled) as ApiFailure.Http
         assertEquals(429, httpError.status)
-        assertEquals(5_000L, httpError.retryAfterMillis)
+        assertEquals(5L, httpError.retryAfterSeconds)
 
         val network: ClerkResult<String, ClerkErrorResponse> =
             ClerkResult.Failure(error = null, throwable = IOException("offline"))
-        assertTrue(
-            runCatching { network.requiredForWorkspaceAction() }.exceptionOrNull()
-                is ApiFailure.Network,
-        )
+        assertTrue(failureOf(network) is ApiFailure.Network)
     }
 }

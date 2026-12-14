@@ -197,8 +197,7 @@ class ClerkAuthentication(private val context: Context) : Authentication {
     private suspend fun fetchPendingInvitations(
         expected: NativeSession,
     ): List<UserOrganizationInvitation> {
-        requireSession(expected)
-        val user = checkNotNull(Clerk.user)
+        val user = checkNotNull(requireSession(expected).user)
         val result = mutableListOf<UserOrganizationInvitation>()
         var offset = 0
         do {
@@ -364,11 +363,12 @@ internal fun workspaceCreationSlug(
     if (!slugEnabled) return null
     if (!deterministic) return "workspace-${randomSuffix()}"
     val digest = MessageDigest.getInstance("SHA-256").digest(userId.toByteArray(Charsets.UTF_8))
-    val prefix = buildString(24) {
-        for (index in 0 until 12) {
-            append("%02x".format(Locale.ROOT, digest[index].toInt() and 0xff))
+    val prefix =
+        buildString(24) {
+            for (index in 0 until 12) {
+                append("%02x".format(Locale.ROOT, digest[index].toInt() and 0xff))
+            }
         }
-    }
     return "workspace-$prefix"
 }
 

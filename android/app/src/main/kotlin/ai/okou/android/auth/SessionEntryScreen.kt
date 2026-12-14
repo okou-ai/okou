@@ -129,17 +129,16 @@ internal fun SessionEntryScreen(
         !state.signingOut &&
             state.stage != SessionStage.LoadingWorkspace &&
             state.stage != SessionStage.UpdateRequired
-    val restoredRow =
-        activatedRow?.takeIf { target ->
-            choosing &&
-                target.pageGeneration == state.entryPageGeneration &&
-                ((state.entryFailure == SessionEntryFailure.Selection &&
-                    state.memberships.any { it.id == target.rowKey }) ||
-                    (state.entryFailure == SessionEntryFailure.Join &&
-                        state.invitations.any {
-                            invitationTargetKey(it.id) == target.rowKey
-                        }))
-        }
+    val restoredRow = activatedRow?.takeIf { target ->
+        choosing &&
+            target.pageGeneration == state.entryPageGeneration &&
+            ((state.entryFailure == SessionEntryFailure.Selection &&
+                state.memberships.any { it.id == target.rowKey }) ||
+                (state.entryFailure == SessionEntryFailure.Join &&
+                    state.invitations.any {
+                        invitationTargetKey(it.id) == target.rowKey
+                    }))
+    }
     LaunchedEffect(restoredRow, windowFocused) {
         if (restoredRow != null && windowFocused) {
             rowFocus.requestFocus()
@@ -257,7 +256,11 @@ internal fun SessionEntryScreen(
             if (canCheckWorkspace || canSignOut || showCreateWorkspace) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (noWorkspace && showCreateWorkspace) {
-                        SessionPrimaryAction(R.string.auth_create_workspace, createWorkspace)
+                        SessionPrimaryAction(
+                            R.string.auth_create_workspace,
+                            createWorkspace,
+                            enabled = !state.checkingWorkspace,
+                        )
                     } else if (canCheckWorkspace) {
                         SessionPrimaryAction(
                             if (accessRemoved) R.string.auth_check_access
@@ -280,7 +283,11 @@ internal fun SessionEntryScreen(
                             )
                         }
                         if (!noWorkspace && showCreateWorkspace) {
-                            SessionTextAction(R.string.auth_create_workspace, createWorkspace)
+                            SessionTextAction(
+                                R.string.auth_create_workspace,
+                                createWorkspace,
+                                enabled = !state.checkingWorkspace,
+                            )
                         }
                         if (canSignOut) {
                             SessionTextAction(

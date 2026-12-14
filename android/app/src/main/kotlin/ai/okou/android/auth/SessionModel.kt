@@ -243,6 +243,7 @@ data class WorkspaceSwitch(
     val target: String,
     val failed: Boolean = false,
     val kind: WorkspaceSwitchKind = WorkspaceSwitchKind.Switch,
+    val workspaceId: String? = null,
 )
 
 enum class SessionEntryFailure {
@@ -274,18 +275,6 @@ private data class EntryWorkspaces(
 
 private fun WorkspaceInvitation.toMembership(id: String = workspaceId): WorkspaceMembership =
     WorkspaceMembership(id, workspaceName, role, uploadedImageUrl)
-
-private fun preservesActiveWorkspaceAccess(
-    previous: AuthenticationState?,
-    current: AuthenticationState,
-): Boolean {
-    val activeId = current.session?.workspaceId ?: return false
-    val currentMemberships = current.membershipAccess ?: return true
-    val currentAccess =
-        currentMemberships.firstOrNull { it.workspaceId == activeId } ?: return false
-    val previousAccess = previous?.membershipAccess?.firstOrNull { it.workspaceId == activeId }
-    return previousAccess == null || previousAccess == currentAccess
-}
 
 private class VerifiedWorkspaceAccess(val membership: MembershipAccess?)
 
@@ -353,7 +342,7 @@ class SessionModel(
     private var requiredUpdate = false
     private var entryActionPending = false
     private var entrySelection: EntrySelection? = null
-    private var pendingCreatedWorkspace: Pair<Pair<String, String>, String>? = null
+    private var pendingCreatedWorkspace: Pair<Pair<String, String>, WorkspaceMembership>? = null
     private var workspaceSwitchJob: Job? = null
     private var chooserRefreshJob: Job? = null
     private var notificationSwitchJob: Job? = null
@@ -693,9 +682,10 @@ class SessionModel(
         val session = snapshot.session
         val selection = entrySelection?.takeIf { it.matches(session) }
         val awaitingSelection = entrySelection != null && selection == null
+        val activeIdentity = mutable.value.ready?.identity
         val preservingWorkspaceAction =
             workspaceSwitchJob?.isActive == true &&
-                preservesActiveWorkspaceAccess(observed, snapshot)
+                preservesActiveWorkspaceAccess(observed, snapshot, activeIdentity)
         if (
             !force &&
                 (entryActionPending || awaitingSelection || preservingWorkspaceAction) &&
@@ -1494,13 +1484,13 @@ class SessionModel(
 
     private suspend fun autoCreateInitialWorkspace(ticket: Long, session: NativeSession) {
         val sessionKey = session.userId to session.sessionId
-        val existingCreatedId = pendingCreatedWorkspace?.takeIf { it.first == sessionKey }?.second
+        val existingCreated = pendingCreatedWorkspace?.takeIf { it.first == sessionKey }?.second
         entryActionPending = true
-        var createdMembership: WorkspaceMembership? = null
+        var createdMembership: WorkspaceMembership? = existingCreated
         try {
             val targetWorkspaceId =
-                if (existingCreatedId != null) {
-                    existingCreatedId
+                if (existingCreated != null) {
+                    existingCreated.id
                 } else {
                     try {
                         val created =
@@ -1510,7 +1500,7 @@ class SessionModel(
                                 deterministicSlug = true,
                             )
                         createdMembership = created
-                        pendingCreatedWorkspace = sessionKey to created.id
+                        pendingCreatedWorkspace = sessionKey to created
                         created.id
                     } catch (_: WorkspaceSlugConflictException) {
                         currentCoroutineContext().ensureActive()
@@ -1549,7 +1539,7 @@ class SessionModel(
                                         deterministicSlug = false,
                                     )
                                 createdMembership = fallback
-                                pendingCreatedWorkspace = sessionKey to fallback.id
+                                pendingCreatedWorkspace = sessionKey to fallback
                                 fallback.id
                             }
                         }
@@ -1929,12 +1919,35 @@ class SessionModel(
             },
         )
 
+    private fun preservesActiveWorkspaceAccess(
+        previous: AuthenticationState?,
+        current: AuthenticationState,
+        activeIdentity: WorkspaceIdentity?,
+    ): Boolean {
+        val activeId = current.session?.workspaceId ?: return false
+        if (previous?.session?.workspaceId != activeId) return false
+        val previousMemberships = previous.membershipAccess
+        val currentMemberships = current.membershipAccess
+        if (previousMemberships == null && currentMemberships == null) return true
+        if (currentMemberships == null) return false
+        val currentAccess =
+            currentMemberships.firstOrNull { it.workspaceId == activeId } ?: return false
+        if (previousMemberships == null) {
+            return activeIdentity != null &&
+                activeIdentity.withAccess(currentAccess.role, currentAccess) == activeIdentity
+        }
+        val previousAccess = previousMemberships.firstOrNull { it.workspaceId == activeId }
+        return previousAccess == currentAccess
+    }
+
     private fun current(ticket: Long, snapshot: AuthenticationState): Boolean {
-        return ticket == generation &&
-            snapshot.initialized &&
-            !snapshot.failed &&
-            authentication.state.value == snapshot &&
-            (snapshot.complete || snapshot.session?.choosingWorkspace == true)
+        if (ticket != generation || !snapshot.initialized || snapshot.failed) return false
+        if (!snapshot.complete && snapshot.session?.choosingWorkspace != true) return false
+        val live = authentication.state.value
+        if (live == snapshot) return true
+        return live == observed &&
+            snapshot.copy(membershipAccess = live.membershipAccess) == live &&
+            preservesActiveWorkspaceAccess(snapshot, live, mutable.value.ready?.identity)
     }
 
     private fun requireCurrent(ticket: Long, snapshot: AuthenticationState) {
@@ -2116,7 +2129,7 @@ class SessionModel(
         val session = snapshot.session ?: return
         val previous = mutable.value
         val invitation = previous.invitations.firstOrNull { it.id == invitationId } ?: return
-        if (previous.signingOut || previous.working) return
+        if (previous.signingOut || previous.working || previous.checkingWorkspace) return
         cancelNotificationSwitch()
         mutableNotificationSwitchFailureId.value = null
         notificationTaps?.clear()
@@ -2127,7 +2140,12 @@ class SessionModel(
             chooserRefreshJob = null
             setUiState(
                 previous.copy(
-                    workspaceSwitch = WorkspaceSwitch(targetKey, kind = WorkspaceSwitchKind.Join),
+                    workspaceSwitch =
+                        WorkspaceSwitch(
+                            targetKey,
+                            kind = WorkspaceSwitchKind.Join,
+                            workspaceId = invitation.workspaceId,
+                        ),
                 ),
             )
             workspaceSwitchJob = viewModelScope.launch {
@@ -2167,6 +2185,7 @@ class SessionModel(
                                         targetKey,
                                         failed = true,
                                         kind = WorkspaceSwitchKind.Join,
+                                        workspaceId = joinedWorkspaceId ?: invitation.workspaceId,
                                     ),
                             ),
                         )
@@ -2238,7 +2257,14 @@ class SessionModel(
         val snapshot = authentication.state.value
         val session = snapshot.session ?: return
         val previous = mutable.value
-        if (previous.signingOut || previous.working || !previous.canCreateWorkspace) return
+        if (
+            previous.signingOut ||
+                previous.working ||
+                previous.checkingWorkspace ||
+                !previous.canCreateWorkspace
+        ) {
+            return
+        }
         cancelNotificationSwitch()
         mutableNotificationSwitchFailureId.value = null
         notificationTaps?.clear()
@@ -2280,8 +2306,7 @@ class SessionModel(
                         val current = mutable.value
                         val updatedMemberships =
                             if (
-                                created != null &&
-                                    current.memberships.none { it.id == created.id }
+                                created != null && current.memberships.none { it.id == created.id }
                             ) {
                                 current.memberships + created
                             } else current.memberships
@@ -2381,8 +2406,14 @@ class SessionModel(
         val snapshot = authentication.state.value
         val session = snapshot.session ?: return
         val previous = mutable.value
-        if (previous.signingOut || previous.working || previous.memberships.none { it.id == id })
+        if (
+            previous.signingOut ||
+                previous.working ||
+                previous.checkingWorkspace ||
+                previous.memberships.none { it.id == id }
+        ) {
             return
+        }
         if (mutable.value.ready?.identity?.workspaceId == id) return
         cancelNotificationSwitch()
         mutableNotificationSwitchFailureId.value = null

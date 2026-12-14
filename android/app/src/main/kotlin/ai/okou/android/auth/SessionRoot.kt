@@ -152,10 +152,8 @@ internal fun SessionRoot(
                 when (workspaceSwitch.kind) {
                     WorkspaceSwitchKind.Switch -> switchTarget == workspaceSwitch.target
                     WorkspaceSwitchKind.Join ->
-                        state.invitations.any {
-                            invitationTargetKey(it.id) == workspaceSwitch.target &&
-                                it.workspaceId == switchTarget
-                        } || switchTarget == workspaceSwitch.target
+                        switchTarget == workspaceSwitch.workspaceId ||
+                            switchTarget == workspaceSwitch.target
                     WorkspaceSwitchKind.Create ->
                         switchTarget?.startsWith(CREATE_WORKSPACE_TARGET) == true
                 }
@@ -350,6 +348,8 @@ internal fun SessionRoot(
                         workspaceSearch = entries?.search,
                         forYou = ready?.forYou ?: opened?.forYou ?: cached?.forYou,
                         workspaceAvatar = {
+                            val restore =
+                                restoreWorkspaceAvatarFocus(switchTarget, identity.workspaceId)
                             WorkspaceAvatar(
                                 identity.workspaceId,
                                 workspace,
@@ -358,12 +358,7 @@ internal fun SessionRoot(
                                 joinWorkspace,
                                 createNewWorkspace,
                                 refreshWorkspaceChooser,
-                                restoreFocus =
-                                    switchTarget == identity.workspaceId ||
-                                        (switchTarget?.startsWith("$CREATE_WORKSPACE_TARGET:") ==
-                                            true &&
-                                            switchTarget !=
-                                                "$CREATE_WORKSPACE_TARGET:${identity.workspaceId}"),
+                                restoreFocus = restore,
                                 onRestored = { switchTarget = null },
                                 dismissToken = avatarDismissToken,
                             )
@@ -1215,8 +1210,7 @@ internal fun WorkspaceChooser(
                                 )
                             },
                             trailing =
-                                if (joining) null
-                                else {
+                                if (!joining) {
                                     { contentColor ->
                                         Text(
                                             stringResource(R.string.auth_join_workspace),
@@ -1227,7 +1221,7 @@ internal fun WorkspaceChooser(
                                                 else contentColor,
                                         )
                                     }
-                                },
+                                } else null,
                             selectionIndicator =
                                 if (joining) {
                                     {
@@ -1251,8 +1245,7 @@ internal fun WorkspaceChooser(
                         }
                     }
                     item(key = CREATE_WORKSPACE_TARGET) {
-                        val creating =
-                            workspaceSwitch?.target == CREATE_WORKSPACE_TARGET && pending
+                        val creating = workspaceSwitch?.target == CREATE_WORKSPACE_TARGET && pending
                         SettingsChoiceRow(
                             stringResource(R.string.auth_create_workspace),
                             selected = false,
@@ -1306,4 +1299,11 @@ internal fun WorkspaceChooser(
             }
         }
     }
+}
+
+private fun restoreWorkspaceAvatarFocus(switchTarget: String?, workspaceId: String): Boolean {
+    if (switchTarget == workspaceId) return true
+    val prefix = "$CREATE_WORKSPACE_TARGET:"
+    if (switchTarget == null || !switchTarget.startsWith(prefix)) return false
+    return switchTarget != "$prefix$workspaceId"
 }
