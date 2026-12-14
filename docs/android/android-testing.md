@@ -92,6 +92,28 @@ slowest case or class, confirm the same coverage, and compare the slowest shard'
 job time with build and device setup time in view. See the
 [Android CI report locations](../../android/README.md#debug-device-integration-tests).
 
+### Choosing a Test Wait
+
+- **Compose lifecycle.** `runOnIdle`, `waitForIdle` and `awaitIdle` expect a
+  registered Compose root. Before content is mounted or while the Activity is
+  paused, use `runOnUiThread` for synchronous fixture updates and state reads.
+  It does not wait for asynchronous work. Deliver any required frame explicitly
+  and check the UI after resume. Keep idle synchronization for mounted UI.
+- **Retries.** If a test needs the result after retries, a fixture can return
+  `Retry-After: 0` when the client supports it. Keep the failure, attempt limit
+  and write-count checks. To exercise backoff itself, advance the clock that
+  schedules the retry. In Robolectric, `waitThroughRetries` advances the main
+  looper in steps while polling a bounded condition. Observe intermediate
+  states before advancing past them. Keep real socket deadlines and intentional
+  throttling when they define the behavior under test.
+- **External work.** Use a completion signal or a bounded wait for an observable
+  result. The Compose frame clock cannot complete a network request. Avoid
+  blocking sleeps in local, shared and device tests.
+
+The [test wait lint check](../../android/README.md#test-wait-check) catches
+direct blocking sleeps and idle waits on an explicitly paused rule. Review
+helper calls, lifecycle transitions and clock ownership in context.
+
 ### Local Sandbox Verification
 
 If no Android SDK is installed locally (neither an existing `ANDROID_HOME` or

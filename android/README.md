@@ -476,6 +476,24 @@ until native navigation opens the authoritative thread. Parallel targets cannot
 replace each other's handoff; late text before that handoff follows its created
 thread instead of becoming an unrelated new-chat draft.
 
+### Test wait check
+
+`check.sh` runs an SDK-free source check for
+[Android test waits](../docs/android/android-testing.md#choosing-a-test-wait).
+Run it and its regression tests from the repository root with Python 3.
+
+```bash
+python3 android/scripts/check-test-waits.py
+python3 android/scripts/check-test-waits.test.py
+```
+
+The check scans Kotlin in `test`, `sharedTest` and `androidTest` for direct
+`Thread.sleep`, `SystemClock.sleep` and `TimeUnit.SECONDS.sleep` calls (including
+other units). It also flags Compose idle waits in the same block after moving
+the rule's Activity to `STARTED`, `CREATED` or `DESTROYED`. It recognizes
+`rule.activityRule.scenario` and local `val` aliases. It reports file and line
+on stderr and exits with status 1 on violations.
+
 ### Saved-state policy
 
 `state/SavedUiState.kt` owns first-party Bundle metadata and both journal-backed
