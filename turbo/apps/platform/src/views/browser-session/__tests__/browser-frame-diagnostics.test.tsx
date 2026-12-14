@@ -104,7 +104,8 @@ test("browser-frame-diagnostics-01 active lease revalidation with zero frames ex
     featureSwitches: { [FeatureSwitchKey.CloudBrowserPanel]: true },
   });
 
-  click(await screen.findByLabelText("Open Shared browser browser"));
+  const card = await screen.findByLabelText("Open Shared browser browser");
+  click(card);
   await expectStreamingAt("https://example.com");
   await waitFor(() => {
     expect(leaseRenewals).toBeGreaterThanOrEqual(1);
@@ -504,4 +505,105 @@ test("browser-frame-diagnostics-05 a stalled image decode exhausts in accepted-i
       }),
     ]);
   });
+});
+
+test("browser-frame-diagnostics-06 split-transport screencast start timeout exhausts in screencast-start with request metadata", async () => {
+  const advance = browserRecoveryClock(context.signal);
+  const telemetry = observeDiagnostics();
+  const { cdp, viewer, openPage } = arrangeNativePage(context);
+
+  await openPage();
+  await expectStreamingAt("https://example.com");
+
+  click(screen.getByLabelText("Browser settings"));
+  const mode = await screen.findByText("Connection mode");
+  fireEvent.keyDown(mode, { key: "ArrowRight" });
+  const splitOption = await screen.findByText("Separate image connection");
+  click(splitOption);
+
+  await waitFor(() => {
+    const start = cdp.requests
+      .filter((entry) => {
+        return entry.method === "Page.startScreencast";
+      })
+      .at(-1);
+    const control = cdp.requests
+      .filter((entry) => {
+        return entry.method === "Browser.getWindowForTarget";
+      })
+      .at(-1);
+    expect(cdp.activeConnections()).toBe(2);
+    expect(start?.connectionId).toBeDefined();
+    expect(start?.connectionId).not.toBe(control?.connectionId);
+  });
+  await expectStreamingAt("https://example.com");
+
+  cdp.disconnect({ code: 1006, reason: "Image transport lost" }, 1);
+  await screen.findByText("Reconnecting…");
+  expect(proxyInput()).toBeDisabled();
+
+  for (const backoff of [1000, 2000, 4000]) {
+    const capture = cdp.holdNext("Page.startScreencast");
+    advance(backoff);
+    await capture.received;
+    advance(30_001);
+    await waitFor(() => {
+      expect(cdp.activeConnections()).toBe(1);
+    });
+  }
+
+  await screen.findByText("Browser view unavailable");
+  expect(proxyInput()).toBeDisabled();
+  expect(
+    screen.getByText("Retry live image", { selector: "button" }),
+  ).toBeEnabled();
+
+  await waitFor(() => {
+    expect(telemetry.reports).toStrictEqual([
+      expect.objectContaining({
+        type: "exception",
+        error: expect.objectContaining({
+          request: { method: "Page.startScreencast" },
+        }),
+        context: expect.objectContaining({
+          tags: expect.objectContaining({ browser_event: "recovery-stopped" }),
+          contexts: expect.objectContaining({
+            browser_viewer: {
+              kind: "frame",
+              transient: true,
+              role: "frames",
+            },
+            browser_recovery: {
+              outcome: "exhausted",
+              phase: "screencast-start",
+            },
+            browser_connection: expect.objectContaining({
+              source: "response-timeout",
+              role: "frames",
+            }),
+          }),
+        }),
+      }),
+    ]);
+  });
+
+  const report = telemetry.reports[0];
+  expect(report?.context).not.toHaveProperty("contexts.browser_frame");
+
+  const failedSession = cdp.requests
+    .filter((entry) => {
+      return entry.method === "Page.startScreencast";
+    })
+    .at(-1)?.sessionId;
+  if (!failedSession) {
+    throw new Error("Expected a frame session for the timed-out screencast");
+  }
+  const external = reportText(telemetry.reports);
+  for (const sensitive of [
+    viewer.cdpUrl,
+    failedSession,
+    viewer.extension.runtimeId,
+  ]) {
+    expect(external).not.toContain(sensitive);
+  }
 });

@@ -3243,7 +3243,7 @@ function createFramesDisconnectionHandling(
       owner: recoveryOwner,
       targetId: owner.targetId,
       error: diagnostic(
-        new CdpFault("frame", fault.message, undefined, undefined, {
+        new CdpFault("frame", fault.message, fault.code, fault.request, {
           cause: fault,
           connection: fault.connection,
         }),
