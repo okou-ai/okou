@@ -3002,6 +3002,7 @@
       "pathPlaceholder": "~/Downloads/project",
       "permissionDenied": "没有权限访问此文件夹。",
       "retry": "重试",
+      "searchComputers": "搜索电脑…",
       "updateDesktopToBrowse": "请更新 Okou Desktop 以浏览文件夹。",
       "upOneLevel": "上一级文件夹"
     }
@@ -5127,6 +5128,7 @@
     "search": "Search projects…",
     "searchLocation": "搜索项目、设备或目录",
     "selectFolder": "选择文件夹",
+    "selectNamedFolder": "选择“{{name}}”",
     "selectProject": "选择项目",
     "showPath": "显示完整路径",
     "threadsChanged": "此 Project 中的聊天已发生变化，请检查更新后的列表并再次确认。",

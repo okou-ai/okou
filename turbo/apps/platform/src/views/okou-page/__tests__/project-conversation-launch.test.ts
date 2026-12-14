@@ -419,7 +419,7 @@ test("the project picker keeps the draft and sends it to the selected cloud proj
   const ws = await projectEditor(context, [campaign], { projectPicker: true });
   const message = "Prepare the spring campaign";
   await fill(await findComposerEditor(), message);
-  click(await findFastControl("button", "Select project"));
+  click(await findFastControl("button", "Project"));
   const picker = await screen.findByRole("dialog", { name: "Select project" });
   click(await findFastControl("button", /Campaign.*Cloud/, picker));
   await waitFor(() => {

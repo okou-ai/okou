@@ -3082,6 +3082,7 @@
       "pathPlaceholder": "~/Downloads/project",
       "permissionDenied": "Autorizzazione negata per questa cartella.",
       "retry": "Riprova",
+      "searchComputers": "Cerca computer…",
       "updateDesktopToBrowse": "Aggiorna Okou Desktop per esplorare le cartelle.",
       "upOneLevel": "Cartella superiore"
     }
@@ -5226,6 +5227,7 @@
     "search": "Search projects…",
     "searchLocation": "Cerca progetti, dispositivi o cartelle",
     "selectFolder": "Seleziona cartella",
+    "selectNamedFolder": "Seleziona “{{name}}”",
     "selectProject": "Seleziona progetto",
     "showPath": "Mostra percorso completo",
     "threadsChanged": "The threads in this Project have changed. Review the updated list and confirm again.",
