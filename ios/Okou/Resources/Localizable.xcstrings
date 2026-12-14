@@ -1708,6 +1708,47 @@
         }
       }
     },
+    "%@ weekly limit": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "%@ Wochenlimit" }
+        },
+        "en": {
+          "stringUnit": { "state": "translated", "value": "%@ weekly limit" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Límite semanal de %@" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Limite hebdomadaire %@" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "%@ साप्ताहिक सीमा" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Batas mingguan %@" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Limite settimanale %@" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "%@ 週間の上限" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "%@ 주간 한도" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Limite semanal de %@" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "%@ 每周额度" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "%@ 每週額度" }
+        }
+      }
+    },
     "%@, %lld steps, %@": {
       "localizations": {
         "de": {
