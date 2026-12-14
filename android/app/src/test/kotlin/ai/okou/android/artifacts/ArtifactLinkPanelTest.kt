@@ -60,7 +60,7 @@ import org.robolectric.annotation.GraphicsMode
 class ArtifactLinkPanelTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private fun model(api: ChatListApiFixture) = compose.runOnIdle {
+    private fun model(api: ChatListApiFixture) = compose.runOnUiThread {
         ViewModelProvider(
             compose.activity,
             viewModelFactory {
