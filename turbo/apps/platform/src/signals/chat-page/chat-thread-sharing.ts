@@ -83,17 +83,26 @@ function groupBytes(events: readonly ShareableChatEvent[]): number {
   }, 0);
 }
 
-export function chatGroupForSharing(group: ChatEventGroup): ChatEventGroup {
-  return group.role === "assistant"
-    ? {
-        ...group,
-        events: group.events
-          .filter((event) => {
-            return event.eventType === "output.message";
-          })
-          .slice(-1),
-      }
-    : group;
+// Only the share picker separates a saved card from its confirmation.
+// Use the same groups for on-screen checkboxes and transcript-wide selection.
+export function chatGroupsForSharing(
+  group: ChatEventGroup,
+  resultCount?: number,
+): ChatEventGroup[] {
+  if (group.role === "user") {
+    return [group];
+  }
+  if (resultCount !== undefined) {
+    return group.events.slice(0, resultCount).map((event) => {
+      return { ...group, beginEventId: event.id, events: [event] };
+    });
+  }
+  const events = group.events
+    .filter((event) => {
+      return event.eventType === "output.message";
+    })
+    .slice(-1);
+  return [{ ...group, events }];
 }
 
 export function shareableEventFromChatEvent(
@@ -137,8 +146,16 @@ function shareableGroups(
     return group.events.length > 0 && !group.events[0]!.isQueued;
   });
   const shareable = new Map<string, SelectedGroup>();
-  for (const group of buildRunWorkFolding(activeGroups).visibleGroups) {
-    const events = chatGroupForSharing(group).events.flatMap((event) => {
+  const { visibleGroups, sectionsByAnchorEventId } =
+    buildRunWorkFolding(activeGroups);
+  const selectionGroups = visibleGroups.flatMap((group) => {
+    return chatGroupsForSharing(
+      group,
+      sectionsByAnchorEventId.get(group.beginEventId)?.resultCount,
+    );
+  });
+  for (const group of selectionGroups) {
+    const events = group.events.flatMap((event) => {
       const shareableEvent = shareableEventFromChatEvent(event);
       return shareableEvent ? [shareableEvent] : [];
     });

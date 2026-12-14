@@ -1,8 +1,9 @@
 import { workflowsDetailContract } from "@okouai/api-contracts/contracts/workflows";
 import { sharedThreadsContract } from "@okouai/api-contracts/contracts/shared-threads";
+import { sharedThreadVisibilityContract } from "@okouai/api-contracts/contracts/shared-thread-visibility";
 import { formatWorkflowRecap } from "@okouai/api-contracts/validators/workflow-recap";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { setupPage, click, fill } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -65,41 +66,82 @@ test("workflow-recap-001 renders the saved message with independent links and re
   expect(screen.getByText("Draft replies").closest("button,a")).toBeNull();
 });
 
-test("workflow-recap-004 keeps the saved card visible and independently selectable after the final reply", async () => {
+async function savedWorkflowConversation() {
   const chat = createMarkdownChatFixture(context);
+  const promptId = crypto.randomUUID();
+  const cardId = crypto.randomUUID();
+  const confirmationId = crypto.randomUUID();
+  context.mocks.browser.clipboardWriteText();
+  const shared = context.mocks.deferred<string[]>();
+  context.mocks.api(
+    sharedThreadVisibilityContract.create,
+    ({ body, respond }) => {
+      shared.resolve(body.eventIds);
+      return respond(201, { id: body.id ?? crypto.randomUUID() });
+    },
+  );
   chat.install({
     rows: () => {
       return [
-        chat.inputPrompt("Save this workflow", { seqId: 1 }),
+        chat.inputPrompt("Save this workflow", { seqId: 1, id: promptId }),
         chat.outputMessage("Preparing the definition", { seqId: 2 }),
-        chat.outputMessage(formatWorkflowRecap(card), { seqId: 3 }),
-        chat.outputMessage("Saved as a private workflow", { seqId: 4 }),
+        chat.outputMessage(formatWorkflowRecap(card), { seqId: 3, id: cardId }),
+        chat.outputMessage("Saved as a private workflow", {
+          seqId: 4,
+          id: confirmationId,
+        }),
         chat.runCompleted({ seqId: 5 }),
       ];
     },
   });
   await setupPage({ context, path: chat.path });
-  await expect(
-    screen.findByText("Saved as a private workflow"),
-  ).resolves.toBeVisible();
-  expect(screen.getByText("Review requests")).toBeVisible();
+  const confirmation = await screen.findByText("Saved as a private workflow");
+  return { promptId, cardId, confirmationId, confirmation, shared };
+}
+
+test("workflow-recap-004 keeps the card and confirmation together after work history", async () => {
+  const { promptId, cardId, confirmationId, confirmation, shared } =
+    await savedWorkflowConversation();
+  const title = screen.getByText("Review requests");
+  const history = await findAction("button", "Expand work history");
+  expect(title).toBeVisible();
+  expect(title.closest("[data-chat-run-work-main]")).toContainElement(
+    confirmation,
+  );
+  expect(history).toAppearBefore(title);
+  expect(title).toAppearBefore(confirmation);
   expect(screen.queryByText("Preparing the definition")).toBeNull();
-  click(await findAction("button", "Expand work history"));
-  await expect(
-    screen.findByText("Preparing the definition"),
-  ).resolves.toBeVisible();
+  click(history);
+  const step = await screen.findByText("Preparing the definition");
+  expect(step).toAppearBefore(screen.getByText("Review requests"));
   expect(screen.getAllByText("Review requests")).toHaveLength(1);
+  click(await findAction("button", "Share message"));
+  click(within(await screen.findByRole("menu")).getByText("Organization"));
+  await expect(shared.promise).resolves.toStrictEqual([
+    promptId,
+    cardId,
+    confirmationId,
+  ]);
+});
+
+test("workflow-recap-005 selecting only the card omits both the prompt and the confirmation", async () => {
+  const { cardId, shared } = await savedWorkflowConversation();
   click(await findAction("button", "Share messages"));
   await expect(
     screen.findByText("Anyone with the link"),
   ).resolves.toBeVisible();
   const row = screen
     .getByText("Review requests")
-    .closest("[data-chat-share-selectable-group]");
+    .closest<HTMLElement>("[data-chat-share-selectable-group]")!;
   expect(row).toBeVisible();
   expect(row).not.toContainElement(
     screen.getByText("Saved as a private workflow"),
   );
+  click(within(row).getByText("Select message group"));
+  await screen.findAllByText("1 of 3 selected");
+  expect(within(row).getByRole("checkbox")).toBeChecked();
+  click(await findAction("button", "Create link"));
+  await expect(shared.promise).resolves.toStrictEqual([cardId]);
 });
 
 test("workflow-recap-002 never links from a shared conversation even if the original ID is present", async () => {
