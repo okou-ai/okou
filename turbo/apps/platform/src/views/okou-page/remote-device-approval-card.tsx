@@ -3,6 +3,8 @@ import {
   Button,
   Dialog,
   DialogContent,
+  DialogTrigger,
+  IconButton,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -11,7 +13,7 @@ import {
 } from "@okouai/ui";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { Laptop } from "lucide-react";
+import { Laptop, ArrowUpRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -21,6 +23,8 @@ import {
   remoteDeviceApprovalLinkSignals$,
   type RemoteDeviceApprovalSignals,
 } from "../../signals/chat-page/remote-device-approval-block.ts";
+import { nodeSidebarEnabled$ } from "../../signals/remote-node.ts";
+import { mountRemoteHostStatus$ } from "../../signals/remote-devices.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ChatCard } from "./components/chat-card.tsx";
@@ -199,23 +203,22 @@ function RemoteDeviceApprovalLayout({
           "\n" +
           purpose
         : purpose;
+  const detail = (
+    <>
+      <DialogHeader className="pr-8 text-left">
+        <DialogTitle className="leading-snug break-words">{title}</DialogTitle>
+      </DialogHeader>
+      <div className="space-y-2" aria-busy={refreshing}>
+        <DialogDescription className="break-words whitespace-pre-line">
+          {reason}
+        </DialogDescription>
+        {status}
+      </div>
+      {actions && <DialogFooter>{actions}</DialogFooter>}
+    </>
+  );
   if (presentation === "dialog") {
-    return (
-      <>
-        <DialogHeader className="pr-8 text-left">
-          <DialogTitle className="leading-snug break-words">
-            {title}
-          </DialogTitle>
-        </DialogHeader>
-        <div className="space-y-2" aria-busy={refreshing}>
-          <DialogDescription className="break-words whitespace-pre-line">
-            {reason}
-          </DialogDescription>
-          {status}
-        </div>
-        {actions && <DialogFooter>{actions}</DialogFooter>}
-      </>
-    );
+    return detail;
   }
   return (
     <ChatCard
@@ -234,6 +237,20 @@ function RemoteDeviceApprovalLayout({
         />
         {actions && (
           <div className="flex w-full shrink-0 flex-wrap justify-end gap-2 @[640px]:w-auto @[640px]:max-w-[45%]">
+            <Dialog>
+              <DialogTrigger
+                render={
+                  <IconButton
+                    aria-label={t(($) => {
+                      return $.remoteDevices.approval;
+                    })}
+                  />
+                }
+              >
+                <ArrowUpRight size={16} />
+              </DialogTrigger>
+              <DialogContent maxWidth="md">{detail}</DialogContent>
+            </Dialog>
             {actions}
           </div>
         )}
@@ -253,6 +270,8 @@ export function RemoteDeviceApprovalCard({
 }) {
   const { t } = useTranslation();
   const signal = useGet(pageSignal$);
+  const sidebar = useLastResolved(nodeSidebarEnabled$);
+  const monitor = useSet(mountRemoteHostStatus$);
   const load = useLoadable(signals.status$);
   const lastStatus = useLastResolved(signals.status$);
   const statusData = load.state === "hasData" ? load.data : lastStatus;
@@ -263,8 +282,7 @@ export function RemoteDeviceApprovalCard({
   const cancel = useSet(signals.cancel$);
   const [operation, confirm] = useLoadableSet(signals.confirm$);
   const pending = operation.state === "loading";
-  const canContinue =
-    allowed && needsContinuation && signals.action.callbackPrompt !== null;
+  const canContinue = allowed && needsContinuation;
   if (cancelled) {
     return null;
   }
@@ -302,21 +320,24 @@ export function RemoteDeviceApprovalCard({
     />
   );
   return (
-    <RemoteDeviceApprovalLayout
-      presentation={presentation}
-      title={
-        signals.action.service
-          ? serviceLabel(signals.action.service) + " · " + title
-          : title
-      }
-      reason={signals.action.reason}
-      scope={statusData?.scope}
-      refreshing={loading}
-      showSkeleton={loading && !device}
-      busy={loading || pending}
-      status={status}
-      actions={actions}
-    />
+    <>
+      {sidebar && <span hidden ref={monitor} />}
+      <RemoteDeviceApprovalLayout
+        presentation={presentation}
+        title={
+          signals.action.service
+            ? serviceLabel(signals.action.service) + " · " + title
+            : title
+        }
+        reason={signals.action.reason}
+        scope={statusData?.scope}
+        refreshing={loading}
+        showSkeleton={loading && !device}
+        busy={loading || pending}
+        status={status}
+        actions={actions}
+      />
+    </>
   );
 }
 
@@ -341,7 +362,20 @@ export function RemoteDeviceApprovalLinkDialog() {
         }}
       >
         <DialogContent maxWidth="md">
-          {signals?.action.originalUrl === link.originalUrl ? (
+          {"invalid" in link ? (
+            <DialogHeader>
+              <DialogTitle>
+                {t(($) => {
+                  return $.remoteDevices.approval;
+                })}
+              </DialogTitle>
+              <DialogDescription>
+                {t(($) => {
+                  return $.authorization.permissionBatch.invalid;
+                })}
+              </DialogDescription>
+            </DialogHeader>
+          ) : signals?.action.originalUrl === link.originalUrl ? (
             <RemoteDeviceApprovalCard
               signals={signals}
               onCancel={close}

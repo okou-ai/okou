@@ -1,11 +1,4 @@
-import {
-  createTerminalSignals,
-  type TerminalSignals,
-} from "../remote-terminal.ts";
-import {
-  createDesktopSignals,
-  type DesktopSignals,
-} from "../remote-desktop.ts";
+import { createNodeSidebar, type NodeSidebarSignals } from "../remote-node.ts";
 import type { ChatThreadWorkflowAutomation } from "@okouai/api-contracts/contracts/workflows";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../external/feature-switch.ts";
@@ -259,7 +252,7 @@ export type ThreadSidebarArtifactSource =
 
 export type ThreadSidebarTarget =
   | {
-      readonly type: "terminal" | "desktop";
+      readonly type: "terminal" | "desktop" | "dashboard";
       readonly connectionId: string;
       readonly name: string;
     }
@@ -292,8 +285,7 @@ interface ThreadAutomationEditor {
 }
 
 export interface ThreadSidebarSignals {
-  readonly terminal: TerminalSignals;
-  readonly desktop: DesktopSignals;
+  readonly node: NodeSidebarSignals;
   readonly readArtifactOwner$: Command<AbortSignal | undefined, []>;
   readonly artifactDetails: ReturnType<typeof createMessageArtifactDetails>;
   readonly target$: Computed<ThreadSidebarTarget | null>;
@@ -692,8 +684,7 @@ export function createThreadSidebarSignals(
 
   return {
     ...targets,
-    terminal: createTerminalSignals(),
-    desktop: createDesktopSignals(),
+    node: createNodeSidebar(),
     artifactDetails,
     open$,
     openCatalogArtifact$,

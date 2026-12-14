@@ -60,7 +60,6 @@ import {
 import {
   and,
   asc,
-  desc,
   eq,
   exists,
   count,
@@ -92,6 +91,26 @@ import { settle, settleIncludingAbort } from "../utils";
 import { getOrCreateStripeCustomer$ } from "./billing-customer.service";
 import { refundDuplicateSubscriptionInvoice } from "./billing-duplicate-subscription.service";
 
+import {
+  expandedLatestInvoice,
+  invoiceLineAmount,
+  invoiceLineDiscountTotal,
+  invoiceLineExclusiveTax,
+  invoiceLineIsProration,
+  invoiceLinePriceId,
+  invoiceSubscriptionId,
+  safeInvoiceAmount as sharedSafeInvoiceAmount,
+  stripeObjectId,
+  unixDate,
+  type StripeInvoiceLineLike,
+} from "./stripe-billing-helpers";
+import {
+  loadUsagePackSubscriptionsWithAllocations,
+  resolveUsagePackSubscriptionId,
+  TERMINAL_USAGE_PACK_SUBSCRIPTION_STATUSES,
+  usagePackInvoiceFulfillmentExists,
+  usagePackSubscriptionIdFromMetadata as sharedUsagePackSubscriptionIdFromMetadata,
+} from "./usage-pack-shared";
 import { stripePreviewMetadata } from "./stripe-preview-metadata.service";
 import {
   handleUsagePackAllocationChangeInvoicePaid$,
@@ -166,11 +185,7 @@ const USAGE_PACK_PURCHASE_SNAPSHOT_STATUSES = [
   "checkout_pending",
   "purchase_pending",
 ] as const;
-export const TERMINAL_USAGE_PACK_SUBSCRIPTION_STATUSES = [
-  "canceled",
-  "incomplete_expired",
-  "invalid",
-] as const;
+export { TERMINAL_USAGE_PACK_SUBSCRIPTION_STATUSES };
 const L = logger("UsagePackSubscription");
 
 type UsagePackSubscriptionRow = typeof usagePackSubscriptions.$inferSelect;
@@ -272,35 +287,9 @@ export interface UsagePackSubscriptionInput {
   };
 }
 
-interface UsagePackInvoiceLineInput {
-  readonly id?: string;
-  readonly amount?: number | null;
-  readonly discount_amounts?: readonly { readonly amount: number }[] | null;
-  readonly subtotal?: number | null;
+interface UsagePackInvoiceLineInput extends StripeInvoiceLineLike {
   readonly quantity?: number | null;
-  readonly price?: { readonly id: string } | null;
-  readonly pricing?: {
-    readonly price_details?: {
-      readonly price?: StripeObjectReference | null;
-    } | null;
-  } | null;
-  readonly proration?: boolean;
-  readonly taxes?:
-    | readonly {
-        readonly amount: number;
-        readonly tax_behavior: "exclusive" | "inclusive";
-      }[]
-    | null;
   readonly period: { readonly start?: number; readonly end: number };
-  readonly parent: {
-    readonly type: "subscription_item_details" | "invoice_item_details";
-    readonly subscription_item_details?: {
-      readonly proration: boolean;
-    } | null;
-    readonly invoice_item_details?: {
-      readonly proration: boolean;
-    } | null;
-  } | null;
 }
 
 export interface UsagePackInvoiceInput {
@@ -560,29 +549,15 @@ const pendingUsagePackCheckoutContexts$ = command(
     orgId: string,
   ): Promise<readonly UsagePackContext[]> {
     const db = get(db$);
-
-    const subscriptions = await db
-      .select()
-      .from(usagePackSubscriptions)
-      .where(
-        and(
-          eq(usagePackSubscriptions.orgId, orgId),
-          inArray(usagePackSubscriptions.subscriptionStatus, [
-            ...USAGE_PACK_PURCHASE_SNAPSHOT_STATUSES,
-          ]),
-        ),
-      )
-      .orderBy(desc(usagePackSubscriptions.updatedAt));
-    return await Promise.all(
-      subscriptions.map(async (subscription) => {
-        const allocations = await db
-          .select()
-          .from(usagePackAllocations)
-          .where(
-            eq(usagePackAllocations.usagePackSubscriptionId, subscription.id),
-          );
-        return { subscription, allocations };
-      }),
+    return await loadUsagePackSubscriptionsWithAllocations(
+      db,
+      and(
+        eq(usagePackSubscriptions.orgId, orgId),
+        inArray(usagePackSubscriptions.subscriptionStatus, [
+          ...USAGE_PACK_PURCHASE_SNAPSHOT_STATUSES,
+        ]),
+      ),
+      { orderByUpdatedAtDesc: true },
     );
   },
 );
@@ -958,14 +933,7 @@ const createUsagePackCheckoutSession$ = command(
 );
 
 function safeInvoiceAmount(invoice: StripeInvoice, label: string): number {
-  if (
-    !Number.isSafeInteger(invoice.amount_due) ||
-    invoice.amount_due < 0 ||
-    invoice.currency.length !== 3
-  ) {
-    throw new Error(`Stripe ${label} preview is invalid`);
-  }
-  return invoice.amount_due;
+  return sharedSafeInvoiceAmount(invoice, `Stripe ${label} preview is invalid`);
 }
 
 interface UsagePackPurchasePreviewInput {
@@ -985,17 +953,16 @@ const usagePackPurchasePreviewSnapshot$ = command(
     signal: AbortSignal,
   ): Promise<string | null> => {
     const db = set(writeDb$);
-    const [snapshot] = await db
-      .select()
-      .from(usagePackSubscriptions)
-      .where(
-        and(
-          eq(usagePackSubscriptions.id, input.snapshotId),
-          eq(usagePackSubscriptions.orgId, input.purchase.orgId),
-        ),
-      )
-      .limit(1);
+    const [loaded] = await loadUsagePackSubscriptionsWithAllocations(
+      db,
+      and(
+        eq(usagePackSubscriptions.id, input.snapshotId),
+        eq(usagePackSubscriptions.orgId, input.purchase.orgId),
+      ),
+      { limit: 1 },
+    );
     signal.throwIfAborted();
+    const snapshot = loaded?.subscription;
     if (
       !snapshot ||
       snapshot.subscriptionStatus !== "purchase_pending" ||
@@ -1007,13 +974,8 @@ const usagePackPurchasePreviewSnapshot$ = command(
     ) {
       return null;
     }
-    const allocations = await db
-      .select()
-      .from(usagePackAllocations)
-      .where(eq(usagePackAllocations.usagePackSubscriptionId, snapshot.id));
-    signal.throwIfAborted();
     return usagePackCheckoutAllocationsMatch(
-      allocations,
+      loaded.allocations,
       input.purchase.allocations,
     )
       ? snapshot.id
@@ -1208,15 +1170,6 @@ export const startUsagePackPurchase$ = command(
     );
   },
 );
-
-function expandedLatestInvoice(
-  subscription: StripeSubscription,
-): StripeInvoice | null {
-  return subscription.latest_invoice &&
-    typeof subscription.latest_invoice !== "string"
-    ? subscription.latest_invoice
-    : null;
-}
 
 function checkoutAllocationsFromRows(
   rows: readonly {
@@ -1741,48 +1694,29 @@ export const confirmUsagePackPurchase$ = command(
       return { status: "invalid_preview" };
     }
     const db = set(writeDb$);
-    const snapshot = await (async (
-      stageSignal: AbortSignal,
-    ): Promise<UsagePackPurchaseSnapshot | null> => {
-      const [subscription] = await db
-        .select()
-        .from(usagePackSubscriptions)
-        .where(
-          and(
-            eq(usagePackSubscriptions.id, preview.usagePackSubscriptionId),
-            eq(usagePackSubscriptions.orgId, orgId),
-          ),
-        )
-        .limit(1);
-      const allocationRows = await db
-        .select({
-          usagePackUsd: usagePackAllocations.usagePackUsd,
-          stripePriceId: usagePackAllocations.stripePriceId,
-          userId: usagePackAllocations.userId,
-          invitationId: usagePackAllocations.invitationId,
-        })
-        .from(usagePackAllocations)
-        .where(
-          eq(
-            usagePackAllocations.usagePackSubscriptionId,
-            preview.usagePackSubscriptionId,
-          ),
-        );
-      stageSignal.throwIfAborted();
-      const allocations = checkoutAllocationsFromRows(allocationRows);
-      if (
-        !subscription ||
-        subscription.subscriptionStatus === "checkout_expired" ||
-        subscription.orgId !== orgId ||
-        subscription.stripeCustomerId !== preview.customerId ||
-        subscription.tier !== preview.tier ||
-        subscription.stripePlanPriceId !== preview.planPriceId ||
-        !allocations
-      ) {
-        return null;
-      }
-      return { subscription, allocations };
-    })(signal);
+    const [loaded] = await loadUsagePackSubscriptionsWithAllocations(
+      db,
+      and(
+        eq(usagePackSubscriptions.id, preview.usagePackSubscriptionId),
+        eq(usagePackSubscriptions.orgId, orgId),
+      ),
+      { limit: 1 },
+    );
+    signal.throwIfAborted();
+    const subscription = loaded?.subscription;
+    const allocations = loaded
+      ? checkoutAllocationsFromRows(loaded.allocations)
+      : null;
+    const snapshot =
+      subscription &&
+      subscription.subscriptionStatus !== "checkout_expired" &&
+      subscription.orgId === orgId &&
+      subscription.stripeCustomerId === preview.customerId &&
+      subscription.tier === preview.tier &&
+      subscription.stripePlanPriceId === preview.planPriceId &&
+      allocations
+        ? { subscription, allocations }
+        : null;
     if (!snapshot) {
       return { status: "invalid_preview" };
     }
@@ -1799,27 +1733,9 @@ export const confirmUsagePackPurchase$ = command(
 export function usagePackSubscriptionIdFromMetadata(
   metadata: Readonly<Record<string, string>> | null | undefined,
 ): string | null {
-  if (metadata?.purpose !== USAGE_PACK_SUBSCRIPTION_PURPOSE) {
-    return null;
-  }
-  return embeddedUsagePackSubscriptionId(metadata);
-}
-
-function embeddedUsagePackSubscriptionId(
-  metadata: Readonly<Record<string, string>> | null | undefined,
-): string | null {
-  const id = metadata?.[USAGE_PACK_SUBSCRIPTION_ID_METADATA_KEY];
-  if (!id) {
-    return null;
-  }
-  if (
-    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
-      id,
-    )
-  ) {
-    throw new Error(`Invalid usage pack subscription ID: ${id}`);
-  }
-  return id;
+  return sharedUsagePackSubscriptionIdFromMetadata(metadata, {
+    validateUuid: true,
+  });
 }
 
 function oneUsagePackSubscriptionId(
@@ -1837,17 +1753,6 @@ function oneUsagePackSubscriptionId(
     throw new Error("Stripe usage pack metadata has conflicting local IDs");
   }
   return ids.values().next().value ?? null;
-}
-
-function stripeObjectId(value: StripeObjectReference | null | undefined) {
-  return typeof value === "string" ? value : (value?.id ?? null);
-}
-
-function unixDate(value: number | null | undefined): Date | null {
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) {
-    return null;
-  }
-  return new Date(value * 1000);
 }
 
 function payableUsagePackAllocations(
@@ -2672,23 +2577,6 @@ export const handleUsagePackSubscriptionDeleted$ = command(
   },
 );
 
-function invoiceSubscriptionId(invoice: UsagePackInvoiceInput): string | null {
-  return stripeObjectId(invoice.parent?.subscription_details?.subscription);
-}
-
-function invoiceLinePriceId(line: UsagePackInvoiceLineInput): string | null {
-  return (
-    line.price?.id ?? stripeObjectId(line.pricing?.price_details?.price ?? null)
-  );
-}
-
-function invoiceLineAmount(line: UsagePackInvoiceLineInput): number | null {
-  const amount = line.subtotal ?? line.amount;
-  return typeof amount === "number" && Number.isSafeInteger(amount)
-    ? amount
-    : null;
-}
-
 function invoiceLineRefundableAmount(
   line: UsagePackInvoiceLineInput,
 ): number | null {
@@ -2696,16 +2584,8 @@ function invoiceLineRefundableAmount(
   if (typeof amount !== "number" || !Number.isSafeInteger(amount)) {
     return null;
   }
-  const discountAmount = (line.discount_amounts ?? []).reduce(
-    (total, discount) => {
-      return total + discount.amount;
-    },
-    0,
-  );
-  const exclusiveTax = (line.taxes ?? []).reduce((total, tax) => {
-    return tax.tax_behavior === "exclusive" ? total + tax.amount : total;
-  }, 0);
-  const refundableAmount = amount - discountAmount + exclusiveTax;
+  const refundableAmount =
+    amount - invoiceLineDiscountTotal(line) + invoiceLineExclusiveTax(line);
   return Number.isSafeInteger(refundableAmount) && refundableAmount >= 0
     ? refundableAmount
     : null;
@@ -2716,22 +2596,6 @@ function invoiceHasUsagePackLine(invoice: UsagePackInvoiceInput): boolean {
     const priceId = invoiceLinePriceId(line);
     return priceId !== null && usagePackUsdForKnownPriceId(priceId) !== null;
   });
-}
-
-function invoiceLineIsProration(line: UsagePackInvoiceLineInput): boolean {
-  if (line.parent?.type === "subscription_item_details") {
-    return (
-      line.parent.subscription_item_details?.proration ??
-      line.proration ??
-      false
-    );
-  }
-  if (line.parent?.type === "invoice_item_details") {
-    return (
-      line.parent.invoice_item_details?.proration ?? line.proration ?? false
-    );
-  }
-  return line.proration ?? false;
 }
 
 function isUsagePackPlanChangeInvoice(invoice: UsagePackInvoiceInput): boolean {
@@ -2984,25 +2848,12 @@ const usagePackInvoiceAlreadyFulfilled$ = command(
     invoiceId: string,
     usagePackSubscriptionId: string,
   ): Promise<boolean> {
-    const db = get(db$);
-
-    const [existing] = await db
-      .select({
-        usagePackSubscriptionId:
-          usagePackInvoiceFulfillments.usagePackSubscriptionId,
-      })
-      .from(usagePackInvoiceFulfillments)
-      .where(eq(usagePackInvoiceFulfillments.stripeInvoiceId, invoiceId))
-      .limit(1);
-    if (!existing) {
-      return false;
-    }
-    if (existing.usagePackSubscriptionId !== usagePackSubscriptionId) {
-      throw new Error(
-        `Invoice ${invoiceId} is already bound to a different usage pack subscription`,
-      );
-    }
-    return true;
+    return await usagePackInvoiceFulfillmentExists(
+      get(db$),
+      invoiceId,
+      usagePackSubscriptionId,
+      `Invoice ${invoiceId} is already bound to a different usage pack subscription`,
+    );
   },
 );
 
@@ -3230,53 +3081,31 @@ const activateUsagePackPlanFromSubscription$ = command(
     signal: AbortSignal,
   ): Promise<UsagePackLifecycleOutcome> => {
     const db = set(writeDb$);
-    let [local] = await db
-      .select()
-      .from(usagePackSubscriptions)
-      .where(
-        and(
-          eq(usagePackSubscriptions.stripeSubscriptionId, subscription.id),
-          notInArray(usagePackSubscriptions.subscriptionStatus, [
-            ...TERMINAL_USAGE_PACK_SUBSCRIPTION_STATUSES,
-          ]),
-        ),
-      )
-      .limit(1);
+    const localId = await resolveUsagePackSubscriptionId(db, {
+      stripeSubscriptionId: subscription.id,
+      metadata: [subscription.metadata],
+      validateMetadataUuid: true,
+      conflictMessage: "Stripe usage pack metadata has conflicting local IDs",
+    });
     signal.throwIfAborted();
-    if (!local) {
-      const metadataId = oneUsagePackSubscriptionId(subscription.metadata);
-      if (!metadataId) {
-        return { handled: false, orgId: null };
-      }
-      [local] = await db
-        .select()
-        .from(usagePackSubscriptions)
-        .where(
-          and(
-            eq(usagePackSubscriptions.id, metadataId),
-            notInArray(usagePackSubscriptions.subscriptionStatus, [
-              ...TERMINAL_USAGE_PACK_SUBSCRIPTION_STATUSES,
-            ]),
-          ),
-        )
-        .limit(1);
-      signal.throwIfAborted();
-    }
-    if (!local) {
+    if (!localId) {
       return { handled: false, orgId: null };
     }
-    const allocations = await db
-      .select()
-      .from(usagePackAllocations)
-      .where(
-        and(
-          eq(usagePackAllocations.usagePackSubscriptionId, local.id),
-          inArray(usagePackAllocations.status, [
-            ...MANAGED_USAGE_PACK_ALLOCATION_STATUSES,
-          ]),
-        ),
-      );
+    const [loaded] = await loadUsagePackSubscriptionsWithAllocations(
+      db,
+      eq(usagePackSubscriptions.id, localId),
+      { limit: 1 },
+    );
     signal.throwIfAborted();
+    if (!loaded) {
+      return { handled: false, orgId: null };
+    }
+    const local = loaded.subscription;
+    const allocations = loaded.allocations.filter((allocation) => {
+      return MANAGED_USAGE_PACK_ALLOCATION_STATUSES.some((status) => {
+        return allocation.status === status;
+      });
+    });
     const activated = await settle(
       set(
         commitUsagePackPlanActivation$,
@@ -4094,52 +3923,11 @@ const resolveUsagePackSubscriptionIdOwned$ = command(
     },
   ): Promise<string | null> {
     const db = get(db$);
-
-    const stripeSubscriptionId = args.stripeSubscriptionId;
-    const includeTerminal = args.includeTerminalBinding ?? false;
-    if (stripeSubscriptionId) {
-      const [subscription] = await db
-        .select({ id: usagePackSubscriptions.id })
-        .from(usagePackSubscriptions)
-        .where(
-          includeTerminal
-            ? eq(
-                usagePackSubscriptions.stripeSubscriptionId,
-                stripeSubscriptionId,
-              )
-            : and(
-                eq(
-                  usagePackSubscriptions.stripeSubscriptionId,
-                  stripeSubscriptionId,
-                ),
-                notInArray(usagePackSubscriptions.subscriptionStatus, [
-                  ...TERMINAL_USAGE_PACK_SUBSCRIPTION_STATUSES,
-                ]),
-              ),
-        )
-        .limit(1);
-      const boundId = subscription?.id ?? null;
-      if (boundId) {
-        return boundId;
-      }
-    }
-    const metadataId = oneUsagePackSubscriptionId(...args.metadata);
-    if (!metadataId) {
-      return null;
-    }
-    const [subscription] = await db
-      .select({ id: usagePackSubscriptions.id })
-      .from(usagePackSubscriptions)
-      .where(
-        and(
-          eq(usagePackSubscriptions.id, metadataId),
-          notInArray(usagePackSubscriptions.subscriptionStatus, [
-            ...TERMINAL_USAGE_PACK_SUBSCRIPTION_STATUSES,
-          ]),
-        ),
-      )
-      .limit(1);
-    return subscription?.id ?? null;
+    return await resolveUsagePackSubscriptionId(db, {
+      ...args,
+      validateMetadataUuid: true,
+      conflictMessage: "Stripe usage pack metadata has conflicting local IDs",
+    });
   },
 );
 
@@ -4149,28 +3937,17 @@ const loadUsagePackContextOwned$ = command(
     usagePackSubscriptionId: string,
   ): Promise<UsagePackContext> {
     const db = get(db$);
-
-    const [subscription] = await db
-      .select()
-      .from(usagePackSubscriptions)
-      .where(eq(usagePackSubscriptions.id, usagePackSubscriptionId))
-      .limit(1);
-    if (!subscription) {
+    const [context] = await loadUsagePackSubscriptionsWithAllocations(
+      db,
+      eq(usagePackSubscriptions.id, usagePackSubscriptionId),
+      { limit: 1 },
+    );
+    if (!context) {
       throw new Error(
         `Unknown usage pack subscription: ${usagePackSubscriptionId}`,
       );
     }
-
-    const allocations = await db
-      .select()
-      .from(usagePackAllocations)
-      .where(
-        eq(
-          usagePackAllocations.usagePackSubscriptionId,
-          usagePackSubscriptionId,
-        ),
-      );
-    return { subscription, allocations };
+    return context;
   },
 );
 

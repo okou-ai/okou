@@ -1,3 +1,8 @@
+import { nodeSidebarEnabled$ } from "../../signals/remote-node.ts";
+import {
+  ServicePermissionButton,
+  serviceSummary,
+} from "./remote-service-permissions.tsx";
 import { openThreadRemote$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
 import { desktopHref } from "../../signals/remote-desktop.ts";
 import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
@@ -25,12 +30,16 @@ import type { ComposerSignals } from "../../signals/okou-page/composer-signals.t
 import {
   deviceAccessAllowed,
   focusDeviceMenuControl$,
+  mountRemoteHostStatus$,
   mountRemoteDeviceDirectory$,
   remoteDeviceDirectory$,
 } from "../../signals/remote-devices.ts";
 import { Link } from "../router/link.tsx";
 import { ChatConnectorMenu } from "./chat-connector-menu.tsx";
 import {
+  DeviceIdentity,
+  OfflineNode,
+  useDeviceHost,
   connectionKindLabel,
   connectionIcons,
   deviceLink,
@@ -41,6 +50,86 @@ import {
   useDeviceExpiry,
 } from "./remote-device-directory.tsx";
 
+export function NodeShortcut({
+  device,
+  threadId,
+  time,
+  popover = false,
+}: {
+  readonly device: RemoteDeviceDirectoryItem;
+  readonly threadId?: string;
+  readonly time: number;
+  readonly popover?: boolean;
+}) {
+  const { t } = useTranslation();
+  const open = useSet(openThreadRemote$);
+  const paired = device.connections.find((c) => {
+    return c.kind === "desktop";
+  });
+  const host = useDeviceHost(paired);
+  if (!paired) {
+    return null;
+  }
+  const identity = (
+    <DeviceIdentity
+      listRow
+      device={device}
+      paired={paired}
+      className="min-w-0 flex-1 py-2"
+    />
+  );
+  const title = t(($) => {
+    return $.remoteDesktop.view;
+  });
+  const offline = host?.status === "offline";
+  const control = (desktop: boolean) => {
+    const mode = desktop ? "desktop" : "dashboard";
+    const className = desktop
+      ? buttonVariants({ variant: "quiet", size: "icon-sm" })
+      : "flex flex-1 min-w-0 items-center text-left rounded-md hover:bg-state-hover";
+    const label = desktop ? title : undefined;
+    const content = desktop ? <Monitor size={16} aria-hidden /> : identity;
+    const button = (
+      <button
+        type="button"
+        aria-label={label}
+        className={className}
+        onClick={() => {
+          open(threadId, paired.id, device.displayName, mode);
+        }}
+      >
+        {content}
+      </button>
+    );
+    return popover ? <PopoverClose render={button} /> : button;
+  };
+  return (
+    <div className="flex min-w-0 items-center gap-1 px-2">
+      {offline ? (
+        <OfflineNode name={device.displayName} lastSeen={host.lastSeenAt}>
+          {identity}
+        </OfflineNode>
+      ) : (
+        control(false)
+      )}
+      {!offline &&
+        paired.supportsRemoteDesktop &&
+        (device.ownerAccess || deviceAccessAllowed(device, time, "desktop")) &&
+        control(true)}
+      {device.services ? (
+        <ServicePermissionButton
+          device={device}
+          summary={serviceSummary(device.services, time, device.unifiedAccess)}
+        />
+      ) : (
+        <RemoteDevicePolicyControl
+          device={device}
+          enabled={deviceAccessAllowed(device, time)}
+        />
+      )}
+    </div>
+  );
+}
 function ComposerDeviceRow({
   threadId,
   device,
@@ -59,6 +148,14 @@ function ComposerDeviceRow({
   const ios = device.connections.find((c) => {
     return c.kind === "ios";
   });
+  const sidebar = useLastResolved(nodeSidebarEnabled$);
+  if (sidebar && desktop) {
+    return (
+      <li>
+        <NodeShortcut device={device} threadId={threadId} time={time} popover />
+      </li>
+    );
+  }
   return (
     <li className="grid min-h-12 grid-cols-[1.125rem_minmax(0,1fr)_fit-content(55%)] items-center gap-2 rounded-md px-2 py-1 hover:bg-state-hover">
       <Icon size={16} aria-hidden className="text-muted-foreground" />
@@ -140,6 +237,8 @@ function ComposerDeviceList({
   readonly onSearchChange: (search: string) => void;
 }) {
   const { t } = useTranslation();
+  const sidebar = useLastResolved(nodeSidebarEnabled$);
+  const monitor = useSet(mountRemoteHostStatus$);
   const term = search.trim().toLocaleLowerCase();
   const visible = devices?.filter(({ displayName, connections }) => {
     return matchesRemoteDevice({ displayName, connections }, term);
@@ -180,6 +279,7 @@ function ComposerDeviceList({
         )}
         {visible && visible.length > 0 && (
           <ul
+            ref={sidebar ? monitor : undefined}
             aria-label={t(($) => {
               return $.remoteDevices.title;
             })}

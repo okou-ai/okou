@@ -1,5 +1,6 @@
 import { verifyBundle } from "./bundle.mjs";
 import {
+  archiveOnlyPublicationState,
   createDatabaseClient,
   loadPublicationState,
   registerPublication,
@@ -62,11 +63,13 @@ async function uploadPackages(context) {
   }
 }
 
-function logPublishedReleases(releases, state) {
+function logPublishedReleases(releases, state, archiveOnly) {
   for (const release of releases) {
     const current = state.get(release.slug);
     writeLine(
-      `PUBLISHED ${release.slug} resource=${release.resourceId} version=${release.newVersionId} sha256=${release.newSha256} previousVersion=${current.previousVersionId} firstPublication=${current.head === null}`,
+      archiveOnly
+        ? `PUBLISHED ${release.slug} resource=${release.resourceId} version=${release.newVersionId} sha256=${release.newSha256} archiveOnly=true`
+        : `PUBLISHED ${release.slug} resource=${release.resourceId} version=${release.newVersionId} sha256=${release.newSha256} previousVersion=${current.previousVersionId} firstPublication=${current.head === null}`,
     );
   }
 }
@@ -78,6 +81,9 @@ export async function publishBundle(
   if (initializeMissingHeads && outputFormat !== "pptx") {
     throw new Error("--initialize-missing-heads requires --format pptx");
   }
+  // Website packages are pinned by digest in Core; publish their immutable
+  // archive and index row only. The HEAD table accepts presentation ids only.
+  const archiveOnly = outputFormat === "website";
   const { config, publication } = await verifyBundle(outputDir, outputFormat);
   const releases = releasesForPublication(config, publication);
   const { bucket, client } = createRegistryR2Client();
@@ -85,9 +91,9 @@ export async function publishBundle(
 
   try {
     sql = createDatabaseClient(requiredEnv("DATABASE_URL"));
-    const state = await loadPublicationState(sql, releases, {
-      initializeMissingHeads,
-    });
+    const state = archiveOnly
+      ? archiveOnlyPublicationState(releases)
+      : await loadPublicationState(sql, releases, { initializeMissingHeads });
     await uploadPackages({
       bucket,
       client,
@@ -96,9 +102,9 @@ export async function publishBundle(
       releases,
       state,
     });
-    await registerPublication(sql, releases, state);
-    await verifyDatabasePublication(sql, releases, state);
-    logPublishedReleases(releases, state);
+    await registerPublication(sql, releases, state, { archiveOnly });
+    await verifyDatabasePublication(sql, releases, state, { archiveOnly });
+    logPublishedReleases(releases, state, archiveOnly);
   } finally {
     try {
       await sql?.end({ timeout: 5 });

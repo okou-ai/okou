@@ -1267,7 +1267,6 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       expect(launched.execution.prompt).toContain(requestText);
       const systemPrompt = launched.execution.appendSystemPrompt ?? "";
       const activeInput = steered.body.input;
-      expect(activeInput).not.toBeNull();
       if (!activeInput) {
         throw new Error("Expected active steerable input for Schoolhouse deck");
       }
@@ -1359,7 +1358,6 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       expect(launched.execution.prompt).toContain(requestText);
       const systemPrompt = launched.execution.appendSystemPrompt ?? "";
       const activeInput = steered.body.input;
-      expect(activeInput).not.toBeNull();
       if (!activeInput) {
         throw new Error("Expected active steerable input for Schoolhouse deck");
       }

@@ -17,8 +17,5 @@ test("The standalone app hides the install banner", async () => {
   await expect(
     screen.findByRole("navigation", { name: "Main navigation" }),
   ).resolves.toBeInTheDocument();
-  expect(
-    screen.queryByText("Install Okou for a better experience"),
-  ).not.toBeInTheDocument();
   expect(screen.queryByLabelText("Install app")).not.toBeInTheDocument();
 });

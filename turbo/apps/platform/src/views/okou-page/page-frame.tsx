@@ -172,7 +172,7 @@ interface FrameProps {
   readonly rightSidebar?: RightSidebar;
 }
 
-function SplitPane({
+export function SplitPane({
   children,
   header,
   footer,

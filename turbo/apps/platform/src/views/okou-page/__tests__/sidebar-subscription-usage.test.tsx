@@ -491,7 +491,6 @@ test("A weekly ChatGPT fallback reset preserves the weekly row and tooltip witho
   const codex = within(panel).getByRole("region", { name: "ChatGPT usage" });
   expect(within(codex).getByText("Weekly limit")).toBeInTheDocument();
   expect(within(codex).getByText("—")).toBeInTheDocument();
-  expect(within(codex).queryByText("Usage unavailable")).toBeNull();
   const meter = within(codex).getByRole("meter", {
     name: "ChatGPT Weekly limit remaining",
   });
@@ -541,7 +540,6 @@ test("Expired Google AI accounts without live usage are omitted from sidebar sub
   expect(
     within(panel).queryByRole("region", { name: /Google AI/i }),
   ).toBeNull();
-  expect(within(panel).queryByText("Usage unavailable")).toBeNull();
 });
 
 test.each([

@@ -17,6 +17,18 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.960.0](https://github.com/okou-ai/okou/compare/core-v8.959.1...core-v8.960.0) (2026-12-14)
+
+
+### Features
+
+* **app:** gate website categories separately in the composer tray ([#56224](https://github.com/okou-ai/okou/issues/56224)) ([5dee68c](https://github.com/okou-ai/okou/commit/5dee68cad8130ec4435758ce91520abb18199562))
+
+
+### Refactoring
+
+* remove composer placeholder feature switch ([#56223](https://github.com/okou-ai/okou/issues/56223)) ([2f0100d](https://github.com/okou-ai/okou/commit/2f0100dd3e74809a30a20d2e9a9a48df13e966c4))
+
 ## [8.959.1](https://github.com/okou-ai/okou/compare/core-v8.959.0...core-v8.959.1) (2026-12-14)
 
 

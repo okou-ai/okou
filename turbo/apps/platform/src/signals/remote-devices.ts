@@ -252,35 +252,33 @@ export const remoteDeviceDirectory$ = computed(async (get) => {
   return body.devices.map(readDirectoryItem);
 });
 
-// The directory also feeds chat and project pickers. Only the visible Remote
-// access grid owns these extra reads, and a failed read never blocks its actions.
-const hostRefresh$ = state<number | null>(null);
+// Share a single presence read across simultaneous directory and chat pickers.
+const hostReaders$ = state(0);
+const hostVisible$ = state(false);
 
 export const mountRemoteHostStatus$ = onRef(
-  command(({ set }, _element: HTMLElement, signal: AbortSignal) => {
+  command(({ get, set }, _element: HTMLElement, signal: AbortSignal) => {
     const refresh = () => {
-      set(hostRefresh$, (tick) => {
-        return document.hidden || signal.aborted ? null : (tick ?? 0) + 1;
-      });
+      const hidden = document.hidden || !get(hostReaders$);
+      set(hostVisible$, !hidden);
     };
-    signal.addEventListener("abort", refresh, { once: true });
+    set(hostReaders$, get(hostReaders$) + 1);
+    signal.addEventListener(
+      "abort",
+      () => {
+        set(hostReaders$, get(hostReaders$) - 1);
+        refresh();
+      },
+      { once: true },
+    );
     document.addEventListener("visibilitychange", onDomEventFn(refresh), {
       signal,
     });
-    setLoop(
-      () => {
-        refresh();
-        return false;
-      },
-      30_000,
-      signal,
-      { testIntervalMs: 30_000 },
-    );
+    refresh();
   }),
 );
-
 export const remoteHostStatus$ = computed(async (get) => {
-  if (!get(authenticatedSessionKey$) || get(hostRefresh$) === null) {
+  if (!get(authenticatedSessionKey$) || !get(hostVisible$)) {
     return null;
   }
   get(revision$);
@@ -364,6 +362,17 @@ export const deleteRemoteDevice$ = command(
     );
     signal.throwIfAborted();
     set(invalidateRemoteDeviceDirectory$);
+    const params = new URLSearchParams(get(searchParams$));
+    if (
+      ["node", "terminal", "desktop"].some((key) => {
+        return params.get(key) === deviceId;
+      })
+    ) {
+      for (const key of ["node", "terminal", "desktop", "sidebar", "session"]) {
+        params.delete(key);
+      }
+      set(updateSearchParams$, params);
+    }
     if (get(selectedRemoteDeviceId$) === deviceId) {
       set(closeDeviceDetails$);
     }

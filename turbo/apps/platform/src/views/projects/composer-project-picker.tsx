@@ -1,3 +1,6 @@
+import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
+import { nodeSidebarEnabled$ } from "../../signals/remote-node.ts";
+import { FolderDeviceMenu } from "./folder-device-menu.tsx";
 import type { Project } from "@okouai/api-contracts/validators/projects";
 import { folderBasename, projectDevice } from "./composer-project.tsx";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -98,36 +101,63 @@ function ProjectLocation({
 function BoundLocation({
   connectionId,
   path,
+  signals,
 }: {
+  signals?: ComposerSignals;
   connectionId: string;
   path: string;
 }) {
   const devices = useLastResolved(remoteDeviceDirectory$);
   const homes = useLastResolved(projectHomes$);
   const mount = useSet(mountRemoteDeviceDirectory$);
+  const device = projectDevice(devices, connectionId);
+  const location = (
+    <ProjectLocation
+      path={formatDisplayPath(path, homes?.[connectionId])}
+      device={device?.displayName}
+    />
+  );
   return (
-    <span className="min-w-0" ref={mount}>
-      <ProjectLocation
-        path={formatDisplayPath(path, homes?.[connectionId])}
-        device={projectDevice(devices, connectionId)?.displayName}
-      />
+    <span className="flex min-w-0" ref={mount}>
+      {signals && device ? (
+        <FolderDeviceMenu
+          signals={signals.folderAccess}
+          threadId={signals.threadId}
+          connectionId={connectionId}
+          device={device}
+          compact
+        >
+          {location}
+          <ChevronDown size={12} className="shrink-0" aria-hidden />
+        </FolderDeviceMenu>
+      ) : (
+        location
+      )}
     </span>
   );
 }
 
-function ProjectSummary({ project }: { project: Project }) {
+function ProjectSummary({
+  project,
+  nameOnly,
+}: {
+  project: Project;
+  nameOnly?: boolean;
+}) {
   const { connectionId, path } = project;
   return (
     <>
       <ProjectFolderIcon name={project.name} />
       <span
         className={
-          connectionId && path ? "max-w-[50%] shrink-0 truncate" : "truncate"
+          !nameOnly && connectionId && path
+            ? "max-w-[50%] shrink-0 truncate"
+            : "truncate"
         }
       >
         {projectNameParts(project.name).text}
       </span>
-      {connectionId && path && (
+      {!nameOnly && connectionId && path && (
         <>
           <span aria-hidden className="h-4 w-px shrink-0 bg-divider" />
           <BoundLocation connectionId={connectionId} path={path} />
@@ -263,7 +293,9 @@ function ProjectOptions({ picker }: { picker: ComposerProjectSignals }) {
 function ProjectPicker({
   project,
   picker,
+  nameOnly,
 }: {
+  nameOnly?: boolean;
   project: Project | null;
   picker: ComposerProjectSignals;
 }) {
@@ -290,7 +322,7 @@ function ProjectPicker({
         }
       >
         {project ? (
-          <ProjectSummary project={project} />
+          <ProjectSummary project={project} nameOnly={nameOnly} />
         ) : (
           <>
             <Folder aria-hidden />
@@ -315,11 +347,32 @@ function ProjectPicker({
 
 export function ComposerProjectRow({
   project,
-  picker,
+  signals,
 }: {
   project: Project | null;
-  picker: ComposerProjectSignals | undefined;
+  signals: ComposerSignals;
 }) {
+  const picker = signals.project;
+  const sidebar = useLastResolved(nodeSidebarEnabled$);
+  if (sidebar && project?.connectionId && project.path) {
+    return (
+      <div className="flex h-8 min-w-0 items-center gap-2 text-sm">
+        <span className="flex min-w-0 max-w-[45%] shrink-0 items-center gap-2">
+          {picker ? (
+            <ProjectPicker picker={picker} project={project} nameOnly />
+          ) : (
+            <ProjectSummary project={project} nameOnly />
+          )}
+        </span>
+        <span aria-hidden className="h-4 w-px shrink-0 bg-divider" />
+        <BoundLocation
+          connectionId={project.connectionId}
+          path={project.path}
+          signals={signals}
+        />
+      </div>
+    );
+  }
   if (picker) {
     return <ProjectPicker picker={picker} project={project} />;
   }

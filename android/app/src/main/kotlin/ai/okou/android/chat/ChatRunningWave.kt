@@ -26,6 +26,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sin
@@ -188,10 +189,10 @@ internal fun DrawScope.drawConversationRunningMark(
 ) {
     val reducedMotion = frameNanos == STATIC_RUNNING_FRAME
     val outerAngleDegrees: Float
-    val axisBlend: Float
+    val majorAxisScale: Float
     if (reducedMotion) {
         outerAngleDegrees = 0f
-        axisBlend = 0f
+        majorAxisScale = 1f
     } else {
         val phase =
             Math.floorMod(frameNanos, CONVERSATION_CYCLE_NANOS).toFloat() / CONVERSATION_CYCLE_NANOS
@@ -199,7 +200,7 @@ internal fun DrawScope.drawConversationRunningMark(
         val beatProgress = if (beatIndex == 0) phase * 2f else (phase - 0.5f) * 2f
         val eased = beatEase(beatProgress)
         outerAngleDegrees = (beatIndex + eased) * 90f
-        axisBlend = if (beatIndex == 0) eased else 1f - eased
+        majorAxisScale = abs(2f * eased - 1f)
     }
 
     val radius = OUTER_RADIUS_DP.dp.toPx()
@@ -216,9 +217,8 @@ internal fun DrawScope.drawConversationRunningMark(
     paths.mark.transform(paths.matrix)
 
     val majorSemiAxis =
-        radius * (INNER_MAJOR_RATIO + (INNER_MINOR_RATIO - INNER_MAJOR_RATIO) * axisBlend)
-    val minorSemiAxis =
-        radius * (INNER_MINOR_RATIO + (INNER_MAJOR_RATIO - INNER_MINOR_RATIO) * axisBlend)
+        radius * (INNER_MINOR_RATIO + (INNER_MAJOR_RATIO - INNER_MINOR_RATIO) * majorAxisScale)
+    val minorSemiAxis = radius * INNER_MINOR_RATIO
     paths.inner.rewind()
     paths.inner.addOval(Rect(-minorSemiAxis, -majorSemiAxis, minorSemiAxis, majorSemiAxis))
     paths.matrix.reset()
