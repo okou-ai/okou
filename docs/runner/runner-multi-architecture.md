@@ -22,10 +22,10 @@ mapping.
 `.github/scripts/runner/runner-image-target.sh` is the implementation source of truth
 for supported runner targets and derived metadata.
 
-| Host `uname -m` | Rust target triple           | Cache suffix   | Release asset suffix | Release asset                      |
-| --------------- | ---------------------------- | -------------- | -------------------- | ---------------------------------- |
-| `aarch64`       | `aarch64-unknown-linux-musl` | `aarch64-musl` | `aarch64-linux`      | `runner-v${VERSION}-aarch64-linux` |
-| `x86_64`        | `x86_64-unknown-linux-musl`  | `x86_64-musl`  | `x86_64-linux`       | `runner-v${VERSION}-x86_64-linux`  |
+| Host `uname -m` | Rust target triple           | Release asset suffix | Release asset                      |
+| --------------- | ---------------------------- | -------------------- | ---------------------------------- |
+| `aarch64`       | `aarch64-unknown-linux-musl` | `aarch64-linux`      | `runner-v${VERSION}-aarch64-linux` |
+| `x86_64`        | `x86_64-unknown-linux-musl`  | `x86_64-linux`       | `runner-v${VERSION}-x86_64-linux`  |
 
 Runner release tags use `runner-rs-v${VERSION}`. Runner release assets use
 `runner-v${VERSION}-${assetSuffix}`.
@@ -52,7 +52,6 @@ The full local contract includes host lists and is intended for same-job use:
 - `hosts`
 - `target`
 - `unameM`
-- `cacheSuffix`
 - `assetSuffix`
 
 The cross-job matrix contract is sanitized and excludes host lists:
@@ -61,7 +60,6 @@ The cross-job matrix contract is sanitized and excludes host lists:
 - `label`
 - `target`
 - `unameM`
-- `cacheSuffix`
 - `assetSuffix`
 
 The deploy and rollback target matrix contains only:
@@ -261,11 +259,11 @@ settings needed by later steps:
 The `architecture` input selects a fixed compiler-cache namespace, not an
 arbitrary cache prefix:
 
-| Architecture input | Rust target                  | sccache prefix                |
-| ------------------ | ---------------------------- | ----------------------------- |
-| `arm64`            | `aarch64-unknown-linux-musl` | `runner-sccache/arm64/`       |
-| `x86_64`           | `x86_64-unknown-linux-musl`  | `runner-sccache/x86_64/`      |
-| `macos-arm64`      | `aarch64-apple-darwin`       | `runner-sccache/macos-arm64/` |
+| Architecture input | Rust target                                             | sccache prefix                |
+| ------------------ | ------------------------------------------------------- | ----------------------------- |
+| `arm64`            | `aarch64-unknown-linux-musl`                            | `runner-sccache/arm64/`       |
+| `x86_64`           | `x86_64-unknown-linux-gnu`, `x86_64-unknown-linux-musl` | `runner-sccache/x86_64/`      |
+| `macos-arm64`      | `aarch64-apple-darwin`                                  | `runner-sccache/macos-arm64/` |
 
 The action emits `started: true` only after startup and compiler exports succeed.
 After compilation, callers report full human and JSON statistics to logs and the
@@ -413,10 +411,11 @@ validates all configured architecture manifests before starting the runner.
 Native host CPU placement and guest RPC tests compile after `runner-host-groups`
 resolves the architecture inventory, in parallel with `runner-test-prepare`
 waiting for its selected image. The `host-cpu-fairness-build` and
-`guest-rpc-firecracker-build` jobs both use the `release` profile and separate
-target/workload-specific Cargo cache keys carrying the release policy hash. The host CPU
-producer uses an 8-core builder and the shared R2 compiler cache, with its cache architecture derived from
-the selected target. Compilation does not use a metal host, rootfs, or snapshot.
+`guest-rpc-firecracker-build` jobs both use the `release` profile and the shared
+R2 compiler cache (`host-cpu-fairness-build` uses an 8-core builder and derives
+its cache architecture from the selected target; `guest-rpc-firecracker-build`
+uses its matrix leg's architecture). Compilation does not use a metal host,
+rootfs, or snapshot.
 
 The host CPU artifact compiles for the selected target and executes with the host
 and immutable image hashes supplied by `runner-test-prepare`. The historically

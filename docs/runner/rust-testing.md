@@ -246,8 +246,8 @@ native prerequisites as unverified rather than a passing result.
 The Crates coverage job installs pinned `cargo-llvm-cov` and `cargo-nextest`
 versions and runs the full target/feature selection through nextest. It limits
 execution to eight concurrent tests on the eight-core runner, while retaining
-R2 sccache, the existing Rust cache, line-tables-only debug information, and the
-locked Python addon setup.
+R2 sccache, line-tables-only debug information, and the locked Python addon
+setup.
 
 After preparing the addon environment from the repository root, run the same
 coverage command from `crates/`:

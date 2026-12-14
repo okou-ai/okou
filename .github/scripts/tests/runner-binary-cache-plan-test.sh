@@ -30,11 +30,11 @@ matrix=$(jq -cn \
   --arg x86_target "$x86_target" '[
     {
       id: "arm64", label: "arm64", target: $arm_target, unameM: "aarch64",
-      cacheSuffix: "arm64", assetSuffix: "arm64"
+      assetSuffix: "arm64"
     },
     {
       id: "x86_64", label: "x86_64", target: $x86_target, unameM: "x86_64",
-      cacheSuffix: "x86_64", assetSuffix: "x86_64"
+      assetSuffix: "x86_64"
     }
   ]')
 

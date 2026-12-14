@@ -49,12 +49,11 @@ if ! jq -e '
   type == "array" and length > 0 and
   all(.[];
     type == "object" and
-    (keys | sort) == ["assetSuffix", "cacheSuffix", "id", "label", "target", "unameM"] and
+    (keys | sort) == ["assetSuffix", "id", "label", "target", "unameM"] and
     (.id | type == "string" and length > 0) and
     (.label | type == "string" and length > 0) and
     (.target | type == "string" and length > 0) and
     (.unameM | type == "string" and length > 0) and
-    (.cacheSuffix | type == "string" and length > 0) and
     (.assetSuffix | type == "string" and length > 0)
   ) and
   ((map(.id) | unique | length) == length) and
