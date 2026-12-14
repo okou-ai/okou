@@ -304,7 +304,7 @@ internal class WorkspacePagePredictiveBackTest {
         previous: (Int) -> Int = { it - 1 },
         pageMotion: WorkspacePageMotion = WorkspacePageMotion.Standard,
     ) {
-        compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(back) }
+        compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(back) }
         compose.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides direction) {
                 MaterialTheme(

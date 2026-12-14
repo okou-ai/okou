@@ -143,7 +143,7 @@ class ComposerWorkflowVisitTest {
                         )[ChatComposerModel::class]
                 val target = ComposerTarget()
                 val feedback = SnackbarHostState()
-                compose.runOnIdle { model.open(target) }
+                compose.runOnUiThread { model.open(target) }
                 compose.setContent {
                     OkouTheme(false) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {

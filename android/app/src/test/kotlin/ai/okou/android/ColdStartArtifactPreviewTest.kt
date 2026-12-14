@@ -121,20 +121,8 @@ class ColdStartArtifactPreviewTest {
             instrumentation.setInTouchMode(false)
             try {
                 compose.activityRule.scenario.recreate()
-                val (warm, scoped) =
-                    compose.runOnIdle {
-                        val models =
-                            ViewModelProvider(
-                                compose.activity,
-                                viewModelFactory {
-                                    initializer {
-                                        ArtifactCatalogModel(api.service.artifacts) { throw it }
-                                    }
-                                },
-                            )
-                        models["warm", ArtifactCatalogModel::class.java] to
-                            models["scoped", ArtifactCatalogModel::class.java]
-                    }
+                val warm = artifactOwner(api, "warm")
+                val scoped = artifactOwner(api, "scoped")
                 var model by mutableStateOf<ArtifactCatalogModel?>(warm)
                 val restoration = StateRestorationTester(compose)
                 restoration.setContent {
@@ -269,20 +257,8 @@ class ColdStartArtifactPreviewTest {
             instrumentation.setInTouchMode(false)
             try {
                 compose.activityRule.scenario.recreate()
-                val (warm, scoped) =
-                    compose.runOnIdle {
-                        val models =
-                            ViewModelProvider(
-                                compose.activity,
-                                viewModelFactory {
-                                    initializer {
-                                        ArtifactCatalogModel(api.service.artifacts) { throw it }
-                                    }
-                                },
-                            )
-                        models["warm-video", ArtifactCatalogModel::class.java] to
-                            models["scoped-video", ArtifactCatalogModel::class.java]
-                    }
+                val warm = artifactOwner(api, "warm-video")
+                val scoped = artifactOwner(api, "scoped-video")
                 var model by mutableStateOf<ArtifactCatalogModel?>(warm)
                 val restoration = StateRestorationTester(compose)
                 restoration.setContent {
@@ -525,12 +501,15 @@ class ColdStartArtifactPreviewTest {
         )
     }
 
-    private fun artifactOwner(api: ChatListApiFixture): ArtifactCatalogModel = compose.runOnIdle {
+    private fun artifactOwner(
+        api: ChatListApiFixture,
+        key: String = "scoped",
+    ): ArtifactCatalogModel = compose.runOnUiThread {
         ViewModelProvider(
             compose.activity,
             viewModelFactory {
                 initializer { ArtifactCatalogModel(api.service.artifacts) { throw it } }
             },
-        )[ArtifactCatalogModel::class.java]
+        )[key, ArtifactCatalogModel::class.java]
     }
 }
