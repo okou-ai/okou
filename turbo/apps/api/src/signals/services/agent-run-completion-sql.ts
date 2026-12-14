@@ -23,7 +23,7 @@ import {
   pgBooleanDecoder,
   zodDriverValueDecoder,
 } from "../../lib/db-structured-result";
-import { workflowTaskCompletedEventInsert } from "./workflow-reward-source-publication";
+import { workflowTaskCompletedEventInsert } from "./workflow-task-events";
 import type { GetStartedTaskSourceEvent } from "../../lib/get-started-task-events";
 
 type CompleteBody = zInfer<typeof webhookCompleteContract.complete.body>;

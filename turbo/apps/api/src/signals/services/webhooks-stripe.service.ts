@@ -49,7 +49,7 @@ import {
   areDuplicateInitialPurchases,
   refundDuplicateSubscriptionInvoice,
 } from "./billing-duplicate-subscription.service";
-import { retireMarketingMetadata } from "../../lib/marketing-metadata";
+import { stripAttributionMetadata } from "../../lib/attribution-metadata";
 import {
   invoiceUsagePackCreditGrantSql,
   type InvoiceUsagePackCreditGrant,
@@ -827,7 +827,7 @@ function planInvoiceEntitlementValues(
 ) {
   const grantLine = invoice.lines.data[0];
   const periodStart = grantLine?.period.start;
-  const sourceMetadata = retireMarketingMetadata({
+  const sourceMetadata = stripAttributionMetadata({
     ...invoice.metadata,
     invoiceId: invoice.id,
   });
@@ -3125,7 +3125,7 @@ function legacyPlanEntitlement(
     readonly item: SubscriptionInput["items"]["data"][number];
   },
 ) {
-  const metadata = retireMarketingMetadata(args.subscription.metadata ?? {});
+  const metadata = stripAttributionMetadata(args.subscription.metadata ?? {});
   return {
     ...orgPlanEntitlementValues(
       {
@@ -3527,7 +3527,7 @@ const handleSubscriptionDeletedLegacy$ = command(
     // Normal metadata and entitlement writes share this application timestamp.
     const planAt = nowDate();
     const projection = canceledPlanEntitlementProjection(
-      retireMarketingMetadata(subscription.metadata ?? {}),
+      stripAttributionMetadata(subscription.metadata ?? {}),
       planAt,
     );
     const canceledParent = db.$with("canceled_plan_parent").as(
@@ -3587,7 +3587,7 @@ const handleSubscriptionDeletedLegacy$ = command(
           ? persistedOrgId
           : null;
       if (replayedDowngradeOrgId) {
-        const sourceMetadata = retireMarketingMetadata(
+        const sourceMetadata = stripAttributionMetadata(
           subscription.metadata ?? {},
         );
         const values = orgPlanEntitlementValues(

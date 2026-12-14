@@ -7,7 +7,7 @@ import type { GetStartedTaskSourceEvent } from "../../lib/get-started-task-event
 import {
   LEGACY_TASK_EVENT_JOB_KIND,
   LEGACY_WORKFLOW_EVENT_HANDLER_VERSION,
-} from "./marketing-reward-event-publication";
+} from "./legacy-task-job-kinds";
 
 const WORKFLOW_TASK_SOURCE_NAMESPACE = "a2fc9d37-2b91-4ed2-a981-5c4b108ac6f1";
 

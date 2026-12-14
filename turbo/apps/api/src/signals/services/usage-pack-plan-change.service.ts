@@ -69,7 +69,7 @@ import {
   tierForKnownPriceId,
   usagePackUsdForKnownPriceId,
 } from "./billing-checkout.service";
-import { retireMarketingMetadata } from "../../lib/marketing-metadata";
+import { stripAttributionMetadata } from "../../lib/attribution-metadata";
 import {
   currentAndFutureSchedulePhases,
   expandedLatestInvoice,
@@ -2856,7 +2856,7 @@ function subscriptionSchedulePreservesUsagePackConfiguration(
 function schedulePhaseItem(
   item: NonNullable<StripeSchedulePhase["items"]>[number],
 ): StripeSchedulePhaseItemParam {
-  return sharedSchedulePhaseItem(item, retireMarketingMetadata);
+  return sharedSchedulePhaseItem(item, stripAttributionMetadata);
 }
 
 function schedulePhaseParamWithItems(
@@ -2865,7 +2865,7 @@ function schedulePhaseParamWithItems(
 ) {
   return sharedSchedulePhaseParamWithItems(phase, {
     ...args,
-    sanitizeMetadata: retireMarketingMetadata,
+    sanitizeMetadata: stripAttributionMetadata,
   });
 }
 

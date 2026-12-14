@@ -1,4 +1,4 @@
-import { workflowTaskRunEventInsert } from "./workflow-reward-source-publication";
+import { workflowTaskRunEventInsert } from "./workflow-task-events";
 import {
   proactiveInputSql,
   PROACTIVE_SELECTED_MODEL,

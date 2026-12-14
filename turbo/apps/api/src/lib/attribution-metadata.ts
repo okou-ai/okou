@@ -1,5 +1,5 @@
-// Attribution and provider delivery state belong to Marketing. Do not copy
-// historical marketing metadata into a new billing object or schedule phase.
+// Never copy attribution or provider delivery state to a new billing object
+// or schedule phase. The privacy prefix below is part of stored Stripe metadata.
 const ATTRIBUTION_METADATA_KEYS = Object.freeze([
   "signup_attribution",
   "google_data_manager_acquisition_conversions",
@@ -31,7 +31,7 @@ const ATTRIBUTION_METADATA_KEYS = Object.freeze([
   "ga_session_id",
 ]);
 
-export function retireMarketingMetadata<T>(
+export function stripAttributionMetadata<T>(
   metadata: Readonly<Record<string, T>>,
 ): Record<string, T> {
   return Object.fromEntries(

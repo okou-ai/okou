@@ -46,7 +46,7 @@ import {
   type BillingPurchasePaymentMethod,
 } from "./billing-payment-method.service";
 import { subscriptionScheduleHasNoFutureChanges } from "./stripe-subscription-schedules.service";
-import { retireMarketingMetadata } from "../../lib/marketing-metadata";
+import { stripAttributionMetadata } from "../../lib/attribution-metadata";
 import {
   currentAndFutureSchedulePhases,
   expandedLatestInvoice,
@@ -392,7 +392,7 @@ function schedulePreservesPlanItem(
 function schedulePhaseItems(
   phase: StripeSchedulePhase,
 ): StripeSchedulePhaseItemParam[] {
-  return sharedSchedulePhaseItems(phase, retireMarketingMetadata);
+  return sharedSchedulePhaseItems(phase, stripAttributionMetadata);
 }
 
 function schedulePhaseParams(
@@ -407,7 +407,7 @@ function schedulePhaseParams(
     endDate: args.period?.end ?? phase.end_date,
     items: args.items,
     allowOpenEnd: true,
-    sanitizeMetadata: retireMarketingMetadata,
+    sanitizeMetadata: stripAttributionMetadata,
   });
 }
 
