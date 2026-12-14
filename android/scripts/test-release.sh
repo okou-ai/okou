@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
 # Sign the exact publishing payload before exercising it on an isolated emulator.
+# CI uses --install-emulator (Bash 5.1+) to provision a disposable device SDK.
+# Without it, the caller supplies an SDK with the emulator and image installed.
 set -euo pipefail
 umask 077
+if [[ $# -gt 1 || ( $# -eq 1 && $1 != --install-emulator ) ]]; then
+  echo "Usage: $0 [--install-emulator]" >&2
+  exit 2
+fi
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 export ANDROID_HOME=${ANDROID_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/android-sdk}
 cd "$root"
@@ -17,7 +23,52 @@ keytool -genkeypair -keystore "$work/test.p12" -storetype PKCS12 \
 version=$(cat version.txt)
 mkdir -p build/reports/release
 artifacts=$(mktemp -d "$root/build/reports/release/run.XXXXXX")
-bash ../.github/scripts/artifacts/build-okou-android-apk.sh "$version" "$artifacts"
+build=(bash ../.github/scripts/artifacts/build-okou-android-apk.sh "$version" "$artifacts")
+device_sdk=$ANDROID_HOME
+if [[ ${1:-} == --install-emulator ]]; then
+  device_sdk="$work/sdk"
+  # Only the device tools see this SDK. Gradle and signing keep the original
+  # SDK throughout, including while sdkmanager updates package metadata.
+  install_emulator() {
+    local start=$SECONDS
+    mkdir -p "$device_sdk/cmdline-tools"
+    cp -R "$ANDROID_HOME/cmdline-tools/13114758" "$device_sdk/cmdline-tools/"
+    cp -R "$ANDROID_HOME"/{licenses,platform-tools} "$device_sdk/"
+    ANDROID_HOME="$device_sdk" ANDROID_SDK_ROOT="$device_sdk" \
+      "$device_sdk/cmdline-tools/13114758/bin/sdkmanager" --sdk_root="$device_sdk" \
+        emulator 'system-images;android-35;google_apis;x86_64'
+    echo "Release emulator packages installed in $((SECONDS - start))s"
+  }
+
+  # Job control gives each command its own process group. On failure or
+  # cancellation stop the other job, including children of its shell wrapper.
+  stop_jobs() {
+    local pid
+    for pid in $(jobs -pr); do
+      kill -KILL -- "-$pid" 2>/dev/null || true
+    done
+    wait
+  }
+  set -m
+  trap 'stop_jobs; rm -rf "$work"' EXIT
+  install_emulator </dev/null &
+  installer=$!
+  TMPDIR="$work" "${build[@]}" </dev/null &
+  builder=$!
+  wait -n -p first
+  if [[ $first == "$installer" ]]; then
+    wait "$builder"
+    echo "Release assembly completed with emulator packages ready"
+  else
+    start=$SECONDS
+    wait "$installer"
+    echo "Release assembly waited $((SECONDS - start))s for emulator packages"
+  fi
+  set +m
+  trap 'rm -rf "$work"' EXIT
+else
+  "${build[@]}"
+fi
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
   printf 'release-directory=%s\n' "$artifacts" >> "$GITHUB_OUTPUT"
 fi
@@ -30,4 +81,7 @@ ANDROID_RELEASE_KEYSTORE_BASE64=$(base64 < "$work/test.p12") \
 python3 scripts/verify-release-pair.py "$unsigned" "$mapping" "$signed" \
   app/build/outputs/mapping/release/mapping.txt "$artifacts/pair-identity.json"
 python3 scripts/check-release-api.py "$signed" app/build/outputs/mapping/release/mapping.txt
+if [[ $device_sdk != "$ANDROID_HOME" ]]; then
+  export ANDROID_HOME="$device_sdk" ANDROID_SDK_ROOT="$device_sdk"
+fi
 python3 scripts/release-smoke.py "$signed" "$artifacts" "$version"

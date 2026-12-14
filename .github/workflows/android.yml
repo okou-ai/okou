@@ -338,17 +338,12 @@ jobs:
           test -c /dev/kvm
           sudo chown "$(id -u):$(id -g)" /dev/kvm
           test -r /dev/kvm && test -w /dev/kvm
-      - name: Install the Release smoke emulator
-        run: |
-          export ANDROID_HOME=${ANDROID_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/android-sdk}
-          "$ANDROID_HOME/cmdline-tools/13114758/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
-            emulator 'system-images;android-35;google_apis;x86_64'
       - name: Smoke-test the optimized Release APK
         id: release-smoke
         timeout-minutes: 20
         env:
           SENTRY_DSN_ANDROID: ${{ vars.SENTRY_DSN_ANDROID }}
-        run: bash android/scripts/test-release.sh
+        run: exec bash android/scripts/test-release.sh --install-emulator
       - name: Verify the Release artifact pair exists
         id: release-artifacts
         if: ${{ !cancelled() && (steps.release-smoke.outcome == 'success' || steps.release-smoke.outputs.release-directory != '') }}

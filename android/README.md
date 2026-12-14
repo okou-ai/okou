@@ -578,6 +578,11 @@ After running the full `:app:testDebugUnitTest` suite, check the JVM class size 
 
 ### Release Smoke Tests
 
+CI runs `bash android/scripts/test-release.sh --install-emulator` to install
+the emulator and API 35 Google APIs image in a temporary SDK while Gradle
+assembles the Release APK. The build and signing tools keep their original SDK.
+Both operations must succeed before the signed APK checks and emulator startup.
+
 The smoke test installs the R8-optimized APK signed with a disposable key. The
 shared publishing builder supplies the unsigned APK and R8 mapping. After
 verifying the signed payload and mapping, the harness uses the SDK's

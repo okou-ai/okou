@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 
 root = Path(sys.argv[1])
@@ -469,6 +470,64 @@ assert "needs.release-smoke.result == 'failure'" in retrace['if']
 assert 'retrace-failure' not in android['ci-gate-android']['needs']
 download, = (step for step in retrace['steps'] if step.get('uses', '').startswith('actions/download-artifact@'))
 assert download['with']['artifact-ids'] == '${{ needs.release-smoke.outputs.retrace-artifact-id }}'
+
+# Run the real workflow command and APK builder. Neither tool can finish until
+# both have started. A surviving child would also keep the output pipe open.
+for failure, expected in [('gradlew', 41), ('sdkmanager', 42), ('cancel', 143)]:
+    with tempfile.TemporaryDirectory() as temp:
+        work = Path(temp)
+        sdk = work / 'sdk'
+        for filename in ('android/scripts/test-release.sh', 'android/scripts/version-code.sh',
+                         '.github/scripts/artifacts/build-okou-android-apk.sh'):
+            (work / filename).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(root / filename, work / filename)
+        (work / 'android/version.txt').write_text('1.2.3')
+        git(work, 'init', '-q')
+        git(work, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.com',
+            '-c', 'commit.gpgsign=false', 'commit', '--allow-empty', '-qm', 'fixture')
+        (work / 'keytool').symlink_to('/bin/true')
+        (sdk / 'licenses').mkdir(parents=True)
+        (sdk / 'platform-tools').mkdir()
+        for tool in (work / 'android/gradlew', sdk / 'cmdline-tools/13114758/bin/sdkmanager'):
+            tool.parent.mkdir(parents=True, exist_ok=True)
+            tool.write_text('''#!/usr/bin/env bash
+set -eu
+name=$(basename "$0")
+if [[ $name == sdkmanager ]]; then
+  test "$ANDROID_HOME" != "$FIXTURE/sdk"
+  test "$ANDROID_SDK_ROOT" = "$ANDROID_HOME"
+  test "$1" = "--sdk_root=$ANDROID_HOME"
+  echo "$ANDROID_HOME" > "$FIXTURE/device-sdk"
+  code=42
+else
+  test "$ANDROID_HOME" = "$FIXTURE/sdk"
+  code=41
+fi
+touch "$FIXTURE/$name.ready"
+until [[ -e $FIXTURE/gradlew.ready && -e $FIXTURE/sdkmanager.ready ]]; do sleep 0.01; done
+if [[ $FAILURE == "$name" ]]; then exit "$code"; fi
+exec sleep 30
+''')
+            tool.chmod(0o755)
+        env = dict(os.environ, PATH=f"{work}:{os.environ['PATH']}", ANDROID_HOME=str(sdk),
+                   ANDROID_SDK_ROOT=str(sdk), FIXTURE=str(work), FAILURE=failure,
+                   GITHUB_OUTPUT=str(work / 'output'))
+        with subprocess.Popen(['bash', '-ec', smoke['run']], cwd=work, env=env,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as process:
+            try:
+                if failure == 'cancel':
+                    deadline = time.monotonic() + 5
+                    while not all((work / f'{name}.ready').exists() for name in ('gradlew', 'sdkmanager')):
+                        assert process.poll() is None and time.monotonic() < deadline
+                        time.sleep(0.01)
+                    process.terminate()
+                output, _ = process.communicate(timeout=5)
+                assert process.returncode == expected, output
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+        assert not Path((work / 'device-sdk').read_text().strip()).exists()
+        assert not (work / 'output').exists()
 
 with tempfile.TemporaryDirectory() as temp:
     work = Path(temp)
