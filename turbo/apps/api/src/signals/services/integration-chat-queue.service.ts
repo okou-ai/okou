@@ -16,11 +16,18 @@ import {
   and,
   exists,
   getTableColumns,
+  lt,
+  lte,
+  or,
   sql,
   type InferInsertModel,
   type SQL,
 } from "drizzle-orm";
-import { QueryBuilder, type PgTable } from "drizzle-orm/pg-core";
+import {
+  QueryBuilder,
+  type AnyPgColumn,
+  type PgTable,
+} from "drizzle-orm/pg-core";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import {
   chatThreadEvents,
@@ -28,8 +35,12 @@ import {
 } from "@okouai/db/schema/chat-thread-event";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { nowDate } from "../../lib/time";
+import { settle } from "../utils";
 import { prepareChatEvent } from "./chat-event.service";
-import type { ThreadModelReplacement } from "./chat-input-model.service";
+import {
+  resolveEnqueuedChatInputModel$,
+  type ThreadModelReplacement,
+} from "./chat-input-model.service";
 import {
   canonicalChatEventAppendCtes,
   chatEventAppendResultSchema,
@@ -128,28 +139,6 @@ function discordIntegrationClaimPlan(
   };
 }
 
-function integrationModelChangePlan(
-  replacement: ThreadModelReplacement,
-  currentTime: Date,
-) {
-  return {
-    values: {
-      selectedModel: replacement.selectedModel,
-      ...(replacement.codexServiceTier !== replacement.replacedCodexServiceTier
-        ? { codexServiceTier: replacement.codexServiceTier }
-        : {}),
-      updatedAt: currentTime,
-    },
-    condition: and(
-      eq(chatThreads.id, replacement.chatThreadId),
-      eq(chatThreads.userId, replacement.userId),
-      eq(chatThreads.selectedModel, replacement.replacedModel),
-      exists(new QueryBuilder().select().from(sql`inserted`)),
-      sql`(SELECT count(*) FROM settled_feishu) >= 0`,
-    ),
-  };
-}
-
 /** Keep partial INSERT targets and each schema encoder; omitted values retain
  * their database defaults. Drizzle's INSERT SELECT requires every column. */
 function gatedIntegrationContextSql<T extends PgTable>(
@@ -176,10 +165,10 @@ function gatedIntegrationContextSql<T extends PgTable>(
 }
 
 /** One reservation owns both model and optional tier events, in that order. */
-function integrationModelReplacementSql(
+export function integrationModelReplacementSql(
   replacement: ThreadModelReplacement | null,
   updatedAt: Date,
-  changed: SQL,
+  extraCondition?: SQL,
 ): SQL {
   if (!replacement) {
     return sql`model_events AS (SELECT id FROM inserted WHERE false)`;
@@ -190,6 +179,20 @@ function integrationModelReplacementSql(
   const modelId = randomUUID();
   const tierId = randomUUID();
   const tier = chatThreadServiceTierFromCodex(replacement.codexServiceTier);
+  const tierSet = tierChanged
+    ? sql`, codex_service_tier = ${sql.param(replacement.codexServiceTier, chatThreads.codexServiceTier)}`
+    : sql.empty();
+  const changed = sql`UPDATE ${chatThreads}
+    SET selected_model = ${sql.param(replacement.selectedModel, chatThreads.selectedModel)}${tierSet},
+      updated_at = ${sql.param(updatedAt, chatThreads.updatedAt)}
+    WHERE ${and(
+      eq(chatThreads.id, replacement.chatThreadId),
+      eq(chatThreads.userId, replacement.userId),
+      eq(chatThreads.selectedModel, replacement.replacedModel),
+      exists(new QueryBuilder().select().from(sql`inserted`)),
+      extraCondition,
+    )}
+    RETURNING id`;
   return sql`model_changed AS (${changed}),
     model_reserved AS (
       INSERT INTO ${chatThreadEventSequences} (user_id, org_id, last_seq_id)
@@ -277,18 +280,6 @@ export const enqueueIntegrationChatInput$ = command(
       chatThreadId,
       createdAt,
     );
-    const replacement = args.threadModelReplacement;
-    const modelPlan = replacement
-      ? integrationModelChangePlan(replacement, currentTime)
-      : null;
-    const modelChanged = modelPlan
-      ? db
-          .update(chatThreads)
-          .set(modelPlan.values)
-          .where(modelPlan.condition)
-          .returning({ id: chatThreads.id })
-          .getSQL()
-      : sql`SELECT id FROM inserted WHERE false`;
     const receipt =
       args.ingress?.kind === "feishu"
         ? db
@@ -328,7 +319,11 @@ export const enqueueIntegrationChatInput$ = command(
         AND (SELECT count(*) FROM integration_context) >= 0`,
       )},
       settled_feishu AS (${receipt}),
-      ${integrationModelReplacementSql(replacement, currentTime, modelChanged)},
+      ${integrationModelReplacementSql(
+        args.threadModelReplacement,
+        currentTime,
+        sql`(SELECT count(*) FROM settled_feishu) >= 0`,
+      )},
       queued AS (
         INSERT INTO ${queuedChatThreads} (chat_thread_id, org_id, queued_at)
         SELECT ${chatThreadId}::uuid, ${args.orgId},
@@ -344,5 +339,114 @@ export const enqueueIntegrationChatInput$ = command(
     );
     signal.throwIfAborted();
     return event?.id ?? null;
+  },
+);
+
+export const CANONICAL_INGRESS_STALE_AFTER_MS = 5 * 60 * 1000;
+export const CANONICAL_INGRESS_MAX_ATTEMPTS = 5;
+export const CANONICAL_INGRESS_SWEEP_LIMIT = 20;
+
+const RETRYABLE_INGRESS_SYSTEM_ERROR_CODES = Object.freeze([
+  "40001",
+  "40P01",
+  "53300",
+  "57P01",
+  "57P03",
+  "EAI_AGAIN",
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "EPIPE",
+  "ETIMEDOUT",
+  "UND_ERR_CONNECT_TIMEOUT",
+]);
+
+export function isRetryableIngressSystemErrorCode(code: string): boolean {
+  return (
+    code.startsWith("08") || RETRYABLE_INGRESS_SYSTEM_ERROR_CODES.includes(code)
+  );
+}
+
+export function claimableRetryableIngressCondition(
+  columns: {
+    readonly status: AnyPgColumn;
+    readonly processingAttemptCount: AnyPgColumn;
+    readonly retryAt: AnyPgColumn;
+    readonly staleTimestamp: AnyPgColumn;
+  },
+  currentTime: Date,
+) {
+  const staleBefore = new Date(
+    currentTime.getTime() - CANONICAL_INGRESS_STALE_AFTER_MS,
+  );
+  return or(
+    and(
+      eq(columns.status, "pending"),
+      lt(columns.processingAttemptCount, CANONICAL_INGRESS_MAX_ATTEMPTS),
+    ),
+    and(
+      eq(columns.status, "retryable"),
+      lte(columns.retryAt, currentTime),
+      lt(columns.processingAttemptCount, CANONICAL_INGRESS_MAX_ATTEMPTS),
+    ),
+    and(
+      eq(columns.status, "processing"),
+      lt(columns.staleTimestamp, staleBefore),
+      lt(columns.processingAttemptCount, CANONICAL_INGRESS_MAX_ATTEMPTS),
+    ),
+  );
+}
+
+export async function drainCanonicalIngressRows(
+  rows: readonly { readonly id: string }[],
+  processOne: (ingressId: string) => Promise<boolean>,
+  signal: AbortSignal,
+): Promise<number> {
+  let processed = 0;
+  for (const row of rows) {
+    const result = await settle(processOne(row.id), signal);
+    signal.throwIfAborted();
+    if (result.ok && result.value) {
+      processed++;
+    }
+  }
+  return processed;
+}
+
+export const resolveAndEnqueueIntegrationChatInput$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly input: Extract<
+        Parameters<typeof prepareChatEvent>[0],
+        { readonly eventType: "input.prompt" }
+      >;
+      readonly ingress?: IntegrationIngressReceipt;
+    },
+    signal: AbortSignal,
+  ): Promise<string | null> => {
+    const enqueuedModel = await set(
+      resolveEnqueuedChatInputModel$,
+      {
+        threadId: args.input.chatThreadId,
+        orgId: args.orgId,
+        userId: args.userId,
+      },
+      signal,
+    );
+    return await set(
+      enqueueIntegrationChatInput$,
+      {
+        orgId: args.orgId,
+        input: {
+          ...args.input,
+          modelSelection: enqueuedModel.modelSelection,
+        },
+        threadModelReplacement: enqueuedModel.threadModelReplacement,
+        ingress: args.ingress,
+      },
+      signal,
+    );
   },
 );

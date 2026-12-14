@@ -3,8 +3,7 @@ import {
   type SlackChatIngressStatus,
 } from "@okouai/db/schema/slack-chat-ingress";
 import { slackChatThreadRoutes } from "@okouai/db/schema/slack-chat-thread-route";
-import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { and, eq, exists, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { object, string, uuid } from "zod";
 
 import { db$, writeDb$ } from "../external/db";
@@ -13,9 +12,9 @@ import { command } from "ccstate";
 import { randomUUID } from "node:crypto";
 import { loadNewChatThreadDefaults$ } from "./chat-thread-defaults.service";
 import {
-  integrationChatThreadInsertFromRouteSql,
   integrationChatThreadValues,
-  integrationThreadCreatedEventSql,
+  integrationRouteAndThreadCreationSql,
+  requiredRouteRow,
   type IntegrationChatThreadCreation,
 } from "./integration-chat-thread-publication";
 import {
@@ -61,46 +60,6 @@ function slackChatThreadRouteWhere(key: SlackChatThreadRouteKey) {
   );
 }
 
-/** Read the route and update its direct-message destination in this command. */
-export const findSlackChatThreadRoute$ = command(
-  async (
-    { get, set },
-    key: SlackChatThreadRouteKey,
-    signal: AbortSignal,
-  ): Promise<SlackChatThreadRouteBinding | undefined> => {
-    const db = get(db$);
-    const [route] = await db
-      .select(ROUTE_COLUMNS)
-      .from(slackChatThreadRoutes)
-      .where(slackChatThreadRouteWhere(key))
-      .limit(1);
-    signal.throwIfAborted();
-    if (
-      route &&
-      key.threadTs === INTEGRATION_DM_SESSION_KEY &&
-      route.channelId !== key.channelId
-    ) {
-      const writeDb = set(writeDb$);
-      const [updated] = await writeDb
-        .update(slackChatThreadRoutes)
-        .set({ channelId: key.channelId })
-        .where(
-          and(
-            eq(slackChatThreadRoutes.id, route.id),
-            slackChatThreadRouteWhere(key),
-          ),
-        )
-        .returning({ channelId: slackChatThreadRoutes.channelId });
-      signal.throwIfAborted();
-      if (!updated) {
-        throw new Error("Failed to update Slack DM route destination");
-      }
-      return { ...route, ...updated };
-    }
-    return route;
-  },
-);
-
 const ROUTE_COLUMNS = {
   id: slackChatThreadRoutes.id,
   connectionId: slackChatThreadRoutes.connectionId,
@@ -109,6 +68,58 @@ const ROUTE_COLUMNS = {
   userId: slackChatThreadRoutes.userId,
   chatThreadId: slackChatThreadRoutes.chatThreadId,
 } as const;
+
+const syncSlackDmDestination$ = command(
+  async (
+    { set },
+    args: {
+      readonly route: SlackChatThreadRouteBinding;
+      readonly key: SlackChatThreadRouteKey;
+    },
+    signal: AbortSignal,
+  ): Promise<SlackChatThreadRouteBinding> => {
+    if (
+      args.key.threadTs !== INTEGRATION_DM_SESSION_KEY ||
+      args.route.channelId === args.key.channelId
+    ) {
+      return args.route;
+    }
+    const updated = requiredRouteRow(
+      await set(writeDb$)
+        .update(slackChatThreadRoutes)
+        .set({ channelId: args.key.channelId })
+        .where(
+          and(
+            eq(slackChatThreadRoutes.id, args.route.id),
+            slackChatThreadRouteWhere(args.key),
+          ),
+        )
+        .returning({ channelId: slackChatThreadRoutes.channelId }),
+      "Failed to update Slack DM route destination",
+    );
+    signal.throwIfAborted();
+    return { ...args.route, ...updated };
+  },
+);
+
+/** Read the route and update its direct-message destination in this command. */
+export const findSlackChatThreadRoute$ = command(
+  async (
+    { get, set },
+    key: SlackChatThreadRouteKey,
+    signal: AbortSignal,
+  ): Promise<SlackChatThreadRouteBinding | undefined> => {
+    const [route] = await get(db$)
+      .select(ROUTE_COLUMNS)
+      .from(slackChatThreadRoutes)
+      .where(slackChatThreadRouteWhere(key))
+      .limit(1);
+    signal.throwIfAborted();
+    return route
+      ? await set(syncSlackDmDestination$, { route, key }, signal)
+      : undefined;
+  },
+);
 
 const insertedSlackRouteSchema = object({
   id: uuid(),
@@ -128,24 +139,6 @@ const insertedSlackRouteSchema = object({
   };
 });
 
-function requireSlackDmDestination(rows: readonly { channelId: string }[]) {
-  const [updated] = rows;
-  if (!updated) {
-    throw new Error("Failed to update Slack DM route destination");
-  }
-  return updated;
-}
-
-function requireSlackRouteAfterConflict(
-  rows: readonly SlackChatThreadRouteBinding[],
-) {
-  const [winner] = rows;
-  if (!winner) {
-    throw new Error("Failed to resolve Slack chat thread route after conflict");
-  }
-  return winner;
-}
-
 /**
  * The unique route and its new thread/event commit in this command alone.
  * One `INSERT … ON CONFLICT DO NOTHING` decides a concurrent create; the loser
@@ -163,7 +156,6 @@ export const ensureCanonicalSlackChatThreadRoute$ = command(
       { orgId: args.orgId, userId: args.userId },
       signal,
     );
-    const candidateId = randomUUID();
     const db = set(writeDb$);
     const [existing] = await db
       .select(ROUTE_COLUMNS)
@@ -172,28 +164,13 @@ export const ensureCanonicalSlackChatThreadRoute$ = command(
       .limit(1);
     signal.throwIfAborted();
     if (existing) {
-      if (
-        args.threadTs !== INTEGRATION_DM_SESSION_KEY ||
-        existing.channelId === args.channelId
-      ) {
-        return existing;
-      }
-      const updated = requireSlackDmDestination(
-        await db
-          .update(slackChatThreadRoutes)
-          .set({ channelId: args.channelId })
-          .where(
-            and(
-              eq(slackChatThreadRoutes.id, existing.id),
-              slackChatThreadRouteWhere(args),
-            ),
-          )
-          .returning({ channelId: slackChatThreadRoutes.channelId }),
+      return await set(
+        syncSlackDmDestination$,
+        { route: existing, key: args },
+        signal,
       );
-      signal.throwIfAborted();
-      return { ...existing, ...updated };
     }
-    const thread = integrationChatThreadValues(args, candidateId, defaults);
+    const thread = integrationChatThreadValues(args, randomUUID(), defaults);
     const routeInsert = db
       .insert(slackChatThreadRoutes)
       .values({
@@ -213,19 +190,16 @@ export const ensureCanonicalSlackChatThreadRoute$ = command(
         ],
       })
       .returning(ROUTE_COLUMNS);
-    const insertedRoute = db.$with("inserted_slack_route").as(routeInsert);
-    // A dependent CTE must consume RETURNING: it cannot see this newly
-    // inserted thread in the statement's base-table snapshot.
-    const insertedThread = sql`${integrationChatThreadInsertFromRouteSql(thread, insertedRoute)}
-        RETURNING ${chatThreads.id}`;
     const [route] = parseRawRows(
       insertedSlackRouteSchema,
       await db.execute(
-        integrationThreadCreatedEventSql(args.orgId, thread, {
-          cte: sql`inserted_slack_route AS (${routeInsert.getSQL()}), inserted_slack_thread AS (${insertedThread})`,
-          gate: exists(sql`(SELECT 1 FROM inserted_slack_thread)`),
-
-          result: db.select().from(insertedRoute).getSQL(),
+        integrationRouteAndThreadCreationSql({
+          orgId: args.orgId,
+          thread,
+          routeCteName: "inserted_slack_route",
+          threadCteName: "inserted_slack_thread",
+          routeInsertSql: routeInsert.getSQL(),
+          resultSql: sql`SELECT * FROM inserted_slack_route`,
         }),
       ),
     );
@@ -234,34 +208,20 @@ export const ensureCanonicalSlackChatThreadRoute$ = command(
       return route;
     }
     // ON CONFLICT waited for the winner's commit; read it once.
-    const winner = requireSlackRouteAfterConflict(
+    const winner = requiredRouteRow(
       await db
         .select(ROUTE_COLUMNS)
         .from(slackChatThreadRoutes)
         .where(slackChatThreadRouteWhere(args))
         .limit(1),
+      "Failed to resolve Slack chat thread route after conflict",
     );
     signal.throwIfAborted();
-    if (
-      args.threadTs !== INTEGRATION_DM_SESSION_KEY ||
-      winner.channelId === args.channelId
-    ) {
-      return winner;
-    }
-    const updated = requireSlackDmDestination(
-      await db
-        .update(slackChatThreadRoutes)
-        .set({ channelId: args.channelId })
-        .where(
-          and(
-            eq(slackChatThreadRoutes.id, winner.id),
-            slackChatThreadRouteWhere(args),
-          ),
-        )
-        .returning({ channelId: slackChatThreadRoutes.channelId }),
+    return await set(
+      syncSlackDmDestination$,
+      { route: winner, key: args },
+      signal,
     );
-    signal.throwIfAborted();
-    return { ...winner, ...updated };
   },
 );
 

@@ -1,5 +1,3 @@
-import { formatIntegrationChatMessage$ } from "./integration-run-errors.service";
-import { integrationModelRecoveryForDelivery$ } from "./integration-model-recovery.service";
 import { command } from "ccstate";
 import { and, countDistinct, eq, isNull, or } from "drizzle-orm";
 import { chatEvents } from "@okouai/db/schema/chat-event";
@@ -24,7 +22,10 @@ import {
 import { chatEventTypeIn } from "./chat-event-type.service";
 import { requireDiscordOutputAccess$ } from "./discord-output-destination.service";
 import type { DiscordDeliveryTarget } from "./discord-chat-callback-payload";
-import { replyToFooter } from "./channel-chat-delivery.service";
+import {
+  prepareChannelChatDeliveryContent$,
+  replyToFooter,
+} from "./channel-chat-delivery.service";
 
 const L = logger("DiscordChatDelivery");
 
@@ -289,11 +290,13 @@ export const sendDiscordChatReply$ = command(
           signal,
         );
         signal.throwIfAborted();
-        const message = await set(
-          formatIntegrationChatMessage$,
+        const { content: message, modelRecoveryEventId } = await set(
+          prepareChannelChatDeliveryContent$,
           {
             orgId: request.orgId,
             userId: request.userId,
+            chatThreadId: request.chatThreadId,
+            chatEventId: request.chatEventId,
             content: event.content,
             error: event.error,
             runFailureId: event.runFailureId,
@@ -301,22 +304,12 @@ export const sendDiscordChatReply$ = command(
           signal,
         );
         const content = footerText ? `${message}\n\n_${footerText}_` : message;
-        const recovery = await set(
-          integrationModelRecoveryForDelivery$,
-          {
-            ...request,
-            eventId: request.chatEventId,
-            runFailureId: event.runFailureId,
-            error: event.error,
-          },
-          signal,
-        );
         await postParts(
           {
             botToken: access.botToken,
             channelId: request.target.channelId,
             content,
-            components: discordModelRecoveryComponents(recovery?.eventId),
+            components: discordModelRecoveryComponents(modelRecoveryEventId),
           },
           signal,
         );

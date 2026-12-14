@@ -1,7 +1,5 @@
 import { feishuAccountOwnerCondition } from "./feishu-account-owner";
-import { formatIntegrationChatMessage$ } from "./integration-run-errors.service";
 import { integrationModelRecoveryForDelivery$ } from "./integration-model-recovery.service";
-import { chatEvents } from "@okouai/db/schema/chat-event";
 import { feishuChatThreadRoutes } from "@okouai/db/schema/feishu-chat-thread-route";
 import { feishuOrgConnections } from "@okouai/db/schema/feishu-org-connection";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
@@ -17,60 +15,65 @@ import {
   readFeishuResponseJson,
   type FeishuOutboundMessage,
 } from "../external/feishu-client";
-import { db$, type ReadonlyDb } from "../external/db";
+import { db$ } from "../external/db";
 import type { FeishuDeliveryTarget } from "./feishu-chat-callback-payload";
-import { canonicalChatEventContent } from "./canonical-chat-event-read.service";
 import {
-  admissionFailureEventCondition,
+  loadAdmissionFailureEvent$,
   loadChannelChatDeliveryRunAndEvent$,
+  prepareChannelChatDeliveryContent$,
   replyToFooter,
   runChannelChatDeliveryDispatch,
 } from "./channel-chat-delivery.service";
 
 const L = logger("InternalCallbacksFeishuChat");
 
-function feishuBindingQuery(
-  db: ReadonlyDb,
-  args: {
-    readonly orgId: string;
-    readonly userId: string;
-    readonly chatThreadId: string;
-    readonly target: FeishuDeliveryTarget;
-    readonly requireConnectorId?: boolean;
+const loadFeishuBinding$ = command(
+  async (
+    { get },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly chatThreadId: string;
+      readonly target: FeishuDeliveryTarget;
+      readonly requireConnectorId?: boolean;
+    },
+    signal: AbortSignal,
+  ) => {
+    const [binding] = await get(db$)
+      .select({
+        feishuOpenId: feishuOrgConnections.feishuOpenId,
+        installationOrgId: feishuOrgInstallations.orgId,
+      })
+      .from(feishuChatThreadRoutes)
+      .innerJoin(
+        feishuOrgConnections,
+        eq(feishuOrgConnections.id, feishuChatThreadRoutes.connectionId),
+      )
+      .innerJoin(
+        feishuOrgInstallations,
+        eq(feishuOrgInstallations.id, feishuOrgConnections.installationId),
+      )
+      .where(
+        and(
+          eq(feishuChatThreadRoutes.chatThreadId, args.chatThreadId),
+          eq(feishuChatThreadRoutes.chatId, args.target.chatId),
+          eq(feishuChatThreadRoutes.threadId, args.target.threadId),
+          eq(feishuChatThreadRoutes.userId, args.userId),
+          eq(feishuChatThreadRoutes.connectionId, args.target.connectionId),
+          eq(feishuOrgConnections.userId, args.userId),
+          ...(args.requireConnectorId
+            ? [isNotNull(feishuOrgConnections.connectorId)]
+            : []),
+          eq(feishuOrgInstallations.id, args.target.installationId),
+          isNull(feishuOrgInstallations.removedAt),
+          feishuAccountOwnerCondition(args),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    return binding;
   },
-) {
-  return db
-    .select({
-      feishuOpenId: feishuOrgConnections.feishuOpenId,
-      installationOrgId: feishuOrgInstallations.orgId,
-    })
-    .from(feishuChatThreadRoutes)
-    .innerJoin(
-      feishuOrgConnections,
-      eq(feishuOrgConnections.id, feishuChatThreadRoutes.connectionId),
-    )
-    .innerJoin(
-      feishuOrgInstallations,
-      eq(feishuOrgInstallations.id, feishuOrgConnections.installationId),
-    )
-    .where(
-      and(
-        eq(feishuChatThreadRoutes.chatThreadId, args.chatThreadId),
-        eq(feishuChatThreadRoutes.chatId, args.target.chatId),
-        eq(feishuChatThreadRoutes.threadId, args.target.threadId),
-        eq(feishuChatThreadRoutes.userId, args.userId),
-        eq(feishuChatThreadRoutes.connectionId, args.target.connectionId),
-        eq(feishuOrgConnections.userId, args.userId),
-        ...(args.requireConnectorId
-          ? [isNotNull(feishuOrgConnections.connectorId)]
-          : []),
-        eq(feishuOrgInstallations.id, args.target.installationId),
-        isNull(feishuOrgInstallations.removedAt),
-        feishuAccountOwnerCondition(args),
-      ),
-    )
-    .limit(1);
-}
+);
 
 const sendFeishuChatTargetMessage$ = command(
   async (
@@ -108,7 +111,7 @@ const sendFeishuChatTargetMessage$ = command(
 
 export const deliverFeishuChatAdmissionFailure$ = command(
   async (
-    { get, set },
+    { set },
     args: {
       readonly chatThreadId: string;
       readonly userId: string;
@@ -118,18 +121,9 @@ export const deliverFeishuChatAdmissionFailure$ = command(
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    const db = get(db$);
-    const [eventRows, bindingRows] = await Promise.all([
-      db
-        .select({ content: canonicalChatEventContent() })
-        .from(chatEvents)
-        .where(admissionFailureEventCondition(args))
-        .limit(1),
-      feishuBindingQuery(db, args),
-    ]);
-    signal.throwIfAborted();
-    const event = eventRows[0];
-    if (!event?.content || !bindingRows[0]) {
+    const event = await set(loadAdmissionFailureEvent$, args, signal);
+    const binding = event ? await set(loadFeishuBinding$, args, signal) : null;
+    if (!event || !binding) {
       throw new Error(
         "Feishu admission failure delivery context is unavailable",
       );
@@ -164,7 +158,6 @@ const deliverFeishuChatReply$ = command(
     },
     signal: AbortSignal,
   ): Promise<"delivered" | "skipped_revoked"> => {
-    const db = get(db$);
     const { run, messageContent, messageError, runFailureId } = await set(
       loadChannelChatDeliveryRunAndEvent$,
       {
@@ -175,17 +168,16 @@ const deliverFeishuChatReply$ = command(
       },
       signal,
     );
-    const [binding] = await feishuBindingQuery(db, {
-      ...run,
-      target: args.target,
-      requireConnectorId: true,
-    });
-    signal.throwIfAborted();
+    const binding = await set(
+      loadFeishuBinding$,
+      { ...run, target: args.target, requireConnectorId: true },
+      signal,
+    );
     if (!binding) {
       return "skipped_revoked";
     }
 
-    const [mentionerRow] = await db
+    const [mentionerRow] = await get(db$)
       .select({ count: countDistinct(feishuChatThreadRoutes.connectionId) })
       .from(feishuChatThreadRoutes)
       .innerJoin(
@@ -205,24 +197,14 @@ const deliverFeishuChatReply$ = command(
         ? `<at id=${binding.feishuOpenId}></at>`
         : undefined,
     );
-    const content = await set(
-      formatIntegrationChatMessage$,
+    const { content, modelRecoveryEventId } = await set(
+      prepareChannelChatDeliveryContent$,
       {
-        orgId: run.orgId,
-        userId: run.userId,
+        ...run,
+        chatEventId: args.chatEventId,
         content: messageContent,
         error: messageError,
         runFailureId,
-      },
-      signal,
-    );
-    const recovery = await set(
-      integrationModelRecoveryForDelivery$,
-      {
-        ...run,
-        eventId: args.chatEventId,
-        runFailureId,
-        error: messageError,
       },
       signal,
     );
@@ -233,7 +215,7 @@ const deliverFeishuChatReply$ = command(
         message: buildFeishuAgentResponseMessage({
           text: content,
           footerText,
-          modelRecoveryEventId: recovery?.eventId,
+          modelRecoveryEventId,
         }),
         idempotencyKey: args.runId,
       },

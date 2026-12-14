@@ -1,8 +1,6 @@
-import { formatIntegrationChatMessage$ } from "./integration-run-errors.service";
 import { integrationModelRecoveryForDelivery$ } from "./integration-model-recovery.service";
 import { db$ } from "../external/db";
 import { storeTelegramBotMessage$ } from "./telegram-callback-persistence.service";
-import { chatEvents } from "@okouai/db/schema/chat-event";
 import { telegramChatThreadRoutes } from "@okouai/db/schema/telegram-chat-thread-route";
 import { telegramOfficialUserLinks } from "@okouai/db/schema/telegram-official-user-link";
 import { and, eq } from "drizzle-orm";
@@ -28,10 +26,10 @@ import {
   type TelegramOwnerLink,
   persistTelegramReplyChainRoute$,
 } from "./telegram-chat-ingress.service";
-import { canonicalChatEventContent } from "./canonical-chat-event-read.service";
 import {
-  admissionFailureEventCondition,
+  loadAdmissionFailureEvent$,
   loadChannelChatDeliveryRunAndEvent$,
+  prepareChannelChatDeliveryContent$,
   recordChannelChatDelivery,
 } from "./channel-chat-delivery.service";
 
@@ -258,24 +256,14 @@ const deliverTelegramChatReply$ = command(
       sendChatAction(binding.botToken, args.target.chatId, "typing"),
       signal,
     );
-    const content = await set(
-      formatIntegrationChatMessage$,
+    const { content, modelRecoveryEventId } = await set(
+      prepareChannelChatDeliveryContent$,
       {
-        orgId: run.orgId,
-        userId: run.userId,
+        ...run,
+        chatEventId: args.chatEventId,
         content: messageContent,
         error: messageError,
         runFailureId,
-      },
-      signal,
-    );
-    const recovery = await set(
-      integrationModelRecoveryForDelivery$,
-      {
-        ...run,
-        eventId: args.chatEventId,
-        runFailureId,
-        error: messageError,
       },
       signal,
     );
@@ -284,7 +272,7 @@ const deliverTelegramChatReply$ = command(
         botToken: binding.botToken,
         target: args.target,
         htmlOutput: buildTelegramResponse(content),
-        modelRecoveryEventId: recovery?.eventId,
+        modelRecoveryEventId,
         progress: args.progress,
       },
       signal,
@@ -357,7 +345,7 @@ export const dispatchTelegramChatDeliveryOnce$ = command(
 
 export const deliverTelegramChatAdmissionFailure$ = command(
   async (
-    { get, set },
+    { set },
     args: {
       readonly chatThreadId: string;
       readonly userId: string;
@@ -367,13 +355,8 @@ export const deliverTelegramChatAdmissionFailure$ = command(
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    const [event] = await get(db$)
-      .select({ content: canonicalChatEventContent() })
-      .from(chatEvents)
-      .where(admissionFailureEventCondition(args))
-      .limit(1);
-    signal.throwIfAborted();
-    if (!event?.content) {
+    const event = await set(loadAdmissionFailureEvent$, args, signal);
+    if (!event) {
       return;
     }
     const binding = await set(loadTelegramDeliveryBinding$, args, signal);

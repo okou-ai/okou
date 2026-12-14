@@ -1,7 +1,13 @@
+import { usagePackSubscriptions } from "@okouai/db/schema/usage-pack-subscription";
+import { command } from "ccstate";
+import { and, desc, eq, isNotNull, notInArray } from "drizzle-orm";
+import { nowDate } from "../../lib/time";
+import { db$, writeDb$ } from "../external/db";
 import { getStripeClient } from "../external/stripe-client";
 import {
   billingPreviewExpiresAt,
   createBillingPaymentMethodPreviewToken,
+  parseBillingPaymentMethodPreviewToken,
   type BillingPaymentMethodPreviewToken,
 } from "./billing-purchase-preview-token.service";
 
@@ -306,6 +312,146 @@ export async function revalidateBillingPurchase(
       }
     : { kind: "invalid_preview" };
 }
+
+export const loadActiveUsagePackBilling$ = command(
+  async (
+    { get, set },
+    args: { readonly orgId: string; readonly useWriteDb?: boolean },
+    signal: AbortSignal,
+  ) => {
+    const db = args.useWriteDb ? set(writeDb$) : get(db$);
+    const [subscription] = await db
+      .select({
+        usagePackSubscriptionId: usagePackSubscriptions.id,
+        stripeCustomerId: usagePackSubscriptions.stripeCustomerId,
+        stripeSubscriptionId: usagePackSubscriptions.stripeSubscriptionId,
+      })
+      .from(usagePackSubscriptions)
+      .where(
+        and(
+          eq(usagePackSubscriptions.orgId, args.orgId),
+          isNotNull(usagePackSubscriptions.stripeSubscriptionId),
+          notInArray(usagePackSubscriptions.subscriptionStatus, [
+            "canceled",
+            "incomplete_expired",
+            "invalid",
+          ]),
+        ),
+      )
+      .orderBy(desc(usagePackSubscriptions.updatedAt))
+      .limit(1);
+    signal.throwIfAborted();
+    return subscription?.stripeSubscriptionId
+      ? {
+          usagePackSubscriptionId: subscription.usagePackSubscriptionId,
+          stripeCustomerId: subscription.stripeCustomerId,
+          stripeSubscriptionId: subscription.stripeSubscriptionId,
+        }
+      : null;
+  },
+);
+
+export const routeUsagePackPaymentPreview$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly operation: BillingPaymentMethodPreviewToken["operation"];
+      readonly operationId: string;
+      readonly returnUrl: string;
+      readonly useWriteDb?: boolean;
+    },
+    signal: AbortSignal,
+  ): Promise<
+    | { readonly kind: "not_found" }
+    | { readonly kind: "ok"; readonly paymentMethodPreviewToken?: string }
+  > => {
+    const billing = await set(
+      loadActiveUsagePackBilling$,
+      { orgId: args.orgId, useWriteDb: args.useWriteDb },
+      signal,
+    );
+    if (!billing) {
+      return { kind: "not_found" };
+    }
+    const route = await routeBillingPurchasePreview(
+      {
+        stripe: getStripeClient(),
+        orgId: args.orgId,
+        customerId: billing.stripeCustomerId,
+        subscriptionId: billing.stripeSubscriptionId,
+        operation: args.operation,
+        operationId: args.operationId,
+        returnUrl: args.returnUrl,
+      },
+      signal,
+    );
+    return {
+      kind: "ok",
+      ...(route.paymentMethodPreviewToken
+        ? { paymentMethodPreviewToken: route.paymentMethodPreviewToken }
+        : {}),
+    };
+  },
+);
+
+export const revalidateUsagePackPaymentPreview$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly operation: BillingPaymentMethodPreviewToken["operation"];
+      readonly operationId: string;
+      readonly token: string;
+      readonly useWriteDb?: boolean;
+    },
+    signal: AbortSignal,
+  ): Promise<
+    | { readonly kind: "invalid_preview" }
+    | {
+        readonly kind: "continue";
+        readonly paymentMethod?: BillingPurchasePaymentMethod;
+      }
+  > => {
+    const preview = parseBillingPaymentMethodPreviewToken(args.token);
+    const billing = await set(
+      loadActiveUsagePackBilling$,
+      { orgId: args.orgId, useWriteDb: args.useWriteDb },
+      signal,
+    );
+    if (
+      !preview ||
+      !billing ||
+      preview.operation !== args.operation ||
+      preview.operationId !== args.operationId ||
+      preview.orgId !== args.orgId ||
+      preview.customerId !== billing.stripeCustomerId ||
+      preview.subscriptionId !== billing.stripeSubscriptionId ||
+      new Date(preview.expiresAt) <= nowDate()
+    ) {
+      return { kind: "invalid_preview" };
+    }
+    const revalidated = await revalidateBillingPurchase(
+      {
+        stripe: getStripeClient(),
+        orgId: args.orgId,
+        customerId: preview.customerId,
+        subscriptionId: preview.subscriptionId,
+        paymentMethodId: preview.paymentMethodId,
+        operation: preview.operation,
+        operationId: preview.operationId,
+        returnUrl: preview.returnUrl,
+      },
+      signal,
+    );
+    if (revalidated.kind === "invalid_preview") {
+      return { kind: "invalid_preview" };
+    }
+    return revalidated.kind === "preview"
+      ? { kind: "continue", paymentMethod: revalidated }
+      : { kind: "continue" };
+  },
+);
 
 export async function createBillingSetupCheckout(args: {
   readonly stripe: ReturnType<typeof getStripeClient>;

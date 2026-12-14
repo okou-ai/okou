@@ -257,6 +257,53 @@ function teamsApiError(status: number, error: string): TeamsApiErrorResult {
   return { kind: "teams-error", status, error };
 }
 
+interface TeamsFetchInit {
+  readonly method?: string;
+  readonly headers?: RequestInit["headers"];
+  readonly body?: RequestInit["body"];
+  readonly redirect?: RequestInit["redirect"];
+}
+
+async function fetchTeamsResponse(
+  args: {
+    readonly url: string;
+    readonly init: TeamsFetchInit;
+    readonly okStatuses: readonly [number, ...number[]];
+    readonly onHttpError: (
+      error: HttpStatusError,
+      signal: AbortSignal,
+    ) => Promise<TeamsApiErrorResult> | TeamsApiErrorResult;
+  },
+  signal: AbortSignal,
+): Promise<
+  { readonly kind: "ok"; readonly response: Response } | TeamsApiErrorResult
+> {
+  const result = await settle(
+    accept(fetch(args.url, { ...args.init, signal }), args.okStatuses),
+    signal,
+  );
+  if (!result.ok) {
+    return result.error instanceof HttpStatusError
+      ? await args.onHttpError(result.error, signal)
+      : teamsApiError(502, networkErrorMessage(result.error));
+  }
+  return { kind: "ok", response: result.value };
+}
+
+async function teamsTextHttpError(
+  error: HttpStatusError,
+  signal: AbortSignal,
+  label: string,
+  fixedStatus?: number,
+): Promise<TeamsApiErrorResult> {
+  const text = await error.response.text();
+  signal.throwIfAborted();
+  return teamsApiError(
+    fixedStatus ?? error.response.status,
+    text || `${label} ${error.response.status}`,
+  );
+}
+
 async function fetchClientCredentialsAccessToken(
   args: {
     readonly tokenUrl: string;
@@ -281,37 +328,34 @@ async function fetchClientCredentialsAccessToken(
     scope: args.scope,
   });
 
-  const responseResult = await settle(
-    accept(
-      fetch(args.tokenUrl, {
+  const responseResult = await fetchTeamsResponse(
+    {
+      url: args.tokenUrl,
+      init: {
         method: "POST",
         headers: {
           "content-type": "application/x-www-form-urlencoded",
         },
         body,
-        signal,
-      }),
-      [200],
-    ),
+      },
+      okStatuses: [200],
+      onHttpError: (error, s) => {
+        return teamsTextHttpError(
+          error,
+          s,
+          "OAuth token request failed with HTTP",
+          502,
+        );
+      },
+    },
     signal,
   );
-  if (!responseResult.ok) {
-    if (responseResult.error instanceof HttpStatusError) {
-      const response = responseResult.error.response;
-      const text = await response.text();
-      signal.throwIfAborted();
-      return teamsApiError(
-        502,
-        text || `OAuth token request failed with HTTP ${response.status}`,
-      );
-    }
-    return teamsApiError(502, networkErrorMessage(responseResult.error));
+  if (responseResult.kind === "teams-error") {
+    return responseResult;
   }
 
-  const response = responseResult.value;
-
   const parsed = teamsTokenResponseSchema.safeParse(
-    safeJsonParse(await response.text()),
+    safeJsonParse(await responseResult.response.text()),
   );
   signal.throwIfAborted();
   if (!parsed.success) {
@@ -358,20 +402,26 @@ function fetchTeamsGraphAccessToken(
   );
 }
 
-function teamsConversationActivityUrl(args: {
-  readonly serviceUrl: string;
-  readonly conversationId: string;
-  readonly activityId: string | undefined;
-}): string | undefined {
-  const parsed = safeUrlParse(args.serviceUrl);
+function normalizeTeamsServiceUrl(serviceUrl: string): string | undefined {
+  const parsed = safeUrlParse(serviceUrl);
   if (
     !parsed ||
     (parsed.protocol !== "https:" && parsed.protocol !== "http:")
   ) {
     return undefined;
   }
+  return parsed.href.replace(/\/+$/u, "");
+}
 
-  const serviceUrl = parsed.href.replace(/\/+$/u, "");
+function teamsConversationActivityUrl(args: {
+  readonly serviceUrl: string;
+  readonly conversationId: string;
+  readonly activityId: string | undefined;
+}): string | undefined {
+  const serviceUrl = normalizeTeamsServiceUrl(args.serviceUrl);
+  if (!serviceUrl) {
+    return undefined;
+  }
   const conversationId = encodeURIComponent(args.conversationId);
   const base = `${serviceUrl}/v3/conversations/${conversationId}/activities`;
   return args.activityId
@@ -390,22 +440,14 @@ function teamsConversationReactionUrl(args: {
     conversationId: args.conversationId,
     activityId: args.activityId,
   });
-  if (!activityUrl) {
-    return undefined;
-  }
-  return `${activityUrl}/reactions/${encodeURIComponent(args.reactionType)}`;
+  return activityUrl
+    ? `${activityUrl}/reactions/${encodeURIComponent(args.reactionType)}`
+    : undefined;
 }
 
 function teamsConversationsUrl(serviceUrl: string): string | undefined {
-  const parsed = safeUrlParse(serviceUrl);
-  if (
-    !parsed ||
-    (parsed.protocol !== "https:" && parsed.protocol !== "http:")
-  ) {
-    return undefined;
-  }
-
-  return `${parsed.href.replace(/\/+$/u, "")}/v3/conversations`;
+  const normalized = normalizeTeamsServiceUrl(serviceUrl);
+  return normalized ? `${normalized}/v3/conversations` : undefined;
 }
 
 function teamsGraphChannelMessageUrl(args: {
@@ -495,43 +537,36 @@ async function fetchTeamsGraphJson<T>(
   signal: AbortSignal,
 ): Promise<{ readonly kind: "ok"; readonly data: T } | TeamsApiErrorResult> {
   const accessToken = await fetchTeamsGraphAccessToken(
-    {
-      tenantId: args.tenantId,
-    },
+    { tenantId: args.tenantId },
     signal,
   );
   if (accessToken.kind === "teams-error") {
     return accessToken;
   }
 
-  const responseResult = await settle(
-    accept(
-      fetch(args.url, {
+  const responseResult = await fetchTeamsResponse(
+    {
+      url: args.url,
+      init: {
         method: "GET",
-        headers: {
-          authorization: `Bearer ${accessToken.accessToken}`,
-        },
-        signal,
-      }),
-      [200],
-    ),
+        headers: { authorization: `Bearer ${accessToken.accessToken}` },
+      },
+      okStatuses: [200],
+      onHttpError: (error, s) => {
+        return teamsTextHttpError(
+          error,
+          s,
+          "Microsoft Graph API returned HTTP",
+        );
+      },
+    },
     signal,
   );
-  if (!responseResult.ok) {
-    if (responseResult.error instanceof HttpStatusError) {
-      const response = responseResult.error.response;
-      const text = await response.text();
-      signal.throwIfAborted();
-      return teamsApiError(
-        response.status,
-        text || `Microsoft Graph API returned HTTP ${response.status}`,
-      );
-    }
-    return teamsApiError(502, networkErrorMessage(responseResult.error));
+  if (responseResult.kind === "teams-error") {
+    return responseResult;
   }
 
-  const response = responseResult.value;
-  const responseText = await response.text();
+  const responseText = await responseResult.response.text();
   signal.throwIfAborted();
 
   const parsed = args.schema.safeParse(safeJsonParse(responseText));
@@ -571,31 +606,31 @@ async function resolveTeamsGraphFileUrl(
   if (accessToken.kind === "teams-error") {
     return accessToken;
   }
-  const result = await settle(
-    accept(
-      fetch(teamsGraphShareContentUrl(args.url), {
+  const result = await fetchTeamsResponse(
+    {
+      url: teamsGraphShareContentUrl(args.url),
+      init: {
         method: "GET",
         headers: { authorization: `Bearer ${accessToken.accessToken}` },
         redirect: "manual",
-        signal,
-      }),
-      [302],
-    ),
+      },
+      okStatuses: [302],
+      onHttpError: async (error, s) => {
+        const status = error.response.status;
+        await error.response.body?.cancel();
+        s.throwIfAborted();
+        return teamsApiError(
+          status >= 200 && status < 300 ? 502 : status,
+          `Microsoft Graph returned an invalid file redirect (HTTP ${status})`,
+        );
+      },
+    },
     signal,
   );
-  if (!result.ok) {
-    if (result.error instanceof HttpStatusError) {
-      const response = result.error.response;
-      await response.body?.cancel();
-      signal.throwIfAborted();
-      return teamsApiError(
-        response.status >= 200 && response.status < 300 ? 502 : response.status,
-        `Microsoft Graph returned an invalid file redirect (HTTP ${response.status})`,
-      );
-    }
-    return teamsApiError(502, networkErrorMessage(result.error));
+  if (result.kind === "teams-error") {
+    return result;
   }
-  const response = result.value;
+  const response = result.response;
   const location = response.headers.get("location");
   await response.body?.cancel();
   signal.throwIfAborted();
@@ -649,28 +684,19 @@ export async function fetchTeamsFile(
     };
   }
 
-  const responseResult = await settle(
-    accept(
-      fetch(url, {
-        method: "GET",
-        headers,
-        signal,
-      }),
-      [200, 404],
-    ),
+  return await fetchTeamsResponse(
+    {
+      url,
+      init: { method: "GET", headers },
+      okStatuses: [200, 404],
+      onHttpError: async (error, s) => {
+        await error.response.body?.cancel();
+        s.throwIfAborted();
+        return teamsApiError(error.response.status, error.message);
+      },
+    },
     signal,
   );
-  if (!responseResult.ok) {
-    if (responseResult.error instanceof HttpStatusError) {
-      const response = responseResult.error.response;
-      await response.body?.cancel();
-      signal.throwIfAborted();
-      return teamsApiError(response.status, responseResult.error.message);
-    }
-    return teamsApiError(502, networkErrorMessage(responseResult.error));
-  }
-
-  return { kind: "ok", response: responseResult.value };
 }
 
 export async function fetchTeamsUsers(
@@ -687,9 +713,7 @@ export async function fetchTeamsUsers(
   | TeamsApiErrorResult
 > {
   const accessToken = await fetchTeamsGraphAccessToken(
-    {
-      tenantId: args.tenantId,
-    },
+    { tenantId: args.tenantId },
     signal,
   );
   if (accessToken.kind === "teams-error") {
@@ -698,33 +722,29 @@ export async function fetchTeamsUsers(
 
   const users = new Map<string, TeamsGraphUserInfo>();
   for (const userId of [...new Set(args.userIds)].slice(0, 20)) {
-    const responseResult = await settle(
-      accept(
-        fetch(teamsGraphUserUrl(userId), {
+    const responseResult = await fetchTeamsResponse(
+      {
+        url: teamsGraphUserUrl(userId),
+        init: {
           method: "GET",
-          headers: {
-            authorization: `Bearer ${accessToken.accessToken}`,
-          },
-          signal,
-        }),
-        [200, 404],
-      ),
+          headers: { authorization: `Bearer ${accessToken.accessToken}` },
+        },
+        okStatuses: [200, 404],
+        onHttpError: (error, s) => {
+          return teamsTextHttpError(
+            error,
+            s,
+            "Microsoft Graph API returned HTTP",
+          );
+        },
+      },
       signal,
     );
-    if (!responseResult.ok) {
-      if (responseResult.error instanceof HttpStatusError) {
-        const response = responseResult.error.response;
-        const text = await response.text();
-        signal.throwIfAborted();
-        return teamsApiError(
-          response.status,
-          text || `Microsoft Graph API returned HTTP ${response.status}`,
-        );
-      }
-      return teamsApiError(502, networkErrorMessage(responseResult.error));
+    if (responseResult.kind === "teams-error") {
+      return responseResult;
     }
 
-    const response = responseResult.value;
+    const response = responseResult.response;
     const responseText = await response.text();
     signal.throwIfAborted();
     if (response.status === 404) {
@@ -746,6 +766,60 @@ export async function fetchTeamsUsers(
   return { kind: "ok", users };
 }
 
+async function fetchTeamsBotText(
+  args: {
+    readonly url: string | undefined;
+    readonly method: "POST" | "PUT" | "DELETE";
+    readonly jsonBody?: unknown;
+    readonly okStatuses: readonly [number, ...number[]];
+  },
+  signal: AbortSignal,
+): Promise<
+  { readonly kind: "ok"; readonly text: string } | TeamsApiErrorResult
+> {
+  const accessToken = await fetchTeamsBotAccessToken(signal);
+  if (accessToken.kind === "teams-error") {
+    return accessToken;
+  }
+  if (!args.url) {
+    return teamsApiError(400, "Invalid Microsoft Teams serviceUrl");
+  }
+
+  const responseResult = await fetchTeamsResponse(
+    {
+      url: args.url,
+      init: {
+        method: args.method,
+        headers: {
+          authorization: `Bearer ${accessToken.accessToken}`,
+          ...(args.jsonBody === undefined
+            ? {}
+            : { "content-type": "application/json" }),
+        },
+        ...(args.jsonBody === undefined
+          ? {}
+          : { body: JSON.stringify(args.jsonBody) }),
+      },
+      okStatuses: args.okStatuses,
+      onHttpError: (error, s) => {
+        return teamsTextHttpError(
+          error,
+          s,
+          "Microsoft Teams API returned HTTP",
+        );
+      },
+    },
+    signal,
+  );
+  if (responseResult.kind === "teams-error") {
+    return responseResult;
+  }
+
+  const text = await responseResult.response.text();
+  signal.throwIfAborted();
+  return { kind: "ok", text };
+}
+
 async function postTeamsActivity(
   args: {
     readonly serviceUrl: string;
@@ -756,58 +830,28 @@ async function postTeamsActivity(
   },
   signal: AbortSignal,
 ): Promise<SendTeamsActivityResult> {
-  const accessToken = await fetchTeamsBotAccessToken(signal);
-  if (accessToken.kind === "teams-error") {
-    return accessToken;
-  }
-
-  const url = teamsConversationActivityUrl({
-    serviceUrl: args.serviceUrl,
-    conversationId: args.conversationId,
-    activityId: args.activityId,
-  });
-  if (!url) {
-    return teamsApiError(400, "Invalid Microsoft Teams serviceUrl");
-  }
-
-  const responseResult = await settle(
-    accept(
-      fetch(url, {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${accessToken.accessToken}`,
-          "content-type": "application/json",
-        },
-        body: JSON.stringify(args.activity),
-        signal,
+  const result = await fetchTeamsBotText(
+    {
+      url: teamsConversationActivityUrl({
+        serviceUrl: args.serviceUrl,
+        conversationId: args.conversationId,
+        activityId: args.activityId,
       }),
-      [200, 201, 202],
-    ),
+      method: "POST",
+      jsonBody: args.activity,
+      okStatuses: [200, 201, 202],
+    },
     signal,
   );
-  if (!responseResult.ok) {
-    if (responseResult.error instanceof HttpStatusError) {
-      const response = responseResult.error.response;
-      const text = await response.text();
-      signal.throwIfAborted();
-      return teamsApiError(
-        response.status,
-        text || `Microsoft Teams API returned HTTP ${response.status}`,
-      );
-    }
-    return teamsApiError(502, networkErrorMessage(responseResult.error));
+  if (result.kind === "teams-error") {
+    return result;
   }
-
-  const response = responseResult.value;
-  const responseText = await response.text();
-  signal.throwIfAborted();
-
-  if (!responseText) {
+  if (!result.text) {
     return { kind: "ok", activityId: undefined };
   }
 
   const parsed = teamsActivityResponseSchema.safeParse(
-    safeJsonParse(responseText),
+    safeJsonParse(result.text),
   );
   return {
     kind: "ok",
@@ -892,16 +936,6 @@ export async function createTeamsPersonalConversation(
   },
   signal: AbortSignal,
 ): Promise<CreateTeamsConversationResult> {
-  const accessToken = await fetchTeamsBotAccessToken(signal);
-  if (accessToken.kind === "teams-error") {
-    return accessToken;
-  }
-
-  const url = teamsConversationsUrl(args.serviceUrl);
-  if (!url) {
-    return teamsApiError(400, "Invalid Microsoft Teams serviceUrl");
-  }
-
   const body: TeamsCreateConversationBody = {
     bot: {
       id: args.botId,
@@ -921,40 +955,21 @@ export async function createTeamsPersonalConversation(
     },
   };
 
-  const responseResult = await settle(
-    accept(
-      fetch(url, {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${accessToken.accessToken}`,
-          "content-type": "application/json",
-        },
-        body: JSON.stringify(body),
-        signal,
-      }),
-      [200, 201],
-    ),
+  const result = await fetchTeamsBotText(
+    {
+      url: teamsConversationsUrl(args.serviceUrl),
+      method: "POST",
+      jsonBody: body,
+      okStatuses: [200, 201],
+    },
     signal,
   );
-  if (!responseResult.ok) {
-    if (responseResult.error instanceof HttpStatusError) {
-      const response = responseResult.error.response;
-      const text = await response.text();
-      signal.throwIfAborted();
-      return teamsApiError(
-        response.status,
-        text || `Microsoft Teams API returned HTTP ${response.status}`,
-      );
-    }
-    return teamsApiError(502, networkErrorMessage(responseResult.error));
+  if (result.kind === "teams-error") {
+    return result;
   }
 
-  const response = responseResult.value;
-  const responseText = await response.text();
-  signal.throwIfAborted();
-
   const parsed = teamsConversationResponseSchema.safeParse(
-    safeJsonParse(responseText),
+    safeJsonParse(result.text),
   );
   if (!parsed.success) {
     return teamsApiError(502, "Invalid Microsoft Teams conversation response");
@@ -974,51 +989,15 @@ async function requestTeamsReaction(
   },
   signal: AbortSignal,
 ): Promise<SendTeamsReactionResult> {
-  const accessToken = await fetchTeamsBotAccessToken(signal);
-  if (accessToken.kind === "teams-error") {
-    return accessToken;
-  }
-
-  const url = teamsConversationReactionUrl({
-    serviceUrl: args.serviceUrl,
-    conversationId: args.conversationId,
-    activityId: args.activityId,
-    reactionType: args.reactionType,
-  });
-  if (!url) {
-    return teamsApiError(400, "Invalid Microsoft Teams serviceUrl");
-  }
-
-  const responseResult = await settle(
-    accept(
-      fetch(url, {
-        method: args.method,
-        headers: {
-          authorization: `Bearer ${accessToken.accessToken}`,
-        },
-        signal,
-      }),
-      [200, 204],
-    ),
+  const result = await fetchTeamsBotText(
+    {
+      url: teamsConversationReactionUrl(args),
+      method: args.method,
+      okStatuses: [200, 204],
+    },
     signal,
   );
-  if (!responseResult.ok) {
-    if (responseResult.error instanceof HttpStatusError) {
-      const response = responseResult.error.response;
-      const text = await response.text();
-      signal.throwIfAborted();
-      return teamsApiError(
-        response.status,
-        text || `Microsoft Teams API returned HTTP ${response.status}`,
-      );
-    }
-    return teamsApiError(502, networkErrorMessage(responseResult.error));
-  }
-
-  await responseResult.value.text();
-  signal.throwIfAborted();
-
-  return { kind: "ok" };
+  return result.kind === "teams-error" ? result : { kind: "ok" };
 }
 
 export function sendTeamsMessageReply(

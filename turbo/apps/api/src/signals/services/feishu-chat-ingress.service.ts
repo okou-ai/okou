@@ -23,9 +23,9 @@ import {
 } from "zod";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import {
-  integrationChatThreadInsertFromRouteSql,
   integrationChatThreadValues,
-  integrationThreadCreatedEventSql,
+  integrationRouteAndThreadCreationSql,
+  requiredRouteRow,
   type IntegrationChatThreadCreation,
 } from "./integration-chat-thread-publication";
 
@@ -134,21 +134,18 @@ export const ensureFeishuChatThreadRoute$ = command(
           ],
         })
         .returning(ROUTE_COLUMNS);
-      const insertedRoute = db.$with("inserted_feishu_route").as(routeInsert);
-      // The event and sequence must consume the actual inserted thread, since
-      // the statement snapshot cannot read a new row from the base table.
-      const insertedThread = sql`${integrationChatThreadInsertFromRouteSql(thread, insertedRoute)} RETURNING id`;
       const [inserted] = parseRawRows(
         routeResultSchema,
         await db.execute(
-          integrationThreadCreatedEventSql(args.orgId, thread, {
-            cte: sql`inserted_feishu_route AS (${routeInsert.getSQL()}),
-            inserted_feishu_thread AS (${insertedThread})`,
-            gate: sql`EXISTS (SELECT 1 FROM inserted_feishu_thread)`,
-
-            result: sql`SELECT id, connection_id AS "connectionId",
-            chat_id AS "chatId", thread_id AS "threadId", user_id AS "userId",
-            chat_thread_id AS "chatThreadId" FROM inserted_feishu_route`,
+          integrationRouteAndThreadCreationSql({
+            orgId: args.orgId,
+            thread,
+            routeCteName: "inserted_feishu_route",
+            threadCteName: "inserted_feishu_thread",
+            routeInsertSql: routeInsert.getSQL(),
+            resultSql: sql`SELECT id, connection_id AS "connectionId",
+              chat_id AS "chatId", thread_id AS "threadId", user_id AS "userId",
+              chat_thread_id AS "chatThreadId" FROM inserted_feishu_route`,
           }),
         ),
       );
@@ -158,22 +155,15 @@ export const ensureFeishuChatThreadRoute$ = command(
       }
       // ON CONFLICT waited for the winner's commit; use a new statement
       // snapshot to read it once, preserving the unjoined route lookup.
-      [route] = await db
-        .select(ROUTE_COLUMNS)
-        .from(feishuChatThreadRoutes)
-        .where(routeWhere(args))
-        .limit(1);
-      if (signal.aborted) {
-        // Preserve the original missing-winner error before cancellation.
-        if (route) {
-          signal.throwIfAborted();
-        }
-      }
-      if (!route) {
-        throw new Error(
-          "Failed to resolve Feishu chat thread route after conflict",
-        );
-      }
+      route = requiredRouteRow(
+        await db
+          .select(ROUTE_COLUMNS)
+          .from(feishuChatThreadRoutes)
+          .where(routeWhere(args))
+          .limit(1),
+        "Failed to resolve Feishu chat thread route after conflict",
+      );
+      signal.throwIfAborted();
     }
     // Both an existing route and a fresh winner follow the latest DM chat
     // through the original conditional update pinned to id and route key.
@@ -181,20 +171,15 @@ export const ensureFeishuChatThreadRoute$ = command(
       args.threadId === INTEGRATION_DM_SESSION_KEY &&
       route.chatId !== args.chatId
     ) {
-      const [updated] = await db
-        .update(feishuChatThreadRoutes)
-        .set({ chatId: args.chatId })
-        .where(and(eq(feishuChatThreadRoutes.id, route.id), routeWhere(args)))
-        .returning({ chatId: feishuChatThreadRoutes.chatId });
-      if (signal.aborted) {
-        // Preserve the original zero-update error before cancellation.
-        if (updated) {
-          signal.throwIfAborted();
-        }
-      }
-      if (!updated) {
-        throw new Error("Failed to update Feishu DM route destination");
-      }
+      const updated = requiredRouteRow(
+        await db
+          .update(feishuChatThreadRoutes)
+          .set({ chatId: args.chatId })
+          .where(and(eq(feishuChatThreadRoutes.id, route.id), routeWhere(args)))
+          .returning({ chatId: feishuChatThreadRoutes.chatId }),
+        "Failed to update Feishu DM route destination",
+      );
+      signal.throwIfAborted();
       route = { ...route, ...updated };
     }
     signal.throwIfAborted();

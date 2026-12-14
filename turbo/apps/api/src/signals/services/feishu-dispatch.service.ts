@@ -22,6 +22,7 @@ import {
   parseFeishuMessageContent,
   type FeishuPromptFile,
 } from "../../lib/feishu-message-content";
+import { formatConversationContext } from "../../lib/integration-conversation-context";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { publishUserSignal } from "../external/realtime";
@@ -236,57 +237,33 @@ function historyMessageContext(
   };
 }
 
-function formatFeishuSenderBlock(message: FeishuHistoryMessage): string {
-  const parts = message.sender?.id ? [`id: ${message.sender.id}`] : [];
-  if (message.sender?.sender_name) {
-    parts.push(`name: ${message.sender.sender_name}`);
-  }
-  return `- SENDER: {${parts.join(", ")}}`;
-}
-
-function formatFeishuContextMessage(
-  message: FeishuHistoryMessage,
-  relativeIndex: number,
-  platform: FeishuPlatform,
-): FeishuPromptContext {
-  const context = historyMessageContext(message, platform);
-  return {
-    text: [
-      "---",
-      "",
-      `- RELATIVE_INDEX: ${relativeIndex}`,
-      formatFeishuSenderBlock(message),
-      "",
-      context.text,
-    ].join("\n"),
-    files: context.files,
-  };
-}
-
-const FEISHU_CONTEXT_PREAMBLE = [
-  "The messages below are from a Feishu conversation. When responding:",
-  "- Messages closer to RELATIVE_INDEX 0 are more recent — prioritize them.",
-].join("\n");
-
 function formatFeishuContext(
-  header: string,
+  contextType: "thread" | "channel",
   messages: readonly FeishuHistoryMessage[],
   platform: FeishuPlatform = "feishu",
 ): FeishuPromptContext {
   if (messages.length === 0) {
     return { text: "", files: [] };
   }
-  const totalMessages = messages.length;
-  const formattedMessages = messages.map((message, index) => {
-    return formatFeishuContextMessage(message, index - totalMessages, platform);
+  const contexts = messages.map((message) => {
+    return { message, context: historyMessageContext(message, platform) };
   });
   return {
-    text: `${header}\n\n${FEISHU_CONTEXT_PREAMBLE.replace("Feishu", FEISHU_PLATFORMS[platform].name)}\n\n${formattedMessages
-      .map((context) => {
-        return context.text;
-      })
-      .join("\n\n")}\n\n---`,
-    files: formattedMessages.flatMap((context) => {
+    text: formatConversationContext({
+      integration: FEISHU_PLATFORMS[platform].name,
+      contextType,
+      messages: contexts.map(({ message, context }) => {
+        return {
+          sender: {
+            id: message.sender?.id,
+            name: message.sender?.sender_name,
+          },
+          text: context.text,
+          files: [],
+        };
+      }),
+    }),
+    files: contexts.flatMap(({ context }) => {
       return context.files;
     }),
   };
@@ -314,11 +291,7 @@ export function formatFeishuConversationHistory(
     return { text: "", files: [] };
   }
   if (current.chatType === "p2p") {
-    return formatFeishuContext(
-      `# ${FEISHU_PLATFORMS[current.platform ?? "feishu"].name} Thread Context`,
-      messages.slice(-30),
-      current.platform,
-    );
+    return formatFeishuContext("thread", messages.slice(-30), current.platform);
   }
 
   const threadKeys = new Set(
@@ -364,12 +337,12 @@ export function formatFeishuConversationHistory(
     })
     .slice(-10);
   const recentContext = formatFeishuContext(
-    "# Recent Channel Messages",
+    "channel",
     recentChat,
     current.platform,
   );
   const threadContext = formatFeishuContext(
-    `# ${FEISHU_PLATFORMS[current.platform ?? "feishu"].name} Thread Context`,
+    "thread",
     threadMessages,
     current.platform,
   );

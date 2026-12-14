@@ -24,7 +24,6 @@ import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatFeishuContext } from "@okouai/db/schema/chat-feishu-context";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
 
-import { sanitizeArtifactFilename } from "../../lib/file-url";
 import { inferMimetype } from "../../lib/mimetype";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
@@ -41,14 +40,10 @@ import {
   type FeishuOutboundMessage,
 } from "../external/feishu-client";
 import { db$ } from "../external/db";
+import { downloadS3Buffer } from "../external/s3";
 import {
-  downloadS3Buffer,
-  generatePresignedPutUrl,
-  s3MetadataHeaders,
-} from "../external/s3";
-import {
-  allocateUploadedArtifact$,
   materializeUploadedArtifact$,
+  preparePresignedUploadedArtifact$,
 } from "../services/uploaded-artifact.service";
 import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 import type { RouteEntry } from "../route-entry";
@@ -469,44 +464,18 @@ const initUpload$ = command(async ({ get, set }, signal: AbortSignal) => {
     return bodyResult.response;
   }
 
-  const filename = sanitizeArtifactFilename(bodyResult.data.filename);
-  const artifact = await set(
-    allocateUploadedArtifact$,
+  const body = bodyResult.data;
+  return await set(
+    preparePresignedUploadedArtifact$,
     {
       userId: auth.userId,
-      filename: bodyResult.data.filename,
+      filename: body.filename,
       orgId: auth.orgId,
-      contentType: bodyResult.data.contentType,
-      size: bodyResult.data.length,
+      contentType: body.contentType,
+      size: body.length,
     },
     signal,
   );
-  const uploadHeaders = s3MetadataHeaders(artifact.metadata);
-  const uploadUrl = await get(
-    generatePresignedPutUrl(
-      artifact.bucket,
-      artifact.key,
-      bodyResult.data.contentType,
-      {
-        usePublicEndpoint: true,
-        metadata: artifact.metadata,
-      },
-      signal,
-    ),
-  );
-  signal.throwIfAborted();
-  return {
-    status: 200 as const,
-    body: {
-      uploadId: artifact.id,
-      uploadUrl,
-      fileUrl: artifact.url,
-      filename,
-      contentType: bodyResult.data.contentType,
-      size: bodyResult.data.length,
-      ...(uploadHeaders ? { uploadHeaders } : {}),
-    },
-  };
 });
 
 const uploadFeishuFile$ = command(

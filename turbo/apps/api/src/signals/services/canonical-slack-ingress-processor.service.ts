@@ -15,8 +15,6 @@ import {
   eq,
   gte,
   lt,
-  lte,
-  or,
   sql,
   type InferColumnsDataTypes,
 } from "drizzle-orm";
@@ -57,7 +55,6 @@ import {
   clearCanonicalSlackThreadStatusIfIdle$,
 } from "./canonical-slack-thread-status.service";
 import { createChatEventSourcePart } from "./chat-event-annotation.service";
-import { resolveEnqueuedChatInputModel$ } from "./chat-input-model.service";
 import { chatQueueWaitNotice$ } from "./chat-queue-wait-notice";
 import type { ChatQueueWaitReason } from "./chat-queue-wait-reason";
 import {
@@ -68,7 +65,15 @@ import {
 import { createUserMessageDocument } from "./chat-user-message.service";
 import { decryptPersistentSecretValue } from "./crypto.utils";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
-import { enqueueIntegrationChatInput$ } from "./integration-chat-queue.service";
+import {
+  CANONICAL_INGRESS_MAX_ATTEMPTS,
+  CANONICAL_INGRESS_STALE_AFTER_MS,
+  CANONICAL_INGRESS_SWEEP_LIMIT,
+  claimableRetryableIngressCondition,
+  drainCanonicalIngressRows,
+  isRetryableIngressSystemErrorCode,
+  resolveAndEnqueueIntegrationChatInput$,
+} from "./integration-chat-queue.service";
 import { touchNativeChatThread$ } from "./native-chat-event-write.service";
 import { resolveOptionalChatEnrichment } from "./queued-launch-enrichment.service";
 import {
@@ -77,32 +82,12 @@ import {
 } from "./slack-chat-ingress.service";
 
 const L = logger("CanonicalSlackIngressProcessor");
-const PROCESSING_STALE_AFTER_MS = 5 * 60 * 1000;
-const MAX_PROCESSING_ATTEMPTS = 5;
 const RETRY_DELAYS_MS = [
   60 * 1000,
   5 * 60 * 1000,
   30 * 60 * 1000,
   2 * 60 * 60 * 1000,
 ] as const;
-const SWEEP_LIMIT = 20;
-
-function isRetryableSystemErrorCode(code: string): boolean {
-  return (
-    code.startsWith("08") ||
-    code === "40001" ||
-    code === "40P01" ||
-    code === "53300" ||
-    code === "57P01" ||
-    code === "57P03" ||
-    code === "EAI_AGAIN" ||
-    code === "ECONNREFUSED" ||
-    code === "ECONNRESET" ||
-    code === "EPIPE" ||
-    code === "ETIMEDOUT" ||
-    code === "UND_ERR_CONNECT_TIMEOUT"
-  );
-}
 
 const slackAgentEventSchema = union([
   object({
@@ -155,24 +140,14 @@ function slackPhysicalThreadTs(event: SlackAgentEvent): string {
 }
 
 function claimableIngress(currentTime: Date) {
-  const staleBefore = new Date(
-    currentTime.getTime() - PROCESSING_STALE_AFTER_MS,
-  );
-  return or(
-    and(
-      eq(slackChatIngress.status, "pending"),
-      lt(slackChatIngress.processingAttemptCount, MAX_PROCESSING_ATTEMPTS),
-    ),
-    and(
-      eq(slackChatIngress.status, "retryable"),
-      lte(slackChatIngress.retryAt, currentTime),
-      lt(slackChatIngress.processingAttemptCount, MAX_PROCESSING_ATTEMPTS),
-    ),
-    and(
-      eq(slackChatIngress.status, "processing"),
-      lt(slackChatIngress.updatedAt, staleBefore),
-      lt(slackChatIngress.processingAttemptCount, MAX_PROCESSING_ATTEMPTS),
-    ),
+  return claimableRetryableIngressCondition(
+    {
+      status: slackChatIngress.status,
+      processingAttemptCount: slackChatIngress.processingAttemptCount,
+      retryAt: slackChatIngress.retryAt,
+      staleTimestamp: slackChatIngress.updatedAt,
+    },
+    currentTime,
   );
 }
 
@@ -286,7 +261,7 @@ function classifyIngressFailure(error: unknown): IngressFailureClassification {
     };
   }
   const code = errorCode(error);
-  if (code && isRetryableSystemErrorCode(code)) {
+  if (code && isRetryableIngressSystemErrorCode(code)) {
     return {
       errorClass: `system:${code}`,
       retryable: true,
@@ -323,7 +298,8 @@ function ingressFailureWritePlan(args: {
 }) {
   const classification = classifyIngressFailure(args.error);
   const canRetry =
-    classification.retryable && args.attemptCount < MAX_PROCESSING_ATTEMPTS;
+    classification.retryable &&
+    args.attemptCount < CANONICAL_INGRESS_MAX_ATTEMPTS;
   const status: IngressFailureOutcome["status"] = canRetry
     ? "retryable"
     : "terminal";
@@ -582,38 +558,27 @@ const enqueueCanonicalSlackMessage$ = command(
     },
     signal: AbortSignal,
   ): Promise<boolean> => {
-    const enqueuedModel = await set(
-      resolveEnqueuedChatInputModel$,
+    const enqueuedId = await set(
+      resolveAndEnqueueIntegrationChatInput$,
       {
-        threadId: args.chatThreadId,
         orgId: args.orgId,
         userId: args.ingress.userId,
-      },
-      signal,
-    );
-    const values = {
-      id: args.ingress.ingressId,
-      chatThreadId: args.chatThreadId,
-      eventType: "input.prompt",
-      modelSelection: enqueuedModel.modelSelection,
-      userMessage: createUserMessageDocument({
-        text: args.displayContent,
-        files: canonicalInputMessageFiles(args.canonicalAssets),
-        nonContentPart: createChatEventSourcePart({
-          kind: "slack",
-          messagePermalink: args.messagePermalink,
-        }),
-      }),
-      runId: null,
-      slackContext: args.slackContext,
-      createdAt: args.ingress.createdAt,
-    } as const;
-    const enqueuedId = await set(
-      enqueueIntegrationChatInput$,
-      {
-        orgId: args.orgId,
-        input: values,
-        threadModelReplacement: enqueuedModel.threadModelReplacement,
+        input: {
+          id: args.ingress.ingressId,
+          chatThreadId: args.chatThreadId,
+          eventType: "input.prompt",
+          userMessage: createUserMessageDocument({
+            text: args.displayContent,
+            files: canonicalInputMessageFiles(args.canonicalAssets),
+            nonContentPart: createChatEventSourcePart({
+              kind: "slack",
+              messagePermalink: args.messagePermalink,
+            }),
+          }),
+          runId: null,
+          slackContext: args.slackContext,
+          createdAt: args.ingress.createdAt,
+        },
         ingress: { kind: "slack", ingressId: args.ingress.ingressId },
       },
       signal,
@@ -1059,7 +1024,7 @@ export const drainStaleCanonicalSlackIngress$ = command(
     const db = set(writeDb$);
     const currentTime = nowDate();
     const staleBefore = new Date(
-      currentTime.getTime() - PROCESSING_STALE_AFTER_MS,
+      currentTime.getTime() - CANONICAL_INGRESS_STALE_AFTER_MS,
     );
     await db
       .update(slackChatIngress)
@@ -1074,7 +1039,10 @@ export const drainStaleCanonicalSlackIngress$ = command(
         and(
           eq(slackChatIngress.status, "processing"),
           lt(slackChatIngress.updatedAt, staleBefore),
-          gte(slackChatIngress.processingAttemptCount, MAX_PROCESSING_ATTEMPTS),
+          gte(
+            slackChatIngress.processingAttemptCount,
+            CANONICAL_INGRESS_MAX_ATTEMPTS,
+          ),
         ),
       );
     signal.throwIfAborted();
@@ -1087,20 +1055,15 @@ export const drainStaleCanonicalSlackIngress$ = command(
         asc(slackChatIngress.createdAt),
         asc(slackChatIngress.id),
       )
-      .limit(SWEEP_LIMIT);
+      .limit(CANONICAL_INGRESS_SWEEP_LIMIT);
     signal.throwIfAborted();
 
-    let processed = 0;
-    for (const row of rows) {
-      const result = await settle(
-        set(processCanonicalSlackIngress$, { ingressId: row.id }, signal),
-        signal,
-      );
-      signal.throwIfAborted();
-      if (result.ok && result.value) {
-        processed++;
-      }
-    }
-    return processed;
+    return await drainCanonicalIngressRows(
+      rows,
+      (ingressId) => {
+        return set(processCanonicalSlackIngress$, { ingressId }, signal);
+      },
+      signal,
+    );
   },
 );

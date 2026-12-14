@@ -92,8 +92,13 @@ export function orgPlanEntitlementValues(
   };
 }
 
+export type PlanEntitlementProjection = Omit<
+  ReturnType<typeof orgPlanEntitlementValues>,
+  "orgId"
+>;
+
 export function orgPlanEntitlementUpdateValues(
-  values: ReturnType<typeof orgPlanEntitlementValues>,
+  values: PlanEntitlementProjection,
 ) {
   return {
     planKey: values.planKey,

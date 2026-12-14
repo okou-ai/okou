@@ -1,8 +1,8 @@
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { command } from "ccstate";
+import { command, computed, type Computed } from "ccstate";
 import { and, eq, isNotNull } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
 
 import { now } from "../../lib/time";
 import { db$ } from "../external/db";
@@ -15,11 +15,96 @@ import {
   canonicalChatEventRunFailureId,
 } from "./canonical-chat-event-read.service";
 import { chatEventTypeIn } from "./chat-event-type.service";
+import { integrationModelRecoveryForDelivery$ } from "./integration-model-recovery.service";
+import { formatIntegrationChatMessage$ } from "./integration-run-errors.service";
 
 const runEvents = alias(chatEvents, "run_events");
 
 export type ChannelChatDeliveryOutcome =
   "delivered" | "failed" | "skipped_revoked";
+
+export interface IntegrationLaunchSource {
+  readonly eventId: string;
+  readonly chatThreadId: string;
+  readonly orgId: string;
+  readonly userId: string;
+  readonly contextId?: string;
+}
+
+export function requireNonNullFields<
+  T extends Record<string, unknown>,
+  const K extends readonly (keyof T)[],
+>(
+  row: T | undefined,
+  keys: K,
+): (T & { readonly [P in K[number]]: NonNullable<T[P]> }) | null {
+  if (!row) {
+    return null;
+  }
+  for (const key of keys) {
+    if (row[key] === null || row[key] === undefined) {
+      return null;
+    }
+  }
+  return row as T & { readonly [P in K[number]]: NonNullable<T[P]> };
+}
+
+export function chatEventContextJoinCondition(
+  contextIdColumn: AnyPgColumn,
+  contextThreadIdColumn: AnyPgColumn,
+) {
+  return and(
+    eq(contextIdColumn, chatEvents.contextId),
+    eq(contextThreadIdColumn, chatEvents.chatThreadId),
+  );
+}
+
+export function chatThreadOwnerJoinCondition(
+  args: { readonly orgId: string; readonly userId: string },
+  threadIdColumn: AnyPgColumn = chatEvents.chatThreadId,
+) {
+  return and(
+    eq(chatThreads.id, threadIdColumn),
+    eq(chatThreads.orgId, args.orgId),
+    eq(chatThreads.userId, args.userId),
+  );
+}
+
+export function chatEventLaunchWhere(
+  args: {
+    readonly eventId: string;
+    readonly chatThreadId: string;
+    readonly contextId?: string;
+  },
+  contextType:
+    | "slack"
+    | "feishu"
+    | "teams"
+    | "telegram"
+    | "agentphone"
+    | "discord"
+    | "email",
+  contextIdColumn?: AnyPgColumn,
+) {
+  return and(
+    eq(chatEvents.id, args.eventId),
+    eq(chatEvents.chatThreadId, args.chatThreadId),
+    eq(chatEvents.contextType, contextType),
+    args.contextId === undefined || !contextIdColumn
+      ? undefined
+      : eq(contextIdColumn, args.contextId),
+  );
+}
+
+export function createQueuedDelivery<TContext, TDelivery>(
+  context$: Computed<Promise<TContext | null>>,
+  toDelivery: (context: TContext) => TDelivery | null,
+) {
+  return computed(async (get) => {
+    const context = await get(context$);
+    return context ? toDelivery(context) : null;
+  });
+}
 
 export function replyToFooter(mention: string | undefined): string | undefined {
   return mention ? `Reply to ${mention}` : undefined;
@@ -36,6 +121,71 @@ export function admissionFailureEventCondition(args: {
     isNotNull(canonicalChatEventContent()),
   );
 }
+
+export const loadAdmissionFailureEvent$ = command(
+  async (
+    { get },
+    args: {
+      readonly chatEventId: string;
+      readonly chatThreadId: string;
+    },
+    signal: AbortSignal,
+  ) => {
+    const [event] = await get(db$)
+      .select({
+        content: canonicalChatEventContent(),
+        error: canonicalChatEventError(),
+      })
+      .from(chatEvents)
+      .where(admissionFailureEventCondition(args))
+      .limit(1);
+    signal.throwIfAborted();
+    return event?.content
+      ? { content: event.content, error: event.error }
+      : null;
+  },
+);
+
+export const prepareChannelChatDeliveryContent$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly chatThreadId: string;
+      readonly chatEventId: string;
+      readonly content: string;
+      readonly error: string | null;
+      readonly runFailureId: string | null;
+    },
+    signal: AbortSignal,
+  ) => {
+    const content = await set(
+      formatIntegrationChatMessage$,
+      {
+        orgId: args.orgId,
+        userId: args.userId,
+        content: args.content,
+        error: args.error,
+        runFailureId: args.runFailureId,
+      },
+      signal,
+    );
+    const recovery = await set(
+      integrationModelRecoveryForDelivery$,
+      {
+        orgId: args.orgId,
+        userId: args.userId,
+        chatThreadId: args.chatThreadId,
+        eventId: args.chatEventId,
+        runFailureId: args.runFailureId,
+        error: args.error,
+      },
+      signal,
+    );
+    return { content, modelRecoveryEventId: recovery?.eventId };
+  },
+);
 
 /** Load the channel run owner and delivery event in one joined read. */
 export const loadChannelChatDeliveryRunAndEvent$ = command(

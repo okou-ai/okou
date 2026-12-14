@@ -10,9 +10,9 @@ import { command } from "ccstate";
 import { randomUUID } from "node:crypto";
 import { loadNewChatThreadDefaults$ } from "./chat-thread-defaults.service";
 import {
-  integrationChatThreadInsertFromRouteSql,
   integrationChatThreadValues,
-  integrationThreadCreatedEventSql,
+  integrationRouteAndThreadCreationSql,
+  requiredRouteRow,
   type IntegrationChatThreadCreation,
 } from "./integration-chat-thread-publication";
 
@@ -48,15 +48,6 @@ const ROUTE_COLUMNS = {
   chatThreadId: teamsChatThreadRoutes.chatThreadId,
 } as const;
 
-/** Check the returned outcome before propagating a later cancellation. */
-function requiredRouteRow<TRow>(rows: readonly TRow[], message: string): TRow {
-  const [row] = rows;
-  if (!row) {
-    throw new Error(message);
-  }
-  return row;
-}
-
 const createdRouteSchema = object({
   id: uuid(),
   connectionId: uuid(),
@@ -83,9 +74,8 @@ export const ensureTeamsChatThreadRoute$ = command(
       { orgId: args.orgId, userId: args.userId },
       signal,
     );
-    const candidateId = randomUUID();
     const db = set(writeDb$);
-    const [existing] = await db
+    let [route] = await db
       .select(ROUTE_COLUMNS)
       .from(teamsChatThreadRoutes)
       .innerJoin(
@@ -95,103 +85,77 @@ export const ensureTeamsChatThreadRoute$ = command(
       .where(routeWhere(args))
       .limit(1);
     signal.throwIfAborted();
-    if (existing) {
-      if (
-        args.threadId !== INTEGRATION_DM_SESSION_KEY ||
-        existing.conversationId === args.conversationId
-      ) {
-        return existing;
-      }
-      const updated = requiredRouteRow(
-        await db
-          .update(teamsChatThreadRoutes)
-          .set({ conversationId: args.conversationId })
-          .where(
-            and(eq(teamsChatThreadRoutes.id, existing.id), routeWhere(args)),
-          )
-          .returning({ conversationId: teamsChatThreadRoutes.conversationId }),
-        "Failed to update Teams DM route destination",
+    if (!route) {
+      const thread = integrationChatThreadValues(args, randomUUID(), defaults);
+      const routeInsert = db
+        .insert(teamsChatThreadRoutes)
+        .values({
+          connectionId: args.connectionId,
+          conversationId: args.conversationId,
+          threadId: args.threadId,
+          userId: args.userId,
+          chatThreadId: thread.id,
+          createdAt: args.currentTime,
+        })
+        .onConflictDoNothing({
+          target: [
+            teamsChatThreadRoutes.connectionId,
+            teamsChatThreadRoutes.conversationId,
+            teamsChatThreadRoutes.threadId,
+            teamsChatThreadRoutes.userId,
+          ],
+        })
+        .returning(ROUTE_COLUMNS);
+      const [inserted] = parseRawRows(
+        createdRouteSchema,
+        await db.execute(
+          integrationRouteAndThreadCreationSql({
+            orgId: args.orgId,
+            thread,
+            routeCteName: "inserted_teams_route",
+            threadCteName: "inserted_teams_thread",
+            routeInsertSql: routeInsert.getSQL(),
+            resultSql: sql`SELECT id, connection_id AS "connectionId",
+              conversation_id AS "conversationId", thread_id AS "threadId",
+              user_id AS "userId", chat_thread_id AS "chatThreadId"
+              FROM inserted_teams_route`,
+          }),
+        ),
       );
       signal.throwIfAborted();
-      return { ...existing, ...updated };
+      if (inserted) {
+        return inserted;
+      }
+      // ON CONFLICT waited for the winner's commit; read it once.
+      route = requiredRouteRow(
+        await db
+          .select(ROUTE_COLUMNS)
+          .from(teamsChatThreadRoutes)
+          .innerJoin(
+            chatThreads,
+            eq(chatThreads.id, teamsChatThreadRoutes.chatThreadId),
+          )
+          .where(routeWhere(args))
+          .limit(1),
+        "Failed to resolve Teams chat thread route after conflict",
+      );
+      signal.throwIfAborted();
     }
-    const thread = integrationChatThreadValues(args, candidateId, defaults);
-    const routeInsert = db
-      .insert(teamsChatThreadRoutes)
-      .values({
-        connectionId: args.connectionId,
-        conversationId: args.conversationId,
-        threadId: args.threadId,
-        userId: args.userId,
-        chatThreadId: thread.id,
-        createdAt: args.currentTime,
-      })
-      .onConflictDoNothing({
-        target: [
-          teamsChatThreadRoutes.connectionId,
-          teamsChatThreadRoutes.conversationId,
-          teamsChatThreadRoutes.threadId,
-          teamsChatThreadRoutes.userId,
-        ],
-      })
-      .returning(ROUTE_COLUMNS);
-    const insertedRoute = db.$with("inserted_teams_route").as(routeInsert);
-    const threadInsert = integrationChatThreadInsertFromRouteSql(
-      thread,
-      insertedRoute,
-    );
-    // The thread's RETURNING gates reservation/publication. The base-table
-    // snapshot cannot see a thread inserted by another CTE in this statement.
-    const [route] = parseRawRows(
-      createdRouteSchema,
-      await db.execute(
-        integrationThreadCreatedEventSql(args.orgId, thread, {
-          cte: sql`inserted_teams_route AS (${routeInsert.getSQL()}),
-            inserted_teams_thread AS (
-              ${threadInsert} RETURNING ${chatThreads.id}
-            )`,
-          gate: sql`EXISTS (SELECT 1 FROM inserted_teams_thread)`,
-
-          result: sql`SELECT id, connection_id AS "connectionId",
-            conversation_id AS "conversationId", thread_id AS "threadId",
-            user_id AS "userId", chat_thread_id AS "chatThreadId"
-            FROM inserted_teams_route`,
-        }),
-      ),
-    );
-    signal.throwIfAborted();
-    if (route) {
-      return route;
-    }
-    // ON CONFLICT waited for the winner's commit; read it once.
-    const winner = requiredRouteRow(
-      await db
-        .select(ROUTE_COLUMNS)
-        .from(teamsChatThreadRoutes)
-        .innerJoin(
-          chatThreads,
-          eq(chatThreads.id, teamsChatThreadRoutes.chatThreadId),
-        )
-        .where(routeWhere(args))
-        .limit(1),
-      "Failed to resolve Teams chat thread route after conflict",
-    );
-    signal.throwIfAborted();
     if (
       args.threadId !== INTEGRATION_DM_SESSION_KEY ||
-      winner.conversationId === args.conversationId
+      route.conversationId === args.conversationId
     ) {
-      return winner;
+      return route;
     }
     const updated = requiredRouteRow(
       await db
         .update(teamsChatThreadRoutes)
         .set({ conversationId: args.conversationId })
-        .where(and(eq(teamsChatThreadRoutes.id, winner.id), routeWhere(args)))
+        .where(and(eq(teamsChatThreadRoutes.id, route.id), routeWhere(args)))
         .returning({ conversationId: teamsChatThreadRoutes.conversationId }),
       "Failed to update Teams DM route destination",
     );
     signal.throwIfAborted();
-    return { ...winner, ...updated };
+    return { ...route, ...updated };
   },
 );
