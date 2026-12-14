@@ -89,6 +89,7 @@ export function createDesktopSignals() {
         const [response] = await Promise.allSettled([
           accept(
             get(apiClient$)(nodeTunnelContract).openDesktop({
+              query: { screen: "native" },
               body: { connectionId },
               fetchOptions: { signal },
             }),

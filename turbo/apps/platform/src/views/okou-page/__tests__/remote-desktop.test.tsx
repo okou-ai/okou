@@ -172,6 +172,7 @@ function arrangeDesktop(
           nodeId,
           localPort: null,
         },
+        ...(terminal ? {} : { screen: "native" as const }),
         pairingKey,
         grant: {
           mode: "tunnel",

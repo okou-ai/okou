@@ -204,7 +204,11 @@ describe("node tunnel routes", () => {
       [200],
     );
     await accept(
-      nodeTunnelApi.openDesktop({ headers, body: { connectionId } }),
+      nodeTunnelApi.openDesktop({
+        query: { screen: "native" },
+        headers,
+        body: { connectionId },
+      }),
       [200],
     );
     await accept(
@@ -363,6 +367,7 @@ describe("node tunnel routes", () => {
       body: { authorization, grant, pairingKey },
     } = await accept(
       nodeTunnelApi.openDesktop({
+        query: { screen: "native" },
         headers,
         body: { connectionId: nodeHost.hostId },
       }),
@@ -415,6 +420,7 @@ describe("node tunnel routes", () => {
     context.mocks.ably.publish.mockRejectedValue(new Error("Wake failed"));
     const unavailable = await accept(
       nodeTunnelApi.openDesktop({
+        query: { screen: "native" },
         headers,
         body: { connectionId: nodeHost.hostId },
       }),
@@ -452,7 +458,11 @@ describe("node tunnel routes", () => {
         [status],
       );
       const desktop = await accept(
-        nodeTunnelApi.openDesktop({ headers, body: { connectionId } }),
+        nodeTunnelApi.openDesktop({
+          query: { screen: "native" },
+          headers,
+          body: { connectionId },
+        }),
         [status],
       );
       return { ticket, pipe, desktop };
@@ -538,7 +548,11 @@ describe("node tunnel routes", () => {
     const file = await accept(fileTicket(), [200]);
     const renewed = await accept(fileTicket(), [200]);
     const desktop = await accept(
-      nodeTunnelApi.openDesktop({ headers, body: { connectionId } }),
+      nodeTunnelApi.openDesktop({
+        query: { screen: "native" },
+        headers,
+        body: { connectionId },
+      }),
       [200],
     );
     const subject = (ticket: string) => {

@@ -410,6 +410,7 @@ function pairedService(terminal: boolean) {
           localPort: null,
         },
         grant: pipe.body,
+        ...(terminal ? {} : { screen: "native" as const }),
         pairingKey,
       },
     };

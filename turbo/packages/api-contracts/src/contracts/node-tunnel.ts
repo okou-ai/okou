@@ -202,12 +202,14 @@ export const nodeTunnelContract = initContract().router({
   openDesktop: {
     method: "POST",
     path: "/api/node-tunnel/desktop",
+    query: object({ screen: literal("native") }),
     headers: authHeadersSchema,
     body: object({ connectionId: uuid() }).strict(),
     responses: {
       200: object({
         authorization: nodeTunnelTicketSchema,
         grant: nodeTunnelPipeGrantSchema,
+        screen: literal("native"),
         pairingKey: pipeTokenSchema,
       }),
       ...sandboxErrors,

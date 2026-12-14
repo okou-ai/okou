@@ -296,11 +296,12 @@ sends FIN after the response. `tcp://` streams carry raw bytes.
 
 ### Paired screen sharing
 
-`POST /api/node-tunnel/desktop` accepts a web session and a single
+`POST /api/node-tunnel/desktop?screen=native` accepts a web session and a single
 `connectionId`. The caller must own the device or be a current sharing recipient.
 The host must advertise `node.screen.v1` and the tunnel capability.
 A shared device requires a managed grant bound to the recipient.
-The no-store response includes a dedicated `svc:screen` ticket, client relay
+The no-store response identifies the stream with `screen: "native"` and
+includes a dedicated `svc:screen` ticket, client relay
 grant and a fresh 32-byte base64url pairing key. Only the corresponding private
 host wake carries `desktop: {ticketId, pairingKey}`. The key never appears in a
 JWS, relay URL or control frame. The node consumes the pairing by ticket
