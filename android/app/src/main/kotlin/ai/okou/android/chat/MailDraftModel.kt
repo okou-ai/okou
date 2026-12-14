@@ -807,7 +807,7 @@ internal constructor(
             var awaitingConfirmation = 0
             var notStarted = 0
             var rateLimited = false
-            var sessionFailed = false
+            var authFailed = false
             val refreshIds = linkedSetOf<String>()
             val suppressPendingRefresh = linkedSetOf<String>()
             try {
@@ -837,14 +837,25 @@ internal constructor(
                         }
                         MailDraftBatchSendOutcome.SENDING -> {
                             val draft = item.mailDraft
-                            if (draft != null) acceptRead(id, draft)
-                            else
-                                applyBatchMemberStatus(
-                                    id,
-                                    MailDraftStatus.SENDING,
-                                    Error.SendUnconfirmed,
-                                )
-                            awaitingConfirmation++
+                            if (
+                                draft != null &&
+                                    draft.needsReconnect &&
+                                    draft.status == MailDraftStatus.DRAFT
+                            ) {
+                                unconfirmedWrites.remove(id)
+                                acceptRead(id, draft)
+                                suppressPendingRefresh += id
+                                failed++
+                            } else {
+                                if (draft != null) acceptRead(id, draft)
+                                else
+                                    applyBatchMemberStatus(
+                                        id,
+                                        MailDraftStatus.SENDING,
+                                        Error.SendUnconfirmed,
+                                    )
+                                awaitingConfirmation++
+                            }
                             clearedIds += id
                         }
                         MailDraftBatchSendOutcome.DELETED -> {
@@ -868,7 +879,6 @@ internal constructor(
                         }
                         MailDraftBatchSendOutcome.NOT_STARTED -> {
                             unconfirmedWrites.remove(id)
-                            suppressPendingRefresh += id
                             notStarted++
                         }
                         MailDraftBatchSendOutcome.FAILED -> {
@@ -907,7 +917,9 @@ internal constructor(
                         rateLimited = true
                     }
                     error.isDefinitivelyRejectedMailWrite() -> {
-                        sessionFailed = error.isWorkspaceSessionFailure()
+                        authFailed =
+                            error.isWorkspaceSessionFailure() ||
+                                (error is ApiFailure.Http && error.status == 403)
                         for (id in activeIds) {
                             unconfirmedWrites.remove(id)
                             mutable.value[id]?.let { put(id, it.copy(error = Error.WriteRejected)) }
@@ -915,7 +927,7 @@ internal constructor(
                         }
                         failed += activeIds.size
                         report(error)
-                        if (!sessionFailed) refreshIds += activeIds
+                        if (!authFailed) refreshIds += activeIds
                     }
                     else -> {
                         for (id in activeIds) {
@@ -933,7 +945,7 @@ internal constructor(
                     finishWrite(
                         id,
                         allowPendingRefresh =
-                            !rateLimited && !sessionFailed && id !in suppressPendingRefresh,
+                            !rateLimited && !authFailed && id !in suppressPendingRefresh,
                     )
                 }
                 publishBatchResult(
@@ -952,7 +964,7 @@ internal constructor(
                         clearedIds = clearedIds,
                     ),
                 )
-                if (!rateLimited && !sessionFailed && currentCoroutineContext().isActive) {
+                if (!rateLimited && !authFailed && currentCoroutineContext().isActive) {
                     for (id in refreshIds) {
                         if (id in visible.keys) refresh(id)
                     }

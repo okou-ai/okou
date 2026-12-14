@@ -1370,6 +1370,116 @@ class MailDraftBulkModelTest {
             assertEquals(batchReadsBefore, fixture.batchReads.size)
         }
     }
+
+    @Test
+    fun bulkSendHandlesOutlookReconnectDraftPreservesNotStartedInvalidationsAndSkips403Reloads() =
+        runTest {
+            withFixture { fixture ->
+                fixture.onSessionFailure = {}
+                val outlookDraft = mailDraft("Outlook draft", MailDraftProvider.OUTLOOK)
+                val gmailFirst = mailDraft("Gmail first")
+                val gmailSecond = mailDraft("Gmail second")
+                val thirdId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23115"
+                fixture.drafts.clear()
+                fixture.drafts[firstMailId] = outlookDraft
+                fixture.drafts[secondMailId] = gmailFirst
+                fixture.drafts[thirdId] = gmailSecond
+                val model = fixture.model
+                model.activateBatch(mailBatchId)
+                model.activate(listOf(firstMailId, secondMailId, thirdId))
+                runCurrent()
+
+                // 1. Server returns SENDING with status=DRAFT + accessStatus=RECONNECT for an
+                // Outlook draft whose send rolled back on auth failure: must clear PendingWrite,
+                // report failed (not unconfirmed), and allow sending again after reconnect.
+                val reconnectOutlook =
+                    outlookDraft.copy(
+                        accessStatus = MailDraftResponseMailDraftAccessStatus.RECONNECT,
+                        detailAvailable = false,
+                    )
+                fixture.onSendBatch = {
+                    SendMailDraftsResponse(
+                        listOf(
+                            MailDraftBatchSendResult(
+                                firstMailId,
+                                MailDraftBatchSendOutcome.SENDING,
+                                reconnectOutlook,
+                            ),
+                        ),
+                    )
+                }
+                model.sendBatch(mailBatchId, listOf(firstMailId))
+                advanceUntilIdle()
+                val outlookResult = checkNotNull(model.batchActions.value[mailBatchId]?.result)
+                assertEquals(1, outlookResult.failed)
+                assertEquals(0, outlookResult.awaitingConfirmation)
+                assertEquals(setOf(firstMailId), outlookResult.clearedIds)
+                assertTrue(model.recoverWrites().isEmpty())
+                assertTrue(model.state.value[firstMailId]?.draft?.needsReconnect == true)
+                assertNull(model.state.value[firstMailId]?.error)
+
+                // After Outlook reconnects, refreshing restores write actions cleanly.
+                fixture.drafts[firstMailId] = outlookDraft
+                model.refresh(firstMailId)
+                advanceUntilIdle()
+                assertTrue(model.state.value[firstMailId]?.canSend == true)
+                assertNull(model.state.value[firstMailId]?.error)
+
+                // 2. Non-rate-limited NOT_STARTED preserves in-flight connector:changed refreshes.
+                val release = CompletableDeferred<Unit>()
+                fixture.onSendBatch = {
+                    release.await()
+                    fixture.drafts[secondMailId] =
+                        gmailFirst.copy(
+                            accessStatus = MailDraftResponseMailDraftAccessStatus.RECONNECT,
+                            detailAvailable = false,
+                        )
+                    fixture.drafts[thirdId] =
+                        gmailSecond.copy(
+                            accessStatus = MailDraftResponseMailDraftAccessStatus.RECONNECT,
+                            detailAvailable = false,
+                        )
+                    SendMailDraftsResponse(
+                        listOf(
+                            MailDraftBatchSendResult(
+                                secondMailId,
+                                MailDraftBatchSendOutcome.FAILED,
+                            ),
+                            MailDraftBatchSendResult(
+                                thirdId,
+                                MailDraftBatchSendOutcome.NOT_STARTED,
+                            ),
+                        ),
+                    )
+                }
+                model.sendBatch(mailBatchId, listOf(secondMailId, thirdId))
+                runCurrent()
+                fixture.changes.emit(ChatChanges(mailConnectorSlugs = setOf("gmail")))
+                runCurrent()
+                release.complete(Unit)
+                advanceUntilIdle()
+                assertTrue(model.state.value[secondMailId]?.draft?.needsReconnect == true)
+                assertTrue(model.state.value[thirdId]?.draft?.needsReconnect == true)
+
+                // 3. HTTP 403 on bulk send avoids per-draft and batch 403 reload storms without
+                // reporting a workspace session sign-out.
+                val readsBefore403 = fixture.reads.size
+                val batchReadsBefore403 = fixture.batchReads.size
+                fixture.onSendBatch = { throw ApiFailure.Http(403, null, null, null) }
+                model.sendBatch(mailBatchId, listOf(firstMailId))
+                advanceUntilIdle()
+                val forbidden = checkNotNull(model.batchActions.value[mailBatchId]?.result)
+                assertEquals(1, forbidden.failed)
+                assertEquals(
+                    MailDraftModel.Error.WriteRejected,
+                    model.state.value[firstMailId]?.error,
+                )
+                assertTrue(model.recoverWrites().isEmpty())
+                assertTrue(fixture.sessionFailures.isEmpty())
+                assertEquals(readsBefore403, fixture.reads.size)
+                assertEquals(batchReadsBefore403, fixture.batchReads.size)
+            }
+        }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
