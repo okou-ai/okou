@@ -883,7 +883,7 @@ test("a computer row opens permissions directly and edits one grant without enab
   await user.click(screen.getByLabelText("More options for Build Mac"));
   await expect(screen.findByText("Terminal")).resolves.toHaveAttribute(
     "href",
-    `/connectors?scope=remote-control&terminal=${deviceId}`,
+    `/connectors?scope=remote-control&terminal=${deviceId}&sidebar=1`,
   );
   expect(screen.queryByText("View desktop")).not.toBeInTheDocument();
   await user.keyboard("{Escape}");
@@ -1328,4 +1328,71 @@ test("a missing resource endpoint leaves the machine online and management acces
   await user.keyboard("{Escape}");
   await user.click(screen.getByLabelText("Manage Build Mac permissions"));
   await screen.findByRole("dialog", { name: "Build Mac" });
+});
+
+test("opens terminal and desktop beside the directory and returns to the same device list on close", async () => {
+  const user = userEvent.setup();
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, { enabled: [FeatureSwitchKey.WebTerminal] });
+  });
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: deviceId,
+          displayName: "Build Mac",
+          ownerAccess: true,
+          accessAllowed: false,
+          accessExpiresAt: null,
+          connections: [
+            {
+              id: deviceId,
+              kind: "desktop",
+              supportsTerminal: true,
+              supportsRemoteDesktop: true,
+              displayName: "Build Mac",
+              lastSeenAt: null,
+              sshDependencyIds: [],
+            },
+          ],
+        },
+      ],
+    });
+  });
+  context.mocks.api(nodeTunnelContract.openTerminal, ({ respond }) => {
+    return respond(403, {
+      error: { code: "REMOTE_DEVICE_ACCESS_REQUIRED", message: "Denied" },
+    });
+  });
+  context.mocks.api(nodeTunnelContract.openDesktop, ({ respond }) => {
+    return respond(409, {
+      error: { code: "HOST_OFFLINE", message: "Offline" },
+    });
+  });
+  await setupPage({ context, path: "/connectors?scope=remote-control" });
+  await user.click(await screen.findByLabelText("More options for Build Mac"));
+  await user.click(await screen.findByText("Terminal"));
+  const panel = await screen.findByRole("region", { name: "Terminal" });
+  await within(panel).findByText("Access denied.");
+  expect(
+    screen.getByLabelText("More options for Build Mac"),
+  ).toBeInTheDocument();
+  await user.click(await findFastControl("button", "Disconnect", panel));
+  await waitFor(() => {
+    expect(location.search).toBe("?scope=remote-control");
+  });
+  expect(
+    screen.getByLabelText("More options for Build Mac"),
+  ).toBeInTheDocument();
+  await user.click(screen.getByLabelText("More options for Build Mac"));
+  await user.click(await screen.findByText("View desktop"));
+  const desktop = await screen.findByRole("region", { name: "Remote desktop" });
+  await within(desktop).findByText(/Device unavailable/);
+  expect(
+    screen.getByLabelText("More options for Build Mac"),
+  ).toBeInTheDocument();
+  await user.click(await findFastControl("button", "Disconnect", desktop));
+  await waitFor(() => {
+    expect(location.search).toBe("?scope=remote-control");
+  });
 });

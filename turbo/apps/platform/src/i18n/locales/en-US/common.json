@@ -5262,7 +5262,9 @@
     "accessScope": "Revocation blocks new access across chats. Existing WebRTC connections may stay open.",
     "accessUntil": "until {{time}}",
     "agentAccess": "Agent permissions",
+    "allowDuration": "Allow {{duration}}",
     "allowOneHour": "Allow for 1 hour",
+    "allServices": "All services",
     "alwaysAllowed": "Always allowed",
     "approval": "Remote device access",
     "approvalTitle": "Allow access to {{device}}?",
@@ -5290,6 +5292,7 @@
     "macAccessScope": "Across all your chats, the agent can run commands, access files and the network, control this Mac and view resource usage.",
     "manage": "Manage devices",
     "managedHelp": "These permissions apply to your agent across your chats. File transfers require both commands and files. Commands can access local data and the network.",
+    "minutesLeft": "{{minutes}}m left",
     "moreOptions": "More options for {{name}}",
     "name": "Device name",
     "noConnections": "No connections",
@@ -5300,10 +5303,12 @@
     "online": "Online",
     "onlyMe": "Only me",
     "policy": "Access for {{device}}, {{status}}",
+    "quickAccess": "Agent access",
     "rename": "Rename",
     "renameDevice": "Rename device",
     "retry": "Retry",
     "revocationPending": "Revocation pending. Retry to confirm that the connections have closed.",
+    "revoke": "Revoke access",
     "save": "Save",
     "saveFailed": "Could not save the device change.",
     "serviceCount": "{{allowed}}/{{total}} allowed",
@@ -5335,6 +5340,7 @@
       "unavailable": "Resources unavailable",
       "upload": "↑ Upload"
     },
+    "vnc": "VNC",
     "wholeOrganization": "Entire organization"
   },
   "runErrors": {
@@ -6232,19 +6238,18 @@
     }
   },
   "webTerminal": {
+    "choose": "Choose a terminal",
     "connecting": "Connecting…",
-    "control": "You have control",
     "create": "New terminal",
     "denied": "Access denied.",
     "disconnected": "Disconnected. Reconnect to check the session before repeating a command.",
     "end": "End for everyone",
-    "hint": "Select a terminal or start a new one. Leaving keeps the shell running.",
-    "leave": "Leave",
-    "refresh": "Refresh",
+    "numbered": "Terminal {{number}}",
+    "options": "Terminal options",
     "retry": "Reconnect",
     "take": "Take control",
     "title": "Terminal",
-    "unavailable": "Cannot open this terminal. Refresh the list or end an unused session.",
+    "unavailable": "Cannot open this terminal. Choose another or end an unused session.",
     "watching": "Watching"
   },
   "workflows": {

@@ -5235,7 +5235,9 @@
     "accessScope": "Pencabutan memblokir akses baru di semua obrolan. Koneksi WebRTC yang aktif mungkin tetap terbuka.",
     "accessUntil": "hingga {{time}}",
     "agentAccess": "Izin agen",
+    "allowDuration": "Izinkan {{duration}}",
     "allowOneHour": "Izinkan selama 1 jam",
+    "allServices": "Semua layanan",
     "alwaysAllowed": "Selalu diizinkan",
     "approval": "Akses perangkat jarak jauh",
     "approvalTitle": "Izinkan akses ke {{device}}?",
@@ -5263,6 +5265,7 @@
     "macAccessScope": "Di semua obrolan Anda, agen dapat menjalankan perintah, mengakses file dan jaringan, mengontrol Mac ini, serta melihat penggunaan sumber daya.",
     "manage": "Kelola perangkat",
     "managedHelp": "Izin berlaku untuk agen Anda di semua obrolan. Transfer memerlukan perintah dan file. Perintah dapat mengakses data lokal dan jaringan.",
+    "minutesLeft": "Sisa {{minutes}} mnt",
     "moreOptions": "Opsi lainnya untuk {{name}}",
     "name": "Nama perangkat",
     "noConnections": "Tidak ada koneksi",
@@ -5273,10 +5276,12 @@
     "online": "Online",
     "onlyMe": "Hanya saya",
     "policy": "Akses untuk {{device}}, {{status}}",
+    "quickAccess": "Akses agen",
     "rename": "Ganti nama",
     "renameDevice": "Ubah nama perangkat",
     "retry": "Coba lagi",
     "revocationPending": "Pencabutan tertunda. Coba lagi untuk memastikan koneksi ditutup.",
+    "revoke": "Cabut akses",
     "save": "Simpan",
     "saveFailed": "Perubahan perangkat tidak dapat disimpan.",
     "serviceCount": "{{allowed}}/{{total}} diizinkan",
@@ -5308,6 +5313,7 @@
       "unavailable": "Sumber daya tidak tersedia",
       "upload": "↑ Unggah"
     },
+    "vnc": "VNC",
     "wholeOrganization": "Seluruh organisasi"
   },
   "runErrors": {
@@ -6203,19 +6209,18 @@
     }
   },
   "webTerminal": {
+    "choose": "Pilih terminal",
     "connecting": "Menghubungkan…",
-    "control": "Anda memegang kendali",
     "create": "Terminal baru",
     "denied": "Akses ditolak.",
     "disconnected": "Terputus. Periksa hasil sebelum mengulangi perintah.",
     "end": "Akhiri untuk semua",
-    "hint": "Pilih atau buat terminal. Shell tetap berjalan setelah Anda keluar.",
-    "leave": "Keluar",
-    "refresh": "Muat ulang",
+    "numbered": "Terminal {{number}}",
+    "options": "Opsi terminal",
     "retry": "Hubungkan lagi",
     "take": "Ambil alih",
     "title": "Terminal",
-    "unavailable": "Gagal membuka. Muat ulang atau tutup sesi yang tidak digunakan.",
+    "unavailable": "Pilih terminal lain atau akhiri sesi yang tidak digunakan.",
     "watching": "Menonton"
   },
   "workflows": {

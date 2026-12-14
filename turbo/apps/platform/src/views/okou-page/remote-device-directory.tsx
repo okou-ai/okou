@@ -8,7 +8,7 @@ import {
   ServicePolicyControl,
 } from "./remote-service-permissions.tsx";
 import { ResourcePreview } from "./node-resources.tsx";
-import { desktopHref } from "../../signals/remote-desktop.ts";
+
 import { buttonVariants } from "@okouai/ui/components/ui/button";
 import type { ConnectorAccountPolicyChoice } from "@okouai/api-contracts/contracts/chat-connector-access";
 import type {
@@ -871,32 +871,38 @@ function DeleteDeviceButton({
 }
 
 function DeviceLink({
-  href,
+  target,
   label,
   icon: Icon,
   menu,
 }: {
-  readonly href: string;
+  readonly target: { terminal: string } | { desktop: string };
   readonly label: string;
   readonly icon: LucideIcon;
   readonly menu: boolean;
 }) {
+  const options = {
+    searchParams: new URLSearchParams({
+      ...directoryParams,
+      ...target,
+      sidebar: "1",
+    }),
+  };
   return menu ? (
     <DropdownMenuItem
-      render={<a href={href} target="_blank" rel="noopener noreferrer" />}
+      render={<Link pathname="/connectors" options={options} />}
     >
       <Icon aria-hidden />
       {label}
     </DropdownMenuItem>
   ) : (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
+    <Link
+      pathname="/connectors"
+      options={options}
       className={buttonVariants({ variant: "outline", size: "sm" })}
     >
       {label}
-    </a>
+    </Link>
   );
 }
 
@@ -914,7 +920,7 @@ function useDeviceLinks(device: RemoteDeviceDirectoryItem, menu = false) {
     (device.ownerAccess || deviceAccessAllowed(device, now(), "desktop")) && (
       <DeviceLink
         menu={menu}
-        href={desktopHref(desktop.id)}
+        target={{ desktop: desktop.id }}
         icon={Monitor}
         label={t(($) => {
           return $.remoteDesktop.view;
@@ -924,10 +930,7 @@ function useDeviceLinks(device: RemoteDeviceDirectoryItem, menu = false) {
   const terminalLink = terminalEnabled && terminal && (
     <DeviceLink
       menu={menu}
-      href={
-        "/connectors?scope=remote-control&terminal=" +
-        encodeURIComponent(terminal.id)
-      }
+      target={{ terminal: terminal.id }}
       icon={SquareTerminal}
       label={t(($) => {
         return $.webTerminal.title;
@@ -1220,6 +1223,38 @@ function DeviceStatus({
   );
 }
 
+export function DeviceIdentity({
+  device,
+  paired,
+  className,
+}: {
+  readonly device: RemoteDeviceDirectoryItem;
+  readonly paired: RemoteDeviceConnection | undefined;
+  readonly className?: string;
+}) {
+  const Icon = connectionIcons[paired?.kind ?? "desktop"];
+  return (
+    <div
+      className={cn(
+        "grid grid-cols-[auto_minmax(0,1fr)] content-center items-center gap-x-2.5 gap-y-1.5",
+        className,
+      )}
+    >
+      <Icon size={20} className="shrink-0" aria-hidden />
+      <div className="flex min-w-0 items-center gap-2.5">
+        <span
+          className="min-w-0 flex-1 truncate text-sm font-medium"
+          title={device.displayName}
+        >
+          {device.displayName}
+        </span>
+        <SharingLabel device={device} />
+      </div>
+      <DeviceStatus device={device} paired={paired} />
+    </div>
+  );
+}
+
 function DeviceCardContent({
   device,
   row,
@@ -1229,22 +1264,13 @@ function DeviceCardContent({
     device.connections.find((c) => {
       return c.kind === "desktop";
     }) ?? device.connections[0];
-  const Icon = connectionIcons[paired?.kind ?? "desktop"];
   return (
     <>
-      <div className="grid flex-1 grid-cols-[auto_minmax(0,1fr)] content-center items-center gap-x-2.5 gap-y-1.5 px-5 py-4">
-        <Icon size={20} className="shrink-0" aria-hidden />
-        <div className="flex min-w-0 items-center gap-2.5">
-          <span
-            className="min-w-0 flex-1 truncate text-sm font-medium"
-            title={device.displayName}
-          >
-            {device.displayName}
-          </span>
-          <SharingLabel device={device} />
-        </div>
-        <DeviceStatus device={device} paired={paired} />
-      </div>
+      <DeviceIdentity
+        device={device}
+        paired={paired}
+        className="flex-1 px-5 py-4"
+      />
       <div className="flex min-h-11 items-center justify-end gap-1 border-t border-border/50 py-1.5 pl-5 pr-2">
         {device.services ? (
           <ServicePermissionButton device={device} summary={row.summary} />

@@ -1,4 +1,7 @@
-import { standaloneDesktopId$ } from "../../signals/remote-desktop.ts";
+import {
+  remoteSidebar$,
+  standaloneDesktopId$,
+} from "../../signals/remote-desktop.ts";
 import {
   terminalConnection$,
   terminalEnabled$,
@@ -1162,11 +1165,36 @@ export function ConnectorsPage() {
   const desktopId = useGet(standaloneDesktopId$);
   const terminalId = useGet(terminalConnection$);
   const terminalEnabled = useLastResolved(terminalEnabled$);
-  if (terminalEnabled && terminalId) {
-    return <StandaloneTerminal key={terminalId} connectionId={terminalId} />;
-  }
-  if (desktopId) {
-    return <StandaloneDesktop key={desktopId} connectionId={desktopId} />;
+  const sidebar = useGet(remoteSidebar$);
+  const panel =
+    terminalEnabled && terminalId ? (
+      <StandaloneTerminal
+        key={terminalId}
+        connectionId={terminalId}
+        popout={sidebar}
+      />
+    ) : desktopId ? (
+      <StandaloneDesktop
+        key={desktopId}
+        connectionId={desktopId}
+        popout={sidebar}
+      />
+    ) : null;
+  if (panel) {
+    if (!sidebar) {
+      return panel;
+    }
+    return (
+      <div className="flex min-h-0 min-w-0 flex-1">
+        <div className="hidden min-w-0 flex-1 lg:flex">
+          <ConnectorsDirectoryPage />
+        </div>
+        <aside className="flex min-h-0 min-w-0 flex-1 border-l border-border/60 lg:basis-1/3">
+          {panel}
+        </aside>
+        <RemoteAccessDialogs />
+      </div>
+    );
   }
   return (
     <>

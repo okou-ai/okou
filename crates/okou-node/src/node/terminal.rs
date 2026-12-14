@@ -43,8 +43,22 @@ impl Drop for Session {
     }
 }
 
+// Keep the shell's OSC title with the PTY even when there are no viewers.
+// vt100 already handles control sequences split across reads.
+#[derive(Default)]
+struct Title(String);
+impl vt100::Callbacks for Title {
+    fn set_window_title(&mut self, _: &mut vt100::Screen, title: &[u8]) {
+        self.0 = String::from_utf8_lossy(title)
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(96)
+            .collect();
+    }
+}
+
 struct Screen {
-    parser: vt100::Parser,
+    parser: vt100::Parser<Title>,
     controller: Uuid,
     events: broadcast::Sender<Event>,
 }
@@ -66,6 +80,49 @@ enum Request {
     Take { id: Uuid },
     Input { id: Uuid, data: String },
     Resize { id: Uuid, cols: u16, rows: u16 },
+}
+
+// Use the installed Ghostty startup files, never modify the user's dotfiles.
+// Other shells and programs can still set their own OSC 0/2 titles.
+fn configure_titles(cmd: &mut Command, shell: &std::path::Path) {
+    let resources = std::env::var_os("GHOSTTY_RESOURCES_DIR")
+        .map(std::path::PathBuf::from)
+        .into_iter()
+        .chain([
+            "/Applications/Ghostty.app/Contents/Resources/ghostty".into(),
+            "/usr/share/ghostty".into(),
+            "/usr/local/share/ghostty".into(),
+            "/opt/homebrew/share/ghostty".into(),
+        ])
+        .filter(|path| path.is_absolute())
+        .map(|path| path.join("shell-integration"));
+    for dir in resources {
+        match shell.file_name().and_then(|s| s.to_str()) {
+            Some("zsh")
+                if dir.join("zsh/.zshenv").is_file()
+                    && dir.join("zsh/ghostty-integration").is_file() =>
+            {
+                if let Some(original) = std::env::var_os("ZDOTDIR") {
+                    cmd.env("GHOSTTY_ZSH_ZDOTDIR", original);
+                }
+                cmd.env("ZDOTDIR", dir.join("zsh"));
+            }
+            Some("bash")
+                if !(cfg!(target_os = "macos") && shell == std::path::Path::new("/bin/bash"))
+                    && dir.join("bash/ghostty.bash").is_file() =>
+            {
+                if let Some(original) = std::env::var_os("ENV") {
+                    cmd.env("GHOSTTY_BASH_ENV", original);
+                }
+                cmd.arg("--posix")
+                    .env("ENV", dir.join("bash/ghostty.bash"))
+                    .env("GHOSTTY_BASH_INJECT", "1");
+            }
+            _ => continue,
+        }
+        cmd.env("GHOSTTY_SHELL_FEATURES", "title");
+        break;
+    }
 }
 
 fn dimensions(cols: u16, rows: u16) -> Winsize {
@@ -109,7 +166,9 @@ impl Session {
         // SAFETY: AsyncFd exclusively owns this File and its stable descriptor.
         let master = Arc::new(unsafe { AsyncFd::register(File::from(pair.master))? });
         let slave = File::from(pair.slave);
-        let mut cmd = Command::new(super::shell::user_shell());
+        let shell = super::shell::user_shell();
+        let mut cmd = Command::new(&shell);
+        configure_titles(&mut cmd, &shell);
         cmd.args(["-l", "-i"])
             .env("TERM", "xterm-256color")
             .stdin(Stdio::from(slave.try_clone()?))
@@ -131,7 +190,7 @@ impl Session {
         }
         let mut child = cmd.spawn()?;
         let state = Arc::new(Mutex::new(Screen {
-            parser: vt100::Parser::new(24, 80, 0),
+            parser: vt100::Parser::new_with_callbacks(24, 80, 0, Title::default()),
             controller,
             events: broadcast::channel(128).0,
         }));
@@ -329,8 +388,24 @@ async fn interact(io: tokio::io::DuplexStream, hub: &Hub) -> io::Result<()> {
         let attached = view.as_ref().map(|v| v.id);
         match action {
             Request::List => {
-                let ids: Vec<_> = hub.sessions().keys().copied().collect();
-                write_json(&mut out, &json!({"type":"list","ids":ids})).await?;
+                let list = {
+                    let sessions = hub.sessions();
+                    let ids: Vec<_> = sessions.keys().collect();
+                    let mut titles = BTreeMap::new();
+                    for (id, session) in sessions.iter() {
+                        let screen = session.screen();
+                        let title = &screen.parser.callbacks().0;
+                        if !title.is_empty() {
+                            titles.insert(*id, title.clone());
+                        }
+                    }
+                    if titles.is_empty() {
+                        json!({"type":"list","ids":ids})
+                    } else {
+                        json!({"type":"list","ids":ids,"titles":titles})
+                    }
+                };
+                write_json(&mut out, &list).await?;
             }
             Request::Create | Request::Attach { .. } => {
                 let requested = if let Request::Attach { id } = action {
@@ -391,6 +466,47 @@ pub(super) async fn serve(
 mod tests {
     use super::*;
     use serde_json::Value;
+
+    #[tokio::test]
+    async fn list_includes_an_unattached_shells_latest_title() {
+        let hub = Hub::default();
+        let viewer = Uuid::new_v4();
+        let (mut view, ..) = hub.attach(None, viewer).unwrap();
+        let id = view.id.to_string();
+        // Keep the command active so a prompt hook cannot replace the title.
+        hub.input(
+            view.id,
+            viewer,
+            b"printf '\\033]0;old\\007\\033]2;worker\\007'; read -r line\n",
+        )
+        .await;
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                view.events.recv().await.unwrap();
+                let sessions = hub.sessions();
+                let screen = sessions.get(&view.id).unwrap().screen();
+                if screen.parser.callbacks().0 == "worker" {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("the shell should set its title");
+        drop(view);
+        let (server, mut client) = tokio::io::duplex(65536);
+        let request = async {
+            write_json(&mut client, &json!({"type":"list"}))
+                .await
+                .unwrap();
+            let list: Value = read_json(&mut client).await.unwrap();
+            assert_eq!(list["ids"][0], id);
+            assert_eq!(list["titles"][&id], "worker");
+        };
+        tokio::select! {
+            result = interact(server, &hub) => panic!("unexpected disconnect: {result:?}"),
+            () = request => {}
+        }
+    }
 
     #[tokio::test]
     async fn interact_flushes_final_output_cleans_hub_and_survives_concurrent_exit() {
