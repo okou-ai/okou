@@ -17,8 +17,7 @@
     <string name="auth_preparing_workspace">Arbeitsbereich wird vorbereitet…</string>
     <string name="auth_choose_workspace">Arbeitsbereich auswählen</string>
     <string name="auth_no_workspace">Noch keine zugänglichen Arbeitsbereiche</string>
-    <string name="auth_no_workspace_detail">Erstelle im Browser einen Arbeitsbereich oder nimm eine Einladung an. Kehre dann zu Okou zurück.</string>
-    <string name="auth_workspace_setup">Arbeitsbereich im Web einrichten</string>
+    <string name="auth_no_workspace_detail">Bitte deinen Administrator um Zugriff oder prüfe erneut, sobald du eine Einladung erhalten hast.</string>
     <string name="auth_access_removed">Dieser Arbeitsbereich ist nicht mehr zugänglich</string>
     <string name="auth_access_removed_detail">Prüfe, auf welche Arbeitsbereiche dieses Konto noch Zugriff hat.</string>
     <string name="auth_update_required">Aktualisiere Okou, um fortzufahren</string>
@@ -32,6 +31,15 @@
     <string name="auth_switch_workspace">Arbeitsbereich wechseln</string>
     <string name="auth_switch_workspace_pending">Arbeitsbereich wird gewechselt</string>
     <string name="auth_switch_workspace_failed">Zu diesem Arbeitsbereich konnte nicht gewechselt werden.</string>
+    <string name="auth_default_workspace_name">Mein Arbeitsbereich</string>
+    <string name="auth_invitations_section">Ausstehende Einladungen</string>
+    <string name="auth_workspaces_section">Arbeitsbereiche</string>
+    <string name="auth_join_workspace">Beitreten</string>
+    <string name="auth_join_workspace_pending">Arbeitsbereich wird beigetreten</string>
+    <string name="auth_join_workspace_failed">Diesem Arbeitsbereich konnte nicht beigetreten werden.</string>
+    <string name="auth_create_workspace">Arbeitsbereich erstellen</string>
+    <string name="auth_create_workspace_pending">Arbeitsbereich wird erstellt</string>
+    <string name="auth_create_workspace_failed">Arbeitsbereich konnte nicht erstellt werden.</string>
     <string name="browser_unavailable">Browser konnte nicht geöffnet werden</string>
     <string name="mail_app_unavailable">E-Mail-App konnte nicht geöffnet werden</string>
     <string name="preference_color_theme">Farbthema</string>

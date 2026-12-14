@@ -17,8 +17,7 @@
     <string name="auth_preparing_workspace">Preparando seu espaço de trabalho…</string>
     <string name="auth_choose_workspace">Escolha seu espaço de trabalho</string>
     <string name="auth_no_workspace">Ainda não há espaços de trabalho acessíveis</string>
-    <string name="auth_no_workspace_detail">Crie um espaço de trabalho ou aceite um convite no navegador e volte ao Okou.</string>
-    <string name="auth_workspace_setup">Configurar um espaço de trabalho na web</string>
+    <string name="auth_no_workspace_detail">Peça acesso ao seu administrador ou verifique novamente após receber um convite.</string>
     <string name="auth_access_removed">Este espaço de trabalho não está mais acessível</string>
     <string name="auth_access_removed_detail">Verifique quais espaços de trabalho esta conta ainda pode acessar.</string>
     <string name="auth_update_required">Atualize o Okou para continuar</string>
@@ -32,6 +31,15 @@
     <string name="auth_switch_workspace">Trocar espaço de trabalho</string>
     <string name="auth_switch_workspace_pending">Trocando de espaço de trabalho</string>
     <string name="auth_switch_workspace_failed">Não foi possível mudar para este espaço de trabalho.</string>
+    <string name="auth_default_workspace_name">Meu espaço de trabalho</string>
+    <string name="auth_invitations_section">Convites pendentes</string>
+    <string name="auth_workspaces_section">Espaços de trabalho</string>
+    <string name="auth_join_workspace">Entrar</string>
+    <string name="auth_join_workspace_pending">Entrando no espaço de trabalho</string>
+    <string name="auth_join_workspace_failed">Não foi possível entrar neste espaço de trabalho.</string>
+    <string name="auth_create_workspace">Criar espaço de trabalho</string>
+    <string name="auth_create_workspace_pending">Criando espaço de trabalho</string>
+    <string name="auth_create_workspace_failed">Não foi possível criar um espaço de trabalho.</string>
     <string name="browser_unavailable">Não foi possível abrir o navegador</string>
     <string name="mail_app_unavailable">Não foi possível abrir um aplicativo de e-mail</string>
     <string name="preference_color_theme">Tema de cores</string>

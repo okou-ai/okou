@@ -18,8 +18,7 @@
     <string name="auth_preparing_workspace">Preparing workspace…</string>
     <string name="auth_choose_workspace">Choose your workspace</string>
     <string name="auth_no_workspace">No workspace access yet</string>
-    <string name="auth_no_workspace_detail">Create a workspace or accept an invitation in your browser, then return to Okou.</string>
-    <string name="auth_workspace_setup">Set up a workspace on the web</string>
+    <string name="auth_no_workspace_detail">Ask your administrator for access or check again after you receive an invitation.</string>
     <string name="auth_access_removed">Workspace access lost</string>
     <string name="auth_access_removed_detail">Check which workspaces this account can still access.</string>
     <string name="auth_update_required">Update Okou to continue</string>
@@ -33,6 +32,15 @@
     <string name="auth_switch_workspace">Switch workspace</string>
     <string name="auth_switch_workspace_pending">Switching workspace</string>
     <string name="auth_switch_workspace_failed">Couldn’t switch to this workspace.</string>
+    <string name="auth_default_workspace_name">My Workspace</string>
+    <string name="auth_invitations_section">Pending invitations</string>
+    <string name="auth_workspaces_section">Workspaces</string>
+    <string name="auth_join_workspace">Join</string>
+    <string name="auth_join_workspace_pending">Joining workspace</string>
+    <string name="auth_join_workspace_failed">Couldn’t join this workspace.</string>
+    <string name="auth_create_workspace">Create workspace</string>
+    <string name="auth_create_workspace_pending">Creating workspace</string>
+    <string name="auth_create_workspace_failed">Couldn’t create a workspace.</string>
     <string name="browser_unavailable">Couldn’t open a browser.</string>
     <string name="mail_app_unavailable">Couldn’t open an email app.</string>
     <string name="preference_color_theme">Color theme</string>

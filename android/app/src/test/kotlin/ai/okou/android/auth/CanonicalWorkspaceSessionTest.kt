@@ -158,4 +158,32 @@ class CanonicalWorkspaceSessionTest {
             initialLocale(Locale.forLanguageTag("ar-EG")),
         )
     }
+
+    @Test
+    fun newChatReadyChecksOnlyActiveOrganizationMembership() = runTest {
+        server.enqueue(
+            MockResponse()
+                .setBody(
+                    """{"needsOnboarding":true,"onboardingComplete":false,"isAdmin":true,"hasOrg":true}""",
+                ),
+        )
+        server.enqueue(
+            MockResponse()
+                .setBody(
+                    """{"needsOnboarding":false,"onboardingComplete":true,"isAdmin":false,"hasOrg":true}""",
+                ),
+        )
+        server.enqueue(
+            MockResponse()
+                .setBody(
+                    """{"needsOnboarding":true,"onboardingComplete":false,"isAdmin":false,"hasOrg":false}""",
+                ),
+        )
+        owner().use { session ->
+            assertTrue(session.newChatReady())
+            assertTrue(session.newChatReady())
+            assertFalse(session.newChatReady())
+        }
+        assertEquals("/api/onboarding/status", server.takeRequest().path)
+    }
 }

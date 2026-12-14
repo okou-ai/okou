@@ -17,8 +17,7 @@
     <string name="auth_preparing_workspace">正在准备工作区…</string>
     <string name="auth_choose_workspace">选择工作区</string>
     <string name="auth_no_workspace">还没有可访问的工作区</string>
-    <string name="auth_no_workspace_detail">在浏览器创建工作区或接受邀请，再回到 Okou。</string>
-    <string name="auth_workspace_setup">前往 Web 设置工作区</string>
+    <string name="auth_no_workspace_detail">请联系管理员开通访问权限，或在收到邀请后重新检查。</string>
     <string name="auth_access_removed">此工作区已无法访问</string>
     <string name="auth_access_removed_detail">检查后可选择此账号仍能访问的工作区。</string>
     <string name="auth_update_required">请更新 Okou 后继续</string>
@@ -32,6 +31,15 @@
     <string name="auth_switch_workspace">切换工作区</string>
     <string name="auth_switch_workspace_pending">正在切换工作区</string>
     <string name="auth_switch_workspace_failed">暂时无法切换到此工作区</string>
+    <string name="auth_default_workspace_name">我的工作区</string>
+    <string name="auth_invitations_section">待接受的邀请</string>
+    <string name="auth_workspaces_section">工作区</string>
+    <string name="auth_join_workspace">加入</string>
+    <string name="auth_join_workspace_pending">正在加入工作区</string>
+    <string name="auth_join_workspace_failed">暂时无法加入此工作区。</string>
+    <string name="auth_create_workspace">创建工作区</string>
+    <string name="auth_create_workspace_pending">正在创建工作区</string>
+    <string name="auth_create_workspace_failed">暂时无法创建工作区。</string>
     <string name="browser_unavailable">未能打开浏览器</string>
     <string name="mail_app_unavailable">未能打开邮件应用</string>
     <string name="preference_color_theme">配色主题</string>

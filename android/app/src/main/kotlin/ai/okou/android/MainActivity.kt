@@ -123,6 +123,9 @@ class MainActivity : AppCompatActivity() {
                     pushForeground = app.pushForeground,
                     notificationTaps = app.notificationTaps,
                     notificationReconciler = app.notificationReconciler,
+                    defaultWorkspaceName = {
+                        ContextCompat.getString(app, R.string.auth_default_workspace_name)
+                    },
                 )
             }
         }
@@ -243,12 +246,14 @@ class MainActivity : AppCompatActivity() {
                         { authentication.retry(presentedGeneration) },
                         { id -> authentication.chooseWorkspace(id, presentedGeneration) },
                         { authentication.signOut(presentedGeneration) },
-                        account = account,
-                        openWorkspaceSetup = {
-                            authentication.openWorkspaceSetup(presentedGeneration) {
-                                openWebLink(this@MainActivity, BuildConfig.WEB_ORIGIN)
-                            }
+                        acceptInvitation = { id ->
+                            authentication.acceptInvitation(id, presentedGeneration)
                         },
+                        createWorkspace = { authentication.createWorkspace(presentedGeneration) },
+                        refreshWorkspaceChooser = {
+                            authentication.refreshWorkspaceChooser(presentedGeneration)
+                        },
+                        account = account,
                         appUpdates = {
                             AppUpdateSettings(
                                 updateState,
