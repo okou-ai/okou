@@ -45,6 +45,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ChannelAppDownloads,
     FeatureSwitchKey.ComposerSkipFolders,
     FeatureSwitchKey.ComposerProjectPicker,
+    FeatureSwitchKey.Computers,
     FeatureSwitchKey.HideEmptyForYou,
     FeatureSwitchKey.ChatResponseFeedback,
     FeatureSwitchKey.MailBatchSend,

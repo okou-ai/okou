@@ -1,4 +1,9 @@
-import { nodeSidebarEnabled$ } from "../../signals/remote-node.ts";
+import { ComputerUsageLink } from "./computers-directory.tsx";
+import {
+  computerDirectoryPath$,
+  computersEnabled$,
+} from "../../signals/computers.ts";
+import { computerSidebarEnabled$ } from "../../signals/remote-node.ts";
 import { Collapsible } from "@base-ui/react/collapsible";
 import { now } from "../../lib/time.ts";
 import { ServiceDialogContent } from "./remote-service-permissions.tsx";
@@ -41,6 +46,7 @@ import {
 import {
   connectionIcons,
   connectionKindLabel,
+  ComputerGroups,
   deviceLink,
   matchesRemoteDevice,
   RemoteDeviceLoadError,
@@ -56,12 +62,14 @@ function DeviceDetails({
   readonly enabled: boolean;
   readonly threadId: string;
 }) {
+  const directoryPath =
+    useLastResolved(computerDirectoryPath$) ?? "/connectors";
   const { t } = useTranslation();
   const openDesktop = useSet(openThreadRemote$);
   return (
     <>
       <Link
-        pathname="/connectors"
+        pathname={directoryPath}
         options={deviceLink(device.id)}
         className="block wrap-anywhere px-2 py-1 text-sm font-medium hover:underline"
       >
@@ -79,7 +87,7 @@ function DeviceDetails({
         return (
           <div key={connection.id} className="flex items-center gap-1">
             <Link
-              pathname="/connectors"
+              pathname={directoryPath}
               options={{
                 searchParams: remoteResourceSearchParams(
                   deviceLink(device.id).searchParams,
@@ -226,10 +234,13 @@ function DeviceList({
   readonly thread: ChatPanelSignals;
   readonly search: string;
 }) {
+  const directoryPath =
+    useLastResolved(computerDirectoryPath$) ?? "/connectors";
   const { t } = useTranslation();
+  const computers = useLastResolved(computersEnabled$);
   const { mount, devices, load, expiry, time } = useComposerDevices();
   const panel = thread.composer.connector.chatAccess.panel;
-  const sidebar = useLastResolved(nodeSidebarEnabled$);
+  const sidebar = useLastResolved(computerSidebarEnabled$);
   const monitor = useSet(mountRemoteHostStatus$);
   const id = useGet(panel.deviceId$);
   const toggle = useSet(panel.toggleDevice$);
@@ -238,18 +249,45 @@ function DeviceList({
     devices?.filter((device) => {
       return matchesRemoteDevice(device, term);
     }) ?? [];
+  const renderDevice = (device: RemoteDeviceDirectoryItem) => {
+    if (
+      sidebar &&
+      device.connections.some((c) => {
+        return c.kind === "desktop";
+      })
+    ) {
+      return (
+        <NodeShortcut
+          key={device.id}
+          device={device}
+          threadId={thread.threadId}
+          time={time}
+        />
+      );
+    }
+    return (
+      <DeviceRow
+        key={device.id}
+        device={device}
+        expanded={device.id === id}
+        time={time}
+        threadId={thread.threadId}
+        toggle={toggle}
+      />
+    );
+  };
   return (
     <section ref={mount}>
       {expiry}
       <div className="flex items-center gap-2">
         <h3 className="min-w-0 flex-1 text-sm font-medium">
           {t(($) => {
-            return $.remoteDevices.title;
+            return computers ? $.computers.okou : $.remoteDevices.title;
           })}
         </h3>
         <Link
-          pathname="/connectors"
-          options={deviceLink()}
+          pathname={directoryPath}
+          options={computers ? undefined : deviceLink()}
           aria-label={t(($) => {
             return $.remoteDevices.manage;
           })}
@@ -258,6 +296,7 @@ function DeviceList({
           <Settings2 size={16} />
         </Link>
       </div>
+      {computers && <ComputerUsageLink />}
       {load.state === "hasError" && <RemoteDeviceLoadError />}
       {load.state === "loading" && !devices && (
         <Skeleton className="h-20 w-full" />
@@ -272,35 +311,17 @@ function DeviceList({
       {matches.length > 0 && (
         <div
           ref={sidebar ? monitor : undefined}
-          className="min-w-0 divide-y divide-divider rounded-xl border border-divider bg-card"
+          className={
+            computers
+              ? "min-w-0 pt-3"
+              : "min-w-0 divide-y divide-divider rounded-xl border border-divider bg-card"
+          }
         >
-          {matches.map((device) => {
-            if (
-              sidebar &&
-              device.connections.some((c) => {
-                return c.kind === "desktop";
-              })
-            ) {
-              return (
-                <NodeShortcut
-                  key={device.id}
-                  device={device}
-                  threadId={thread.threadId}
-                  time={time}
-                />
-              );
-            }
-            return (
-              <DeviceRow
-                key={device.id}
-                device={device}
-                expanded={device.id === id}
-                time={time}
-                threadId={thread.threadId}
-                toggle={toggle}
-              />
-            );
-          })}
+          {computers ? (
+            <ComputerGroups devices={matches}>{renderDevice}</ComputerGroups>
+          ) : (
+            matches.map(renderDevice)
+          )}
         </div>
       )}
     </section>
@@ -321,7 +342,7 @@ export function ConnectionsPanel({
   const connectorsRef = useSet(panel.connectorsRef$);
   const search = useGet(panel.search$);
   const change = useSet(panel.searchConnections$);
-  const sidebar = useLastResolved(nodeSidebarEnabled$);
+  const sidebar = useLastResolved(computerSidebarEnabled$);
   const add = useSet(signals.connector.openAddConnectorsDialog$);
   const connect = useSet(signals.computer.setComputerUseDownloadDialogOpen$);
   const trigger = useSet(signals.connector.setTriggerRef$);

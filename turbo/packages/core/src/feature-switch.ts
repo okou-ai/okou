@@ -90,6 +90,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Browse website examples by purpose and search them in the composer tray. Requires composerTrayCategories.",
     enabled: false,
   },
+  [FeatureSwitchKey.Computers]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "View active Okou Computers and manage personal and shared computers in one place.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.RemoteNodeSidebar]: {
     maintainer: "ethan@okou.ai",
     description:

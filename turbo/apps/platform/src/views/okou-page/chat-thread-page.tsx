@@ -1,3 +1,5 @@
+import { computersEnabled$ } from "../../signals/computers.ts";
+import { queueData$ } from "../../signals/queue-page/queue-signals.ts";
 import { ThinkingUsageRow } from "./agent-context.tsx";
 import {
   chatRunReferenceHash,
@@ -3601,6 +3603,24 @@ interface ServerThinkingLabel {
   readonly messages: readonly ThinkingMessage[];
 }
 
+function WaitingComputer() {
+  const { t } = useTranslation();
+  const usage = useLastResolved(queueData$)?.concurrency;
+  return (
+    <>
+      {t(($) => {
+        return $.computers.waiting;
+      })}
+      {usage && usage.limit > 0 && (
+        <>
+          {" "}
+          · {usage.active}/{usage.limit}
+        </>
+      )}
+    </>
+  );
+}
+
 function ThinkingLabel({
   isQueued,
   thinkingLabel,
@@ -3612,6 +3632,7 @@ function ThinkingLabel({
 }) {
   const { t } = useTranslation();
   const openQueueDrawer = useSet(openQueueDrawer$);
+  const computers = useLastResolved(computersEnabled$);
 
   // The server holds input without a run. The queue drawer shows the org's
   // slot usage by member and how to add slots.
@@ -3624,7 +3645,7 @@ function ThinkingLabel({
     });
     return (
       <ShimmerText className={CHAT_THREAD_RESPONSE_SUPPORTING_TEXT_CLASS}>
-        {waitingIn}{" "}
+        {!computers && <>{waitingIn} </>}
         <button
           type="button"
           onClick={() => {
@@ -3632,7 +3653,7 @@ function ThinkingLabel({
           }}
           className="underline underline-offset-2"
         >
-          {queueEllipsis}
+          {computers ? <WaitingComputer /> : queueEllipsis}
         </button>
       </ShimmerText>
     );

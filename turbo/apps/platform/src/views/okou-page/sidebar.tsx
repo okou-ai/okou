@@ -1,9 +1,11 @@
+import { computersEnabled$ } from "../../signals/computers.ts";
 import { ProjectCreateButton } from "../projects/project-row.tsx";
 import type { ComponentProps, ReactNode } from "react";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
   ClipboardList,
+  Monitor,
   LayoutGrid,
   Package,
   Route,
@@ -51,7 +53,8 @@ type NavIcon = (props: { size?: number; className?: string }) => ReactNode;
 
 const slackIcon = settingsIconAssetUrl("slack");
 
-type ManageNavId = "artifacts" | "audit" | "connectors" | "workflows";
+type ManageNavId =
+  "artifacts" | "audit" | "computers" | "connectors" | "workflows";
 type SidebarNavId = ManageNavId | "chat" | "works";
 
 interface ManageNavItem {
@@ -80,6 +83,12 @@ const MANAGE_NAV: readonly ManageNavItem[] = [
     activeKeys: ["connectors"],
     pathname: "/connectors",
     icon: Plug as NavIcon,
+  },
+  {
+    id: "computers",
+    activeKeys: ["computers"],
+    pathname: ROUTES.computers,
+    icon: Monitor as NavIcon,
   },
   {
     id: "audit",
@@ -118,6 +127,7 @@ const FOOTER_NAV: readonly FooterNavItem[] = [
 
 function useManageNavItems() {
   const { t } = useTranslation();
+  const computers = useLastResolved(computersEnabled$);
   const auditEnabled = useLastResolved(auditEventsEnabled$) === true;
 
   const manageLabel = (id: ManageNavId): string => {
@@ -130,6 +140,11 @@ function useManageNavItems() {
       case "audit": {
         return t(($) => {
           return $.auditHistory.title;
+        });
+      }
+      case "computers": {
+        return t(($) => {
+          return $.computers.title;
         });
       }
       case "connectors": {
@@ -145,6 +160,9 @@ function useManageNavItems() {
     }
   };
   return MANAGE_NAV.filter((item) => {
+    if (item.id === "computers") {
+      return computers === true;
+    }
     return item.id !== "audit" || auditEnabled;
   }).map((item) => {
     return { ...item, label: manageLabel(item.id) };

@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { ConcurrencyInfo } from "@okouai/api-contracts/contracts/runs";
 import {
   billingUsagePackCheckoutContract,
@@ -313,4 +314,55 @@ test("The queue drawer receives the active organization's capacity update on its
   expect(drawer).toHaveAccessibleDescription(
     "Each cloud computer can work on one task at a time.",
   );
+});
+
+test("An admin can review a full workspace limit from Computers without a queued task", async () => {
+  installQueuePageFixture(context, {
+    billing: billingStatus({}),
+    queue: {
+      ...queueResponse({
+        tier: "team",
+        active: 10,
+        limit: 10,
+        available: 0,
+        memberUsage: [],
+      }),
+      myComputers: [],
+    },
+  });
+  await setupPage({
+    context,
+    path: "/computers",
+    featureSwitches: { [FeatureSwitchKey.Computers]: true },
+  });
+  click(await findFastControl("button", "Increase active limit"));
+  const drawer = await screen.findByRole("dialog", { name: "Okou Computers" });
+  await expect(
+    findFastControl("button", "Increase active limit", drawer),
+  ).resolves.toBeVisible();
+  expect(within(drawer).queryByText(/Your task is queued/)).toBeNull();
+});
+test("A workspace member can see the limit on Computers without billing controls", async () => {
+  installQueuePageFixture(context, {
+    role: "member",
+    billing: billingStatus({}),
+    queue: {
+      ...queueResponse({
+        tier: "team",
+        active: 0,
+        limit: 10,
+        available: 10,
+        memberUsage: [],
+      }),
+      myComputers: [],
+    },
+  });
+  await setupPage({
+    context,
+    path: "/computers",
+    featureSwitches: { [FeatureSwitchKey.Computers]: true },
+  });
+  await screen.findByText("0 / 10 active in workspace");
+  await screen.findByText("No active Okou Computers");
+  expect(screen.queryByText("Increase active limit")).toBeNull();
 });

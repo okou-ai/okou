@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { publicArtifactUrl } from "./chat-attachment-test-helpers.ts";
 import { screen, within, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
@@ -240,4 +241,21 @@ test("prompt-link-008 A separate composer retains Claude Sonnet 5.5 after the li
   await expect(confirmed.promise).resolves.toBe(next);
   expect(completed).toStrictEqual([model, "claude-sonnet-5-5"]);
   await expect(screen.findByText(next)).resolves.toBeVisible();
+});
+
+test("A queued prompt in the Computers beta leads to workspace usage", async () => {
+  installRunChat({
+    chatEvents: [
+      promptEvent({ id: "before-claim", text: "Review the API", seqId: 1 }),
+    ],
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    featureSwitches: { [FeatureSwitchKey.Computers]: true },
+  });
+  await click(await findFastControl("button", /Waiting for an Okou Computer/));
+  await expect(
+    findFastControl("link", "View computers"),
+  ).resolves.toHaveAttribute("href", "/computers");
 });

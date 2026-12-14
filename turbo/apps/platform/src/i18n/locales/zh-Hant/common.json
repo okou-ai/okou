@@ -2714,6 +2714,32 @@
       "upOneLevel": "上一層資料夾"
     }
   },
+  "computers": {
+    "active": "我正在使用的 Okou 電腦",
+    "busy": "所有 Okou 電腦都在忙",
+    "buy": "提高活躍上限 · {{price}}/月",
+    "connect": "連接電腦",
+    "empty": "目前沒有使用中的 Okou 電腦",
+    "increase": "提高活躍上限",
+    "limit": "Okou 電腦活躍上限",
+    "manage": "管理活躍上限",
+    "members": "查看用量",
+    "mine": "我的電腦",
+    "noneShared": "還沒有人與你共用電腦",
+    "okou": "Okou 電腦",
+    "one": "每項任務占用一台電腦",
+    "others": "其他成員",
+    "plan": "最多可同時使用 {{slots}} 台 Okou 電腦",
+    "purchase": "提高工作區可同時執行的任務數，按月計費。",
+    "quantity_other": "{{count}} 台 Okou 電腦",
+    "queued": "任務已排隊，有可用電腦時會自動開始。",
+    "team": "團隊電腦",
+    "title": "電腦",
+    "usage": "工作區已用 {{active}} / {{limit}} 台",
+    "view": "查看電腦",
+    "waiting": "正在等待可用的 Okou 電腦",
+    "you": "我"
+  },
   "connectorChatAccess": {
     "accountAccess": "{{account}} 的存取權限",
     "manageAccounts": "管理帳號",

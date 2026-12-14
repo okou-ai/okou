@@ -364,7 +364,7 @@ test("Opening the connector directory keeps search focused as accounts arrive an
 });
 
 async function openConnectionsSidebar(
-  name: "Connectors" | "Remote access",
+  name: "Connectors" | "Remote access" | "Computers",
   accounts = [work, personal],
 ) {
   installAccounts(true, accounts);
@@ -385,7 +385,11 @@ async function openConnectionsSidebar(
   }
   context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
     return respond(200, {
-      enabled: [FeatureSwitchKey.ChatConnectionsSidebar],
+      enabled: [
+        name === "Computers"
+          ? FeatureSwitchKey.Computers
+          : FeatureSwitchKey.ChatConnectionsSidebar,
+      ],
     });
   });
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
@@ -580,5 +584,14 @@ test("Switch from filtered connectors to all remote devices without losing the c
     findFastControl("button", /Office Mac/, devices),
   ).resolves.toBeInTheDocument();
   expect(within(devices).getByRole("searchbox")).toHaveValue("");
+  expect(editor).toHaveTextContent("Keep this draft");
+});
+
+test("Computers in the chat sidebar keeps the draft and separates owned and shared devices", async () => {
+  const { editor, panel } = await openConnectionsSidebar("Computers");
+  const sidebar = within(panel);
+  await sidebar.findByText("My Computers");
+  await sidebar.findByText("Team Computers");
+  await sidebar.findByText("Office Mac");
   expect(editor).toHaveTextContent("Keep this draft");
 });

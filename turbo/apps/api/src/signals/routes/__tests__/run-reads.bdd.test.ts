@@ -1,3 +1,5 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { createAuthDeviceSupportApi } from "./helpers/api-bdd-auth-device-support";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { testContext } from "../../../__tests__/test-context";
@@ -122,7 +124,19 @@ describe("run-reads.bdd", () => {
         runs.dispatchedRun(memberRunId).executionContext.sandboxToken,
       );
 
+      const support = createAuthDeviceSupportApi(context);
+      const disabled = await runs.readRunQueue(owner.actor, true);
+      expect(disabled.body.myComputers).toBeUndefined();
+      await support.updateFeatureSwitches(owner.actor, {
+        [FeatureSwitchKey.Computers]: true,
+      });
+      const personal = await runs.readRunQueue(owner.actor, true);
+      expect(personal.body.myComputers).toMatchObject([
+        { runId: ownerRunId, threadId: ownerSent.body.threadId },
+      ]);
+      expect(personal.body.concurrency.active).toBe(2);
       const queue = await runs.readRunQueue(owner.actor);
+      expect(queue.body.myComputers).toBeUndefined();
       expect(queue.body.concurrency).toMatchObject({
         tier: "pro",
         limit: 3,

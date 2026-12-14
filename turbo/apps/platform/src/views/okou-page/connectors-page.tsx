@@ -1,8 +1,12 @@
+import { computersEnabled$ } from "../../signals/computers.ts";
+import { ComputersDirectory } from "./computers-directory.tsx";
+import { NotFoundPage } from "../not-found-page.tsx";
+import { activeRoute$ } from "../../signals/active-route.ts";
 import { AddNodeDialog } from "./computer-use-download-dialog.tsx";
 import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
 import { SplitPane } from "./page-frame.tsx";
 import {
-  nodeSidebarEnabled$,
+  computerSidebarEnabled$,
   directoryNode,
   dashboardConnection$,
 } from "../../signals/remote-node.ts";
@@ -191,6 +195,7 @@ function ConnectorsScopeCount({ value }: { readonly value: number }) {
 function ConnectorsScopeSegment() {
   const { t } = useTranslation();
   const scope = useGet(connectorsScope$);
+  const computers = useLastResolved(computersEnabled$);
   const setScope = useSet(setConnectorsScope$);
   const reveal = useSet(revealRemoteScope$);
   return (
@@ -225,15 +230,17 @@ function ConnectorsScopeSegment() {
         })}
         <CustomScopeCount />
       </SegmentControlItem>
-      <SegmentControlItem
-        value="remote-control"
-        ref={isRemoteAccessScope(scope) ? reveal : undefined}
-        data-testid="connectors-scope-remote-access"
-      >
-        {t(($) => {
-          return $.connectors.catalog.remoteAccess;
-        })}
-      </SegmentControlItem>
+      {!computers && (
+        <SegmentControlItem
+          value="remote-control"
+          ref={isRemoteAccessScope(scope) ? reveal : undefined}
+          data-testid="connectors-scope-remote-access"
+        >
+          {t(($) => {
+            return $.connectors.catalog.remoteAccess;
+          })}
+        </SegmentControlItem>
+      )}
     </SegmentControl>
   );
 }
@@ -244,7 +251,7 @@ function ConnectorsScopeSegment() {
  * built.
  */
 function ConnectorsDirectoryToolbar() {
-  const sidebar = useLastResolved(nodeSidebarEnabled$);
+  const sidebar = useLastResolved(computerSidebarEnabled$);
   const remote = isRemoteAccessScope(useGet(connectorsScope$));
   return (
     // The controls stay reachable by standing above the scroll region rather
@@ -822,7 +829,7 @@ function ConnectorCatalogHeader() {
   const count = useLastLoadable(connectorDirectoryPageSignals.catalogCount$);
   const connectorCatalogCount = count.state === "hasData" ? count.data : null;
   const remote = isRemoteAccessScope(useGet(connectorsScope$));
-  const sidebar = useLastResolved(nodeSidebarEnabled$);
+  const sidebar = useLastResolved(computerSidebarEnabled$);
   const catalogDescription =
     connectorCatalogCount !== null
       ? t(
@@ -1088,11 +1095,29 @@ function RemoteAccessDialogs() {
 }
 
 export function ConnectorsPage() {
+  const scope = useGet(connectorsScope$);
+  const computers = useLoadable(computersEnabled$);
+  const onComputers = useGet(activeRoute$) === "computers";
+  if (onComputers && (computers.state !== "hasData" || !computers.data)) {
+    return computers.state === "loading" ? null : <NotFoundPage />;
+  }
+  const directory =
+    computers.state === "hasData" &&
+    computers.data &&
+    isRemoteAccessScope(scope) ? (
+      <ComputersDirectory />
+    ) : (
+      <ConnectorsDirectoryPage />
+    );
+  return <DevicePanels directory={directory} />;
+}
+
+function DevicePanels({ directory }: { readonly directory: ReactNode }) {
   const desktopId = useGet(standaloneDesktopId$);
   const terminalId = useGet(terminalConnection$);
   const terminalEnabled = useLastResolved(terminalEnabled$);
   const sidebar = useGet(remoteSidebar$);
-  const enabled = useLastResolved(nodeSidebarEnabled$);
+  const enabled = useLastResolved(computerSidebarEnabled$);
   const dashboard = useGet(dashboardConnection$);
   const close = useSet(closeRemotePanel$);
   const scope = useGet(connectorsScope$);
@@ -1128,7 +1153,7 @@ export function ConnectorsPage() {
             ) : null,
           }}
         >
-          <ConnectorsDirectoryPage />
+          {directory}
         </SplitPane>
         <RemoteAccessDialogs />
       </>
@@ -1154,9 +1179,7 @@ export function ConnectorsPage() {
     }
     return (
       <div className="flex min-h-0 min-w-0 flex-1">
-        <div className="hidden min-w-0 flex-1 lg:flex">
-          <ConnectorsDirectoryPage />
-        </div>
+        <div className="hidden min-w-0 flex-1 lg:flex">{directory}</div>
         <aside className="flex min-h-0 min-w-0 flex-1 border-l border-border/60 lg:basis-1/3">
           {panel}
         </aside>
@@ -1166,7 +1189,7 @@ export function ConnectorsPage() {
   }
   return (
     <>
-      <ConnectorsDirectoryPage />
+      {directory}
       <RemoteAccessDialogs />
     </>
   );

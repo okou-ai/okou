@@ -40,7 +40,7 @@ import { settle } from "../utils";
 import { waitUntil } from "../context/wait-until";
 import { createChatEventSourcePart } from "./chat-event-annotation.service";
 import { resolveEnqueuedChatInputModel$ } from "./chat-input-model.service";
-import { chatQueueWaitNotice } from "./chat-queue-wait-notice";
+import { chatQueueWaitNotice$ } from "./chat-queue-wait-notice";
 import {
   pickEnqueuedChatThread$,
   enqueuedChatQueueWaitReason$,
@@ -531,6 +531,7 @@ const notifyFeishuChatQueueWait$ = command(
     args: {
       readonly ingressId: string;
       readonly message: CanonicalFeishuInboundMessage;
+      readonly userId: string;
       readonly orgId: string;
       readonly chatThreadId: string;
     },
@@ -545,7 +546,13 @@ const notifyFeishuChatQueueWait$ = command(
       },
       signal,
     );
-    const notice = chatQueueWaitNotice(pick.reason);
+    const notice = await set(
+      chatQueueWaitNotice$,
+      pick.reason,
+      args.orgId,
+      args.userId,
+      signal,
+    );
     if (!notice) {
       return;
     }
@@ -990,6 +997,7 @@ export const processCanonicalFeishuIngress$ = command(
               ingressId: args.ingressId,
               message: persisted.message,
               orgId: persisted.orgId,
+              userId: persisted.userId,
               chatThreadId: persisted.chatThreadId,
             },
             signal,

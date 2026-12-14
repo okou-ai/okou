@@ -1,3 +1,4 @@
+import { runsQueueContract } from "@okouai/api-contracts/contracts/run-routes";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { orgMembersContract } from "@okouai/api-contracts/contracts/org-member-routes";
@@ -1744,3 +1745,70 @@ test.each(["offline", "denied"])(
     expect(queryFastControl("button", "Allow for 1 hour", dialog)).toBeNull();
   },
 );
+
+test("Computers is unavailable by direct URL without the beta", async () => {
+  await setupPage({ context, path: "/computers" });
+  await screen.findByText("That page isn't here.");
+  expect(screen.queryByText("My active Okou Computers")).toBeNull();
+});
+
+test("Computers separates workspace capacity from personal chats and opens a device beside the list", async () => {
+  mockResourceDevice();
+  mockResourceHost();
+  context.mocks.api(runsQueueContract.getQueue, ({ query, respond }) => {
+    return respond(200, {
+      concurrency: {
+        tier: "team",
+        limit: 10,
+        active: 2,
+        available: 8,
+        memberUsage: [
+          { userId: "self", displayName: "Alex", active: 1 },
+          { userId: "peer", displayName: "Jules", active: 1 },
+        ],
+      },
+      runningTasks: [],
+      ...(query.computers === "1"
+        ? {
+            myComputers: [
+              {
+                runId,
+                threadId: deviceId,
+                title: "Review launch notes",
+                activeSince: "2026-10-01T12:00:00.000Z",
+              },
+            ],
+          }
+        : {}),
+    });
+  });
+  await setupPage({
+    context,
+    path: "/computers",
+    featureSwitches: { [FeatureSwitchKey.Computers]: true },
+  });
+  await screen.findByText("2 / 10 active in workspace");
+  await expect(
+    findFastControl("link", /Review launch notes/),
+  ).resolves.toHaveAttribute("href", "/chats/" + deviceId);
+  await click(await screen.findByText("View usage"));
+  await expect(screen.findByText("Jules")).resolves.toBeVisible();
+  await click(await findFastControl("link", /Build Mac.*Online/));
+  await screen.findByRole("region", { name: "Build Mac" });
+  expect(location.pathname).toBe("/computers");
+  expect(screen.getByText("My active Okou Computers")).toBeInTheDocument();
+});
+
+test("The Computers beta moves the directory out of Connectors", async () => {
+  await setupPage({
+    context,
+    path: "/connectors",
+    featureSwitches: { [FeatureSwitchKey.Computers]: true },
+  });
+  await findFastControl("radio", "Discover");
+  expect(queryFastControl("radio", "Remote access")).toBeNull();
+  await expect(findFastControl("link", "Computers")).resolves.toHaveAttribute(
+    "href",
+    "/computers",
+  );
+});

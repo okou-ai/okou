@@ -2737,6 +2737,33 @@
       "upOneLevel": "Parent folder"
     }
   },
+  "computers": {
+    "active": "My active Okou Computers",
+    "busy": "All Okou Computers are busy",
+    "buy": "Increase active limit · {{price}}/month",
+    "connect": "Connect computer",
+    "empty": "No active Okou Computers",
+    "increase": "Increase active limit",
+    "limit": "Active Okou Computer limit",
+    "manage": "Manage active limit",
+    "members": "View usage",
+    "mine": "My Computers",
+    "noneShared": "No computers shared with you",
+    "okou": "Okou Computers",
+    "one": "One active computer per task",
+    "others": "Other members",
+    "plan": "Up to {{slots}} active Okou Computers",
+    "purchase": "Run more tasks at the same time in this workspace. Billed monthly.",
+    "quantity_one": "{{count}} Okou Computer",
+    "quantity_other": "{{count}} Okou Computers",
+    "queued": "Your task is queued and will start automatically when one is available.",
+    "team": "Team Computers",
+    "title": "Computers",
+    "usage": "{{active}} / {{limit}} active in workspace",
+    "view": "View computers",
+    "waiting": "Waiting for an Okou Computer",
+    "you": "You"
+  },
   "connectorChatAccess": {
     "accountAccess": "{{account}} access",
     "manageAccounts": "Manage accounts",
