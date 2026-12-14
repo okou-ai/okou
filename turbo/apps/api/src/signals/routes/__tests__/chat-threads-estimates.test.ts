@@ -358,6 +358,9 @@ describe("chat thread run estimates", () => {
       await accept(cron.reconcile(invalid), [401]);
       await accept(cron.calibrate(invalid), [401]);
 
+      const day = 24 * 60 * 60 * 1000;
+      const midnight = (Math.floor(now() / day) + 1) * day;
+      mockNow(midnight - 60_000);
       mockClassifier({ kind: "website", images: 3 });
       const actor = await autoActor();
       if (!actor.orgId) {
@@ -431,6 +434,7 @@ describe("chat thread run estimates", () => {
       expect(
         (await accept(cron.reconcile({ headers }), [200])).body.reconciled,
       ).toBe(0);
+      mockNow(midnight);
       await fixture.completeChatRunOk(run.runId, sandboxHeaders, {
         cliAgentType: "pi",
         cliAgentSessionId: execution.piSessionId,
@@ -443,24 +447,35 @@ describe("chat thread run estimates", () => {
         (await accept(cron.reconcile({ headers }), [200])).body.reconciled,
       ).toBe(0);
 
-      // This run is outside the hot ledger but still in the 28-day calibration history.
-      mockNow(now() + 10 * 24 * 60 * 60 * 1000);
+      // The first instant of the oldest complete UTC day is still in scope.
+      mockNow(midnight + 28 * day + 17 * 60_000);
       expect(
         (await accept(cron.calibrate({ headers }), [200])).body,
       ).toStrictEqual({
         success: true,
         samples,
         updatedKinds: [],
+        deletedOutcomes: 0,
       });
+
+      // Even excluded runs expire, and a retry must not delete a second time.
+      mockNow(now() + day);
+      expect(
+        (await accept(cron.calibrate({ headers }), [200])).body,
+      ).toStrictEqual({
+        success: true,
+        samples: 0,
+        updatedKinds: [],
+        deletedOutcomes: 1,
+      });
+      expect(
+        (await accept(cron.calibrate({ headers }), [200])).body.deletedOutcomes,
+      ).toBe(0);
       const after = await accept(
         readEstimates(actor, run.threadId, [run.runId]),
         [200],
       );
       expect(after.body).toStrictEqual(initial.body);
-      mockNow(now() + 19 * 24 * 60 * 60 * 1000);
-      expect(
-        (await accept(cron.calibrate({ headers }), [200])).body.samples,
-      ).toBe(0);
     },
   );
 });

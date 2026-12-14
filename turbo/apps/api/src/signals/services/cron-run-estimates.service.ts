@@ -174,6 +174,7 @@ export const calibrateRunEstimates$ = command(
   async ({ set }, signal: AbortSignal) => {
     const db = set(writeDb$);
     const end = Math.floor(now() / DAY_MS) * DAY_MS;
+    const historyStart = new Date(end - RUN_ESTIMATE_HISTORY_DAYS * DAY_MS);
     const asOf = new Date(end).toISOString().slice(0, 10);
     const rows = await db
       .select({
@@ -193,10 +194,7 @@ export const calibrateRunEstimates$ = command(
       )
       .where(
         and(
-          gte(
-            runEstimateOutcomes.completedAt,
-            new Date(end - RUN_ESTIMATE_HISTORY_DAYS * DAY_MS),
-          ),
+          gte(runEstimateOutcomes.completedAt, historyStart),
           lt(runEstimateOutcomes.completedAt, new Date(end)),
           eq(runEstimateOutcomes.steered, false),
           or(
@@ -244,17 +242,23 @@ export const calibrateRunEstimates$ = command(
         });
       }
     }
-    if (!updates.length) {
-      return { samples: samples.length, updatedKinds: [] };
-    }
-    const activated = await db
-      .insert(runEstimateParameters)
-      .values(updates)
-      .onConflictDoNothing()
-      .returning({ kind: runEstimateParameters.kind });
+    const activated = updates.length
+      ? await db
+          .insert(runEstimateParameters)
+          .values(updates)
+          .onConflictDoNothing()
+          .returning({ kind: runEstimateParameters.kind })
+      : [];
+    signal.throwIfAborted();
+
+    // Keep the widest window even when a shorter one won or no rates changed.
+    const deleted = await db
+      .delete(runEstimateOutcomes)
+      .where(lt(runEstimateOutcomes.completedAt, historyStart));
     signal.throwIfAborted();
     return {
       samples: samples.length,
+      deletedOutcomes: deleted.rowCount ?? 0,
       updatedKinds: activated.map((row) => {
         return row.kind;
       }),

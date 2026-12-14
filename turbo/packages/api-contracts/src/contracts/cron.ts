@@ -368,10 +368,12 @@ export const cronRunEstimatesContract = c.router({
         success: literal(true),
         samples: number().int().nonnegative(),
         updatedKinds: array(string()),
+        deletedOutcomes: number().int().nonnegative(),
       }),
       401: apiErrorSchema,
     },
-    summary: "Validate and publish run estimate parameters for future runs",
+    summary:
+      "Calibrate run estimates and delete outcomes outside the history window",
   },
 });
 
