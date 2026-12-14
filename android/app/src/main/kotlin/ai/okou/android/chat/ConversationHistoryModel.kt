@@ -676,9 +676,8 @@ class ConversationHistoryModel(
         } catch (error: ApiFailure.Http) {
             currentCoroutineContext().ensureActive()
             if (error.status != 403 && error.status != 404) throw error
-            if (retired || !authorized() || !cache.acceptsHistoryRead(threadId, request))
-                return null
-            evictHistory(threadId, error, request)
+            if (retired || !authorized() || cache.isDetailAccessSuperseded(request)) return null
+            if (cache.acceptsHistoryRead(threadId, request)) evictHistory(threadId, error, request)
             throw error
         }
     }
