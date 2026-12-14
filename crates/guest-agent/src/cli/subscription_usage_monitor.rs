@@ -1,11 +1,12 @@
 //! Background Codex subscription-usage monitor attached to active Codex OAuth turns.
 //!
 //! Starts strictly after `turn.started` is observed so `api_to_spawn` and
-//! time-to-first-token stay untouched, runs an isolated probe child via
+//! time-to-first-token stay untouched, triggers an isolated probe child via
 //! [`crate::subscription_usage::collect_codex`] when authorized by the host
-//! Runner (`subscription_usage.claim`), reports results back via
-//! `subscription_usage.report`, and aborts immediately on drop without waiting
-//! for final telemetry flush.
+//! Runner (`subscription_usage.claim`), reports only the attempt outcome back
+//! via `subscription_usage.report` (host MITM is the sole trusted source of
+//! truth for quota/plan/credit values), and aborts immediately on drop without
+//! waiting for final telemetry flush.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -124,7 +125,6 @@ enum ClaimRpcResponse {
 struct ReportRpcParams {
     attempt_id: Uuid,
     outcome: &'static str,
-    guest_result: SubscriptionUsageResult,
 }
 
 #[derive(Debug, Deserialize)]
@@ -264,7 +264,6 @@ async fn run_monitor_loop<R, C, F>(
                 let Ok(params) = serde_json::to_value(ReportRpcParams {
                     attempt_id,
                     outcome,
-                    guest_result: result,
                 }) else {
                     break;
                 };
@@ -503,8 +502,10 @@ mod tests {
         assert_eq!(calls.len(), 3);
         assert_eq!(calls[0].0, CLAIM_METHOD);
         assert_eq!(calls[1].0, REPORT_METHOD);
-        assert_eq!(calls[1].1["attemptId"], attempt_id.to_string());
-        assert_eq!(calls[1].1["outcome"], "collected");
+        assert_eq!(
+            calls[1].1,
+            json!({ "attemptId": attempt_id, "outcome": "collected" })
+        );
         assert_eq!(calls[2].0, CLAIM_METHOD);
     }
 

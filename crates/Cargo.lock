@@ -4088,7 +4088,6 @@ dependencies = [
  "bytes",
  "chrono",
  "futures-util",
- "guest-contracts",
  "httpmock",
  "raw-http-test-support",
  "rcgen 0.14.12",

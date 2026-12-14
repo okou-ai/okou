@@ -1030,10 +1030,6 @@ export const runnersConnectorRuntimeSyncContract = c.router({
   },
 });
 
-const rfc3339UtcTimestampSchema = string().regex(
-  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/u,
-);
-
 export const runnerSubscriptionUsageProviderTypeSchema =
   literal("codex-oauth-token");
 
@@ -1081,64 +1077,6 @@ export const runnerSubscriptionUsageClaimResponseSchema = discriminatedUnion(
   ],
 );
 
-export const runnerSubscriptionUsageGuestWindowSchema = object({
-  usedPercent: number().min(0).max(100).nullable(),
-  remainingPercent: number().min(0).max(100).nullable(),
-  resetAt: rfc3339UtcTimestampSchema.nullable(),
-  windowSeconds: number().int().positive().nullable(),
-}).strict();
-
-export const runnerSubscriptionUsageGuestWindowsSchema = object({
-  fiveHour: runnerSubscriptionUsageGuestWindowSchema.nullable(),
-  weekly: runnerSubscriptionUsageGuestWindowSchema.nullable(),
-}).strict();
-
-export const runnerSubscriptionUsageGuestCreditsSchema = object({
-  balance: number().nonnegative().nullable(),
-  unlimited: boolean(),
-}).strict();
-
-export const runnerSubscriptionUsageGuestResetCreditsSchema = object({
-  availableCount: number().int().nonnegative().nullable(),
-  nextExpiresAt: rfc3339UtcTimestampSchema.nullable(),
-  detailsStatus: zEnum(["fetched", "excluded", "unavailable"]),
-}).strict();
-
-export const runnerSubscriptionUsageGuestSnapshotSchema = object({
-  planType: string().min(1).max(64).nullable(),
-  usage: runnerSubscriptionUsageGuestWindowsSchema.nullable(),
-  credits: runnerSubscriptionUsageGuestCreditsSchema.nullable(),
-  resetCredits: runnerSubscriptionUsageGuestResetCreditsSchema.nullable(),
-}).strict();
-
-export const runnerSubscriptionUsageGuestFailureCodeSchema = zEnum([
-  "invalid_request",
-  "setup_failed",
-  "spawn_failed",
-  "timeout",
-  "cancelled",
-  "output_limit_exceeded",
-  "protocol_error",
-  "child_exited",
-  "upstream_auth",
-  "upstream_rate_limited",
-  "upstream_unavailable",
-  "upstream_error",
-  "rpc_error",
-]);
-
-export const runnerSubscriptionUsageGuestFailureSchema = object({
-  code: runnerSubscriptionUsageGuestFailureCodeSchema,
-  upstreamStatus: number().int().min(100).max(599).nullable(),
-}).strict();
-
-export const runnerSubscriptionUsageGuestResultSchema = object({
-  provider: literal("codex"),
-  status: zEnum(["ok", "error"]),
-  snapshot: runnerSubscriptionUsageGuestSnapshotSchema.nullable(),
-  failure: runnerSubscriptionUsageGuestFailureSchema.nullable(),
-}).strict();
-
 export const runnerSubscriptionUsageCorroboratedWindowSchema = object({
   usedPercent: number().min(0).max(100).nullable().optional(),
   limitWindowSeconds: number().int().positive().nullable().optional(),
@@ -1172,7 +1110,6 @@ export const runnerSubscriptionUsageCorroboratedBodySchema = object({
 export const runnerSubscriptionUsageHostObservationSchema = object({
   observedAtMs: number().int().positive().max(Number.MAX_SAFE_INTEGER),
   httpStatus: number().int().min(100).max(599),
-  bodyVerified: boolean(),
   body: runnerSubscriptionUsageCorroboratedBodySchema.nullable().optional(),
 }).strict();
 
@@ -1187,7 +1124,6 @@ export const runnerSubscriptionUsagePublishRequestSchema = object({
   providerType: runnerSubscriptionUsageProviderTypeSchema,
   accountId: uuid(),
   outcome: runnerSubscriptionUsagePublishOutcomeSchema,
-  guestResult: runnerSubscriptionUsageGuestResultSchema.nullable().optional(),
   hostObservation: runnerSubscriptionUsageHostObservationSchema
     .nullable()
     .optional(),
@@ -1195,13 +1131,10 @@ export const runnerSubscriptionUsagePublishRequestSchema = object({
 
 export const runnerSubscriptionUsagePublishReasonSchema = zEnum([
   "published",
-  "published_display_only",
   "cancelled",
   "auth_rejected",
   "failed",
-  "missing_corroboration",
-  "forged_mismatch",
-  "invalid_guest_result",
+  "missing_observation",
   "claim_not_owned",
   "run_inactive",
   "feature_disabled",
@@ -1249,7 +1182,7 @@ export const runnersSubscriptionUsageContract = c.router({
       500: apiErrorSchema,
     },
     summary:
-      "Publish a host-corroborated running-sandbox subscription usage outcome",
+      "Publish a host-observed running-sandbox subscription usage outcome",
   },
 });
 
@@ -1336,15 +1269,6 @@ export type RunnerSubscriptionUsageClaimRequest = zInfer<
 >;
 export type RunnerSubscriptionUsageClaimResponse = zInfer<
   typeof runnerSubscriptionUsageClaimResponseSchema
->;
-export type RunnerSubscriptionUsageGuestResult = zInfer<
-  typeof runnerSubscriptionUsageGuestResultSchema
->;
-export type RunnerSubscriptionUsageGuestSnapshot = zInfer<
-  typeof runnerSubscriptionUsageGuestSnapshotSchema
->;
-export type RunnerSubscriptionUsageGuestWindow = zInfer<
-  typeof runnerSubscriptionUsageGuestWindowSchema
 >;
 export type RunnerSubscriptionUsageCorroboratedWindow = zInfer<
   typeof runnerSubscriptionUsageCorroboratedWindowSchema

@@ -448,6 +448,31 @@ def test_invalid_credits_balance_is_omitted_without_discarding_valid_quotas(real
     assert _as_dict(body["primaryWindow"])["usedPercent"] == 37.5
 
 
+@pytest.mark.parametrize("raw_credits", ["bad", 123, ["x"], {"unlimited": "yes"}, {"balance": "5"}])
+def test_malformed_credits_object_is_ignored_without_discarding_valid_quotas(
+    real_flow, raw_credits
+):
+    sandbox = _sandbox_entry(run_id="run-bad-credits")
+    _register_sandboxes({"10.0.0.1": sandbox})
+    flow = _make_usage_flow(
+        real_flow,
+        run_id="run-bad-credits",
+        sandbox=sandbox,
+        resolved_secrets=["CHATGPT_ACCESS_TOKEN", "CHATGPT_ACCOUNT_ID"],
+    )
+    payload = _valid_usage_payload()
+    payload["credits"] = raw_credits
+    _deliver_response(flow, [json.dumps(payload).encode("utf-8")])
+
+    result = subscription_usage_corroboration.observations("run-bad-credits", after_seq=0)
+    [obs] = _available_observations(result)
+    assert obs["httpStatus"] == 200
+    assert obs["bodyVerified"] is True
+    body = _as_dict(obs["body"])
+    assert "credits" not in body
+    assert _as_dict(body["primaryWindow"])["usedPercent"] == 37.5
+
+
 def test_proxy_replaced_bad_gateway_does_not_emit_synthetic_observation(real_flow):
     sandbox = _sandbox_entry(run_id="run-local-502")
     _register_sandboxes({"10.0.0.1": sandbox})

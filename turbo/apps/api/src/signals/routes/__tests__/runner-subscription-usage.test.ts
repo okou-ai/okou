@@ -7,7 +7,6 @@ import {
 } from "@okouai/api-contracts/contracts/personal-model-providers";
 import {
   runnersSubscriptionUsageContract,
-  type RunnerSubscriptionUsageGuestResult,
   type RunnerSubscriptionUsageHostObservation,
 } from "@okouai/api-contracts/contracts/runners";
 import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
@@ -138,17 +137,14 @@ async function setFeatureSwitches(
   );
 }
 
-function makeMatchedPair(options: {
+function makeHostObservation(options: {
   readonly baseMs: number;
   readonly planType?: string;
   readonly fiveHourUsed?: number;
   readonly weeklyUsed?: number;
   readonly balance?: number;
   readonly availableCount?: number;
-}): {
-  readonly guestResult: RunnerSubscriptionUsageGuestResult;
-  readonly hostObservation: RunnerSubscriptionUsageHostObservation;
-} {
+}): RunnerSubscriptionUsageHostObservation {
   const planType = options.planType ?? "pro";
   const fiveHourUsed = options.fiveHourUsed ?? 45;
   const weeklyUsed = options.weeklyUsed ?? 30;
@@ -160,61 +156,27 @@ function makeMatchedPair(options: {
   );
 
   return {
-    guestResult: {
-      provider: "codex",
-      status: "ok",
-      snapshot: {
-        planType,
-        usage: {
-          fiveHour: {
-            usedPercent: fiveHourUsed,
-            remainingPercent: 100 - fiveHourUsed,
-            resetAt: new Date(fiveHourResetSec * 1000).toISOString(),
-            windowSeconds: FIVE_HOURS,
-          },
-          weekly: {
-            usedPercent: weeklyUsed,
-            remainingPercent: 100 - weeklyUsed,
-            resetAt: new Date(weeklyResetSec * 1000).toISOString(),
-            windowSeconds: WEEK,
-          },
-        },
-        credits: {
-          balance,
-          unlimited: false,
-        },
-        resetCredits: {
-          availableCount,
-          nextExpiresAt: null,
-          detailsStatus: "excluded",
-        },
+    observedAtMs: options.baseMs,
+    httpStatus: 200,
+    body: {
+      planType,
+      primaryWindow: {
+        usedPercent: fiveHourUsed,
+        limitWindowSeconds: FIVE_HOURS,
+        resetAtEpochSeconds: fiveHourResetSec,
+        resetAfterSeconds: 3600,
       },
-      failure: null,
-    },
-    hostObservation: {
-      observedAtMs: options.baseMs,
-      httpStatus: 200,
-      bodyVerified: true,
-      body: {
-        planType,
-        primaryWindow: {
-          usedPercent: fiveHourUsed,
-          limitWindowSeconds: FIVE_HOURS,
-          resetAtEpochSeconds: fiveHourResetSec,
-          resetAfterSeconds: 3600,
-        },
-        secondaryWindow: {
-          usedPercent: weeklyUsed,
-          limitWindowSeconds: WEEK,
-          resetAtEpochSeconds: weeklyResetSec,
-          resetAfterSeconds: 3 * 24 * 3600,
-        },
-        credits: {
-          unlimited: false,
-          balance,
-        },
-        resetCreditsAvailableCount: availableCount,
+      secondaryWindow: {
+        usedPercent: weeklyUsed,
+        limitWindowSeconds: WEEK,
+        resetAtEpochSeconds: weeklyResetSec,
+        resetAfterSeconds: 3 * 24 * 3600,
       },
+      credits: {
+        unlimited: false,
+        balance,
+      },
+      resetCreditsAvailableCount: availableCount,
     },
   };
 }
@@ -378,7 +340,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
       if (claimA.body.action !== "collect") {
         throw new Error("Expected collect action");
       }
-      const pair = makeMatchedPair({
+      const hostObservation = makeHostObservation({
         baseMs: now(),
         planType: "plus",
         fiveHourUsed: 33,
@@ -392,8 +354,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
             providerType: "codex-oauth-token",
             accountId: accountA.providerId,
             outcome: "collected",
-            guestResult: pair.guestResult,
-            hostObservation: pair.hostObservation,
+            hostObservation,
           },
         }),
         [200],
@@ -519,8 +480,8 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
         reason: "in_progress",
       });
 
-      // Run 1 publishes corroborated usage.
-      const pair = makeMatchedPair({
+      // Run 1 publishes host-observed usage.
+      const hostObservation = makeHostObservation({
         baseMs: now(),
         planType: "pro",
         fiveHourUsed: 45,
@@ -537,8 +498,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
             providerType: "codex-oauth-token",
             accountId: account.providerId,
             outcome: "collected",
-            guestResult: pair.guestResult,
-            hostObservation: pair.hostObservation,
+            hostObservation,
           },
         }),
         [200],
@@ -601,7 +561,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
   );
 
   it(
-    "enforces MITM corroboration, display-only preservation, host-only 401 cooldown, and reset-credit expiry preservation vs zero clear",
+    "enforces host-MITM-only publication, fail-closed missing body, host-only 401 cooldown, and reset-credit expiry preservation vs zero clear",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const start = Date.UTC(2030, 6, 3, 10, 0, 0);
@@ -612,16 +572,18 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
       });
 
       const initialExpiryIso = new Date(start + 7_200_000).toISOString();
+      let directAvailable = true;
       server.use(
         http.get(DIRECT_USAGE_URL, () => {
+          if (!directAvailable) {
+            return new HttpResponse(null, { status: 503 });
+          }
           return HttpResponse.json({
             plan_type: "team",
             rate_limit: {
               primary_window: {
                 used_percent: 10,
                 limit_window_seconds: FIVE_HOURS,
-                // Expires after 2 minutes so the display-only step runs while
-                // the seeded credit/reset-credit metadata is still within TTL.
                 reset_at: Math.floor((start + 120_000) / 1000),
               },
             },
@@ -630,6 +592,9 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
           });
         }),
         http.get(DIRECT_DETAILS_URL, () => {
+          if (!directAvailable) {
+            return new HttpResponse(null, { status: 503 });
+          }
           return HttpResponse.json({
             credits: [{ status: "available", expires_at: initialExpiryIso }],
           });
@@ -641,7 +606,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
         authMethod: "auth_json",
         secrets: {
           CODEX_AUTH_JSON: makeCodexAuthJson({
-            accountId: "ws-corroboration",
+            accountId: "ws-host-only",
           }),
         },
       });
@@ -663,12 +628,13 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
       );
 
       const launched = await chat.sendAndLaunch(actor, {
-        prompt: "Corroboration run",
+        prompt: "Host observation run",
         model: "gpt-6-sol",
       });
       const execution = await runsApi.executionInput(launched.runId);
       tokens.set(launched.runId, execution.sandboxToken);
       const subApi = app()(runnersSubscriptionUsageContract);
+      directAvailable = false;
 
       async function claimFresh(atMs: number) {
         mockNow(atMs);
@@ -690,10 +656,9 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
         return res.body.readId;
       }
 
-      // 1. Missing host observation fails closed.
+      // 1. Missing host observation fails closed without writing cache.
       let t = start + 121_000;
       const readMissing = await claimFresh(t);
-      const pair1 = makeMatchedPair({ baseMs: t, fiveHourUsed: 80 });
       const missingRes = await accept(
         subApi.publish({
           headers: officialRunnerHeaders(),
@@ -703,116 +668,64 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
             providerType: "codex-oauth-token",
             accountId: account.providerId,
             outcome: "collected",
-            guestResult: pair1.guestResult,
             hostObservation: null,
           },
         }),
         [200],
       );
       expect(missingRes.body.published).toBeFalsy();
-      expect(missingRes.body.reason).toBe("missing_corroboration");
+      expect(missingRes.body.reason).toBe("missing_observation");
 
-      // 2. Forged guest window vs MITM body is rejected.
+      // 2. HTTP 200 without verified body fails closed (no display-only write)
+      //    and preserves seeded plan/credits/resetCredits untouched.
       t += 61_000;
-      const readForged = await claimFresh(t);
-      const forgedPair = makeMatchedPair({ baseMs: t, fiveHourUsed: 85 });
-      const forgedGuest: RunnerSubscriptionUsageGuestResult = {
-        ...forgedPair.guestResult,
-        snapshot: {
-          ...forgedPair.guestResult.snapshot!,
-          usage: {
-            ...forgedPair.guestResult.snapshot!.usage!,
-            fiveHour: {
-              ...forgedPair.guestResult.snapshot!.usage!.fiveHour!,
-              usedPercent: 0,
-              remainingPercent: 100,
-            },
-          },
-        },
-      };
-      const forgedRes = await accept(
+      const readUnverified = await claimFresh(t);
+      const unverifiedRes = await accept(
         subApi.publish({
           headers: officialRunnerHeaders(),
           params: { runId: launched.runId },
           body: {
-            readId: readForged,
+            readId: readUnverified,
             providerType: "codex-oauth-token",
             accountId: account.providerId,
             outcome: "collected",
-            guestResult: forgedGuest,
-            hostObservation: forgedPair.hostObservation,
-          },
-        }),
-        [200],
-      );
-      expect(forgedRes.body.published).toBeFalsy();
-      expect(forgedRes.body.reason).toBe("forged_mismatch");
-
-      // 3. bodyVerified=false updates display windows while preserving durable plan/credits/resetCredits.
-      t += 61_000;
-      const readDisplayOnly = await claimFresh(t);
-      const displayPair = makeMatchedPair({
-        baseMs: t,
-        planType: "free",
-        fiveHourUsed: 55,
-        balance: 0,
-        availableCount: 0,
-      });
-      const displayRes = await accept(
-        subApi.publish({
-          headers: officialRunnerHeaders(),
-          params: { runId: launched.runId },
-          body: {
-            readId: readDisplayOnly,
-            providerType: "codex-oauth-token",
-            accountId: account.providerId,
-            outcome: "collected",
-            guestResult: displayPair.guestResult,
             hostObservation: {
               observedAtMs: t,
               httpStatus: 200,
-              bodyVerified: false,
             },
           },
         }),
         [200],
       );
-      expect(displayRes.body.published).toBeTruthy();
-      expect(displayRes.body.reason).toBe("published_display_only");
+      expect(unverifiedRes.body.published).toBeFalsy();
+      expect(unverifiedRes.body.reason).toBe("missing_observation");
 
       mocks.clerk.session(actor.userId, actor.orgId, "org:admin");
-      const afterDisplay = await accept(
+      const afterUnverified = await accept(
         app()(thirdPartySubscriptionsMainContract).list({
           headers: userHeaders,
         }),
         [200],
       );
-      const subAfterDisplay = afterDisplay.body.subscriptions.find((sub) => {
-        return sub.id === account.providerId;
-      });
-      expect(subAfterDisplay?.subscriptionUsage?.fiveHour?.usedPercent).toBe(
-        55,
+      const subAfterUnverified = afterUnverified.body.subscriptions.find(
+        (sub) => {
+          return sub.id === account.providerId;
+        },
       );
-      // Durable fields preserved!
-      expect(subAfterDisplay?.planType).toBe("team");
-      expect(subAfterDisplay?.subscriptionCredits).toStrictEqual({
+      expect(subAfterUnverified?.planType).toBe("team");
+      expect(subAfterUnverified?.subscriptionCredits).toStrictEqual({
         balance: 25,
         unlimited: false,
       });
-      expect(subAfterDisplay?.subscriptionResetCredits).toBe(3);
-      expect(subAfterDisplay?.subscriptionResetCreditsNextExpiresAt).toBe(
+      expect(subAfterUnverified?.subscriptionResetCredits).toBe(3);
+      expect(subAfterUnverified?.subscriptionResetCreditsNextExpiresAt).toBe(
         initialExpiryIso,
       );
 
-      // 4. Corroborated bodyVerified=true with excluded reset-credit details & availableCount>0 preserves future expiry.
-      t += FIVE_MINUTES_MS + 1000;
+      // 3. Host-observed body with availableCount>0 updates windows/plan/credits
+      //    while preserving live future reset-credit expiry.
+      t += 61_000;
       const readPreserve = await claimFresh(t);
-      const preservePair = makeMatchedPair({
-        baseMs: t,
-        planType: "pro",
-        fiveHourUsed: 65,
-        availableCount: 2,
-      });
       const preserveRes = await accept(
         subApi.publish({
           headers: officialRunnerHeaders(),
@@ -822,13 +735,18 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
             providerType: "codex-oauth-token",
             accountId: account.providerId,
             outcome: "collected",
-            guestResult: preservePair.guestResult,
-            hostObservation: preservePair.hostObservation,
+            hostObservation: makeHostObservation({
+              baseMs: t,
+              planType: "pro",
+              fiveHourUsed: 65,
+              availableCount: 2,
+            }),
           },
         }),
         [200],
       );
       expect(preserveRes.body.published).toBeTruthy();
+      expect(preserveRes.body.reason).toBe("published");
       mocks.clerk.session(actor.userId, actor.orgId, "org:admin");
       const afterPreserve = await accept(
         app()(thirdPartySubscriptionsMainContract).list({
@@ -840,20 +758,17 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
         return sub.id === account.providerId;
       });
       expect(subAfterPreserve?.planType).toBe("pro");
+      expect(subAfterPreserve?.subscriptionUsage?.fiveHour?.usedPercent).toBe(
+        65,
+      );
       expect(subAfterPreserve?.subscriptionResetCredits).toBe(2);
       expect(subAfterPreserve?.subscriptionResetCreditsNextExpiresAt).toBe(
         initialExpiryIso,
       );
 
-      // 5. Corroborated availableCount === 0 clears stale reset-credit expiry.
+      // 4. Host-observed availableCount === 0 clears stale reset-credit expiry.
       t += FIVE_MINUTES_MS + 1000;
       const readZero = await claimFresh(t);
-      const zeroPair = makeMatchedPair({
-        baseMs: t,
-        planType: "pro",
-        fiveHourUsed: 75,
-        availableCount: 0,
-      });
       const zeroRes = await accept(
         subApi.publish({
           headers: officialRunnerHeaders(),
@@ -863,8 +778,12 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
             providerType: "codex-oauth-token",
             accountId: account.providerId,
             outcome: "collected",
-            guestResult: zeroPair.guestResult,
-            hostObservation: zeroPair.hostObservation,
+            hostObservation: makeHostObservation({
+              baseMs: t,
+              planType: "pro",
+              fiveHourUsed: 75,
+              availableCount: 0,
+            }),
           },
         }),
         [200],
@@ -883,36 +802,29 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
       expect(subAfterZero?.subscriptionResetCredits).toBe(0);
       expect(subAfterZero?.subscriptionResetCreditsNextExpiresAt).toBeNull();
 
-      // 6. Guest-only 401 without host-observed 401 does NOT enter auth cooldown.
+      // 5. Failed outcome without host-observed 401 does NOT enter auth cooldown.
       t += FIVE_MINUTES_MS + 1000;
-      const readGuest401 = await claimFresh(t);
-      const guest401Res = await accept(
+      const readFailed500 = await claimFresh(t);
+      const failed500Res = await accept(
         subApi.publish({
           headers: officialRunnerHeaders(),
           params: { runId: launched.runId },
           body: {
-            readId: readGuest401,
+            readId: readFailed500,
             providerType: "codex-oauth-token",
             accountId: account.providerId,
             outcome: "failed",
-            guestResult: {
-              provider: "codex",
-              status: "error",
-              snapshot: null,
-              failure: { code: "upstream_auth", upstreamStatus: 401 },
-            },
             hostObservation: {
               observedAtMs: t,
               httpStatus: 500,
-              bodyVerified: false,
             },
           },
         }),
         [200],
       );
-      expect(guest401Res.body.reason).toBe("failed");
+      expect(failed500Res.body.reason).toBe("failed");
 
-      // 7. Host-observed 401 enters auth cooldown.
+      // 6. Host-observed 401 enters auth cooldown.
       t += 61_000;
       const readHost401 = await claimFresh(t);
       const host401Res = await accept(
@@ -924,16 +836,9 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
             providerType: "codex-oauth-token",
             accountId: account.providerId,
             outcome: "failed",
-            guestResult: {
-              provider: "codex",
-              status: "error",
-              snapshot: null,
-              failure: { code: "upstream_auth", upstreamStatus: 401 },
-            },
             hostObservation: {
               observedAtMs: t,
               httpStatus: 401,
-              bodyVerified: false,
             },
           },
         }),
@@ -1155,7 +1060,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
         }),
         [200, 201],
       );
-      const staleGrantPair = makeMatchedPair({
+      const staleGrantObservation = makeHostObservation({
         baseMs: now(),
         fiveHourUsed: 90,
       });
@@ -1168,8 +1073,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
             providerType: "codex-oauth-token",
             accountId: account.providerId,
             outcome: "collected",
-            guestResult: staleGrantPair.guestResult,
-            hostObservation: staleGrantPair.hostObservation,
+            hostObservation: staleGrantObservation,
           },
         }),
         [200],
@@ -1326,7 +1230,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
       );
       tokens.delete(launched.runId);
 
-      const postEndPair = makeMatchedPair({
+      const postEndObservation = makeHostObservation({
         baseMs: now(),
         fiveHourUsed: 100,
       });
@@ -1347,8 +1251,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
                   providerType: "codex-oauth-token",
                   accountId: account.providerId,
                   outcome: "collected",
-                  guestResult: postEndPair.guestResult,
-                  hostObservation: postEndPair.hostObservation,
+                  hostObservation: postEndObservation,
                 },
         }),
         [200],
@@ -1377,7 +1280,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
   );
 
   it(
-    "preserves fresh omitted credits/reset-credits on verified metadata-only sandbox publishes without tearing expiry",
+    "updates credits/reset-credits and preserves live expiry on metadata-only host observations without advancing quota freshness",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const start = Date.UTC(2030, 6, 5, 10, 0, 0);
@@ -1421,7 +1324,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
         type: "codex-oauth-token",
         authMethod: "auth_json",
         secrets: {
-          CODEX_AUTH_JSON: makeCodexAuthJson({ accountId: "ws-meta-partial" }),
+          CODEX_AUTH_JSON: makeCodexAuthJson({ accountId: "ws-meta-only" }),
         },
       });
       mocks.clerk.session(actor.userId, actor.orgId, "org:admin");
@@ -1442,15 +1345,12 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
       });
 
       const launched = await chat.sendAndLaunch(actor, {
-        prompt: "Metadata-only partial credits run",
+        prompt: "Metadata-only host observation run",
         model: "gpt-6-sol",
       });
       const execution = await runsApi.executionInput(launched.runId);
       tokens.set(launched.runId, execution.sandboxToken);
       const subApi = app()(runnersSubscriptionUsageContract);
-
-      // Disable direct upstream so subsequent list reads observe persisted
-      // sandbox cache without overwriting it.
       directAvailable = false;
 
       async function claimAndPublishMetadataOnly(
@@ -1488,28 +1388,9 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
               providerType: "codex-oauth-token",
               accountId: account.providerId,
               outcome: "collected",
-              guestResult: {
-                provider: "codex",
-                status: "ok",
-                snapshot: {
-                  planType: "pro",
-                  usage: null,
-                  credits: fields.credits,
-                  resetCredits:
-                    fields.availableCount === null
-                      ? null
-                      : {
-                          availableCount: fields.availableCount,
-                          nextExpiresAt: null,
-                          detailsStatus: "excluded",
-                        },
-                },
-                failure: null,
-              },
               hostObservation: {
                 observedAtMs: atMs,
                 httpStatus: 200,
-                bodyVerified: true,
                 body: {
                   planType: "pro",
                   primaryWindow: null,
@@ -1535,52 +1416,48 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
         });
       }
 
-      // 1. Credits present, resetCredits omitted within TTL: preserves fresh
-      //    resetCredits (3) and its live expiry without tearing them apart.
-      const afterCreditsOnly = await claimAndPublishMetadataOnly(
-        start + 121_000,
-        {
-          credits: { unlimited: false, balance: 18.5 },
-          availableCount: null,
-        },
-      );
-      expect(afterCreditsOnly).toMatchObject({
-        subscriptionCredits: { unlimited: false, balance: 18.5 },
-        subscriptionResetCredits: 3,
-        subscriptionResetCreditsNextExpiresAt: futureExpiry,
+      // 1. Metadata-only publish with credits + resetCredits > 0 updates both
+      //    and preserves live future expiry without advancing quota freshness.
+      const afterMeta = await claimAndPublishMetadataOnly(start + 121_000, {
+        credits: { unlimited: false, balance: 18.5 },
+        availableCount: 1,
       });
-
-      // 2. ResetCredits present, credits omitted within TTL: preserves fresh
-      //    subscriptionCredits (18.5) and live expiry.
-      const afterResetOnly = await claimAndPublishMetadataOnly(
-        start + 182_000,
-        {
-          credits: null,
-          availableCount: 1,
-        },
-      );
-      expect(afterResetOnly).toMatchObject({
+      expect(afterMeta).toMatchObject({
         subscriptionCredits: { unlimited: false, balance: 18.5 },
         subscriptionResetCredits: 1,
         subscriptionResetCreditsNextExpiresAt: futureExpiry,
       });
 
-      // 3. Once prior metadata is stale (> 5m), omitted resetCredits is not
-      //    carried and expiry is not orphaned alongside an absent count.
-      const afterStaleCreditsOnly = await claimAndPublishMetadataOnly(
+      // 2. Plan-only metadata publish within TTL preserves fresh prior credits
+      //    and reset-credit count/expiry (matching direct Codex reads).
+      const afterPlanOnly = await claimAndPublishMetadataOnly(start + 182_000, {
+        credits: null,
+        availableCount: null,
+      });
+      expect(afterPlanOnly).toMatchObject({
+        subscriptionCredits: { unlimited: false, balance: 18.5 },
+        subscriptionResetCredits: 1,
+        subscriptionResetCreditsNextExpiresAt: futureExpiry,
+      });
+
+      // 3. Explicit absent resetCredits alongside fresh credits clears resetCredits
+      //    and expiry instead of orphaning an expiry with no count.
+      const afterCreditsWithoutReset = await claimAndPublishMetadataOnly(
         start + 182_000 + FIVE_MINUTES_MS + 1000,
         {
           credits: { unlimited: false, balance: 15 },
           availableCount: null,
         },
       );
-      expect(afterStaleCreditsOnly?.subscriptionCredits).toStrictEqual({
+      expect(afterCreditsWithoutReset?.subscriptionCredits).toStrictEqual({
         unlimited: false,
         balance: 15,
       });
-      expect(afterStaleCreditsOnly?.subscriptionResetCredits).toBeUndefined();
       expect(
-        afterStaleCreditsOnly?.subscriptionResetCreditsNextExpiresAt,
+        afterCreditsWithoutReset?.subscriptionResetCredits,
+      ).toBeUndefined();
+      expect(
+        afterCreditsWithoutReset?.subscriptionResetCreditsNextExpiresAt,
       ).toBeNull();
     },
   );

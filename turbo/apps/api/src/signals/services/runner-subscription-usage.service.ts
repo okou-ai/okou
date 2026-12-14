@@ -4,9 +4,6 @@ import type {
   RunnerSubscriptionUsageClaimResponse,
   RunnerSubscriptionUsageCorroboratedBody,
   RunnerSubscriptionUsageCorroboratedWindow,
-  RunnerSubscriptionUsageGuestResult,
-  RunnerSubscriptionUsageGuestSnapshot,
-  RunnerSubscriptionUsageGuestWindow,
   RunnerSubscriptionUsagePublishRequest,
   RunnerSubscriptionUsagePublishResponse,
 } from "@okouai/api-contracts/contracts/runners";
@@ -42,6 +39,8 @@ import {
   codexResetWindow,
   codexWindowPeriod,
   FIVE_HOUR_SECONDS,
+  providerUsageWindow,
+  selectLiveWindow,
   WEEK_SECONDS,
 } from "./subscription-usage-windows";
 
@@ -58,12 +57,6 @@ const SANDBOX_COLLECT_TIMEOUT_MS = 20_000;
 const FAILED_PUBLISH_RETRY_DELAY_MS = 60_000;
 const MIN_NEXT_CHECK_DELAY_MS = 1000;
 const TELEMETRY_WINDOW_MS = 60_000;
-
-const USED_PERCENT_TOLERANCE = 0.5;
-const PERCENT_SUM_TOLERANCE = 0.05;
-const ABSOLUTE_RESET_TOLERANCE_MS = 2000;
-const RELATIVE_RESET_TOLERANCE_MS = 30_000;
-const CREDIT_BALANCE_TOLERANCE = 1e-6;
 const MAX_RFC3339_EPOCH_SECONDS = 253_402_300_799;
 
 type AccountRow = typeof modelProviderAccounts.$inferSelect;
@@ -78,12 +71,9 @@ const telemetry = singleton(() => {
       claimSkipInProgress: 0,
       claimStop: 0,
       publishVerified: 0,
-      publishDisplayOnly: 0,
       publishCancelled: 0,
       publishAuthRejected: 0,
-      publishForgedMismatch: 0,
-      publishMissingCorroboration: 0,
-      publishInvalidGuestResult: 0,
+      publishMissingObservation: 0,
       publishFailed: 0,
       publishClaimNotOwned: 0,
     },
@@ -406,280 +396,70 @@ export const claimRunnerSubscriptionUsage$ = command(
   },
 );
 
-interface ValidatedGuestWindow {
-  readonly metadata: SubscriptionUsageWindowMetadata;
-  readonly resetAtMs: number | null;
-}
-
-function validateGuestWindow(
-  window: RunnerSubscriptionUsageGuestWindow | null,
-):
-  | { readonly ok: true; readonly value: ValidatedGuestWindow | null }
-  | { readonly ok: false } {
-  if (window === null) {
-    return { ok: true, value: null };
-  }
-  if (window.usedPercent === null && window.resetAt === null) {
-    return { ok: false };
-  }
-  if (
-    window.usedPercent !== null &&
-    window.remainingPercent !== null &&
-    Math.abs(window.usedPercent + window.remainingPercent - 100) >
-      PERCENT_SUM_TOLERANCE
-  ) {
-    return { ok: false };
-  }
-  if ((window.usedPercent === null) !== (window.remainingPercent === null)) {
-    return { ok: false };
-  }
-  let resetAt: Date | null = null;
-  let resetAtMs: number | null = null;
-  if (window.resetAt !== null) {
-    const parsedMs = Date.parse(window.resetAt);
-    if (!Number.isFinite(parsedMs)) {
-      return { ok: false };
-    }
-    resetAt = new Date(parsedMs);
-    resetAtMs = parsedMs;
-  }
-  return {
-    ok: true,
-    value: {
-      metadata: {
-        usedPercent: window.usedPercent,
-        remainingPercent: window.remainingPercent,
-        resetAt,
-        windowSeconds: window.windowSeconds,
-      },
-      resetAtMs,
-    },
-  };
-}
-
-interface ValidatedGuestSnapshot {
-  readonly snapshot: RunnerSubscriptionUsageGuestSnapshot;
-  readonly fiveHour: ValidatedGuestWindow | null;
-  readonly weekly: ValidatedGuestWindow | null;
-}
-
-function validateGuestResult(
-  guestResult: RunnerSubscriptionUsageGuestResult | null | undefined,
-): ValidatedGuestSnapshot | null {
-  if (
-    !guestResult ||
-    guestResult.provider !== "codex" ||
-    guestResult.status !== "ok" ||
-    guestResult.snapshot === null ||
-    guestResult.failure !== null
-  ) {
-    return null;
-  }
-  const { snapshot } = guestResult;
-  // Running sandboxes always exclude reset-credit details; never accept a
-  // guest claiming it fetched expiry details or supplying nextExpiresAt.
-  if (
-    snapshot.resetCredits &&
-    (snapshot.resetCredits.detailsStatus === "fetched" ||
-      snapshot.resetCredits.nextExpiresAt !== null)
-  ) {
-    return null;
-  }
-  const fiveHour = validateGuestWindow(snapshot.usage?.fiveHour ?? null);
-  const weekly = validateGuestWindow(snapshot.usage?.weekly ?? null);
-  if (!fiveHour.ok || !weekly.ok) {
-    return null;
-  }
-  return {
-    snapshot,
-    fiveHour: fiveHour.value,
-    weekly: weekly.value,
-  };
-}
-
-interface CorroboratedSlotWindow {
-  readonly usedPercent: number | null;
-  readonly windowSeconds: number | null;
-  readonly resetAtMs: number | null;
-  readonly resetAtIsRelative: boolean;
-}
-
-function normalizeCorroboratedWindow(
+function parseHostWindow(
   raw: RunnerSubscriptionUsageCorroboratedWindow | null | undefined,
   observedAtMs: number,
-): CorroboratedSlotWindow | null {
+): SubscriptionUsageWindowMetadata | null {
   if (!raw) {
     return null;
   }
-  const usedPercent =
-    typeof raw.usedPercent === "number" && Number.isFinite(raw.usedPercent)
-      ? Math.min(100, Math.max(0, raw.usedPercent))
-      : null;
-  let resetAtMs: number | null = null;
-  let resetAtIsRelative = false;
+  let resetAt: Date | null = null;
   if (
     typeof raw.resetAtEpochSeconds === "number" &&
     Number.isFinite(raw.resetAtEpochSeconds) &&
     raw.resetAtEpochSeconds >= 0 &&
     raw.resetAtEpochSeconds <= MAX_RFC3339_EPOCH_SECONDS
   ) {
-    resetAtMs = Math.trunc(raw.resetAtEpochSeconds) * 1000;
+    resetAt = new Date(Math.trunc(raw.resetAtEpochSeconds) * 1000);
   } else if (
     typeof raw.resetAfterSeconds === "number" &&
     Number.isFinite(raw.resetAfterSeconds) &&
     raw.resetAfterSeconds >= 0
   ) {
-    resetAtMs = observedAtMs + Math.trunc(raw.resetAfterSeconds) * 1000;
-    resetAtIsRelative = true;
-  }
-  if (usedPercent === null && resetAtMs === null) {
-    return null;
-  }
-  const windowSeconds =
-    typeof raw.limitWindowSeconds === "number" &&
-    Number.isFinite(raw.limitWindowSeconds) &&
-    raw.limitWindowSeconds > 0
-      ? Math.trunc(raw.limitWindowSeconds)
-      : null;
-  return {
-    usedPercent,
-    windowSeconds,
-    resetAtMs,
-    resetAtIsRelative,
-  };
-}
-
-function windowDurationMatchesSlot(
-  windowSeconds: number | null,
-  targetSeconds: number,
-): boolean {
-  if (windowSeconds === null) {
-    return false;
-  }
-  if (windowSeconds === targetSeconds) {
-    return true;
-  }
-  return (
-    windowSeconds % 60 !== 0 &&
-    Math.trunc(windowSeconds / 60) * 60 === targetSeconds
-  );
-}
-
-function selectCorroboratedSlot(
-  targetSeconds: number,
-  positional: CorroboratedSlotWindow | null,
-  primary: CorroboratedSlotWindow | null,
-  secondary: CorroboratedSlotWindow | null,
-  observedAtMs: number,
-): CorroboratedSlotWindow | null {
-  const candidates: CorroboratedSlotWindow[] = [];
-  for (const candidate of [primary, secondary]) {
+    const resetMs = observedAtMs + Math.trunc(raw.resetAfterSeconds) * 1000;
     if (
-      candidate &&
-      windowDurationMatchesSlot(candidate.windowSeconds, targetSeconds)
+      Number.isFinite(resetMs) &&
+      resetMs <= MAX_RFC3339_EPOCH_SECONDS * 1000
     ) {
-      candidates.push(candidate);
+      resetAt = new Date(resetMs);
     }
   }
-  if (
-    candidates.length === 0 &&
-    positional &&
-    !windowDurationMatchesSlot(positional.windowSeconds, FIVE_HOUR_SECONDS) &&
-    !windowDurationMatchesSlot(positional.windowSeconds, WEEK_SECONDS)
-  ) {
-    candidates.push(positional);
+  return providerUsageWindow({
+    usedPercent: raw.usedPercent,
+    resetAt,
+    windowSeconds: raw.limitWindowSeconds,
+  });
+}
+
+function usageFromHostWindows(
+  primary: SubscriptionUsageWindowMetadata | null,
+  secondary: SubscriptionUsageWindowMetadata | null,
+  nowMs: number,
+): SubscriptionUsageMetadata | null {
+  function forPeriod(
+    seconds: number,
+    positional: SubscriptionUsageWindowMetadata | null,
+  ): SubscriptionUsageWindowMetadata | null {
+    const candidates = [primary, secondary].filter(
+      (window): window is SubscriptionUsageWindowMetadata => {
+        return window !== null && window.windowSeconds === seconds;
+      },
+    );
+    if (
+      positional &&
+      positional.windowSeconds !== FIVE_HOUR_SECONDS &&
+      positional.windowSeconds !== WEEK_SECONDS
+    ) {
+      candidates.push(positional);
+    }
+    return selectLiveWindow(candidates, nowMs);
   }
-  if (candidates.length === 0) {
+  const fiveHour = forPeriod(FIVE_HOUR_SECONDS, primary);
+  const weekly = forPeriod(WEEK_SECONDS, secondary);
+  if (!fiveHour && !weekly) {
     return null;
   }
-  const isLive = (c: CorroboratedSlotWindow) => {
-    return c.resetAtMs === null || c.resetAtMs > observedAtMs;
-  };
-  const hasPercent = (c: CorroboratedSlotWindow) => {
-    return c.usedPercent !== null;
-  };
-  return (
-    candidates.find((c) => {
-      return isLive(c) && hasPercent(c);
-    }) ??
-    candidates.find(isLive) ??
-    candidates.find(hasPercent) ??
-    candidates[0] ??
-    null
-  );
-}
-
-function usedPercentCorroborates(
-  guestUsed: number | null,
-  hostUsed: number | null,
-): boolean {
-  if ((guestUsed === null) !== (hostUsed === null)) {
-    return false;
-  }
-  if (guestUsed === null || hostUsed === null) {
-    return true;
-  }
-  return Math.abs(guestUsed - hostUsed) <= USED_PERCENT_TOLERANCE;
-}
-
-function windowSecondsCorroborates(
-  guestSeconds: number | null,
-  hostSeconds: number | null,
-): boolean {
-  if ((guestSeconds === null) !== (hostSeconds === null)) {
-    return false;
-  }
-  if (
-    guestSeconds === null ||
-    hostSeconds === null ||
-    guestSeconds === hostSeconds
-  ) {
-    return true;
-  }
-  return hostSeconds % 60 !== 0 && Math.abs(guestSeconds - hostSeconds) < 60;
-}
-
-function resetAtCorroborates(
-  guestResetMs: number | null,
-  host: CorroboratedSlotWindow,
-): boolean {
-  const hostResetMs = host.resetAtMs;
-  if ((guestResetMs === null) !== (hostResetMs === null)) {
-    return false;
-  }
-  if (guestResetMs === null || hostResetMs === null) {
-    return true;
-  }
-  const tolerance = host.resetAtIsRelative
-    ? RELATIVE_RESET_TOLERANCE_MS
-    : ABSOLUTE_RESET_TOLERANCE_MS;
-  return Math.abs(guestResetMs - hostResetMs) <= tolerance;
-}
-
-function windowsCorroborate(
-  guest: ValidatedGuestWindow | null,
-  host: CorroboratedSlotWindow | null,
-  observedAtMs: number,
-): boolean {
-  if (guest === null) {
-    // Reject if the guest suppressed a live measured window observed by MITM.
-    const hostHasLiveMeasuredWindow =
-      host !== null &&
-      host.usedPercent !== null &&
-      (host.resetAtMs === null || host.resetAtMs > observedAtMs);
-    return !hostHasLiveMeasuredWindow;
-  }
-  if (host === null) {
-    return false;
-  }
-  return (
-    usedPercentCorroborates(guest.metadata.usedPercent, host.usedPercent) &&
-    windowSecondsCorroborates(
-      guest.metadata.windowSeconds,
-      host.windowSeconds,
-    ) &&
-    resetAtCorroborates(guest.resetAtMs, host)
-  );
+  return { fiveHour, weekly };
 }
 
 function normalizePlanType(value: string | null | undefined): string | null {
@@ -690,165 +470,63 @@ function normalizePlanType(value: string | null | undefined): string | null {
   return trimmed;
 }
 
-function planTypeCorroborates(
-  hostPlanType: string | null,
-  guestPlanType: string | null,
-): boolean {
-  return (
-    hostPlanType === null ||
-    guestPlanType === null ||
-    hostPlanType.toLowerCase() === guestPlanType.toLowerCase()
-  );
-}
-
-type CorroboratedCredits = NonNullable<
-  RunnerSubscriptionUsageCorroboratedBody["credits"]
->;
-
-function creditsCorroborate(
-  hostCredits: CorroboratedCredits | null,
-  guestCredits: ValidatedGuestSnapshot["snapshot"]["credits"],
-): boolean {
-  if (hostCredits === null || guestCredits === null) {
-    return true;
-  }
-  if (hostCredits.unlimited !== guestCredits.unlimited) {
-    return false;
-  }
-  if ((hostCredits.balance === null) !== (guestCredits.balance === null)) {
-    return false;
-  }
-  if (hostCredits.balance === null || guestCredits.balance === null) {
-    return true;
-  }
-  return (
-    Math.abs(hostCredits.balance - guestCredits.balance) <=
-    CREDIT_BALANCE_TOLERANCE
-  );
-}
-
-function resetCreditsCorroborate(
-  hostCount: number | null,
-  guestCount: number | null,
-): boolean {
-  return hostCount === null || guestCount === null || hostCount === guestCount;
-}
-
 function hasMeasuredQuotaWindows(
-  fiveHour: SubscriptionUsageWindowMetadata | null,
-  weekly: SubscriptionUsageWindowMetadata | null,
+  usage: SubscriptionUsageMetadata | null,
 ): boolean {
+  if (!usage) {
+    return false;
+  }
   const hasFiveHour =
-    fiveHour !== null &&
-    (fiveHour.usedPercent !== null || fiveHour.remainingPercent !== null);
+    usage.fiveHour !== null &&
+    (usage.fiveHour.usedPercent !== null ||
+      usage.fiveHour.remainingPercent !== null);
   const hasWeekly =
-    weekly !== null &&
-    (weekly.usedPercent !== null || weekly.remainingPercent !== null);
+    usage.weekly !== null &&
+    (usage.weekly.usedPercent !== null ||
+      usage.weekly.remainingPercent !== null);
   return hasFiveHour || hasWeekly;
 }
 
-function buildCorroboratedSnapshot(args: {
-  readonly hostPlanType: string | null;
-  readonly hostCredits: CorroboratedCredits | null;
-  readonly hostResetCreditsCount: number | null;
-  readonly fiveHour: SubscriptionUsageWindowMetadata | null;
-  readonly weekly: SubscriptionUsageWindowMetadata | null;
-}): ModelProviderSubscriptionUsageCache {
-  const resetWindow = codexResetWindow(args.fiveHour, args.weekly);
-  return {
-    ...(args.hostPlanType !== null ? { planType: args.hostPlanType } : {}),
+interface HostObservedPublishInput {
+  readonly snapshot: ModelProviderSubscriptionUsageCache;
+  readonly usage: SubscriptionUsageMetadata | null;
+  readonly resetCreditsCount: number | null;
+  readonly hasMeasuredQuota: boolean;
+}
+
+function buildHostObservedSnapshot(
+  hostBody: RunnerSubscriptionUsageCorroboratedBody,
+  observedAtMs: number,
+  nowMs: number,
+): HostObservedPublishInput {
+  const primary = parseHostWindow(hostBody.primaryWindow, observedAtMs);
+  const secondary = parseHostWindow(hostBody.secondaryWindow, observedAtMs);
+  const usage = usageFromHostWindows(primary, secondary, nowMs);
+  const planType = normalizePlanType(hostBody.planType);
+  const credits = hostBody.credits ?? null;
+  const resetCreditsCount = hostBody.resetCreditsAvailableCount ?? null;
+  const resetWindow = codexResetWindow(
+    usage?.fiveHour ?? null,
+    usage?.weekly ?? null,
+  );
+  const snapshot: ModelProviderSubscriptionUsageCache = {
+    planType,
     ...(resetWindow
       ? {
           subscriptionResetPeriod: codexWindowPeriod(resetWindow.windowSeconds),
           subscriptionNextResetAt: resetWindow.resetAt?.toISOString() ?? null,
         }
       : {}),
-    ...(args.hostCredits !== null
-      ? {
-          subscriptionCredits: {
-            balance: args.hostCredits.balance,
-            unlimited: args.hostCredits.unlimited,
-          },
-        }
-      : {}),
-    ...(args.hostResetCreditsCount !== null
-      ? { subscriptionResetCredits: args.hostResetCreditsCount }
-      : {}),
+    subscriptionCredits: credits
+      ? { balance: credits.balance, unlimited: credits.unlimited }
+      : null,
+    subscriptionResetCredits: resetCreditsCount,
   };
-}
-
-interface CorroboratedPublishInput {
-  readonly snapshot: ModelProviderSubscriptionUsageCache;
-  readonly usage: SubscriptionUsageMetadata | null;
-  readonly corroboratedResetCreditsCount: number | null;
-  readonly hasMeasuredQuota: boolean;
-}
-
-function corroborateVerifiedBody(
-  guest: ValidatedGuestSnapshot,
-  hostBody: RunnerSubscriptionUsageCorroboratedBody,
-  observedAtMs: number,
-): CorroboratedPublishInput | null {
-  const primary = normalizeCorroboratedWindow(
-    hostBody.primaryWindow,
-    observedAtMs,
-  );
-  const secondary = normalizeCorroboratedWindow(
-    hostBody.secondaryWindow,
-    observedAtMs,
-  );
-  const hostFiveHour = selectCorroboratedSlot(
-    FIVE_HOUR_SECONDS,
-    primary,
-    primary,
-    secondary,
-    observedAtMs,
-  );
-  const hostWeekly = selectCorroboratedSlot(
-    WEEK_SECONDS,
-    secondary,
-    primary,
-    secondary,
-    observedAtMs,
-  );
-
-  if (
-    !windowsCorroborate(guest.fiveHour, hostFiveHour, observedAtMs) ||
-    !windowsCorroborate(guest.weekly, hostWeekly, observedAtMs)
-  ) {
-    return null;
-  }
-
-  const hostPlanType = normalizePlanType(hostBody.planType);
-  const hostCredits = hostBody.credits ?? null;
-  const hostResetCreditsCount = hostBody.resetCreditsAvailableCount ?? null;
-  if (
-    !planTypeCorroborates(
-      hostPlanType,
-      normalizePlanType(guest.snapshot.planType),
-    ) ||
-    !creditsCorroborate(hostCredits, guest.snapshot.credits) ||
-    !resetCreditsCorroborate(
-      hostResetCreditsCount,
-      guest.snapshot.resetCredits?.availableCount ?? null,
-    )
-  ) {
-    return null;
-  }
-
-  const fiveHour = guest.fiveHour?.metadata ?? null;
-  const weekly = guest.weekly?.metadata ?? null;
   return {
-    snapshot: buildCorroboratedSnapshot({
-      hostPlanType,
-      hostCredits,
-      hostResetCreditsCount,
-      fiveHour,
-      weekly,
-    }),
-    usage: fiveHour || weekly ? { fiveHour, weekly } : null,
-    corroboratedResetCreditsCount: hostResetCreditsCount,
-    hasMeasuredQuota: hasMeasuredQuotaWindows(fiveHour, weekly),
+    snapshot,
+    usage,
+    resetCreditsCount,
+    hasMeasuredQuota: hasMeasuredQuotaWindows(usage),
   };
 }
 
@@ -1056,62 +734,27 @@ const publishVerifiedSnapshot$ = command(
     { set },
     args: {
       readonly owned: OwnedPublishContext;
-      readonly validatedGuest: ValidatedGuestSnapshot;
-      readonly hostObservation: NonNullable<
-        RunnerSubscriptionUsagePublishRequest["hostObservation"]
-      >;
+      readonly hostBody: RunnerSubscriptionUsageCorroboratedBody;
+      readonly observedAtMs: number;
     },
     signal: AbortSignal,
   ): Promise<RunnerSubscriptionUsagePublishResponse> => {
-    const { owned, validatedGuest, hostObservation } = args;
-    if (!hostObservation.body) {
-      return await set(
-        publishFailureOutcome$,
-        {
-          orgId: owned.orgId,
-          userId: owned.userId,
-          account: owned.account,
-          readId: owned.readId,
-          expiresAtMs: owned.expiresAtMs,
-          nowMs: owned.nowMs,
-          reason: "missing_corroboration",
-          counter: "publishMissingCorroboration",
-        },
-        signal,
-      );
-    }
-    const corroborated = corroborateVerifiedBody(
-      validatedGuest,
-      hostObservation.body,
-      hostObservation.observedAtMs,
+    const { owned, hostBody, observedAtMs } = args;
+    const observed = buildHostObservedSnapshot(
+      hostBody,
+      observedAtMs,
+      owned.nowMs,
     );
-    if (!corroborated) {
-      return await set(
-        publishFailureOutcome$,
-        {
-          orgId: owned.orgId,
-          userId: owned.userId,
-          account: owned.account,
-          readId: owned.readId,
-          expiresAtMs: owned.expiresAtMs,
-          nowMs: owned.nowMs,
-          reason: "forged_mismatch",
-          counter: "publishForgedMismatch",
-        },
-        signal,
-      );
-    }
 
     const update = subscriptionCacheUpdate({
       account: owned.account,
       readId: owned.readId,
       nowMs: owned.nowMs,
       observed: {
-        snapshot: corroborated.snapshot,
-        usage: corroborated.usage,
+        snapshot: observed.snapshot,
+        usage: observed.usage,
         startedAtMs: owned.startedAtMs,
         preserveLiveResetCreditExpiry: true,
-        preserveUncorroboratedCredits: true,
       },
     });
     const updated = await set(
@@ -1134,7 +777,7 @@ const publishVerifiedSnapshot$ = command(
         nextCheckAtMs: owned.nowMs + FAILED_PUBLISH_RETRY_DELAY_MS,
       };
     }
-    if (corroborated.corroboratedResetCreditsCount === 0) {
+    if (observed.resetCreditsCount === 0) {
       invalidateCodexResetCreditExpiry(
         { orgId: owned.orgId, userId: owned.userId },
         { binding: owned.account.id },
@@ -1150,87 +793,9 @@ const publishVerifiedSnapshot$ = command(
           owned.nowMs,
         ),
         owned.nowMs,
-        corroborated.hasMeasuredQuota
+        observed.hasMeasuredQuota
           ? MIN_NEXT_CHECK_DELAY_MS
           : FAILED_PUBLISH_RETRY_DELAY_MS,
-      ),
-    };
-  },
-);
-
-const publishDisplayOnlySnapshot$ = command(
-  async (
-    { set },
-    args: {
-      readonly owned: OwnedPublishContext;
-      readonly validatedGuest: ValidatedGuestSnapshot;
-    },
-    signal: AbortSignal,
-  ): Promise<RunnerSubscriptionUsagePublishResponse> => {
-    const { owned, validatedGuest } = args;
-    // HTTP 200 corroborated on exact bound credentials, bodyVerified === false:
-    // update expiring display quota windows only; never touch durable columns
-    // or authoritative credit/reset-credit state.
-    const fiveHour = validatedGuest.fiveHour?.metadata ?? null;
-    const weekly = validatedGuest.weekly?.metadata ?? null;
-    if (!hasMeasuredQuotaWindows(fiveHour, weekly)) {
-      return await set(
-        publishFailureOutcome$,
-        {
-          orgId: owned.orgId,
-          userId: owned.userId,
-          account: owned.account,
-          readId: owned.readId,
-          expiresAtMs: owned.expiresAtMs,
-          nowMs: owned.nowMs,
-          reason: "missing_corroboration",
-          counter: "publishMissingCorroboration",
-        },
-        signal,
-      );
-    }
-
-    const update = subscriptionCacheUpdate({
-      account: owned.account,
-      readId: owned.readId,
-      nowMs: owned.nowMs,
-      observed: {
-        snapshot: {},
-        usage: { fiveHour, weekly },
-        startedAtMs: owned.startedAtMs,
-        displayOnly: true,
-      },
-    });
-    const updated = await set(
-      commitOwnedReadUpdate$,
-      {
-        orgId: owned.orgId,
-        userId: owned.userId,
-        accountId: owned.account.id,
-        readId: owned.readId,
-        expiresAtMs: owned.expiresAtMs,
-        update,
-      },
-      signal,
-    );
-    if (!updated) {
-      recordTelemetry("publishClaimNotOwned");
-      return {
-        published: false,
-        reason: "claim_not_owned",
-        nextCheckAtMs: owned.nowMs + FAILED_PUBLISH_RETRY_DELAY_MS,
-      };
-    }
-    recordTelemetry("publishDisplayOnly");
-    return {
-      published: true,
-      reason: "published_display_only",
-      nextCheckAtMs: clampNextCheckAtMs(
-        nextSubscriptionUsageCheckAtMs(
-          storedSubscription(updated),
-          owned.nowMs,
-        ),
-        owned.nowMs,
       ),
     };
   },
@@ -1269,30 +834,26 @@ const publishCollectedOrFailedOutcome$ = command(
     };
 
     // Only a trusted MITM HTTP 401 observation triggers 60m cooldown and clears
-    // tokenExpiresAt; guest-only 401 claims are treated as ordinary failures.
+    // tokenExpiresAt; failed attempts without host 401 only release the lease.
     if (body.hostObservation?.httpStatus === 401) {
       return await fail("auth_rejected", "publishAuthRejected", true);
     }
     if (body.outcome === "failed") {
       return await fail("failed", "publishFailed");
     }
-    if (body.hostObservation?.httpStatus !== 200) {
-      return await fail("missing_corroboration", "publishMissingCorroboration");
-    }
-    const validatedGuest = validateGuestResult(body.guestResult);
-    if (!validatedGuest) {
-      return await fail("invalid_guest_result", "publishInvalidGuestResult");
-    }
-    if (body.hostObservation.bodyVerified) {
-      return await set(
-        publishVerifiedSnapshot$,
-        { owned, validatedGuest, hostObservation: body.hostObservation },
-        signal,
-      );
+    if (
+      body.hostObservation?.httpStatus !== 200 ||
+      !body.hostObservation.body
+    ) {
+      return await fail("missing_observation", "publishMissingObservation");
     }
     return await set(
-      publishDisplayOnlySnapshot$,
-      { owned, validatedGuest },
+      publishVerifiedSnapshot$,
+      {
+        owned,
+        hostBody: body.hostObservation.body,
+        observedAtMs: body.hostObservation.observedAtMs,
+      },
       signal,
     );
   },

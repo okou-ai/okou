@@ -500,15 +500,11 @@ def _extract_window(raw: object) -> dict[str, object] | None:
 
 
 def _extract_credits(raw: object) -> dict[str, object] | None:
-    if raw is None:
-        return None
     if not isinstance(raw, dict):
-        raise TypeError("credits must be an object")
-    unlimited = raw.get("unlimited")
-    if unlimited is None:
         return None
+    unlimited = raw.get("unlimited")
     if not isinstance(unlimited, bool):
-        raise TypeError("credits.unlimited must be a boolean")
+        return None
     credits_out: dict[str, object] = {"unlimited": unlimited}
     raw_balance = raw.get("balance")
     if raw_balance is not None:

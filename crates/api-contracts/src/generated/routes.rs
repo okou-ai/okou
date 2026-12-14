@@ -400,7 +400,7 @@ pub mod runners {
 
                 /// Generated route bindings under `runners::runs::by_run_id::subscription_usage::publish`.
                 pub mod publish {
-                    /// Publish a host-corroborated running-sandbox subscription usage outcome.
+                    /// Publish a host-observed running-sandbox subscription usage outcome.
                     /// Route contract: `POST /api/runners/runs/:runId/subscription-usage/publish`.
                     pub const PUBLISH: crate::RouteTemplate = crate::RouteTemplate {
                         method: crate::Method::Post,

@@ -1,9 +1,8 @@
 //! API client handle and wire types for running-sandbox subscription usage
-//! claim and corroborated publication.
+//! claim and host-observed publication.
 
 use std::time::Duration;
 
-use guest_contracts::subscription_usage::SubscriptionUsageResult;
 use runner_types::ids::RunId;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -105,7 +104,6 @@ pub struct HostObservationCorroboratedBody {
 pub struct HostObservationPayload {
     pub observed_at_ms: u64,
     pub http_status: u16,
-    pub body_verified: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub body: Option<HostObservationCorroboratedBody>,
 }
@@ -118,8 +116,6 @@ pub struct PublishSubscriptionUsageRequest {
     pub provider_type: SubscriptionUsageProviderType,
     pub account_id: Uuid,
     pub outcome: PublishSubscriptionUsageOutcome,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub guest_result: Option<SubscriptionUsageResult>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub host_observation: Option<HostObservationPayload>,
 }
@@ -286,7 +282,6 @@ mod tests {
                     provider_type: SubscriptionUsageProviderType::CodexOauthToken,
                     account_id,
                     outcome: PublishSubscriptionUsageOutcome::Cancelled,
-                    guest_result: None,
                     host_observation: None,
                 },
             )
