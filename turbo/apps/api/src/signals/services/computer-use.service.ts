@@ -9,6 +9,7 @@ import {
   NODE_WEBRTC_CAPABILITY,
   NODE_MANAGED_RTC_CAPABILITY,
   NODE_TERMINAL_CAPABILITY,
+  NODE_SCREEN_CAPABILITY,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import type { RemoteService } from "@okouai/api-contracts/validators/remote-device-approval";
 import {
@@ -1106,6 +1107,7 @@ export const resolveBrowserNodeAccess$ = command(
         readonly ownerId: string;
         readonly managed: boolean;
         readonly ownerSession: boolean;
+        readonly nativeDesktop: boolean;
         readonly webRtc: boolean;
       }
     | { readonly status: "not_found" }
@@ -1175,6 +1177,9 @@ export const resolveBrowserNodeAccess$ = command(
       connectionGeneration: host.connectionGeneration,
       ...transport,
       ownerSession,
+      nativeDesktop:
+        host.userId === params.userId &&
+        host.supportedCapabilities.includes(NODE_SCREEN_CAPABILITY),
     };
   },
 );

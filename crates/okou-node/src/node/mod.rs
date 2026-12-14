@@ -23,6 +23,7 @@ mod registry;
 mod resources;
 pub mod sandbox;
 mod sandbox_client;
+mod screen;
 pub mod services;
 pub mod session;
 pub mod shell;

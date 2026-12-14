@@ -37,7 +37,7 @@ RIPGREP_URL = (
 RIPGREP_SHA256 = (
     "24ad76777745fbff131c8fbc466742b011f925bfa4fffa2ded6def23b5b937be"
 )
-BUNDLED_HELPER_BINARIES = (*AGENT_DESKTOP_BINARIES, "rg", "okou-node")
+BUNDLED_HELPER_BINARIES = (*AGENT_DESKTOP_BINARIES, "rg", "okou-node", "okou-screen")
 
 
 def run(*args, **kwargs):
@@ -270,6 +270,12 @@ def build(version, development, output):
     stage_agent_desktop(app)
     stage_ripgrep(app)
     stage_okou_node(app)
+    run(
+        "xcrun", "swiftc", "-swift-version", "5", "-O", "-parse-as-library",
+        "-target", "arm64-apple-macos14.0",
+        *sorted((ROOT / "ScreenHelper").glob("*.swift")),
+        "-o", app / "Contents/Helpers/okou-screen",
+    )
     symbols = app.parent / "dSYMs"
     if symbols.exists():
         shutil.rmtree(symbols)

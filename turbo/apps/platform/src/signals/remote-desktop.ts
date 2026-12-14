@@ -90,6 +90,7 @@ export function createDesktopSignals() {
           accept(
             get(apiClient$)(nodeTunnelContract).openDesktop({
               body: { connectionId },
+              query: { screen: "native" },
               fetchOptions: { signal },
             }),
             [200, 400, 403, 404, 409, 503],

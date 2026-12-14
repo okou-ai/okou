@@ -5275,6 +5275,7 @@
     "idle": "Aucun changement récent à l’écran",
     "input": "Contrôle à distance",
     "latency": "Aller-retour",
+    "nativeUnavailable": "Partage d’écran impossible. Vérifiez la session graphique et les autorisations de contrôle sur l’ordinateur.",
     "offline": "Vérifiez que l’appareil est en ligne.",
     "password": "Mot de passe",
     "popout": "Ouvrir dans un nouvel onglet",

@@ -5203,6 +5203,7 @@
     "idle": "Keine aktuellen Bildänderungen",
     "input": "Fernsteuerung",
     "latency": "Umlaufzeit",
+    "nativeUnavailable": "Bildschirmfreigabe fehlgeschlagen. Prüfe die Desktopsitzung und die Berechtigungen für die Fernsteuerung am Computer.",
     "offline": "Prüfe, ob das Gerät online ist.",
     "password": "Passwort",
     "popout": "In neuem Tab öffnen",

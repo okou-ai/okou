@@ -17,6 +17,7 @@ import { apiErrorSchema } from "./errors";
 export const NODE_TUNNEL_CAPABILITY = "node.tunnel.v2";
 
 export const NODE_DELEGATE_CAPABILITY = "node.delegate.v1";
+export const NODE_SCREEN_CAPABILITY = "node.screen.v1";
 export const NODE_TERMINAL_CAPABILITY = "node.terminal.v1";
 export const NODE_MANAGED_RTC_CAPABILITY = "node.webrtc.managed.v1";
 export const NODE_WEBRTC_CAPABILITY = "node.webrtc.v1";
@@ -201,12 +202,14 @@ export const nodeTunnelContract = initContract().router({
   openDesktop: {
     method: "POST",
     path: "/api/node-tunnel/desktop",
+    query: object({ screen: literal("native").optional() }),
     headers: authHeadersSchema,
     body: object({ connectionId: uuid() }).strict(),
     responses: {
       200: object({
         authorization: nodeTunnelTicketSchema,
         grant: nodeTunnelPipeGrantSchema,
+        screen: literal("native").optional(),
         pairingKey: pipeTokenSchema,
       }),
       ...sandboxErrors,

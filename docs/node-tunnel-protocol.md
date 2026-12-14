@@ -259,6 +259,7 @@ base64url(header) "." base64url(payload) "." base64url(signature)
 | `svc:meta`            | `svc:meta`      | web, cli                                 |
 | `svc:fs`              | `svc:fs`        | web, cli                                 |
 | `svc:terminal`        | `svc:terminal`  | paired web member or exec-authorized run |
+| `svc:screen`          | `svc:screen`    | paired web device owner, local opt-in    |
 | `svc:vnc`             | `svc:vnc`       | paired web session only                  |
 | `svc:exec`            | `svc:exec`      | cli                                      |
 | `tcp://<host>:<port>` | `tcp`           | cli (`okou remote pipe`)                 |
@@ -291,7 +292,7 @@ A reset terminates the stream. The client and node use these error codes.
 | `going_away`       | Session is draining after GOAWAY                      |
 | `internal`         | Unexpected node failure                               |
 
-Except for `svc:vnc`, device service streams carry exactly one HTTP/1.1 request and its response; the node
+Except for `svc:terminal`, `svc:screen` and `svc:vnc`, device service streams carry exactly one HTTP/1.1 request and its response; the node
 sends FIN after the response. `tcp://` streams carry raw bytes.
 
 ### Paired screen sharing
@@ -299,7 +300,7 @@ sends FIN after the response. `tcp://` streams carry raw bytes.
 `POST /api/node-tunnel/desktop` accepts a web session and a single
 `connectionId`. The caller must own the device or be a current sharing recipient.
 Shared devices require a managed grant.
-The no-store response includes a dedicated `svc:vnc` ticket, client relay
+By default the no-store response includes a dedicated `svc:vnc` ticket, client relay
 grant and a fresh 32-byte base64url pairing key. Only the corresponding private
 host wake carries `desktop: {ticketId, pairingKey}`. The key never appears in a
 JWS, relay URL or control frame. The node consumes the pairing by ticket
@@ -319,9 +320,25 @@ close on EOF. Each side first sends an authenticated empty record, client
 first. Only after verifying the client does the node dial `127.0.0.1:5900`
 and confirm readiness. Subsequent records carry RFB directly.
 
+A browser can request `?screen=native`. Only the actual device owner with
+`nativeDesktop` enabled and a host advertising `node.screen.v1` receives
+`screen: "native"` and a dedicated `svc:screen` ticket. The API checks host
+ownership separately because a shared member may also use an interactive
+owner-session transport. A missing response field selects VNC, including
+with older APIs. Never retry failed native authentication on another scope.
+
+Native sessions use the same pairing protocol with HKDF label
+`okou-screen-v1`. After checking local consent and the pairing proof,
+the node speaks RFB 3.8 over the encrypted stream without opening a TCP
+socket. RFB security type None is confined to that authenticated stream.
+The browser advertises continuous updates (-313), JPEG (21) and optionally
+H.264 (50). Each update carries a full image or one Annex B access unit.
+Only keyboard and pointer events reach the local helper. Closing the stream
+closes the helper pipes. Revoking local consent also ends active capture.
+
 The endpoints trust the HTTPS API and authenticated host wake for pairing.
 The pipe relay sees routing metadata, sizes and timing. The browser runs
-noVNC and prompts for credentials locally. The API never receives the login
+noVNC and prompts for credentials locally for VNC sessions. The API never receives the login
 form. The view-only toggle governs browser input and grants no authorization.
 
 ## L5 HTTP Services

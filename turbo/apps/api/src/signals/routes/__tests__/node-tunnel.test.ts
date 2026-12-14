@@ -1,3 +1,5 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { server } from "../../../mocks/server";
 import { http, HttpResponse } from "msw";
 import { createPublicKey, randomUUID, verify } from "node:crypto";
@@ -218,6 +220,48 @@ describe("node tunnel routes", () => {
       [404],
     );
   });
+  it("negotiates native capture only for an opted-in owner, host and viewer", async () => {
+    const owner = member();
+    const desktops = createComputerUseBddApi(context);
+    const { hostId } = await desktops.startComputerUseHost(owner, {
+      supportedCapabilities: ["node.tunnel.v2", "node.screen.v1"],
+    });
+    const legacy = await desktops.startComputerUseHost(owner, {
+      supportedCapabilities: ["node.tunnel.v2"],
+    });
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    const open = async (connectionId: string, native: boolean) => {
+      const { body } = await accept(
+        nodeTunnelApi.openDesktop({
+          headers,
+          body: { connectionId },
+          query: native ? { screen: "native" } : {},
+        }),
+        [200],
+      );
+      return {
+        screen: body.screen,
+        claims: decodeSegment(body.authorization.ticket.split(".")[1]),
+      };
+    };
+    await expect(open(hostId, true)).resolves.toMatchObject({
+      claims: { scope: ["svc:vnc"] },
+    });
+    await updateFeatureSwitchesForUser(context, owner, {
+      [FeatureSwitchKey.NativeDesktop]: true,
+    });
+    await expect(open(legacy.hostId, true)).resolves.toMatchObject({
+      claims: { scope: ["svc:vnc"] },
+    });
+    await expect(open(hostId, false)).resolves.toMatchObject({
+      claims: { scope: ["svc:vnc"] },
+    });
+    await expect(open(hostId, true)).resolves.toMatchObject({
+      screen: "native",
+      claims: { owner: true, aud: hostId, scope: ["svc:screen"] },
+    });
+  });
+
   it("issues signed owner tickets and wakes the owned host for tunnel and desktop sessions", async () => {
     const desktops = createComputerUseBddApi(context);
     const owner = member();

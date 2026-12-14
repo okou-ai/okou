@@ -7,7 +7,7 @@ import Foundation
 /// written to logs, crash breadcrumbs, or command arguments.
 public enum NodeControlMessage: Sendable, Equatable {
   case configure(
-    hostId: String?, workspaces: [String: String], permissions: JSONValue)
+    hostId: String?, workspaces: [String: String], permissions: JSONValue, nativeScreen: Bool = false)
   case pipeWake(JSONValue)
   case prepareUpdate
   case agentAccessRevoked
@@ -17,7 +17,7 @@ public enum NodeControlMessage: Sendable, Equatable {
   public var line: Data {
     let value: JSONValue
     switch self {
-    case .configure(let hostId, let workspaces, let permissions):
+    case .configure(let hostId, let workspaces, let permissions, let nativeScreen):
       value = .object([
         "type": .string("configure"),
         "hostId": hostId.map(JSONValue.string) ?? .null,
@@ -25,6 +25,7 @@ public enum NodeControlMessage: Sendable, Equatable {
           workspaces.keys.sorted().map { id in
             JSONValue.object(["id": .string(id), "path": .string(workspaces[id] ?? "")])
           }),
+        "nativeScreen": .bool(nativeScreen),
         "permissions": .object([
           "accessibility": .bool(permissions["accessibility"].bool ?? false),
           "screenRecording": .bool(permissions["screenRecording"].bool ?? false),
@@ -216,6 +217,20 @@ public actor NodeProcessManager {
     readinessObserver = observer
   }
 
+  public static func nativeScreenKey(_ hostId: String) -> String {
+    "nativeDesktop." + hostId
+  }
+
+  public var nativeScreenEnabled: Bool {
+    guard let hostId else { return false }
+    return permissions["accessibility"].bool == true && permissions["screenRecording"].bool == true
+      && UserDefaults.standard.bool(forKey: Self.nativeScreenKey(hostId))
+  }
+
+  public func refreshNativeScreen() {
+    sendConfiguration()
+  }
+
   public func setHostId(_ id: String?) {
     guard hostId != id else { return }
     hostId = id
@@ -315,7 +330,8 @@ public actor NodeProcessManager {
   private func sendConfiguration() {
     _ = send(
       .configure(
-        hostId: hostId, workspaces: workspaces, permissions: permissions))
+        hostId: hostId, workspaces: workspaces, permissions: permissions,
+        nativeScreen: nativeScreenEnabled))
   }
 
   private func send(_ message: NodeControlMessage) -> Bool {
