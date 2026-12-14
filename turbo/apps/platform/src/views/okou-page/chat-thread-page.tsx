@@ -297,7 +297,7 @@ import {
   type UserMessageRenderPart,
 } from "../../signals/chat-page/chat-event.ts";
 import type { ChatInputEvent } from "../../signals/chat-page/chat-event-types.ts";
-import { retryUserMessage$ } from "../../signals/chat-page/send-user-message.ts";
+import { retryUserMessage$ } from "../../signals/chat-page/send-raw-event.ts";
 import { userMessageDelivery$ } from "../../signals/chat-page/optimistic-chat-events.ts";
 import {
   AUTO_SELECTED_MODEL,

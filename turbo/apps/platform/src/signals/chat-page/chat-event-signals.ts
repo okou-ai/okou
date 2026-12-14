@@ -15,7 +15,7 @@ import {
 } from "./chat-event-storage-signals.ts";
 import { nowDate } from "../../lib/time.ts";
 import { apiClient$ } from "../api-client.ts";
-import { sendUserMessage$ } from "./send-user-message.ts";
+import { sendRawEvent$ } from "./send-raw-event.ts";
 import { sendChatEvent } from "./chat-event-api.ts";
 import {
   optimisticChatThreadCreateUnsettled,
@@ -112,7 +112,7 @@ function createSendInputChatEvent({
       await Promise.all([
         optimisticEventChanged,
         set(
-          sendUserMessage$,
+          sendRawEvent$,
           {
             direction: input.suggestionDirection,
             body: {

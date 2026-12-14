@@ -44,7 +44,7 @@ export async function createNewThreadRecord(
   signal.throwIfAborted();
 }
 
-export const sendUserMessage$ = command(
+export const sendRawEvent$ = command(
   async (
     { get, set },
     {
@@ -92,7 +92,7 @@ export const retryUserMessage$ = command(
     signal.throwIfAborted();
     const request = set(takeFailedUserMessage$, eventId);
     if (request) {
-      await set(sendUserMessage$, request, signal);
+      await set(sendRawEvent$, request, signal);
     }
   },
 );

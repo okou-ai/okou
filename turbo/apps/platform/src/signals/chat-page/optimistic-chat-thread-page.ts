@@ -38,10 +38,7 @@ import {
   type EditorDocumentSnapshot,
 } from "../okou-page/user-message-document-codec.ts";
 import { detachedNavigateTo$, searchParams$ } from "../route.ts";
-import {
-  createNewThreadRecord,
-  sendUserMessage$,
-} from "./send-user-message.ts";
+import { createNewThreadRecord, sendRawEvent$ } from "./send-raw-event.ts";
 import { sendChatEvent } from "./chat-event-api.ts";
 import type { ChatForwardContext } from "./chat-forward.ts";
 import { registerOptimisticChatThreadEvent$ } from "./chat-thread-event-sourcing.ts";
@@ -567,7 +564,7 @@ const sendNewThreadMessage$ = command(
     const sendResult = customDirection
       ? clearDraftResult
       : set(
-          sendUserMessage$,
+          sendRawEvent$,
           {
             clearDraft: clearDraftResult,
             body: sendBody,

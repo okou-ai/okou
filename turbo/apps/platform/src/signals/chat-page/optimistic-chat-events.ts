@@ -1,5 +1,5 @@
 import { command, computed, state } from "ccstate";
-import type { UserMessageRequest } from "./send-user-message.ts";
+import type { UserMessageRequest } from "./send-raw-event.ts";
 import type { SessionOutputDelta } from "@okouai/api-contracts/contracts/realtime";
 import type {
   OptimisticChatEvent,
