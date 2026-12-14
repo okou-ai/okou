@@ -192,7 +192,7 @@ function buildHostObservedSnapshot(
 function shouldIgnoreObservation(
   account: AccountRow,
   httpStatus: number,
-  observedAtMs: number,
+  effectiveObservedAtMs: number,
   nowMs: number,
 ): boolean {
   const pendingExpiresAtMs =
@@ -202,16 +202,17 @@ function shouldIgnoreObservation(
   }
   // Ignore observations captured before the latest account mutation
   // (reconnect, token rotation, Reset Credit invalidation, disconnect).
-  if (observedAtMs < account.updatedAt.getTime()) {
-    return true;
-  }
-  if (
-    account.subscriptionUsageCachedAt !== null &&
-    observedAtMs <= account.subscriptionUsageCachedAt.getTime()
-  ) {
+  if (effectiveObservedAtMs < account.updatedAt.getTime()) {
     return true;
   }
   const stored = storedSubscription(account);
+  const latestObservedAtMs = Math.max(
+    account.subscriptionUsageCachedAt?.getTime() ?? 0,
+    stored.snapshot?.metadataObservedAtMs ?? 0,
+  );
+  if (latestObservedAtMs > 0 && effectiveObservedAtMs <= latestObservedAtMs) {
+    return true;
+  }
   return (
     httpStatus === 401 && (stored.snapshot?.usageRetryAfterMs ?? 0) > nowMs
   );
@@ -273,6 +274,33 @@ type ParsedObservation =
       readonly effectiveObservedAtMs: number;
     };
 
+function hasRecognizedWindowField(
+  window: RunnerSubscriptionUsageWindow | undefined,
+): boolean {
+  return Boolean(
+    window &&
+    (window.usedPercent !== undefined ||
+      window.resetAtEpochSeconds !== undefined ||
+      window.resetAfterSeconds !== undefined),
+  );
+}
+
+function hasRecognizedObservationField(
+  body: RunnerSubscriptionUsageBody,
+): boolean {
+  const trimmedPlan = body.planType?.trim();
+  const hasPlan = Boolean(
+    trimmedPlan && trimmedPlan.toLowerCase() !== "unknown",
+  );
+  return (
+    hasPlan ||
+    hasRecognizedWindowField(body.primaryWindow) ||
+    hasRecognizedWindowField(body.secondaryWindow) ||
+    body.credits !== undefined ||
+    body.resetCreditsAvailableCount !== undefined
+  );
+}
+
 function parseObservationPayload(
   body: RunnerSubscriptionUsagePublishRequest,
   nowMs: number,
@@ -288,7 +316,11 @@ function parseObservationPayload(
   if (httpStatus === 401) {
     return { kind: "auth_rejected", effectiveObservedAtMs };
   }
-  if (httpStatus === 200 && hostBody !== undefined) {
+  if (
+    httpStatus === 200 &&
+    hostBody !== undefined &&
+    hasRecognizedObservationField(hostBody)
+  ) {
     return { kind: "success", body: hostBody, effectiveObservedAtMs };
   }
   return null;
@@ -433,7 +465,7 @@ export const publishRunnerSubscriptionUsage$ = command(
       shouldIgnoreObservation(
         account,
         args.body.httpStatus,
-        args.body.observedAtMs,
+        parsed.effectiveObservedAtMs,
         nowMs,
       )
     ) {

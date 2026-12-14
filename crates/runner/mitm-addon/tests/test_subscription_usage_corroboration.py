@@ -18,6 +18,7 @@ OTHER_ACCOUNT_ID = "33333333-3333-4333-8333-333333333333"
 USER_ID = "user_alpha"
 ORG_ID = "org_alpha"
 FIREWALL = "model-provider:codex-oauth-token"
+DEFAULT_VALID_BODY = b'{"plan_type":"pro"}'
 
 
 def _sandbox(
@@ -26,9 +27,10 @@ def _sandbox(
     account_id: str = ACCOUNT_ID,
     user_id: str = USER_ID,
     provider_type: str = "codex-oauth-token",
+    observe_subscription_usage: bool | None = True,
     metadata_map: dict | None = None,
 ) -> dict:
-    return {
+    entry: dict = {
         "runId": run_id,
         "subscriptionUsageIdentity": {
             "userId": user_id,
@@ -55,16 +57,20 @@ def _sandbox(
             }
         ),
     }
+    if observe_subscription_usage is not None:
+        entry["observeSubscriptionUsage"] = observe_subscription_usage
+    return entry
 
 
 def _make_flow(
     *,
     method: str = "GET",
     url: str = "https://chatgpt.com/backend-api/wham/usage",
+    original_url: str | None = None,
     trusted_host: str = "chatgpt.com",
     run_id: str = RUN_ID,
     status_code: int = 200,
-    content: bytes = b"{}",
+    content: bytes = DEFAULT_VALID_BODY,
     headers: dict[str, str] | None = None,
 ):
     flow = tflow.tflow(resp=True)
@@ -72,6 +78,7 @@ def _make_flow(
     flow.request.url = url
     flow.metadata[metadata_keys.SANDBOX_RUN_ID] = run_id
     flow.metadata[metadata_keys.TRUSTED_AUTHORITY_HOST] = trusted_host
+    flow.metadata[metadata_keys.ORIGINAL_URL] = original_url if original_url is not None else url
     flow.metadata[metadata_keys.FIREWALL_NAME] = FIREWALL
     flow.metadata[metadata_keys.AUTH_RESOLVED_SECRETS] = [
         "CHATGPT_ACCESS_TOKEN",
@@ -93,6 +100,7 @@ def _run_and_capture(
     firewall_name: str = FIREWALL,
     stream_chunks: list[bytes] | None = None,
     confirm_auth: bool = True,
+    release_before_finalize: bool = False,
 ) -> list[dict[str, object]]:
     emitted: list[bytes] = []
     with patch.object(
@@ -100,7 +108,9 @@ def _run_and_capture(
         "write_addon_pipe_record",
         side_effect=emitted.append,
     ):
-        corroboration.prepare_flow(flow, firewall_name, sandbox or _sandbox())
+        corroboration.prepare_flow(
+            flow, firewall_name, sandbox if sandbox is not None else _sandbox()
+        )
         if confirm_auth:
             corroboration.confirm_auth_injected(flow)
         if stream_chunks is not None:
@@ -108,6 +118,8 @@ def _run_and_capture(
             if observer is not None:
                 for chunk in stream_chunks:
                     observer(chunk)
+        if release_before_finalize:
+            corroboration.release_flow(flow)
         corroboration.finalize_response(flow)
 
     parsed: list[dict[str, object]] = []
@@ -165,7 +177,32 @@ def test_emits_allowlisted_fields_and_strips_raw_pii() -> None:
     }
 
 
-def test_streams_gzip_chunks_and_discards_overflow_over_64kib() -> None:
+def test_skips_observation_when_sandbox_is_not_opted_in() -> None:
+    for sandbox in (
+        _sandbox(observe_subscription_usage=False),
+        _sandbox(observe_subscription_usage=None),
+    ):
+        flow = _make_flow()
+        corroboration.prepare_flow(flow, FIREWALL, sandbox)
+        corroboration.confirm_auth_injected(flow)
+        assert corroboration.response_stream_observer(flow) is None
+        assert _run_and_capture(_make_flow(), sandbox=sandbox) == []
+
+
+def test_accepts_transparent_proxy_ipv4_and_ipv6_requests() -> None:
+    for raw_host in ("104.18.32.47", "2606:4700::1"):
+        flow = _make_flow(
+            url="https://chatgpt.com/backend-api/wham/usage",
+            original_url="https://chatgpt.com/backend-api/wham/usage",
+        )
+        flow.request.host = raw_host
+        flow.request.host_header = "chatgpt.com"
+        records = _run_and_capture(flow)
+        assert len(records) == 1
+        assert records[0]["body"] == {"planType": "pro"}
+
+
+def test_streams_gzip_chunks_and_discards_overflow_and_unsupported_encoding() -> None:
     compressed = gzip.compress(json.dumps({"plan_type": "plus"}).encode("utf-8"))
     flow = _make_flow(content=b"", headers={"content-encoding": "gzip"})
     records = _run_and_capture(
@@ -180,6 +217,13 @@ def test_streams_gzip_chunks_and_discards_overflow_over_64kib() -> None:
     assert (
         _run_and_capture(flow_big, stream_chunks=[oversized[:32768], oversized[32768:], b""]) == []
     )
+
+    # Unsupported encoding fails in response_stream_observer and must not re-decode in finalize.
+    flow_bad_enc = _make_flow(
+        content=DEFAULT_VALID_BODY,
+        headers={"content-encoding": "unsupported-codec"},
+    )
+    assert _run_and_capture(flow_bad_enc, stream_chunks=[DEFAULT_VALID_BODY, b""]) == []
 
 
 def test_malformed_credits_does_not_discard_valid_windows() -> None:
@@ -196,15 +240,25 @@ def test_malformed_credits_does_not_discard_valid_windows() -> None:
     }
 
 
-def test_emits_401_without_body_and_ignores_429_503_and_invalid_200() -> None:
+def test_emits_401_without_body_and_ignores_non_200_401_and_invalid_200() -> None:
     records_401 = _run_and_capture(_make_flow(status_code=401, content=b'{"error":"expired"}'))
     assert len(records_401) == 1
     assert records_401[0]["httpStatus"] == 401
     assert "body" not in records_401[0]
 
-    assert _run_and_capture(_make_flow(status_code=429, content=b"{}")) == []
-    assert _run_and_capture(_make_flow(status_code=503, content=b"{}")) == []
-    assert _run_and_capture(_make_flow(status_code=200, content=b"not-json")) == []
+    assert _run_and_capture(_make_flow(status_code=429)) == []
+    assert _run_and_capture(_make_flow(status_code=503)) == []
+    for bad_body in (
+        b"not-json",
+        b"{}",
+        b'{"plan_type":"unknown"}',
+        b'{"plan_type":"pro\\nnewline"}',
+        b'{"rate_limit":{"primary_window":{}}}',
+        b'{"plan_type":"pro","plan_type":"plus"}',
+        b'{"rate_limit":{"primary_window":{"used_percent":NaN}}}',
+        b'{"rate_limit":{"primary_window":{"used_percent":Infinity}}}',
+    ):
+        assert _run_and_capture(_make_flow(status_code=200, content=bad_body)) == []
 
 
 @pytest.mark.parametrize(
@@ -215,6 +269,12 @@ def test_emits_401_without_body_and_ignores_429_503_and_invalid_200() -> None:
         {"url": "https://chatgpt.com/backend-api/wham/usage?extra=1"},
         {"url": "https://chatgpt.com/backend-api/wham/usage/extra"},
         {"trusted_host": "evil.example.com"},
+        {"original_url": ""},
+        {"original_url": "https://evil.example.com/backend-api/wham/usage"},
+        {"original_url": "https://chatgpt.com/backend-api/wham/usage?foo=bar"},
+        {"original_url": "https://chatgpt.com/backend-api/wham/usage#frag"},
+        {"original_url": "https://user:pass@chatgpt.com/backend-api/wham/usage"},
+        {"original_url": "https://chatgpt.com:8443/backend-api/wham/usage"},
     ],
 )
 def test_rejects_non_exact_request(overrides: dict) -> None:
@@ -222,8 +282,31 @@ def test_rejects_non_exact_request(overrides: dict) -> None:
     assert _run_and_capture(flow) == []
 
 
+def test_rejects_scoped_ipv6_and_post_auth_mutation_and_release() -> None:
+    flow_scoped = _make_flow()
+    flow_scoped.request.host = "fe80::1%eth0"
+    flow_scoped.request.host_header = "chatgpt.com"
+    assert _run_and_capture(flow_scoped) == []
+
+    # Post-auth mutation before finalize must be rejected.
+    flow_mutated = _make_flow()
+    emitted: list[bytes] = []
+    with patch.object(
+        corroboration.addon_process_logging,
+        "write_addon_pipe_record",
+        side_effect=emitted.append,
+    ):
+        corroboration.prepare_flow(flow_mutated, FIREWALL, _sandbox())
+        corroboration.confirm_auth_injected(flow_mutated)
+        flow_mutated.request.path = "/backend-api/wham/usage?mutated=1"
+        corroboration.finalize_response(flow_mutated)
+    assert emitted == []
+
+    # Release before finalize discards state without emitting.
+    assert _run_and_capture(_make_flow(), release_before_finalize=True) == []
+
+
 def test_rejects_ambiguous_missing_or_uninjected_auth() -> None:
-    # Missing CHATGPT_ACCOUNT_ID in secretConnectorMetadataMap
     partial_map = {
         "CHATGPT_ACCESS_TOKEN": {
             "sourceType": "model-provider",
@@ -234,7 +317,6 @@ def test_rejects_ambiguous_missing_or_uninjected_auth() -> None:
     }
     assert _run_and_capture(_make_flow(), sandbox=_sandbox(metadata_map=partial_map)) == []
 
-    # Conflicting extra Codex account binding
     ambiguous_map = {
         **_sandbox()["secretConnectorMetadataMap"],
         "EXTRA_TOKEN": {
@@ -246,15 +328,12 @@ def test_rejects_ambiguous_missing_or_uninjected_auth() -> None:
     }
     assert _run_and_capture(_make_flow(), sandbox=_sandbox(metadata_map=ambiguous_map)) == []
 
-    # Auth not confirmed injected
     assert _run_and_capture(_make_flow(), confirm_auth=False) == []
 
-    # Only one alias injected
     flow = _make_flow()
     flow.metadata[metadata_keys.AUTH_RESOLVED_SECRETS] = ["CHATGPT_ACCESS_TOKEN"]
     assert _run_and_capture(flow) == []
 
-    # URL rewritten or firewall errored
     flow_rw = _make_flow()
     flow_rw.metadata[metadata_keys.AUTH_URL_REWRITE] = True
     assert _run_and_capture(flow_rw) == []

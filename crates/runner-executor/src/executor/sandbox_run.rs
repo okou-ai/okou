@@ -2338,6 +2338,13 @@ pub(super) async fn register_proxy(
             .model_usage_long_context_min_total_input_tokens,
         pi_model_config: context.pi_model_config.as_ref(),
     };
+    let observe_subscription_usage = cli_agent_type == "codex"
+        && context
+            .feature_flags
+            .as_ref()
+            .and_then(|flags| flags.get("_sandboxSubscriptionUsage"))
+            .copied()
+            == Some(true);
     let publication = config
         .registry
         .register_run(
@@ -2348,6 +2355,7 @@ pub(super) async fn register_proxy(
                 .platform_environment
                 .get("OKOU_LIVE_AGENT_CONTEXT")
                 .is_some_and(|v| v == "1"),
+            observe_subscription_usage,
         )
         .await
         .map_err(|e| RunnerError::Internal(format!("register sandbox in proxy registry: {e}")))?;

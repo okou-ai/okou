@@ -190,8 +190,14 @@ where
                         sink.enqueue(record);
                     }
                 } else if let Some(observation) = parse_observation_envelope(&line) {
-                    if let (Some(observation), Some(tx)) = (observation, observation_tx.as_ref()) {
-                        let _ = tx.try_send(observation);
+                    if let (Some(observation), Some(tx)) = (observation, observation_tx.as_ref())
+                        && let Err(mpsc::error::TrySendError::Full(dropped)) =
+                            tx.try_send(observation)
+                    {
+                        warn!(
+                            run_id = %dropped.run_id,
+                            "dropping MITM subscription usage observation: channel full"
+                        );
                     }
                 } else {
                     port_in_use |= mitmdump_stderr_reports_port_in_use(&line, port);

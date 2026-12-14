@@ -5,11 +5,15 @@
 //!   narrow guest RPC (`subscription_usage.check` `{}`). Host checks
 //!   `GET /api/runners/runs/:runId/subscription-usage` with a local cooldown and
 //!   replies `collect { nextCheckAtMs }`, `skip { nextCheckAtMs }`, or `stop`.
-//! - **Data plane**: [`spawn_observation_forwarder`] passively receives trusted
-//!   host MITM observations from the addon stderr pipe, throttles bursts, and
-//!   forwards them to `POST /api/runners/runs/:runId/subscription-usage`.
+//! - **Data plane**: [`Runtime::spawn_observation_forwarder`] passively receives
+//!   trusted host MITM observations from the addon stderr pipe, gates them on
+//!   active eligible Runs registered in the same [`Runtime`], coalesces bursts
+//!   per `(run_id, account_id, http_status)` without dropping newer exhaustion
+//!   observations, and forwards them to
+//!   `POST /api/runners/runs/:runId/subscription-usage`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -43,17 +47,86 @@ const ERROR_RETRY_MS: u64 = 30_000;
 const TERMINAL_RESERVE: Duration = Duration::from_secs(1);
 
 const MAX_CONCURRENT_PUBLISHES: usize = 8;
-const PUBLISH_THROTTLE: Duration = Duration::from_secs(15);
-const MAX_THROTTLE_ENTRIES: usize = 256;
+const PUBLISH_COOLDOWN: Duration = Duration::from_secs(5);
+const MAX_TRACKED_KEYS: usize = 256;
+const ENDED_RUN_GRACE: Duration = Duration::from_secs(10);
+const MAX_ELIGIBLE_RUN_ENTRIES: usize = 512;
+
+type PublishKey = (RunId, Uuid, u16);
+
+struct EligibleRunEntry {
+    account_id: Uuid,
+    token: u64,
+    ended_at: Option<Instant>,
+}
+
+#[derive(Default)]
+struct EligibleRuns {
+    runs: Mutex<HashMap<RunId, EligibleRunEntry>>,
+    next_token: AtomicU64,
+}
+
+impl EligibleRuns {
+    fn register(&self, run_id: RunId, account_id: Uuid) -> u64 {
+        let token = self.next_token.fetch_add(1, Ordering::Relaxed);
+        let now = Instant::now();
+        let mut runs = self.runs.lock().unwrap_or_else(|error| error.into_inner());
+        if runs.len() >= MAX_ELIGIBLE_RUN_ENTRIES {
+            runs.retain(|_, entry| {
+                entry
+                    .ended_at
+                    .is_none_or(|ended| now.saturating_duration_since(ended) < ENDED_RUN_GRACE)
+            });
+        }
+        runs.insert(
+            run_id,
+            EligibleRunEntry {
+                account_id,
+                token,
+                ended_at: None,
+            },
+        );
+        token
+    }
+
+    fn mark_ended(&self, run_id: RunId, token: u64) {
+        let mut runs = self.runs.lock().unwrap_or_else(|error| error.into_inner());
+        if let Some(entry) = runs.get_mut(&run_id)
+            && entry.token == token
+        {
+            entry.ended_at = Some(Instant::now());
+        }
+    }
+
+    fn eligibility(&self, run_id: RunId, account_id: Uuid, now: Instant) -> Option<bool> {
+        let mut runs = self.runs.lock().unwrap_or_else(|error| error.into_inner());
+        let entry = runs.get(&run_id)?;
+        if entry.account_id != account_id {
+            return None;
+        }
+        match entry.ended_at {
+            None => Some(false),
+            Some(ended) if now.saturating_duration_since(ended) < ENDED_RUN_GRACE => Some(true),
+            Some(_) => {
+                runs.remove(&run_id);
+                None
+            }
+        }
+    }
+}
 
 #[derive(Clone)]
 pub struct Runtime {
     api: SubscriptionUsageHandle,
+    eligible_runs: Arc<EligibleRuns>,
 }
 
 impl Runtime {
     pub fn new(api: SubscriptionUsageHandle) -> Self {
-        Self { api }
+        Self {
+            api,
+            eligible_runs: Arc::new(EligibleRuns::default()),
+        }
     }
 
     /// Return a Run-bound coordinator only when local execution context proves
@@ -61,18 +134,43 @@ impl Runtime {
     /// enabled and unambiguous `CHATGPT_ACCESS_TOKEN` + `CHATGPT_ACCOUNT_ID`
     /// bindings for the exact `subscriptionUsageIdentity` account and user.
     pub(crate) fn for_context(&self, context: &ExecutionContext) -> Option<Arc<Run>> {
-        if !is_eligible_codex_run(context) {
-            return None;
-        }
+        let account_id = eligible_codex_account_id(context)?;
+        let registration_token = self.eligible_runs.register(context.run_id, account_id);
         Some(Arc::new(Run {
             run_id: context.run_id,
             api: self.api.clone(),
+            eligible_runs: Arc::clone(&self.eligible_runs),
+            registration_token,
             state: Mutex::new(RunState::default()),
         }))
     }
+
+    /// Passively forward trusted host MITM Codex subscription-usage observations
+    /// for active eligible Runs with bounded concurrency and latest-observation
+    /// coalescing.
+    pub fn spawn_observation_forwarder(
+        &self,
+        rx: mpsc::Receiver<MitmSubscriptionUsageObservation>,
+        cancel: CancellationToken,
+    ) -> JoinHandle<()> {
+        self.spawn_observation_forwarder_with_cooldown(rx, cancel, PUBLISH_COOLDOWN)
+    }
+
+    fn spawn_observation_forwarder_with_cooldown(
+        &self,
+        rx: mpsc::Receiver<MitmSubscriptionUsageObservation>,
+        cancel: CancellationToken,
+        cooldown: Duration,
+    ) -> JoinHandle<()> {
+        let api = self.api.clone();
+        let eligible_runs = Arc::clone(&self.eligible_runs);
+        tokio::spawn(async move {
+            run_observation_forwarder(rx, api, eligible_runs, cancel, cooldown).await;
+        })
+    }
 }
 
-fn is_eligible_codex_run(context: &ExecutionContext) -> bool {
+fn eligible_codex_account_id(context: &ExecutionContext) -> Option<Uuid> {
     if context
         .feature_flags
         .as_ref()
@@ -80,37 +178,27 @@ fn is_eligible_codex_run(context: &ExecutionContext) -> bool {
         .copied()
         != Some(true)
     {
-        return false;
+        return None;
     }
     if context.cli_agent_type != CODEX_CLI_AGENT_TYPE {
-        return false;
+        return None;
     }
 
-    let Some(identity) = context.subscription_usage_identity.as_ref() else {
-        return false;
-    };
+    let identity = context.subscription_usage_identity.as_ref()?;
     if identity.user_id.trim().is_empty() || identity.org_id.trim().is_empty() {
-        return false;
+        return None;
     }
     if identity.provider_type.as_deref() != Some(CODEX_PROVIDER_TYPE) {
-        return false;
+        return None;
     }
-    let Some(account_id_str) = identity.account_id.as_deref() else {
-        return false;
-    };
-    if Uuid::parse_str(account_id_str).is_err() {
-        return false;
-    }
+    let account_id_str = identity.account_id.as_deref()?;
+    let account_id = Uuid::parse_str(account_id_str).ok()?;
 
-    let Some(metadata_map) = context.secret_connector_metadata_map.as_ref() else {
-        return false;
-    };
+    let metadata_map = context.secret_connector_metadata_map.as_ref()?;
     for alias in REQUIRED_SECRET_ALIASES {
-        let Some(meta) = metadata_map.get(alias) else {
-            return false;
-        };
+        let meta = metadata_map.get(alias)?;
         if !matches_codex_account_binding(meta, account_id_str, &identity.user_id) {
-            return false;
+            return None;
         }
     }
 
@@ -120,11 +208,11 @@ fn is_eligible_codex_run(context: &ExecutionContext) -> bool {
             && meta.metadata_key.as_deref() == Some(CODEX_PROVIDER_TYPE)
             && !matches_codex_account_binding(meta, account_id_str, &identity.user_id)
         {
-            return false;
+            return None;
         }
     }
 
-    true
+    Some(account_id)
 }
 
 fn matches_codex_account_binding(
@@ -193,7 +281,16 @@ impl Drop for CheckInFlightGuard<'_> {
 pub(crate) struct Run {
     run_id: RunId,
     api: SubscriptionUsageHandle,
+    eligible_runs: Arc<EligibleRuns>,
+    registration_token: u64,
     state: Mutex<RunState>,
+}
+
+impl Drop for Run {
+    fn drop(&mut self) {
+        self.eligible_runs
+            .mark_ended(self.run_id, self.registration_token);
+    }
 }
 
 impl Run {
@@ -320,81 +417,219 @@ impl Run {
     }
 }
 
-/// Passively forward trusted host MITM Codex subscription-usage observations
-/// to the API with bounded concurrency and per-(run, account, status) throttling.
-pub fn spawn_observation_forwarder(
-    mut rx: mpsc::Receiver<MitmSubscriptionUsageObservation>,
-    api: SubscriptionUsageHandle,
-    cancel: CancellationToken,
-) -> JoinHandle<()> {
-    tokio::spawn(async move {
-        let mut tasks = JoinSet::new();
-        let mut last_forwarded: HashMap<(RunId, Uuid, u16), Instant> = HashMap::new();
-        loop {
-            tokio::select! {
-                biased;
-                () = cancel.cancelled() => break,
-                Some(_) = tasks.join_next(), if !tasks.is_empty() => {}
-                maybe_obs = rx.recv() => {
-                    let Some(obs) = maybe_obs else { break };
-                    if tasks.len() >= MAX_CONCURRENT_PUBLISHES {
+struct ForwarderState {
+    tasks: JoinSet<(PublishKey, u64, bool)>,
+    in_flight: HashSet<PublishKey>,
+    pending: HashMap<PublishKey, MitmSubscriptionUsageObservation>,
+    cooldown_until: HashMap<PublishKey, Instant>,
+    last_published_at_ms: HashMap<PublishKey, u64>,
+}
+
+impl ForwarderState {
+    fn new() -> Self {
+        Self {
+            tasks: JoinSet::new(),
+            in_flight: HashSet::new(),
+            pending: HashMap::new(),
+            cooldown_until: HashMap::new(),
+            last_published_at_ms: HashMap::new(),
+        }
+    }
+
+    fn enqueue(&mut self, obs: MitmSubscriptionUsageObservation) {
+        let key = (obs.run_id, obs.account_id, obs.http_status);
+        if self
+            .last_published_at_ms
+            .get(&key)
+            .is_some_and(|published| obs.observed_at_ms <= *published)
+        {
+            return;
+        }
+        if let Some(existing) = self.pending.get_mut(&key) {
+            if obs.observed_at_ms >= existing.observed_at_ms {
+                *existing = obs;
+            }
+            return;
+        }
+        if self.pending.len() >= MAX_TRACKED_KEYS
+            && let Some(oldest_key) = self
+                .pending
+                .iter()
+                .min_by_key(|(_, entry)| entry.observed_at_ms)
+                .map(|(k, _)| *k)
+        {
+            self.pending.remove(&oldest_key);
+        }
+        self.pending.insert(key, obs);
+    }
+
+    fn record_completion(
+        &mut self,
+        key: PublishKey,
+        observed_at_ms: u64,
+        succeeded: bool,
+        cooldown: Duration,
+    ) {
+        self.in_flight.remove(&key);
+        let now = Instant::now();
+        if self.cooldown_until.len() >= MAX_TRACKED_KEYS {
+            self.cooldown_until.retain(|_, until| *until > now);
+            if self.cooldown_until.len() >= MAX_TRACKED_KEYS {
+                self.cooldown_until.clear();
+            }
+        }
+        self.cooldown_until.insert(key, now + cooldown);
+        if succeeded {
+            if self.last_published_at_ms.len() >= MAX_TRACKED_KEYS {
+                self.last_published_at_ms.clear();
+            }
+            self.last_published_at_ms
+                .entry(key)
+                .and_modify(|prev| *prev = (*prev).max(observed_at_ms))
+                .or_insert(observed_at_ms);
+            if self
+                .pending
+                .get(&key)
+                .is_some_and(|obs| obs.observed_at_ms <= observed_at_ms)
+            {
+                self.pending.remove(&key);
+            }
+        }
+    }
+
+    fn dispatch_ready(
+        &mut self,
+        api: &SubscriptionUsageHandle,
+        eligible_runs: &EligibleRuns,
+    ) -> Option<Instant> {
+        let now = Instant::now();
+        let mut ready_keys = Vec::new();
+        let mut stale_keys = Vec::new();
+        let mut next_wakeup: Option<Instant> = None;
+
+        for (&key, obs) in &self.pending {
+            let Some(run_ended) = eligible_runs.eligibility(obs.run_id, obs.account_id, now) else {
+                stale_keys.push(key);
+                continue;
+            };
+            if self.in_flight.contains(&key) {
+                continue;
+            }
+            let ready_at = if run_ended {
+                now
+            } else {
+                self.cooldown_until.get(&key).copied().unwrap_or(now)
+            };
+            if ready_at <= now {
+                ready_keys.push((obs.observed_at_ms, key));
+            } else {
+                next_wakeup = Some(match next_wakeup {
+                    Some(earliest) => earliest.min(ready_at),
+                    None => ready_at,
+                });
+            }
+        }
+
+        for key in stale_keys {
+            self.pending.remove(&key);
+        }
+
+        ready_keys.sort_unstable_by_key(|(observed_at_ms, _)| *observed_at_ms);
+        for (_, key) in ready_keys {
+            if self.tasks.len() >= MAX_CONCURRENT_PUBLISHES {
+                break;
+            }
+            let Some(obs) = self.pending.remove(&key) else {
+                continue;
+            };
+            self.in_flight.insert(key);
+            let api = api.clone();
+            self.tasks.spawn(async move {
+                let request = PublishSubscriptionUsageRequest {
+                    account_id: obs.account_id,
+                    observed_at_ms: obs.observed_at_ms,
+                    http_status: obs.http_status,
+                    body: obs.body,
+                };
+                match api.publish(obs.run_id, &request).await {
+                    Ok(_) => (key, obs.observed_at_ms, true),
+                    Err(error) => {
                         tracing::warn!(
                             run_id = %obs.run_id,
-                            "dropping MITM subscription usage observation: publish concurrency saturated"
+                            account_id = %obs.account_id,
+                            http_status = obs.http_status,
+                            %error,
+                            "failed to publish MITM subscription usage observation"
                         );
-                        continue;
+                        (key, obs.observed_at_ms, false)
                     }
-                    let now = Instant::now();
-                    if !should_forward(&mut last_forwarded, (obs.run_id, obs.account_id, obs.http_status), now) {
-                        continue;
-                    }
-                    let api = api.clone();
-                    tasks.spawn(async move {
-                        let request = PublishSubscriptionUsageRequest {
-                            account_id: obs.account_id,
-                            observed_at_ms: obs.observed_at_ms,
-                            http_status: obs.http_status,
-                            body: obs.body,
-                        };
-                        if let Err(error) = api.publish(obs.run_id, &request).await {
-                            tracing::warn!(
-                                run_id = %obs.run_id,
-                                account_id = %obs.account_id,
-                                http_status = obs.http_status,
-                                %error,
-                                "failed to publish MITM subscription usage observation"
-                            );
+                }
+            });
+        }
+
+        if self.tasks.len() >= MAX_CONCURRENT_PUBLISHES {
+            None
+        } else {
+            next_wakeup
+        }
+    }
+}
+
+async fn run_observation_forwarder(
+    mut rx: mpsc::Receiver<MitmSubscriptionUsageObservation>,
+    api: SubscriptionUsageHandle,
+    eligible_runs: Arc<EligibleRuns>,
+    cancel: CancellationToken,
+    cooldown: Duration,
+) {
+    let mut state = ForwarderState::new();
+    let mut rx_closed = false;
+
+    loop {
+        let next_wakeup = state.dispatch_ready(&api, &eligible_runs);
+        if rx_closed && state.pending.is_empty() && state.tasks.is_empty() {
+            break;
+        }
+
+        let sleep_wakeup = async {
+            if let Some(deadline) = next_wakeup {
+                tokio::time::sleep_until(deadline).await;
+            } else {
+                std::future::pending::<()>().await;
+            }
+        };
+
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => break,
+            Some(joined) = state.tasks.join_next(), if !state.tasks.is_empty() => {
+                if let Ok((key, observed_at_ms, succeeded)) = joined {
+                    state.record_completion(key, observed_at_ms, succeeded, cooldown);
+                }
+            }
+            () = sleep_wakeup => {}
+            maybe_obs = rx.recv(), if !rx_closed => {
+                match maybe_obs {
+                    Some(obs) => {
+                        if eligible_runs
+                            .eligibility(obs.run_id, obs.account_id, Instant::now())
+                            .is_some()
+                        {
+                            state.enqueue(obs);
                         }
-                    });
+                    }
+                    None => {
+                        rx_closed = true;
+                    }
                 }
             }
         }
-        if cancel.is_cancelled() {
-            tasks.abort_all();
-        }
-        while tasks.join_next().await.is_some() {}
-    })
-}
+    }
 
-fn should_forward(
-    last_forwarded: &mut HashMap<(RunId, Uuid, u16), Instant>,
-    key: (RunId, Uuid, u16),
-    now: Instant,
-) -> bool {
-    if last_forwarded
-        .get(&key)
-        .is_some_and(|prev| now.saturating_duration_since(*prev) < PUBLISH_THROTTLE)
-    {
-        return false;
+    if cancel.is_cancelled() {
+        state.tasks.abort_all();
     }
-    if last_forwarded.len() >= MAX_THROTTLE_ENTRIES {
-        last_forwarded.retain(|_, prev| now.saturating_duration_since(*prev) < PUBLISH_THROTTLE);
-        if last_forwarded.len() >= MAX_THROTTLE_ENTRIES {
-            last_forwarded.clear();
-        }
-    }
-    last_forwarded.insert(key, now);
-    true
+    while state.tasks.join_next().await.is_some() {}
 }
 
 async fn write_json<T: Serialize>(
@@ -509,6 +744,35 @@ mod tests {
         })
         .unwrap();
         SubscriptionUsageHandle::new(ApiClient::new(http, "vm0_official_test".to_string()))
+    }
+
+    fn sample_200_observation(
+        run_id: RunId,
+        account_id: Uuid,
+        observed_at_ms: u64,
+        used_percent: f64,
+    ) -> MitmSubscriptionUsageObservation {
+        MitmSubscriptionUsageObservation {
+            run_id,
+            account_id,
+            observed_at_ms,
+            http_status: 200,
+            body: Some(ObservedSubscriptionUsageBody {
+                plan_type: Some("pro".to_string()),
+                primary_window: Some(ObservedSubscriptionUsageWindow {
+                    used_percent: Some(used_percent),
+                    limit_window_seconds: Some(18_000),
+                    reset_at_epoch_seconds: None,
+                    reset_after_seconds: None,
+                }),
+                secondary_window: None,
+                credits: Some(ObservedSubscriptionUsageCredits {
+                    unlimited: false,
+                    balance: Some(10.0),
+                }),
+                reset_credits_available_count: Some(1),
+            }),
+        }
     }
 
     async fn call_rpc(run: &Arc<Run>, method: &str, params: serde_json::Value) -> Response {
@@ -685,13 +949,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn observation_forwarder_publishes_200_and_401_and_throttles_bursts() {
+    async fn observation_forwarder_filters_ineligible_runs_coalesces_newer_updates_and_publishes_401()
+     {
         let server = MockServer::start_async().await;
         let run_id = RunId::new_v4();
+        let ineligible_run_id = RunId::new_v4();
         let account_id = Uuid::new_v4();
         let publish_path = format!("/api/runners/runs/{run_id}/subscription-usage");
+        let ineligible_path = format!("/api/runners/runs/{ineligible_run_id}/subscription-usage");
 
-        let ok_mock = server
+        let first_ok_mock = server
             .mock_async(|when, then| {
                 when.method(POST)
                     .path(&publish_path)
@@ -701,7 +968,7 @@ mod tests {
                         "httpStatus": 200,
                         "body": {
                             "planType": "pro",
-                            "primaryWindow": { "usedPercent": 42.5, "limitWindowSeconds": 18000 },
+                            "primaryWindow": { "usedPercent": 98.0, "limitWindowSeconds": 18000 },
                             "credits": { "unlimited": false, "balance": 10.0 },
                             "resetCreditsAvailableCount": 1
                         }
@@ -709,6 +976,28 @@ mod tests {
                 then.status(200).json_body(serde_json::json!({
                     "status": "published",
                     "nextCheckAtMs": 1_800_000_300_000_u64
+                }));
+            })
+            .await;
+
+        let latest_ok_mock = server
+            .mock_async(|when, then| {
+                when.method(POST)
+                    .path(&publish_path)
+                    .json_body(serde_json::json!({
+                        "accountId": account_id,
+                        "observedAtMs": 1_800_000_002_000_u64,
+                        "httpStatus": 200,
+                        "body": {
+                            "planType": "pro",
+                            "primaryWindow": { "usedPercent": 100.0, "limitWindowSeconds": 18000 },
+                            "credits": { "unlimited": false, "balance": 10.0 },
+                            "resetCreditsAvailableCount": 1
+                        }
+                    }));
+                then.status(200).json_body(serde_json::json!({
+                    "status": "published",
+                    "nextCheckAtMs": 1_800_000_302_000_u64
                 }));
             })
             .await;
@@ -729,34 +1018,67 @@ mod tests {
             })
             .await;
 
-        let (tx, rx) = mpsc::channel(8);
-        let cancel = CancellationToken::new();
-        let task = spawn_observation_forwarder(rx, test_api_handle(&server), cancel);
+        let ineligible_mock = server
+            .mock_async(|when, then| {
+                when.method(POST).path(&ineligible_path);
+                then.status(200);
+            })
+            .await;
 
-        let ok_obs = MitmSubscriptionUsageObservation {
+        let runtime = Runtime::new(test_api_handle(&server));
+        let _active_run = runtime
+            .for_context(&eligible_context(run_id, account_id))
+            .unwrap();
+
+        let (tx, rx) = mpsc::channel(16);
+        let cancel = CancellationToken::new();
+        let task = runtime.spawn_observation_forwarder_with_cooldown(
+            rx,
+            cancel,
+            Duration::from_millis(20),
+        );
+
+        // Ineligible run (flag off / unregistered) and mismatched account are dropped.
+        tx.send(sample_200_observation(
+            ineligible_run_id,
+            account_id,
+            1_800_000_000_000,
+            50.0,
+        ))
+        .await
+        .unwrap();
+        tx.send(sample_200_observation(
+            run_id,
+            Uuid::new_v4(),
+            1_800_000_000_000,
+            50.0,
+        ))
+        .await
+        .unwrap();
+
+        // Send initial 98% observation, duplicate same-timestamp observation, intermediate 99%,
+        // and final 100% exhaustion burst; duplicate & intermediate coalesce into the final 100%.
+        let initial = sample_200_observation(run_id, account_id, 1_800_000_000_000, 98.0);
+        tx.send(initial.clone()).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        tx.send(initial).await.unwrap();
+        tx.send(sample_200_observation(
             run_id,
             account_id,
-            observed_at_ms: 1_800_000_000_000,
-            http_status: 200,
-            body: Some(ObservedSubscriptionUsageBody {
-                plan_type: Some("pro".to_string()),
-                primary_window: Some(ObservedSubscriptionUsageWindow {
-                    used_percent: Some(42.5),
-                    limit_window_seconds: Some(18_000),
-                    reset_at_epoch_seconds: None,
-                    reset_after_seconds: None,
-                }),
-                secondary_window: None,
-                credits: Some(ObservedSubscriptionUsageCredits {
-                    unlimited: false,
-                    balance: Some(10.0),
-                }),
-                reset_credits_available_count: Some(1),
-            }),
-        };
-        // Send two 200s immediately (second must be throttled) and one 401 (distinct status key).
-        tx.send(ok_obs.clone()).await.unwrap();
-        tx.send(ok_obs).await.unwrap();
+            1_800_000_001_500,
+            99.0,
+        ))
+        .await
+        .unwrap();
+        tx.send(sample_200_observation(
+            run_id,
+            account_id,
+            1_800_000_002_000,
+            100.0,
+        ))
+        .await
+        .unwrap();
+        // Distinct 401 status publishes independently without being overwritten by 200s.
         tx.send(MitmSubscriptionUsageObservation {
             run_id,
             account_id,
@@ -769,7 +1091,47 @@ mod tests {
         drop(tx);
 
         task.await.unwrap();
-        ok_mock.assert_calls_async(1).await;
+        first_ok_mock.assert_calls_async(1).await;
+        latest_ok_mock.assert_calls_async(1).await;
         auth_mock.assert_calls_async(1).await;
+        ineligible_mock.assert_calls_async(0).await;
+    }
+
+    #[tokio::test]
+    async fn observation_forwarder_does_not_suppress_retry_after_transient_publish_error() {
+        let server = MockServer::start_async().await;
+        let run_id = RunId::new_v4();
+        let account_id = Uuid::new_v4();
+        let publish_path = format!("/api/runners/runs/{run_id}/subscription-usage");
+
+        let failing_mock = server
+            .mock_async(|when, then| {
+                when.method(POST).path(&publish_path);
+                then.status(503);
+            })
+            .await;
+
+        let runtime = Runtime::new(test_api_handle(&server));
+        let _active_run = runtime
+            .for_context(&eligible_context(run_id, account_id))
+            .unwrap();
+
+        let (tx, rx) = mpsc::channel(8);
+        let cancel = CancellationToken::new();
+        let task = runtime.spawn_observation_forwarder_with_cooldown(
+            rx,
+            cancel,
+            Duration::from_millis(15),
+        );
+
+        let obs = sample_200_observation(run_id, account_id, 1_800_000_000_000, 75.0);
+        tx.send(obs.clone()).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        // Same timestamp arrives again after the first attempt fails; must retry once cooldown elapses.
+        tx.send(obs).await.unwrap();
+        drop(tx);
+
+        task.await.unwrap();
+        failing_mock.assert_calls_async(2).await;
     }
 }

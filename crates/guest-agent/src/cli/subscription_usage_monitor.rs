@@ -152,9 +152,13 @@ async fn run_monitor_loop<R, C, F>(
                 }
             }
             // Local/ineligible sandboxes do not install the host handler and
-            // respond with Unavailable; exit silently without disturbing the turn.
+            // respond with Unavailable.
+            // Rollout compatibility fallback: older Runners deployed before this
+            // guest-agent release do not recognize `subscription_usage.check`
+            // and respond with UnknownMethod; exit silently instead of looping
+            // every 30s until all pre-feature Runners finish draining (#55793).
             Response::Error {
-                code: ErrorCode::Unavailable,
+                code: ErrorCode::Unavailable | ErrorCode::UnknownMethod | ErrorCode::InvalidRequest,
                 ..
             }
             | Response::Event { .. } => break,
@@ -287,6 +291,8 @@ mod tests {
     async fn exits_silently_on_unavailable_or_stop() {
         for response in [
             Response::error(ErrorCode::Unavailable, Delivery::NotDispatched),
+            Response::error(ErrorCode::UnknownMethod, Delivery::NotDispatched),
+            Response::error(ErrorCode::InvalidRequest, Delivery::NotDispatched),
             json_result(json!({ "action": "stop" })),
         ] {
             let rpc = ScriptedRpc::new(vec![response]);

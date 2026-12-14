@@ -620,9 +620,21 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
       let t = start + 121_000;
       mockNow(t);
 
-      // Missing body on 200, non-200/401 status, stale (>5m) and future (>60s) timestamps are ignored.
+      // Missing or empty body on 200, non-200/401 status, stale (>5m) and future (>60s) timestamps are ignored.
       for (const bad of [
         { accountId: account.providerId, observedAtMs: t, httpStatus: 200 },
+        {
+          accountId: account.providerId,
+          observedAtMs: t,
+          httpStatus: 200,
+          body: {},
+        },
+        {
+          accountId: account.providerId,
+          observedAtMs: t,
+          httpStatus: 200,
+          body: { primaryWindow: {} },
+        },
         { accountId: account.providerId, observedAtMs: t, httpStatus: 500 },
         {
           accountId: account.providerId,
@@ -767,6 +779,28 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
           },
         }),
       ).resolves.toMatchObject({ status: "published" });
+      await expect(
+        listSubscription(actor, account.providerId),
+      ).resolves.toMatchObject({
+        subscriptionCredits: { unlimited: false, balance: 18.5 },
+        subscriptionResetCredits: 1,
+        subscriptionResetCreditsNextExpiresAt: futureExpiry,
+      });
+
+      // Delayed out-of-order metadata-only observation older than metadataObservedAtMs
+      // (even though newer than subscriptionUsageCachedAt) must be ignored.
+      await expect(
+        publishUsage(runId, {
+          accountId: account.providerId,
+          observedAtMs: t - 1000,
+          httpStatus: 200,
+          body: {
+            planType: "pro",
+            credits: { unlimited: false, balance: 99 },
+            resetCreditsAvailableCount: 9,
+          },
+        }),
+      ).resolves.toMatchObject({ status: "ignored" });
       await expect(
         listSubscription(actor, account.providerId),
       ).resolves.toMatchObject({

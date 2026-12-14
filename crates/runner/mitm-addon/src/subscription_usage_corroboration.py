@@ -2,7 +2,8 @@
 
 Observes exact Codex quota responses (``GET https://chatgpt.com/backend-api/wham/usage``)
 authorized by the ``model-provider:codex-oauth-token`` firewall using unambiguous
-account-bound credentials injected by this proxy.
+account-bound credentials injected by this proxy, strictly for Runs opted into
+running-sandbox subscription-usage observation (`observeSubscriptionUsage: true`).
 
 Raw response bytes are decoded incrementally up to ``MAX_DECODED_BYTES`` and
 discarded immediately on overflow, release, or finalization. Only parsed
@@ -12,6 +13,7 @@ over the host-only addon pipe to the Runner.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import math
 import re
@@ -26,6 +28,7 @@ import body_decoding
 import content_encoding
 import flow_metadata
 import flow_metadata_keys as metadata_keys
+import runtime_url_parsing
 
 PREFIX = b"VM0_SUBSCRIPTION_USAGE_OBSERVATION_V1 "
 MAX_DECODED_BYTES = 64 * 1024
@@ -40,6 +43,8 @@ _EXPECTED_PATH = "/backend-api/wham/usage"
 _HTTPS_PORT = 443
 _HTTP_STATUS_OK = 200
 _HTTP_STATUS_UNAUTHORIZED = 401
+_PRINTABLE_ASCII_MIN = 0x21
+_PRINTABLE_ASCII_MAX = 0x7E
 _MAX_PLAN_TYPE_BYTES = 64
 _IDENTIFIER_RE = re.compile(r"[a-zA-Z0-9_.:/-]{1,192}")
 _CREDIT_BALANCE_RE = re.compile(r"^\d+(?:\.\d+)?$")
@@ -70,7 +75,9 @@ def _valid_identifier(value: object) -> str | None:
 
 
 def _extract_codex_binding(sandbox: dict) -> tuple[str, str] | None:
-    """Return ``(run_id, account_id)`` when Codex bindings are unambiguous."""
+    """Return ``(run_id, account_id)`` when opted-in Codex bindings are unambiguous."""
+    if sandbox.get("observeSubscriptionUsage") is not True:
+        return None
     run_id = _valid_identifier(sandbox.get("runId"))
     if run_id is None:
         return None
@@ -106,16 +113,57 @@ def _extract_codex_binding(sandbox: dict) -> tuple[str, str] | None:
     return run_id, account_id
 
 
-def _matches_codex_usage_request(flow: http.HTTPFlow) -> bool:
+def _is_expected_request_host(raw_host: str) -> bool:
+    normalized = raw_host.strip()
+    if not normalized:
+        return False
+    if normalized.rstrip(".").lower() == _EXPECTED_HOST:
+        return True
+    candidate = (
+        normalized[1:-1] if normalized.startswith("[") and normalized.endswith("]") else normalized
+    )
+    if "%" in candidate:
+        return False
+    try:
+        ipaddress.ip_address(candidate)
+    except ValueError:
+        return False
+    return True
+
+
+def _matches_exact_codex_usage_request(flow: http.HTTPFlow) -> bool:
+    if (
+        flow.request.method.upper() != "GET"
+        or flow.request.scheme.lower() != "https"
+        or flow.request.port != _HTTPS_PORT
+        or flow.request.path != _EXPECTED_PATH
+        or bool(flow.request.query)
+    ):
+        return False
     trusted_host = flow_metadata.trusted_authority_host(flow.metadata)
-    return (
-        flow.request.method.upper() == "GET"
-        and flow.request.scheme.lower() == "https"
-        and flow.request.port == _HTTPS_PORT
-        and flow.request.path == _EXPECTED_PATH
-        and not flow.request.query
-        and bool(trusted_host)
-        and trusted_host.lower() == _EXPECTED_HOST
+    if not trusted_host or trusted_host.lower() != _EXPECTED_HOST:
+        return False
+    if not _is_expected_request_host(flow.request.host or ""):
+        return False
+    if (flow.request.pretty_host or "").strip().rstrip(".").lower() != _EXPECTED_HOST:
+        return False
+    original_url = flow_metadata.original_url(flow.metadata)
+    if not original_url:
+        return False
+    try:
+        parsed = runtime_url_parsing.split_runtime_url(original_url)
+        parsed_port = parsed.port
+    except ValueError:
+        return False
+    return not (
+        parsed.scheme.lower() != "https"
+        or (parsed.hostname or "").lower() != _EXPECTED_HOST
+        or parsed_port not in (None, _HTTPS_PORT)
+        or parsed.path != _EXPECTED_PATH
+        or parsed.query != ""
+        or parsed.fragment != ""
+        or parsed.username is not None
+        or parsed.password is not None
     )
 
 
@@ -127,10 +175,25 @@ def _is_blocked_or_errored(flow: http.HTTPFlow) -> bool:
     )
 
 
+def _auth_invariants_hold(flow: http.HTTPFlow, state: _FlowState) -> bool:
+    flow_run_id = flow_metadata.run_id(flow.metadata)
+    if flow_run_id and flow_run_id != state.run_id:
+        return False
+    resolved = flow.metadata.get(metadata_keys.AUTH_RESOLVED_SECRETS)
+    return (
+        _matches_exact_codex_usage_request(flow)
+        and flow.metadata.get(metadata_keys.FIREWALL_NAME) == _CODEX_FIREWALL_NAME
+        and not _is_blocked_or_errored(flow)
+        and flow.metadata.get(metadata_keys.AUTH_URL_REWRITE) is not True
+        and isinstance(resolved, (list, tuple, set, frozenset))
+        and _REQUIRED_SECRET_ALIASES.issubset(resolved)
+    )
+
+
 def prepare_flow(flow: http.HTTPFlow, firewall_name: str, sandbox_info: dict) -> None:
     """Attach observation tracking when the matched firewall and request are exact."""
     release_flow(flow)
-    if firewall_name != _CODEX_FIREWALL_NAME or not _matches_codex_usage_request(flow):
+    if firewall_name != _CODEX_FIREWALL_NAME or not _matches_exact_codex_usage_request(flow):
         return
     binding = _extract_codex_binding(sandbox_info)
     if binding is None:
@@ -147,14 +210,7 @@ def confirm_auth_injected(flow: http.HTTPFlow) -> None:
     state = flow.metadata.get(_FLOW_STATE)
     if not isinstance(state, _FlowState):
         return
-    resolved = flow.metadata.get(metadata_keys.AUTH_RESOLVED_SECRETS)
-    if (
-        flow.metadata.get(metadata_keys.FIREWALL_NAME) != _CODEX_FIREWALL_NAME
-        or _is_blocked_or_errored(flow)
-        or flow.metadata.get(metadata_keys.AUTH_URL_REWRITE) is True
-        or not isinstance(resolved, (list, tuple, set, frozenset))
-        or not _REQUIRED_SECRET_ALIASES.issubset(resolved)
-    ):
+    if not _auth_invariants_hold(flow, state):
         release_flow(flow)
         return
     state.auth_injected = True
@@ -196,7 +252,7 @@ def response_stream_observer(flow: http.HTTPFlow) -> Callable[[bytes], None] | N
     state = flow.metadata.get(_FLOW_STATE)
     if not isinstance(state, _FlowState) or not state.auth_injected or flow.response is None:
         return None
-    if _is_blocked_or_errored(flow):
+    if not _auth_invariants_hold(flow, state):
         release_flow(flow)
         return None
     if flow.response.status_code != _HTTP_STATUS_OK:
@@ -218,12 +274,31 @@ def response_stream_observer(flow: http.HTTPFlow) -> Callable[[bytes], None] | N
     return observe
 
 
+def _strict_object_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON object key")
+        result[key] = value
+    return result
+
+
+def _reject_constant(_value: str) -> object:
+    raise ValueError("non-finite JSON constant")
+
+
 def _parse_int(value: object, *, minimum: int) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if isinstance(value, bool):
+        raise TypeError("boolean is not an integer")
+    if isinstance(value, int):
+        result = value
+    elif isinstance(value, float) and math.isfinite(value) and value.is_integer():
+        result = int(value)
+    else:
         raise TypeError("expected integer")
-    if value < minimum or value > MAX_SAFE_INT:
+    if result < minimum or result > MAX_SAFE_INT:
         raise ValueError("integer out of range")
-    return value
+    return result
 
 
 def _parse_used_percent(value: object) -> float:
@@ -233,6 +308,22 @@ def _parse_used_percent(value: object) -> float:
     if not math.isfinite(numeric):
         raise ValueError("expected finite number")
     return min(100.0, max(0.0, numeric)) + 0.0
+
+
+def _normalize_plan_type(value: object) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise TypeError("plan_type must be a string")
+    trimmed = value.strip()
+    if (
+        not trimmed
+        or len(trimmed) > _MAX_PLAN_TYPE_BYTES
+        or trimmed.lower() == "unknown"
+        or not all(_PRINTABLE_ASCII_MIN <= ord(ch) <= _PRINTABLE_ASCII_MAX for ch in trimmed)
+    ):
+        return None
+    return trimmed
 
 
 def _extract_window(raw: object) -> dict[str, object] | None:
@@ -249,7 +340,7 @@ def _extract_window(raw: object) -> dict[str, object] | None:
         window["resetAtEpochSeconds"] = _parse_int(raw["reset_at"], minimum=0)
     if raw.get("reset_after_seconds") is not None:
         window["resetAfterSeconds"] = _parse_int(raw["reset_after_seconds"], minimum=0)
-    return window
+    return window or None
 
 
 def _extract_credits(raw: object) -> dict[str, object] | None:
@@ -272,18 +363,18 @@ def _extract_credits(raw: object) -> dict[str, object] | None:
 
 def _extract_body(raw_bytes: bytes) -> dict[str, object] | None:
     try:
-        parsed: object = json.loads(raw_bytes.decode("utf-8"))
+        parsed: object = json.loads(
+            raw_bytes.decode("utf-8"),
+            object_pairs_hook=_strict_object_pairs,
+            parse_constant=_reject_constant,
+        )
         if not isinstance(parsed, dict):
             return None
 
         body: dict[str, object] = {}
-        raw_plan = parsed.get("plan_type")
-        if raw_plan is not None:
-            if not isinstance(raw_plan, str):
-                return None
-            trimmed = raw_plan.strip()
-            if trimmed and len(trimmed) <= _MAX_PLAN_TYPE_BYTES and trimmed.lower() != "unknown":
-                body["planType"] = trimmed
+        plan_type = _normalize_plan_type(parsed.get("plan_type"))
+        if plan_type is not None:
+            body["planType"] = plan_type
 
         rate_limit = parsed.get("rate_limit")
         if rate_limit is not None:
@@ -308,7 +399,7 @@ def _extract_body(raw_bytes: bytes) -> dict[str, object] | None:
             if count is not None:
                 body["resetCreditsAvailableCount"] = _parse_int(count, minimum=0)
 
-        return body
+        return body or None
     except TypeError, ValueError, UnicodeDecodeError, RecursionError:
         return None
 
@@ -320,20 +411,24 @@ def finalize_response(flow: http.HTTPFlow) -> None:
         return
 
     try:
-        if not state.auth_injected or flow.response is None or _is_blocked_or_errored(flow):
+        if (
+            not state.auth_injected
+            or flow.response is None
+            or not _auth_invariants_hold(flow, state)
+        ):
             return
 
         status_code = flow.response.status_code
         extracted_body: dict[str, object] | None = None
         if status_code == _HTTP_STATUS_OK:
-            if not state.stream_started:
+            if not state.stream_started and not state.body_invalid:
                 raw_content = flow.response.raw_content
                 if raw_content is None:
                     state.invalidate_body()
                 elif _create_body_decoder(state, flow.response.headers) and state.decoder:
                     state.decoder.feed(raw_content)
                     _finish_decoder(state)
-            elif not state.stream_finished:
+            elif state.stream_started and not state.stream_finished:
                 _finish_decoder(state)
 
             if state.body_invalid:
