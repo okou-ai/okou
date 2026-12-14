@@ -7,7 +7,6 @@ export enum FeatureSwitchKey {
   ChannelAppDownloads = "channelAppDownloads",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
   ComposerPlaceholder = "composerPlaceholder",
-  ComposerImageModelPicker = "composerImageModelPicker",
   ComposerTrayCategories = "composerTrayCategories",
   PhoneUse = "_phoneUse",
   ChatConnectionsSidebar = "chatConnectionsSidebar",

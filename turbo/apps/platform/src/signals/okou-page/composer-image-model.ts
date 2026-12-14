@@ -1,5 +1,4 @@
 import { userModelPreferenceContract } from "@okouai/api-contracts/client/user-model-preference";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { ImageModel } from "@okouai/core/image-model-catalog";
 import { command, computed, state } from "ccstate";
 import { accept } from "../../lib/accept.ts";
@@ -8,7 +7,6 @@ import {
   authenticatedSessionGuard$,
   authenticatedSessionKey$,
 } from "../auth.ts";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 import {
   confirmImageModelPreference$,
   effectiveImageModel$,
@@ -20,11 +18,6 @@ import { createImageModelUpgradeDialogSignals } from "./image-model-picker.ts";
 import { disabledPaidTools$ } from "./paid-tools.ts";
 
 const composerImageModelPickerAvailable$ = computed(async (get) => {
-  if (
-    !(await get(featureSwitches$))[FeatureSwitchKey.ComposerImageModelPicker]
-  ) {
-    return false;
-  }
   return !(await get(disabledPaidTools$)).includes("image-generation");
 });
 
