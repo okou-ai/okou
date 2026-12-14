@@ -5,10 +5,10 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.ResetSubscriptionResultOutcome
 import ai.okou.android.api.generated.UserPreferencesColorTheme
+import ai.okou.android.chat.CodexResetModel
+import ai.okou.android.chat.CodexResetModel.Entry
+import ai.okou.android.chat.CodexResetModel.Phase
 import ai.okou.android.chat.ConversationWorkspaceRequest
-import ai.okou.android.chat.WorkspaceConversationActionModel
-import ai.okou.android.chat.WorkspaceConversationActionModel.Entry
-import ai.okou.android.chat.WorkspaceConversationActionModel.Phase
 import ai.okou.android.jsonResponse
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -75,7 +75,7 @@ class CodexResetSessionTest : SessionModelTestFixture() {
             try {
                 check(configure = { it.configureResetReauthorization(fixture) }) { model, _ ->
                     val original = readyWorkspace(model)
-                    val actions = requireNotNull(original.workspaceActions)
+                    val actions = requireNotNull(original.codexResets)
                     actions.reset(request, requireNotNull(actions.readAccount().account))
                     verificationStarted.await()
 
@@ -120,7 +120,7 @@ class CodexResetSessionTest : SessionModelTestFixture() {
             try {
                 check(configure = { it.configureResetReauthorization(fixture) }) { model, _ ->
                     val original = readyWorkspace(model)
-                    val actions = requireNotNull(original.workspaceActions)
+                    val actions = requireNotNull(original.codexResets)
                     actions.reset(request, requireNotNull(actions.readAccount().account))
                     submissionStarted.await()
 
@@ -154,19 +154,19 @@ class CodexResetSessionTest : SessionModelTestFixture() {
     private fun TestScope.reauthorize(
         model: SessionModel,
         original: ReadyWorkspace,
-    ): WorkspaceConversationActionModel {
+    ): CodexResetModel {
         original.preferences.selectColorTheme(UserPreferencesColorTheme.BLUE_HORIZON)
         runCurrent()
         assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
         model.retry(model.uiState.value.generation)
         val ready = readyWorkspace(model)
         assertEquals(original.identity, ready.identity)
-        return requireNotNull(ready.workspaceActions).also {
-            assertNotSame(original.workspaceActions, it)
+        return requireNotNull(ready.codexResets).also {
+            assertNotSame(original.codexResets, it)
         }
     }
 
-    private suspend fun WorkspaceConversationActionModel.readAccount(): Entry {
+    private suspend fun CodexResetModel.readAccount(): Entry {
         activate(request)
         return state
             .first { snapshot ->
@@ -175,7 +175,7 @@ class CodexResetSessionTest : SessionModelTestFixture() {
             .getValue(request)
     }
 
-    private suspend fun WorkspaceConversationActionModel.resetReceipt() =
+    private suspend fun CodexResetModel.resetReceipt() =
         state.first { it[request]?.phase == Phase.ResetDone }.getValue(request).outcome
 
     private fun resetKey(call: RecordedRequest): String =

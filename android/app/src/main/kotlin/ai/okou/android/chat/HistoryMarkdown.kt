@@ -746,10 +746,12 @@ private fun HistoryMarkdownContent(
                                 Modifier.conversationFrame(),
                             )
                         is ConversationActionBlock.WorkspaceAction ->
-                            WorkspaceConversationActionCard(
-                                insert.block.request,
-                                Modifier.conversationFrame(),
-                            )
+                            when (val request = insert.block.request) {
+                                is ConversationWorkspaceRequest.Browser ->
+                                    BrowserAuthorizationCard(request, Modifier.conversationFrame())
+                                is ConversationWorkspaceRequest.Reset ->
+                                    CodexResetCard(request, Modifier.conversationFrame())
+                            }
                         is ConversationActionBlock.Handoff ->
                             ConversationHandoffCard(
                                 insert.block.request,
