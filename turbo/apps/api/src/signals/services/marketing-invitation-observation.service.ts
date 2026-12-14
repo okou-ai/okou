@@ -24,14 +24,10 @@ import {
   transitionBackgroundJob$,
 } from "./background-job-command.service";
 
+// Persisted queue discriminator and UUID seed. Keep existing leases and
+// completed observations identifiable across deployments and rollbacks.
 const kind = "marketing-invitation-authority-observation";
-function observationBatchSize(maximum: number | undefined) {
-  const size = maximum ?? 4;
-  if (!Number.isInteger(size) || size < 1 || size > 10) {
-    throw new Error("Invitation observation batch must be between 1 and 10");
-  }
-  return size;
-}
+const observationsPerTick = 4;
 const sourceSchema = object({
   claimId: uuid(),
   claimCreatedAt: iso.datetime(),
@@ -53,7 +49,7 @@ function observationJobId(claimId: string, invitationId: string) {
 }
 
 const enqueueInvitationObservers$ = command(
-  async ({ set }, args: { readonly claimId?: string }, signal: AbortSignal) => {
+  async ({ set }, signal: AbortSignal) => {
     const db = set(writeDb$);
     const candidates = await db
       .select()
@@ -61,7 +57,6 @@ const enqueueInvitationObservers$ = command(
       .where(
         and(
           eq(getStartedClaims.questKey, "invite"),
-          args.claimId ? eq(getStartedClaims.id, args.claimId) : undefined,
           inArray(getStartedClaims.status, ["pending", "reviewing"]),
           isNotNull(getStartedClaims.invitationId),
           notExists(
@@ -84,7 +79,6 @@ const enqueueInvitationObservers$ = command(
       .orderBy(getStartedClaims.createdAt, getStartedClaims.id)
       .limit(20);
     signal.throwIfAborted();
-    const jobIds: string[] = [];
     for (const claim of candidates) {
       const input = sourceSchema.parse({
         claimId: claim.id,
@@ -107,9 +101,7 @@ const enqueueInvitationObservers$ = command(
         },
         signal,
       );
-      jobIds.push(id);
     }
-    return jobIds;
   },
 );
 
@@ -137,26 +129,16 @@ const retainObservation$ = command(
   },
 );
 
-/** Existing retained claims own durable, bounded Clerk reads; no campaign or ledger writes. */
-export const captureMarketingInvitationAuthority$ = command(
-  async (
-    { set },
-    args: { readonly claimId?: string; readonly maxJobs?: number },
-    signal: AbortSignal,
-  ): Promise<{ processed: number; eventIds: string[] }> => {
-    const budget = observationBatchSize(args.maxJobs);
-    const queued = await set(enqueueInvitationObservers$, args, signal);
-    const maximum = args.claimId ? Math.min(queued.length, 1) : budget;
-    const eventIds: string[] = [];
+/** Observe pending invitations for Get Started without changing claim status. */
+export const observePendingInvitations$ = command(
+  async ({ set }, signal: AbortSignal): Promise<number> => {
+    await set(enqueueInvitationObservers$, signal);
+    signal.throwIfAborted();
     let processed = 0;
-    for (; processed < maximum; processed++) {
+    for (; processed < observationsPerTick; processed++) {
       const job = await set(
         claimBackgroundJob$,
-        {
-          kind,
-          handlerVersion: 1,
-          ...(args.claimId ? { jobId: queued[processed] } : {}),
-        },
+        { kind, handlerVersion: 1 },
         signal,
       );
       if (!job) {
@@ -232,7 +214,6 @@ export const captureMarketingInvitationAuthority$ = command(
         );
         continue;
       }
-      eventIds.push(event.id);
       const terminal =
         !authority.value ||
         authority.value.status !== "pending" ||
@@ -249,6 +230,6 @@ export const captureMarketingInvitationAuthority$ = command(
         signal,
       );
     }
-    return { processed, eventIds };
+    return processed;
   },
 );

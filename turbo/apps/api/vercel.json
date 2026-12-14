@@ -21,7 +21,7 @@
       "schedule": "* * * * *"
     },
     {
-      "path": "/api/cron/process-marketing-reward-jobs",
+      "path": "/api/cron/process-get-started-tasks",
       "schedule": "*/5 * * * *"
     },
     {

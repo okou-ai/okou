@@ -16,8 +16,8 @@ import type {
   cronPhoneUseCleanupContract as OriginalCronPhoneUseCleanupContract,
   cronProactiveContract as OriginalCronProactiveContract,
   cronProcessBackgroundJobsContract as OriginalCronProcessBackgroundJobsContract,
+  cronProcessGetStartedTasksContract as OriginalCronProcessGetStartedTasksContract,
   cronProcessGmailSendQueueContract as OriginalCronProcessGmailSendQueueContract,
-  cronProcessMarketingRewardJobsContract as OriginalCronProcessMarketingRewardJobsContract,
   cronProcessUsageEventsContract as OriginalCronProcessUsageEventsContract,
   cronProcessUserExportsContract as OriginalCronProcessUserExportsContract,
   cronProjectChatEventSearchContract as OriginalCronProjectChatEventSearchContract,
@@ -231,12 +231,12 @@ export const cronProcessBackgroundJobsContract: ClientDescriptor<
   },
 };
 
-export const cronProcessGmailSendQueueContract: ClientDescriptor<
-  typeof OriginalCronProcessGmailSendQueueContract
+export const cronProcessGetStartedTasksContract: ClientDescriptor<
+  typeof OriginalCronProcessGetStartedTasksContract
 > = {
   process: {
     method: "GET",
-    path: "/api/cron/process-gmail-send-queue",
+    path: "/api/cron/process-get-started-tasks",
     statuses: {
       200: true,
       401: true,
@@ -244,12 +244,12 @@ export const cronProcessGmailSendQueueContract: ClientDescriptor<
   },
 };
 
-export const cronProcessMarketingRewardJobsContract: ClientDescriptor<
-  typeof OriginalCronProcessMarketingRewardJobsContract
+export const cronProcessGmailSendQueueContract: ClientDescriptor<
+  typeof OriginalCronProcessGmailSendQueueContract
 > = {
   process: {
     method: "GET",
-    path: "/api/cron/process-marketing-reward-jobs",
+    path: "/api/cron/process-gmail-send-queue",
     statuses: {
       200: true,
       401: true,
