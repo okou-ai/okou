@@ -289,22 +289,25 @@ export const resolveUploadedMultipart$ = command(
     const record = await set(privateArtifactRecord$, args.id, signal);
     signal.throwIfAborted();
     if (record) {
+      const logMeta = {
+        operation: args.operation,
+        uploadCorrelation: createHash("sha256")
+          .update(args.uploadId)
+          .digest("hex"),
+        allocationAgeMs: nowDate().getTime() - record.createdAt.getTime(),
+      };
       if (
         record.userId !== args.userId ||
         record.orgId !== args.orgId ||
         record.filename !== args.filename
       ) {
         log.warn("Multipart upload resolution failed", {
-          operation: args.operation,
+          ...logMeta,
           stage: "ownership",
           reason: "identity_mismatch",
           userMatches: record.userId === args.userId,
           orgMatches: record.orgId === args.orgId,
           filenameMatches: record.filename === args.filename,
-          uploadCorrelation: createHash("sha256")
-            .update(args.uploadId)
-            .digest("hex"),
-          allocationAgeMs: nowDate().getTime() - record.createdAt.getTime(),
         });
         return null;
       }
@@ -314,13 +317,9 @@ export const resolveUploadedMultipart$ = command(
       signal.throwIfAborted();
       if (result.parts === null) {
         log.warn("Multipart upload resolution failed", {
-          operation: args.operation,
+          ...logMeta,
           stage: "list_parts",
           reason: "storage_not_found",
-          uploadCorrelation: createHash("sha256")
-            .update(args.uploadId)
-            .digest("hex"),
-          allocationAgeMs: nowDate().getTime() - record.createdAt.getTime(),
           providerError: result.providerError,
           providerStatus: result.providerStatus,
           providerAttempts: result.providerAttempts,

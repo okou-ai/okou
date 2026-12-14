@@ -146,40 +146,6 @@ export const loadSelectedChatMessageRows$ = command(
   },
 );
 
-const ownsSharedThreadSource$ = command(
-  async (
-    { get },
-    args: CreateSharedThreadArgs,
-    signal: AbortSignal,
-  ): Promise<boolean> => {
-    const [thread] = await get(db$)
-      .select({ id: chatThreads.id })
-      .from(chatThreads)
-      .where(
-        and(
-          eq(chatThreads.id, args.threadId),
-          eq(chatThreads.userId, args.userId),
-          eq(chatThreads.orgId, args.orgId),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    return thread !== undefined;
-  },
-);
-
-const sharedThreadIdExists$ = command(
-  async ({ get }, id: string, signal: AbortSignal): Promise<boolean> => {
-    const [row] = await get(db$)
-      .select({ id: sharedThreads.id })
-      .from(sharedThreads)
-      .where(eq(sharedThreads.id, id))
-      .limit(1);
-    signal.throwIfAborted();
-    return row !== undefined;
-  },
-);
-
 function sharedThreadMessageColumns(messages: readonly SharedMessage[]) {
   // Previous API readers validate messages strictly. Keep attachment metadata
   // outside that persisted shape so those readers can still serve the text.
@@ -362,73 +328,6 @@ const insertSharedThreadIdentity$ = command(
   },
 );
 
-const updateSharedThreadTitle$ = command(
-  async (
-    { set },
-    args: {
-      readonly id: string;
-      readonly userId: string;
-      readonly title: string;
-    },
-    signal: AbortSignal,
-  ) => {
-    const updated = await set(writeDb$)
-      .update(sharedThreads)
-      .set({ title: args.title })
-      .where(
-        and(
-          eq(sharedThreads.id, args.id),
-          eq(sharedThreads.userId, args.userId),
-        ),
-      )
-      .returning({ id: sharedThreads.id });
-    signal.throwIfAborted();
-    if (updated.length === 0) {
-      throw new SharedThreadArtifactUnavailable();
-    }
-  },
-);
-
-const removeSharedThreadIdentity$ = command(
-  async (
-    { set },
-    args: {
-      readonly id: string;
-      readonly userId: string;
-      readonly orgId: string;
-    },
-    signal: AbortSignal,
-  ) => {
-    const database = set(writeDb$);
-    const removed = database.$with("removed_shared_thread").as(
-      database
-        .delete(sharedThreads)
-        .where(
-          and(
-            eq(sharedThreads.id, args.id),
-            eq(sharedThreads.userId, args.userId),
-            eq(sharedThreads.orgId, args.orgId),
-          ),
-        )
-        .returning({ id: sharedThreads.id }),
-    );
-    await database
-      .with(removed)
-      .delete(artifacts)
-      .where(
-        and(
-          eq(artifacts.logicalKey, sharedThreadArtifactLogicalKey(args.id)),
-          eq(
-            artifacts.authorUserId,
-            sharedThreadArtifactAuthorUserId(args.userId),
-          ),
-          eq(artifacts.orgId, args.orgId),
-        ),
-      );
-    signal.throwIfAborted();
-  },
-);
-
 const persistSharedThread$ = command(
   async (
     { get, set },
@@ -458,11 +357,20 @@ const persistSharedThread$ = command(
         await set(prepareSharedThreadArtifactCopies$, plan, signal);
         const finalTitle = await title;
         signal.throwIfAborted();
-        await set(
-          updateSharedThreadTitle$,
-          { id, userId: args.userId, title: finalTitle },
-          signal,
-        );
+        const updated = await set(writeDb$)
+          .update(sharedThreads)
+          .set({ title: finalTitle })
+          .where(
+            and(
+              eq(sharedThreads.id, id),
+              eq(sharedThreads.userId, args.userId),
+            ),
+          )
+          .returning({ id: sharedThreads.id });
+        signal.throwIfAborted();
+        if (updated.length === 0) {
+          throw new SharedThreadArtifactUnavailable();
+        }
         await set(publishSharedThreadArtifacts$, plan, signal);
       }
     }
@@ -489,11 +397,33 @@ const persistSharedThread$ = command(
               );
             })
           ) {
-            await set(
-              removeSharedThreadIdentity$,
-              { id, userId: args.userId, orgId: args.orgId },
-              cleanup.signal,
+            const database = set(writeDb$);
+            const removed = database.$with("removed_shared_thread").as(
+              database
+                .delete(sharedThreads)
+                .where(
+                  and(
+                    eq(sharedThreads.id, id),
+                    eq(sharedThreads.userId, args.userId),
+                    eq(sharedThreads.orgId, args.orgId),
+                  ),
+                )
+                .returning({ id: sharedThreads.id }),
             );
+            await database
+              .with(removed)
+              .delete(artifacts)
+              .where(
+                and(
+                  eq(artifacts.logicalKey, sharedThreadArtifactLogicalKey(id)),
+                  eq(
+                    artifacts.authorUserId,
+                    sharedThreadArtifactAuthorUserId(args.userId),
+                  ),
+                  eq(artifacts.orgId, args.orgId),
+                ),
+              );
+            cleanup.signal.throwIfAborted();
           }
         })().finally(() => {
           cleanup.abort();
@@ -580,19 +510,37 @@ const prepareAndPersistSharedThread$ = command(
 
 export const createSharedThread$ = command(
   async (
-    { set },
+    { get, set },
     args: CreateSharedThreadArgs,
     signal: AbortSignal,
   ): Promise<CreateSharedThreadResult> => {
     const startedAt = performance.now();
-    if (!(await set(ownsSharedThreadSource$, args, signal))) {
+    const db = get(db$);
+    const [thread] = await db
+      .select({ id: chatThreads.id })
+      .from(chatThreads)
+      .where(
+        and(
+          eq(chatThreads.id, args.threadId),
+          eq(chatThreads.userId, args.userId),
+          eq(chatThreads.orgId, args.orgId),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    if (!thread) {
       return { kind: "thread-not-found" };
     }
-    if (
-      args.id !== undefined &&
-      (await set(sharedThreadIdExists$, args.id, signal))
-    ) {
-      return { kind: "id-conflict" };
+    if (args.id !== undefined) {
+      const [existing] = await db
+        .select({ id: sharedThreads.id })
+        .from(sharedThreads)
+        .where(eq(sharedThreads.id, args.id))
+        .limit(1);
+      signal.throwIfAborted();
+      if (existing) {
+        return { kind: "id-conflict" };
+      }
     }
 
     const selectedEventIds = [...new Set(args.eventIds)];

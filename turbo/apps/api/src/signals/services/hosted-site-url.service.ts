@@ -47,42 +47,53 @@ function ownedSiteCondition(owner: Owner) {
   );
 }
 
-function siteUrl(
-  site: Site,
-  isActive = true,
-  artifactId?: string,
-): zInfer<typeof hostedSiteUrlSchema> {
-  return {
-    siteId: site.id,
-    publicSlug: site.publicSlug,
-    url: hostedLinkOrigin(
-      linkLayoutFromSegment(site.linkLayoutSegment),
-      site.publicSlug,
-    ),
-    isActive,
-    ...(artifactId ? { artifactId } : {}),
-  };
-}
+const PUBLISHED_SITE_NOT_FOUND = Object.freeze({
+  status: "not_found" as const,
+  message: "Published website not found",
+});
+const ADDRESS_TAKEN = Object.freeze({
+  status: "conflict" as const,
+  message: "This website address is already taken",
+});
 
-const activeSiteArtifactId$ = command(
+const siteUrlResult$ = command(
   async (
     { get },
-    args: { readonly siteId: string; readonly orgId: string },
+    args: {
+      readonly site: Site;
+      readonly orgId: string;
+      readonly isActive?: boolean;
+      readonly effectiveUrl?: string | null;
+    },
     signal: AbortSignal,
-  ): Promise<string | undefined> => {
+  ): Promise<HostedSiteUrlResult> => {
+    const { site, orgId, isActive = true, effectiveUrl } = args;
     const [row] = await get(db$)
       .select({ id: artifacts.id })
       .from(artifacts)
       .where(
         and(
-          eq(artifacts.orgId, args.orgId),
-          siteArtifactIdentityPredicate(args.siteId),
+          eq(artifacts.orgId, orgId),
+          siteArtifactIdentityPredicate(site.id),
           isNull(artifacts.deletedAt),
         ),
       )
       .limit(1);
     signal.throwIfAborted();
-    return row?.id;
+    return {
+      status: "ok",
+      body: {
+        siteId: site.id,
+        publicSlug: site.publicSlug,
+        url: hostedLinkOrigin(
+          linkLayoutFromSegment(site.linkLayoutSegment),
+          site.publicSlug,
+        ),
+        isActive,
+        ...(row?.id ? { artifactId: row.id } : {}),
+        ...(effectiveUrl ? { effectiveUrl } : {}),
+      },
+    };
   },
 );
 
@@ -161,28 +172,23 @@ export const getHostedSiteUrl$ = command(
           ),
         ).hostname !== args.hostname.toLowerCase())
     ) {
-      return { status: "not_found", message: "Published website not found" };
+      return PUBLISHED_SITE_NOT_FOUND;
     }
-    const [effectiveUrl, artifactId] = await Promise.all([
-      set(selectedHostedCustomUrl$, row.site.id, signal),
-      set(
-        activeSiteArtifactId$,
-        { siteId: row.site.id, orgId: args.orgId },
-        signal,
-      ),
-    ]);
-    signal.throwIfAborted();
-    return {
-      status: "ok",
-      body: {
-        ...siteUrl(
-          row.site,
-          row.deploymentId === row.site.activeDeploymentId,
-          artifactId,
-        ),
-        ...(effectiveUrl ? { effectiveUrl } : {}),
+    const effectiveUrl = await set(
+      selectedHostedCustomUrl$,
+      row.site.id,
+      signal,
+    );
+    return set(
+      siteUrlResult$,
+      {
+        site: row.site,
+        orgId: args.orgId,
+        isActive: row.deploymentId === row.site.activeDeploymentId,
+        effectiveUrl,
       },
-    };
+      signal,
+    );
   },
 );
 
@@ -214,15 +220,10 @@ export const updateHostedSiteUrl$ = command(
   ): Promise<HostedSiteUrlResult> => {
     const site = await set(ownedSite$, args, signal);
     if (!site) {
-      return { status: "not_found", message: "Published website not found" };
+      return PUBLISHED_SITE_NOT_FOUND;
     }
     if (site.publicSlug === args.publicSlug) {
-      const artifactId = await set(
-        activeSiteArtifactId$,
-        { siteId: site.id, orgId: args.orgId },
-        signal,
-      );
-      return { status: "ok", body: siteUrl(site, true, artifactId) };
+      return set(siteUrlResult$, { site, orgId: args.orgId }, signal);
     }
     if (await set(artifactPaywallApplies$, args, signal)) {
       return { status: "pro_required" };
@@ -234,10 +235,7 @@ export const updateHostedSiteUrl$ = command(
       };
     }
     if (!(await set(availableForSite$, site, args.publicSlug, signal))) {
-      return {
-        status: "conflict",
-        message: "This website address is already taken",
-      };
+      return ADDRESS_TAKEN;
     }
     signal.throwIfAborted();
     // One conditional write selects the winner. Delivery resolves the live name
@@ -258,10 +256,7 @@ export const updateHostedSiteUrl$ = command(
     signal.throwIfAborted();
     if (!result.ok) {
       if (isUniqueViolation(result.error, "idx_hosted_sites_public_slug")) {
-        return {
-          status: "conflict",
-          message: "This website address is already taken",
-        };
+        return ADDRESS_TAKEN;
       }
       throw result.error;
     }
@@ -272,12 +267,7 @@ export const updateHostedSiteUrl$ = command(
         message: "The website changed. Reload it and try again.",
       };
     }
-    const artifactId = await set(
-      activeSiteArtifactId$,
-      { siteId: updated.id, orgId: args.orgId },
-      signal,
-    );
-    return { status: "ok", body: siteUrl(updated, true, artifactId) };
+    return set(siteUrlResult$, { site: updated, orgId: args.orgId }, signal);
   },
 );
 

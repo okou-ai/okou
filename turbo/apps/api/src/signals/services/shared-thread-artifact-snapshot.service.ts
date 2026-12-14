@@ -297,6 +297,43 @@ const allocateSnapshotReference$ = command(
   },
 );
 
+const buildFileSnapshotResource$ = command(
+  async (
+    { set },
+    args: SnapshotOwner & {
+      readonly reservedTokens: Set<string>;
+      readonly id: string;
+      readonly filename: string;
+      readonly contentType: string;
+      readonly sourceKey?: string;
+      readonly previewImageUrl: string | null;
+    },
+    signal: AbortSignal,
+  ) => {
+    const { token, reference, url } = await set(
+      allocateSnapshotReference$,
+      { ...args, kind: "file" },
+      signal,
+    );
+    const target = {
+      kind: "file" as const,
+      id: args.id,
+      key: `private-artifacts/${args.id}/thread-shares/${args.threadId}/${token}/${encodeURIComponent(args.filename)}`,
+      filename: args.filename,
+      contentType: args.contentType,
+    };
+    return {
+      token,
+      reference,
+      url,
+      target,
+      ...(args.sourceKey ? { sourceKey: args.sourceKey } : {}),
+      previewImageUrl: args.previewImageUrl,
+      deliveryUrl: resourceUrl(token, target),
+    };
+  },
+);
+
 const privateFileSnapshot$ = command(
   async (
     { set },
@@ -314,56 +351,48 @@ const privateFileSnapshot$ = command(
       args.preparedFile ??
       (await set(privateArtifactRecord$, reference.id, signal));
     signal.throwIfAborted();
-    if (original) {
-      const file = await set(liveArtifactFile$, original, signal);
-      if (
-        !file ||
-        file.userId !== args.userId ||
-        file.orgId !== args.orgId ||
-        !file.isReady ||
-        (reference.key !== undefined && reference.key !== original.key)
-      ) {
-        throw new SharedThreadArtifactUnavailable();
-      }
-      const {
-        token,
-        reference: snapshotReference,
-        url,
-      } = await set(
-        allocateSnapshotReference$,
-        { ...args, id: file.id, kind: "file", filename: file.filename },
-        signal,
-      );
-      const target: SnapshotTarget = {
-        kind: "file",
+    if (!original) {
+      return null;
+    }
+    const file = await set(liveArtifactFile$, original, signal);
+    if (
+      !file ||
+      file.userId !== args.userId ||
+      file.orgId !== args.orgId ||
+      !file.isReady ||
+      (reference.key !== undefined && reference.key !== original.key)
+    ) {
+      throw new SharedThreadArtifactUnavailable();
+    }
+    const previewImageUrl = file.contentType.startsWith("video/")
+      ? await set(
+          uploadedArtifactPreviewImageUrl$,
+          { id: file.id, userId: file.userId, orgId: file.orgId },
+          signal,
+        )
+      : null;
+    const resource = await set(
+      buildFileSnapshotResource$,
+      {
+        ...args,
         id: file.id,
-        key: `private-artifacts/${file.id}/thread-shares/${args.threadId}/${token}/${encodeURIComponent(file.filename)}`,
         filename: file.filename,
         contentType: file.contentType,
-      };
-      const resource = {
-        token,
-        reference: snapshotReference,
-        target,
-        url,
         sourceKey: file.key,
-        previewImageUrl: await set(
-          privateFileSnapshotPreviewImage$,
-          file,
-          signal,
-        ),
-        deliveryUrl: resourceUrl(token, target),
-      };
-      signal.throwIfAborted();
-      const copy: SnapshotCopy = {
+        previewImageUrl,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    return {
+      resource,
+      copy: {
         bucket: file.bucket,
         sourceKey: file.key,
-        targetKey: target.key,
+        targetKey: resource.target.key,
         hosted: false,
-      };
-      return { resource, copy };
-    }
-    return null;
+      } satisfies SnapshotCopy,
+    };
   },
 );
 
@@ -379,31 +408,18 @@ const legacyAttachmentSnapshot$ = command(
     attachment: SharedThreadAttachmentCopy,
     signal: AbortSignal,
   ) => {
-    const { token, reference, url } = await set(
-      allocateSnapshotReference$,
+    const resource = await set(
+      buildFileSnapshotResource$,
       {
         ...args,
-        kind: "file",
         filename: attachment.attachment.filename,
+        contentType: attachment.attachment.contentType,
+        previewImageUrl: null,
       },
       signal,
     );
-    const target: SnapshotTarget = {
-      kind: "file",
-      id: args.id,
-      key: `private-artifacts/${args.id}/thread-shares/${args.threadId}/${token}/${encodeURIComponent(attachment.attachment.filename)}`,
-      filename: attachment.attachment.filename,
-      contentType: attachment.attachment.contentType,
-    };
     return {
-      resource: {
-        token,
-        reference,
-        url,
-        target,
-        deliveryUrl: resourceUrl(token, target),
-        previewImageUrl: null,
-      },
+      resource,
       copy: {
         bucket: privateArtifactsBucket(),
         crossBucketSource: {
@@ -411,31 +427,11 @@ const legacyAttachmentSnapshot$ = command(
           maxBytes: attachment.attachment.size,
         },
         sourceKey: attachment.sourceKey,
-        targetKey: target.key,
+        targetKey: resource.target.key,
         contentType: attachment.attachment.contentType,
         hosted: false,
-      },
+      } satisfies SnapshotCopy,
     };
-  },
-);
-
-const privateFileSnapshotPreviewImage$ = command(
-  async (
-    { set },
-    file: Pick<
-      PrivateArtifactRecord,
-      "id" | "userId" | "orgId" | "contentType"
-    >,
-    signal: AbortSignal,
-  ) => {
-    if (!file.contentType.startsWith("video/")) {
-      return null;
-    }
-    return await set(
-      uploadedArtifactPreviewImageUrl$,
-      { id: file.id, userId: file.userId, orgId: file.orgId },
-      signal,
-    );
   },
 );
 
