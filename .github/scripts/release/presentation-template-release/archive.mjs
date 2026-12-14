@@ -4,7 +4,7 @@ import path from "node:path";
 
 import * as tar from "tar";
 
-import { listFiles, readJson, sha256 } from "./shared.mjs";
+import { isWebsiteRelease, listFiles, readJson, sha256 } from "./shared.mjs";
 
 export function registryArchiveDescriptor(archive) {
   const digest = sha256(archive);
@@ -46,6 +46,9 @@ function nativePaletteManifest(release) {
 }
 
 function requiredTemplateFiles(release) {
+  if (isWebsiteRelease(release)) {
+    return ["SKILL.md", "template.json", "design-system.md"];
+  }
   if (release.resourceId.startsWith("template:pptx-")) {
     return [
       "SKILL.md",
@@ -112,6 +115,20 @@ export async function inspectTemplateDirectory(templateDir, release, label) {
     throw new Error(
       `${release.slug} ${label}: SKILL.md is too short to be guidance`,
     );
+  }
+
+  if (isWebsiteRelease(release)) {
+    const metadata = await readJson(path.join(templateDir, "template.json"));
+    if (
+      metadata === null ||
+      typeof metadata !== "object" ||
+      Array.isArray(metadata)
+    ) {
+      throw new Error(
+        `${release.slug} ${label}: template.json must be a JSON object`,
+      );
+    }
+    return { skillBytes: skill.length, colorSystemCount: 0 };
   }
 
   if (release.resourceId.startsWith("template:pptx-")) {
