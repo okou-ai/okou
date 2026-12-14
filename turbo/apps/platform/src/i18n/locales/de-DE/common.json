@@ -4935,12 +4935,11 @@
     "setupGuide": "VNC unter macOS oder Linux einrichten",
     "signInTo": "Bei {{name}} anmelden",
     "stats": "Verbindungsstatistik",
-    "title": "Remotedesktop",
+    "title": "Desktop",
     "unavailable": "Prüfe, ob die Bildschirmfreigabe aktiviert ist.",
     "unsupported": "Aktualisiere Okou Desktop für den Remotezugriff.",
     "upload": "Upload",
     "username": "Benutzername",
-    "view": "Desktop anzeigen",
     "watching": "Nur Ansicht"
   },
   "remoteDevices": {
@@ -4970,6 +4969,7 @@
     "deleteDescription": "Das Gerät und alle zugehörigen Verbindungen werden dauerhaft gelöscht.",
     "deleteDevice": "Gerät löschen",
     "deleteTitle": "{{device}} löschen?",
+    "devicePermissions": "Geräteberechtigungen",
     "empty": "Noch keine Remote-Geräte.",
     "fair": "Mittel",
     "fast": "Gut",
@@ -5016,7 +5016,7 @@
     "shared": "Geteilt",
     "shareDevice": "Computer teilen",
     "sharedWithMe": "Mit mir geteilt",
-    "sharingHelp": "Mitglieder können den Desktop über VNC sehen und steuern. Mitglieder können ihren Agenten erlauben, Befehle auszuführen, auf Dateien zuzugreifen und alle von diesem Computer erreichbaren TCP-Ports weiterzuleiten. Nur du verwaltest die Freigabe. Mitglieder können eine lokale Shell öffnen und bestehende Terminals ansehen, übernehmen oder beenden. Der Widerruf sperrt neue Zugriffe in allen Chats. Bestehende WebRTC-Verbindungen können offen bleiben.",
+    "sharingHelp": "Mitglieder können den Desktop sehen und steuern. Mitglieder können ihren Agenten erlauben, Befehle auszuführen, auf Dateien zuzugreifen und alle von diesem Computer erreichbaren TCP-Ports weiterzuleiten. Nur du verwaltest die Freigabe. Mitglieder können eine lokale Shell öffnen und bestehende Terminals ansehen, übernehmen oder beenden. Der Widerruf sperrt neue Zugriffe in allen Chats. Bestehende WebRTC-Verbindungen können offen bleiben.",
     "slow": "Hohe Latenz",
     "specificMembers": "Bestimmte Mitglieder",
     "title": "Remote-Geräte",
@@ -5034,7 +5034,6 @@
       "unavailable": "Ressourcen nicht verfügbar",
       "upload": "↑ Upload"
     },
-    "vnc": "VNC",
     "wholeOrganization": "Gesamte Organisation"
   },
   "runErrors": {

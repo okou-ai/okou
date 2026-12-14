@@ -4905,12 +4905,11 @@
     "setupGuide": "macOS 또는 Linux에서 VNC 설정하기",
     "signInTo": "{{name}}에 로그인",
     "stats": "연결 통계",
-    "title": "원격 데스크톱",
+    "title": "데스크톱",
     "unavailable": "화면 공유가 켜져 있는지 확인하세요.",
     "unsupported": "Okou Desktop을 업데이트하세요.",
     "upload": "업로드",
     "username": "사용자 이름",
-    "view": "데스크톱 보기",
     "watching": "보기 전용"
   },
   "remoteDevices": {
@@ -4940,6 +4939,7 @@
     "deleteDescription": "이 기기와 모든 연결이 영구적으로 삭제됩니다.",
     "deleteDevice": "기기 삭제",
     "deleteTitle": "{{device}}을(를) 삭제할까요?",
+    "devicePermissions": "기기 권한",
     "empty": "아직 원격 기기가 없습니다.",
     "fair": "보통",
     "fast": "원활",
@@ -4986,7 +4986,7 @@
     "shared": "공유 중",
     "shareDevice": "컴퓨터 공유",
     "sharedWithMe": "나와 공유됨",
-    "sharingHelp": "멤버는 VNC를 통해 데스크톱을 보고 제어할 수 있습니다. 멤버는 자신의 에이전트에 명령 실행, 파일 접근 및 이 컴퓨터에서 연결할 수 있는 모든 TCP 포트의 전달을 허용할 수 있습니다. 공유는 나만 관리할 수 있습니다. 멤버는 로컬 셸을 열고 기존 터미널을 보거나 제어하거나 종료할 수 있습니다. 취소하면 모든 채팅에서 새 접근이 차단됩니다. 기존 WebRTC 연결은 유지될 수 있습니다.",
+    "sharingHelp": "멤버는 데스크톱을 보고 제어할 수 있습니다. 멤버는 자신의 에이전트에 명령 실행, 파일 접근 및 이 컴퓨터에서 연결할 수 있는 모든 TCP 포트의 전달을 허용할 수 있습니다. 공유는 나만 관리할 수 있습니다. 멤버는 로컬 셸을 열고 기존 터미널을 보거나 제어하거나 종료할 수 있습니다. 취소하면 모든 채팅에서 새 접근이 차단됩니다. 기존 WebRTC 연결은 유지될 수 있습니다.",
     "slow": "지연 높음",
     "specificMembers": "특정 멤버",
     "title": "원격 기기",
@@ -5004,7 +5004,6 @@
       "unavailable": "리소스 정보를 가져올 수 없습니다",
       "upload": "↑ 업로드"
     },
-    "vnc": "VNC",
     "wholeOrganization": "조직 전체"
   },
   "runErrors": {

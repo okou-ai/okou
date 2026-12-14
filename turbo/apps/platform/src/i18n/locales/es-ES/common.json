@@ -4994,12 +4994,11 @@
     "setupGuide": "Configurar VNC en macOS o Linux",
     "signInTo": "Iniciar sesión en {{name}}",
     "stats": "Estadísticas de conexión",
-    "title": "Escritorio remoto",
+    "title": "Escritorio",
     "unavailable": "Comprueba que la opción de compartir pantalla esté activada.",
     "unsupported": "Actualiza Okou Desktop para usar el escritorio remoto.",
     "upload": "Subida",
     "username": "Usuario",
-    "view": "Ver escritorio",
     "watching": "Solo ver"
   },
   "remoteDevices": {
@@ -5029,6 +5028,7 @@
     "deleteDescription": "Se eliminarán permanentemente el dispositivo y todas sus conexiones.",
     "deleteDevice": "Eliminar dispositivo",
     "deleteTitle": "¿Eliminar {{device}}?",
+    "devicePermissions": "Permisos del dispositivo",
     "empty": "Aún no hay dispositivos remotos.",
     "fair": "Regular",
     "fast": "Buena",
@@ -5075,7 +5075,7 @@
     "shared": "Compartido",
     "shareDevice": "Compartir equipo",
     "sharedWithMe": "Compartido conmigo",
-    "sharingHelp": "Los miembros pueden ver y controlar el escritorio mediante VNC. Los miembros pueden autorizar a sus agentes a ejecutar comandos, acceder a archivos y reenviar cualquier puerto TCP accesible desde este equipo. Solo tú gestionas el uso compartido. Los miembros pueden abrir una shell local y ver, controlar o cerrar terminales existentes. La revocación bloquea nuevos accesos en todos los chats. Las conexiones WebRTC activas pueden permanecer abiertas.",
+    "sharingHelp": "Los miembros pueden ver y controlar el escritorio. Los miembros pueden autorizar a sus agentes a ejecutar comandos, acceder a archivos y reenviar cualquier puerto TCP accesible desde este equipo. Solo tú gestionas el uso compartido. Los miembros pueden abrir una shell local y ver, controlar o cerrar terminales existentes. La revocación bloquea nuevos accesos en todos los chats. Las conexiones WebRTC activas pueden permanecer abiertas.",
     "slow": "Latencia alta",
     "specificMembers": "Miembros específicos",
     "title": "Dispositivos remotos",
@@ -5093,7 +5093,6 @@
       "unavailable": "Recursos no disponibles",
       "upload": "↑ Subida"
     },
-    "vnc": "VNC",
     "wholeOrganization": "Toda la organización"
   },
   "runErrors": {

@@ -108,10 +108,6 @@ function isActionCompatibleWithType(
     : REMOTE_DEVICE_AUDIT_HISTORY_ACTIONS.includes(action);
 }
 
-export function encodeResourceKey(kind: AuditResourceKind, value: string) {
-  return `${kind}:${value}`;
-}
-
 export function parseResourceKey(key: string): AuditResourceSelection | null {
   if (key.startsWith("connector:")) {
     const value = key.slice("connector:".length);

@@ -120,7 +120,7 @@ function DeviceDetails({
                   }}
                 >
                   {t(($) => {
-                    return $.remoteDesktop.view;
+                    return $.remoteDesktop.title;
                   })}
                 </Button>
               )}

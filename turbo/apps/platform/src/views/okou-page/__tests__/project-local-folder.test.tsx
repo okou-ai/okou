@@ -34,14 +34,18 @@ function installDesktopDevice(options?: {
   readonly accessAllowed?: boolean;
   readonly sharedWithMe?: boolean;
 }) {
-  const allowed = options?.accessAllowed ?? true;
+  const fileAccess = {
+    expiresAt:
+      (options?.accessAllowed ?? true) ? "2099-01-01T00:00:00.000Z" : null,
+  };
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    const { expiresAt } = fileAccess;
     return respond(200, {
       devices: [
         {
           id: DEVICE_ID,
           displayName: "Ethan's MacBook Pro",
-          accessAllowed: allowed,
+          accessAllowed: expiresAt !== null,
           ...(options?.sharedWithMe
             ? {
                 sharedWithMe: true,
@@ -50,13 +54,13 @@ function installDesktopDevice(options?: {
                 services: [
                   {
                     service: "fs" as const,
-                    action: "ask" as const,
-                    expiresAt: null,
+                    action: expiresAt ? ("allow" as const) : ("ask" as const),
+                    expiresAt,
                   },
                 ],
               }
             : {}),
-          accessExpiresAt: allowed ? "2099-01-01T00:00:00.000Z" : null,
+          accessExpiresAt: expiresAt,
           connections: [
             {
               id: CONNECTION_ID,
@@ -70,6 +74,7 @@ function installDesktopDevice(options?: {
       ],
     });
   });
+  return fileAccess;
 }
 
 function folderListing(path: string, names: readonly string[]) {
@@ -649,8 +654,8 @@ test("a local folder opens the bound terminal and desktop and grants two hours o
   const terminal = await screen.findByRole("region", { name: "Terminal" });
   await within(terminal).findByText("Access denied.");
   click(await findFastControl("button", "gfw"));
-  click(await screen.findByText("VNC"));
-  const desktop = await screen.findByRole("region", { name: "Remote desktop" });
+  click(await screen.findByText("Desktop"));
+  const desktop = await screen.findByRole("region", { name: "Desktop" });
   await within(desktop).findByText(/Device unavailable/);
   expect(location.pathname).toBe(`/chats/${thread.id}`);
 });
@@ -843,7 +848,9 @@ test.each(["project", "chat"])(
       entry === "chat" ? "/chats/" + thread.id : "/projects/" + local.id;
     await projectEditor(context, [local], { threads: [thread], path });
     click(await findFastControl("button", /Build Mac.*site/));
-    click(await screen.findByText("Dashboard"));
+    click(
+      await within(await screen.findByRole("dialog")).findByText("Build Mac"),
+    );
     const node = await screen.findByRole("region", { name: "Build Mac" });
     await expect(
       findFastControl("button", "Dashboard", node),
@@ -851,3 +858,53 @@ test.each(["project", "chat"])(
     expect(location.pathname).toBe(path);
   },
 );
+
+test("the project menu manages this user's permissions on the bound shared computer", async () => {
+  const user = userEvent.setup();
+  const fileAccess = installDesktopDevice({
+    sharedWithMe: true,
+    accessAllowed: false,
+  });
+  const local = {
+    ...project("Build"),
+    connectionId: CONNECTION_ID,
+    path: "/Users/dev/site",
+  };
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, { enabled: [FeatureSwitchKey.RemoteNodeSidebar] });
+  });
+  context.mocks.api(
+    remoteDevicesContract.setServiceAccess,
+    ({ body, params, respond }) => {
+      if (
+        params.deviceId === DEVICE_ID &&
+        body.service === "fs" &&
+        body.action === "allow" &&
+        body.expiresIn === "1h"
+      ) {
+        fileAccess.expiresAt = new Date(now() + 3_600_000).toISOString();
+      }
+      return respond(204);
+    },
+  );
+  await projectEditor(context, [local], { path: "chat" });
+  const trigger = await findFastControl("button", "Options for Build");
+  trigger.focus();
+  await user.keyboard("{Enter}");
+  const permissions = await findFastControl("menuitem", "Device permissions");
+  await user.keyboard("{ArrowDown}");
+  expect(permissions).toHaveFocus();
+  await user.keyboard("{Enter}");
+  const dialog = await screen.findByRole("dialog", {
+    name: "Ethan's MacBook Pro",
+  });
+  const group = await within(dialog).findByRole("group", {
+    name: "Access files",
+  });
+  await user.click(await findFastControl("button", "Allow", group));
+  await within(group).findByText("1 hour");
+  await user.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(trigger).toHaveFocus();
+  });
+});

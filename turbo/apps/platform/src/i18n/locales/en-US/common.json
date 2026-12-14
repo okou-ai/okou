@@ -4933,12 +4933,11 @@
     "setupGuide": "Set up VNC on macOS or Linux",
     "signInTo": "Sign in to {{name}}",
     "stats": "Connection stats",
-    "title": "Remote desktop",
+    "title": "Desktop",
     "unavailable": "Can’t reach the desktop. Check that Screen Sharing is enabled.",
     "unsupported": "Update Okou Desktop to use remote desktop.",
     "upload": "Upload",
     "username": "Username",
-    "view": "View desktop",
     "watching": "View only"
   },
   "remoteDevices": {
@@ -4968,6 +4967,7 @@
     "deleteDescription": "This permanently deletes this connection.",
     "deleteDevice": "Delete device",
     "deleteTitle": "Delete {{device}}?",
+    "devicePermissions": "Device permissions",
     "empty": "No remote devices yet.",
     "fair": "Fair",
     "fast": "Good",
@@ -5014,7 +5014,7 @@
     "shared": "Shared",
     "shareDevice": "Share computer",
     "sharedWithMe": "Shared with me",
-    "sharingHelp": "Members can view and control the desktop via VNC. Members can authorize their own agents to run commands, access files and forward any TCP port this computer can reach. Only you can manage sharing. Members can open a local shell and view, take over or end existing terminals. Revocation blocks new access across chats. Existing WebRTC connections may stay open.",
+    "sharingHelp": "Members can view and control the desktop. Members can authorize their own agents to run commands, access files and forward any TCP port this computer can reach. Only you can manage sharing. Members can open a local shell and view, take over or end existing terminals. Revocation blocks new access across chats. Existing WebRTC connections may stay open.",
     "slow": "High latency",
     "specificMembers": "Specific members",
     "title": "Remote devices",
@@ -5032,7 +5032,6 @@
       "unavailable": "Resources unavailable",
       "upload": "↑ Upload"
     },
-    "vnc": "VNC",
     "wholeOrganization": "Entire organization"
   },
   "runErrors": {
