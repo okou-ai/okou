@@ -2652,6 +2652,10 @@
           "prompt": "Buat halaman produk yang menjelaskan fitur, membandingkan paket, dan mengajak pengunjung mencoba gratis.",
           "title": "Paket & coba gratis"
         },
+        "culture-stickerbomb": {
+          "prompt": "Buat situs museum sains interaktif yang memperkenalkan pameran dan memungkinkan pengunjung memesan tiket sesuai jam masuk.",
+          "title": "Tiket museum"
+        },
         "dot-matrix": {
           "prompt": "Buat situs studio merek yang memperkenalkan layanan kami dan mengajak calon klien menjadwalkan konsultasi.",
           "title": "Konsultasi studio merek"

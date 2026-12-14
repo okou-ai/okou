@@ -133,12 +133,15 @@ describe("pinned registry archives", () => {
         { status: 404 },
       );
     });
-    for (const item of WEBSITE_TEMPLATE_ITEMS) {
+    const refreshedItems = WEBSITE_TEMPLATE_ITEMS.filter((item) => {
+      return Object.hasOwn(websitePins, item.slug);
+    });
+    for (const item of refreshedItems) {
       const result = await pull(item.templateId + "-v2", folder);
       expect(result.stderr).toContain("Unavailable release");
     }
     expect(requests).toEqual(
-      WEBSITE_TEMPLATE_ITEMS.map((item) => {
+      refreshedItems.map((item) => {
         return {
           auth: "Bearer cli-fixture",
           id: item.templateId + "-v2",
@@ -147,6 +150,26 @@ describe("pinned registry archives", () => {
       }),
     );
     expect(await readdir(folder)).toEqual([]);
+  });
+
+  it("routes an industry website template to its single pinned archive", async () => {
+    const folder = await cli.directory();
+    const requests = observeDownloads(pinned, () => {
+      return HttpResponse.json(
+        { error: { code: "NOT_FOUND", message: "Unavailable release" } },
+        { status: 404 },
+      );
+    });
+    const result = await pull("template:culture-stickerbomb", folder);
+    expect(result.stderr).toContain("Unavailable release");
+    expect(requests).toEqual([
+      {
+        auth: "Bearer cli-fixture",
+        id: "template:culture-stickerbomb",
+        expectedSha256:
+          "9cad09f5015b0435990b7d7311fd1fd7e76c09aa487b252039f64d3b6c9b5fac",
+      },
+    ]);
   });
 
   it.each(["published", "modified"])(

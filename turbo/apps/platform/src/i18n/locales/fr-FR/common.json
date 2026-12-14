@@ -2719,6 +2719,10 @@
           "prompt": "Crée une page produit qui explique les fonctionnalités, compare les offres et propose un essai gratuit.",
           "title": "Offres et essai gratuit"
         },
+        "culture-stickerbomb": {
+          "prompt": "Crée un site pour un musée des sciences interactif qui présente les expositions et permet de réserver des billets horodatés.",
+          "title": "Billetterie de musée"
+        },
         "dot-matrix": {
           "prompt": "Crée un site de studio de marque qui présente nos services et invite les prospects à réserver un entretien.",
           "title": "Conseil en branding"

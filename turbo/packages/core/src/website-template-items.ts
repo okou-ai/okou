@@ -6,6 +6,12 @@ export interface WebsiteTemplateItem {
   readonly templateId: `template:${string}`;
   readonly previewUrl: string;
   readonly previewImageUrl: string;
+  /**
+   * `skill` packages own their build, checks and staging in `SKILL.md` (the
+   * industry website templates). Omitted for the original Website Studio
+   * packages, which share the compose/verify/stage workflow.
+   */
+  readonly packageWorkflow?: "skill";
 }
 
 // Curated user-facing website picker catalog backed by private R2
@@ -123,6 +129,19 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
     templateId: "template:warm-cards",
     previewUrl: `${WEBSITE_TEMPLATE_PREVIEW_BASE_URL}/warm-cards-example.html`,
     previewImageUrl: `${WEBSITE_TEMPLATE_PREVIEW_BASE_URL}/warm-cards-preview-960x540.webp`,
+  },
+  {
+    id: "website-template:culture-stickerbomb",
+    slug: "culture-stickerbomb",
+    title: "Stickerbomb",
+    description:
+      "Ticket-first website template for museums, galleries and cultural venues with tilted sticker slabs, ink-stroked cards, hard offset shadows and a booking stub in the hero.",
+    templateId: "template:culture-stickerbomb",
+    previewUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/culture-stickerbomb-b9efd2ace5/index.html",
+    previewImageUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/culture-stickerbomb-b9efd2ace5/culture-stickerbomb-preview-960x540.webp",
+    packageWorkflow: "skill",
   },
 ];
 

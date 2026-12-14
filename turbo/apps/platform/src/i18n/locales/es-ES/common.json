@@ -2719,6 +2719,10 @@
           "prompt": "Crea una página de producto que explique las funciones, compare los planes e invite a iniciar una prueba gratuita.",
           "title": "Planes y prueba gratis"
         },
+        "culture-stickerbomb": {
+          "prompt": "Crea un sitio para un museo de ciencia interactivo donde los visitantes descubran las exposiciones y reserven entradas con hora.",
+          "title": "Entradas de museo"
+        },
         "dot-matrix": {
           "prompt": "Crea un sitio para un estudio de marca que presente sus servicios y permita solicitar una consulta.",
           "title": "Consultoría de marca"

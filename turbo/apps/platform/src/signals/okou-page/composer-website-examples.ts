@@ -24,6 +24,7 @@ export const WEBSITE_EXAMPLE_PURPOSES = {
   "black-slabs": "product",
   "blueprint-grid": "booking",
   "coastal-hotel": "product",
+  "culture-stickerbomb": "booking",
   "dot-matrix": "services",
   "frame-stack": "product",
   "frosted-scatter": "product",
