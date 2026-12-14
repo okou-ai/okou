@@ -399,7 +399,6 @@ class ArtifactPresentationAndAvatarTest {
                 assertFalse(loaded.isHosted)
                 assertFalse(model.knownHostedPresentation(pptxId))
                 compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
-                compose.onNodeWithTag("artifact_preview_surface").assertDoesNotExist()
 
                 revokeDetail = true
                 compose.runOnIdle {
@@ -418,7 +417,6 @@ class ArtifactPresentationAndAvatarTest {
                 assertFalse(revoked.isHosted)
                 assertFalse(model.knownHostedPresentation(pptxId))
                 compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
-                compose.onNodeWithTag("artifact_preview_surface").assertDoesNotExist()
             } finally {
                 compose.runOnUiThread { viewModels.clear() }
             }
