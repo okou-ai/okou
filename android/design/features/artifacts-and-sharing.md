@@ -72,14 +72,27 @@ Do not promote paths containing parent-directory traversal into canonical
 references, artifact previews, or upload grants. Signed external file URLs retain
 their query and fragment for transfer.
 
+### Preview container and viewport framing
+
+Choose preview containers and viewport framing by task and media shape:
+
+| Layer | Rule |
+| ----- | ---- |
+| Container | Content-consuming previews open in a full-screen route on phone (`< 840dp`) and in the detail pane on wide windows (`>= 840dp`). Action-confirmation flows (such as [Mail draft review](conversation.md#mail-draft-review) and [Share conversation](conversation.md#share-conversation) preview) and unpreviewable ephemeral local files remain in the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs). |
+| Spatial and canvas media | Images, videos, video avatars, PDFs, and hosted HTML presentations use `ImageViewerSurface` and the 64dp `ImageViewerToolbar` with **0dp stage padding** below the bar. |
+| Linear reading content | Markdown, plain text, code, and structured text center a reading column up to `768dp` with `20dp` horizontal inset on phone and `32dp` in wide detail. |
+| Light media and summaries | Audio playback, published website covers, `.pptx` file presentations, and unsupported file fallbacks use the centered full-screen / detail-pane layout with structured metadata and shared controls. |
+| System bars | Keep status and navigation bars visible with `WindowInsets.safeDrawing` and the 64dp toolbar; do not hide system bars in an immersive mode. |
+| Wide layout (`>= 840dp`) | Keep the detail pane beside the list with `fullscreen` / `fullscreen_exit` expand and collapse. |
+
 | Area                    | Specification                                                                                                                                                                                                                                                                                                                                                                                                     |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Chat card               | Use the [conversation resource card](conversation.md#conversation-resource-cards) with the artifact name and type. Use the thumbnail slot for images and video, with the type icon as the fallback. Leave 12dp from preceding text and 8dp between cards.                                                                                                                                                         |
-| Non-image/video/PDF frame | Center up to 768dp. Use 20dp horizontal inset in full screen, 32dp in wide detail, 16dp top and 24dp bottom, plus safe insets. App bar minimum 64dp, Back target 48dp and horizontal inset 12dp one pane or 28dp wide. Ordinary preview page uses the default `TopAppBar` `titleLarge` (22/28sp) style. In a sequence use the browsing scope label below.                                                         |
+| Reading and summary frame | Applies to documents, audio, website covers, `.pptx`, and unsupported files. Center up to 768dp. Use 20dp horizontal inset in full screen, 32dp in wide detail, 16dp top and 24dp bottom, plus safe insets. App bar minimum 64dp, Back target 48dp and horizontal inset 12dp one pane or 28dp wide. Ordinary preview page uses the default `TopAppBar` `titleLarge` (22/28sp) style. In a sequence use the browsing scope label below. |
 | Item title and metadata   | 20dp type icon, 8dp gap, one-line `titleLarge` (22/28sp) in `OnSurface`. Expose full title when ellipsized. Type, available creation time, and `Preview only` are supporting `bodyMedium` (14/20sp) 4dp below.                                                                                                                                                                                                    |
 | Source chat               | Show the accessible known title in a start-aligned [inline text action](conversation.md#inline-text-actions) in metadata. Include a 16dp supporting `arrow_forward` 8dp from label, and announce `View source conversation` and full chat title. Return from the chat to the same item, scroll and focus.                                                                                                         |
-| Actions                   | Keep image, video, and PDF actions in the viewer app bar. Files, audio, site links and access management use the common `DropdownMenu` from `more_vert`. Use `OutlinedButton` for `Open in browser` 12dp from metadata or source.                                                                                                                                                                                 |
-| Content                   | Preview starts 12dp after heading and actions and fills the column. Document uses the page surface and `bodyLarge` (16/24sp) text, with `titleLarge` (22sp) bold H1 and bold H2–H6 headings. Slides keep 16:9 proportions, 16–32dp inner inset and `SurfaceContainerHigh`. Audio uses the shared Material 3 playback bar in the column; video opens in the full-screen [video viewer](#video-and-audio-playback) and PDFs open in the full-screen [PDF viewer](#pdf-viewer). |
+| Actions                   | Keep image, video/avatar, PDF, and hosted HTML presentation actions in the viewer app bar (`more_vert`). Files, audio, site links and access management use the common `DropdownMenu` from `more_vert`. Websites use `OutlinedButton` for `Open in browser` 12dp from metadata or source.                                                                                                                        |
+| Content                   | Preview starts 12dp after heading and actions and fills the column. Document uses the page surface and `bodyLarge` (16/24sp) text, with `titleLarge` (22sp) bold H1 and bold H2–H6 headings. Audio uses the shared Material 3 playback bar in the column. Hosted HTML presentations open in the full-viewport [presentation viewer](#presentation-viewer) while `.pptx` file presentations use the file fallback card; videos and video avatars open in the full-screen [video viewer](#video-and-audio-playback); PDFs open in the full-screen [PDF viewer](#pdf-viewer). |
 | Waiting and failure     | Hold the type's geometry and use the shared wait threshold. In the same region center wrapping 14/20sp supporting `Couldn’t load preview`, `No preview is available for this file` or `Source unavailable` as applicable. Preserve readable cached content. Keep authorized Save or Open Original and source actions. Show local save feedback 8dp from preview when applicable.                                  |
 
 Website detail uses only a static server cover at full content width
@@ -355,10 +368,13 @@ preview without erasing local disk bytes.
 
 ### Full-screen video viewer and shared controls
 
-Videos open in the shared full-screen media viewer (`ImageViewerSurface` and
-64dp `ImageViewerToolbar`, with wide-pane expand/collapse and overflow actions
-for Share, Save, Source conversation, and link management). Fit the video at
-original aspect ratio with 0dp stage padding inside the viewport above a
+Videos and file-backed video avatar artifacts (`Avatar`) open in the shared
+full-screen media viewer (`ImageViewerSurface` and 64dp `ImageViewerToolbar`,
+with wide-pane expand/collapse and overflow actions for Share, Save, Source
+conversation, and link management). Avatar rows retain their `Avatar` type
+label and `videocam` icon in catalog and resource lists while forwarding their
+thumbnail poster and `updatedAt` cache identity into the video viewer. Fit the
+video at original aspect ratio with 0dp stage padding inside the viewport above a
 reserved bottom Material 3 control bar so both portrait and landscape frames
 remain completely visible without control overlap. Use `ContentFrame` with a
 `TextureView` surface (preventing pager and dialog clipping artifacts) and keep
@@ -443,6 +459,43 @@ selection disabled in Phase 1.
 - **Sequence paging**: In mixed `HorizontalPager` sequences, lock pager swipe
   and arrow-key paging while zoomed, selecting text, or displaying a PDF modal
   dialog.
+
+## Presentation viewer
+
+Hosted HTML presentations (`ArtifactKind.Presentation` backed by a hosted site)
+render inside the shared full-viewport `ImageViewerSurface` and 64dp
+`ImageViewerToolbar` (`12dp` side insets, wide-pane `fullscreen` /
+`fullscreen_exit` toggle, and **0dp stage padding** filling the safe viewport
+below the app bar without an outer scrolling column), both standalone and inside
+mixed `HorizontalPager` sequences. File-backed `.pptx` presentations remain on
+the standard reading/summary fallback card in `ArtifactPreview` with Save,
+Share, and link controls.
+
+- **Toolbar and browser handoff**: Place `Open in browser` (`open_in_new`) first
+  in `ImageViewerToolbar`'s `more_vert` overflow menu alongside `View source
+  conversation` and link actions (`Copy link`, `Share link`, `Manage access`) so
+  mixed-sequence end-slot geometry stays uniform and compact `320dp` / `200%`
+  layouts avoid crowding. Report browser launch failure in the viewer Snackbar
+  and restore keyboard focus to `more_vert` when returning from the system
+  browser, or hand focus to the presentation viewport when access is revoked and
+  `more_vert` is no longer available (preserving manual focus if the reader
+  moved focus away before revocation finished).
+- **Isolation and lifecycle**: Preserve the isolated `WebView` contract
+  (server-authorized HTTPS origin only, no app token, `allowFileAccess = false`,
+  `allowContentAccess = false`, `MIXED_CONTENT_NEVER_ALLOW`, no native bridge,
+  same-origin top-level navigation), lifecycle `onResume` / `onPause`, deferred
+  activation behind non-interactive overlays, bounded retry budget shared across
+  grant and initial document loads, and `WebView` scroll-position preservation
+  across foreground refreshes.
+- **Loading, failure, and cold start**: Start blank on `Surface` until the 250ms
+  threshold (or immediately on restored cold start via the presentation startup
+  placeholder), then display a centered `16:9`
+  [full-screen media skeleton](../shared/state-and-feedback.md#full-screen-media-skeletons)
+  (`Loading preview…` with animations off) until `onPageCommitVisible` reveals
+  the document. Show terminal grant or document failures in the shared
+  full-viewport failure view. While a document remains visible, report
+  background refresh failures in the bottom `SurfaceContainerHigh` overlay pill
+  and dismiss that pill if the document subsequently fails.
 
 ## Sharing and access
 
@@ -562,10 +615,24 @@ cancelling system UI restores item, zoom, scroll and focus.
 - Open a published website from its preview in the system browser. Fail
   the launch and verify the preview Snackbar appears while the existing
   preview content and action stay available.
-- Compare document, slide, website with and without cover, photo,
-  audio and video from chat, results and directory. Verify variant,
-  same card geometry and insets, origin and source navigation,
-  read failure and preservation of permitted actions.
+- Compare document, hosted presentation, `.pptx` file presentation, website with
+  and without cover, photo, audio, video, and video avatar from chat, results
+  and directory. Verify variant, full-viewport 0dp stage framing for spatial
+  media and hosted presentations versus 768dp reading/summary framing, overflow
+  `Open in browser` / source navigation / browser-return focus, read failure,
+  and preservation of permitted actions.
+- Open a hosted HTML presentation in portrait phone, wide split pane (including
+  expand/collapse), short landscape (`w720dp-h360dp`), mixed `HorizontalPager`
+  sequence, and restored cold start. Verify 0dp stage fill below the 64dp
+  toolbar, blank-then-250ms 16:9 skeleton before `onPageCommitVisible`,
+  `WebView` scroll preservation across foreground refresh, bottom refresh-error
+  pill clearing on terminal document failure, and Back / `more_vert` focus
+  continuity.
+- Open a video `Avatar` artifact from the catalog, workspace search, and chat
+  resources (single view and mixed sequence). Verify it retains its `Avatar`
+  label and `videocam` icon in lists, forwards its poster thumbnail and
+  `updatedAt`, and opens in the full-screen video viewer with playback controls
+  instead of a blank page.
 - Open an Image-kind result in the Images filter and file-kind
   media from All and Files. Check the loaded order and pagination,
   selection and toolbar stability and original entry restoration.

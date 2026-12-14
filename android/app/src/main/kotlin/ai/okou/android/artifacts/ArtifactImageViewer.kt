@@ -473,9 +473,11 @@ internal fun ImageViewerToolbar(
     imageActions: Boolean = true,
     wideDetailInset: Boolean = false,
     startupBackFocus: ArtifactPreviewBackFocus? = null,
+    onOpenInBrowser: (() -> Unit)? = null,
+    onActionsFocusChanged: ((Boolean) -> Unit)? = null,
 ) {
     val actionsFocus = remember { FocusRequester() }
-    val hasActions = onSave != null || onSource != null || links != null
+    val hasActions = onOpenInBrowser != null || onSave != null || onSource != null || links != null
     val colors = MaterialTheme.colorScheme
     val horizontalInset = if (wide && !expanded && wideDetailInset) 28.dp else 12.dp
     LaunchedWhenInteractive(restoreSourceFocus, hasActions) {
@@ -533,6 +535,14 @@ internal fun ImageViewerToolbar(
         }
         if (hasActions) {
             val previewItems = buildList {
+                if (onOpenInBrowser != null)
+                    add(
+                        WorkspaceMenuItem(
+                            stringResource(R.string.artifact_open_website),
+                            R.drawable.ic_open_in_new,
+                            onClick = onOpenInBrowser,
+                        ),
+                    )
                 if (onShare != null)
                     add(
                         WorkspaceMenuItem(
@@ -574,6 +584,7 @@ internal fun ImageViewerToolbar(
                 focus = actionsFocus,
                 previewItems = previewItems,
                 iconColor = colors.onSurfaceVariant,
+                onFocusChanged = onActionsFocusChanged,
             )
         } else {
             Spacer(Modifier.size(48.dp))

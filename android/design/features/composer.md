@@ -486,7 +486,9 @@ directly from the staged file (with Save and Share actions and return focus or
 keyboard restoration on dismiss). Restored server-only draft PDFs open through
 the uploaded artifact PDF preview.
 Other cards show file type, name and size and open appropriate preview or
-system video playback.
+system video playback; previewable formats align with the shared
+[preview container and viewport framing](artifacts-and-sharing.md#preview-container-and-viewport-framing)
+rules while unpreviewable ephemeral local files remain in the adaptive panel.
 
 ### Pasting, IME media, and dropping attachments
 
