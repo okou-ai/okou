@@ -1,0 +1,42 @@
+name: R2 Rust Dependency Cache
+description: Restore and save Cargo dependency caches (registry, git, and cleaned workspace target) using Cloudflare R2.
+inputs:
+  workspaces:
+    description: Cargo workspace path and optional target subdirectory (for example, 'crates -> target' or 'crates').
+    required: false
+    default: "."
+  shared-key:
+    description: Cache namespace key shared across compatible jobs.
+    required: true
+  save-if:
+    description: Whether to save updated dependency caches in the post step ('true' or 'false').
+    required: false
+    default: "false"
+  lookup-only:
+    description: Check whether an exact cache entry exists without downloading or extracting it ('true' or 'false').
+    required: false
+    default: "false"
+  r2-access-key-id:
+    description: Cloudflare R2 S3-compatible access key ID. Leave empty on untrusted PRs to skip caching safely.
+    required: false
+    default: ""
+  r2-secret-access-key:
+    description: Cloudflare R2 S3-compatible secret access key. Leave empty on untrusted PRs to skip caching safely.
+    required: false
+    default: ""
+  r2-account-id:
+    description: Cloudflare R2 account ID.
+    required: false
+    default: ""
+  r2-bucket-name:
+    description: Private Cloudflare R2 bucket name used for CI caches.
+    required: false
+    default: ""
+outputs:
+  cache-hit:
+    description: "'true' when an exact dependency cache match was found, otherwise 'false'."
+runs:
+  using: node24
+  main: restore.js
+  post: save.js
+  post-if: success()

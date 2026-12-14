@@ -303,14 +303,17 @@ This applies to all workspace release builds. Runtime Runner profiles such as
 `vm0/default` remain independent of the Cargo build profile.
 
 Image compilation and dependency-cache prewarming use the same architecture
-`-release-<workspace-manifest-hash>` GitHub Rust-cache namespace as production
-compilation. The explicit `hashFiles('crates/Cargo.toml')` binds the virtual
-workspace's compiler policy, which the pinned cache action omits from its member
-manifest hashing. LTO, codegen-unit and stripping changes therefore select a new
-key. Other root-manifest edits also invalidate this coarse cache identity.
-Native test caches retain their target/workload identity and the same policy
-hash. Main-only writers, lookup/restore behavior and retention remain enforced.
-New keys can initially miss; existing immutable entries follow normal retention.
+`-release-<workspace-manifest-hash>` R2 Rust-cache namespace as production
+compilation. The repository-owned `.github/actions/r2-rust-cache` action hashes
+the root `crates/Cargo.toml`, normalized external `crates/Cargo.lock` entries,
+and offline workspace member metadata, and the explicit
+`hashFiles('crates/Cargo.toml')` suffix keeps release-policy namespaces cleanly
+separated across `rust-cache/v1/<platform>/<shared-key>/<env-hash>/`. LTO,
+codegen-unit and stripping changes therefore select a new key. Native test
+caches retain their target/workload identity and the same policy hash.
+Main-only writers, lookup/restore behavior and two-generation retention remain
+enforced. New keys miss once until populated on main; superseded objects beyond
+the two retained generations are pruned on subsequent main saves.
 
 Sharing a Cargo profile does not make independently built release, image and
 test artifacts interchangeable. Their source and embedded-input identities
@@ -349,9 +352,14 @@ write errors; binary and image validation remain required.
 
 ### Runner dependency-cache prewarming
 
-The additional Cargo dependency cache uses GitHub and saves only on main. PR
-and merge-group compilations restore it without saving. Ordinary main compiler
-misses still populate their own architecture-specific dependency cache.
+The additional Cargo dependency cache uses `.github/actions/r2-rust-cache` backed
+by the shared CI R2 bucket (`rust-cache/v1/<platform>/<shared-key>/<env-hash>/`)
+and saves only on main. PR and merge-group compilations restore it without
+saving. Each namespace maintains an atomic `manifest.json` pointer (updated with
+S3 conditional `If-Match`/`If-None-Match` checks) plus at most two immutable
+archive generations (`payloadKey` and `previousPayloadKey`), pruning older
+generations once a newer main save succeeds. Ordinary main compiler misses still
+populate their own architecture-specific dependency cache.
 
 Main often reuses an R2 runner binary and skips the compiler. To keep a trusted
 writer in that case, Runner Image starts an independent `prewarm-rust-cache`
@@ -359,9 +367,9 @@ job for binary-hit targets on non-release main pushes that need a runner image.
 The planner partitions the configured targets into hit and compile matrices,
 so a target already requiring main compilation is not also prewarmed.
 
-The producer uses the same pinned Rust Cache action, toolchain container,
-sccache/compiler environment, `crates/target` directory, canonical `release` build,
-and `aarch64-musl-release-<workspace-manifest-hash>` or
+The producer uses the same `.github/actions/r2-rust-cache` action, toolchain
+container, sccache/compiler environment, `crates/target` directory, canonical
+`release` build, and `aarch64-musl-release-<workspace-manifest-hash>` or
 `x86_64-musl-release-<workspace-manifest-hash>` shared key as consumers. It first
 checks the exact key with `lookup-only` and saving disabled. An exact hit skips cache
 restore, CLI-input download, and compilation. Otherwise it restores compatible

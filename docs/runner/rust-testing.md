@@ -381,7 +381,7 @@ A change only to either
 or `turbo/packages/connectors/src/__tests__/firewall-semantics-contract.json`
 still selects the dedicated Rust checks and existing Python contract validation,
 without selecting full Rust coverage or runner images. The dedicated job keeps
-its existing `runner-firewall-contract` rust-cache snapshot.
+its existing `runner-firewall-contract` R2 Rust-cache namespace.
 
 The Crates gate requires the selected owner to succeed. Failed, cancelled, or
 unexpectedly skipped coverage cannot be replaced by a standalone result; a

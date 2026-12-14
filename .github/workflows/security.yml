@@ -401,6 +401,7 @@ jobs:
             .github/scripts/tests/prune-runner-idle-test.sh \
             .github/scripts/tests/report-cgroup-memory-peak-test.sh \
             .github/scripts/tests/report-sccache-stats-test.sh \
+            .github/scripts/tests/r2-rust-cache-test.sh \
             .github/scripts/tests/setup-r2-sccache-test.sh \
             .github/scripts/tests/toolchain-image-references-test.sh \
             .github/scripts/tests/runner-lifecycle-lock-test.sh \
