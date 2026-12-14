@@ -1,8 +1,6 @@
 // TODO(#8609): split large components to comply with max-lines-per-function (128)
 // oxlint-disable max-lines-per-function
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../../../../signals/external/feature-switch.ts";
-import { AppliedDiscountRows, DiscountNote } from "./billing-discount-rows.tsx";
+import { AppliedDiscountRows } from "./billing-discount-rows.tsx";
 import { PromotionControl } from "./subscription-purchase-confirm-dialog.tsx";
 import {
   useGet,
@@ -50,7 +48,6 @@ import {
   restoreDialogOpen$,
   restorePlan$,
   usagePackMigrationAsync$,
-  usagePackManagementAsync$,
   type BillingTier,
   type ConcurrencyChangeMode,
   type ConcurrencyConfirmDialogState,
@@ -2094,35 +2091,6 @@ function UsagePackPricingFlowContent({
   );
 }
 
-function CurrentRenewal({
-  paid,
-  cancelling,
-}: {
-  readonly paid: boolean;
-  readonly cancelling: boolean;
-}) {
-  const showRenewal =
-    useLastResolved(featureSwitches$)?.[
-      FeatureSwitchKey.SubscriptionPromotionCodes
-    ];
-  return showRenewal && paid && !cancelling ? <BillingRenewalSummary /> : null;
-}
-function BillingRenewalSummary() {
-  const management = useLastLoadable(usagePackManagementAsync$);
-  const renewal =
-    management.state === "hasData"
-      ? management.data?.currentPricing?.renewal
-      : undefined;
-  return renewal ? (
-    <DiscountNote
-      discounts={renewal.appliedDiscounts}
-      subtotalCents={renewal.subtotalCents}
-      totalCents={renewal.totalCents}
-      amountDueCents={renewal.amountDueCents}
-    />
-  ) : null;
-}
-
 export function OrgBillingTab({
   standalonePlans = false,
   standaloneOpen,
@@ -2291,7 +2259,6 @@ export function OrgBillingTab({
                   <p className="text-[13px] text-muted-foreground mt-0.5">
                     {currentPlanDescription}
                   </p>
-                  <CurrentRenewal paid={isPaid} cancelling={isCancelling} />
                 </div>
                 <PlanActionButtons
                   isPaid={isPaid}

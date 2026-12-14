@@ -1,6 +1,7 @@
 import {
   AppliedDiscountRows,
   DiscountDuration,
+  PromotionBadge,
 } from "./billing-discount-rows.tsx";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { UsagePackPurchasePreviewResponse } from "@okouai/api-contracts/contracts/billing";
@@ -233,11 +234,7 @@ export function PromotionControl({
             <span>{format(promotion.subtotalCents)}</span>
           </div>
           <div className="flex items-center gap-3 border-t border-border py-2">
-            <span className="inline-flex min-w-0 items-center gap-1.5 rounded-lg bg-primary-50 py-0.5 pl-2 text-xs text-primary-700 dark:bg-primary-900 dark:text-primary-100">
-              <Tag className="size-3.5 shrink-0" />
-              <span className="min-w-0 break-all">{promotion.code}</span>
-              {remove}
-            </span>
+            <PromotionBadge label={promotion.code} remove={remove} />
             <span className="ml-auto shrink-0">
               −{format(promotion.discountCents)}
             </span>

@@ -993,7 +993,6 @@
         "promotion": {
           "add": "Tambahkan kode promo",
           "adjustments": "Pajak dan penyesuaian",
-          "amountDue": "Jumlah tagihan",
           "apply": "Terapkan",
           "code": "Kode promo",
           "confirm": "Konfirmasi {{amount}}",
@@ -1009,8 +1008,7 @@
           "permanent": "Selamanya",
           "remove": "Hapus kode promo",
           "repeating": "Diskon berlaku selama {{months}} bulan.",
-          "subtotal": "Subtotal",
-          "total": "Total"
+          "subtotal": "Subtotal"
         },
         "purchasedCredits": "Kredit yang dibeli",
         "selectPlan": "Mulai dengan {{plan}}",

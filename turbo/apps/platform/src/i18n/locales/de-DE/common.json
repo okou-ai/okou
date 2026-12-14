@@ -997,7 +997,6 @@
         "promotion": {
           "add": "Aktionscode hinzufügen",
           "adjustments": "Steuern und Anpassungen",
-          "amountDue": "Fälliger Betrag",
           "apply": "Anwenden",
           "code": "Aktionscode",
           "confirm": "{{amount}} bestätigen",
@@ -1013,8 +1012,7 @@
           "permanent": "Unbefristet",
           "remove": "Aktionscode entfernen",
           "repeating": "Der Rabatt gilt für {{months}} Monate.",
-          "subtotal": "Zwischensumme",
-          "total": "Gesamt"
+          "subtotal": "Zwischensumme"
         },
         "purchasedCredits": "Gekaufte Credits",
         "selectPlan": "Mit {{plan}} starten",

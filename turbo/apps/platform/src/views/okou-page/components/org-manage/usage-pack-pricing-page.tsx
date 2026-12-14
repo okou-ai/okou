@@ -1,4 +1,4 @@
-import { AppliedDiscountRows, DiscountNote } from "./billing-discount-rows.tsx";
+import { AppliedDiscountRows } from "./billing-discount-rows.tsx";
 import { ArrowLeft, CalendarDays, Check, X } from "lucide-react";
 import {
   Button,
@@ -853,11 +853,6 @@ function MemberUsageConfiguration({
         );
       })}
 
-      <AppliedDiscountRows
-        discounts={pricing?.appliedDiscounts}
-        subtotalCents={pricing?.subtotalCents}
-        totalCents={pricing?.monthlyAmountCents}
-      />
       <LedgerTotalRow
         listPrice={!!management && !pricing}
         bonusCredits={totals.bonusCredits}
@@ -882,12 +877,10 @@ const ESTIMATED_CREDITS_PER_RESEARCH_TASK = 250;
    paid package, and paid packages run from $20 to $200. The figure carries the
    credits the lowest package buys; the line under it shows the package range. */
 function PlanPrice({
-  pricing,
   tier,
   basePriceUsd,
   catalog,
 }: {
-  readonly pricing?: UsagePackManagementResponse["currentPricing"];
   readonly tier: UsagePackPlanTier;
   readonly basePriceUsd: number;
   readonly catalog: readonly MemberUsagePackOption[];
@@ -973,13 +966,6 @@ function PlanPrice({
           },
         )}
       </p>
-      {pricing && (
-        <DiscountNote
-          monthly
-          discounts={pricing.appliedDiscounts}
-          totalCents={pricing.monthlyAmountCents}
-        />
-      )}
     </div>
   );
 }
@@ -1119,7 +1105,6 @@ function PlanHighlights({ tier }: { readonly tier: UsagePackPlanTier }) {
 }
 
 function PlanSelectionCard({
-  pricing,
   action,
   busy,
   catalog,
@@ -1127,7 +1112,6 @@ function PlanSelectionCard({
   onAction,
   plan,
 }: {
-  readonly pricing?: UsagePackManagementResponse["currentPricing"];
   readonly action: PlanSelectionAction;
   readonly busy: boolean;
   readonly catalog: readonly MemberUsagePackOption[];
@@ -1196,7 +1180,6 @@ function PlanSelectionCard({
         tier={plan.tier}
         basePriceUsd={plan.basePriceUsd}
         catalog={catalog}
-        pricing={pricing}
       />
 
       <PlanHighlights tier={plan.tier} />
@@ -1528,12 +1511,10 @@ function CheckoutOrderSummary({
 }
 
 function PlanSelectionStep({
-  management,
   catalog,
   onAction,
   resolveAction,
 }: {
-  readonly management?: UsagePackManagementResponse | null;
   readonly catalog: readonly MemberUsagePackOption[];
   readonly onAction: (
     plan: UsagePackPlanTier,
@@ -1557,11 +1538,6 @@ function PlanSelectionStep({
             <PlanSelectionCard
               key={plan.tier}
               action={action}
-              pricing={
-                management?.tier === plan.tier
-                  ? management.currentPricing
-                  : undefined
-              }
               busy={false}
               catalog={catalog}
               divided={index > 0}
@@ -3630,7 +3606,6 @@ export function UsagePackPricingContent({
         />
       ) : (
         <PlanSelectionStep
-          management={management}
           catalog={catalog}
           onAction={(plan, action) => {
             if (action === "disabled" || action === "unavailable") {

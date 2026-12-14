@@ -997,7 +997,6 @@
         "promotion": {
           "add": "प्रोमो कोड जोड़ें",
           "adjustments": "कर और समायोजन",
-          "amountDue": "देय राशि",
           "apply": "लागू करें",
           "code": "प्रोमो कोड",
           "confirm": "{{amount}} की पुष्टि करें",
@@ -1013,8 +1012,7 @@
           "permanent": "हमेशा के लिए",
           "remove": "प्रोमो कोड हटाएँ",
           "repeating": "यह छूट {{months}} महीनों के लिए लागू है।",
-          "subtotal": "उप-योग",
-          "total": "कुल"
+          "subtotal": "उप-योग"
         },
         "purchasedCredits": "खरीदे गए क्रेडिट",
         "selectPlan": "{{plan}} के साथ शुरू करें",

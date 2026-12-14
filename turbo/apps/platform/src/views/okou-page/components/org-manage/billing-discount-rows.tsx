@@ -1,12 +1,36 @@
+import { Tag } from "lucide-react";
+import type { ReactNode } from "react";
 import type { AppliedDiscount } from "@okouai/api-contracts/contracts/billing";
 import { useTranslation } from "react-i18next";
 import { formatPurchaseAmount } from "./purchase-confirm-dialog-shell.tsx";
 
+export function PromotionBadge({
+  label,
+  remove,
+}: {
+  readonly label: string;
+  readonly remove?: ReactNode;
+}) {
+  return (
+    <span className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-lg bg-primary-50 py-0.5 pl-2 text-xs text-primary-700 dark:bg-primary-900 dark:text-primary-100">
+      <Tag className="size-3.5 shrink-0" />
+      <span
+        className={
+          remove
+            ? "min-w-0 break-all"
+            : "min-w-0 py-1.5 pr-2 [overflow-wrap:anywhere]"
+        }
+      >
+        {label}
+      </span>
+      {remove}
+    </span>
+  );
+}
+
 export function DiscountDuration({
   discount,
-  inline = false,
 }: {
-  readonly inline?: boolean;
   readonly discount: Pick<AppliedDiscount, "duration" | "percentOff"> & {
     readonly months?: number | null;
   };
@@ -16,11 +40,7 @@ export function DiscountDuration({
     return null;
   }
   return (
-    <span
-      className={
-        inline ? undefined : "mt-1 block text-xs text-muted-foreground"
-      }
-    >
+    <span className="mt-1 block text-xs text-muted-foreground">
       {discount.percentOff
         ? t(
             ($) => {
@@ -108,20 +128,22 @@ export function AppliedDiscountRows({
         return (
           <div
             key={`${discount.name}-${discount.duration}-${discount.months}-${discount.amountCents}`}
-            className="flex items-center justify-between gap-4 border-t border-border py-2.5"
+            className="border-t border-border py-2.5"
           >
-            <div className="min-w-0">
-              <div className="break-words font-medium text-foreground">
-                {discount.name ??
+            <div className="flex items-center justify-between gap-4">
+              <PromotionBadge
+                label={
+                  discount.name ??
                   t(($) => {
                     return $.billing.plans.usagePacks.promotion.discount;
-                  })}
-              </div>
-              <DiscountDuration discount={discount} />
+                  })
+                }
+              />
+              <span className="shrink-0 tabular-nums text-foreground">
+                −{formatPurchaseAmount(discount.amountCents, currency)}
+              </span>
             </div>
-            <span className="shrink-0 tabular-nums text-foreground">
-              −{formatPurchaseAmount(discount.amountCents, currency)}
-            </span>
+            <DiscountDuration discount={discount} />
           </div>
         );
       })}
@@ -133,87 +155,6 @@ export function AppliedDiscountRows({
           })}
           amount={adjustments}
         />
-      )}
-    </div>
-  );
-}
-
-export function DiscountNote({
-  discounts,
-  subtotalCents,
-  totalCents,
-  amountDueCents,
-  monthly = false,
-}: {
-  readonly discounts: readonly AppliedDiscount[];
-  readonly subtotalCents?: number;
-  readonly totalCents: number;
-  readonly amountDueCents?: number;
-  readonly monthly?: boolean;
-}) {
-  const { t } = useTranslation();
-  if (!discounts.length) {
-    return null;
-  }
-  const amount = (cents: number) => {
-    return formatPurchaseAmount(cents, "usd");
-  };
-  const total = monthly
-    ? t(
-        ($) => {
-          return $.billing.plans.pricePerMonth;
-        },
-        { price: amount(totalCents) },
-      )
-    : amount(totalCents);
-  return (
-    <div className="mt-1 text-xs leading-relaxed text-muted-foreground tabular-nums break-words">
-      {discounts.map((discount) => {
-        return (
-          <div
-            key={`${discount.name}-${discount.amountCents}-${discount.duration}`}
-          >
-            <span>
-              {discount.name ??
-                t(($) => {
-                  return $.billing.plans.usagePacks.promotion.discount;
-                })}
-            </span>
-            {(discount.percentOff || discount.duration) && (
-              <>
-                {" "}
-                · <DiscountDuration inline discount={discount} />
-              </>
-            )}{" "}
-            · −{amount(discount.amountCents)}
-          </div>
-        );
-      })}
-      {subtotalCents !== undefined && (
-        <>
-          {t(($) => {
-            return $.billing.plans.usagePacks.promotion.subtotal;
-          })}{" "}
-          {amount(subtotalCents)} ·{" "}
-        </>
-      )}
-      <span className="text-foreground">
-        {t(($) => {
-          return monthly
-            ? $.billing.plans.usagePacks.monthlyTotal
-            : $.billing.plans.usagePacks.promotion.total;
-        })}{" "}
-        {total}
-      </span>
-      {amountDueCents !== undefined && amountDueCents !== totalCents && (
-        <>
-          {" "}
-          ·{" "}
-          {t(($) => {
-            return $.billing.plans.usagePacks.promotion.amountDue;
-          })}{" "}
-          {amount(amountDueCents)}
-        </>
       )}
     </div>
   );

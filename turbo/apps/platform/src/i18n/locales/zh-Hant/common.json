@@ -993,7 +993,6 @@
         "promotion": {
           "add": "新增優惠碼",
           "adjustments": "稅費及調整",
-          "amountDue": "應付金額",
           "apply": "套用",
           "code": "優惠碼",
           "confirm": "確認支付 {{amount}}",
@@ -1009,8 +1008,7 @@
           "permanent": "永久有效",
           "remove": "移除優惠碼",
           "repeating": "優惠持續 {{months}} 個月。",
-          "subtotal": "小計",
-          "total": "合計"
+          "subtotal": "小計"
         },
         "purchasedCredits": "已購積分",
         "selectPlan": "從{{plan}}開始",

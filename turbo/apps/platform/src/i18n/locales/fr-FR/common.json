@@ -1008,7 +1008,6 @@
         "promotion": {
           "add": "Ajouter un code promo",
           "adjustments": "Taxes et ajustements",
-          "amountDue": "Montant à payer",
           "apply": "Appliquer",
           "code": "Code promo",
           "confirm": "Confirmer {{amount}}",
@@ -1024,8 +1023,7 @@
           "permanent": "Sans limite de durée",
           "remove": "Retirer le code promo",
           "repeating": "La réduction s’applique pendant {{months}} mois.",
-          "subtotal": "Sous-total",
-          "total": "Total"
+          "subtotal": "Sous-total"
         },
         "purchasedCredits": "Crédits achetés",
         "selectPlan": "Commencer avec {{plan}}",

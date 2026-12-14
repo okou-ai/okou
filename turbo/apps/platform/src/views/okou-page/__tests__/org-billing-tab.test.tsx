@@ -203,6 +203,7 @@ async function reviewSlots(mode: "existing" | "manual") {
         paymentMethodPreviewToken: free ? "free" : "original",
         ...(mode === "existing"
           ? {
+              subtotalCents: 4200,
               appliedDiscounts: [
                 {
                   name: "Team benefit",
@@ -245,6 +246,7 @@ function expectFreeSlots(review: HTMLElement) {
 }
 test("org-billing-tab-051 An inherited slot discount is read only", async () => {
   const review = await reviewSlots("existing");
+  expect(review).toHaveTextContent("Subtotal$42.00");
   expect(review).toHaveTextContent("Team benefit");
   expect(findAction("Remove promotion code", review)).toBeUndefined();
   expectFreeSlots(review);
@@ -266,9 +268,9 @@ test("org-billing-tab-053 Adding and removing a slot promotion refreshes both am
   await within(review).findByText("$42.00/month");
   expect(review).toHaveTextContent("Due today$21.00");
 });
-test("org-billing-tab-054 The original plan header shows the discounted total without a separate invoice", async () => {
+test("org-billing-tab-054 The billing overview omits invoice details", async () => {
   setBilling(context, () => {
-    return billing("team");
+    return billing("team", { currentPeriodEnd: april });
   });
   context.mocks.api(billingUsagePackManagementContract.get, ({ respond }) => {
     return respond(200, {
@@ -302,16 +304,13 @@ test("org-billing-tab-054 The original plan header shows the discounted total wi
     });
   });
   await openWorkspace(context, "/?settings=billing", true);
-  const summary = (await screen.findByText("100% Free Forever")).closest(
-    "section",
-  );
-  expect(screen.queryByText("Upcoming payment")).not.toBeInTheDocument();
-  expect(summary).toHaveTextContent("Subtotal $11,360.00");
-  expect(summary).toHaveTextContent("100% off · Forever");
-  expect(summary).toHaveTextContent("−$11,360.00");
-  expect(summary).toHaveTextContent("Total $0.00");
+  await action("Compare all plans");
+  const summary = screen.getByText("Team plan").closest("section");
+  expect(summary).not.toHaveTextContent("100% Free Forever");
+  expect(summary).not.toHaveTextContent("Subtotal");
+  expect(summary).not.toHaveTextContent("$11,360.00");
 });
-test("org-billing-tab-052 Keep the original price range and show the discounted renewal next to it", async () => {
+test("org-billing-tab-052 Show the discounted total in configuration and details only at confirmation", async () => {
   packages(context);
   setBilling(context, () => {
     return billing("pro");
@@ -333,16 +332,52 @@ test("org-billing-tab-052 Keep the original price range and show the discounted 
   });
   const dialog = await compare();
   const card = await within(dialog).findByRole("article", { name: "Pro plan" });
-  expect(card).toHaveTextContent("Team benefit");
+  expect(card).not.toHaveTextContent("Team benefit");
   expect(card).toHaveTextContent("from $20/month");
-  expect(card).toHaveTextContent("Monthly total $0.00/month");
+  expect(card).not.toHaveTextContent("Monthly total");
   click(await action("Manage", card));
   const config = await screen.findByRole("dialog", {
     name: "Configure member packages",
   });
-  await within(config).findByText("Team benefit");
-  expect(config).toHaveTextContent("−$20.00");
-  expect(config).toHaveTextContent("$0/month");
+  const total = await within(config).findByText("Monthly total");
+  expect(total.parentElement).toHaveTextContent("$0/month");
+  expect(config).not.toHaveTextContent("Team benefit");
+  expect(config).not.toHaveTextContent("−$20.00");
+  context.mocks.api(
+    billingUsagePackManagementContract.previewSubscriptionChange,
+    ({ respond }) => {
+      return respond(200, {
+        changeId,
+        sourceTier: "pro",
+        targetTier: "pro",
+        immediateAmountCents: 0,
+        nextRecurringAmountCents: 0,
+        currency: "usd",
+        effectiveAt: april,
+        prorationDate: april,
+        expiresAt: april,
+        subtotalCents: 5000,
+        appliedDiscounts: [
+          {
+            name: "Team benefit",
+            percentOff: 100,
+            amountCents: 5000,
+            duration: "forever",
+          },
+        ],
+      });
+    },
+  );
+  await pick("Alex", /^\$50 ·/);
+  click(await action("Confirm", config));
+  const review = await screen.findByRole("dialog", {
+    name: "Review package change",
+  });
+  await within(review).findByText("Team benefit");
+  expect(review).toHaveTextContent("Subtotal");
+  expect(review).toHaveTextContent("−$50.00");
+  expect(review).toHaveTextContent("100% off · Forever");
+  expect(findAction("Remove promotion code", review)).toBeUndefined();
 });
 test("org-billing-tab-031 Five slots have distinct quoted and payable amounts", async () => {
   setBilling(context, () => {

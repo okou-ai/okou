@@ -993,7 +993,6 @@
         "promotion": {
           "add": "プロモーションコードを追加",
           "adjustments": "税金と調整額",
-          "amountDue": "お支払い額",
           "apply": "適用",
           "code": "プロモーションコード",
           "confirm": "{{amount}} の支払いを確定",
@@ -1009,8 +1008,7 @@
           "permanent": "無期限",
           "remove": "プロモーションコードを削除",
           "repeating": "割引は {{months}} か月間適用されます。",
-          "subtotal": "小計",
-          "total": "合計"
+          "subtotal": "小計"
         },
         "purchasedCredits": "購入クレジット",
         "selectPlan": "{{plan}} で始める",

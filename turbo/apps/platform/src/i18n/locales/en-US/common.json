@@ -997,7 +997,6 @@
         "promotion": {
           "add": "Add promotion code",
           "adjustments": "Taxes and adjustments",
-          "amountDue": "Amount due",
           "apply": "Apply",
           "code": "Promotion code",
           "confirm": "Confirm {{amount}}",
@@ -1013,8 +1012,7 @@
           "permanent": "Forever",
           "remove": "Remove promotion code",
           "repeating": "Your discount applies for {{months}} months.",
-          "subtotal": "Subtotal",
-          "total": "Total"
+          "subtotal": "Subtotal"
         },
         "purchasedCredits": "Purchased credits",
         "selectPlan": "Start with {{plan}}",

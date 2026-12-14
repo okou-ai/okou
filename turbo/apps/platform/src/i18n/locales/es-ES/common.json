@@ -1008,7 +1008,6 @@
         "promotion": {
           "add": "Añadir código promocional",
           "adjustments": "Impuestos y ajustes",
-          "amountDue": "Importe a pagar",
           "apply": "Aplicar",
           "code": "Código promocional",
           "confirm": "Confirmar {{amount}}",
@@ -1024,8 +1023,7 @@
           "permanent": "Para siempre",
           "remove": "Quitar código promocional",
           "repeating": "El descuento se aplica durante {{months}} meses.",
-          "subtotal": "Subtotal",
-          "total": "Total"
+          "subtotal": "Subtotal"
         },
         "purchasedCredits": "Créditos comprados",
         "selectPlan": "Empezar con {{plan}}",
