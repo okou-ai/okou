@@ -157,6 +157,80 @@ test("inline elicitation card validates required fields and submits accept inten
   expect(queryButton("Submit", card)).toBeNull();
 });
 
+test("a negative choice is editable until Submit and sends its original value as an answer", async () => {
+  const requestId = crypto.randomUUID();
+  const url = buildElicitationActionUrl({
+    origin: ORIGIN,
+    requestId,
+    threadId: RUN_THREAD_ID,
+    payload: {
+      v: 1,
+      source: "google-workspace",
+      message: "Allow access to this file?",
+      requestedSchema: {
+        type: "object",
+        properties: {
+          approval_choice: {
+            type: "string",
+            title: "Access",
+            enum: ["ALLOW_ONCE", "ALLOW_RESOURCE_ALWAYS", "DENY_ONCE"],
+            enumNames: ["Allow once", "Always allow this file", "Don't allow"],
+          },
+        },
+        required: ["approval_choice"],
+      },
+    },
+  });
+  mockElicitationReceipt(requestId);
+  const sent = context.mocks.deferred<CallbackReceipt>();
+  await openChatWithAssistantText(url, (body) => {
+    sent.resolve(body);
+  });
+
+  const card = await screen.findByTestId("elicitation-action-card");
+  const view = within(card);
+  await findEnabledButton("Decline to answer", card);
+  expect(queryButton("Submit", card)).toBeDisabled();
+  click(view.getByText("Always allow this file"));
+  await findEnabledButton("Submit", card);
+  click(view.getByText("Don't allow"));
+  expect(sent.settled()).toBeFalsy();
+  click(await findEnabledButton("Submit", card));
+  const receipt = await sent.promise;
+  expect(receipt.prompt).toContain(
+    `{"elicitationId":"${requestId}","action":"accept","content":{"approval_choice":"DENY_ONCE"}}`,
+  );
+  await expectSubmitted(view);
+});
+
+test("cancel request omits the draft, bypasses validation and uses the original event ID", async () => {
+  const requestId = crypto.randomUUID();
+  const url = buildElicitationActionUrl({
+    origin: ORIGIN,
+    requestId,
+    threadId: RUN_THREAD_ID,
+    payload: googleApprovalPayload(),
+  });
+  mockElicitationReceipt(requestId);
+  const sent = context.mocks.deferred<CallbackReceipt>();
+  await openChatWithAssistantText(url, (body) => {
+    sent.resolve(body);
+  });
+  const card = await screen.findByTestId("elicitation-action-card");
+  const view = within(card);
+  const cancel = await findEnabledButton("Cancel request", card);
+  await fill(view.getByLabelText("Optional note"), "unfinished draft");
+  click(cancel);
+  const receipt = await sent.promise;
+  expect(receipt.clientEventId).toBe(requestId);
+  expect(receipt.prompt).toContain(
+    `{"elicitationId":"${requestId}","action":"cancel"}`,
+  );
+  expect(receipt.prompt).not.toContain("unfinished draft");
+  await expectSubmitted(view);
+  expect(queryButton("Cancel request", card)).toBeNull();
+});
+
 test("inline elicitation card submits decline intent without requiring form inputs and clears validation errors immediately", async () => {
   const requestId = crypto.randomUUID();
   const actionUrl = buildElicitationActionUrl({
@@ -196,7 +270,7 @@ test("inline elicitation card submits decline intent without requiring form inpu
   click(await findEnabledButton("Submit", card));
   await view.findByText("This field is required");
 
-  const declineButton = await findEnabledButton("Decline", card);
+  const declineButton = await findEnabledButton("Decline to answer", card);
   click(declineButton);
   expect(view.queryByText("This field is required")).toBeNull();
 
@@ -379,7 +453,8 @@ test.each(["feature-disabled", "receipt-not-found"] as const)(
     expect(queryAllByRoleFast("radio", card)).toHaveLength(0);
     expect(within(card).queryByRole("textbox")).toBeNull();
     expect(queryButton("Submit", card)).toBeNull();
-    expect(queryButton("Decline", card)).toBeNull();
+    expect(queryButton("Decline to answer", card)).toBeNull();
+    expect(queryButton("Cancel request", card)).toBeNull();
   },
 );
 
@@ -451,7 +526,8 @@ test("standalone elicitation page renders read-only answered state when request 
     "false",
   );
   expect(queryButton("Submit", card)).toBeNull();
-  expect(queryButton("Decline", card)).toBeNull();
+  expect(queryButton("Decline to answer", card)).toBeNull();
+  expect(queryButton("Cancel request", card)).toBeNull();
 });
 
 test("standalone elicitation page renders not found when thread is unauthorized", async () => {
@@ -609,6 +685,7 @@ test("duplicate inline confirmation-only elicitation cards share in-flight guard
     })
     .toBe(1);
   expect(queryButton("Decline", firstCard)).toBeDisabled();
+  expect(queryButton("Cancel request", firstCard)).toBeDisabled();
 
   sendGate.resolve();
 

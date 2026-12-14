@@ -2037,8 +2037,10 @@
     },
     "documentTitle": "Chat",
     "elicitation": {
+      "cancelRequest": "Anfrage abbrechen",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "Ablehnen",
+      "declineAnswer": "Antwort verweigern",
       "defaultTitle": "Eingabe erforderlich",
       "loadFailed": "Diese Anfrage konnte nicht geladen werden.",
       "openConversation": "Unterhaltung öffnen",

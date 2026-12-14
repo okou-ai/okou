@@ -2029,8 +2029,10 @@
     },
     "documentTitle": "チャット",
     "elicitation": {
+      "cancelRequest": "リクエストをキャンセル",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "拒否",
+      "declineAnswer": "回答を拒否",
       "defaultTitle": "入力が必要です",
       "loadFailed": "このリクエストを読み込めませんでした。",
       "openConversation": "会話を開く",

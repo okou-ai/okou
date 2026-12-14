@@ -245,6 +245,8 @@
     <string name="elicitation_title">Action required</string>
     <string name="elicitation_answer">Answer</string>
     <string name="elicitation_decline">Decline</string>
+    <string name="elicitation_decline_answer">Decline to answer</string>
+    <string name="elicitation_cancel_request">Cancel request</string>
     <string name="elicitation_submit">Submit</string>
     <string name="elicitation_submitted">Response submitted</string>
     <string name="elicitation_submitting">Submitting…</string>

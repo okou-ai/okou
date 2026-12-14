@@ -969,14 +969,12 @@ export function initialElicitationContent(
   return initial;
 }
 
-export interface FormatElicitationIntentMessageArgs {
+export type FormatElicitationIntentMessageArgs = McpElicitationResult & {
   readonly elicitationId: string;
   readonly title?: string;
   readonly source?: string;
-  readonly action: "accept" | "decline";
-  readonly content?: McpElicitationContent;
   readonly requestedSchema: McpElicitationRequestedSchema;
-}
+};
 
 function summarizeFieldValue(
   field: McpElicitationField,
@@ -1008,15 +1006,16 @@ export function formatElicitationIntentMessage(
 ): string {
   const rawSubject = args.title ?? args.source ?? "form request";
   const subject = rawSubject.replace(/\s+/gu, " ").trim() || "form request";
-  if (args.action === "decline") {
+  if (args.action !== "accept") {
     const payload = JSON.stringify({
       elicitationId: args.elicitationId,
-      action: "decline",
+      action: args.action,
     });
-    return `Declined "${subject}".\n\n\`\`\`json\n${payload}\n\`\`\``;
+    const verb = args.action === "decline" ? "Declined" : "Canceled";
+    return `${verb} "${subject}".\n\n\`\`\`json\n${payload}\n\`\`\``;
   }
 
-  const content = args.content ?? {};
+  const { content } = args;
   const entries = Object.entries(content);
   const summaryParts = entries.map(([key, value]) => {
     const field = args.requestedSchema.properties[key];
