@@ -12,7 +12,6 @@ import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.MermaidDiagramVisit
 import ai.okou.android.rememberDestinationActivated
-import ai.okou.android.retainLivePageContent
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.ArtifactPreviewPageHistory
 import ai.okou.android.state.rememberArtifactPageState
@@ -294,13 +293,8 @@ private fun ArtifactPreviewSequenceContent(
     val selected = selectedEntry.source
     val effectiveSource = onSource.takeIf { allowDocumentOverlay }
     val restoreSourceFocus = page.restoreSourceArtifactId == selected
-    val catalog by model.state.collectAsStateWithLifecycle()
-    val state =
-        retainLivePageContent(
-            LocalDestinationInteractive.current || model.previewVisit === visit,
-            catalog,
-        )
-    val current = state.preview(selected)
+    val current by
+        remember(model, selected) { model.observePreview(selected) }.collectAsStateWithLifecycle()
     val currentMarkdown = (current?.content as? ArtifactContent.Text)?.markdown
     val revoked = model.previewVisitProblem(selected)
     val image = current?.item?.kind?.let { it == ArtifactKind.Image } ?: selectedEntry.isImage
@@ -310,7 +304,13 @@ private fun ArtifactPreviewSequenceContent(
     var pdfPagingLocked by remember(visit, settledPage, selected) { mutableStateOf(false) }
     val original = current?.access?.save.takeIf { revoked == null }
     val export =
-        rememberArtifactExportControls(model, state, page, selected, saveLauncher, original)
+        rememberArtifactExportControls(
+            model,
+            page,
+            selected,
+            saveLauncher,
+            original,
+        )
     val unavailableChat =
         model.documentReturn?.takeIf {
             allowDocumentOverlay && it.chatUnavailable && it.artifactId == selected
@@ -334,7 +334,11 @@ private fun ArtifactPreviewSequenceContent(
     LaunchedWhenInteractive(model, visit, selectedEntry, settledPage) {
         if (page.restoreSourceArtifactId != selected) page.restoreSourceArtifactId = null
         visit.selectedIndex = settledPage
-        model.select(selected, selectedEntry.item)
+        model.select(
+            selected,
+            selectedEntry.item,
+            sourceChatId = visit.threadId ?: visit.query?.chatThreadId,
+        )
     }
     LaunchedWhenInteractive(model, visit, settledPage, visit.entries.size, currentStarted) {
         model.prepareNeighbors(visit, settledPage, currentStarted)
@@ -424,7 +428,9 @@ private fun ArtifactPreviewSequenceContent(
         ) { index, zoom, viewer, pagingActions, modifier, animationScale ->
             val entry = visit.entries[index]
             val active = index == pager.settledPage
-            val read = state.preview(entry.source)
+            val read by
+                remember(model, entry.source) { model.observePreview(entry.source) }
+                    .collectAsStateWithLifecycle()
             val problem = model.previewVisitProblem(entry.source)
             val preview =
                 if (problem == null || read?.problem != null) read

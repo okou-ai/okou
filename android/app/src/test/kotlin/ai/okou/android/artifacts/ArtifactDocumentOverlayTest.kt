@@ -1,6 +1,8 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.ArtifactApiFixture
+import ai.okou.android.CHAT_IN_PROJECT
+import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.InlineImageFixture
@@ -42,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlinx.coroutines.flow.MutableStateFlow
 import okhttp3.mockwebserver.MockResponse
 import okio.ByteString.Companion.encodeUtf8
 import org.junit.Assert.assertEquals
@@ -484,6 +487,122 @@ class ArtifactDocumentOverlayTest {
             compose.onNodeWithText("Checklist").performFirstLinkClick()
             compose.waitForIdle()
             assertNull(model.documentOverlay)
+        }
+    }
+
+    @Test
+    fun unavailableChatClearsOverlayAndReturnAndFailsClosedInsideOverlayModel() {
+        ChatListApiFixture().use { api ->
+            val fixture = ArtifactApiFixture(api).apply { install() }
+            val previous = api.commandResponse
+            api.commandResponse = { request ->
+                if (request.requestUrl?.encodedPath == "/artifact-bytes/summary") {
+                    MockResponse()
+                        .setBody(
+                            "~~~kotlin\n${(1..16).joinToString("\n") { "val item$it = $it" }}\n~~~",
+                        )
+                } else previous(request)
+            }
+            val unavailable = MutableStateFlow<Set<String>>(emptySet())
+            val model = compose.runOnIdle {
+                ViewModelProvider(
+                    compose.activity,
+                    viewModelFactory {
+                        initializer {
+                            ArtifactCatalogModel(
+                                api.service.artifacts,
+                                unavailableThreads = unavailable,
+                                sessionFailure = {},
+                            )
+                        }
+                    },
+                )[ArtifactCatalogModel::class.java]
+            }
+            compose.runOnIdle {
+                model.setActive(true, showCatalog = false)
+                model.select(fixture.summary.id, sourceChatId = CHAT_PERSONAL)
+            }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                (model.observePreview(fixture.summary.id).value?.content as? ArtifactContent.Text)
+                    ?.markdown != null
+            }
+
+            val target = ConversationCodeTarget(fixture.summary.id, 0, "0")
+            compose.runOnIdle {
+                assertTrue(model.openDocumentFullCode(fixture.summary.id, target, 12))
+                assertNotNull(model.documentOverlay)
+                unavailable.value = setOf(CHAT_PERSONAL)
+            }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                model.documentOverlay == null &&
+                    model.observePreview(fixture.summary.id).value?.problem ==
+                        ArtifactProblem.Missing
+            }
+            assertNull(model.documentReturn)
+
+            compose.runOnIdle { unavailable.value = emptySet() }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                (model.observePreview(fixture.summary.id).value?.content as? ArtifactContent.Text)
+                    ?.markdown != null
+            }
+            val doc =
+                checkNotNull(
+                    (model.observePreview(fixture.summary.id).value?.content
+                            as? ArtifactContent.Text)
+                        ?.markdown,
+                )
+            compose.runOnIdle {
+                model.openDocumentChat(fixture.summary.id, doc.revision, "link:chat")
+                assertNotNull(model.documentReturn)
+                unavailable.value = setOf(CHAT_PERSONAL)
+            }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                model.documentReturn == null
+            }
+
+            // Overlay child model inherits unavailable threads immediately and tracks live changes.
+            compose.runOnIdle { unavailable.value = setOf(CHAT_IN_PROJECT) }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                (model.observePreview(fixture.summary.id).value?.content as? ArtifactContent.Text)
+                    ?.markdown != null
+            }
+            val overlayModel = compose.runOnIdle {
+                model.documentOverlayModel(documentVisit(fixture.checklist.id)).apply {
+                    setActive(true, showCatalog = false)
+                    select(fixture.checklist.id, sourceChatId = CHAT_IN_PROJECT)
+                }
+            }
+            try {
+                compose.waitUntil(5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    overlayModel.observePreview(fixture.checklist.id).value?.problem ==
+                        ArtifactProblem.Missing
+                }
+                assertNull(overlayModel.observePreview(fixture.checklist.id).value?.content)
+
+                compose.runOnIdle { unavailable.value = emptySet() }
+                compose.waitUntil(5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    val content = overlayModel.observePreview(fixture.checklist.id).value?.content
+                    content is ArtifactContent.Text
+                }
+
+                compose.runOnIdle { unavailable.value = setOf(CHAT_IN_PROJECT) }
+                compose.waitUntil(5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    val preview = overlayModel.observePreview(fixture.checklist.id).value
+                    preview?.problem == ArtifactProblem.Missing && preview.content == null
+                }
+                val rootPreview = model.observePreview(fixture.summary.id).value
+                assertTrue(rootPreview?.content is ArtifactContent.Text)
+            } finally {
+                compose.runOnIdle { overlayModel.setActive(false) }
+            }
         }
     }
 }

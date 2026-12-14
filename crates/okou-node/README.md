@@ -21,6 +21,35 @@ It receives no chat titles, thread IDs or request reasons. Files, commands,
 credentials and process output on this machine may be visible to anyone with
 shell access. Choose a dedicated account and review local secrets before sharing.
 
+## Native remote desktop on Linux
+
+This opt-in allows your own account to view and control the logged-in desktop
+without a VNC password. Launch the node from that graphical session with
+`OKOU_NATIVE_DESKTOP=1 okou-node run`. Stop any
+existing node first. For a systemd user service, use
+`systemctl --user edit okou-node.service`, add `Environment=OKOU_NATIVE_DESKTOP=1`
+under `[Service]` and restart the service. The service needs the graphical
+session's display and D-Bus environment. Remove the setting and restart the
+node to revoke native access. Shared members and older viewers still use VNC.
+
+The helper uses the distribution's `/usr/bin/python3`, PyGObject and GStreamer.
+On Ubuntu, install the following packages.
+
+```sh
+sudo apt install python3-gi python3-gst-1.0 gstreamer1.0-plugins-base \
+  gstreamer1.0-plugins-good gstreamer1.0-plugins-ugly libxtst6
+```
+
+X11 uses ximagesrc and XTest. On GNOME Wayland, install
+`gstreamer1.0-pipewire`, `xdg-desktop-portal` and `xdg-desktop-portal-gnome`.
+Approve the system prompt on the host and select one monitor with keyboard
+and pointer access. A compositor without a RemoteDesktop portal cannot
+provide this session. Headless hosts still need a graphical session.
+H.264 viewers use the system x264enc plugin when available. As an alternative
+to plugins-ugly, use a distribution build of `gstreamer1.0-plugins-bad` with
+`openh264enc`. The helper uses jpegenc if the viewer or host lacks H.264
+support. The node only spawns the helper for an authenticated session.
+
 ## Delegated pipe (beta)
 
 An authorized Sandbox can stream a JWT to a trusted client on A. Set `B` to

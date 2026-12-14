@@ -6,7 +6,7 @@ use std::net::IpAddr;
 use crate::node::frame::ClientInfo;
 use crate::node::registry::{self, Target, parse_target};
 use crate::node::session::{LinkKind, PROTOCOL_VERSION};
-use crate::node::ticket::{SCOPE_TCP, SCOPE_TERMINAL, SCOPE_VNC, TicketClaims};
+use crate::node::ticket::{SCOPE_SCREEN, SCOPE_TCP, SCOPE_TERMINAL, SCOPE_VNC, TicketClaims};
 
 /// Lowest relay port reserved for per-member managed links (`relay:{sub}:{port}`).
 const MANAGED_PORT_MIN: u16 = 17;
@@ -133,7 +133,10 @@ pub(super) fn authorize_device_target(
     {
         return Err("A dedicated terminal ticket is required".into());
     }
-    if scope == SCOPE_VNC
+    if scope == SCOPE_SCREEN && (!claims.owner || claims.delegated()) {
+        return Err("Native screen capture requires an owner session".into());
+    }
+    if matches!(scope, SCOPE_VNC | SCOPE_SCREEN)
         && (client.kind != "web" || claims.loopback_only || claims.scope.len() != 1)
     {
         return Err("Remote desktop requires a dedicated browser ticket".into());
@@ -377,6 +380,23 @@ mod tests {
             jti: "jti-1".into(),
             loopback_only,
             managed_link: managed_link.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn native_screen_requires_a_dedicated_owner_web_ticket() {
+        let screen = Target::Service(SCOPE_SCREEN);
+        let owner = claims(true, SUB, &[SCOPE_SCREEN], false, None);
+        let web = client("web");
+        assert!(authorize_device_target(screen, &owner, &web).is_ok());
+        assert!(authorize_device_target(screen, &owner, &client("cli")).is_err());
+        for denied in [
+            claims(false, SUB, &[SCOPE_SCREEN], false, None),
+            claims(true, SUB, &[SCOPE_VNC], false, None),
+            claims(true, SUB, &[SCOPE_SCREEN, SCOPE_FS], false, None),
+            claims(true, SUB, &[SCOPE_SCREEN], false, Some(DELEGATED_BINDING)),
+        ] {
+            assert!(authorize_device_target(screen, &denied, &web).is_err());
         }
     }
 

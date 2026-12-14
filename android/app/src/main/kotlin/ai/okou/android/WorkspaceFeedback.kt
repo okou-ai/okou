@@ -199,7 +199,8 @@ private fun conversationControlErrors(
             }
         }
     if (failures.isEmpty()) return emptyList()
-    val read = history.uiState.collectAsStateWithLifecycle()
+    val read =
+        remember(history, threadId) { history.observe(threadId) }.collectAsStateWithLifecycle()
     val outputRuns =
         if (failures.any { it.value.kind == RunControlKind.Interrupt }) {
             val output = history.output.state.collectAsStateWithLifecycle()

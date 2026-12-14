@@ -83,6 +83,9 @@ function printSubscription(account: ModelProviderResponse) {
   );
   printWindow("5-hour", account.subscriptionUsage?.fiveHour);
   printWindow("Weekly", account.subscriptionUsage?.weekly);
+  for (const window of account.subscriptionUsage?.modelWindows ?? []) {
+    printWindow(`${window.label} (weekly)`, window);
+  }
   if (account.subscriptionNextResetAt) {
     console.log(`  Next reset: ${account.subscriptionNextResetAt}`);
   }

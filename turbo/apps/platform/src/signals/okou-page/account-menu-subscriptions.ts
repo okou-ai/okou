@@ -6,6 +6,7 @@ import type {
 import {
   fallbackSubscriptionUsage,
   formatSubscriptionPlan,
+  subscriptionUsageDisplayWindows,
   subscriptionUsageWindowRemainingPercent,
   subscriptionUsageWindows,
 } from "../../lib/subscription-usage-windows.ts";
@@ -146,7 +147,7 @@ export function accountMenuSubscriptionUsageRows(
       : provider.subscriptionCredits;
     if (
       (provider.type !== "antigravity" || provider.needsReconnect) &&
-      subscriptionUsageWindows(usage).length === 0 &&
+      subscriptionUsageDisplayWindows(usage).length === 0 &&
       credits === undefined
     ) {
       return [];

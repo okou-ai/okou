@@ -9,7 +9,6 @@ import {
   string,
   enum as zEnum,
   ZodIssueCode,
-  unknown as zUnknown,
   type infer as zInfer,
 } from "zod";
 
@@ -81,16 +80,6 @@ export const ALL_RUN_STATUSES = [
  * Run status enum
  */
 const runStatusSchema = zEnum(ALL_RUN_STATUSES);
-
-/**
- * Run event schema
- */
-const runEventSchema = object({
-  sequenceNumber: eventSequenceNumberSchema,
-  eventType: string(),
-  eventData: zUnknown(),
-  createdAt: string(),
-});
 
 /**
  * Published writeback versions retained as exact Run completion retry evidence.
@@ -393,17 +382,6 @@ export function createLogPaginationQuerySchema(
 }
 
 /**
- * Agent events response schema
- */
-const agentEventsResponseSchema = object({
-  events: array(runEventSchema),
-  hasMore: boolean(),
-  nextCursor: string().nullable().optional(),
-  status: runStatusSchema,
-  lastEventSequence: eventSequenceNumberSchema.nullable(),
-});
-
-/**
  * Network logs response schema
  */
 const networkLogsResponseSchema = object({
@@ -418,10 +396,8 @@ export {
   runListItemSchema,
   runsListResponseSchema,
   cancelRunResponseSchema,
-  runEventSchema,
   runResultSchema,
   runStateSchema,
-  agentEventsResponseSchema,
   networkLogActionSchema,
   modelCatalogCacheStatusSchema,
   modelCatalogCacheBypassReasonSchema,
@@ -441,11 +417,9 @@ export {
 export type RunStatus = zInfer<typeof runStatusSchema>;
 export type RunResult = zInfer<typeof runResultSchema>;
 export type RunState = zInfer<typeof runStateSchema>;
-export type RunEvent = zInfer<typeof runEventSchema>;
 export type RunListItem = zInfer<typeof runListItemSchema>;
 export type RunsListResponse = zInfer<typeof runsListResponseSchema>;
 export type CancelRunResponse = zInfer<typeof cancelRunResponseSchema>;
-export type AgentEventsResponse = zInfer<typeof agentEventsResponseSchema>;
 export type NetworkLogAction = zInfer<typeof networkLogActionSchema>;
 export type NetworkLogEntry = zInfer<typeof networkLogEntrySchema>;
 export type NetworkLogsResponse = zInfer<typeof networkLogsResponseSchema>;

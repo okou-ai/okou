@@ -3,88 +3,10 @@
     "close": "关闭"
   },
   "activity": {
-    "codex": {
-      "codexError": "Codex 错误",
-      "commandStatus": "命令{{status}}",
-      "contextCompaction": "已压缩上下文",
-      "error": "错误：{{error}}",
-      "fileChangeKind": "变更",
-      "fileOperationCompleted": "文件操作已完成",
-      "fileOperationStatus": "文件操作{{status}}",
-      "fileReadCompleted": "文件读取已完成",
-      "fileReadStatus": "文件读取{{status}}",
-      "filesChanged": "[文件] 变更的文件：",
-      "genericEvent": "Codex {{eventType}}",
-      "genericItem": "Codex {{label}}（{{details}}）{{suffix}}",
-      "idDetail": "id：{{id}}",
-      "item": "项目",
-      "moreChanges_one": "- … 还有 {{count}} 处变更",
-      "moreChanges_other": "- … 还有 {{count}} 处变更",
-      "moreSteps_one": "- … 还有 {{count}} 个步骤",
-      "moreSteps_other": "- … 还有 {{count}} 个步骤",
-      "planPrefix": "[计划]",
-      "planStatus": {
-        "completed": "已完成",
-        "inProgress": "进行中",
-        "pending": "等待中",
-        "step": "步骤"
-      },
-      "status": "状态：{{status}}",
-      "statusDetail": "状态：{{status}}",
-      "subAgentActivity": {
-        "completed": "子智能体已完成",
-        "interacted": "与子智能体交互",
-        "interrupted": "已中断子智能体",
-        "started": "已启动子智能体"
-      },
-      "turnFailed": "本轮失败",
-      "turnStatus": "本轮{{status}}",
-      "warning": "[警告] {{message}}",
-      "warningFallback": "Codex 警告"
-    },
     "context": {
-      "access": "访问权限",
-      "cleanupPaths": "清理路径",
-      "environmentMapping": "环境映射",
-      "featureFlags": "功能开关",
-      "filterSkills": "按名称或路径筛选技能",
-      "firewalls": "防火墙",
-      "mountKind": {
-        "instructions": "指令",
-        "memory": "记忆",
-        "skill": "技能",
-        "template": "模板"
-      },
-      "mountOutcome": {
-        "applied": "已应用",
-        "empty": "空",
-        "failed": "失败",
-        "reused": "已复用",
-        "skipped": "已跳过"
-      },
-      "mountPath": "挂载路径",
-      "name": "名称",
-      "networkPolicies": "网络策略",
-      "noMatchingSkills": "没有匹配的技能",
-      "none": "无",
-      "prompt": "提示词",
-      "readOnly": "只读",
-      "readWrite": "读写",
-      "runId": "运行 ID",
-      "secrets": "密钥",
-      "session": "会话",
-      "skillsCount": "技能（{{total}}）",
-      "status": "状态",
-      "storageMounts": "存储挂载",
-      "storageName": "存储名称",
-      "systemPrompt": "系统提示词",
-      "type": "类型",
-      "value": "值",
-      "variables": "变量",
-      "version": "版本"
+      "access": "访问权限"
     },
     "detail": {
-      "activity": "活动",
       "errorGuidance": {
         "concurrentRunLimitReached": {
           "guidance": "请等当前运行结束后再发起新的运行。",
@@ -97,220 +19,15 @@
           "guidance": "模型提供方暂时不可用。",
           "title": "提供方暂时不可用"
         }
-      },
-      "fields": {
-        "duration": "时长",
-        "model": "模型",
-        "source": "来源",
-        "status": "状态",
-        "time": "时间"
-      },
-      "modelProvidedBy": "{{model}}，由 {{provider}} 提供",
-      "steps": {
-        "matched": "（匹配 {{matched}}/{{total}}）",
-        "noEvents": "暂无事件",
-        "search": "搜索步骤",
-        "systemPrompt": "系统提示词",
-        "title": "步骤",
-        "total": "共 {{total}} 个",
-        "userPrompt": "提示词"
-      },
-      "tabs": {
-        "context": "上下文",
-        "network": "网络",
-        "steps": "步骤"
       }
     },
     "events": {
-      "agents_one": "个智能体",
-      "agents_other": "个智能体",
-      "allTasksCompleted": "所有任务已完成",
-      "argsLabel": "参数：",
-      "calls_one": "{{formattedCount}} 次调用",
-      "calls_other": "{{formattedCount}} 次调用",
-      "commands_one": "条命令",
-      "commands_other": "条命令",
-      "duration": "时长：{{duration}}",
-      "emptyOutput": "（无输出）",
-      "files_one": "{{formattedCount}} 个文件",
-      "files_other": "{{formattedCount}} 个文件",
-      "initialize": "初始化",
-      "inputTokens": "输入：{{formattedCount}}",
-      "models_one": "{{formattedCount}} 个模型",
-      "models_other": "{{formattedCount}} 个模型",
-      "moreItems_one": "…还有 {{count}} 项",
-      "moreItems_other": "…还有 {{count}} 项",
-      "nameLabel": "名称：",
-      "outputTokens": "输出：{{formattedCount}}",
-      "remainingLines_one": "+{{formattedCount}} 行",
-      "remainingLines_other": "+{{formattedCount}} 行",
-      "searches_one": "{{formattedCount}} 次搜索",
-      "searches_other": "{{formattedCount}} 次搜索",
       "steps_one": "{{formattedCount}} 个步骤",
-      "steps_other": "{{formattedCount}} 个步骤",
-      "summary": "摘要",
-      "task": "任务",
-      "thinking": "思考",
-      "todo": "待办",
-      "toolFailed": "{{toolName}} 执行失败",
-      "tools_one": "个工具",
-      "tools_other": "个工具",
-      "truncated": "已截断",
-      "turns_one": "{{formattedCount}} 轮",
-      "turns_other": "{{formattedCount}} 轮",
-      "unknownTool": "未知"
-    },
-    "inspect": {
-      "contextUnavailable": {
-        "description": "这份导入的日志中没有执行上下文。",
-        "title": "无执行上下文"
-      },
-      "documentTitle": "检查日志",
-      "errors": {
-        "invalid": "JSON 文件无效。请上传导出的活动日志 JSON 文件。",
-        "oversized": "JSON 文件太大。请上传小于 25 MB 的活动日志 JSON 文件。"
-      },
-      "fallbackName": "导入的日志",
-      "inspect": "检查",
-      "networkUnavailable": {
-        "description": "这份导入的日志中没有网络日志。",
-        "title": "无网络日志"
-      },
-      "noLog": {
-        "description": "上传活动日志 JSON 文件即可查看。",
-        "title": "未加载日志",
-        "upload": "上传 JSON"
-      }
-    },
-    "network": {
-      "actions": {
-        "block": "拦截"
-      },
-      "browser": "浏览器",
-      "capture": {
-        "binaryData": "[二进制数据，{{size}} base64 编码]",
-        "complete": "完整",
-        "headersWithCount": "{{title}}（{{formattedCount}}）",
-        "requestBody": "请求体",
-        "requestHeaders": "请求头",
-        "responseBody": "响应体",
-        "responseHeaders": "响应头",
-        "truncated": "已截断"
-      },
-      "details": {
-        "action": "操作",
-        "authCacheHit": "缓存命中",
-        "authRefreshedConnectors": "已刷新的连接器",
-        "authRefreshedSecrets": "已刷新的密钥",
-        "authResolvedSecrets": "已解析的密钥",
-        "authUrlRewrite": "URL 重写",
-        "baseUrl": "基础 URL",
-        "billable": "是否计费",
-        "browserUserAgent": "浏览器 User-Agent",
-        "connectorBaseUrl": "连接器基础 URL",
-        "connectorDiagnostic": "连接器诊断",
-        "connectorEnvNames": "连接器环境变量名",
-        "connectorReason": "连接器原因",
-        "connectorRouteCandidates": "连接器路由候选",
-        "connectorRouteReason": "连接器路由原因",
-        "dnsEvent": "DNS 事件",
-        "dnsQueryType": "DNS 查询类型",
-        "dnsResult": "DNS 结果",
-        "dnsSerial": "DNS 序号",
-        "error": "错误",
-        "firewall": "防火墙",
-        "host": "主机",
-        "latency": "延迟",
-        "method": "方法",
-        "modelCatalogCacheBypassReason": "模型目录缓存绕过原因",
-        "modelCatalogCacheEntryAge": "模型目录缓存条目存活时长",
-        "modelCatalogCacheEvictionCount": "模型目录缓存淘汰次数",
-        "modelCatalogCacheStatus": "模型目录缓存状态",
-        "modelCatalogCacheValidationLatency": "模型目录缓存校验延迟",
-        "modelCatalogPrefetchRole": "模型目录预取角色",
-        "modelCatalogUpstreamEncoding": "模型目录上游编码",
-        "openrouterAttempts": "OpenRouter 供应商尝试",
-        "openrouterAttemptsIncomplete": "OpenRouter 尝试记录不完整",
-        "openrouterGenerationId": "OpenRouter 生成 ID",
-        "openrouterModel": "OpenRouter 模型",
-        "openrouterProvider": "OpenRouter 供应商",
-        "params": "参数",
-        "permission": "权限",
-        "permissionError": "权限错误",
-        "port": "端口",
-        "requestSize": "请求大小",
-        "responseSize": "响应大小",
-        "ruleMatch": "规则匹配",
-        "status": "状态",
-        "timestamp": "时间戳",
-        "type": "类型",
-        "upstreamBindingClientBindingCount": "上游客户端绑定数量",
-        "upstreamBindingClientBindingEndpointMatch": "上游客户端绑定端点匹配",
-        "upstreamBindingClientBindingHosts": "上游客户端绑定主机",
-        "upstreamBindingClientBindingMatch": "上游客户端绑定匹配",
-        "upstreamBindingClientId": "上游绑定客户端 ID",
-        "upstreamBindingClientSockname": "上游绑定客户端 Sockname",
-        "upstreamBindingDirectBindingHost": "上游直连绑定主机",
-        "upstreamBindingDirectBindingKinds": "上游直连绑定类型",
-        "upstreamBindingDirectBindingPort": "上游直连绑定端口",
-        "upstreamBindingDirectBindingPresent": "是否存在上游直连绑定",
-        "upstreamBindingReason": "上游绑定原因",
-        "upstreamBindingRequestHost": "上游绑定请求主机",
-        "upstreamBindingRequestPort": "上游绑定请求端口",
-        "upstreamBindingServerAddress": "上游绑定服务端地址",
-        "upstreamBindingServerConnected": "上游绑定服务端已连接",
-        "upstreamBindingServerId": "上游绑定服务端 ID",
-        "upstreamBindingServerPeername": "上游绑定服务端 Peername",
-        "upstreamBindingServerSockname": "上游绑定服务端 Sockname",
-        "upstreamBindingTrustedHost": "上游绑定可信主机",
-        "url": "URL"
-      },
-      "filter": {
-        "allTypes": "全部类型",
-        "selectedTypes_one": "{{formattedCount}} 种类型",
-        "selectedTypes_other": "{{formattedCount}} 种类型",
-        "type": "类型筛选"
-      },
-      "headers": {
-        "latency": "延迟",
-        "method": "方法",
-        "permission": "权限",
-        "status": "状态",
-        "time": "时间",
-        "type": "类型",
-        "urlHost": "URL / 主机"
-      },
-      "no": "否",
-      "noMatchingLogs": "已加载的结果中没有匹配的日志",
-      "unknown": "未知",
-      "yes": "是"
-    },
-    "sources": {
-      "agent": "智能体",
-      "agentphone": "iMessage",
-      "automationEvent": "自动化事件",
-      "automationSchedule": "自动化定时任务",
-      "discord": "Discord",
-      "email": "邮件",
-      "feishu": "飞书",
-      "github": "GitHub",
-      "lark": "Lark",
-      "slack": "Slack",
-      "teams": "Teams",
-      "telegram": "Telegram",
-      "test": "测试",
-      "web": "网页",
-      "webhook": "Webhook",
-      "wechat": "微信"
+      "steps_other": "{{formattedCount}} 个步骤"
     },
     "statuses": {
-      "cancelled": "已取消",
       "completed": "已完成",
-      "failed": "失败",
-      "pending": "等待中",
-      "queued": "排队中",
-      "running": "运行中",
-      "timeout": "超时"
+      "running": "运行中"
     }
   },
   "agentContext": {
@@ -2347,6 +2064,7 @@
       "file": "[文件：{{filename}}]",
       "pauseVoice": "暂停语音消息",
       "playVoice": "播放语音消息",
+      "retrySend": "重新发送消息",
       "retryVoice": "重试语音播放",
       "template": "[模板：{{title}}]",
       "voice": "语音消息"
@@ -5175,6 +4893,7 @@
     "idle": "近期画面无变化",
     "input": "远程控制",
     "latency": "往返延迟",
+    "nativeUnavailable": "无法共享屏幕。请确认远端电脑已登录图形桌面并允许屏幕控制。",
     "offline": "设备不可用。请确认设备在线。",
     "password": "密码",
     "popout": "在新标签页打开",
@@ -5347,6 +5066,7 @@
         "label": "订阅用量",
         "limitReached": "额度已用尽",
         "lowUsage": "订阅用量：剩余额度低于 20%",
+        "modelWeeklyLimit": "{{model}} 每周额度",
         "resetTimeUnavailable": "重置时间不可用",
         "usage": "{{provider}}用量",
         "usageRemaining": "{{provider}}{{window}}剩余用量",
@@ -5409,7 +5129,7 @@
           "title": "偏好设置"
         },
         "proactiveLearning": {
-          "title": "Proactive"
+          "title": "主动服务"
         },
         "tools": {
           "title": "工具"
@@ -5575,9 +5295,12 @@
         "status": {
           "connected": "已连接",
           "fiveHour": "5 小时",
+          "fiveHourShort": "5h",
           "left": "剩余 {{percent}}",
+          "modelWeekly": "{{model}} 每周",
           "stale": "需处理",
-          "week": "本周"
+          "week": "本周",
+          "weekShort": "周"
         },
         "useAccount": "使用"
       },

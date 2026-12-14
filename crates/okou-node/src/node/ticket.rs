@@ -19,6 +19,7 @@ pub const SCOPE_META: &str = "svc:meta";
 pub const SCOPE_FS: &str = "svc:fs";
 pub const SCOPE_EXEC: &str = "svc:exec";
 pub const SCOPE_TERMINAL: &str = "svc:terminal";
+pub const SCOPE_SCREEN: &str = "svc:screen";
 pub const SCOPE_VNC: &str = "svc:vnc";
 pub const SCOPE_TCP: &str = "tcp";
 

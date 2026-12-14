@@ -17,7 +17,6 @@ export const ROUTES = {
   workflowDetailVisualization: "/workflows/:workflowId/visualization",
   workflowDetailInstructions: "/workflows/:workflowId/instructions",
   workflowDetailInfo: "/workflows/:workflowId/info",
-  activityInspect: "/activities/inspect",
   chat: "/chats/:threadId",
   project: "/projects/:projectId",
   prompt: "/prompt",

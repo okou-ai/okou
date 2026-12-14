@@ -27,7 +27,6 @@ import ai.okou.android.chat.ConversationHandoffModel
 import ai.okou.android.chat.ConversationWorkspaceRequest
 import ai.okou.android.chat.ElicitationActionModel
 import ai.okou.android.chat.ElicitationReceiptKey
-import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.MailDraftModel
 import ai.okou.android.chat.ProjectExpansionModel
 import ai.okou.android.chat.ProjectExpansionStore
@@ -1450,13 +1449,7 @@ class SessionModel(
                     owner.artifacts,
                     cache = chats.cache,
                     catalogChanges = chats.artifactCatalogChanges,
-                    unavailableChat =
-                        chats.history.uiState
-                            .map { history ->
-                                if (history.phase == HistoryPhase.Missing) history.thread?.id
-                                else null
-                            }
-                            .distinctUntilChanged(),
+                    unavailableThreads = chats.history.unavailableThreads,
                     onCatalogDenied = { clearWorkspaceArtifacts() },
                 ) {
                     workspaceFailure(ticket, snapshot, it)

@@ -1,7 +1,6 @@
 package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactCatalogModel
-import ai.okou.android.artifacts.ArtifactCatalogState
 import ai.okou.android.artifacts.ArtifactContent
 import ai.okou.android.artifacts.ArtifactDetailPane
 import ai.okou.android.artifacts.rememberArtifactSaveLauncher
@@ -14,7 +13,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.semantics.SemanticsActions
@@ -47,7 +45,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.allViews
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LifecycleStartEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.platform.app.InstrumentationRegistry
@@ -503,8 +500,6 @@ class ColdStartArtifactPreviewTest {
         onClose: () -> Unit = {},
         startupRecovery: (@androidx.compose.runtime.Composable () -> Unit)? = null,
     ) {
-        val modelState = model?.state?.collectAsStateWithLifecycle()
-        val state = modelState?.value ?: remember { ArtifactCatalogState() }
         val page = rememberArtifactPageState()
         val saveLauncher = model?.let { rememberArtifactSaveLauncher(it, page) }
         LifecycleStartEffect(model, searchArtifactId) {
@@ -513,7 +508,6 @@ class ColdStartArtifactPreviewTest {
         }
         ArtifactDetailPane(
             model = model,
-            state = state,
             page = page,
             selectedId = searchArtifactId,
             fromAllSearch = true,

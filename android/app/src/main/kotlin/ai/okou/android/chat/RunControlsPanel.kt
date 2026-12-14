@@ -78,7 +78,8 @@ internal fun conversationRunControls(
     composer: ChatComposerModel?,
 ): ConversationRunControls {
     val state by model.uiState.collectAsStateWithLifecycle()
-    val historyState by history.uiState.collectAsStateWithLifecycle()
+    val historyState by
+        remember(history, threadId) { history.observe(threadId) }.collectAsStateWithLifecycle()
     val output by history.output.state.collectAsStateWithLifecycle()
     val input = composer?.uiState?.collectAsStateWithLifecycle()
     val previews by
@@ -148,7 +149,8 @@ internal fun rememberConversationQueueCount(
     threadId: String,
 ): State<Int> {
     val controls = model.uiState.collectAsStateWithLifecycle()
-    val read = history.uiState.collectAsStateWithLifecycle()
+    val read =
+        remember(history, threadId) { history.observe(threadId) }.collectAsStateWithLifecycle()
     return remember(read, controls, threadId) {
         derivedStateOf(structuralEqualityPolicy()) {
             controls.value.visibleQueueIds(read.value, threadId).size
@@ -170,7 +172,8 @@ internal fun ConversationRunControlVerification(
             }
         }
     if (pending) {
-        val read = history.uiState.collectAsStateWithLifecycle()
+        val read =
+            remember(history, threadId) { history.observe(threadId) }.collectAsStateWithLifecycle()
         val confirmation by
             remember(read, threadId) {
                 derivedStateOf(structuralEqualityPolicy()) {

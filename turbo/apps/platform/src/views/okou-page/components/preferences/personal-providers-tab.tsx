@@ -29,7 +29,7 @@ import { useTranslation } from "react-i18next";
 import {
   fallbackSubscriptionUsage,
   formatSubscriptionPlan,
-  subscriptionUsageWindows,
+  subscriptionUsageDisplayWindows,
 } from "../../../../lib/subscription-usage-windows.ts";
 import {
   numberFormat$,
@@ -507,7 +507,7 @@ function OAuthAccountTableRow({
             })}
           </Button>
         ) : !account.needsReconnect &&
-          subscriptionUsageWindows(usage).length > 0 ? (
+          subscriptionUsageDisplayWindows(usage).length > 0 ? (
           <SubscriptionUsageRings
             identity={identity}
             usage={usage}

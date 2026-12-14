@@ -3,88 +3,10 @@
     "close": "閉じる"
   },
   "activity": {
-    "codex": {
-      "codexError": "Codex エラー",
-      "commandStatus": "コマンド {{status}}",
-      "contextCompaction": "コンテキストを圧縮しました",
-      "error": "エラー: {{error}}",
-      "fileChangeKind": "変更",
-      "fileOperationCompleted": "ファイル操作が完了しました",
-      "fileOperationStatus": "ファイル操作 {{status}}",
-      "fileReadCompleted": "ファイルの読み込みが完了しました",
-      "fileReadStatus": "ファイル読み取り {{status}}",
-      "filesChanged": "[ファイル] 変更されたファイル:",
-      "genericEvent": "Codex {{eventType}}",
-      "genericItem": "Codex {{label}} ({{details}}){{suffix}}",
-      "idDetail": "id: {{id}}",
-      "item": "アイテム",
-      "moreChanges_one": "- ... +{{count}} その他の変更点",
-      "moreChanges_other": "- ... +{{count}} その他の変更点",
-      "moreSteps_one": "- ... +{{count}} の追加手順",
-      "moreSteps_other": "- ... +{{count}} の追加手順",
-      "planPrefix": "【予定】",
-      "planStatus": {
-        "completed": "完了",
-        "inProgress": "進行中",
-        "pending": "保留",
-        "step": "ステップ"
-      },
-      "status": "ステータス: {{status}}",
-      "statusDetail": "ステータス: {{status}}",
-      "subAgentActivity": {
-        "completed": "サブエージェントが完了しました",
-        "interacted": "サブエージェントと対話しました",
-        "interrupted": "サブエージェントを中断しました",
-        "started": "サブエージェントを開始しました"
-      },
-      "turnFailed": "ターンに失敗しました",
-      "turnStatus": "ターン: {{status}}",
-      "warning": "[警告] {{message}}",
-      "warningFallback": "Codex 警告"
-    },
     "context": {
-      "access": "アクセス",
-      "cleanupPaths": "クリーンアップパス",
-      "environmentMapping": "環境マッピング",
-      "featureFlags": "機能フラグ",
-      "filterSkills": "名前またはパスでスキルを絞り込み",
-      "firewalls": "ファイアウォール",
-      "mountKind": {
-        "instructions": "指示",
-        "memory": "メモリ",
-        "skill": "スキル",
-        "template": "テンプレート"
-      },
-      "mountOutcome": {
-        "applied": "適用済み",
-        "empty": "空",
-        "failed": "失敗",
-        "reused": "再利用",
-        "skipped": "スキップ"
-      },
-      "mountPath": "マウントパス",
-      "name": "名前",
-      "networkPolicies": "ネットワークポリシー",
-      "noMatchingSkills": "一致するスキルはありません",
-      "none": "なし",
-      "prompt": "プロンプト",
-      "readOnly": "読み取り専用",
-      "readWrite": "読み取り/書き込み",
-      "runId": "実行ID",
-      "secrets": "シークレット",
-      "session": "セッション",
-      "skillsCount": "スキル ({{total}})",
-      "status": "ステータス",
-      "storageMounts": "ストレージマウント",
-      "storageName": "ストレージ名",
-      "systemPrompt": "システムプロンプト",
-      "type": "種類",
-      "value": "値",
-      "variables": "変数",
-      "version": "バージョン"
+      "access": "アクセス"
     },
     "detail": {
-      "activity": "アクティビティ",
       "errorGuidance": {
         "concurrentRunLimitReached": {
           "guidance": "現在の実行が完了するまで待ってから、新しい実行を開始してください。",
@@ -97,220 +19,15 @@
           "guidance": "モデルプロバイダーは一時的に利用できません。",
           "title": "モデルプロバイダーが一時的に利用できません"
         }
-      },
-      "fields": {
-        "duration": "期間",
-        "model": "モデル",
-        "source": "ソース",
-        "status": "ステータス",
-        "time": "時間"
-      },
-      "modelProvidedBy": "{{model}} は {{provider}} によって提供されます",
-      "steps": {
-        "matched": "({{matched}}/{{total}} が一致しました)",
-        "noEvents": "利用可能なイベントはありません",
-        "search": "ステップを検索",
-        "systemPrompt": "システムプロンプト",
-        "title": "ステップ",
-        "total": "合計{{total}}",
-        "userPrompt": "プロンプト"
-      },
-      "tabs": {
-        "context": "コンテキスト",
-        "network": "ネットワーク",
-        "steps": "ステップ"
       }
     },
     "events": {
-      "agents_one": "エージェント",
-      "agents_other": "エージェント",
-      "allTasksCompleted": "すべてのタスクが完了しました",
-      "argsLabel": "引数:",
-      "calls_one": "{{formattedCount}} 呼び出し",
-      "calls_other": "{{formattedCount}} 呼び出し",
-      "commands_one": "コマンド",
-      "commands_other": "コマンド",
-      "duration": "期間: {{duration}}",
-      "emptyOutput": "(空の出力)",
-      "files_one": "{{formattedCount}} ファイル",
-      "files_other": "{{formattedCount}} ファイル",
-      "initialize": "初期化する",
-      "inputTokens": "入力: {{formattedCount}}",
-      "models_one": "{{formattedCount}} モデル",
-      "models_other": "{{formattedCount}} モデル",
-      "moreItems_one": "... {{count}} その他の項目",
-      "moreItems_other": "... {{count}} その他のアイテム",
-      "nameLabel": "名前:",
-      "outputTokens": "出力: {{formattedCount}}",
-      "remainingLines_one": "+{{formattedCount}} 行",
-      "remainingLines_other": "+{{formattedCount}} 行",
-      "searches_one": "{{formattedCount}} 検索",
-      "searches_other": "{{formattedCount}} 検索",
       "steps_one": "{{formattedCount}} ステップ",
-      "steps_other": "{{formattedCount}} ステップ",
-      "summary": "概要",
-      "task": "タスク",
-      "thinking": "思考",
-      "todo": "TODO",
-      "toolFailed": "{{toolName}} が失敗しました",
-      "tools_one": "ツール",
-      "tools_other": "ツール",
-      "truncated": "省略",
-      "turns_one": "{{formattedCount}} ターン",
-      "turns_other": "{{formattedCount}} ターン",
-      "unknownTool": "不明"
-    },
-    "inspect": {
-      "contextUnavailable": {
-        "description": "このインポートされたログでは実行コンテキストは使用できません。",
-        "title": "コンテキストが利用できません"
-      },
-      "documentTitle": "ログを検査",
-      "errors": {
-        "invalid": "無効な JSON ファイルです。エクスポートされたアクティビティ ログ JSON ファイルをアップロードします。",
-        "oversized": "JSON ファイルが大きすぎます。エクスポートされた 25 MB 未満のアクティビティ ログ JSON ファイルをアップロードします。"
-      },
-      "fallbackName": "インポートされたログ",
-      "inspect": "検査",
-      "networkUnavailable": {
-        "description": "このインポートされたログではネットワーク ログは利用できません。",
-        "title": "ネットワークログは利用できません"
-      },
-      "noLog": {
-        "description": "エクスポートしたアクティビティログのJSONファイルをアップロードして内容を確認できます。",
-        "title": "ログがロードされていません",
-        "upload": "JSONをアップロード"
-      }
-    },
-    "network": {
-      "actions": {
-        "block": "ブロック"
-      },
-      "browser": "ブラウザ",
-      "capture": {
-        "binaryData": "[バイナリ データ、{{size}} Base64 エンコード]",
-        "complete": "完了",
-        "headersWithCount": "{{title}} ({{formattedCount}})",
-        "requestBody": "リクエストボディ",
-        "requestHeaders": "リクエストヘッダー",
-        "responseBody": "応答本文",
-        "responseHeaders": "応答ヘッダー",
-        "truncated": "省略"
-      },
-      "details": {
-        "action": "アクション",
-        "authCacheHit": "キャッシュヒット",
-        "authRefreshedConnectors": "リフレッシュされたコネクタ",
-        "authRefreshedSecrets": "更新されたシークレット",
-        "authResolvedSecrets": "解決されたシークレット",
-        "authUrlRewrite": "URL書き換え",
-        "baseUrl": "ベースURL",
-        "billable": "請求可能",
-        "browserUserAgent": "ブラウザユーザーエージェント",
-        "connectorBaseUrl": "コネクタのベース URL",
-        "connectorDiagnostic": "コネクタ診断",
-        "connectorEnvNames": "コネクタ環境名",
-        "connectorReason": "コネクタの理由",
-        "connectorRouteCandidates": "コネクタルート候補",
-        "connectorRouteReason": "コネクタルートの理由",
-        "dnsEvent": "DNSイベント",
-        "dnsQueryType": "DNS クエリの種類",
-        "dnsResult": "DNS結果",
-        "dnsSerial": "DNSシリアル",
-        "error": "エラー",
-        "firewall": "ファイアウォール",
-        "host": "ホスト",
-        "latency": "レイテンシ",
-        "method": "方法",
-        "modelCatalogCacheBypassReason": "モデル カタログ キャッシュ バイパスの理由",
-        "modelCatalogCacheEntryAge": "モデル カタログ キャッシュ エントリの経過時間",
-        "modelCatalogCacheEvictionCount": "モデルカタログキャッシュエビクション数",
-        "modelCatalogCacheStatus": "モデルカタログキャッシュステータス",
-        "modelCatalogCacheValidationLatency": "モデル カタログ キャッシュ検証のレイテンシ",
-        "modelCatalogPrefetchRole": "モデルカタログのプリフェッチの役割",
-        "modelCatalogUpstreamEncoding": "モデルカタログのアップストリームエンコーディング",
-        "openrouterAttempts": "OpenRouter プロバイダーの試行",
-        "openrouterAttemptsIncomplete": "OpenRouter 不完全な試行記録",
-        "openrouterGenerationId": "OpenRouter 生成 ID",
-        "openrouterModel": "OpenRouter モデル",
-        "openrouterProvider": "OpenRouter プロバイダー",
-        "params": "パラメータ",
-        "permission": "許可",
-        "permissionError": "許可エラー",
-        "port": "港",
-        "requestSize": "リクエストサイズ",
-        "responseSize": "応答サイズ",
-        "ruleMatch": "ルールマッチ",
-        "status": "ステータス",
-        "timestamp": "タイムスタンプ",
-        "type": "種類",
-        "upstreamBindingClientBindingCount": "アップストリームクライアントバインディング数",
-        "upstreamBindingClientBindingEndpointMatch": "アップストリーム クライアント バインディング エンドポイントの一致",
-        "upstreamBindingClientBindingHosts": "アップストリームクライアントバインディングホスト",
-        "upstreamBindingClientBindingMatch": "アップストリームクライアントバインディングの一致",
-        "upstreamBindingClientId": "アップストリーム バインディング クライアント ID",
-        "upstreamBindingClientSockname": "アップストリーム バインディング クライアントのソケット名",
-        "upstreamBindingDirectBindingHost": "アップストリーム ダイレクト バインディング ホスト",
-        "upstreamBindingDirectBindingKinds": "上流の直接バインディングの種類",
-        "upstreamBindingDirectBindingPort": "アップストリーム直接バインディングポート",
-        "upstreamBindingDirectBindingPresent": "上流の直接結合の存在",
-        "upstreamBindingReason": "上流のバインド理由",
-        "upstreamBindingRequestHost": "アップストリーム バインディング リクエスト ホスト",
-        "upstreamBindingRequestPort": "アップストリームバインディングリクエストポート",
-        "upstreamBindingServerAddress": "アップストリームバインディングサーバーアドレス",
-        "upstreamBindingServerConnected": "アップストリーム バインディング サーバーが接続されました",
-        "upstreamBindingServerId": "アップストリームバインディングサーバーID",
-        "upstreamBindingServerPeername": "アップストリーム バインディング サーバーのピア名",
-        "upstreamBindingServerSockname": "アップストリーム バインディング サーバーのソケット名",
-        "upstreamBindingTrustedHost": "アップストリームバインディングトラステッドホスト",
-        "url": "URL"
-      },
-      "filter": {
-        "allTypes": "全種類",
-        "selectedTypes_one": "{{formattedCount}} タイプ",
-        "selectedTypes_other": "{{formattedCount}} タイプ",
-        "type": "タイプフィルター"
-      },
-      "headers": {
-        "latency": "レイテンシ",
-        "method": "方法",
-        "permission": "許可",
-        "status": "ステータス",
-        "time": "時間",
-        "type": "種類",
-        "urlHost": "URL / ホスト"
-      },
-      "no": "いいえ",
-      "noMatchingLogs": "ロードされた結果に一致するログがありません",
-      "unknown": "不明",
-      "yes": "はい"
-    },
-    "sources": {
-      "agent": "エージェント",
-      "agentphone": "iMessage",
-      "automationEvent": "オートメーションイベント",
-      "automationSchedule": "オートメーションスケジュール",
-      "discord": "Discord",
-      "email": "メール",
-      "feishu": "Feishu",
-      "github": "GitHub",
-      "lark": "Lark",
-      "slack": "Slack",
-      "teams": "チーム",
-      "telegram": "Telegram",
-      "test": "テスト",
-      "web": "ウェブ",
-      "webhook": "Webhook",
-      "wechat": "WeChat"
+      "steps_other": "{{formattedCount}} ステップ"
     },
     "statuses": {
-      "cancelled": "キャンセルされました",
       "completed": "完了",
-      "failed": "失敗しました",
-      "pending": "保留中",
-      "queued": "キューに入れられました",
-      "running": "ランニング",
-      "timeout": "タイムアウト"
+      "running": "ランニング"
     }
   },
   "agentContext": {
@@ -2347,6 +2064,7 @@
       "file": "[ファイル: {{filename}}]",
       "pauseVoice": "音声メッセージを一時停止",
       "playVoice": "音声メッセージを再生",
+      "retrySend": "メッセージの送信を再試行",
       "retryVoice": "音声の再生を再試行",
       "template": "[テンプレート: {{title}}]",
       "voice": "音声メッセージ"
@@ -5175,6 +4893,7 @@
     "idle": "最近の画面更新はありません",
     "input": "リモート操作",
     "latency": "往復遅延",
+    "nativeUnavailable": "画面を共有できません。接続先のデスクトップセッションと画面操作の権限を確認してください。",
     "offline": "デバイスがオンラインか確認してください。",
     "password": "パスワード",
     "popout": "新しいタブで開く",
@@ -5347,6 +5066,7 @@
         "label": "サブスクリプションの使用状況",
         "limitReached": "上限に達しました",
         "lowUsage": "サブスクリプションの使用状況：残り20%未満",
+        "modelWeeklyLimit": "{{model}} 週間上限",
         "resetTimeUnavailable": "リセット時間は利用不可",
         "usage": "{{provider}}の使用量",
         "usageRemaining": "{{provider}} {{window}} 残り",
@@ -5409,7 +5129,7 @@
           "title": "好み"
         },
         "proactiveLearning": {
-          "title": "Proactive"
+          "title": "プロアクティブサービス"
         },
         "tools": {
           "title": "ツール"
@@ -5575,9 +5295,12 @@
         "status": {
           "connected": "接続済み",
           "fiveHour": "5時間",
+          "fiveHourShort": "5h",
           "left": "{{percent}} 残り",
+          "modelWeekly": "{{model}} 週間",
           "stale": "注意",
-          "week": "週"
+          "week": "週",
+          "weekShort": "週"
         },
         "useAccount": "使用"
       },

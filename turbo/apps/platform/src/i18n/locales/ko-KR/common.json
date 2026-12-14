@@ -3,88 +3,10 @@
     "close": "닫기"
   },
   "activity": {
-    "codex": {
-      "codexError": "Codex 오류",
-      "commandStatus": "명령 {{status}}",
-      "contextCompaction": "컨텍스트 압축 완료",
-      "error": "오류: {{error}}",
-      "fileChangeKind": "변경",
-      "fileOperationCompleted": "파일 작업 완료",
-      "fileOperationStatus": "파일 작업 {{status}}",
-      "fileReadCompleted": "파일 읽기 완료",
-      "fileReadStatus": "파일 읽기 {{status}}",
-      "filesChanged": "[파일] 변경된 파일:",
-      "genericEvent": "Codex {{eventType}}",
-      "genericItem": "Codex {{label}} ({{details}}){{suffix}}",
-      "idDetail": "id: {{id}}",
-      "item": "항목",
-      "moreChanges_one": "- ... +{{count}}개 추가 변경",
-      "moreChanges_other": "- ... +{{count}}개 추가 변경",
-      "moreSteps_one": "- ... +{{count}}단계 추가",
-      "moreSteps_other": "- ... +{{count}}단계 추가",
-      "planPrefix": "[계획]",
-      "planStatus": {
-        "completed": "완료됨",
-        "inProgress": "진행 중",
-        "pending": "대기 중",
-        "step": "단계"
-      },
-      "status": "상태: {{status}}",
-      "statusDetail": "상태: {{status}}",
-      "subAgentActivity": {
-        "completed": "하위 에이전트 완료",
-        "interacted": "하위 에이전트와 상호 작용",
-        "interrupted": "하위 에이전트 중단",
-        "started": "하위 에이전트 시작"
-      },
-      "turnFailed": "턴 실패",
-      "turnStatus": "턴 {{status}}",
-      "warning": "[경고] {{message}}",
-      "warningFallback": "Codex 경고"
-    },
     "context": {
-      "access": "접근 권한",
-      "cleanupPaths": "정리 경로",
-      "environmentMapping": "환경 매핑",
-      "featureFlags": "기능 플래그",
-      "filterSkills": "이름 또는 경로로 스킬 필터링",
-      "firewalls": "방화벽",
-      "mountKind": {
-        "instructions": "지침",
-        "memory": "메모리",
-        "skill": "스킬",
-        "template": "템플릿"
-      },
-      "mountOutcome": {
-        "applied": "적용됨",
-        "empty": "비어 있음",
-        "failed": "실패",
-        "reused": "재사용됨",
-        "skipped": "건너뜀"
-      },
-      "mountPath": "마운트 경로",
-      "name": "이름",
-      "networkPolicies": "네트워크 정책",
-      "noMatchingSkills": "일치하는 스킬이 없습니다",
-      "none": "없음",
-      "prompt": "프롬프트",
-      "readOnly": "읽기 전용",
-      "readWrite": "읽기/쓰기",
-      "runId": "실행 ID",
-      "secrets": "비밀",
-      "session": "세션",
-      "skillsCount": "스킬 ({{total}})",
-      "status": "상태",
-      "storageMounts": "스토리지 마운트",
-      "storageName": "스토리지 이름",
-      "systemPrompt": "시스템 프롬프트",
-      "type": "유형",
-      "value": "값",
-      "variables": "변수",
-      "version": "버전"
+      "access": "접근 권한"
     },
     "detail": {
-      "activity": "활동",
       "errorGuidance": {
         "concurrentRunLimitReached": {
           "guidance": "현재 실행이 완료될 때까지 기다린 후 새 실행을 시작하세요.",
@@ -97,220 +19,15 @@
           "guidance": "모델 제공자가 일시적으로 사용 불가합니다.",
           "title": "제공자 일시적 사용 불가"
         }
-      },
-      "fields": {
-        "duration": "소요 시간",
-        "model": "모델",
-        "source": "출처",
-        "status": "상태",
-        "time": "시간"
-      },
-      "modelProvidedBy": "{{provider}}에서 제공하는 {{model}}",
-      "steps": {
-        "matched": "({{matched}}/{{total}} 일치)",
-        "noEvents": "사용 가능한 이벤트가 없습니다",
-        "search": "단계 검색",
-        "systemPrompt": "시스템 프롬프트",
-        "title": "단계",
-        "total": "총 {{total}}개",
-        "userPrompt": "프롬프트"
-      },
-      "tabs": {
-        "context": "컨텍스트",
-        "network": "네트워크",
-        "steps": "단계"
       }
     },
     "events": {
-      "agents_one": "에이전트",
-      "agents_other": "에이전트",
-      "allTasksCompleted": "모든 작업 완료",
-      "argsLabel": "인수:",
-      "calls_one": "{{formattedCount}} 호출",
-      "calls_other": "{{formattedCount}} 호출",
-      "commands_one": "명령",
-      "commands_other": "명령",
-      "duration": "소요 시간: {{duration}}",
-      "emptyOutput": "(출력 없음)",
-      "files_one": "{{formattedCount}} 파일",
-      "files_other": "{{formattedCount}} 파일",
-      "initialize": "초기화",
-      "inputTokens": "입력: {{formattedCount}}",
-      "models_one": "{{formattedCount}} 모델",
-      "models_other": "{{formattedCount}} 모델",
-      "moreItems_one": "... {{count}}개 추가 항목",
-      "moreItems_other": "... {{count}}개 추가 항목",
-      "nameLabel": "이름:",
-      "outputTokens": "출력: {{formattedCount}}",
-      "remainingLines_one": "+{{formattedCount}}줄",
-      "remainingLines_other": "+{{formattedCount}}줄",
-      "searches_one": "{{formattedCount}} 검색",
-      "searches_other": "{{formattedCount}} 검색",
       "steps_one": "{{formattedCount}} 단계",
-      "steps_other": "{{formattedCount}} 단계",
-      "summary": "요약",
-      "task": "작업",
-      "thinking": "생각 중",
-      "todo": "할 일",
-      "toolFailed": "{{toolName}} 실패",
-      "tools_one": "도구",
-      "tools_other": "도구",
-      "truncated": "잘림",
-      "turns_one": "{{formattedCount}} 회차",
-      "turns_other": "{{formattedCount}} 회차",
-      "unknownTool": "알 수 없음"
-    },
-    "inspect": {
-      "contextUnavailable": {
-        "description": "이 가져온 로그에는 실행 컨텍스트가 없습니다.",
-        "title": "컨텍스트를 사용할 수 없음"
-      },
-      "documentTitle": "로그 검사",
-      "errors": {
-        "invalid": "잘못된 JSON 파일입니다. 내보낸 활동 로그 JSON 파일을 업로드하세요.",
-        "oversized": "JSON 파일이 너무 큽니다. 25MB 이하의 내보낸 활동 로그 JSON 파일을 업로드하세요."
-      },
-      "fallbackName": "가져온 로그",
-      "inspect": "검사",
-      "networkUnavailable": {
-        "description": "이 가져온 로그에는 네트워크 로그가 없습니다.",
-        "title": "네트워크 로그를 사용할 수 없음"
-      },
-      "noLog": {
-        "description": "활동 로그 JSON 파일을 업로드하여 검사하세요.",
-        "title": "로그가 로드되지 않음",
-        "upload": "JSON 업로드"
-      }
-    },
-    "network": {
-      "actions": {
-        "block": "차단"
-      },
-      "browser": "브라우저",
-      "capture": {
-        "binaryData": "[바이너리 데이터, {{size}} base64 인코딩됨]",
-        "complete": "완료",
-        "headersWithCount": "{{title}} ({{formattedCount}})",
-        "requestBody": "요청 본문",
-        "requestHeaders": "요청 헤더",
-        "responseBody": "응답 본문",
-        "responseHeaders": "응답 헤더",
-        "truncated": "잘림"
-      },
-      "details": {
-        "action": "동작",
-        "authCacheHit": "캐시 적중",
-        "authRefreshedConnectors": "커넥터 새로 고침",
-        "authRefreshedSecrets": "비밀 새로 고침",
-        "authResolvedSecrets": "비밀 해결",
-        "authUrlRewrite": "URL 재작성",
-        "baseUrl": "기본 URL",
-        "billable": "청구 대상",
-        "browserUserAgent": "브라우저 사용자 에이전트",
-        "connectorBaseUrl": "커넥터 기본 URL",
-        "connectorDiagnostic": "커넥터 진단",
-        "connectorEnvNames": "커넥터 환경 변수 이름",
-        "connectorReason": "커넥터 사유",
-        "connectorRouteCandidates": "커넥터 경로 후보",
-        "connectorRouteReason": "커넥터 경로 사유",
-        "dnsEvent": "DNS 이벤트",
-        "dnsQueryType": "DNS 쿼리 유형",
-        "dnsResult": "DNS 결과",
-        "dnsSerial": "DNS 시리얼",
-        "error": "오류",
-        "firewall": "방화벽",
-        "host": "호스트",
-        "latency": "지연 시간",
-        "method": "메서드",
-        "modelCatalogCacheBypassReason": "모델 카탈로그 캐시 우회 사유",
-        "modelCatalogCacheEntryAge": "모델 카탈로그 캐시 항목 나이",
-        "modelCatalogCacheEvictionCount": "모델 카탈로그 캐시 제거 횟수",
-        "modelCatalogCacheStatus": "모델 카탈로그 캐시 상태",
-        "modelCatalogCacheValidationLatency": "모델 카탈로그 캐시 검증 지연 시간",
-        "modelCatalogPrefetchRole": "모델 카탈로그 사전 가져오기 역할",
-        "modelCatalogUpstreamEncoding": "모델 카탈로그 업스트림 인코딩",
-        "openrouterAttempts": "OpenRouter 공급자 시도",
-        "openrouterAttemptsIncomplete": "OpenRouter 불완전한 시도 기록",
-        "openrouterGenerationId": "OpenRouter 생성 ID",
-        "openrouterModel": "OpenRouter 모델",
-        "openrouterProvider": "OpenRouter 공급자",
-        "params": "매개변수",
-        "permission": "권한",
-        "permissionError": "권한 오류",
-        "port": "포트",
-        "requestSize": "요청 크기",
-        "responseSize": "응답 크기",
-        "ruleMatch": "규칙 일치",
-        "status": "상태",
-        "timestamp": "타임스탬프",
-        "type": "유형",
-        "upstreamBindingClientBindingCount": "업스트림 클라이언트 바인딩 수",
-        "upstreamBindingClientBindingEndpointMatch": "업스트림 클라이언트 바인딩 엔드포인트 일치",
-        "upstreamBindingClientBindingHosts": "업스트림 클라이언트 바인딩 호스트",
-        "upstreamBindingClientBindingMatch": "업스트림 클라이언트 바인딩 일치",
-        "upstreamBindingClientId": "업스트림 바인딩 클라이언트 ID",
-        "upstreamBindingClientSockname": "업스트림 클라이언트 소켓 이름",
-        "upstreamBindingDirectBindingHost": "업스트림 직접 바인딩 호스트",
-        "upstreamBindingDirectBindingKinds": "업스트림 직접 바인딩 종류",
-        "upstreamBindingDirectBindingPort": "업스트림 직접 바인딩 포트",
-        "upstreamBindingDirectBindingPresent": "업스트림 직접 바인딩 존재 여부",
-        "upstreamBindingReason": "업스트림 바인딩 사유",
-        "upstreamBindingRequestHost": "업스트림 바인딩 요청 호스트",
-        "upstreamBindingRequestPort": "업스트림 바인딩 요청 포트",
-        "upstreamBindingServerAddress": "업스트림 바인딩 서버 주소",
-        "upstreamBindingServerConnected": "업스트림 바인딩 서버 연결됨",
-        "upstreamBindingServerId": "업스트림 바인딩 서버 ID",
-        "upstreamBindingServerPeername": "업스트림 바인딩 서버 피어 이름",
-        "upstreamBindingServerSockname": "업스트림 바인딩 서버 소켓 이름",
-        "upstreamBindingTrustedHost": "업스트림 바인딩 신뢰된 호스트",
-        "url": "URL"
-      },
-      "filter": {
-        "allTypes": "모든 유형",
-        "selectedTypes_one": "{{formattedCount}} 유형",
-        "selectedTypes_other": "{{formattedCount}} 유형",
-        "type": "유형 필터"
-      },
-      "headers": {
-        "latency": "지연 시간",
-        "method": "메서드",
-        "permission": "권한",
-        "status": "상태",
-        "time": "시간",
-        "type": "유형",
-        "urlHost": "URL / 호스트"
-      },
-      "no": "아니요",
-      "noMatchingLogs": "불러온 결과에서 일치하는 로그가 없습니다",
-      "unknown": "알 수 없음",
-      "yes": "예"
-    },
-    "sources": {
-      "agent": "에이전트",
-      "agentphone": "iMessage",
-      "automationEvent": "자동화 이벤트",
-      "automationSchedule": "자동화 일정",
-      "discord": "Discord",
-      "email": "이메일",
-      "feishu": "Feishu",
-      "github": "GitHub",
-      "lark": "Lark",
-      "slack": "Slack",
-      "teams": "Teams",
-      "telegram": "Telegram",
-      "test": "테스트",
-      "web": "웹",
-      "webhook": "Webhook",
-      "wechat": "WeChat"
+      "steps_other": "{{formattedCount}} 단계"
     },
     "statuses": {
-      "cancelled": "취소됨",
       "completed": "완료",
-      "failed": "실패",
-      "pending": "대기 중",
-      "queued": "대기열",
-      "running": "실행 중",
-      "timeout": "시간 초과"
+      "running": "실행 중"
     }
   },
   "agentContext": {
@@ -2347,6 +2064,7 @@
       "file": "[파일: {{filename}}]",
       "pauseVoice": "음성 메시지 일시 정지",
       "playVoice": "음성 메시지 재생",
+      "retrySend": "메시지 전송 다시 시도",
       "retryVoice": "음성 재생 다시 시도",
       "template": "[템플릿: {{title}}]",
       "voice": "음성 메시지"
@@ -5175,6 +4893,7 @@
     "idle": "최근 화면 변경 없음",
     "input": "원격 제어",
     "latency": "왕복 지연 시간",
+    "nativeUnavailable": "화면을 공유할 수 없습니다. 컴퓨터의 데스크톱 세션과 화면 제어 권한을 확인하세요.",
     "offline": "기기가 온라인인지 확인하세요.",
     "password": "비밀번호",
     "popout": "새 탭에서 열기",
@@ -5347,6 +5066,7 @@
         "label": "구독 사용량",
         "limitReached": "한도에 도달했습니다",
         "lowUsage": "구독 사용량: 남은 한도 20% 미만",
+        "modelWeeklyLimit": "{{model}} 주간 한도",
         "resetTimeUnavailable": "재설정 시간 사용 불가",
         "usage": "{{provider}} 사용량",
         "usageRemaining": "{{provider}} {{window}} 남음",
@@ -5409,7 +5129,7 @@
           "title": "환경설정"
         },
         "proactiveLearning": {
-          "title": "Proactive"
+          "title": "선제적 서비스"
         },
         "tools": {
           "title": "도구"
@@ -5575,9 +5295,12 @@
         "status": {
           "connected": "연결됨",
           "fiveHour": "5시간",
+          "fiveHourShort": "5h",
           "left": "{{percent}} 남음",
+          "modelWeekly": "{{model}} 주간",
           "stale": "주의 필요",
-          "week": "주간"
+          "week": "주간",
+          "weekShort": "주"
         },
         "useAccount": "사용"
       },

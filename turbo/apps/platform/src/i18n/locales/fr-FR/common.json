@@ -3,90 +3,10 @@
     "close": "Fermer"
   },
   "activity": {
-    "codex": {
-      "codexError": "Erreur Codex",
-      "commandStatus": "Commande {{status}}",
-      "contextCompaction": "Contexte compacté",
-      "error": "Erreur : {{error}}",
-      "fileChangeKind": "changer",
-      "fileOperationCompleted": "Opération de fichier terminée",
-      "fileOperationStatus": "Opération de fichier {{status}}",
-      "fileReadCompleted": "Lecture de fichier terminée",
-      "fileReadStatus": "Lecture de fichier {{status}}",
-      "filesChanged": "[fichiers] Fichiers modifiés :",
-      "genericEvent": "Codex {{eventType}}",
-      "genericItem": "Codex {{label}} ({{details}}){{suffix}}",
-      "idDetail": "id : {{id}}",
-      "item": "élément",
-      "moreChanges_one": "- ... +{{count}} changement supplémentaire",
-      "moreChanges_many": "- ... +{{count}} changements supplémentaires",
-      "moreChanges_other": "- ... +{{count}} changements supplémentaires",
-      "moreSteps_one": "- ... +{{count}} étape supplémentaire",
-      "moreSteps_many": "- ... +{{count}} étapes supplémentaires",
-      "moreSteps_other": "- ... +{{count}} étapes supplémentaires",
-      "planPrefix": "[plan]",
-      "planStatus": {
-        "completed": "terminé",
-        "inProgress": "en cours",
-        "pending": "en attente",
-        "step": "étape"
-      },
-      "status": "Statut : {{status}}",
-      "statusDetail": "statut : {{status}}",
-      "subAgentActivity": {
-        "completed": "Sous-agent terminé",
-        "interacted": "Interaction avec le sous-agent",
-        "interrupted": "Sous-agent interrompu",
-        "started": "Sous-agent démarré"
-      },
-      "turnFailed": "Tour échoué",
-      "turnStatus": "Tour {{status}}",
-      "warning": "[avertissement] {{message}}",
-      "warningFallback": "Avertissement Codex"
-    },
     "context": {
-      "access": "Accès",
-      "cleanupPaths": "Chemins de nettoyage",
-      "environmentMapping": "Cartographie de l'environnement",
-      "featureFlags": "Fonctionnalités expérimentales",
-      "filterSkills": "Filtrer les skills par nom ou chemin",
-      "firewalls": "Pare-feu",
-      "mountKind": {
-        "instructions": "Instructions",
-        "memory": "Mémoire",
-        "skill": "Skill",
-        "template": "Modèle"
-      },
-      "mountOutcome": {
-        "applied": "Appliqué",
-        "empty": "Vide",
-        "failed": "Échec",
-        "reused": "Réutilisé",
-        "skipped": "Ignoré"
-      },
-      "mountPath": "Chemin de montage",
-      "name": "Nom",
-      "networkPolicies": "Politiques réseau",
-      "noMatchingSkills": "Aucun skill correspondant",
-      "none": "Aucun",
-      "prompt": "Prompt",
-      "readOnly": "Lecture seule",
-      "readWrite": "Lecture/écriture",
-      "runId": "ID d'exécution",
-      "secrets": "Secrets",
-      "session": "Session",
-      "skillsCount": "Skills ({{total}})",
-      "status": "Statut",
-      "storageMounts": "Montages de stockage",
-      "storageName": "Nom du stockage",
-      "systemPrompt": "Prompt système",
-      "type": "Type",
-      "value": "Valeur",
-      "variables": "Variables",
-      "version": "Version"
+      "access": "Accès"
     },
     "detail": {
-      "activity": "Activité",
       "errorGuidance": {
         "concurrentRunLimitReached": {
           "guidance": "Attendez la fin de votre exécution en cours avant d'en démarrer une nouvelle.",
@@ -99,232 +19,16 @@
           "guidance": "Le fournisseur de modèle est temporairement indisponible.",
           "title": "Fournisseur temporairement indisponible"
         }
-      },
-      "fields": {
-        "duration": "Durée",
-        "model": "Modèle",
-        "source": "Source",
-        "status": "Statut",
-        "time": "Temps"
-      },
-      "modelProvidedBy": "{{model}} fourni par {{provider}}",
-      "steps": {
-        "matched": "({{matched}}/{{total}} correspondants)",
-        "noEvents": "Aucun événement disponible",
-        "search": "Rechercher des étapes",
-        "systemPrompt": "Prompt système",
-        "title": "Étapes",
-        "total": "{{total}} au total",
-        "userPrompt": "Prompt"
-      },
-      "tabs": {
-        "context": "Contexte",
-        "network": "Réseau",
-        "steps": "Étapes"
       }
     },
     "events": {
-      "agents_one": "agent",
-      "agents_many": "agents",
-      "agents_other": "agents",
-      "allTasksCompleted": "Toutes les tâches terminées",
-      "argsLabel": "args :",
-      "calls_one": "{{formattedCount}} appel",
-      "calls_many": "{{formattedCount}} appels",
-      "calls_other": "{{formattedCount}} appels",
-      "commands_one": "commande",
-      "commands_many": "commandes",
-      "commands_other": "commandes",
-      "duration": "Durée : {{duration}}",
-      "emptyOutput": "(sortie vide)",
-      "files_one": "{{formattedCount}} fichier",
-      "files_many": "{{formattedCount}} fichiers",
-      "files_other": "{{formattedCount}} fichiers",
-      "initialize": "Initialiser",
-      "inputTokens": "dans : {{formattedCount}}",
-      "models_one": "{{formattedCount}} modèle",
-      "models_many": "{{formattedCount}} modèles",
-      "models_other": "{{formattedCount}} modèles",
-      "moreItems_one": "... {{count}} article de plus",
-      "moreItems_many": "... {{count}} articles de plus",
-      "moreItems_other": "... {{count}} articles de plus",
-      "nameLabel": "nom :",
-      "outputTokens": "sortie : {{formattedCount}}",
-      "remainingLines_one": "+{{formattedCount}} ligne",
-      "remainingLines_many": "+{{formattedCount}} lignes",
-      "remainingLines_other": "+{{formattedCount}} lignes",
-      "searches_one": "{{formattedCount}} recherche",
-      "searches_many": "{{formattedCount}} recherches",
-      "searches_other": "{{formattedCount}} recherches",
       "steps_one": "{{formattedCount}} étape",
       "steps_many": "{{formattedCount}} étapes",
-      "steps_other": "{{formattedCount}} étapes",
-      "summary": "Résumé",
-      "task": "Tâche",
-      "thinking": "Réflexion",
-      "todo": "À faire",
-      "toolFailed": "{{toolName}} a échoué",
-      "tools_one": "outil",
-      "tools_many": "outils",
-      "tools_other": "outils",
-      "truncated": "tronqué",
-      "turns_one": "{{formattedCount}} tour",
-      "turns_many": "{{formattedCount}} tours",
-      "turns_other": "{{formattedCount}} tours",
-      "unknownTool": "Inconnu"
-    },
-    "inspect": {
-      "contextUnavailable": {
-        "description": "Le contexte d'exécution n'est pas disponible dans ce journal importé.",
-        "title": "Contexte non disponible"
-      },
-      "documentTitle": "Inspecter le journal",
-      "errors": {
-        "invalid": "Fichier JSON invalide. Téléchargez un fichier JSON de journal d'activité exporté.",
-        "oversized": "Le fichier JSON est trop volumineux. Téléchargez un fichier JSON de journal d'activité exporté de moins de 25 Mo."
-      },
-      "fallbackName": "Journal importé",
-      "inspect": "Inspecter",
-      "networkUnavailable": {
-        "description": "Les journaux réseau ne sont pas disponibles dans ce journal importé.",
-        "title": "Journaux réseau non disponibles"
-      },
-      "noLog": {
-        "description": "Téléchargez un fichier JSON de journal d'activité pour l'inspecter.",
-        "title": "Aucun journal chargé",
-        "upload": "Télécharger JSON"
-      }
-    },
-    "network": {
-      "actions": {
-        "block": "BLOQUER"
-      },
-      "browser": "navigateur",
-      "capture": {
-        "binaryData": "[Données binaires, {{size}} encodées en base64]",
-        "complete": "terminé",
-        "headersWithCount": "{{title}} ({{formattedCount}})",
-        "requestBody": "Corps de la requête",
-        "requestHeaders": "En-têtes de la requête",
-        "responseBody": "Corps de la réponse",
-        "responseHeaders": "En-têtes de la réponse",
-        "truncated": "tronqué"
-      },
-      "details": {
-        "action": "Action",
-        "authCacheHit": "Cache trouvé",
-        "authRefreshedConnectors": "Connecteurs actualisés",
-        "authRefreshedSecrets": "Secrets actualisés",
-        "authResolvedSecrets": "Secrets résolus",
-        "authUrlRewrite": "Réécriture d'URL",
-        "baseUrl": "URL de base",
-        "billable": "Facturable",
-        "browserUserAgent": "Agent utilisateur du navigateur",
-        "connectorBaseUrl": "URL de base du connecteur",
-        "connectorDiagnostic": "Diagnostic du connecteur",
-        "connectorEnvNames": "Noms d'environnement du connecteur",
-        "connectorReason": "Raison du connecteur",
-        "connectorRouteCandidates": "Candidats de route du connecteur",
-        "connectorRouteReason": "Raison de la route du connecteur",
-        "dnsEvent": "Événement DNS",
-        "dnsQueryType": "Type de requête DNS",
-        "dnsResult": "Résultat DNS",
-        "dnsSerial": "Série DNS",
-        "error": "Erreur",
-        "firewall": "Pare-feu",
-        "host": "Hôte",
-        "latency": "Latence",
-        "method": "Méthode",
-        "modelCatalogCacheBypassReason": "Raison de contournement du cache du catalogue de modèles",
-        "modelCatalogCacheEntryAge": "Âge de l'entrée du cache du catalogue de modèles",
-        "modelCatalogCacheEvictionCount": "Nombre d'évictions du cache du catalogue de modèles",
-        "modelCatalogCacheStatus": "État du cache du catalogue de modèles",
-        "modelCatalogCacheValidationLatency": "Latence de validation du cache du catalogue de modèles",
-        "modelCatalogPrefetchRole": "Rôle de prélecture du catalogue de modèles",
-        "modelCatalogUpstreamEncoding": "Encodage en amont du catalogue de modèles",
-        "openrouterAttempts": "OpenRouter Tentatives de fournisseur",
-        "openrouterAttemptsIncomplete": "OpenRouter Tentatives incomplètes",
-        "openrouterGenerationId": "OpenRouter ID de génération",
-        "openrouterModel": "OpenRouter Modèle",
-        "openrouterProvider": "OpenRouter Fournisseur",
-        "params": "Paramètres",
-        "permission": "Permission",
-        "permissionError": "Erreur de permission",
-        "port": "Port",
-        "requestSize": "Taille de la requête",
-        "responseSize": "Taille de la réponse",
-        "ruleMatch": "Correspondance de règle",
-        "status": "Statut",
-        "timestamp": "Horodatage",
-        "type": "Type",
-        "upstreamBindingClientBindingCount": "Nombre de liaisons client en amont",
-        "upstreamBindingClientBindingEndpointMatch": "Correspondance du point de connexion de la liaison client en amont",
-        "upstreamBindingClientBindingHosts": "Hôtes de la liaison client en amont",
-        "upstreamBindingClientBindingMatch": "Correspondance de la liaison client en amont",
-        "upstreamBindingClientId": "ID du client de la liaison en amont",
-        "upstreamBindingClientSockname": "Nom du socket du client de la liaison en amont",
-        "upstreamBindingDirectBindingHost": "Hôte de la liaison directe en amont",
-        "upstreamBindingDirectBindingKinds": "Types de liaison directe en amont",
-        "upstreamBindingDirectBindingPort": "Port de la liaison directe en amont",
-        "upstreamBindingDirectBindingPresent": "Présence de la liaison directe en amont",
-        "upstreamBindingReason": "Raison de la liaison en amont",
-        "upstreamBindingRequestHost": "Hôte de la requête de la liaison en amont",
-        "upstreamBindingRequestPort": "Port de la requête de la liaison en amont",
-        "upstreamBindingServerAddress": "Adresse du serveur de la liaison en amont",
-        "upstreamBindingServerConnected": "Serveur de la liaison en amont connecté",
-        "upstreamBindingServerId": "ID du serveur de la liaison en amont",
-        "upstreamBindingServerPeername": "Nom du pair du serveur en amont",
-        "upstreamBindingServerSockname": "Nom de socket du serveur en amont",
-        "upstreamBindingTrustedHost": "Hôte de confiance en amont",
-        "url": "URL"
-      },
-      "filter": {
-        "allTypes": "Tous les types",
-        "selectedTypes_one": "{{formattedCount}} type",
-        "selectedTypes_many": "{{formattedCount}} types",
-        "selectedTypes_other": "{{formattedCount}} types",
-        "type": "Filtre de type"
-      },
-      "headers": {
-        "latency": "Latence",
-        "method": "Méthode",
-        "permission": "Permission",
-        "status": "Statut",
-        "time": "Temps",
-        "type": "Type",
-        "urlHost": "URL / Host"
-      },
-      "no": "Non",
-      "noMatchingLogs": "Aucun journal correspondant dans les résultats chargés",
-      "unknown": "Inconnu",
-      "yes": "Oui"
-    },
-    "sources": {
-      "agent": "Agent",
-      "agentphone": "iMessage",
-      "automationEvent": "Événement d'automatisation",
-      "automationSchedule": "Planification d'automatisation",
-      "discord": "Discord",
-      "email": "Email",
-      "feishu": "Feishu",
-      "github": "GitHub",
-      "lark": "Lark",
-      "slack": "Slack",
-      "teams": "Teams",
-      "telegram": "Telegram",
-      "test": "Test",
-      "web": "Web",
-      "webhook": "Webhook",
-      "wechat": "WeChat"
+      "steps_other": "{{formattedCount}} étapes"
     },
     "statuses": {
-      "cancelled": "Annulé",
       "completed": "Terminé",
-      "failed": "Échoué",
-      "pending": "En attente",
-      "queued": "En file d'attente",
-      "running": "En cours d'exécution",
-      "timeout": "Délai d'attente"
+      "running": "En cours d'exécution"
     }
   },
   "agentContext": {
@@ -2412,6 +2116,7 @@
       "file": "[Fichier : {{filename}}]",
       "pauseVoice": "Mettre le message vocal en pause",
       "playVoice": "Lire le message vocal",
+      "retrySend": "Réessayer d’envoyer le message",
       "retryVoice": "Réessayer la lecture",
       "template": "[Modèle : {{title}}]",
       "voice": "Message vocal"
@@ -5277,6 +4982,7 @@
     "idle": "Aucun changement récent à l’écran",
     "input": "Contrôle à distance",
     "latency": "Aller-retour",
+    "nativeUnavailable": "Partage d’écran impossible. Vérifiez la session graphique et les autorisations de contrôle sur l’ordinateur.",
     "offline": "Vérifiez que l’appareil est en ligne.",
     "password": "Mot de passe",
     "popout": "Ouvrir dans un nouvel onglet",
@@ -5450,6 +5156,7 @@
         "label": "Utilisation des abonnements",
         "limitReached": "Limite atteinte",
         "lowUsage": "Utilisation des abonnements : moins de 20 % restants",
+        "modelWeeklyLimit": "Limite hebdomadaire {{model}}",
         "resetTimeUnavailable": "Réinitialisation du temps indisponible",
         "usage": "Utilisation de {{provider}}",
         "usageRemaining": "Il reste {{provider}} {{window}}",
@@ -5512,7 +5219,7 @@
           "title": "Préférences"
         },
         "proactiveLearning": {
-          "title": "Proactive"
+          "title": "Services proactifs"
         },
         "tools": {
           "title": "Outils"
@@ -5678,9 +5385,12 @@
         "status": {
           "connected": "Connecté",
           "fiveHour": "5h",
+          "fiveHourShort": "5h",
           "left": "{{percent}} restant",
+          "modelWeekly": "{{model}} hebdo",
           "stale": "Attention",
-          "week": "Semaine"
+          "week": "Semaine",
+          "weekShort": "S"
         },
         "useAccount": "Utiliser"
       },

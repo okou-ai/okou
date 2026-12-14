@@ -21,6 +21,7 @@ export type DesktopPhase =
   | "offline"
   | "expired"
   | "unsupported"
+  | "nativeUnavailable"
   | "unavailable"
   | "failed"
   | "disconnected";
@@ -95,6 +96,7 @@ export async function runDesktopClient(
     readonly authorization: NodeTunnelTicket;
     readonly grant: NodeTunnelPipeGrant;
     readonly pairingKey: string;
+    readonly screen?: "native" | undefined;
   },
   version: string,
   element: HTMLElement,
@@ -113,10 +115,11 @@ export async function runDesktopClient(
   async function run() {
     const { default: RemoteFramebuffer } = await import("@novnc/novnc");
     signal.throwIfAborted();
+    const native = options.screen === "native";
     const { session, stream } = await openBrowserService({
       ...options,
       version,
-      target: "svc:vnc",
+      target: native ? "svc:screen" : "svc:vnc",
       signal,
     });
     const close = () => {
@@ -125,8 +128,12 @@ export async function runDesktopClient(
     resources.close = close;
     signal.addEventListener("abort", close, { once: true });
     signal.throwIfAborted();
-    failure = "unavailable";
-    const secure = await secureDesktopStream(stream, options.pairingKey);
+    failure = native ? "nativeUnavailable" : "unavailable";
+    const secure = await secureDesktopStream(
+      stream,
+      options.pairingKey,
+      native ? "okou-screen-v1" : "okou-vnc-v1",
+    );
     signal.throwIfAborted();
     const channel = binaryChannel(secure, close);
     // @types/novnc describes the complete RTC API, Websock uses only the

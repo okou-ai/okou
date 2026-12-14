@@ -144,7 +144,7 @@ final class NodeProcessManagerTests: XCTestCase {
     XCTAssertEqual(configure.last, 0x0A)
     XCTAssertEqual(
       String(decoding: configure.dropLast(), as: UTF8.self),
-      #"{"hostId":"00000000-0000-0000-0000-000000000001","permissions":{"accessibility":true,"screenRecording":false},"type":"configure","workspaces":[{"id":"ws-a","path":"/Users/test/a"},{"id":"ws-b","path":"/Users/test/b"}]}"#
+      #"{"hostId":"00000000-0000-0000-0000-000000000001","nativeScreen":false,"permissions":{"accessibility":true,"screenRecording":false},"type":"configure","workspaces":[{"id":"ws-a","path":"/Users/test/a"},{"id":"ws-b","path":"/Users/test/b"}]}"#
     )
 
     // Ably delivers numbers as doubles; the node parses integral JSON numbers.
@@ -187,6 +187,27 @@ final class NodeProcessManagerTests: XCTestCase {
     buffer.append(Data(#"{"type":"re"#.utf8))
     buffer.append(Data("ady\"}\nsecond\nthi".utf8))
     XCTAssertEqual(received.values, [#"{"type":"ready"}"#, "second"])
+  }
+
+  func testNativeScreenRequiresConsentForThisHostAndBothSystemPermissions() async throws {
+    let recorder = NodeLaunchRecorder()
+    let manager = makeManager(recorder)
+    let hostId = UUID().uuidString
+    let key = NodeProcessManager.nativeScreenKey(hostId)
+    defer { UserDefaults.standard.removeObject(forKey: key) }
+    _ = await manager.start()
+    let node = try XCTUnwrap(recorder.processes.first)
+    await manager.setHostId(hostId)
+    UserDefaults.standard.set(true, forKey: key)
+    await manager.refreshNativeScreen()
+    XCTAssertEqual(node.messages.last?["nativeScreen"].bool, false)
+    await manager.updatePermissions(.object([
+      "screenRecording": .bool(true), "accessibility": .bool(true),
+    ]))
+    XCTAssertEqual(node.messages.last?["nativeScreen"].bool, true)
+    await manager.setHostId(UUID().uuidString)
+    XCTAssertEqual(node.messages.last?["nativeScreen"].bool, false)
+    await manager.stop()
   }
 
   func testStartConfiguresNodeAndStopDrains() async throws {
