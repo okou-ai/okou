@@ -28,8 +28,7 @@ use crate::activity_log::{
 };
 use crate::config::ensure_private_dir;
 use crate::node::exec::{
-    AbortOnDrop, ExecRequest, KILL_GRACE, STDIN_BUFFER_BYTES, signal_name,
-    write_stdin,
+    AbortOnDrop, ExecRequest, KILL_GRACE, STDIN_BUFFER_BYTES, signal_name, write_stdin,
 };
 use crate::node::exec_codec::{
     self, Decoder, ErrorPayload, ExitPayload, StartedPayload, TruncatedPayload,
@@ -370,31 +369,29 @@ impl PreparedJob {
         };
         // The new session keeps the command out of the node's process group and
         // terminal, and `DropPolicy::Detach` lets it outlive the stream and node.
-        let mut group = match ManagedProcessGroup::spawn(
-            command,
-            SessionSetup::NewSession,
-            DropPolicy::Detach,
-        ) {
-            Ok(group) => group,
-            Err(err) => {
-                drop(dir);
-                let message = format!("Could not start command: {err}");
-                append_activity_record(&PipeActivityRecord {
-                    status: "failed",
-                    finished_at: Some(now_iso8601()),
-                    error: Some(message.clone()),
-                    ..record
-                });
-                let payload = ErrorPayload {
-                    code: "spawn_failed".to_string(),
-                    message,
-                };
-                io.write_all(&exec_codec::encode_json(exec_codec::ERROR, &payload))
-                    .await?;
-                io.flush().await?;
-                return io.shutdown().await;
-            }
-        };
+        let mut group =
+            match ManagedProcessGroup::spawn(command, SessionSetup::NewSession, DropPolicy::Detach)
+            {
+                Ok(group) => group,
+                Err(err) => {
+                    drop(dir);
+                    let message = format!("Could not start command: {err}");
+                    append_activity_record(&PipeActivityRecord {
+                        status: "failed",
+                        finished_at: Some(now_iso8601()),
+                        error: Some(message.clone()),
+                        ..record
+                    });
+                    let payload = ErrorPayload {
+                        code: "spawn_failed".to_string(),
+                        message,
+                    };
+                    io.write_all(&exec_codec::encode_json(exec_codec::ERROR, &payload))
+                        .await?;
+                    io.flush().await?;
+                    return io.shutdown().await;
+                }
+            };
         let pid = group.id().unwrap_or_default();
         let group_handle = group.handle();
         let record = PipeActivityRecord {
