@@ -330,7 +330,25 @@ impl Run {
 
         let baseline_seq = match work_scope.wait(self.mitm.observations(0)).await {
             Some(Ok(SubscriptionUsageObservations::Available { latest_seq, .. })) => latest_seq,
-            Some(Ok(SubscriptionUsageObservations::Unavailable { .. })) => 0,
+            Some(Ok(SubscriptionUsageObservations::Unavailable { .. })) => {
+                let next_check_at_ms = current_time_ms().saturating_add(ERROR_RETRY_MS);
+                {
+                    let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
+                    state.claim_in_flight = false;
+                    state.next_check_at_ms = state.next_check_at_ms.max(next_check_at_ms);
+                    claim_guard.disarm();
+                }
+                send_result(
+                    input,
+                    &scope,
+                    &ClaimRpcResponse::Skip {
+                        reason: "mitm_unavailable".to_string(),
+                        next_check_at_ms,
+                    },
+                )
+                .await;
+                return;
+            }
             Some(Err(error)) => {
                 tracing::warn!(
                     run_id = %self.run_id,
@@ -1169,6 +1187,47 @@ mod tests {
 
         claim_mock.assert_calls_async(1).await;
         cancel_mock.assert_calls_async(1).await;
+        mitm_task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn unavailable_mitm_run_defers_claim_without_calling_api() {
+        let server = MockServer::start_async().await;
+        let run_id = RunId::new_v4();
+        let account_id = Uuid::new_v4();
+
+        let (_dir, proxy, mitm_task) = spawn_mock_mitm_control(vec![serde_json::json!({
+            "state": "unavailable",
+            "runId": run_id
+        })]);
+
+        let claim_mock = server
+            .mock_async(|when, then| {
+                when.method(POST).path(format!(
+                    "/api/runners/runs/{run_id}/subscription-usage/claim"
+                ));
+                then.status(500);
+            })
+            .await;
+
+        let runtime = Runtime::new(
+            test_api_handle(&server),
+            MitmSubscriptionUsageHandle::from(&proxy),
+        );
+        let run = runtime
+            .for_context(&eligible_context(run_id, account_id))
+            .unwrap();
+
+        let Response::Result { data } =
+            call_rpc(&run, "subscription_usage.claim", serde_json::json!({})).await
+        else {
+            panic!("expected skip response");
+        };
+        let skip_json: serde_json::Value = serde_json::from_str(data.get()).unwrap();
+        assert_eq!(skip_json["action"], "skip");
+        assert_eq!(skip_json["reason"], "mitm_unavailable");
+
+        claim_mock.assert_calls_async(0).await;
         mitm_task.await.unwrap();
     }
 }

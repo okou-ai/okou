@@ -109,19 +109,23 @@ class _FlowState:
         self.decoder = None
 
 
+@dataclass(slots=True)
+class _Store:
+    runs: dict[str, _RunBuffer] = field(default_factory=dict)
+    last_registry: object | None = None
+
+
 _lock = threading.Lock()
-_runs: dict[str, _RunBuffer] = {}
-_last_registry: object | None = None
+_store = _Store()
 
 
 def initialize() -> None:
     """Reset per-launch corroboration buffers before serving traffic."""
-    global _last_registry
     with _lock:
-        for run in _runs.values():
+        for run in _store.runs.values():
             run.discard()
-        _runs.clear()
-        _last_registry = None
+        _store.runs.clear()
+        _store.last_registry = None
 
 
 def reset_for_tests() -> None:
@@ -180,9 +184,9 @@ def _extract_codex_binding(sandbox: dict) -> tuple[str, int | None, str] | None:
 
 def reconcile(sandboxes: dict, registry_identity: object) -> None:
     """Prune unregistered or re-registered sandboxes from corroboration state."""
-    global _last_registry
-    if registry_identity is _last_registry:
-        return
+    with _lock:
+        if registry_identity is _store.last_registry:
+            return
 
     # Project outside _lock; reject ambiguous duplicate runIds across sandboxes.
     seen_run_ids: set[str] = set()
@@ -206,23 +210,23 @@ def reconcile(sandboxes: dict, registry_identity: object) -> None:
                 eligible[run_id] = (registered_at, account_id)
 
     with _lock:
-        if registry_identity is _last_registry:
+        if registry_identity is _store.last_registry:
             return
-        _last_registry = registry_identity
+        _store.last_registry = registry_identity
 
-        for run_id in list(_runs):
+        for run_id in list(_store.runs):
             expected = eligible.get(run_id)
-            current = _runs[run_id]
+            current = _store.runs[run_id]
             if expected is None or (current.registered_at, current.account_id) != expected:
-                _runs.pop(run_id).discard()
+                _store.runs.pop(run_id).discard()
 
         for run_id, (registered_at, account_id) in eligible.items():
-            if run_id in _runs:
+            if run_id in _store.runs:
                 continue
-            while len(_runs) >= MAX_RUNS:
-                oldest_run_id = next(iter(_runs))
-                _runs.pop(oldest_run_id).discard()
-            _runs[run_id] = _RunBuffer(
+            while len(_store.runs) >= MAX_RUNS:
+                oldest_run_id = next(iter(_store.runs))
+                _store.runs.pop(oldest_run_id).discard()
+            _store.runs[run_id] = _RunBuffer(
                 run_id=run_id,
                 registered_at=registered_at,
                 account_id=account_id,
@@ -278,7 +282,7 @@ def prepare_flow(flow: http.HTTPFlow, firewall_name: str, sandbox_info: dict) ->
         return
 
     with _lock:
-        run = _runs.get(run_id)
+        run = _store.runs.get(run_id)
         if (
             run is None
             or not run.retained
@@ -610,7 +614,7 @@ def finalize_response(flow: http.HTTPFlow) -> None:
 
         observed_at_ms = time.time_ns() // 1_000_000
         with _lock:
-            run = _runs.get(state.run_id)
+            run = _store.runs.get(state.run_id)
             if (
                 run is None
                 or not run.retained
@@ -642,7 +646,7 @@ def release_flow(flow: http.HTTPFlow) -> None:
 def observations(run_id: str, after_seq: int = 0) -> dict[str, object]:
     """Return bounded observations after ``after_seq`` for one registered run."""
     with _lock:
-        run = _runs.get(run_id)
+        run = _store.runs.get(run_id)
         if run is None or not run.retained:
             return {"state": "unavailable", "runId": run_id}
         filtered = [obs.to_wire() for obs in run.observations if obs.seq > after_seq]
