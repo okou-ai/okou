@@ -667,6 +667,10 @@ fn terminal_executor_notices_use_existing_failure_reasons_and_safe_messages() {
             Some(FailureReason::ProviderBadRequest),
         ),
         (
+            "Error 404, Message: Requested entity was not found., Status: , Details: []",
+            Some(FailureReason::ProviderBadRequest),
+        ),
+        (
             "Error 404, Message: Requested entity was not found., Status: INTERNAL, Details: []",
             None,
         ),
@@ -2301,6 +2305,28 @@ fn multiline_http_codeassist_and_high_traffic_notices_fail_and_redact() {
             expected_partial: None,
             expected_reason: Some(FailureReason::ProviderBadRequest),
             expected_message: "Antigravity's model provider rejected the request",
+        },
+        Case {
+            chunks: &["\n⚠ request failed (code 404): Requested entity was not found.\n"],
+            expected_partial: None,
+            expected_reason: Some(FailureReason::ProviderBadRequest),
+            expected_message: "Antigravity's model provider rejected the request",
+        },
+        Case {
+            chunks: &[
+                "\n⚠ NOT_FOUND (code 404): Requested entity was not found., Status: INTERNAL, Details: [private-provider-detail]\n",
+            ],
+            expected_partial: None,
+            expected_reason: None,
+            expected_message: "Antigravity reported an execution error",
+        },
+        Case {
+            chunks: &[
+                "\n⚠ request failed (code 404): Requested entity was not found., Status: NOT_FOUND, Details: [private-provider-detail]\n",
+            ],
+            expected_partial: None,
+            expected_reason: None,
+            expected_message: "Antigravity reported an execution error",
         },
         Case {
             chunks: &[
