@@ -6,12 +6,10 @@ import { useTranslation } from "react-i18next";
 export function RunEstimateChip({
   estimate,
   startTime,
-  showCredits,
   numberFormat,
 }: {
   estimate: ChatThreadRunEstimate;
   startTime: number;
-  showCredits: boolean;
   numberFormat: Intl.NumberFormat;
 }) {
   const { t } = useTranslation();
@@ -34,15 +32,13 @@ export function RunEstimateChip({
     },
     { duration },
   );
-  const credits = numberFormat.format(estimate.estimatedCredits);
-  const label = showCredits
-    ? `${expected} · ${t(
-        ($) => {
-          return $.chat.run.estimate.credits;
-        },
-        { credits },
-      )}`
-    : expected;
+  const credits = t(
+    ($) => {
+      return $.chat.run.estimate.credits;
+    },
+    { credits: numberFormat.format(estimate.estimatedCredits) },
+  );
+  const label = `${expected} · ${credits}`;
   const overrunMs = estimate.estimatedSeconds * 2 * 1000;
   return (
     <ElapsedTime

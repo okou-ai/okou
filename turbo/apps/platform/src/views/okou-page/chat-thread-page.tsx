@@ -6713,8 +6713,6 @@ function RunWorkSectionContent({
     resolved?.runId === section.runId
       ? resolved
       : undefined;
-  const freePlan =
-    useLastResolved(billingStatusAsync$)?.tier === "limited-free-1";
   const numberFormat = useGet(numberFormat$);
   const showHistory =
     (section.expanded || section.stepCount === 0) &&
@@ -6758,7 +6756,6 @@ function RunWorkSectionContent({
               <RunEstimateChip
                 estimate={estimate}
                 startTime={section.startTime}
-                showCredits={freePlan}
                 numberFormat={numberFormat}
               />
             )
