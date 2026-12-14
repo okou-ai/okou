@@ -1,6 +1,7 @@
 import type { BridgeDiagnostics } from "@okouai/browser-extension-client";
 import type {
   CdpConnectionObservation,
+  CdpFrameObservation,
   CdpWindowObservation,
 } from "../cdp/errors.ts";
 
@@ -39,6 +40,7 @@ export interface ViewerError {
   readonly bridge?: BridgeDiagnostics;
   readonly connection?: CdpConnectionObservation;
   readonly window?: CdpWindowObservation;
+  readonly frame?: CdpFrameObservation;
   readonly http?: { readonly status: number; readonly code: string };
 }
 

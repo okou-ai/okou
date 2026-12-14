@@ -57,7 +57,7 @@ class BrowserUserActionModelTest {
             } finally {
                 reply.countDown()
             }
-            model.settled { it.followup == BrowserFollowup.Sent }
+            model.settled { it.followup == FollowupState.Sent }
             assertEquals(1, api.requests.count { it.path.orEmpty().endsWith("/apply") })
         }
     }
@@ -88,7 +88,7 @@ class BrowserUserActionModelTest {
                 jsonResponse(kotlinx.serialization.json.Json.encodeToString(api.response))
             }
             model.submit(request)
-            assertNull(model.settled { it.followup == BrowserFollowup.Sent }.editor)
+            assertNull(model.settled { it.followup == FollowupState.Sent }.editor)
             val callback = api.response.callbackIds.success
             val input = api.composer.inputs.getValue(callback.clientEventId)
             assertEquals(
@@ -167,7 +167,7 @@ class BrowserUserActionModelTest {
             api.response = api.response.copy(state = ActionState.SUCCEEDED)
             api.composer.disconnectSend = true
             model.check(request)
-            model.settled { it.followup == BrowserFollowup.Sent }
+            model.settled { it.followup == FollowupState.Sent }
             assertEquals(1, api.requests.count { it.path.orEmpty().endsWith("/apply") })
             assertEquals(
                 setOf(api.response.callbackIds.success.clientEventId),
@@ -188,7 +188,7 @@ class BrowserUserActionModelTest {
             model.settled { it.pendingWrite == BrowserActionWrite.Cancel }
             assertTrue(api.composer.inputs.isEmpty())
             model.check(request)
-            model.settled { it.followup == BrowserFollowup.Sent }
+            model.settled { it.followup == FollowupState.Sent }
             assertEquals(1, api.requests.count { it.path.orEmpty().endsWith("/cancel") })
             assertEquals(
                 setOf(api.response.callbackIds.cancellation.clientEventId),
@@ -225,7 +225,7 @@ class BrowserUserActionModelTest {
             changes.emit(ChatChanges(browserUserActionThreads = setOf(request.threadId)))
             model.settled { it.action?.title == "Updated" }
             model.cancel(request)
-            model.settled { it.followup == BrowserFollowup.Sent }
+            model.settled { it.followup == FollowupState.Sent }
             model.continueRequest(request)
             val callback = api.response.callbackIds.cancellation
             val input = api.composer.inputs.getValue(callback.clientEventId)
@@ -268,7 +268,7 @@ class BrowserUserActionModelTest {
             val failed = model.settled { true }
             assertEquals(ActionState.CANCELLED, failed.action?.state)
             assertEquals(BrowserActionProblem.ReadFailed, failed.problem)
-            assertEquals(BrowserFollowup.Ready, failed.followup)
+            assertEquals(FollowupState.Ready, failed.followup)
             assertTrue(failed.canContinue)
             assertFalse(failed.showsCheck)
             assertTrue(model.recoverEntries().isEmpty())
@@ -277,7 +277,7 @@ class BrowserUserActionModelTest {
             api.composer.chats.commandResponse = handler
             model.continueRequest(request)
             val sent = model.settled { true }
-            assertEquals(BrowserFollowup.Sent, sent.followup)
+            assertEquals(FollowupState.Sent, sent.followup)
             assertNull(sent.problem)
             assertEquals(1, api.requests.count { it.path.orEmpty().endsWith("/cancel") })
             val callback = api.response.callbackIds.cancellation
@@ -314,7 +314,7 @@ class BrowserUserActionModelTest {
             model.continueRequest(request)
             val uncertain = model.settled { true }
             assertNull(uncertain.problem)
-            assertEquals(BrowserFollowup.NeedsProof, uncertain.followup)
+            assertEquals(FollowupState.Unconfirmed, uncertain.followup)
             val recovery = mapOf(request.token to BrowserActionRecovery(followupUnconfirmed = true))
             assertEquals(recovery, model.recoverEntries())
 
@@ -335,7 +335,7 @@ class BrowserUserActionModelTest {
             api.composer.chats.commandResponse = handler
             model.check(request)
             val found = model.settled { true }
-            assertEquals(BrowserFollowup.Sent, found.followup)
+            assertEquals(FollowupState.Sent, found.followup)
             assertNull(found.problem)
             assertEquals(listOf(request.threadId), accepted)
             assertTrue(model.recoverEntries().isEmpty())
@@ -404,7 +404,7 @@ class BrowserUserActionModelTest {
                 }
                 model.continueRequest(request)
                 assertEquals(
-                    if (revoked) BrowserFollowup.Revoked else BrowserFollowup.Sent,
+                    if (revoked) FollowupState.Revoked else FollowupState.Sent,
                     model.settled { true }.followup,
                 )
                 assertEquals(if (revoked) emptyList() else listOf(request.threadId), accepted)
@@ -427,17 +427,17 @@ class BrowserUserActionModelTest {
 
     @Test
     fun recordedRevocationTakesPrecedenceOverTheBrowserDeliveryFlag() = runTest {
-        checkFinalReceipt("revoked", BrowserFollowup.Revoked)
+        checkFinalReceipt("revoked", FollowupState.Revoked)
     }
 
     @Test
     fun recordedRejectionTakesPrecedenceOverTheBrowserDeliveryFlag() = runTest {
-        checkFinalReceipt("rejected", BrowserFollowup.Rejected)
+        checkFinalReceipt("rejected", FollowupState.Rejected)
     }
 
     private suspend fun TestScope.checkFinalReceipt(
         disposition: String,
-        expected: BrowserFollowup,
+        expected: FollowupState,
     ) {
         val accepted = mutableListOf<String>()
         withModel(onAccepted = { accepted += it }) { api, model, _ ->
@@ -446,7 +446,7 @@ class BrowserUserActionModelTest {
                 api.response.copy(state = ActionState.SUCCEEDED, callbackDelivered = true)
             model.pause(request)
             model.resume(request)
-            assertEquals(BrowserFollowup.Sent, model.settled { true }.followup)
+            assertEquals(FollowupState.Sent, model.settled { true }.followup)
 
             api.composer.inputDisposition = disposition
             model.pause(request)
@@ -479,7 +479,7 @@ class BrowserUserActionModelTest {
         withModel(initialState = ActionState.SUCCEEDED) { api, model, _ ->
             api.composer.rejectSend = true
             model.continueRequest(request)
-            assertEquals(BrowserFollowup.Refused, model.settled { true }.followup)
+            assertEquals(FollowupState.Refused, model.settled { true }.followup)
             assertTrue(api.composer.inputs.isEmpty())
             model.pause(request)
             model.resume(request)
@@ -494,7 +494,7 @@ class BrowserUserActionModelTest {
             model.pause(request)
             model.resume(request)
             val refreshed = model.settled { true }
-            assertEquals(BrowserFollowup.Revoked, refreshed.followup)
+            assertEquals(FollowupState.Revoked, refreshed.followup)
             assertFalse(refreshed.canContinue)
             assertEquals(2, api.composer.requests.count { it.method == "POST" })
         }
@@ -507,7 +507,7 @@ class BrowserUserActionModelTest {
                 api.response.copy(state = ActionState.CANCELLED, callbackDelivered = true)
             model.pause(request)
             model.resume(request)
-            model.settled { it.followup == BrowserFollowup.Sent }
+            model.settled { it.followup == FollowupState.Sent }
             model.continueRequest(request)
             assertTrue(api.composer.inputs.isEmpty())
         }
@@ -524,7 +524,7 @@ class BrowserUserActionModelTest {
             api.response =
                 api.response.copy(state = ActionState.SUCCEEDED, callbackDelivered = true)
             model.check(request)
-            model.settled { it.followup == BrowserFollowup.Sent }
+            model.settled { it.followup == FollowupState.Sent }
             assertEquals(listOf(request.threadId), accepted)
         }
         withModel { api, model, _ ->
@@ -548,7 +548,7 @@ class BrowserUserActionModelTest {
             api.readFailure = MockResponse().setResponseCode(503)
             model.continueRequest(request)
             val failed = model.settled { it.problem == BrowserActionProblem.ReadFailed }
-            assertEquals(BrowserFollowup.Ready, failed.followup)
+            assertEquals(FollowupState.Ready, failed.followup)
             assertFalse(failed.showsCheck)
             assertTrue(failed.canContinue)
             assertTrue(model.recoverEntries().isEmpty())
@@ -571,7 +571,7 @@ class BrowserUserActionModelTest {
             val expired = model.settled { it.problem == BrowserActionProblem.Expired }
             assertNull(expired.editor)
             assertNull(expired.pendingWrite)
-            assertEquals(BrowserFollowup.Ready, expired.followup)
+            assertEquals(FollowupState.Ready, expired.followup)
             assertTrue(model.recoverEntries().isEmpty())
             val posts = api.requests.count { it.method == "POST" }
             model.open(request, "card")

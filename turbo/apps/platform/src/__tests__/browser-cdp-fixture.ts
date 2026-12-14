@@ -169,6 +169,7 @@ export function mockBrowserCdp(
     sessionId?: string,
     rasterWidth?: number,
     frameNumber = 1,
+    timestamp = 2,
   ) {
     sessionId ??= [...capturing].reverse().find((id) => {
       return sessionTargets.get(id) === "example-page";
@@ -201,7 +202,7 @@ export function mockBrowserCdp(
         data,
         sessionId: frameNumber,
         metadata: {
-          timestamp: 2,
+          timestamp,
           offsetTop: 0,
           pageScaleFactor: 1,
           deviceWidth: viewport.width,
@@ -877,12 +878,17 @@ export function mockBrowserCdp(
     });
     return {
       received: requested.promise,
-      release(data = "AAAA", frameNumber = 1, rasterWidth?: number) {
+      release(
+        data = "AAAA",
+        frameNumber = 1,
+        rasterWidth?: number,
+        timestamp = 2,
+      ) {
         if (!receivedSession) {
           throw new Error("No screencast request received for the held frame");
         }
         heldFrames.delete(key);
-        frame(data, receivedSession, rasterWidth, frameNumber);
+        frame(data, receivedSession, rasterWidth, frameNumber, timestamp);
         return receivedSession;
       },
     };

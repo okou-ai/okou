@@ -57,6 +57,7 @@ fn operation_messages_count_as_real_host_work() {
         MSG_GUEST_DNS_READINESS,
         MSG_GUEST_STORAGE_MANIFEST,
         MSG_GUEST_STORAGE_MANIFEST_NEXT,
+        MSG_GUEST_STORAGE_MANIFEST_CONCURRENT,
         guest_control_proto::MSG_GUEST_AGENT_INSTRUCTIONS,
         MSG_QUIESCE_OPERATIONS,
         MSG_RESUME_OPERATIONS,

@@ -9,9 +9,13 @@ if [ -e ios/Config/Local.xcconfig ]; then
 fi
 work="$IOS_ARCHIVE_DIR"
 mkdir -p "$work"
+phase=${1:-all}
+case "$phase" in
+  all | prepare | compile) ;;
+  *) echo "usage: build-archive.sh [all|prepare|compile]" >&2; exit 2 ;;
+esac
 version=$(<ios/version.txt)
 resolved=ios/Okou.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
-cp "$resolved" "$work/Package.resolved.before"
 xcode_args=(
   -project ios/Okou.xcodeproj -scheme Okou -configuration Release
   -destination 'generic/platform=iOS' -derivedDataPath "$work/DerivedData"
@@ -26,11 +30,22 @@ if [[ "${IOS_ARCHIVE_CACHE_ENABLED:-false}" == true ]]; then
     COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES
   )
 fi
-xcodebuild -version
-ios_archive_phase_started=$SECONDS
-xcodebuild "${xcode_args[@]}" -resolvePackageDependencies
-cmp "$resolved" "$work/Package.resolved.before"
-echo "iOS archive dependency preparation: $((SECONDS - ios_archive_phase_started)) seconds"
+# The cache writer can publish locked sources before the expensive archive.
+# Normal archive and proof callers run both phases in the same invocation.
+if [[ "$phase" != compile ]]; then
+  cp "$resolved" "$work/Package.resolved.before"
+  xcodebuild -version
+  ios_archive_phase_started=$SECONDS
+  xcodebuild "${xcode_args[@]}" -resolvePackageDependencies
+  cmp "$resolved" "$work/Package.resolved.before"
+  echo "iOS archive dependency preparation: $((SECONDS - ios_archive_phase_started)) seconds"
+  if [[ "$phase" == prepare ]]; then
+    exit 0
+  fi
+else
+  # Check the snapshot from preparation before consuming its workspace.
+  cmp "$resolved" "$work/Package.resolved.before"
+fi
 ios_archive_phase_started=$SECONDS
 xcodebuild "${xcode_args[@]}" -archivePath "$work/Original.xcarchive" -showBuildTimingSummary archive
 cmp "$resolved" "$work/Package.resolved.before"

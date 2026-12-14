@@ -6,6 +6,7 @@ import ai.okou.android.TestChatComposerService
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
+import ai.okou.android.auth.WorkspaceFeatureSwitches
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import java.io.IOException
@@ -489,10 +490,15 @@ class ElicitationActionModelTest {
         val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
         val accepted = mutableListOf<String>()
         val store = ViewModelStore()
+        val switches =
+            WorkspaceFeatureSwitches({
+                if (enabled()) setOf("mcpFormElicitation") else emptySet()
+            })
+        store.put("switches", switches)
         val model =
             ElicitationActionModel(
                 api,
-                enabled,
+                switches,
                 history,
                 { accepted.add(it) },
                 onSessionFailure,

@@ -539,7 +539,7 @@ test("the first stream shows an estimated speed before usage settles", async () 
   const pane = transcript(await screen.findByText("Reading order"));
   const speed = await within(pane).findByText("55.0 t/s");
   const user = userEvent.setup({ delay: null });
-  await user.hover(speed);
+  await user.click(speed);
   await expect(
     screen.findByRole("img", { name: "Output speed" }),
   ).resolves.toBeVisible();
@@ -599,6 +599,8 @@ test("the thinking indicator shows live usage and releases it when the run finis
   const indicator = await findEnabledButton("Thinking...", pane);
   const user = userEvent.setup({ delay: null });
   await user.hover(indicator);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  await user.click(indicator);
   const panel = within(await screen.findByRole("dialog"));
   const total = panel.getByText("Total tokens");
   expect(total.parentElement).toHaveTextContent("360");

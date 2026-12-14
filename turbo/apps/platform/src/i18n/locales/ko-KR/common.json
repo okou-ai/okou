@@ -3002,6 +3002,7 @@
       "pathPlaceholder": "~/Downloads/project",
       "permissionDenied": "이 폴더에 접근할 권한이 없습니다.",
       "retry": "다시 시도",
+      "searchComputers": "컴퓨터 검색…",
       "updateDesktopToBrowse": "폴더를 탐색하려면 Okou Desktop을 업데이트하세요.",
       "upOneLevel": "상위 폴더"
     }
@@ -5127,6 +5128,7 @@
     "search": "Search projects…",
     "searchLocation": "프로젝트, 기기 또는 폴더 검색",
     "selectFolder": "폴더 선택",
+    "selectNamedFolder": "“{{name}}” 선택",
     "selectProject": "프로젝트 선택",
     "showPath": "전체 경로 표시",
     "threadsChanged": "The threads in this Project have changed. Review the updated list and confirm again.",
