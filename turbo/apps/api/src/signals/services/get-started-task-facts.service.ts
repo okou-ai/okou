@@ -7,11 +7,11 @@ import { command } from "ccstate";
 import { sql } from "drizzle-orm";
 import { object } from "zod";
 import { parseRawRows } from "../../lib/db-raw-rows";
-import { marketingRewardSourceEventSchema } from "../../lib/marketing-reward-events";
+import { getStartedTaskSourceEventSchema } from "../../lib/get-started-task-events";
 import { writeDb$ } from "../external/db";
 import { publishGetStartedProgressChanged } from "../external/realtime";
 import { settle } from "../utils";
-import { MARKETING_REWARD_EVENT_JOB_KIND } from "./marketing-reward-event-publication";
+import { LEGACY_TASK_EVENT_JOB_KIND } from "./marketing-reward-event-publication";
 
 /** The page limit applies to the original primary-key scan, including unrelated jobs.
  * Previously acknowledged events are for display only and never enter the financial feed.
@@ -34,7 +34,7 @@ export const archiveGetStartedTaskHistory$ = command(
   ), retained AS (
     INSERT INTO ${getStartedTaskFacts}(id,org_id,user_id,input,source)
     SELECT id,org_id,COALESCE(input->>'creatorUserId',user_id),input,'history' FROM page
-      WHERE kind=${MARKETING_REWARD_EVENT_JOB_KIND} AND status='completed' AND checkpoint ? 'receipt'
+      WHERE kind=${LEGACY_TASK_EVENT_JOB_KIND} AND status='completed' AND checkpoint ? 'receipt'
         AND input->>'version' IN ('1','2','3','4','6') AND input->>'id'=id::text
       ON CONFLICT (id) DO NOTHING
   ), tail AS (SELECT (SELECT id FROM page ORDER BY id DESC LIMIT 1) AS last_id, (SELECT count(*) FROM page)<500 AS done)
@@ -48,10 +48,10 @@ export const archiveGetStartedTaskHistory$ = command(
 export const refreshGetStartedTask$ = command(
   async ({ set }, eventId: string, signal: AbortSignal) => {
     const [row] = parseRawRows(
-      object({ input: marketingRewardSourceEventSchema }),
+      object({ input: getStartedTaskSourceEventSchema }),
       await set(writeDb$).execute(sql`
         SELECT input FROM ${getStartedTaskFacts} WHERE id=${eventId}::uuid
-        UNION ALL SELECT input FROM ${backgroundJobs} WHERE id=${eventId}::uuid AND kind=${MARKETING_REWARD_EVENT_JOB_KIND}
+        UNION ALL SELECT input FROM ${backgroundJobs} WHERE id=${eventId}::uuid AND kind=${LEGACY_TASK_EVENT_JOB_KIND}
         LIMIT 1`),
     );
     signal.throwIfAborted();

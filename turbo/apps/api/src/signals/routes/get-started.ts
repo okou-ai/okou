@@ -14,7 +14,7 @@ import {
   getStartedClaimResponse,
   getStartedUtcDay,
 } from "../services/get-started-rewards.service";
-import { recordDailyCheckin$ } from "../services/marketing-reward-checkin.service";
+import { recordDailyCheckin$ } from "../services/daily-checkin.service";
 import {
   readGetStartedProgress$,
   readGetStartedStatus$,

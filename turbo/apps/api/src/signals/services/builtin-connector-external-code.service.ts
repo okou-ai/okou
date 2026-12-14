@@ -111,7 +111,7 @@ type ResolvedBuiltinConnectorExternalCodeClient = {
 type CompleteSuccess = {
   readonly status: 200;
   readonly body: BuiltinConnectorExternalCodeSessionCompleteResponse;
-  readonly marketingRewardEventId?: string | null;
+  readonly getStartedTaskEventId?: string | null;
 };
 
 const connectorExternalCodeDisabled = Object.freeze({
@@ -441,7 +441,7 @@ const persistClaimedExternalCodeConnector$ = command(
         status: "complete",
         connectionId: persisted.connector.id,
       },
-      marketingRewardEventId: persisted.marketingRewardEventId,
+      getStartedTaskEventId: persisted.getStartedTaskEventId,
     };
   },
 );
@@ -878,7 +878,7 @@ const persistExternalCodeConnector$ = command(
     return {
       ok: true as const,
       connector: connectorResult.connector,
-      marketingRewardEventId: connectorResult.marketingRewardEventId,
+      getStartedTaskEventId: connectorResult.getStartedTaskEventId,
     };
   },
 );

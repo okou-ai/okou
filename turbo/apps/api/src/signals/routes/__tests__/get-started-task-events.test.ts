@@ -43,8 +43,8 @@ async function connectSlackUser(
   await flushWaitUntilForTest();
 }
 
-describe("Marketing reward source events", () => {
-  it("marketing-reward-events-004 preserves local iMessage task completion through repeated requests, switching and source deletion", async () => {
+describe("Get Started task events", () => {
+  it("get-started-task-events-004 preserves local iMessage task completion through repeated requests, switching and source deletion", async () => {
     integrations.configureAgentPhoneProvider();
     integrations.configureAgentPhoneWebhook();
     const capture = agentPhone.captureAgentPhoneSends();
@@ -83,7 +83,7 @@ describe("Marketing reward source events", () => {
     });
   });
 
-  it("marketing-reward-events-002 records custom OAuth connection progress without funding credits", async () => {
+  it("get-started-task-events-002 records custom OAuth connection progress without funding credits", async () => {
     const refreshToken = `refresh-${randomUUID()}`;
     const clientSecret = `secret-${randomUUID()}`;
     const provider = mockCustomConnectorOAuth2Provider(context, {
@@ -91,7 +91,7 @@ describe("Marketing reward source events", () => {
     });
     const member = integrations.user({ orgRole: "org:admin" });
     const connector = await connectors.createCustomConnector(member, {
-      displayName: "Marketing Custom OAuth",
+      displayName: "Task Custom OAuth",
       prefixTemplates: [`https://custom-${randomUUID()}.example.test/`],
       fields: [],
       headerInjections: [
@@ -104,7 +104,7 @@ describe("Marketing reward source events", () => {
       authMode: "oauth",
       oauthConfig: {
         providerAdapter: "standard",
-        clientId: "marketing-custom-client-id",
+        clientId: "task-custom-client-id",
         clientSecret,
         authorizationUrl: provider.authorizationUrl,
         tokenUrl: provider.tokenUrl,
@@ -156,7 +156,7 @@ describe("Marketing reward source events", () => {
     });
   });
 
-  it("marketing-reward-events-006 (1/3) records no Slack task completion when the admin binds their Slack user before admin authorization", async () => {
+  it("get-started-task-events-006 (1/3) records no Slack task completion when the admin binds their Slack user before admin authorization", async () => {
     const { admin, teamId, slackUserId } = await anonymousSlackWorkspace();
 
     await connectSlackUser(admin, teamId, slackUserId);
@@ -168,7 +168,7 @@ describe("Marketing reward source events", () => {
     });
   });
 
-  it("marketing-reward-events-006 (2/3) records Slack task completion after administrator authorization", async () => {
+  it("get-started-task-events-006 (2/3) records Slack task completion after administrator authorization", async () => {
     const { admin, teamId, slackUserId } = await anonymousSlackWorkspace();
     await connectSlackUser(admin, teamId, slackUserId);
 
@@ -190,7 +190,7 @@ describe("Marketing reward source events", () => {
     });
   });
 
-  it("marketing-reward-events-006 (3/3) preserves a single Slack task completion when the Slack user reconnects", async () => {
+  it("get-started-task-events-006 (3/3) preserves a single Slack task completion when the Slack user reconnects", async () => {
     integrations.configureSlackAppMocks();
     const admin = integrations.user({ orgRole: "org:admin" });
     const slackUserId = uniqueSlackUserId();

@@ -30,7 +30,7 @@ import {
   type AgentPhoneUserLink,
 } from "./agentphone-shared.service";
 import { slackRewardWalletEntitlement } from "./slack-installation-reward";
-import { marketingRewardLinkEventInsert } from "./marketing-reward-event-publication";
+import { getStartedTaskLinkEventInsert } from "./get-started-event-publication";
 
 type LinkResult =
   | { readonly kind: "invalid" }
@@ -41,7 +41,7 @@ type LinkResult =
   | {
       readonly kind: "linked";
       readonly userLink: AgentPhoneUserLink;
-      readonly marketingRewardEventId?: string;
+      readonly getStartedTaskEventId?: string;
     };
 type LinkSource =
   | { readonly kind: "direct"; readonly orgId: string; readonly userId: string }
@@ -89,13 +89,13 @@ export const switchAgentPhoneIdentity$ = command(
         ${previous.userId}, ${previous.orgId} FROM ${previous}
       RETURNING *
     `);
-    const marketingRewardEventId = randomUUID();
+    const getStartedTaskEventId = randomUUID();
     const sourceEvent =
       args.channel === undefined || args.channel === "imessage"
         ? db.$with("replacement_phone_source_event", {}).as(
-            marketingRewardLinkEventInsert(
+            getStartedTaskLinkEventInsert(
               {
-                id: marketingRewardEventId,
+                id: getStartedTaskEventId,
                 environment: env("ENV"),
                 type: "imessage.identity-linked",
                 occurredAt: nowDate().toISOString(),
@@ -131,7 +131,7 @@ export const switchAgentPhoneIdentity$ = command(
       return {
         kind: "linked",
         userLink,
-        ...(sourceEvent ? { marketingRewardEventId } : {}),
+        ...(sourceEvent ? { getStartedTaskEventId } : {}),
       };
     }
 
@@ -277,11 +277,11 @@ function phoneLinkPublicationPlan(
     WHERE ${notExists(builder.select({ id: existing.id }).from(existing))}
     ON CONFLICT DO NOTHING RETURNING *
   `);
-  const marketingRewardEventId = randomUUID();
+  const getStartedTaskEventId = randomUUID();
   const sourceEvent = builder.$with("phone_link_source_event", {}).as(
-    marketingRewardLinkEventInsert(
+    getStartedTaskLinkEventInsert(
       {
-        id: marketingRewardEventId,
+        id: getStartedTaskEventId,
         environment: env("ENV"),
         type: "imessage.identity-linked",
         occurredAt: at.toISOString(),
@@ -292,7 +292,7 @@ function phoneLinkPublicationPlan(
     ),
   );
   return {
-    marketingRewardEventId,
+    getStartedTaskEventId,
     ctes: [
       ...(consumed ? [consumed] : []),
       admitted,
@@ -429,7 +429,7 @@ export const linkAgentPhoneIdentity$ = command(
       rows.some((row) => {
         return row.inserted !== null;
       })
-      ? { ...result, marketingRewardEventId: plan.marketingRewardEventId }
+      ? { ...result, getStartedTaskEventId: plan.getStartedTaskEventId }
       : result;
   },
 );

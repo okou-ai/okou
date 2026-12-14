@@ -37,7 +37,7 @@ export type AgentPhoneConnectionCodeConsumeResult =
       readonly orgId: string;
       readonly phoneHandle: string;
       readonly userLinkId: string;
-      readonly marketingRewardEventId?: string;
+      readonly getStartedTaskEventId?: string;
     };
 
 function generateAgentPhoneConnectionCode(): string {
@@ -179,7 +179,7 @@ export const consumeAgentPhoneConnectionCode$ = command(
               },
               signal,
             )),
-            marketingRewardEventId: undefined,
+            getStartedTaskEventId: undefined,
           }
         : await set(
             linkAgentPhoneIdentity$,
@@ -205,7 +205,7 @@ export const consumeAgentPhoneConnectionCode$ = command(
       orgId: result.userLink.orgId,
       phoneHandle: result.userLink.phoneHandle,
       userLinkId: result.userLink.id,
-      marketingRewardEventId: result.marketingRewardEventId,
+      getStartedTaskEventId: result.getStartedTaskEventId,
     };
   },
 );

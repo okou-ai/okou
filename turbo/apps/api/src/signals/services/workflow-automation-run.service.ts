@@ -292,7 +292,7 @@ interface PreparedWorkflowInputCommit {
   readonly timing: ApiDispatchTimingCollector;
 }
 
-function workflowRewardSource({ args, plan }: PreparedWorkflowInputCommit) {
+function workflowTaskSource({ args, plan }: PreparedWorkflowInputCommit) {
   const { automation } = args;
   return {
     orgId: automation.orgId,
@@ -344,7 +344,7 @@ function recordWorkflowInputCommitTiming({
 }
 
 interface WorkflowInputCommit extends ChatInputEnqueueCommit {
-  readonly marketingRewardEventId?: string | null;
+  readonly getStartedTaskEventId?: string | null;
 }
 
 const commitWorkflowInput$ = command(
@@ -399,7 +399,7 @@ const commitWorkflowInput$ = command(
         : undefined,
       queueStatement,
       replacement: replacementPlan,
-      rewardSource: workflowRewardSource(input),
+      rewardSource: workflowTaskSource(input),
     });
     let tickCount: number | undefined;
     const executionStartedAt = now();
@@ -416,7 +416,7 @@ const commitWorkflowInput$ = command(
         tickCount = row.tickCount;
         return {
           eventId: row.eventId,
-          marketingRewardEventId: row.marketingRewardEventId,
+          getStartedTaskEventId: row.getStartedTaskEventId,
         };
       })().finally(() => {
         recordWorkflowInputCommitTiming({
@@ -675,11 +675,11 @@ export const runWorkflowAutomationNow$ = command(
       };
       waitUntil(set(projectCommittedChatThreadSearch$, searchScope, signal));
 
-      if (enqueueCommit?.marketingRewardEventId) {
+      if (enqueueCommit?.getStartedTaskEventId) {
         waitUntil(
           set(
             refreshGetStartedTask$,
-            enqueueCommit.marketingRewardEventId,
+            enqueueCommit.getStartedTaskEventId,
             signal,
           ),
         );

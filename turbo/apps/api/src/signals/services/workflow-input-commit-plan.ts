@@ -1,4 +1,4 @@
-import { workflowRewardQueuedEventInsert } from "./workflow-reward-source-publication";
+import { workflowTaskQueuedEventInsert } from "./workflow-reward-source-publication";
 import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
 import { randomUUID } from "node:crypto";
 import { chatAutomationContext } from "@okouai/db/schema/chat-automation-context";
@@ -31,7 +31,7 @@ import { consumeRecurringWorkflowScheduleCtes } from "./workflow-schedule-queue.
 
 export const workflowInputCommitRowSchema = object({
   eventId: uuid(),
-  marketingRewardEventId: uuid().nullable(),
+  getStartedTaskEventId: uuid().nullable(),
   tickCount: number().int().nonnegative(),
   guard: number().int(),
 });
@@ -179,7 +179,7 @@ export function workflowInputCommitSql(args: {
     readonly statement: SQL;
     readonly eventScope: ModelEventScope;
   };
-  readonly rewardSource: Parameters<typeof workflowRewardQueuedEventInsert>[0];
+  readonly rewardSource: Parameters<typeof workflowTaskQueuedEventInsert>[0];
 }) {
   const { plan, source, currentTime } = args;
   const chatThreadId = plan.context.chatThreadId;
@@ -265,11 +265,11 @@ export function workflowInputCommitSql(args: {
   }
   ctes.push(sql`workflow_queued AS (${args.queueStatement})`);
   ctes.push(
-    sql`workflow_reward_source AS (${workflowRewardQueuedEventInsert(args.rewardSource, accepted)})`,
+    sql`workflow_task_source AS (${workflowTaskQueuedEventInsert(args.rewardSource, accepted)})`,
   );
   return sql`WITH ${sql.join(ctes, sql`, `)}
     SELECT (SELECT id FROM inserted) AS "eventId",
-      (SELECT id FROM workflow_reward_source) AS "marketingRewardEventId",
+      (SELECT id FROM workflow_task_source) AS "getStartedTaskEventId",
       ${args.replacePendingTicks ? sql`(SELECT count(*)::integer FROM workflow_pending_ticks)` : sql`0`} AS "tickCount",
       (CASE ${sql.join(guards, sql` `)} ELSE '0' END)::integer AS guard`;
 }

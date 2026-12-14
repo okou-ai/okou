@@ -29,7 +29,7 @@ import { boolean, literal, object, string } from "zod";
 import { nowDate } from "../../lib/time";
 import { zodDriverValueDecoder } from "../../lib/db-structured-result";
 import { env } from "../../lib/env";
-import { marketingRewardOAuthEventInsert } from "../services/marketing-reward-event-publication";
+import { getStartedTaskOAuthEventInsert } from "../services/get-started-event-publication";
 import { slackRewardWalletEntitlement } from "../services/slack-installation-reward";
 import {
   connectionTokenRows,
@@ -406,7 +406,7 @@ function feishuOAuthCredentials(
 export function feishuOAuthPublicationSql(
   input: FeishuOAuthPublicationInput,
   encrypted: EncryptedFeishuTokens | null,
-  marketingRewardEventId: string,
+  getStartedTaskEventId: string,
 ): SQL {
   const args = { ...input, at: nowDate() };
   const query = new QueryBuilder();
@@ -422,9 +422,9 @@ export function feishuOAuthPublicationSql(
       AND EXISTS (SELECT 1 FROM ${account.accepted}) AND (SELECT count(*) FROM ${credentials.custom}) >= 0 RETURNING id
   `);
   const sourceEvent = query.$with("reward_source_event", {}).as(
-    marketingRewardOAuthEventInsert(
+    getStartedTaskOAuthEventInsert(
       {
-        id: marketingRewardEventId,
+        id: getStartedTaskEventId,
         environment: env("ENV"),
         occurredAt: args.at.toISOString(),
         orgId: args.state.orgId,

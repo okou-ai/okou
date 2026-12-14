@@ -1,6 +1,6 @@
 import {
-  workflowRewardQueuedEventInsert,
-  workflowRewardSourceEventId,
+  workflowTaskQueuedEventInsert,
+  workflowTaskSourceEventId,
 } from "./workflow-reward-source-publication";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -1953,7 +1953,7 @@ function normalSendFinalWrites(
   if (args.getStartedWorkflowId) {
     writes.push({
       name: "normal_send_workflow_source",
-      statement: workflowRewardQueuedEventInsert(
+      statement: workflowTaskQueuedEventInsert(
         {
           orgId: args.orgId,
           userId: args.userId,
@@ -2254,8 +2254,8 @@ const appendNormalSendInput$ = command(
       syncThroughSeqId: row.seqId,
       enqueueCommit,
       publishedLease,
-      marketingRewardEventId: args.getStartedWorkflowId
-        ? workflowRewardSourceEventId("queued", row.id)
+      getStartedTaskEventId: args.getStartedWorkflowId
+        ? workflowTaskSourceEventId("queued", row.id)
         : null,
     };
   },
@@ -3150,7 +3150,7 @@ const publishPreparedNormalSend$ = command(
     );
     return {
       createdAt,
-      marketingRewardEventId: committed.marketingRewardEventId,
+      getStartedTaskEventId: committed.getStartedTaskEventId,
     };
   },
 );
@@ -3394,9 +3394,9 @@ export const sendNormalEvent$ = command(
     if (accepted) {
       args.onAcceptedDocument?.(publication.input.event.userMessage);
     }
-    if (accepted?.marketingRewardEventId) {
+    if (accepted?.getStartedTaskEventId) {
       waitUntil(
-        set(refreshGetStartedTask$, accepted.marketingRewardEventId, signal),
+        set(refreshGetStartedTask$, accepted.getStartedTaskEventId, signal),
       );
     }
     return settledNormalSendResponse(
