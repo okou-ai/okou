@@ -5257,6 +5257,7 @@
     "empty": "目前沒有遠端裝置。",
     "fair": "普通",
     "fast": "順暢",
+    "fileAccessWarning": "即使關閉檔案存取，執行指令仍可讀寫檔案。",
     "find": "搜尋裝置",
     "ios": "iOS",
     "lastSeen": "上次上線 {{time}}",

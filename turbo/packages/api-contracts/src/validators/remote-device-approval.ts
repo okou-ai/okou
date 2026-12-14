@@ -22,8 +22,13 @@ export const remoteDeviceApprovalSchema = object({
 
 export function readDirectoryItem({
   resourcePolicy,
-  ...device
+  unifiedAccess,
+  ...item
 }: RemoteDeviceWireItem): RemoteDeviceDirectoryItem {
+  // Only a pre-batch API requires the legacy Mac target. Remove that branch
+  // once no such API serves traffic or remains a rollback target.
+  const device =
+    unifiedAccess && !item.batchAccess ? { ...item, unifiedAccess } : item;
   if (!resourcePolicy || !device.services) {
     return device;
   }

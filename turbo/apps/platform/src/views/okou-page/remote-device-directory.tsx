@@ -1324,7 +1324,11 @@ function DeviceEntry({
   const { t } = useTranslation();
   const allowed = deviceAccessAllowed(device, time);
   const summary = device.services
-    ? serviceSummary(device.services, time, device.unifiedAccess)
+    ? serviceSummary(
+        device.services,
+        time,
+        device.batchAccess || device.unifiedAccess,
+      )
     : allowed
       ? device.accessExpiresAt
         ? remoteDeviceAccessUntilText(device.accessExpiresAt)

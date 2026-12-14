@@ -1037,7 +1037,7 @@ describe("Native Computer Use session authentication", () => {
     await expect(read()).resolves.toMatchObject({ accessAllowed: false });
   });
 
-  it("respects unified Mac denial on the installed iOS approval route", async () => {
+  it("protects custom Mac permissions from device-wide approvals on installed iOS", async () => {
     const owner = createBddApi(context).user({ orgRole: "org:admin" });
     signInDesktop(owner);
     const registered = await accept(
@@ -1054,6 +1054,35 @@ describe("Native Computer Use session authentication", () => {
       devices.setServiceAccess({
         headers: sessionHeaders,
         params: { deviceId },
+        body: { service: "fs", action: "ask" },
+      }),
+      [204],
+    );
+    await accept(devices.approveConnection(approval), [404]);
+    const ios = await accept(
+      devices.list({ headers: sessionHeaders, extraHeaders: installedIOS }),
+      [200],
+    );
+    expect(ios.body.devices).not.toContainEqual(
+      expect.objectContaining({ id: deviceId }),
+    );
+    const current = await accept(
+      devices.list({ headers: sessionHeaders }),
+      [200],
+    );
+    expect(current.body.devices).toContainEqual(
+      expect.objectContaining({
+        id: deviceId,
+        services: expect.arrayContaining([
+          expect.objectContaining({ service: "fs", action: "ask" }),
+          expect.objectContaining({ service: "exec", action: "allow" }),
+        ]),
+      }),
+    );
+    await accept(
+      devices.setServiceAccess({
+        headers: sessionHeaders,
+        params: { deviceId },
         body: { service: "mac", action: "deny" },
       }),
       [204],
@@ -1064,7 +1093,7 @@ describe("Native Computer Use session authentication", () => {
       list.body.devices.find((item) => {
         return item.id === deviceId;
       }),
-    ).toMatchObject({ accessAllowed: false, unifiedAccess: true });
+    ).toMatchObject({ accessAllowed: false, batchAccess: true });
   });
 
   it("shares an enrolled node without inheriting grants and waits for per-service relay revocation", async () => {

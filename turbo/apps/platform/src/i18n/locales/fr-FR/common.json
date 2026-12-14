@@ -5360,6 +5360,7 @@
     "empty": "Aucun appareil distant pour le moment.",
     "fair": "Moyen",
     "fast": "Bon",
+    "fileAccessWarning": "Même si l’accès aux fichiers est désactivé, les commandes peuvent toujours lire et écrire des fichiers.",
     "find": "Rechercher des appareils",
     "ios": "iOS",
     "lastSeen": "Dernière connexion {{time}}",

@@ -5257,6 +5257,7 @@
     "empty": "Belum ada perangkat jarak jauh.",
     "fair": "Sedang",
     "fast": "Lancar",
+    "fileAccessWarning": "Perintah tetap dapat membaca dan menulis file meski akses file dinonaktifkan.",
     "find": "Cari perangkat",
     "ios": "iOS",
     "lastSeen": "Terakhir aktif {{time}}",

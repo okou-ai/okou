@@ -5257,6 +5257,7 @@
     "empty": "아직 원격 기기가 없습니다.",
     "fair": "보통",
     "fast": "원활",
+    "fileAccessWarning": "파일 접근을 꺼도 명령어로 파일을 읽고 쓸 수 있습니다.",
     "find": "기기 검색",
     "ios": "iOS",
     "lastSeen": "마지막 접속 {{time}}",

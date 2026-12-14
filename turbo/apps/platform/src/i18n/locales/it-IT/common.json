@@ -5360,6 +5360,7 @@
     "empty": "Nessun dispositivo remoto.",
     "fair": "Discreto",
     "fast": "Buono",
+    "fileAccessWarning": "Anche se l’accesso ai file è disattivato, i comandi possono comunque leggere e scrivere file.",
     "find": "Cerca dispositivi",
     "ios": "iOS",
     "lastSeen": "Ultimo accesso {{time}}",

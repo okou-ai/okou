@@ -5287,6 +5287,7 @@
     "empty": "Noch keine Remote-Geräte.",
     "fair": "Mittel",
     "fast": "Gut",
+    "fileAccessWarning": "Auch bei deaktiviertem Dateizugriff können Befehle Dateien lesen und schreiben.",
     "find": "Geräte suchen",
     "ios": "iOS",
     "lastSeen": "Zuletzt gesehen {{time}}",

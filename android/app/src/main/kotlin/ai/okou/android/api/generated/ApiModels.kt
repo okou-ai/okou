@@ -18388,6 +18388,7 @@ data class RemoteDeviceDirectoryDevicesItem(
     val `ownerAccess`: Boolean? = null,
     val `supportsResources`: Boolean? = null,
     val `unifiedAccess`: Boolean? = null,
+    val `batchAccess`: Boolean? = null,
     val `services`: List<RemoteDeviceDirectoryDevicesItemServicesItem>? = null,
     val `resourcePolicy`: RemoteDeviceDirectoryDevicesItemResourcePolicy? = null,
 )
@@ -18417,6 +18418,7 @@ enum class SetRemoteDeviceServiceAccessRequestVariant1Service {
     @SerialName("forward") FORWARD,
     @SerialName("desktop") DESKTOP,
     @SerialName("resources") RESOURCES,
+    @SerialName("all") ALL,
     @SerialName("mac") MAC,
 }
 
@@ -18448,6 +18450,7 @@ enum class SetRemoteDeviceServiceAccessRequestVariant2Service {
     @SerialName("forward") FORWARD,
     @SerialName("desktop") DESKTOP,
     @SerialName("resources") RESOURCES,
+    @SerialName("all") ALL,
     @SerialName("mac") MAC,
 }
 
@@ -18469,6 +18472,7 @@ enum class SetRemoteDeviceServiceAccessRequestVariant3Service {
     @SerialName("forward") FORWARD,
     @SerialName("desktop") DESKTOP,
     @SerialName("resources") RESOURCES,
+    @SerialName("all") ALL,
     @SerialName("mac") MAC,
 }
 
@@ -18490,6 +18494,7 @@ enum class SetRemoteDeviceServiceAccessRequestVariant4Service {
     @SerialName("forward") FORWARD,
     @SerialName("desktop") DESKTOP,
     @SerialName("resources") RESOURCES,
+    @SerialName("all") ALL,
     @SerialName("mac") MAC,
 }
 
