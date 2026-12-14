@@ -10,7 +10,6 @@ import ai.okou.android.rememberReducedMotion
 import ai.okou.android.rememberSystemAnimationScale
 import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
-import ai.okou.android.state.rememberImageViewerExpanded
 import android.graphics.Bitmap
 import androidx.annotation.OptIn
 import androidx.annotation.StringRes
@@ -72,87 +71,6 @@ import java.io.File
 import okhttp3.HttpUrl
 
 private val VideoControlsBarHeight = 72.dp
-
-@Composable
-internal fun ArtifactVideoViewer(
-    preview: ArtifactPreviewState,
-    model: ArtifactCatalogModel,
-    wide: Boolean,
-    @StringRes backLabel: Int,
-    onBack: () -> Unit,
-    saveEnabled: Boolean,
-    onSave: (() -> Unit)?,
-    saveResult: ArtifactSaveResult?,
-    onShare: (() -> Unit)?,
-    sharing: Boolean,
-    shareSnackbar: SnackbarHostState,
-    links: ArtifactLinkActions?,
-    onSource: (() -> Unit)?,
-    restoreSourceFocus: Boolean,
-    onSourceFocusRestored: () -> Unit,
-    scopeTitle: String?,
-    startupLoading: Boolean? = null,
-    startupBackFocus: ArtifactPreviewBackFocus? = null,
-    onRenewMediaAccess: (suspend () -> HttpUrl?)? = null,
-) {
-    var expanded by rememberImageViewerExpanded()
-    val opened = rememberArtifactMediaOpened()
-    val position = rememberArtifactMediaPosition()
-    val animationScale = rememberSystemAnimationScale()
-    ImageViewerSurface(
-        wide,
-        expanded,
-        { expanded = it },
-        onBack,
-        toolbar = { fullWindow, toggle ->
-            ImageViewerToolbar(
-                backLabel,
-                onBack,
-                wide,
-                fullWindow,
-                toggle,
-                saveEnabled,
-                onSave,
-                onShare,
-                onSource,
-                links,
-                restoreSourceFocus,
-                onSourceFocusRestored,
-                scopeTitle = scopeTitle,
-                imageActions = false,
-                wideDetailInset = false,
-                startupBackFocus = startupBackFocus,
-            )
-        },
-    ) { modifier ->
-        VideoViewerPage(
-            preview = preview,
-            model = model,
-            description = preview.item?.title,
-            modifier = modifier,
-            active = true,
-            paging = false,
-            autoPlay = false,
-            animationScale = animationScale,
-            preserveEntryFocus = { restoreSourceFocus || startupBackFocus?.isFocused == true },
-            onViewportFocusRestored =
-                onSourceFocusRestored.takeIf {
-                    restoreSourceFocus &&
-                        preview.hasReadResult &&
-                        onSave == null &&
-                        onSource == null &&
-                        links == null
-                },
-            playerOpened = opened,
-            playbackPosition = position,
-            saveResult = saveResult,
-            shareSnackbar = shareSnackbar,
-            sharing = sharing,
-            startupLoading = startupLoading,
-            onRenewMediaAccess = onRenewMediaAccess,
-        )
-    }
-}
 
 @OptIn(UnstableApi::class)
 @Composable

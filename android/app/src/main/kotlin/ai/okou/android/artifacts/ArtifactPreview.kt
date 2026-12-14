@@ -11,10 +11,8 @@ import ai.okou.android.R
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationTextAction
-import ai.okou.android.openInSystemBrowser
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberLocalActivityDates
-import ai.okou.android.state.rememberArtifactBrowserFocusReturn
 import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
 import ai.okou.android.state.rememberArtifactPageHolder
@@ -85,8 +83,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
 import java.io.File
 import okhttp3.HttpUrl
 
@@ -121,37 +117,36 @@ internal fun ArtifactPreview(
     val context = LocalContext.current
     val sourceFocus = remember { FocusRequester() }
     val titleFocus = remember { FocusRequester() }
-    val browserFocus = remember { FocusRequester() }
-    var restoreBrowserFocus by rememberArtifactBrowserFocusReturn()
-    var browserReturned by remember { mutableStateOf(false) }
-    var browserFocused by remember { mutableStateOf(false) }
+    val browserFocusRequester = remember { FocusRequester() }
     val browserUrl = preview?.info?.browserUrl.takeUnless { preview?.problem.isImageUnavailable }
     val browserActionAvailable by rememberUpdatedState(browserUrl != null)
     val website = preview?.item?.kind == ArtifactKind.Website
     val focusActive = active && LocalDestinationInteractive.current
+    val browserFocus =
+        rememberArtifactBrowserFocusController(
+            enabled = true,
+            hasBrowserUrl = browserUrl != null,
+            observeLifecycle = focusActive,
+        )
     LaunchedWhenInteractive(active, source?.id, restoreSourceFocus) {
         if (active && source != null && restoreSourceFocus && sourceFocus.requestFocus()) {
             onSourceFocusRestored()
         }
     }
-    if (focusActive && (browserUrl != null || restoreBrowserFocus)) {
-        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { browserReturned = restoreBrowserFocus }
-        LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { browserReturned = false }
-    }
     val returnToTitle =
-        website && preview.problem.isImageUnavailable && (browserReturned || browserFocused)
-    LaunchedWhenInteractive(active, browserUrl, browserReturned, returnToTitle) {
+        browserFocus.shouldFallbackFocus(
+            eligible = website,
+            hasAction = browserUrl != null,
+            readSettled = preview?.problem.isImageUnavailable == true,
+            unavailable = preview?.problem.isImageUnavailable == true,
+        )
+    val returnToBrowserAction = browserFocus.shouldRestoreActionFocus(browserUrl != null)
+    LaunchedWhenInteractive(active, browserUrl, returnToBrowserAction, returnToTitle) {
         if (!active) return@LaunchedWhenInteractive
-        val restored =
-            when {
-                returnToTitle -> titleFocus.requestFocus()
-                browserReturned && browserUrl != null -> browserFocus.requestFocus()
-                else -> false
-            }
-        if (restored) {
-            browserReturned = false
-            restoreBrowserFocus = false
-            if (returnToTitle) browserFocused = false
+        when {
+            returnToTitle -> if (titleFocus.requestFocus()) browserFocus.onFallbackFocusRestored()
+            returnToBrowserAction ->
+                if (browserFocusRequester.requestFocus()) browserFocus.onActionFocusRestored()
         }
     }
     // Keep a saved offset until the page has a reading range again.
@@ -246,21 +241,17 @@ internal fun ArtifactPreview(
                     R.string.artifact_open_website,
                     R.drawable.ic_open_in_new,
                     modifier =
-                        Modifier.focusRequester(browserFocus)
+                        Modifier.focusRequester(browserFocusRequester)
                             .onFocusChanged {
-                                // Losing the node on access loss still requires a focus handoff.
-                                if (it.hasFocus || browserActionAvailable)
-                                    browserFocused = it.hasFocus
+                                browserFocus.onActionFocusChanged(
+                                    it.hasFocus,
+                                    browserActionAvailable,
+                                )
                             }
                             .focusProperties { canFocus = active },
                 ) {
                     if (!active) return@ArtifactAction
-                    browserReturned = false
-                    restoreBrowserFocus = true
-                    if (!openInSystemBrowser(context, browserUrl)) {
-                        restoreBrowserFocus = false
-                        onBrowserLaunchFailure?.invoke()
-                    }
+                    browserFocus.launch(context, browserUrl, onBrowserLaunchFailure)
                 }
             }
             if (sharing) PreviewFeedback(R.string.artifact_share_preparing)

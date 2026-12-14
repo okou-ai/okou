@@ -7,6 +7,7 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.WorkspaceTwoPaneLayout
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.state.ArtifactPageState
 import android.content.Intent
@@ -16,8 +17,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +48,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.width
 import androidx.core.view.allViews
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
@@ -64,6 +68,7 @@ import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -208,13 +213,21 @@ class ArtifactPresentationAndAvatarTest {
             lifecycle = remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
             CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
                 OkouTheme(false) {
-                    ArtifactPresentationViewer(
+                    ArtifactStandalonePreviewSurface(
                         preview = previewState.value,
+                        viewportPreview = previewState.value,
+                        mode = ArtifactPreviewMode.Presentation,
                         wide = false,
                         backLabel = R.string.artifact_return_list,
                         onBack = {},
+                        saveEnabled = false,
+                        onSave = null,
+                        saveResult = null,
+                        onShare = null,
+                        sharing = false,
                         shareSnackbar = remember { SnackbarHostState() },
                         links = null,
+                        source = null,
                         onSource = null,
                         restoreSourceFocus = false,
                         onSourceFocusRestored = {},
@@ -265,7 +278,10 @@ class ArtifactPresentationAndAvatarTest {
     @Test
     fun fileBackedPptxPresentationIsNotTreatedAsHostedSite() {
         val pptxType = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-        val item = ArtifactItem("pptx-1", "Board slides.pptx", ArtifactKind.Presentation, null)
+        val item = ArtifactItem("pptx-1", "Board slides.pptx", ArtifactKind.PresentationFile, null)
+        assertEquals(R.string.artifact_presentation, item.kind.label())
+        assertEquals(R.drawable.ic_slideshow, item.kind.icon())
+        assertEquals(ArtifactPreviewMode.Standard, item.kind.previewMode())
         val fileInfo =
             ArtifactInfo(
                 item,
@@ -294,17 +310,21 @@ class ArtifactPresentationAndAvatarTest {
             )
         for (source in linkIds) {
             val fileItem =
-                ArtifactItem(source, "Board slides.pptx", ArtifactKind.Presentation, null)
+                ArtifactItem(source, "Board slides.pptx", ArtifactKind.PresentationFile, null)
             val entry = ArtifactPreviewEntry(source, fileItem.title, item = fileItem)
             assertFalse(entry.isHostedPresentation)
             assertFalse(entry.isImage)
+            assertEquals(ArtifactPreviewMode.Standard, entry.previewMode)
             assertFalse(ArtifactPreviewState(source, fileItem).isHosted)
         }
 
         val hostedId = "10000000-1000-4000-8000-000000000088"
         val hostedItem = ArtifactItem(hostedId, "Quarterly deck", ArtifactKind.Presentation, null)
         val hostedEntry = ArtifactPreviewEntry(hostedId, hostedItem.title, item = hostedItem)
+        assertEquals(R.string.artifact_presentation, hostedItem.kind.label())
+        assertEquals(R.drawable.ic_slideshow, hostedItem.kind.icon())
         assertTrue(hostedEntry.isHostedPresentation)
+        assertEquals(ArtifactPreviewMode.Presentation, hostedEntry.previewMode)
         assertTrue(ArtifactPreviewState(hostedId, hostedItem).isHosted)
     }
 
@@ -351,8 +371,10 @@ class ArtifactPresentationAndAvatarTest {
             }
 
             val info = runBlocking { api.service.artifacts.info(pptxId) }
-            assertEquals(ArtifactKind.Presentation, info.item.kind)
-            assertTrue(info.item.fileBacked)
+            assertEquals(ArtifactKind.PresentationFile, info.item.kind)
+            assertEquals(R.string.artifact_presentation, info.item.kind.label())
+            assertEquals(R.drawable.ic_slideshow, info.item.kind.icon())
+            assertEquals(ArtifactPreviewMode.Standard, info.item.kind.previewMode())
             assertFalse(ArtifactPreviewState(pptxId, info.item, info = info).isHosted)
             val denied = ArtifactPreviewState(pptxId, info.item, problem = ArtifactProblem.Denied)
             assertFalse(denied.isHosted)
@@ -404,10 +426,9 @@ class ArtifactPresentationAndAvatarTest {
                     }
                 }
                 val loaded = checkNotNull(model.observePreview(pptxId).value)
-                assertEquals(ArtifactKind.Presentation, loaded.item?.kind)
-                assertTrue(loaded.item?.fileBacked == true)
+                assertEquals(ArtifactKind.PresentationFile, loaded.item?.kind)
                 assertFalse(loaded.isHosted)
-                assertFalse(model.knownHostedPresentation(pptxId))
+                assertEquals(ArtifactKind.PresentationFile, model.knownArtifactKind(pptxId))
                 compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
 
                 revokeDetail = true
@@ -421,11 +442,10 @@ class ArtifactPresentationAndAvatarTest {
                     }
                 }
                 val revoked = checkNotNull(model.observePreview(pptxId).value)
-                assertEquals(ArtifactKind.Presentation, revoked.item?.kind)
-                assertTrue(revoked.item?.fileBacked == true)
+                assertEquals(ArtifactKind.PresentationFile, revoked.item?.kind)
                 assertNull(revoked.info)
                 assertFalse(revoked.isHosted)
-                assertFalse(model.knownHostedPresentation(pptxId))
+                assertEquals(ArtifactKind.PresentationFile, model.knownArtifactKind(pptxId))
                 compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
             } finally {
                 compose.runOnUiThread { viewModels.clear() }
@@ -918,13 +938,21 @@ class ArtifactPresentationAndAvatarTest {
                 lifecycle = remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
                 CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
                     OkouTheme(false) {
-                        ArtifactPresentationViewer(
+                        ArtifactStandalonePreviewSurface(
                             preview = previewState.value,
+                            viewportPreview = previewState.value,
+                            mode = ArtifactPreviewMode.Presentation,
                             wide = false,
                             backLabel = R.string.artifact_return_list,
                             onBack = {},
+                            saveEnabled = false,
+                            onSave = null,
+                            saveResult = null,
+                            onShare = null,
+                            sharing = false,
                             shareSnackbar = remember { SnackbarHostState() },
                             links = null,
+                            source = null,
                             onSource = null,
                             restoreSourceFocus = false,
                             onSourceFocusRestored = {},
@@ -968,6 +996,7 @@ class ArtifactPresentationAndAvatarTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
     fun standaloneWidePresentationPreservesWebScrollAcrossExpandAndCollapse() {
         val item = ArtifactItem("slides-wide", "Quarterly deck", ArtifactKind.Presentation, null)
         val siteUrl = "https://slides.okou.app/deck".toHttpUrl()
@@ -983,23 +1012,44 @@ class ArtifactPresentationAndAvatarTest {
             val lifecycle = remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
             CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
                 OkouTheme(false) {
-                    ArtifactPresentationViewer(
-                        preview = ready,
-                        wide = true,
-                        backLabel = R.string.artifact_return_list,
-                        onBack = {},
-                        shareSnackbar = remember { SnackbarHostState() },
-                        links = null,
-                        onSource = null,
-                        restoreSourceFocus = false,
-                        onSourceFocusRestored = {},
-                        onBrowserLaunchFailure = null,
-                        scopeTitle = "Presentations",
+                    WorkspaceTwoPaneLayout(
+                        listWidth = 360,
+                        showList = true,
+                        showDetail = true,
+                        animateNavigation = false,
+                        list = { modifier -> Box(modifier) { Text("Artifacts list") } },
+                        detail = { modifier ->
+                            Box(modifier) {
+                                ArtifactStandalonePreviewSurface(
+                                    preview = ready,
+                                    viewportPreview = ready,
+                                    mode = ArtifactPreviewMode.Presentation,
+                                    wide = true,
+                                    backLabel = R.string.artifact_return_list,
+                                    onBack = {},
+                                    saveEnabled = false,
+                                    onSave = null,
+                                    saveResult = null,
+                                    onShare = null,
+                                    sharing = false,
+                                    shareSnackbar = remember { SnackbarHostState() },
+                                    links = null,
+                                    source = null,
+                                    onSource = null,
+                                    restoreSourceFocus = false,
+                                    onSourceFocusRestored = {},
+                                    onBrowserLaunchFailure = null,
+                                    scopeTitle = "Presentations",
+                                )
+                            }
+                        },
                     )
                 }
             }
         }
         compose.waitUntil(5_000) { activeWebView() != null }
+        val preview = compose.onNodeWithTag("artifact_preview")
+        val paneWidth = preview.getUnclippedBoundsInRoot().width
         val initialView = checkNotNull(activeWebView())
         compose.runOnIdle {
             initialView.webViewClient.onPageCommitVisible(initialView, siteUrl.toString())
@@ -1009,22 +1059,22 @@ class ArtifactPresentationAndAvatarTest {
         }
 
         compose.onNodeWithContentDescription("Expand preview").performClick()
-        compose.waitUntil(5_000) { activeWebView()?.let { it !== initialView } == true }
-        val expandedView = checkNotNull(activeWebView())
+        compose.onNodeWithContentDescription("Collapse preview").assertIsDisplayed()
+        assertTrue(preview.getUnclippedBoundsInRoot().width > paneWidth)
         compose.runOnIdle {
-            expandedView.webViewClient.onPageCommitVisible(expandedView, siteUrl.toString())
-            expandedView.webViewClient.onPageFinished(expandedView, siteUrl.toString())
+            val expandedView = checkNotNull(activeWebView())
+            assertSame(initialView, expandedView)
             assertEquals(120, expandedView.scrollY)
             expandedView.scrollTo(0, 240)
             assertEquals(240, expandedView.scrollY)
         }
 
         compose.onNodeWithContentDescription("Collapse preview").performClick()
-        compose.waitUntil(5_000) { activeWebView()?.let { it !== expandedView } == true }
-        val collapsedView = checkNotNull(activeWebView())
+        compose.onNodeWithContentDescription("Expand preview").assertIsDisplayed()
+        assertEquals(paneWidth, preview.getUnclippedBoundsInRoot().width)
         compose.runOnIdle {
-            collapsedView.webViewClient.onPageCommitVisible(collapsedView, siteUrl.toString())
-            collapsedView.webViewClient.onPageFinished(collapsedView, siteUrl.toString())
+            val collapsedView = checkNotNull(activeWebView())
+            assertSame(initialView, collapsedView)
             assertEquals(240, collapsedView.scrollY)
         }
     }
@@ -1100,26 +1150,20 @@ class ArtifactPresentationAndAvatarTest {
                 }
 
                 compose.onNodeWithContentDescription("Expand preview").performClick()
-                compose.waitUntil(5_000) { activeWebView()?.let { it !== initialView } == true }
-                val expandedView = checkNotNull(activeWebView())
-                val expandedUrl =
-                    checkNotNull(compose.runOnIdle { shadowOf(expandedView).lastLoadedUrl })
+                compose.onNodeWithContentDescription("Collapse preview").assertIsDisplayed()
                 compose.runOnIdle {
-                    expandedView.webViewClient.onPageCommitVisible(expandedView, expandedUrl)
-                    expandedView.webViewClient.onPageFinished(expandedView, expandedUrl)
+                    val expandedView = checkNotNull(activeWebView())
+                    assertSame(initialView, expandedView)
                     assertEquals(120, expandedView.scrollY)
                     expandedView.scrollTo(0, 240)
                     assertEquals(240, expandedView.scrollY)
                 }
 
                 compose.onNodeWithContentDescription("Collapse preview").performClick()
-                compose.waitUntil(5_000) { activeWebView()?.let { it !== expandedView } == true }
-                val collapsedView = checkNotNull(activeWebView())
-                val collapsedUrl =
-                    checkNotNull(compose.runOnIdle { shadowOf(collapsedView).lastLoadedUrl })
+                compose.onNodeWithContentDescription("Expand preview").assertIsDisplayed()
                 compose.runOnIdle {
-                    collapsedView.webViewClient.onPageCommitVisible(collapsedView, collapsedUrl)
-                    collapsedView.webViewClient.onPageFinished(collapsedView, collapsedUrl)
+                    val collapsedView = checkNotNull(activeWebView())
+                    assertSame(initialView, collapsedView)
                     assertEquals(240, collapsedView.scrollY)
                 }
             }

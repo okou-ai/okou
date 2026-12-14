@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.artifacts.ArtifactContent
 import ai.okou.android.artifacts.ArtifactDetailPane
+import ai.okou.android.artifacts.ArtifactPreviewMode
 import ai.okou.android.artifacts.rememberArtifactSaveLauncher
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.state.rememberArtifactPageState
@@ -216,7 +217,7 @@ class ColdStartArtifactPreviewTest {
                         SearchArtifactPreviewHost(
                             model = model,
                             searchArtifactId = fixture.image.id,
-                            searchArtifactIsImage = true,
+                            openingMode = ArtifactPreviewMode.Image,
                         )
                     }
                 }
@@ -360,7 +361,7 @@ class ColdStartArtifactPreviewTest {
                         SearchArtifactPreviewHost(
                             model = model,
                             searchArtifactId = fixture.video.id,
-                            searchArtifactIsVideo = true,
+                            openingMode = ArtifactPreviewMode.Video,
                         )
                     }
                 }
@@ -411,7 +412,7 @@ class ColdStartArtifactPreviewTest {
                         SearchArtifactPreviewHost(
                             model = model,
                             searchArtifactId = fixture.slides.id,
-                            searchArtifactIsPresentation = true,
+                            openingMode = ArtifactPreviewMode.Presentation,
                         )
                     }
                 }
@@ -472,9 +473,7 @@ class ColdStartArtifactPreviewTest {
     private fun SearchArtifactPreviewHost(
         model: ArtifactCatalogModel?,
         searchArtifactId: String,
-        searchArtifactIsImage: Boolean = false,
-        searchArtifactIsVideo: Boolean = false,
-        searchArtifactIsPresentation: Boolean = false,
+        openingMode: ArtifactPreviewMode = ArtifactPreviewMode.Standard,
         onClose: () -> Unit = {},
         startupRecovery: (@androidx.compose.runtime.Composable () -> Unit)? = null,
     ) {
@@ -489,9 +488,7 @@ class ColdStartArtifactPreviewTest {
             page = page,
             selectedId = searchArtifactId,
             fromAllSearch = true,
-            openingIsImage = searchArtifactIsImage,
-            openingIsVideo = searchArtifactIsVideo,
-            openingIsPresentation = searchArtifactIsPresentation,
+            openingMode = openingMode,
             wide = false,
             saveLauncher = saveLauncher,
             threads = emptyList(),

@@ -3,11 +3,13 @@ package ai.okou.android
 import ai.okou.android.artifacts.artifactPreviewTransition
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,16 +28,28 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -223,6 +237,7 @@ internal fun WorkspaceTwoPaneLayout(
             it.onBack,
         )
     }
+    val expandHost = remember { WideDetailExpandHost() }
     val listPane = remember {
         movableContentOf<@Composable (Modifier) -> Unit> { it(Modifier.fillMaxSize()) }
     }
@@ -252,6 +267,8 @@ internal fun WorkspaceTwoPaneLayout(
         val active = page.pane == pane
         val listContent = retainLivePageContent(active, list)
         val detailContent = retainLivePageContent(active, detail)
+        val detailExpanded =
+            active && listWidth != null && page.pane.start && page.showDetail && expandHost.expanded
         Box(Modifier.fillMaxSize()) {
             if (page.pane == WorkspacePane.ExpandedCode && expandedCodeContent != null) {
                 expandedCodeContent(Modifier.fillMaxSize())
@@ -260,8 +277,36 @@ internal fun WorkspaceTwoPaneLayout(
                     val bounds =
                         if (listWidth == null) Modifier.fillMaxSize()
                         else Modifier.width((listWidth - 1).dp).fillMaxHeight()
-                    Box(bounds.align(Alignment.CenterStart)) { listPane(listContent) }
-                    if (listWidth != null) {
+                    val listFocus = LocalFocusManager.current
+                    val listFocusPresence = remember { WideListFocusPresence() }
+                    LaunchedEffect(detailExpanded) {
+                        if (detailExpanded && listFocusPresence.hasFocus) {
+                            listFocus.clearFocus(force = true)
+                        }
+                    }
+                    val listModifier =
+                        bounds
+                            .align(Alignment.CenterStart)
+                            .then(
+                                if (detailExpanded) {
+                                    Modifier.clearAndSetSemantics { hideFromAccessibility() }
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .onFocusChanged { listFocusPresence.hasFocus = it.hasFocus }
+                            .focusProperties {
+                                canFocus = false
+                                if (detailExpanded) onEnter = { cancelFocusChange() }
+                            }
+                            .focusGroup()
+                    Box(listModifier) {
+                        listPane(listContent)
+                        if (detailExpanded) {
+                            Spacer(Modifier.matchParentSize().then(WidePaneHitTarget))
+                        }
+                    }
+                    if (listWidth != null && !detailExpanded) {
                         VerticalDivider(
                             modifier =
                                 Modifier.align(Alignment.CenterStart)
@@ -271,21 +316,48 @@ internal fun WorkspaceTwoPaneLayout(
                     }
                 }
                 if (page.showDetail) {
-                    Box(
+                    val detailModifier =
                         Modifier.fillMaxSize()
                             .padding(
                                 start =
-                                    if (page.pane.start && listWidth != null) listWidth.dp
-                                    else 0.dp,
-                            ),
-                    ) {
-                        detailPane(detailContent)
+                                    if (page.pane.start && listWidth != null && !detailExpanded) {
+                                        listWidth.dp
+                                    } else {
+                                        0.dp
+                                    },
+                            )
+                            .then(if (detailExpanded) WidePaneHitTarget else Modifier)
+                    Box(detailModifier) {
+                        CompositionLocalProvider(LocalWideDetailExpandHost provides expandHost) {
+                            detailPane(detailContent)
+                        }
                     }
                 }
             }
         }
     }
 }
+
+internal class WideDetailExpandHost {
+    private var activeTokens by mutableStateOf<Set<Any>>(emptySet())
+
+    val expanded: Boolean
+        get() = activeTokens.isNotEmpty()
+
+    fun acquire(): Any = Any().also { token -> activeTokens = activeTokens + token }
+
+    fun release(token: Any) {
+        if (token in activeTokens) activeTokens = activeTokens - token
+    }
+}
+
+internal val LocalWideDetailExpandHost = compositionLocalOf<WideDetailExpandHost?> { null }
+
+private class WideListFocusPresence {
+    var hasFocus = false
+}
+
+private val WidePaneHitTarget = Modifier.pointerInput(Unit) {}
 
 internal enum class WorkspacePane(val start: Boolean) {
     Start(true),

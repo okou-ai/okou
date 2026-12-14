@@ -400,15 +400,11 @@ private fun DocumentCodePage(
     back: () -> Unit,
 ) {
     var expanded by rememberImageViewerExpanded(initiallyExpanded)
-    // The expanded viewer has its own Dialog composition. Keep the reader above both windows.
     val state = rememberFullCodePageState()
     ImageViewerSurface(
         wide,
         expanded,
-        {
-            state.beforeMove()
-            expanded = it
-        },
+        { expanded = it },
         back,
         toolbar = { _, _ -> },
     ) { modifier ->

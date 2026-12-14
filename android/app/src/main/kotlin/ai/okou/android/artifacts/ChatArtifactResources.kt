@@ -66,8 +66,10 @@ internal fun ChatArtifactLinkPreview(
     onSource: ((ConversationLink.Chat) -> Unit)? = null,
     handleSystemBack: Boolean = true,
 ) {
-    val initialKind = remember(model, link, threadId) { model.knownArtifactKind(link, threadId) }
-    val initialHostedPresentation = remember(model, link) { model.knownHostedPresentation(link) }
+    val initialMode =
+        remember(model, link, threadId) {
+            model.knownArtifactKind(link, threadId)?.previewMode() ?: ArtifactPreviewMode.Standard
+        }
     val page = rememberArtifactPageState { id ->
         model.observePreview(id).value?.info?.item?.kind
     }
@@ -89,10 +91,7 @@ internal fun ChatArtifactLinkPreview(
             backLabel = R.string.back,
             threads = threads,
             onSource = onSource,
-            openingIsImage = initialKind == ArtifactKind.Image,
-            openingIsVideo = initialKind?.isVideoKind == true,
-            openingIsPdf = initialKind == ArtifactKind.Pdf,
-            openingIsPresentation = initialHostedPresentation,
+            openingMode = initialMode,
         )
     }
 }
@@ -198,10 +197,10 @@ internal fun ChatArtifactResources(
             selected != null ->
                 ResourcesPage.Preview(
                     selected,
-                    opensImage = opening?.isImage ?: (gallery?.opensImage == true),
-                    opensVideo = opening?.isVideo == true,
-                    opensPdf = opening?.isPdf == true,
-                    opensPresentation = opening?.isPresentation == true,
+                    openingMode =
+                        opening?.mode
+                            ?: if (gallery?.opensImage == true) ArtifactPreviewMode.Image
+                            else ArtifactPreviewMode.Standard,
                 )
             else -> ResourcesPage.List
         }
@@ -220,9 +219,15 @@ internal fun ChatArtifactResources(
         transition = { from, to ->
             when {
                 from == ResourcesPage.List && to is ResourcesPage.Preview ->
-                    artifactPreviewTransition(WorkspacePageDirection.Push, to.opensImage)
+                    artifactPreviewTransition(
+                        WorkspacePageDirection.Push,
+                        to.openingMode == ArtifactPreviewMode.Image,
+                    )
                 from is ResourcesPage.Preview && to == ResourcesPage.List ->
-                    artifactPreviewTransition(WorkspacePageDirection.Pop, from.opensImage)
+                    artifactPreviewTransition(
+                        WorkspacePageDirection.Pop,
+                        from.openingMode == ArtifactPreviewMode.Image,
+                    )
                 else -> null
             }
         },
@@ -248,10 +253,7 @@ internal fun ChatArtifactResources(
                     threads = threads,
                     onSource = onSource,
                     scopeTitle = stringResource(R.string.chat_resources),
-                    openingIsImage = entry.opensImage,
-                    openingIsVideo = entry.opensVideo,
-                    openingIsPdf = entry.opensPdf,
-                    openingIsPresentation = entry.opensPresentation,
+                    openingMode = entry.openingMode,
                 )
             ResourcesPage.List ->
                 ChatResourcesList(
@@ -279,10 +281,7 @@ private sealed interface ResourcesPage {
 
     data class Preview(
         val id: String,
-        val opensImage: Boolean,
-        val opensVideo: Boolean = false,
-        val opensPdf: Boolean = false,
-        val opensPresentation: Boolean = false,
+        val openingMode: ArtifactPreviewMode = ArtifactPreviewMode.Standard,
     ) : ResourcesPage
 
     data class Unavailable(val failure: ArtifactCatalogFailure) : ResourcesPage
@@ -650,14 +649,7 @@ private fun ChatResourcesList(
                         recordOpeningRow(item.id)
                         val visit = artifacts.artifactVisit(item.id, query, result?.nextCursor)
                         model.showArtifactVisit(visit)
-                        page.catalogOpening =
-                            ArtifactCatalogOpening(
-                                query,
-                                item.kind == ArtifactKind.Image,
-                                item.kind.isVideoKind,
-                                item.kind == ArtifactKind.Pdf,
-                                !item.fileBacked && item.kind == ArtifactKind.Presentation,
-                            )
+                        page.catalogOpening = ArtifactCatalogOpening(query, item.kind.previewMode())
                         page.selectedId = item.id
                         page.restoreSourceArtifactId = null
                         model.select(item.id, item, sourceChatId = threadId)

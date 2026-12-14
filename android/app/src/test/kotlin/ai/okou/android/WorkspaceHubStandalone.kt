@@ -2,10 +2,10 @@ package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.artifacts.ArtifactDetailPane
-import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewEdge
+import ai.okou.android.artifacts.ArtifactPreviewMode
 import ai.okou.android.artifacts.ArtifactQuery
-import ai.okou.android.artifacts.isVideoKind
+import ai.okou.android.artifacts.previewMode
 import ai.okou.android.artifacts.rememberArtifactSaveLauncher
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ConversationLink
@@ -73,8 +73,7 @@ internal fun WorkspaceHubStandalone(
     workflows: WorkflowModel? = null,
     connectors: ConnectorModel? = null,
     initialArtifactId: String? = null,
-    initialArtifactIsImage: Boolean = false,
-    initialArtifactIsVideo: Boolean = false,
+    initialArtifactMode: ArtifactPreviewMode = ArtifactPreviewMode.Standard,
     initialWorkflowId: String? = null,
     initialConnectorSlug: String? = null,
     actionsEnabled: Boolean = true,
@@ -511,13 +510,7 @@ internal fun WorkspaceHubStandalone(
                                 DirectoryOpeningRow(it.index, it.offset)
                             }
                             artifactPage.catalogOpening =
-                                ArtifactCatalogOpening(
-                                    artifactsQuery,
-                                    item.kind == ArtifactKind.Image,
-                                    item.kind.isVideoKind,
-                                    item.kind == ArtifactKind.Pdf,
-                                    !item.fileBacked && item.kind == ArtifactKind.Presentation,
-                                )
+                                ArtifactCatalogOpening(artifactsQuery, item.kind.previewMode())
                             if (!wide || inputMode.inputMode != InputMode.Keyboard)
                                 focus.clearFocus()
                             keyboard?.hide()
@@ -665,15 +658,11 @@ internal fun WorkspaceHubStandalone(
                                 page = artifactPage,
                                 selectedId = selectedId,
                                 fromAllSearch = initialArtifactId != null,
-                                openingIsImage =
-                                    if (initialArtifactId != null) initialArtifactIsImage
-                                    else artifactPage.catalogOpening?.isImage == true,
-                                openingIsVideo =
-                                    if (initialArtifactId != null) initialArtifactIsVideo
-                                    else artifactPage.catalogOpening?.isVideo == true,
-                                openingIsPdf = artifactPage.catalogOpening?.isPdf == true,
-                                openingIsPresentation =
-                                    artifactPage.catalogOpening?.isPresentation == true,
+                                openingMode =
+                                    if (initialArtifactId != null) initialArtifactMode
+                                    else
+                                        artifactPage.catalogOpening?.mode
+                                            ?: ArtifactPreviewMode.Standard,
                                 wide = wide,
                                 saveLauncher = artifactSaveLauncher,
                                 threads = emptyList(),

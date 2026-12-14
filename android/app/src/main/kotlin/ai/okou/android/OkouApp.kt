@@ -4,6 +4,7 @@ import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.artifacts.ArtifactDetailPane
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewEdge
+import ai.okou.android.artifacts.ArtifactPreviewMode
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactVisibilityLifecycle
@@ -12,7 +13,7 @@ import ai.okou.android.artifacts.ChatArtifactResources
 import ai.okou.android.artifacts.ChatArtifactSequence
 import ai.okou.android.artifacts.attachmentPreviewId
 import ai.okou.android.artifacts.chatAttachment
-import ai.okou.android.artifacts.isVideoKind
+import ai.okou.android.artifacts.previewMode
 import ai.okou.android.artifacts.rememberArtifactSaveLauncher
 import ai.okou.android.chat.AssistantRecoveryModel
 import ai.okou.android.chat.AssistantRecoveryPanel
@@ -1402,10 +1403,7 @@ internal fun OkouApp(
                 artifacts =
                     ArtifactsDestination(
                         searchResultId = searchResultId,
-                        searchResultIsImage = searchEntry?.isImage == true,
-                        searchResultIsVideo = searchEntry?.isVideo == true,
-                        searchResultIsPdf = searchEntry?.isPdf == true,
-                        searchResultIsPresentation = searchEntry?.isHostedPresentation == true,
+                        searchResultMode = searchEntry?.previewMode ?: ArtifactPreviewMode.Standard,
                     ),
             )
     }
@@ -3284,22 +3282,12 @@ internal fun OkouApp(
     val displayedWorkflowRoute = workflowRoute
     val detailArtifactFromAllSearch = navigation.artifacts?.searchResultId != null
     val detailHubArtifactId = navigation.artifacts?.searchResultId ?: artifactPage.selectedId
-    val isOpeningSearchImage = navigation.artifacts?.searchResultIsImage == true
-    val isOpeningSearchVideo = navigation.artifacts?.searchResultIsVideo == true
-    val isOpeningSearchPdf = navigation.artifacts?.searchResultIsPdf == true
-    val isOpeningSearchPresentation = navigation.artifacts?.searchResultIsPresentation == true
-    val openingHubImage =
-        if (detailArtifactFromAllSearch) isOpeningSearchImage
-        else artifactPage.catalogOpening?.isImage == true
-    val openingHubVideo =
-        if (detailArtifactFromAllSearch) isOpeningSearchVideo
-        else artifactPage.catalogOpening?.isVideo == true
-    val openingHubPdf =
-        if (detailArtifactFromAllSearch) isOpeningSearchPdf
-        else artifactPage.catalogOpening?.isPdf == true
-    val openingHubPresentation =
-        if (detailArtifactFromAllSearch) isOpeningSearchPresentation
-        else artifactPage.catalogOpening?.isPresentation == true
+    val openingHubMode =
+        if (detailArtifactFromAllSearch) {
+            navigation.artifacts?.searchResultMode ?: ArtifactPreviewMode.Standard
+        } else {
+            artifactPage.catalogOpening?.mode ?: ArtifactPreviewMode.Standard
+        }
     val inlineArtifactThreadId = thread?.id ?: provisionalId
     val inlineArtifactVisit =
         chatArtifacts?.previewVisit?.takeIf {
@@ -3556,7 +3544,9 @@ internal fun OkouApp(
                         (chats != null && listWidth != null && !managingChatConnectors),
                 contextualHub = managingChatConnectors,
                 hubDetail = phoneHubDetailVisible,
-                hubImagePreview = activeHubDetailKind == HubDetailKind.Artifact && openingHubImage,
+                hubImagePreview =
+                    activeHubDetailKind == HubDetailKind.Artifact &&
+                        openingHubMode == ArtifactPreviewMode.Image,
                 composerKey =
                     if (managingChatConnectors) chatConnectorVisit?.composerKey
                     else activeComposerKey,
@@ -3734,11 +3724,7 @@ internal fun OkouApp(
                                                                 artifactPage.filter,
                                                                 activeHubSearch.keyword,
                                                             ),
-                                                            searchArtifact.searchResultIsImage,
-                                                            searchArtifact.searchResultIsVideo,
-                                                            searchArtifact.searchResultIsPdf,
-                                                            searchArtifact
-                                                                .searchResultIsPresentation,
+                                                            searchArtifact.searchResultMode,
                                                         )
                                                     navigation =
                                                         navigation.copy(
@@ -3877,11 +3863,7 @@ internal fun OkouApp(
                                         artifactPage.catalogOpening =
                                             ArtifactCatalogOpening(
                                                 artifactVisibleQuery,
-                                                item.kind == ArtifactKind.Image,
-                                                item.kind.isVideoKind,
-                                                item.kind == ArtifactKind.Pdf,
-                                                !item.fileBacked &&
-                                                    item.kind == ArtifactKind.Presentation,
+                                                item.kind.previewMode(),
                                             )
                                         if (
                                             listWidth == null ||
@@ -4237,24 +4219,15 @@ internal fun OkouApp(
                                             interactive,
                                             detailArtifactFromAllSearch,
                                         )
-                                    val retainedOpeningImage =
-                                        retainLivePageContent(interactive, openingHubImage)
-                                    val retainedOpeningVideo =
-                                        retainLivePageContent(interactive, openingHubVideo)
-                                    val retainedOpeningPdf =
-                                        retainLivePageContent(interactive, openingHubPdf)
-                                    val retainedOpeningPresentation =
-                                        retainLivePageContent(interactive, openingHubPresentation)
+                                    val retainedOpeningMode =
+                                        retainLivePageContent(interactive, openingHubMode)
                                     val artifactContent: @Composable () -> Unit = {
                                         ArtifactDetailPane(
                                             model = artifacts,
                                             page = previewVisit.page,
                                             selectedId = retainedArtifactId,
                                             fromAllSearch = retainedFromAllSearch,
-                                            openingIsImage = retainedOpeningImage,
-                                            openingIsVideo = retainedOpeningVideo,
-                                            openingIsPdf = retainedOpeningPdf,
-                                            openingIsPresentation = retainedOpeningPresentation,
+                                            openingMode = retainedOpeningMode,
                                             wide = listWidth != null,
                                             saveLauncher = artifactSaveLauncher,
                                             threads = threads,

@@ -324,8 +324,10 @@ Use the [200ms image transition](../shared/components.md#in-place-motion)
 for known image openings and ordinary closes from phone Search, from a
 conversation or its Resources, and from a document. Base it on the opening
 item for the visit. Image loading and paging keep their existing behavior.
-Keep the system dialog treatment when opening a draft image or expanding
-or collapsing a wide preview. Wide Search detail selection remains immediate.
+Keep the system dialog treatment when opening a draft attachment preview.
+Wide detail previews expand and collapse in-place across the workspace window
+without the 200ms phone transition or viewer subtree recreation. Wide Search
+detail selection remains immediate.
 
 Use ZoomImage with Coil 3 as the current native integration and
 `HorizontalPager` for sequence gestures. Use the image library for

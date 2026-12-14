@@ -48,11 +48,40 @@ enum class ArtifactKind {
     Website,
     Image,
     Presentation,
+    PresentationFile,
     Video,
     Audio,
     Avatar,
     SharedConversation,
 }
+
+internal enum class ArtifactPreviewMode {
+    Standard,
+    Image,
+    Video,
+    Pdf,
+    Presentation;
+
+    val isFullScreenMedia: Boolean
+        get() = this == Image || this == Video || this == Pdf
+
+    val isFullViewport: Boolean
+        get() = isFullScreenMedia || this == Presentation
+}
+
+internal fun ArtifactKind.previewMode(): ArtifactPreviewMode =
+    when (this) {
+        ArtifactKind.Image -> ArtifactPreviewMode.Image
+        ArtifactKind.Video,
+        ArtifactKind.Avatar -> ArtifactPreviewMode.Video
+        ArtifactKind.Pdf -> ArtifactPreviewMode.Pdf
+        ArtifactKind.Presentation -> ArtifactPreviewMode.Presentation
+        ArtifactKind.File,
+        ArtifactKind.Website,
+        ArtifactKind.PresentationFile,
+        ArtifactKind.Audio,
+        ArtifactKind.SharedConversation -> ArtifactPreviewMode.Standard
+    }
 
 internal val ArtifactKind.isVideoKind: Boolean
     get() = this == ArtifactKind.Video || this == ArtifactKind.Avatar
@@ -78,7 +107,6 @@ internal data class ArtifactItem(
     val createdAt: Long?,
     val thumbnail: String? = null,
     val updatedAt: String? = null,
-    val fileBacked: Boolean = false,
 ) {
     val catalogImageIdentity: String?
         get() = updatedAt?.let { "$id@$it" }
@@ -361,7 +389,7 @@ internal constructor(
                     uploadedImageCacheKey = uploadedAttachmentImageKey(file.id),
                 )
             return ArtifactInfo(
-                ArtifactItem(id, file.filename, kind, null, fileBacked = true),
+                ArtifactItem(id, file.filename, kind, null),
                 null,
                 ArtifactResource.File(id, file.filename, file.contentType, grant.previewImageUrl),
                 resolvedAccess = access,
@@ -413,7 +441,6 @@ internal constructor(
                                 resolved.filename,
                                 fileArtifactKind(resolved.contentType, resolved.filename),
                                 null,
-                                fileBacked = true,
                             ),
                             null,
                             file,
@@ -450,7 +477,7 @@ internal constructor(
                             uploadedImageCacheKey = uploadedAttachmentImageKey(artifact.fileId),
                         )
                     ArtifactInfo(
-                        ArtifactItem(id, displayName, kind, null, fileBacked = true),
+                        ArtifactItem(id, displayName, kind, null),
                         null,
                         ArtifactResource.File(
                             artifact.canonicalLink,
@@ -912,7 +939,7 @@ internal constructor(
                 version = imageVersion("url", artifact.url),
             )
         return ArtifactInfo(
-            ArtifactItem(id, artifact.filename, artifact.kind, null, fileBacked = true),
+            ArtifactItem(id, artifact.filename, artifact.kind, null),
             null,
             ArtifactResource.File(
                 artifact.url.toString(),
@@ -935,7 +962,7 @@ internal constructor(
         val kind = if (videoType != null) ArtifactKind.Video else ArtifactKind.Image
         val type = videoType ?: "image/*"
         return ArtifactInfo(
-            ArtifactItem(id, filename, kind, null, fileBacked = true),
+            ArtifactItem(id, filename, kind, null),
             null,
             ArtifactResource.File(url.toString(), filename, type, null),
             resolvedAccess =
@@ -1046,12 +1073,6 @@ internal fun isChatAttachmentPdf(id: String): Boolean =
 
 internal fun isChatAttachmentVisual(id: String): Boolean =
     isChatAttachmentImage(id) || isChatAttachmentVideo(id)
-
-internal fun isNonHostedArtifactSource(id: String): Boolean =
-    chatAttachment(id) != null ||
-        id.startsWith(ExternalImagePreviewPrefix) ||
-        id.startsWith("/") ||
-        "://" in id
 
 internal fun ChatAttachmentReference.attachmentPreviewId(): String =
     ChatAttachmentPreviewPrefix +
@@ -1187,7 +1208,7 @@ internal fun fileArtifactKind(contentType: String, filename: String): ArtifactKi
         type.startsWith("video/") -> ArtifactKind.Video
         type.startsWith("audio/") -> ArtifactKind.Audio
         type == "application/pdf" -> ArtifactKind.Pdf
-        extension == "pptx" -> ArtifactKind.Presentation
+        extension == "pptx" -> ArtifactKind.PresentationFile
         else -> ArtifactKind.File
     }
 }
@@ -1213,7 +1234,6 @@ private fun ArtifactDetail.toInfo(): ArtifactInfo {
                 parseArtifactTimestamp(created),
                 thumbnail,
                 updated,
-                fileBacked = resource is ArtifactResource.File,
             ),
             source,
             resource,
