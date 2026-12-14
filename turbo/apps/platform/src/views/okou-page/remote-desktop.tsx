@@ -207,34 +207,34 @@ export function RemoteDesktop({
         </header>
       )}
       {embedded && connected && (
-        <div className="flex shrink-0 items-center gap-2 bg-black px-3 py-1 text-xs text-white">
-          <span role="status">
+        <header className="flex shrink-0 items-center gap-1 bg-background px-3 py-1.5 @lg:px-5">
+          <span
+            role="status"
+            className="mr-auto truncate text-xs text-muted-foreground"
+          >
             {t(($) => {
               return $.remoteDesktop[phase];
             })}
           </span>
-          <div className="ml-auto flex items-center gap-1 rounded-lg bg-background text-foreground">
-            <DesktopStatistics signals={signals} />
-            <DesktopControl
-              signals={signals}
-              active={phase === "controlling"}
-            />
-            <Button size="sm" variant="quiet" onClick={onClose}>
-              {t(($) => {
-                return $.remoteDesktop.disconnect;
-              })}
-            </Button>
-          </div>
-        </div>
+          <DesktopStatistics signals={signals} />
+          <DesktopControl signals={signals} active={phase === "controlling"} />
+          <Button size="sm" variant="quiet" onClick={onClose}>
+            {t(($) => {
+              return $.remoteDesktop.disconnect;
+            })}
+          </Button>
+        </header>
       )}
       <div className="relative min-h-0 flex-1 overflow-hidden">
         <div
           key={generation}
-          data-view-only={embedded}
+          data-embedded={embedded}
           data-connection-id={connectionId}
           ref={mount}
           className={cn(
-            "ph-no-capture absolute inset-0 bg-black",
+            "ph-no-capture absolute inset-0",
+            // noVNC centers its canvas with inline auto margins. Keep horizontal centering only.
+            embedded ? "[&_canvas]:mt-0!" : "bg-black",
             !connected && "invisible",
           )}
         />

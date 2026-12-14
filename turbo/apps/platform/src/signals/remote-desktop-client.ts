@@ -135,6 +135,10 @@ export async function runDesktopClient(
       shared: true,
     });
     resources.viewer = viewer;
+    const embedded = element.dataset.embedded === "true";
+    if (embedded) {
+      viewer.background = "transparent";
+    }
     viewer.scaleViewport = true;
     viewer.viewOnly = true;
     viewer.focusOnClick = false;
@@ -171,7 +175,7 @@ export async function runDesktopClient(
     viewer.addEventListener("connect", () => {
       clearCredentials();
       failure = "disconnected";
-      if (element.dataset.viewOnly === "true") {
+      if (embedded) {
         update("watching", client);
         return;
       }
