@@ -41,13 +41,18 @@ For persisted state, also read [Android local storage](../docs/android/android-l
   entries. Preserve source-manifest auditing and Semgrep's rejection of
   unreviewed findings. New public routes and Intent handling need security
   review.
-- Run applicable README checks via `bash android/scripts/gradle.sh` (memory-adaptive
-  heap and local daemon reuse). In memory-constrained local sandboxes (~4 GiB RAM,
-  no swap), scope iterative runs to formatting, relevant policy/script tests, and
-  targeted JVM tests or lint rather than the full unsharded suite; rely on CI for
-  full sharded JVM and managed-device gates. Use Spotless/ktfmt and Android lint without
-  broad suppressions/baselines. Test current public state/actions and lifecycle
-  outcomes; do not retain tests solely to mimic a replaced TS mechanism.
+- When no Android SDK is installed locally, do not install it or run Android
+  SDK-dependent tests, lint, or builds locally; run applicable SDK-free checks
+  (such as non-SDK Python policy/script tests or theme verification) and let CI
+  (`ci-gate-android`) run Android SDK/Gradle verification. When a local Android
+  SDK is installed, run applicable README checks via `bash android/scripts/gradle.sh`
+  (memory-adaptive heap and local daemon reuse); in memory-constrained local
+  sandboxes (~4 GiB RAM, no swap), scope iterative runs to formatting, relevant
+  policy/script tests, and targeted JVM tests or lint rather than the full
+  unsharded suite, and rely on CI for full sharded JVM and managed-device gates.
+  Use Spotless/ktfmt and Android lint without broad suppressions/baselines. Test
+  current public state/actions and lifecycle outcomes; do not retain tests solely
+  to mimic a replaced TS mechanism.
 - Android is pre-launch (not publicly released on an app store): do not add
   Android API backward-compatibility shims, response transforms, or retired
   route bindings. When an API contract change breaks older Android builds, raise

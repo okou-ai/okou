@@ -326,8 +326,11 @@ Compile SDK is 37.2 and build tools are 37.0.0. The app targets API 37 and suppo
 (Android 9). Java 21 runs the build; app bytecode targets JVM 17.
 These pins align with the Clerk SDK release and are validated together.
 
-Use the repository's Node and pnpm versions for palette verification.
-From the repository root:
+Use the repository's Node and pnpm versions for palette verification. On a
+workstation or host where you want local Android builds, install the pinned SDK
+from the repository root (sandboxes without a preinstalled Android SDK do not
+need to install it—see
+[Local Sandbox Verification](../docs/android/android-testing.md#local-sandbox-verification)):
 
 ```bash
 # Review/accept the Android SDK terms through sdkmanager interactively:
@@ -377,9 +380,13 @@ before switching to unrelated heavy toolchains in a small sandbox. CI passes `--
 explicitly with a 4 GiB workflow heap and also verifies generated palettes using the pinned
 Node and pnpm toolchain.
 
-In memory-constrained local sandboxes (~4 GiB RAM, no swap), scope iterative runs to formatting,
-relevant script/policy checks, and targeted JVM tests or lint rather than repeating the full
-unsharded `check.sh` suite; see
+If no Android SDK is installed locally, do not install it just to run local checks: skip
+`check.sh`, Android Gradle verification tasks, and SDK-backed script tests such as
+`android/scripts/release-signing.test.py`, run any applicable SDK-free script/policy or theme
+checks, and let CI (`ci-gate-android`) run the Android SDK and Gradle checks. When a local
+Android SDK is installed in a memory-constrained sandbox (~4 GiB RAM, no swap), scope iterative
+runs to formatting, relevant script/policy checks, and targeted JVM tests or lint rather than
+repeating the full unsharded `check.sh` suite; see
 [Local Sandbox Verification](../docs/android/android-testing.md#local-sandbox-verification).
 
 Run the app's local JVM tests through Android Gradle Plugin with the configured
