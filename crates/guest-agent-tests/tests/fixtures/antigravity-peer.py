@@ -1164,6 +1164,25 @@ if mode == "steer-after-executor-error-empty":
     finish(session)
     sys.exit(0)
 
+if mode in ("steer-verification-combined", "steer-verification-separate"):
+    (directory / "ready").write_text(str(os.getpid()))
+    (steer_req,) = read_expected_requests("session/prompt")
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    chunks = ["Partial answer.", "\n⚠ Verification Required\n"]
+    if mode == "steer-verification-combined":
+        chunks = ["".join(chunks)]
+    for text in chunks:
+        send_update(
+            session,
+            {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": text},
+            },
+        )
+    send_result(steer_req["id"], {"stopReason": "end_turn"})
+    finish(session)
+    sys.exit(0)
+
 if mode in ("steer-inherited-tool-then-error", "steer-split-verification"):
     send_update(
         session,

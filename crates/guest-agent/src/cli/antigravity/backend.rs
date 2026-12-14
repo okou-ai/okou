@@ -30,7 +30,7 @@ use crate::paths;
 use super::acp::{
     AcpIncoming, AntigravityAcpClient, AntigravityAcpConfig, AntigravityAcpError, JsonRpcError,
 };
-use super::events::{EventProjector, PromptFailure};
+use super::events::{EventProjector, PromptFailure, TurnActivity};
 use super::{Launch, configure_env};
 
 const ACP_EVENT_LABEL: &str = "antigravity acp session";
@@ -292,7 +292,7 @@ async fn run_antigravity_acp(
             match event {
                 AcpRunEvent::OrphanedTerminalNoticeTimedOut => {
                     orphaned_notice_deadline = None;
-                    let Some(latched) = projector.latch_orphaned_terminal_notice() else {
+                    let Some(latched) = projector.settle_terminal_notice() else {
                         continue;
                     };
                     log_warn!(
@@ -355,26 +355,23 @@ async fn run_antigravity_acp(
                 }
                 AcpRunEvent::Incoming(Ok(AcpIncoming::Notification(notification))) => {
                     let projected = projector.project_notification_with_progress(&notification)?;
-                    let has_pending_notice = projector.has_pending_terminal_notice();
-                    if projected.turn_progress
-                        && !projector.has_terminal_prompt_failure()
-                        && !projector.has_pending_notice_candidate()
-                    {
-                        confirm_active_pending_steer(
-                            initial_id,
-                            &in_flight_prompts,
-                            &mut pending_steered,
-                            &mut handed_off_steered,
-                            &active_input,
-                        )?;
-                    }
-                    if turn_had_handoff && has_pending_notice {
-                        if orphaned_notice_deadline.is_none() || projected.notice_text_appended {
+                    match projected.activity {
+                        TurnActivity::Execution => {
+                            orphaned_notice_deadline = None;
+                            confirm_active_pending_steer(
+                                initial_id,
+                                &in_flight_prompts,
+                                &mut pending_steered,
+                                &mut handed_off_steered,
+                                &active_input,
+                            )?;
+                        }
+                        TurnActivity::TerminalNotice if turn_had_handoff => {
                             orphaned_notice_deadline =
                                 Some(tokio::time::Instant::now() + ORPHANED_TERMINAL_NOTICE_GRACE);
                         }
-                    } else {
-                        orphaned_notice_deadline = None;
+                        TurnActivity::Text => orphaned_notice_deadline = None,
+                        TurnActivity::Idle | TurnActivity::TerminalNotice => {}
                     }
                     sink.ingest_all(projected.events).await?;
                 }
@@ -515,7 +512,7 @@ async fn run_antigravity_acp(
     };
 
     if !cancelled_cleanly {
-        let flushed = projector.flush_after_rpc_error();
+        let flushed = projector.flush_safe_text();
         if let Err(error) = sink.ingest_all(flushed).await {
             log_warn!(
                 LOG_TAG,
@@ -744,7 +741,7 @@ async fn cancel_active_session(
                         sink.ingest_all(flushed).await?;
                     }
                     Err(rpc_error) => {
-                        let flushed = projector.flush_after_rpc_error();
+                        let flushed = projector.flush_safe_text();
                         sink.ingest_all(flushed).await?;
                         first_rpc_error.get_or_insert_with(|| AntigravityAcpError::Rpc {
                             method,
@@ -771,7 +768,7 @@ async fn handle_acp_transport_or_rpc_error(
             finish_rpc_error_result(*error, projector, sink).await
         }
         AntigravityAcpError::ChildExited { status, .. } => {
-            sink.ingest_all(projector.flush_after_rpc_error()).await?;
+            sink.ingest_all(projector.flush_safe_text()).await?;
             let (raw_exit_code, cli_observed_exit) = cli_exit_summary_from_status(&status);
             let exit_code = if raw_exit_code == 0 { 1 } else { raw_exit_code };
             let diagnostic = CliFailureDiagnostic {
@@ -788,7 +785,7 @@ async fn handle_acp_transport_or_rpc_error(
             ))
         }
         AntigravityAcpError::Disconnected { .. } => {
-            sink.ingest_all(projector.flush_after_rpc_error()).await?;
+            sink.ingest_all(projector.flush_safe_text()).await?;
             let diagnostic = CliFailureDiagnostic {
                 message: "Antigravity exited without a terminal result".into(),
                 source: FailureDetailSource::FallbackExitCode,

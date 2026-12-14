@@ -1012,6 +1012,20 @@ async fn antigravity_acp_defers_steer_acceptance_and_fails_unconfirmed_steers()
             true,
         ),
         (
+            "steer-verification-combined",
+            vec![(STEER_EVENT_ID, "Continue the answer.")],
+            vec![],
+            Some(1),
+            true,
+        ),
+        (
+            "steer-verification-separate",
+            vec![(STEER_EVENT_ID, "Continue the answer.")],
+            vec![],
+            Some(1),
+            true,
+        ),
+        (
             "steer-multi-handoff-then-error",
             vec![
                 (STEER_EVENT_ID, "First steer handed off into bundled turn."),
@@ -1087,7 +1101,8 @@ async fn antigravity_acp_defers_steer_acceptance_and_fails_unconfirmed_steers()
             })
             .await?;
         steered?;
-        let delivered = serde_json::to_string(&common::debug_payload_events(&debug_payloads)?)?;
+        let events = common::debug_payload_events(&debug_payloads)?;
+        let delivered = serde_json::to_string(&events)?;
 
         match expected_exit_code {
             Some(code) => {
@@ -1104,12 +1119,25 @@ async fn antigravity_acp_defers_steer_acceptance_and_fails_unconfirmed_steers()
                         Some(FailureReason::UsageLimit),
                         "{mode}"
                     );
-                } else if mode == "steer-split-verification" {
+                } else if matches!(
+                    mode,
+                    "steer-split-verification"
+                        | "steer-verification-combined"
+                        | "steer-verification-separate"
+                ) {
                     assert_eq!(
                         result.failure_diagnostic.as_ref().unwrap().failure_reason,
                         Some(FailureReason::GoogleAccountVerificationRequired)
                     );
-                    assert!(delivered.contains("pre-steer-tool-done"));
+                    if mode == "steer-split-verification" {
+                        assert!(delivered.contains("pre-steer-tool-done"));
+                    } else {
+                        let replies = events
+                            .iter()
+                            .filter_map(|e| e.pointer("/message/content/0/text")?.as_str())
+                            .collect::<Vec<_>>();
+                        assert_eq!(replies, ["Partial answer."], "{mode}");
+                    }
                     assert!(!delivered.contains("⚠ Verifi"));
                 } else if mode == "steer-inherited-tool-then-error" {
                     assert_eq!(
