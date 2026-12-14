@@ -22,15 +22,17 @@ import ai.okou.android.SettingsTrigger
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.chat.ConnectorConversationAuthorizationHost
 import ai.okou.android.chat.LocalBankingActions
+import ai.okou.android.chat.LocalBrowserAuthorizations
 import ai.okou.android.chat.LocalBrowserSessions
 import ai.okou.android.chat.LocalBrowserUserActions
+import ai.okou.android.chat.LocalCodexResets
 import ai.okou.android.chat.LocalConnectorConversation
 import ai.okou.android.chat.LocalConversationCardModelsPending
+import ai.okou.android.chat.LocalConversationHandoffs
 import ai.okou.android.chat.LocalConversationMathRenderer
 import ai.okou.android.chat.LocalElicitationActions
 import ai.okou.android.chat.LocalMailDrafts
 import ai.okou.android.chat.LocalRemoteDeviceActions
-import ai.okou.android.chat.LocalWorkspaceConversationActions
 import ai.okou.android.chat.MailReconnectAuthorizationHost
 import ai.okou.android.chat.RaTeXMathRenderer
 import ai.okou.android.chat.WorkspaceRealtimeLifecycle
@@ -375,8 +377,11 @@ internal fun SessionRoot(
                             (ready?.browserSessions ?: opened?.browserSessions),
                         LocalBrowserUserActions provides browserUserActions,
                         LocalElicitationActions provides elicitationActions,
-                        LocalWorkspaceConversationActions provides
-                            (ready?.workspaceActions ?: opened?.workspaceActions),
+                        LocalBrowserAuthorizations provides
+                            (ready?.browserAuthorizations ?: opened?.browserAuthorizations),
+                        LocalCodexResets provides (ready?.codexResets ?: opened?.codexResets),
+                        LocalConversationHandoffs provides
+                            (ready?.conversationHandoffs ?: opened?.conversationHandoffs),
                     ) {
                         presentation.SaveableStateProvider("workspace", workspaceContent)
                         if (connectorConversation != null) {

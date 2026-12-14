@@ -10,6 +10,8 @@ import { waitUntil } from "../context/wait-until";
 import type { RouteEntry } from "../route-entry";
 import {
   addArtifactShare$,
+  addArtifactEmailInvitation$,
+  changeArtifactEmailInvitation$,
   changeArtifactShareRole$,
   getArtifactVisibility$,
   listArtifactShares$,
@@ -18,7 +20,12 @@ import {
   updateArtifactVisibility$,
 } from "../services/artifact-access.service";
 import { sendEmail$ } from "../services/email-common.service";
-import { hostedSiteWorkspaceAccounts } from "../services/hosted-site-share-directory.service";
+import { clerk$ } from "../external/clerk";
+import { findClerkUser } from "../external/clerk-users";
+import {
+  artifactShareAccount,
+  hostedSiteWorkspaceAccounts,
+} from "../services/hosted-site-share-directory.service";
 import {
   consumeHostedSiteSharingQuota$,
   type SharingQuotaRequest,
@@ -35,18 +42,27 @@ const searchAccounts$ = hostedSiteWorkspaceAccounts(
   }),
 );
 
-const recipientAccounts$ = hostedSiteWorkspaceAccounts(
-  computed(async (get) => {
-    const input = await get(bodyResultOf(artifactAccessContract.addShare));
-    if (!input.ok) {
-      throw new Error("Artifact recipients require a validated request");
-    }
-    const orgId = get(organizationAuthContext$).orgId;
-    return "userId" in input.data
-      ? { orgId, userId: [input.data.userId] }
-      : { orgId, emailAddress: [input.data.email] };
-  }),
-);
+const recipientAccount$ = computed(async (get) => {
+  const input = await get(bodyResultOf(artifactAccessContract.addShare));
+  if (!input.ok) {
+    return null;
+  }
+  if ("userId" in input.data) {
+    const user = await findClerkUser(get(clerk$), input.data.userId);
+    return user ? artifactShareAccount(user) : null;
+  }
+  const email = input.data.email;
+  const users = await get(clerk$).users.getUserList({
+    emailAddress: [email],
+    limit: 10,
+  });
+  return (
+    users.data.flatMap((user) => {
+      const recipient = artifactShareAccount(user, email);
+      return recipient ? [recipient] : [];
+    })[0] ?? null
+  );
+});
 
 const sharingAdmission$ = command(
   async ({ set }, args: SharingQuotaRequest, signal: AbortSignal) => {
@@ -128,7 +144,7 @@ const listShares$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   return shares
-    ? { status: 200 as const, body: { shares } }
+    ? { status: 200 as const, body: shares }
     : notFound("Artifact not found");
 });
 
@@ -209,15 +225,32 @@ const addShare$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (limited) {
     return limited;
   }
-  const recipients = await get(recipientAccounts$);
+  const recipient = await get(recipientAccount$);
   signal.throwIfAborted();
-  const recipient = recipients.find((candidate) => {
-    return "userId" in input.data
-      ? candidate.userId === input.data.userId
-      : candidate.email === input.data.email;
-  });
   if (!recipient) {
-    return badRequestMessage("Recipient must be a member of this workspace");
+    if (!("email" in input.data)) {
+      return badRequestMessage(
+        "Recipient account is unavailable; invite the recipient by email",
+      );
+    }
+    const pending = await set(
+      addArtifactEmailInvitation$,
+      {
+        artifactId,
+        userId: auth.userId,
+        orgId: auth.orgId,
+        email: input.data.email,
+        role: input.data.role,
+      },
+      signal,
+    );
+    if (!pending) {
+      return notFound("Artifact not found");
+    }
+    if (pending.email) {
+      waitUntil(set(sendEmail$, pending.email, signal));
+    }
+    return { status: 202 as const, body: { invitation: pending.invitation } };
   }
   if (recipient.userId === auth.userId) {
     return badRequestMessage("You already own this artifact");
@@ -328,6 +361,64 @@ export const artifactAccessRoutes: readonly RouteEntry[] = [
         return share
           ? { status: 200 as const, body: share }
           : notFound("Share not found");
+      }),
+    ),
+  },
+  {
+    route: artifactAccessContract.updateInvitationRole,
+    handler: authRoute(
+      writeAuth,
+      command(async ({ get, set }, signal: AbortSignal) => {
+        set(setResHeader$, "Cache-Control", "private, no-store");
+        const auth = get(organizationAuthContext$);
+        const params = get(
+          pathParamsOf(artifactAccessContract.updateInvitationRole),
+        );
+        const input = await get(
+          bodyResultOf(artifactAccessContract.updateInvitationRole),
+        );
+        signal.throwIfAborted();
+        if (!input.ok) {
+          return input.response;
+        }
+        const changed = await set(
+          changeArtifactEmailInvitation$,
+          {
+            ...params,
+            userId: auth.userId,
+            orgId: auth.orgId,
+            role: input.data.role,
+          },
+          signal,
+        );
+        return changed
+          ? { status: 200 as const, body: changed }
+          : notFound("Invitation changed; reload before editing");
+      }),
+    ),
+  },
+  {
+    route: artifactAccessContract.removeInvitation,
+    handler: authRoute(
+      writeAuth,
+      command(async ({ get, set }, signal: AbortSignal) => {
+        set(setResHeader$, "Cache-Control", "private, no-store");
+        const auth = get(organizationAuthContext$);
+        const params = get(
+          pathParamsOf(artifactAccessContract.removeInvitation),
+        );
+        const removed = await set(
+          changeArtifactEmailInvitation$,
+          {
+            ...params,
+            userId: auth.userId,
+            orgId: auth.orgId,
+          },
+          signal,
+        );
+        return removed
+          ? { status: 200 as const, body: { removed: params.invitationId } }
+          : notFound("Invitation changed; reload before revoking");
       }),
     ),
   },

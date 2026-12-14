@@ -12,7 +12,6 @@ use std::time::Duration;
 use hyper::{StatusCode, Version};
 use serde::Deserialize;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::process::{Child, Command};
 use tokio::sync::{Notify, mpsc};
 
 use crate::activity_log::{
@@ -24,6 +23,7 @@ use crate::node::context::NodeContext;
 use crate::node::exec_codec::{self, Decoder, ErrorPayload, ExitPayload};
 use crate::node::exec_job;
 use crate::node::http::{self, Request, Response, UpgradeSlot};
+use crate::node::process_group::{DropPolicy, ManagedProcessGroup, ProcessSignal, SessionSetup};
 use crate::node::ticket::TicketClaims;
 
 pub const UPGRADE_PROTOCOL: &str = "okou-exec/1";
@@ -53,18 +53,16 @@ impl ExecRequest {
         argv: &[String],
         cwd: &std::path::Path,
         env: Option<&HashMap<String, String>>,
-    ) -> Option<Command> {
+    ) -> Option<std::process::Command> {
         let (program, args) = argv.split_first()?;
-        let mut command = Command::new(program);
+        let mut command = std::process::Command::new(program);
         command
             .args(args)
             .current_dir(cwd)
             .envs(env.cloned().unwrap_or_default())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .process_group(0)
-            .kill_on_drop(true);
+            .stderr(Stdio::piped());
         Some(command)
     }
 
@@ -75,24 +73,6 @@ impl ExecRequest {
             .map(std::path::PathBuf::from)
             .or_else(|| home_dir().ok())
             .unwrap_or_else(|| "/".into())
-    }
-}
-
-fn signal_process_group(child: &Child, signal: libc::c_int) {
-    if let Some(pid) = child.id().and_then(|pid| libc::pid_t::try_from(pid).ok()) {
-        // SAFETY: killpg only sends a signal to the child's own process group.
-        unsafe {
-            libc::killpg(pid, signal);
-        }
-    }
-}
-
-pub(crate) fn parse_signal(name: &str) -> Option<libc::c_int> {
-    match name {
-        "INT" => Some(libc::SIGINT),
-        "TERM" => Some(libc::SIGTERM),
-        "KILL" => Some(libc::SIGKILL),
-        _ => None,
     }
 }
 
@@ -157,12 +137,22 @@ impl Output {
 
 /// Owns the final activity record of a running exec. `finish` writes it once
 /// the child is reaped. If the exec future is dropped first (the session aborts
-/// a service that outlives its cancel grace), the guard kills the whole process
-/// group and records the exec as cancelled instead of leaving it running.
+/// a service that outlives its cancel grace), [`ActiveExec`] drops its
+/// [`ManagedProcessGroup`] first to kill the whole process group and then this
+/// guard records the exec as cancelled.
 struct RunningExec {
-    pgid: Option<libc::pid_t>,
     record: Option<PipeActivityRecord>,
     output: Output,
+}
+
+/// Pairs the managed process group with its activity-log guard.
+///
+/// Field order is load-bearing: Rust drops struct fields in declaration order,
+/// so dropping an in-flight `ActiveExec` kills the unreaped process group
+/// before `RunningExec::drop` appends the `"cancelled"` activity record.
+struct ActiveExec {
+    group: ManagedProcessGroup,
+    running: RunningExec,
 }
 
 impl RunningExec {
@@ -199,26 +189,8 @@ impl Drop for RunningExec {
         let Some(record) = self.record.take() else {
             return;
         };
-        if let Some(pgid) = self.pgid {
-            // SAFETY: SIGKILL to the exec's own process group, which is not reaped yet.
-            unsafe {
-                libc::killpg(pgid, libc::SIGKILL);
-            }
-        }
         append_activity_record(&self.completed(record, "cancelled"));
     }
-}
-
-async fn terminate(child: &mut Child, pgid: &mut Option<libc::pid_t>) {
-    signal_process_group(child, libc::SIGTERM);
-    if tokio::time::timeout(KILL_GRACE, child.wait())
-        .await
-        .is_err()
-    {
-        signal_process_group(child, libc::SIGKILL);
-        let _ = child.wait().await;
-    }
-    *pgid = None;
 }
 
 pub(crate) async fn handle(
@@ -288,7 +260,7 @@ pub(crate) async fn handle(
 
 async fn run_argv<S>(
     mut io: S,
-    mut command: Command,
+    command: std::process::Command,
     argv: Vec<String>,
     cwd: std::path::PathBuf,
     timeout_ms: Option<u64>,
@@ -320,8 +292,12 @@ where
         thread_title,
     } = labels;
 
-    let mut child = match command.spawn() {
-        Ok(child) => child,
+    let group = match ManagedProcessGroup::spawn(
+        command,
+        SessionSetup::NewSession,
+        DropPolicy::KillGroup,
+    ) {
+        Ok(group) => group,
         Err(err) => {
             let message = format!("Could not start command: {err}");
             append_activity_record(&PipeActivityRecord {
@@ -352,6 +328,7 @@ where
             return io.shutdown().await;
         }
     };
+    let pid = group.id();
     append_activity_record(&PipeActivityRecord {
         id: activity_id.clone(),
         kind: activity_kind,
@@ -363,36 +340,37 @@ where
         cwd: cwd.clone(),
         source: source.clone(),
         destination: destination.clone(),
-        pid: child.id(),
+        pid,
         started_at: started_at.clone(),
         ..Default::default()
     });
-    let mut running = RunningExec {
-        pgid: child.id().and_then(|pid| libc::pid_t::try_from(pid).ok()),
-        output: Output::new(rsync_meta.is_some()),
-        record: Some(PipeActivityRecord {
-            id: activity_id,
-            kind: activity_kind,
-            status: "running",
-            reason,
-            thread_id,
-            thread_title,
-            command: Some(display),
-            cwd,
-            source,
-            destination,
-            pid: child.id(),
-            started_at,
-            ..Default::default()
-        }),
+    let mut active = ActiveExec {
+        group,
+        running: RunningExec {
+            output: Output::new(rsync_meta.is_some()),
+            record: Some(PipeActivityRecord {
+                id: activity_id,
+                kind: activity_kind,
+                status: "running",
+                reason,
+                thread_id,
+                thread_title,
+                command: Some(display),
+                cwd,
+                source,
+                destination,
+                pid,
+                started_at,
+                ..Default::default()
+            }),
+        },
     };
 
     let outcome = run(
         &mut io,
-        &mut child,
+        &mut active.group,
         timeout_ms,
-        &mut running.pgid,
-        &mut running.output,
+        &mut active.running.output,
     )
     .await;
     match outcome {
@@ -406,11 +384,11 @@ where
             } else {
                 "failed"
             };
-            running.finish(status, Some(exit));
+            active.running.finish(status, Some(exit));
         }
         RunOutcome::Cancelled => {
-            terminate(&mut child, &mut running.pgid).await;
-            running.finish("cancelled", None);
+            let _ = active.group.terminate(KILL_GRACE).await;
+            active.running.finish("cancelled", None);
         }
     }
     Ok(())
@@ -463,16 +441,15 @@ pub(crate) fn signal_name(status: &std::process::ExitStatus) -> Option<String> {
 
 async fn run<S>(
     io: &mut S,
-    child: &mut Child,
+    group: &mut ManagedProcessGroup,
     timeout_ms: Option<u64>,
-    pgid: &mut Option<libc::pid_t>,
     output: &mut Output,
 ) -> RunOutcome
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     let (Some(stdin), Some(mut stdout), Some(mut stderr)) =
-        (child.stdin.take(), child.stdout.take(), child.stderr.take())
+        (group.take_stdin(), group.take_stdout(), group.take_stderr())
     else {
         return RunOutcome::Cancelled;
     };
@@ -545,8 +522,10 @@ where
                             }
                         }
                         Ok(Some((exec_codec::SIGNAL, payload))) => {
-                            if let Some(signal) = parse_signal(&String::from_utf8_lossy(&payload)) {
-                                signal_process_group(child, signal);
+                            if let Some(signal) =
+                                ProcessSignal::parse_exec(&String::from_utf8_lossy(&payload))
+                            {
+                                group.signal(signal);
                             }
                         }
                         Ok(Some(_)) => {}
@@ -589,11 +568,10 @@ where
                     }
                 }
             }
-            waited = child.wait(), if status.is_none() => {
+            waited = group.wait(), if status.is_none() => {
                 kill_deadline = None;
                 match waited {
                     Ok(exit) => {
-                        *pgid = None;
                         status = Some(exit);
                     }
                     Err(_) => return RunOutcome::Cancelled,
@@ -604,11 +582,11 @@ where
             () = sleep => {
                 if !timed_out {
                     timed_out = true;
-                    signal_process_group(child, libc::SIGTERM);
+                    group.signal(ProcessSignal::Term);
                     kill_deadline = Some(tokio::time::Instant::now() + KILL_GRACE);
                 } else {
                     kill_deadline = None;
-                    signal_process_group(child, libc::SIGKILL);
+                    group.signal(ProcessSignal::Kill);
                 }
             }
         }
@@ -636,15 +614,17 @@ mod tests {
 
     #[tokio::test]
     async fn run_clears_pgid_once_child_is_reaped() {
-        let mut command = ExecRequest::argv_command(
+        let command = ExecRequest::argv_command(
             &["/bin/sh".into(), "-c".into(), "printf ok".into()],
             std::path::Path::new("/tmp"),
             None,
         )
         .unwrap();
-        let mut child = command.spawn().unwrap();
-        let mut pgid = child.id().and_then(|pid| libc::pid_t::try_from(pid).ok());
-        assert!(pgid.is_some());
+        let mut group =
+            ManagedProcessGroup::spawn(command, SessionSetup::NewSession, DropPolicy::KillGroup)
+                .unwrap();
+        let handle = group.handle();
+        assert!(handle.pgid().is_some());
 
         let (mut server_io, mut client_io) = tokio::io::duplex(4096);
         let drain = tokio::spawn(async move {
@@ -653,7 +633,7 @@ mod tests {
             buf
         });
         let mut output = Output::new(false);
-        let outcome = run(&mut server_io, &mut child, None, &mut pgid, &mut output).await;
+        let outcome = run(&mut server_io, &mut group, None, &mut output).await;
         drop(server_io);
         let _ = drain.await;
 
@@ -661,6 +641,9 @@ mod tests {
             outcome,
             RunOutcome::Exited(ExitPayload { code: Some(0), .. })
         ));
-        assert!(pgid.is_none(), "pgid must be cleared after child is reaped");
+        assert!(
+            handle.pgid().is_none(),
+            "pgid must be cleared after child is reaped"
+        );
     }
 }

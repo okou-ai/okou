@@ -659,6 +659,7 @@
       "label": "分享给指定用户",
       "noAccounts": "未找到匹配的工作区成员。请输入完整邮箱邀请。",
       "owner": "所有者",
+      "pendingInvitation": "待领取邀请",
       "placeholder": "姓名或邮箱地址",
       "remove": "移除 {{email}} 的访问权限",
       "removeAccess": "移除权限",
@@ -2042,7 +2043,6 @@
         "tabDiscover": "发现"
       },
       "find": "查找连接器…",
-      "findConnections": "搜索连接器或设备",
       "title": "连接器"
     },
     "documentTitle": "聊天",
@@ -3028,6 +3028,7 @@
     "memberSettingsDescription": "选择 Okou 可在你的所有聊天中使用的 {{connector}} 账号。",
     "permissions": "权限",
     "permissionsDescription": "这些规则适用于你所有聊天和账号中的此连接器。",
+    "sidebarAccounts_other": "{{count}} 个账号",
     "totalAccounts": "{{value}} 个账号"
   },
   "connectors": {

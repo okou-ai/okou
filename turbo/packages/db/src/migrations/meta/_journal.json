@@ -4758,8 +4758,15 @@
     {
       "idx": 1758,
       "version": "7",
-      "when": 1797215980098,
-      "tag": "1758_add_run_estimates",
+      "when": 1797214655906,
+      "tag": "1758_restore_artifact_email_invitations",
+      "breakpoints": true
+    },
+    {
+      "idx": 1759,
+      "version": "7",
+      "when": 1797219640807,
+      "tag": "1759_add_run_estimates",
       "breakpoints": true
     }
   ]

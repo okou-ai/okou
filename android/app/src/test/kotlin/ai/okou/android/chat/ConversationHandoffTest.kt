@@ -4,13 +4,26 @@ import ai.okou.android.TestChatComposerService
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -61,119 +74,95 @@ class ConversationHandoffTest {
             ConversationHandoff.Plan("https://app.okou.ai/?settings=billing&billingView=plans")
         var billing = HandoffResult(HandoffStatus.Open, tier = "free", restrictedModels = true)
         var invalidations = 0
-        val model =
-            ConversationHandoffModel(
-                this,
-                { billing },
-                ChatActionContinuation(TestChatComposerService()),
-                {},
-                { throw it },
-                { invalidations++ },
-            )
-        model.activate(request)
-        runCurrent()
-        assertEquals(0, invalidations)
-        model.deactivate(request)
-        model.activate(request)
-        runCurrent()
-        assertEquals(0, invalidations)
+        withModel(read = { billing }, onPlanChanged = { invalidations++ }) { model, _ ->
+            model.activate(request)
+            runCurrent()
+            assertEquals(0, invalidations)
+            model.deactivate(request)
+            model.activate(request)
+            runCurrent()
+            assertEquals(0, invalidations)
 
-        model.deactivate(request)
-        billing = HandoffResult(HandoffStatus.Open, tier = "pro", restrictedModels = false)
-        model.activate(request)
-        runCurrent()
-        assertEquals(billing, model.state.value[request]?.result)
-        assertEquals(1, invalidations)
+            model.deactivate(request)
+            billing = HandoffResult(HandoffStatus.Open, tier = "pro", restrictedModels = false)
+            model.activate(request)
+            runCurrent()
+            assertEquals(billing, model.state.value[request]?.result)
+            assertEquals(1, invalidations)
+        }
     }
 
     @Test
     fun planSnapshotsAreBoundedAndARecentlyRevisitedPlanStillDetectsBillingChanges() = runTest {
         var result = HandoffResult(HandoffStatus.Open, tier = "free")
         var invalidations = 0
-        val model =
-            ConversationHandoffModel(
-                this,
-                { result },
-                ChatActionContinuation(TestChatComposerService()),
-                {},
-                { throw it },
-                { invalidations++ },
-            )
-        val plans = (1..65).map { ConversationHandoff.Plan("https://app.okou.ai/?plan=$it") }
-        fun visit(plan: ConversationHandoff.Plan) {
-            model.activate(plan)
-            runCurrent()
-            model.deactivate(plan)
+        withModel(read = { result }, onPlanChanged = { invalidations++ }) { model, _ ->
+            val plans = (1..65).map { ConversationHandoff.Plan("https://app.okou.ai/?plan=$it") }
+            fun visit(plan: ConversationHandoff.Plan) {
+                model.activate(plan)
+                runCurrent()
+                model.deactivate(plan)
+            }
+            plans.take(64).forEach(::visit)
+            visit(plans.first())
+            visit(plans.last())
+            assertEquals(64, model.state.value.size)
+            assertNull(model.state.value[plans[1]])
+            result = result.copy(tier = "pro")
+            visit(plans.first())
+            assertEquals(1, invalidations)
         }
-        plans.take(64).forEach(::visit)
-        visit(plans.first())
-        visit(plans.last())
-        assertEquals(64, model.state.value.size)
-        assertNull(model.state.value[plans[1]])
-        result = result.copy(tier = "pro")
-        visit(plans.first())
-        assertEquals(1, invalidations)
     }
 
     @Test
     fun walletStatusReadUsesRetryAfterAndStopsAtTheSharedRetryLimit() = runTest {
         val request = ConversationHandoff.Spend(spend, thread)
         val attempts = mutableListOf<Long>()
-        val model =
-            ConversationHandoffModel(
-                this,
-                {
-                    attempts += testScheduler.currentTime
-                    when (attempts.size) {
-                        1 -> throw ApiFailure.Http(503, null, null, retryAfterSeconds = 1)
-                        2,
-                        3 -> throw ApiFailure.Http(503, null, null, null)
-                        else -> HandoffResult(HandoffStatus.Pending)
-                    }
-                },
-                ChatActionContinuation(TestChatComposerService()),
-                {},
-                { throw it },
-                {},
-            )
-        model.activate(request)
-        advanceUntilIdle()
-        assertEquals(listOf(0L, 1_000L, 4_000L), attempts)
-        assertEquals(true, model.state.value[request]?.failed)
+        withModel(
+            read = {
+                attempts += testScheduler.currentTime
+                when (attempts.size) {
+                    1 -> throw ApiFailure.Http(503, null, null, retryAfterSeconds = 1)
+                    2,
+                    3 -> throw ApiFailure.Http(503, null, null, null)
+                    else -> HandoffResult(HandoffStatus.Pending)
+                }
+            },
+        ) { model, _ ->
+            model.activate(request)
+            advanceUntilIdle()
+            assertEquals(listOf(0L, 1_000L, 4_000L), attempts)
+            assertEquals(true, model.state.value[request]?.failed)
 
-        model.refreshWallet()
-        runCurrent()
-        assertEquals(HandoffStatus.Pending, model.state.value[request]?.result?.status)
-        assertEquals(4, attempts.size)
+            model.refreshWallet()
+            runCurrent()
+            assertEquals(HandoffStatus.Pending, model.state.value[request]?.result?.status)
+            assertEquals(4, attempts.size)
+        }
     }
 
     @Test
     fun leavingTheCardStopsStatusRetriesUntilItIsActiveAgain() = runTest {
         val request = ConversationHandoff.Spend(spend, thread)
         var reads = 0
-        val model =
-            ConversationHandoffModel(
-                this,
-                {
-                    if (++reads == 1) throw ApiFailure.Http(503, null, null, retryAfterSeconds = 5)
-                    HandoffResult(HandoffStatus.Pending)
-                },
-                ChatActionContinuation(TestChatComposerService()),
-                {},
-                { throw it },
-                {},
-            )
-        model.activate(request)
-        runCurrent()
-        assertEquals(true, model.state.value[request]?.busy)
-        model.deactivate(request)
-        advanceUntilIdle()
-        assertEquals(1, reads)
+        withModel(
+            read = {
+                if (++reads == 1) throw ApiFailure.Http(503, null, null, retryAfterSeconds = 5)
+                HandoffResult(HandoffStatus.Pending)
+            },
+        ) { model, _ ->
+            model.activate(request)
+            runCurrent()
+            assertEquals(true, model.state.value[request]?.busy)
+            model.deactivate(request)
+            advanceUntilIdle()
+            assertEquals(1, reads)
 
-        model.activate(request)
-        runCurrent()
-        assertEquals(2, reads)
-        assertEquals(HandoffStatus.Pending, model.state.value[request]?.result?.status)
+            model.activate(request)
+            runCurrent()
+            assertEquals(2, reads)
+            assertEquals(HandoffStatus.Pending, model.state.value[request]?.result?.status)
+        }
     }
 
     @Test
@@ -191,35 +180,31 @@ class ConversationHandoffTest {
                 }
             }
         var reads = 0
-        val model =
-            ConversationHandoffModel(
-                this,
-                {
-                    if (++reads == 2) throw ApiFailure.Http(503, null, null, retryAfterSeconds = 1)
-                    HandoffResult(HandoffStatus.Authorized, authorizationId = authorization)
-                },
-                ChatActionContinuation(composer),
-                {},
-                { throw it },
-                {},
-            )
-        model.activate(request)
-        runCurrent()
-        model.continueConsent(request, "Please continue")
-        runCurrent()
-        assertEquals(0, sent.size)
-        advanceTimeBy(1_000)
-        runCurrent()
-        advanceUntilIdle()
+        withModel(
+            read = {
+                if (++reads == 2) throw ApiFailure.Http(503, null, null, retryAfterSeconds = 1)
+                HandoffResult(HandoffStatus.Authorized, authorizationId = authorization)
+            },
+            composer = composer,
+        ) { model, _ ->
+            model.activate(request)
+            runCurrent()
+            model.continueConsent(request, "Please continue")
+            runCurrent()
+            assertEquals(0, sent.size)
+            advanceTimeBy(1_000)
+            runCurrent()
+            advanceUntilIdle()
 
-        assertEquals(3, reads)
-        assertEquals(listOf(authorization), sent.map { it.clientEventId })
-        assertEquals(true, model.state.value[request]?.followupUnconfirmed)
+            assertEquals(3, reads)
+            assertEquals(listOf(authorization), sent.map { it.clientEventId })
+            assertEquals(true, model.state.value[request]?.followupUnconfirmed)
 
-        model.continueConsent(request, "Veuillez continuer")
-        runCurrent()
-        assertEquals(listOf(authorization, authorization), sent.map { it.clientEventId })
-        assertEquals(listOf("Please continue", "Please continue"), sent.map { it.prompt })
+            model.continueConsent(request, "Veuillez continuer")
+            runCurrent()
+            assertEquals(listOf(authorization, authorization), sent.map { it.clientEventId })
+            assertEquals(listOf("Please continue", "Please continue"), sent.map { it.prompt })
+        }
     }
 
     @Test
@@ -244,46 +229,32 @@ class ConversationHandoffTest {
                 }
             }
         var current = HandoffResult(HandoffStatus.Pending)
-        val model =
-            ConversationHandoffModel(
-                this,
-                { current },
-                ChatActionContinuation(composer),
-                {},
-                { throw it },
-                {},
-            )
-        model.activate(request)
-        runCurrent()
-        model.continueConsent(request, "Please continue")
-        assertEquals(emptyList<SendRequestVariant1>(), sent)
-        assertEquals(HandoffStatus.Pending, model.state.value[request]?.result?.status)
+        withModel(read = { current }, composer = composer) { model, _ ->
+            model.activate(request)
+            runCurrent()
+            model.continueConsent(request, "Please continue")
+            assertEquals(emptyList<SendRequestVariant1>(), sent)
+            assertEquals(HandoffStatus.Pending, model.state.value[request]?.result?.status)
 
-        current = HandoffResult(HandoffStatus.Authorized, authorizationId = authorization)
-        model.refreshWallet()
-        runCurrent()
-        assertEquals(HandoffStatus.Authorized, model.state.value[request]?.result?.status)
-        assertEquals(emptyList<SendRequestVariant1>(), sent)
-        model.continueConsent(request, "Please continue")
-        model.continueConsent(request, "Please continue")
-        runCurrent()
-        assertEquals(listOf(authorization), sent.map { it.clientEventId })
-        assertEquals(listOf(authorization), sent.map { it.chatThreadSortEventId })
-        assertEquals(HandoffStatus.Continued, model.state.value[request]?.result?.status)
-
-        val restored =
-            ConversationHandoffModel(
-                this,
-                { current },
-                ChatActionContinuation(composer),
-                {},
-                { throw it },
-                {},
-            )
-        restored.activate(request)
-        runCurrent()
-        assertEquals(HandoffStatus.Continued, restored.state.value[request]?.result?.status)
-        assertEquals(1, sent.size)
+            current = HandoffResult(HandoffStatus.Authorized, authorizationId = authorization)
+            model.refreshWallet()
+            runCurrent()
+            assertEquals(HandoffStatus.Authorized, model.state.value[request]?.result?.status)
+            assertEquals(emptyList<SendRequestVariant1>(), sent)
+            model.continueConsent(request, "Please continue")
+            model.continueConsent(request, "Please continue")
+            runCurrent()
+            assertEquals(listOf(authorization), sent.map { it.clientEventId })
+            assertEquals(listOf(authorization), sent.map { it.chatThreadSortEventId })
+            assertEquals(FollowupState.Sent, model.state.value[request]?.followup)
+            assertEquals(HandoffStatus.Authorized, model.state.value[request]?.result?.status)
+        }
+        withModel(read = { current }, composer = composer) { restored, _ ->
+            restored.activate(request)
+            runCurrent()
+            assertEquals(FollowupState.Sent, restored.state.value[request]?.followup)
+            assertEquals(1, sent.size)
+        }
     }
 
     @Test
@@ -305,29 +276,26 @@ class ConversationHandoffTest {
                 override suspend fun sendInput(request: SendRequestVariant1): Nothing =
                     error("The original follow-up was already recorded")
             }
-        val model =
-            ConversationHandoffModel(
-                this,
-                {
-                    providerReads++
-                    if (recorded) HandoffResult(HandoffStatus.Expired)
-                    else HandoffResult(HandoffStatus.Authorized, authorizationId = authorization)
-                },
-                ChatActionContinuation(composer),
-                { accepted += it },
-                { throw it },
-                {},
-            )
-        model.activate(request)
-        runCurrent()
+        withModel(
+            read = {
+                providerReads++
+                if (recorded) HandoffResult(HandoffStatus.Expired)
+                else HandoffResult(HandoffStatus.Authorized, authorizationId = authorization)
+            },
+            composer = composer,
+            onAccepted = { accepted += it },
+        ) { model, _ ->
+            model.activate(request)
+            runCurrent()
 
-        recorded = true
-        model.continueConsent(request, "Please continue")
-        runCurrent()
+            recorded = true
+            model.continueConsent(request, "Please continue")
+            runCurrent()
 
-        assertEquals(HandoffStatus.Continued, model.state.value[request]?.result?.status)
-        assertEquals(listOf(thread), accepted)
-        assertEquals(1, providerReads)
+            assertEquals(FollowupState.Sent, model.state.value[request]?.followup)
+            assertEquals(listOf(thread), accepted)
+            assertEquals(1, providerReads)
+        }
     }
 
     @Test
@@ -346,28 +314,24 @@ class ConversationHandoffTest {
                     return AcceptedInput(threadId = thread)
                 }
             }
-        val model =
-            ConversationHandoffModel(
-                this,
-                { HandoffResult(HandoffStatus.Authorized, authorizationId = currentId) },
-                ChatActionContinuation(composer),
-                {},
-                { throw it },
-                {},
-            )
-        model.activate(request)
-        runCurrent()
+        withModel(
+            read = { HandoffResult(HandoffStatus.Authorized, authorizationId = currentId) },
+            composer = composer,
+        ) { model, _ ->
+            model.activate(request)
+            runCurrent()
 
-        currentId = replacement
-        model.continueConsent(request, "Please continue")
-        runCurrent()
-        assertEquals(emptyList<String>(), sent)
-        assertEquals(replacement, model.state.value[request]?.result?.authorizationId)
+            currentId = replacement
+            model.continueConsent(request, "Please continue")
+            runCurrent()
+            assertEquals(emptyList<String>(), sent)
+            assertEquals(replacement, model.state.value[request]?.result?.authorizationId)
 
-        model.continueConsent(request, "Please continue")
-        runCurrent()
-        assertEquals(listOf(replacement), sent)
-        assertEquals(HandoffStatus.Continued, model.state.value[request]?.result?.status)
+            model.continueConsent(request, "Please continue")
+            runCurrent()
+            assertEquals(listOf(replacement), sent)
+            assertEquals(FollowupState.Sent, model.state.value[request]?.followup)
+        }
     }
 
     @Test
@@ -399,51 +363,48 @@ class ConversationHandoffTest {
                     throw ApiFailure.Http(503, null, null, null)
                 }
             }
-        val continuation = ChatActionContinuation(composer)
-        val model =
-            ConversationHandoffModel(
-                this,
-                { HandoffResult(HandoffStatus.Authorized, authorizationId = authorization) },
-                continuation,
-                { accepted += it },
-                { failures += it },
-                {},
-            )
-        model.activate(request)
-        runCurrent()
-        model.continueConsent(request, "Please continue")
-        runCurrent()
+        lateinit var recovered: Map<ConversationHandoff, ConversationHandoffModel.Entry>
+        withModel(
+            read = { HandoffResult(HandoffStatus.Authorized, authorizationId = authorization) },
+            composer = composer,
+            onAccepted = { accepted += it },
+            onFailure = { failures += it },
+        ) { model, _ ->
+            model.activate(request)
+            runCurrent()
+            model.continueConsent(request, "Please continue")
+            runCurrent()
 
-        assertEquals(listOf(sessionFailure), failures)
-        assertEquals(true, model.state.value[request]?.followupUnconfirmed)
-        assertEquals(false, model.state.value[request]?.busy)
+            assertEquals(listOf(sessionFailure), failures)
+            assertEquals(true, model.state.value[request]?.followupUnconfirmed)
+            assertEquals(false, model.state.value[request]?.busy)
+            recovered = model.recoveryEntries()
+        }
         failReceipt = false
         var restoredReads = 0
-        val restored =
-            ConversationHandoffModel(
-                this,
-                {
-                    restoredReads++
-                    HandoffResult(HandoffStatus.Expired)
-                },
-                continuation,
-                { accepted += it },
-                { throw it },
-                {},
-                recovered = model.recoveryEntries(),
-            )
-        restored.activate(request)
-        runCurrent()
-        assertEquals(HandoffStatus.Expired, restored.state.value[request]?.result?.status)
-        assertEquals(listOf(authorization), sent)
+        withModel(
+            read = {
+                restoredReads++
+                HandoffResult(HandoffStatus.Expired)
+            },
+            composer = composer,
+            onAccepted = { accepted += it },
+            recovered = recovered,
+        ) { restored, _ ->
+            restored.activate(request)
+            runCurrent()
+            assertEquals(HandoffStatus.Expired, restored.state.value[request]?.result?.status)
+            assertEquals(listOf(authorization), sent)
 
-        recorded = true
-        restored.refreshWallet()
-        runCurrent()
-        assertEquals(HandoffStatus.Continued, restored.state.value[request]?.result?.status)
-        assertEquals(listOf(thread), accepted)
-        assertEquals(listOf(authorization), sent)
-        assertEquals(1, restoredReads)
+            recorded = true
+            restored.refreshWallet()
+            runCurrent()
+            assertEquals(FollowupState.Sent, restored.state.value[request]?.followup)
+            assertEquals(HandoffStatus.Expired, restored.state.value[request]?.result?.status)
+            assertEquals(listOf(thread), accepted)
+            assertEquals(listOf(authorization), sent)
+            assertEquals(1, restoredReads)
+        }
     }
 
     @Test
@@ -461,34 +422,30 @@ class ConversationHandoffTest {
                     awaitCancellation()
                 }
             }
-        val model =
-            ConversationHandoffModel(
-                backgroundScope,
-                {
-                    reads++
-                    HandoffResult(HandoffStatus.Authorized, authorizationId = authorization)
-                },
-                ChatActionContinuation(composer),
-                {},
-                { throw it },
-                {},
-            )
-        model.activate(request)
-        runCurrent()
-        model.continueConsent(request, "Please continue")
-        runCurrent()
-        assertEquals(listOf(authorization), sent)
+        withModel(
+            read = {
+                reads++
+                HandoffResult(HandoffStatus.Authorized, authorizationId = authorization)
+            },
+            composer = composer,
+        ) { model, store ->
+            model.activate(request)
+            runCurrent()
+            model.continueConsent(request, "Please continue")
+            runCurrent()
+            assertEquals(listOf(authorization), sent)
 
-        model.refreshWallet()
-        val recovered = model.recoveryEntries().getValue(request)
-        backgroundScope.cancel()
-        runCurrent()
+            model.refreshWallet()
+            val recovered = model.recoveryEntries().getValue(request)
+            store.clear()
+            runCurrent()
 
-        assertEquals(false, recovered.busy)
-        assertEquals(true, recovered.followupUnconfirmed)
-        assertEquals(authorization, recovered.result?.authorizationId)
-        assertEquals(false, model.state.value[request]?.busy)
-        assertEquals(2, reads)
+            assertEquals(false, recovered.busy)
+            assertEquals(true, recovered.followupUnconfirmed)
+            assertEquals(authorization, recovered.result?.authorizationId)
+            assertEquals(false, model.state.value[request]?.busy)
+            assertEquals(2, reads)
+        }
     }
 
     @Test
@@ -496,31 +453,142 @@ class ConversationHandoffTest {
         val request = ConversationHandoff.Spend(spend, thread)
         var result = HandoffResult(HandoffStatus.Pending)
         var reads = 0
+        withModel(
+            read = {
+                reads++
+                result
+            },
+        ) { model, _ ->
+            model.activate(request)
+            runCurrent()
+            assertEquals(HandoffStatus.Pending, model.state.value[request]?.result?.status)
+            result = HandoffResult(HandoffStatus.Approved)
+            model.refreshWallet()
+            runCurrent()
+            assertEquals(HandoffStatus.Approved, model.state.value[request]?.result?.status)
+            result = HandoffResult(HandoffStatus.Stopped)
+            model.refreshWallet()
+            runCurrent()
+            model.refreshWallet()
+            runCurrent()
+            assertEquals(3, reads)
+            assertEquals(HandoffStatus.Stopped, model.state.value[request]?.result?.status)
+        }
+    }
+
+    @Test
+    fun observeReconcilesConsentHistoryReceiptsIncludingFinalDispositionAndExpiredConsent() =
+        runTest {
+            val request = ConversationHandoff.Consent(consent, thread, state)
+            val history = MutableStateFlow(ConversationUiState())
+            val expiredWithConsentId =
+                ConversationHandoffModel.Entry(
+                    result = HandoffResult(HandoffStatus.Expired),
+                    followup = FollowupState.Unconfirmed,
+                    pendingPrompt = "Please continue",
+                    consentId = authorization,
+                )
+            withModel(
+                read = { HandoffResult(HandoffStatus.Expired) },
+                recovered = mapOf(request to expiredWithConsentId),
+                history = history,
+            ) { model, _ ->
+                assertEquals(FollowupState.Unconfirmed, model.observe(request).first().followup)
+
+                history.value = historyWithInput(thread, authorization, FollowupDelivery.Sent)
+                val sent = model.observe(request).first()
+                assertEquals(FollowupState.Sent, sent.followup)
+                assertNull(sent.pendingPrompt)
+
+                history.value = historyWithInput(thread, authorization, FollowupDelivery.Revoked)
+                assertEquals(FollowupState.Revoked, model.observe(request).first().followup)
+            }
+
+            val rejectedEntry =
+                ConversationHandoffModel.Entry(
+                    result =
+                        HandoffResult(HandoffStatus.Authorized, authorizationId = authorization),
+                    followup = FollowupState.Rejected,
+                    consentId = authorization,
+                )
+            history.value = historyWithInput(thread, authorization, FollowupDelivery.Sent)
+            withModel(
+                read = { HandoffResult(HandoffStatus.Authorized, authorizationId = authorization) },
+                recovered = mapOf(request to rejectedEntry),
+                history = history,
+            ) { model, _ ->
+                // Final rejected disposition survives older Sent history evidence.
+                assertEquals(FollowupState.Rejected, model.observe(request).first().followup)
+            }
+        }
+
+    @Test
+    fun observeIsolatesSiblingHandoffUpdates() = runTest {
+        val spendRequest = ConversationHandoff.Spend(spend, thread)
+        val planRequest =
+            ConversationHandoff.Plan("https://app.okou.ai/?settings=billing&billingView=plans")
+        var planTier = "free"
+        withModel(
+            read = { request ->
+                when (request) {
+                    is ConversationHandoff.Spend -> HandoffResult(HandoffStatus.Pending)
+                    is ConversationHandoff.Plan ->
+                        HandoffResult(HandoffStatus.Open, tier = planTier)
+                    else -> HandoffResult(HandoffStatus.Open)
+                }
+            },
+        ) { model, _ ->
+            model.activate(spendRequest)
+            runCurrent()
+            val emissions = mutableListOf<ConversationHandoffModel.Entry>()
+            val job = launch { model.observe(spendRequest).collect { emissions += it } }
+            runCurrent()
+            assertEquals(1, emissions.size)
+
+            model.activate(planRequest)
+            runCurrent()
+            planTier = "pro"
+            model.refreshPlans()
+            runCurrent()
+
+            assertEquals(1, emissions.size)
+            job.cancel()
+        }
+    }
+
+    private suspend fun TestScope.withModel(
+        read: suspend (ConversationHandoff) -> HandoffResult,
+        composer: ChatComposerService = TestChatComposerService(),
+        onAccepted: (String) -> Unit = {},
+        onFailure: (ApiFailure) -> Unit = { throw it },
+        onPlanChanged: () -> Unit = {},
+        recovered: Map<ConversationHandoff, ConversationHandoffModel.Entry> = emptyMap(),
+        invalidations: Flow<ChatChanges> = emptyFlow(),
+        history: StateFlow<ConversationUiState>? = null,
+        block: suspend (ConversationHandoffModel, ViewModelStore) -> Unit,
+    ) {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
         val model =
             ConversationHandoffModel(
-                this,
-                {
-                    reads++
-                    result
-                },
-                ChatActionContinuation(TestChatComposerService()),
-                {},
-                { throw it },
-                {},
+                read = read,
+                composer = composer,
+                onAccepted = onAccepted,
+                onFailure = onFailure,
+                onPlanChanged = onPlanChanged,
+                recovered = recovered,
+                invalidations = invalidations,
+                history = history,
             )
-        model.activate(request)
-        runCurrent()
-        assertEquals(HandoffStatus.Pending, model.state.value[request]?.result?.status)
-        result = HandoffResult(HandoffStatus.Approved)
-        model.refreshWallet()
-        runCurrent()
-        assertEquals(HandoffStatus.Approved, model.state.value[request]?.result?.status)
-        result = HandoffResult(HandoffStatus.Stopped)
-        model.refreshWallet()
-        runCurrent()
-        model.refreshWallet()
-        runCurrent()
-        assertEquals(3, reads)
-        assertEquals(HandoffStatus.Stopped, model.state.value[request]?.result?.status)
+        store.put("handoffs", model)
+        try {
+            block(model, store)
+        } finally {
+            val owner = model.viewModelScope.coroutineContext[Job]
+            store.clear()
+            runCurrent()
+            owner?.join()
+            Dispatchers.resetMain()
+        }
     }
 }

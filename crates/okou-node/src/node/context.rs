@@ -52,11 +52,12 @@ pub struct NodeState {
 
 pub struct NodeContext {
     pub kind: NodeKind,
-    pub node_version: String,
+    worker: RwLock<Option<Arc<super::worker::Worker>>>,
     pub desktop_version: Option<String>,
     pub keys: Arc<TicketKeys>,
     pub directories: Arc<DirectoryBrowser>,
     pub fs_index: Arc<WorkspaceFileIndex>,
+    pub(super) loopback: Arc<tokio::sync::RwLock<()>>,
     pub(super) terminals: super::terminal::Hub,
     pub(crate) desktops: super::desktop::Pairings,
     shell_env: tokio::sync::OnceCell<Arc<ShellEnv>>,
@@ -83,11 +84,12 @@ impl NodeContext {
         let shutdown = CancellationToken::new();
         Arc::new(Self {
             kind: options.kind,
-            node_version: crate::config::NODE_VERSION.to_string(),
+            worker: RwLock::default(),
             desktop_version: options.desktop_version,
             keys: options.keys,
             directories: options.directories,
             fs_index: Arc::new(WorkspaceFileIndex::default()),
+            loopback: Default::default(),
             terminals: Default::default(),
             desktops: Default::default(),
             shell_env: tokio::sync::OnceCell::new(),
@@ -136,6 +138,22 @@ impl NodeContext {
 
     pub fn set_port(&self, port: u16) {
         self.port.store(port, Ordering::Release);
+    }
+
+    pub fn set_worker(&self, worker: Option<Arc<super::worker::Worker>>) {
+        *self.worker.write().unwrap_or_else(|e| e.into_inner()) = worker;
+    }
+    pub(super) fn worker(&self) -> Option<Arc<super::worker::Worker>> {
+        self.worker
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+    pub fn node_version(&self) -> String {
+        self.worker().map_or_else(
+            || crate::config::NODE_VERSION.into(),
+            |worker| worker.version.clone(),
+        )
     }
 
     pub fn port(&self) -> u16 {

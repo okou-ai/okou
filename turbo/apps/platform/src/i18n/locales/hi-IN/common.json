@@ -660,6 +660,7 @@
       "label": "लोगों के साथ साझा करें",
       "noAccounts": "कोई सदस्य नहीं मिला। आमंत्रित करने के लिए पूरा ईमेल दर्ज करें।",
       "owner": "स्वामी",
+      "pendingInvitation": "आमंत्रण लंबित है",
       "placeholder": "नाम या ईमेल पता",
       "remove": "{{email}} का ऐक्सेस हटाएँ",
       "removeAccess": "ऐक्सेस हटाएँ",
@@ -2050,7 +2051,6 @@
         "tabDiscover": "खोजें"
       },
       "find": "कनेक्टर ढूंढें...",
-      "findConnections": "कनेक्टर या डिवाइस खोजें",
       "title": "कनेक्टर्स"
     },
     "documentTitle": "चैट",
@@ -3051,6 +3051,8 @@
     "memberSettingsDescription": "चुनें कि Okou आपकी चैट में किन {{connector}} खातों का उपयोग कर सकता है।",
     "permissions": "अनुमतियाँ",
     "permissionsDescription": "ये नियम आपकी सभी चैट और खातों में इस कनेक्टर पर लागू होते हैं।",
+    "sidebarAccounts_one": "{{count}} खाता",
+    "sidebarAccounts_other": "{{count}} खाते",
     "totalAccounts": "{{value}} खाते"
   },
   "connectors": {

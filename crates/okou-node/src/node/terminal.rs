@@ -1,6 +1,7 @@
 //! Persistent PTYs belong to this node, never to a transport or a chat.
 //! The screen, subscription point and input owner change under one lock.
 use super::frame::{read_json, write_json};
+use super::process_group::{DropPolicy, ManagedProcessGroup, ProcessSignal, SessionSetup};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use nix::{
     fcntl::{FcntlArg, FdFlag, OFlag, fcntl},
@@ -19,7 +20,6 @@ use std::{
 };
 use tokio::{
     io::{AsyncRead, AsyncWrite, unix::AsyncFd},
-    process::Command,
     sync::broadcast,
 };
 use tokio_util::sync::CancellationToken;
@@ -84,7 +84,7 @@ enum Request {
 
 // Use the installed Ghostty startup files, never modify the user's dotfiles.
 // Other shells and programs can still set their own OSC 0/2 titles.
-fn configure_titles(cmd: &mut Command, shell: &std::path::Path) {
+fn configure_titles(cmd: &mut std::process::Command, shell: &std::path::Path) {
     let resources = std::env::var_os("GHOSTTY_RESOURCES_DIR")
         .map(std::path::PathBuf::from)
         .into_iter()
@@ -134,24 +134,6 @@ fn dimensions(cols: u16, rows: u16) -> Winsize {
     }
 }
 
-async fn terminate_session(child: &mut tokio::process::Child) {
-    if let Some(pgid) = child.id().and_then(|pid| libc::pid_t::try_from(pid).ok()) {
-        // SAFETY: `child` has not been reaped yet and ran `setsid()`, so `pgid` is its own process group.
-        unsafe {
-            libc::killpg(pgid, libc::SIGHUP);
-        }
-        if tokio::time::timeout(KILL_GRACE, child.wait()).await.is_ok() {
-            return;
-        }
-        // SAFETY: `child` is still un-reaped; force-kill its process group.
-        unsafe {
-            libc::killpg(pgid, libc::SIGKILL);
-        }
-    }
-    let _ = child.kill().await;
-    let _ = child.wait().await;
-}
-
 impl Session {
     fn start(
         id: Uuid,
@@ -167,28 +149,21 @@ impl Session {
         let master = Arc::new(unsafe { AsyncFd::register(File::from(pair.master))? });
         let slave = File::from(pair.slave);
         let shell = super::shell::user_shell();
-        let mut cmd = Command::new(&shell);
+        let mut cmd = std::process::Command::new(&shell);
         configure_titles(&mut cmd, &shell);
         cmd.args(["-l", "-i"])
             .env("TERM", "xterm-256color")
             .stdin(Stdio::from(slave.try_clone()?))
             .stdout(Stdio::from(slave.try_clone()?))
-            .stderr(Stdio::from(slave))
-            .kill_on_drop(true);
+            .stderr(Stdio::from(slave));
         if let Some(home) = std::env::var_os("HOME") {
             cmd.current_dir(home);
         }
-        // SAFETY: only session and terminal syscalls between fork and exec.
-        // stdin has already been redirected to the slave by Command.
-        unsafe {
-            cmd.pre_exec(|| {
-                if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
-                    return Err(io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
-        let mut child = cmd.spawn()?;
+        let mut group = ManagedProcessGroup::spawn(
+            cmd,
+            SessionSetup::ControllingTerminal,
+            DropPolicy::KillGroup,
+        )?;
         let state = Arc::new(Mutex::new(Screen {
             parser: vt100::Parser::new_with_callbacks(24, 80, 0, Title::default()),
             controller,
@@ -206,7 +181,7 @@ impl Session {
                 tokio::pin!(reader);
                 tokio::select! {
                     _ = stop.cancelled() => false,
-                    _ = child.wait() => {
+                    _ = group.wait() => {
                         let _ = tokio::time::timeout(EXIT_DRAIN_TIMEOUT, &mut reader).await;
                         true
                     }
@@ -221,7 +196,7 @@ impl Session {
             }
             stop.cancel();
             if !exited {
-                terminate_session(&mut child).await;
+                let _ = group.terminate_with(ProcessSignal::Hup, KILL_GRACE).await;
             }
         });
         Ok(session)
@@ -279,6 +254,9 @@ struct View {
 }
 
 impl Hub {
+    pub(super) fn is_empty(&self) -> bool {
+        self.sessions().is_empty()
+    }
     pub fn clear(&self) {
         self.sessions().clear();
     }

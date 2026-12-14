@@ -676,6 +676,7 @@
       "label": "Compartilhar com pessoas",
       "noAccounts": "Nenhum membro correspondente. Digite um e-mail completo para convidar.",
       "owner": "Proprietário",
+      "pendingInvitation": "Convite pendente",
       "placeholder": "Nome ou endereço de e-mail",
       "remove": "Remover acesso de {{email}}",
       "removeAccess": "Remover acesso",
@@ -2083,7 +2084,6 @@
         "tabDiscover": "Descobrir"
       },
       "find": "Buscar conectores...",
-      "findConnections": "Buscar conectores ou dispositivos",
       "title": "Conectores"
     },
     "documentTitle": "Conversa",
@@ -3109,6 +3109,9 @@
     "memberSettingsDescription": "Escolha quais contas do {{connector}} o Okou pode usar em seus chats.",
     "permissions": "Permissões",
     "permissionsDescription": "Estas regras se aplicam a este conector em todos os seus chats e contas.",
+    "sidebarAccounts_one": "{{count}} conta",
+    "sidebarAccounts_many": "{{count}} contas",
+    "sidebarAccounts_other": "{{count}} contas",
     "totalAccounts": "{{value}} contas"
   },
   "connectors": {

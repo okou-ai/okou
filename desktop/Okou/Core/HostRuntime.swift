@@ -75,7 +75,6 @@ public struct RuntimeState: Sendable {
   public var accessState: RemoteDeviceAccessState?
   public init() {}
   public var busy: Bool { false }
-  public var shouldDeferUpdate: Bool { false }
 }
 
 public actor HostRuntime {
@@ -332,6 +331,10 @@ public actor HostRuntime {
     requestWorkspaceSync(generation: current, connection: connection)
     requestAccessSync(generation: current, connection: connection)
   }
+  public func waitForUpdateWindow() async -> Bool {
+    await executor.node.waitForUpdateWindow()
+  }
+
   public func stop() async {
     if let stopTask {
       await stopTask.value

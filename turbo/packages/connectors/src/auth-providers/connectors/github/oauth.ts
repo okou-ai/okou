@@ -1,7 +1,7 @@
 import { number, object, string } from "zod";
 
 import type { ConnectorAuthCodeGrantConfig } from "@okouai/connectors/connector-config";
-import { throwOAuthError } from "../../oauth/error";
+import { OAuthOperationError, throwOAuthError } from "../../oauth/error";
 import { effectiveOAuthScopes } from "../../oauth/scope";
 
 const GITHUB_TOKEN_URL = "https://github.com/login/oauth/access_token";
@@ -54,38 +54,43 @@ export async function exchangeGitHubCode(
     body.set("redirect_uri", redirectUri);
   }
 
-  const response = await fetch(GITHUB_TOKEN_URL, {
-    method: "POST",
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/x-www-form-urlencoded",
-    },
-    body,
-  });
+  let response: Response | undefined;
+  try {
+    response = await fetch(GITHUB_TOKEN_URL, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body,
+    });
 
-  if (!response.ok) {
-    await throwOAuthError("GitHub", "exchange", response);
+    if (!response.ok) {
+      await throwOAuthError("GitHub", "exchange", response);
+    }
+
+    const data = object({
+      access_token: string().optional(),
+      scope: string().optional(),
+      error: string().optional(),
+      error_description: string().optional(),
+    }).parse(await response.json());
+
+    if (data.error) {
+      throw new Error(data.error_description || data.error);
+    }
+
+    if (!data.access_token) {
+      throw new Error("No access token in GitHub response");
+    }
+
+    return {
+      accessToken: data.access_token,
+      scopes: effectiveOAuthScopes(data.scope, authCodeGrant.scopes, ","),
+    };
+  } catch (error) {
+    throw new OAuthOperationError(error, "token_exchange", response?.status);
   }
-
-  const data = object({
-    access_token: string().optional(),
-    scope: string().optional(),
-    error: string().optional(),
-    error_description: string().optional(),
-  }).parse(await response.json());
-
-  if (data.error) {
-    throw new Error(data.error_description || data.error);
-  }
-
-  if (!data.access_token) {
-    throw new Error("No access token in GitHub response");
-  }
-
-  return {
-    accessToken: data.access_token,
-    scopes: effectiveOAuthScopes(data.scope, authCodeGrant.scopes, ","),
-  };
 }
 
 /**
@@ -94,29 +99,34 @@ export async function exchangeGitHubCode(
 export async function fetchGitHubUserInfo(
   accessToken: string,
 ): Promise<GitHubUserInfo> {
-  const response = await fetch(`${GITHUB_API_BASE}/user`, {
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      Accept: "application/vnd.github+json",
-      "X-GitHub-Api-Version": "2022-11-28",
-    },
-  });
+  let response: Response | undefined;
+  try {
+    response = await fetch(`${GITHUB_API_BASE}/user`, {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+      },
+    });
 
-  if (!response.ok) {
-    throw new Error(`GitHub user API failed: ${response.status}`);
+    if (!response.ok) {
+      throw new Error(`GitHub user API failed: ${response.status}`);
+    }
+
+    const data = object({
+      id: number(),
+      login: string(),
+      email: string().nullable(),
+    }).parse(await response.json());
+
+    return {
+      id: String(data.id),
+      username: data.login,
+      email: data.email,
+    };
+  } catch (error) {
+    throw new OAuthOperationError(error, "profile", response?.status);
   }
-
-  const data = object({
-    id: number(),
-    login: string(),
-    email: string().nullable(),
-  }).parse(await response.json());
-
-  return {
-    id: String(data.id),
-    username: data.login,
-    email: data.email,
-  };
 }
 
 /**

@@ -676,6 +676,7 @@
       "label": "Partager avec des personnes",
       "noAccounts": "Aucun membre correspondant. Saisissez une adresse e-mail complète pour inviter.",
       "owner": "Propriétaire",
+      "pendingInvitation": "Invitation en attente",
       "placeholder": "Nom ou adresse e-mail",
       "remove": "Retirer l’accès de {{email}}",
       "removeAccess": "Retirer l’accès",
@@ -2083,7 +2084,6 @@
         "tabDiscover": "Découvrir"
       },
       "find": "Rechercher des connecteurs...",
-      "findConnections": "Rechercher des connecteurs ou des appareils",
       "title": "Connecteurs"
     },
     "documentTitle": "Discussion",
@@ -3109,6 +3109,9 @@
     "memberSettingsDescription": "Choisissez les comptes {{connector}} qu’Okou peut utiliser dans vos conversations.",
     "permissions": "Autorisations",
     "permissionsDescription": "Ces règles s’appliquent à ce connecteur dans toutes vos discussions et tous vos comptes.",
+    "sidebarAccounts_one": "{{count}} compte",
+    "sidebarAccounts_many": "{{count}} comptes",
+    "sidebarAccounts_other": "{{count}} comptes",
     "totalAccounts": "{{value}} comptes"
   },
   "connectors": {

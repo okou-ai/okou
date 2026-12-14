@@ -48,14 +48,11 @@ export function workflowRewardQueuedEventInsert(
     sourceEventId: args.sourceEventId,
     workflowId: args.workflowId,
   };
-  return sql`INSERT INTO ${backgroundJobs}
-    (id, kind, handler_version, user_id, org_id, input, status, checkpoint, completed_at, available_at, created_at, updated_at)
-    SELECT ${id}::uuid, ${MARKETING_REWARD_EVENT_JOB_KIND}, ${MARKETING_REWARD_WORKFLOW_EVENT_HANDLER_VERSION},
-      ${args.userId}, ${args.orgId}, ${JSON.stringify(input)}::jsonb || jsonb_build_object('creatorUserId', ${workflows.createdBy}),
-      'completed', '{"taskSource":"app"}'::jsonb, timezone('UTC', clock_timestamp()),
-      timezone('UTC', clock_timestamp()), timezone('UTC', clock_timestamp()), timezone('UTC', clock_timestamp())
+  return sql`INSERT INTO ${getStartedTaskFacts} (id, user_id, org_id, input)
+    SELECT ${id}::uuid, ${workflows.createdBy}, ${args.orgId},
+      ${JSON.stringify(input)}::jsonb || jsonb_build_object('creatorUserId', ${workflows.createdBy})
     FROM ${workflows} WHERE ${and(eq(workflows.id, args.workflowId), eq(workflows.orgId, args.orgId), isNull(workflows.officialDefinitionName))}
-      AND ${accepted} RETURNING ${backgroundJobs.id}, ${backgroundJobs.orgId}, ${backgroundJobs.input}`;
+      AND ${accepted} RETURNING ${getStartedTaskFacts.id}`;
 }
 
 /** Primary-key lookup retains immutable provenance after Workflow/input deletion. */
@@ -108,12 +105,9 @@ function linkedFactInsert(
     runId: args.runId,
     occurredAt: args.occurredAt.toISOString(),
   };
-  return sql`INSERT INTO ${backgroundJobs}
-    (id, kind, handler_version, user_id, org_id, input, status, checkpoint, completed_at, available_at, created_at, updated_at)
-    SELECT ${id}::uuid, ${MARKETING_REWARD_EVENT_JOB_KIND}, ${MARKETING_REWARD_WORKFLOW_EVENT_HANDLER_VERSION},
-      ${args.userId}, ${args.orgId}, previous.input || ${JSON.stringify(changes)}::jsonb,
-      'completed', '{"taskSource":"app"}'::jsonb, timezone('UTC', clock_timestamp()),
-      timezone('UTC', clock_timestamp()), timezone('UTC', clock_timestamp()), timezone('UTC', clock_timestamp())
+  return sql`INSERT INTO ${getStartedTaskFacts} (id, user_id, org_id, input)
+    SELECT ${id}::uuid, previous.input->>'creatorUserId', ${args.orgId},
+      previous.input || ${JSON.stringify(changes)}::jsonb
     FROM (
       SELECT ${getStartedTaskFacts.input} AS input FROM ${getStartedTaskFacts}
       WHERE ${and(eq(getStartedTaskFacts.id, args.sourceId), eq(getStartedTaskFacts.orgId, args.orgId))}
@@ -128,12 +122,5 @@ function linkedFactInsert(
       AND previous.input->>'id' = ${args.sourceId}
       AND previous.input->>'version' = '4'
       AND previous.input->>'type' = ${args.stage === "run" ? "workflow.input-queued" : "workflow.run-created"}
-      AND ${accepted} RETURNING ${backgroundJobs.id}, ${backgroundJobs.orgId}, ${backgroundJobs.userId}, ${backgroundJobs.input}`;
-}
-
-/** Keep job anchors until this task-fact reader is deployed and outgoing requests have drained. */
-export function copyWorkflowTaskFact(source: string) {
-  return sql`INSERT INTO ${getStartedTaskFacts} (id,org_id,user_id,input)
-    SELECT id,org_id,input->>'creatorUserId',input FROM ${sql.identifier(source)}
-    RETURNING id`;
+      AND ${accepted} RETURNING ${getStartedTaskFacts.id}`;
 }

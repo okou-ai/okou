@@ -659,6 +659,7 @@
       "label": "사용자와 공유",
       "noAccounts": "일치하는 멤버가 없습니다. 전체 이메일 주소로 초대하세요.",
       "owner": "소유자",
+      "pendingInvitation": "초대 수락 대기 중",
       "placeholder": "이름 또는 이메일 주소",
       "remove": "{{email}}의 액세스 권한 삭제",
       "removeAccess": "액세스 권한 삭제",
@@ -2042,7 +2043,6 @@
         "tabDiscover": "탐색"
       },
       "find": "커넥터 찾기...",
-      "findConnections": "커넥터 또는 기기 검색",
       "title": "커넥터"
     },
     "documentTitle": "채팅",
@@ -3028,6 +3028,7 @@
     "memberSettingsDescription": "Okou가 모든 채팅에서 사용할 수 있는 {{connector}} 계정을 선택하세요.",
     "permissions": "권한",
     "permissionsDescription": "이 규칙은 모든 채팅과 계정에서 이 커넥터에 적용됩니다.",
+    "sidebarAccounts_other": "계정 {{count}}개",
     "totalAccounts": "계정 {{value}}개"
   },
   "connectors": {

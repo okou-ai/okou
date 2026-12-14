@@ -1,5 +1,5 @@
 {
-  "id": "dbae4f85-eb05-4a07-98d5-dc68ffbd5ca5",
+  "id": "797db4f9-3135-4c73-b9a4-cc46e727d05d",
   "prevId": "878a013e-b37d-40c3-920f-8902d3cc7794",
   "version": "7",
   "dialect": "postgresql",
@@ -1627,6 +1627,103 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.artifact_email_invitations": {
+      "name": "artifact_email_invitations",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "artifact_id": {
+          "name": "artifact_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "role": {
+          "name": "role",
+          "type": "varchar(8)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'viewer'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "artifact_email_invitations_artifact_email_idx": {
+          "name": "artifact_email_invitations_artifact_email_idx",
+          "columns": [
+            {
+              "expression": "artifact_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "email",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "artifact_email_invitations_artifact_id_artifacts_id_fk": {
+          "name": "artifact_email_invitations_artifact_id_artifacts_id_fk",
+          "tableFrom": "artifact_email_invitations",
+          "tableTo": "artifacts",
+          "columnsFrom": [
+            "artifact_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "artifact_email_invitations_role_check": {
+          "name": "artifact_email_invitations_role_check",
+          "value": "\"artifact_email_invitations\".\"role\" IN ('viewer', 'editor')"
+        },
+        "artifact_email_invitations_email_check": {
+          "name": "artifact_email_invitations_email_check",
+          "value": "\"artifact_email_invitations\".\"email\" = lower(btrim(\"artifact_email_invitations\".\"email\")) AND length(\"artifact_email_invitations\".\"email\") > 0"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.artifact_shares": {
@@ -26717,111 +26814,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.run_estimates": {
-      "name": "run_estimates",
-      "schema": "",
-      "columns": {
-        "run_id": {
-          "name": "run_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "chat_thread_id": {
-          "name": "chat_thread_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "params_version": {
-          "name": "params_version",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "pages": {
-          "name": "pages",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "images": {
-          "name": "images",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "estimated_seconds": {
-          "name": "estimated_seconds",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "estimated_credits": {
-          "name": "estimated_credits",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "idx_run_estimates_chat_thread": {
-          "name": "idx_run_estimates_chat_thread",
-          "columns": [
-            {
-              "expression": "chat_thread_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "run_estimates_kind_check": {
-          "name": "run_estimates_kind_check",
-          "value": "\"run_estimates\".\"kind\" IN ('presentation', 'document', 'report', 'website', 'image')"
-        },
-        "run_estimates_non_negative_check": {
-          "name": "run_estimates_non_negative_check",
-          "value": "\"run_estimates\".\"images\" >= 0 AND \"run_estimates\".\"estimated_seconds\" > 0 AND \"run_estimates\".\"estimated_credits\" >= 0 AND (\"run_estimates\".\"pages\" IS NULL OR \"run_estimates\".\"pages\" > 0)"
-        }
-      },
       "isRLSEnabled": false
     },
     "public.run_model_catalog": {

@@ -57,6 +57,13 @@ fn reports_readiness_and_exits_when_the_parent_closes_stdin() {
 
     let response = http_get(port, "GET /v1/meta HTTP/1.1\r\nHost: localhost\r\n\r\n");
     assert!(response.contains("401"), "{response}");
+    writeln!(stdin, "{}", json!({"type":"prepareUpdate"})).unwrap();
+    line.clear();
+    stdout.read_line(&mut line).unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&line).unwrap()["type"],
+        "updateReady"
+    );
     drop(stdin);
     let deadline = Instant::now() + Duration::from_secs(10);
     let status = loop {

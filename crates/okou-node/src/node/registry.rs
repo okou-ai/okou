@@ -1,10 +1,8 @@
 //! The device service catalog drives both advertisement and stream admission.
 //! Sandbox publications are restricted to separately registered exact targets.
 
-use crate::node::frame::ClientInfo;
 use crate::node::ticket::{
     SCOPE_EXEC, SCOPE_FS, SCOPE_META, SCOPE_RESOURCES, SCOPE_TCP, SCOPE_TERMINAL, SCOPE_VNC,
-    TicketClaims,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,47 +87,11 @@ pub(super) fn parse_target(raw: &str) -> Option<Target<'_>> {
         .map(|entry| Target::Service(entry.scope))
 }
 
-pub(super) fn target_policy(
-    target: Target<'_>,
-    claims: &TicketClaims,
-    client: &ClientInfo,
-) -> Result<(), String> {
-    // Delegation authorizes one node, never a route through it to other hosts.
-    if let Target::Tcp { host, .. } = target
-        && claims.delegated()
-        && !host
-            .parse::<std::net::IpAddr>()
-            .is_ok_and(|ip| ip.is_loopback())
-    {
-        return Err("Delegated TCP targets must use a loopback IP".into());
-    }
-    let scope = match target {
-        Target::Tcp { .. } => SCOPE_TCP,
-        Target::Service(name) => name,
-    };
-    let registration = CATALOG
+pub(super) fn browser_allowed(scope: &str) -> Option<bool> {
+    CATALOG
         .iter()
         .find(|entry| entry.scope == scope)
-        .ok_or_else(|| "Unknown target".to_string())?;
-    if !claims.allows(scope) {
-        return Err(format!("Ticket scope does not allow {scope}"));
-    }
-    if scope == SCOPE_TERMINAL
-        && (claims.loopback_only
-            || claims.scope.len() != 1
-            || claims.owner != (client.kind == "web"))
-    {
-        return Err("A dedicated terminal ticket is required".into());
-    }
-    if scope == SCOPE_VNC
-        && (client.kind != "web" || claims.loopback_only || claims.scope.len() != 1)
-    {
-        return Err("Remote desktop requires a dedicated browser ticket".into());
-    }
-    if client.kind == "web" && !registration.browser {
-        return Err("Browser clients cannot open this target".to_string());
-    }
-    Ok(())
+        .map(|entry| entry.browser)
 }
 #[cfg(test)]
 mod tests {

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.95.0](https://github.com/okou-ai/okou/compare/ios-v0.94.4...ios-v0.95.0) (2026-12-14)
+
+
+### Features
+
+* open remote terminals and desktops in sidebars ([#56152](https://github.com/okou-ai/okou/issues/56152)) ([aff001a](https://github.com/okou-ai/okou/commit/aff001a376087cd7da56138b48c3c5e56d5ec00a))
+
 ## [0.94.4](https://github.com/okou-ai/okou/compare/ios-v0.94.3...ios-v0.94.4) (2026-12-13)
 
 

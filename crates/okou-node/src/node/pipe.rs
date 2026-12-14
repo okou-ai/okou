@@ -3,7 +3,8 @@ use super::{
     frame::{ClientInfo, Control, OpenPayload, read_json, write_json},
     link_relay, link_webrtc, link_ws,
     mux::{MuxClient, MuxError, OPEN_STREAM_TIMEOUT},
-    registry::{parse_target, target_policy},
+    policy,
+    registry::parse_target,
     session::{MAX_STREAMS, PROTOCOL_VERSION},
     ticket::TicketKeys,
 };
@@ -55,7 +56,7 @@ pub async fn run(id: uuid::Uuid, port: u16, target: String, api_url: &str) -> Re
         kind: "cli".into(),
         version: env!("CARGO_PKG_VERSION").into(),
     };
-    target_policy(
+    policy::authorize_device_target(
         parse_target(&target).ok_or("Invalid target")?,
         &claims,
         &client,
@@ -67,7 +68,7 @@ pub async fn run(id: uuid::Uuid, port: u16, target: String, api_url: &str) -> Re
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .ok_or("Expected a delegated pipe ticket")?;
     if grant.port != crate::pipe_host::DELEGATED_PORT
-        || claims.managed_link != Some(format!("relay:delegate:{}", grant.pipe_id))
+        || claims.managed_link != Some(policy::delegated_link(&grant.pipe_id))
     {
         return Err("Wrong pipe grant".into());
     }

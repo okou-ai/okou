@@ -11,7 +11,7 @@ use okou_node::config::{
     NODE_OAUTH_SCOPE, NODE_VERSION, NodeConfig, config_path, home_dir, os_version_string,
     raise_open_file_limit,
 };
-use okou_node::runtime::{NodeRuntimeOptions, run_node, supported_capabilities};
+use okou_node::runtime::{NodeRuntimeOptions, run_node_service, supported_capabilities};
 use okou_node::service::{
     InstallOptions, install_user_service, service_file, uninstall_user_service,
 };
@@ -29,6 +29,17 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    #[command(hide = true)]
+    Worker,
+    /// Install the latest verified release or manage background service updates
+    Update {
+        #[arg(long, conflicts_with_all=["enable","disable"])]
+        check: bool,
+        #[arg(long, conflicts_with = "disable")]
+        enable: bool,
+        #[arg(long)]
+        disable: bool,
+    },
     /// Forward a local port to one authorized target. Reads the delegation JWT from stdin.
     Pipe {
         #[arg(long)]
@@ -62,6 +73,8 @@ enum Command {
     },
     /// Run the node daemon in the foreground
     Run {
+        #[arg(long, hide = true)]
+        service: bool,
         /// Keep this node private and do not offer team sharing
         #[arg(long)]
         no_shareable: bool,
@@ -169,6 +182,16 @@ fn init_tracing() {
 
 async fn dispatch(command: Command) -> Result<(), String> {
     match command {
+        Command::Update {
+            check,
+            enable,
+            disable,
+        } => okou_node::update::command(check, enable, disable)
+            .await
+            .map_err(|e| e.to_string()),
+        Command::Worker => okou_node::node::worker::run()
+            .await
+            .map_err(|e| e.to_string()),
         Command::Pipe {
             connection_id,
             port,
@@ -183,13 +206,14 @@ async fn dispatch(command: Command) -> Result<(), String> {
             name,
         } => run_login(api_url, issuer, client_id, name).await,
         Command::Run {
+            service,
             api_url,
             name,
             no_shareable,
             activity_log,
         } => {
             okou_node::configure_activity_log(activity_log, !no_shareable);
-            run_foreground(api_url, name, !no_shareable).await
+            run_foreground(api_url, name, !no_shareable, service).await
         }
         Command::Desktop {
             api_url,
@@ -331,6 +355,7 @@ async fn run_foreground(
     api_url_override: Option<String>,
     name_override: Option<String>,
     shareable: bool,
+    service: bool,
 ) -> Result<(), String> {
     let path = config_path().map_err(|err| err.to_string())?;
     let cfg = NodeConfig::load_or_default(&path).map_err(|err| err.to_string())?;
@@ -351,7 +376,8 @@ async fn run_foreground(
         shutdown_for_signals.cancel();
     });
 
-    run_node(
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    run_node_service(
         NodeRuntimeOptions {
             shareable,
             api_url,
@@ -364,6 +390,7 @@ async fn run_foreground(
             node_port: okou_node::node::server::PREFERRED_PORT,
         },
         shutdown,
+        service.then_some(exe),
     )
     .await
 }
@@ -443,6 +470,10 @@ fn run_status() -> Result<(), String> {
     let svc_path = service_file(&home).map_err(|err| err.to_string())?.path;
 
     println!("Version:         {NODE_VERSION}");
+    println!(
+        "Auto update:     {}",
+        okou_node::update::enabled(&std::env::current_exe().map_err(|e| e.to_string())?)
+    );
     println!("Config file:     {}", path.display());
     println!("API URL:         {}", cfg.api_url);
     println!("Host name:       {}", cfg.resolved_host_name(None));

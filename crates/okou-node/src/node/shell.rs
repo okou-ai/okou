@@ -2,13 +2,13 @@
 //! shell, with the environment a new terminal window would have.
 
 use std::collections::HashMap;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
 use tokio::io::AsyncReadExt;
-use tokio::process::Command;
+
+use crate::node::process_group::{DropPolicy, ManagedProcessGroup, SessionSetup};
 
 /// How long the login shell may take to report its environment.
 const RESOLVE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -65,39 +65,26 @@ async fn resolve_vars_with_timeout(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    // SAFETY: setsid() is async-signal-safe between fork() and exec(). Without
-    // a controlling terminal the interactive shell skips job control instead
-    // of waiting to own the terminal of a node started from one.
-    unsafe {
-        command.pre_exec(|| {
-            libc::setsid();
-            Ok(())
-        });
-    }
-    let mut command = Command::from(command);
-    command.kill_on_drop(true);
-    let mut child = command.spawn().ok()?;
-    let mut stdout = child.stdout.take()?;
-    // Drain stdout before calling `child.wait()` so the shell leader stays
+    // Without a controlling terminal (`SessionSetup::NewSession`), the
+    // interactive shell skips job control instead of waiting to own the
+    // terminal of a node started from one.
+    let mut group =
+        ManagedProcessGroup::spawn(command, SessionSetup::NewSession, DropPolicy::KillGroup)
+            .ok()?;
+    let mut stdout = group.take_stdout()?;
+    // Drain stdout before calling `group.wait()` so the shell leader stays
     // unreaped (pinning its PGID) even if it exits while a background child
     // keeps stdout open.
     let result = tokio::time::timeout(timeout, async {
         let mut out = Vec::new();
         stdout.read_to_end(&mut out).await?;
-        let status = child.wait().await?;
+        let status = group.wait().await?;
         std::io::Result::Ok((status, out))
     })
     .await;
     let Ok(Ok((status, out))) = result else {
-        if let Some(pgid) = child.id().and_then(|pid| libc::pid_t::try_from(pid).ok()) {
-            // SAFETY: `child` has not been reaped yet (`child.id()` is `Some`),
-            // so its session/process group ID cannot have been reused.
-            unsafe {
-                libc::killpg(pgid, libc::SIGKILL);
-            }
-        }
         drop(stdout);
-        let _ = child.wait().await;
+        let _ = group.kill_and_wait().await;
         return None;
     };
     if !status.success() {

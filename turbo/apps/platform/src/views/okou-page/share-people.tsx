@@ -1,6 +1,7 @@
 import { ShareRoleSelect } from "./share-role-select.tsx";
 import type {
   ShareRecipientInput,
+  ShareRecipientKey,
   createSharePeopleSignals,
 } from "../../signals/share-people.ts";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
@@ -34,7 +35,7 @@ interface PeopleProps {
   readonly roles?: boolean;
   readonly workspaceEditors?: boolean;
   readonly onShare: (recipient: string | ShareRecipientInput) => void;
-  readonly onRemove: (userId: string) => void;
+  readonly onRemove: (recipient: ShareRecipientKey) => void;
 }
 
 function PersonMark({ className }: { readonly className?: string }) {
@@ -289,33 +290,49 @@ function PeopleList({
     >
       {!roles && <OwnerRow />}
       {current.map((share) => {
+        const pending = "invitationId" in share;
+        const recipient = pending
+          ? { invitationId: share.invitationId }
+          : { userId: share.userId };
+        const key = pending ? share.invitationId : share.userId;
+        const name = "name" in share ? share.name : null;
+        const remove = pending
+          ? { invitationId: share.invitationId }
+          : share.userId;
         return (
-          <li
-            key={share.userId}
-            className="flex min-h-11 items-center gap-3 py-1.5"
-          >
+          <li key={key} className="flex min-h-11 items-center gap-3 py-1.5">
             <PersonMark />
             <span className="min-w-0 flex-1">
-              {share.name && share.name !== share.email && (
-                <span className="block truncate text-sm">{share.name}</span>
+              {name && name !== share.email && (
+                <span className="block truncate text-sm">{name}</span>
               )}
               <span
                 className={cn(
                   "block truncate",
-                  share.name && share.name !== share.email
+                  name && name !== share.email
                     ? "text-xs text-muted-foreground"
                     : "text-sm",
                 )}
               >
                 {share.email}
               </span>
-              {workspaceEditors && share.role === "viewer" && (
+              {pending && (
                 <span className="block text-xs text-muted-foreground">
                   {t(($) => {
-                    return $.artifacts.people.workspaceInherited;
+                    return $.artifacts.people.pendingInvitation;
                   })}
                 </span>
               )}
+              {!pending &&
+                workspaceEditors &&
+                share.hasWorkspaceEditorAccess &&
+                share.role === "viewer" && (
+                  <span className="block text-xs text-muted-foreground">
+                    {t(($) => {
+                      return $.artifacts.people.workspaceInherited;
+                    })}
+                  </span>
+                )}
             </span>
             {roles && (
               <ShareRoleSelect
@@ -324,10 +341,10 @@ function PeopleList({
                 disabled={busy}
                 className="-mr-1.5"
                 onRemove={() => {
-                  return onRemove(share.userId);
+                  return onRemove(remove);
                 }}
                 onChange={(role) => {
-                  return onShare({ userId: share.userId, role });
+                  return onShare({ ...recipient, role });
                 }}
               />
             )}
@@ -345,7 +362,7 @@ function PeopleList({
                   { email: share.email },
                 )}
                 onClick={() => {
-                  onRemove(share.userId);
+                  onRemove(remove);
                 }}
               >
                 <X size={14} />

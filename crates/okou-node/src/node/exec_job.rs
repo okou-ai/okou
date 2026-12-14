@@ -6,21 +6,19 @@
 //! stops the relay and the command keeps running, as the legacy remote exec
 //! did; a SIGNAL message is the way to stop it.
 
-use std::collections::HashSet;
 use std::ffi::CString;
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::OpenOptionsExt;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::process::{Child, ChildStdin, Command};
+use tokio::process::ChildStdin;
 use tokio::sync::{Notify, mpsc, watch};
 
 use crate::activity_log::{
@@ -29,11 +27,13 @@ use crate::activity_log::{
 };
 use crate::config::ensure_private_dir;
 use crate::node::exec::{
-    AbortOnDrop, ExecRequest, KILL_GRACE, STDIN_BUFFER_BYTES, parse_signal, signal_name,
-    write_stdin,
+    AbortOnDrop, ExecRequest, KILL_GRACE, STDIN_BUFFER_BYTES, signal_name, write_stdin,
 };
 use crate::node::exec_codec::{
     self, Decoder, ErrorPayload, ExitPayload, StartedPayload, TruncatedPayload,
+};
+use crate::node::process_group::{
+    DropPolicy, ManagedProcessGroup, ProcessGroupHandle, ProcessSignal, SessionSetup,
 };
 use crate::node::shell::ShellEnv;
 
@@ -52,27 +52,37 @@ fn jobs_root() -> PathBuf {
     std::env::temp_dir().join(format!("okou-remote-host-{uid}"))
 }
 
-static ACTIVE_JOBS: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
+static ACTIVE_JOBS: AtomicUsize = AtomicUsize::new(0);
+static JOB_DONE: Notify = Notify::const_new();
 
-fn active_jobs() -> &'static Mutex<HashSet<PathBuf>> {
-    ACTIVE_JOBS.get_or_init(|| Mutex::new(HashSet::new()))
+pub(super) fn idle() -> bool {
+    ACTIVE_JOBS.load(Ordering::Acquire) == 0
+}
+
+pub(super) async fn wait_for_jobs() {
+    loop {
+        let done = JOB_DONE.notified();
+        if idle() {
+            return;
+        }
+        done.await;
+    }
 }
 
 fn remove_expired_jobs(root: &Path) {
     let Ok(entries) = fs::read_dir(root) else {
         return;
     };
-    let active = active_jobs()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone();
     let now = SystemTime::now();
     for entry in entries.flatten() {
         let path = entry.path();
-        if active.contains(&path) {
-            continue;
-        }
-        if let Ok(meta) = fs::metadata(&path)
+        // The previous worker can still be writing to this directory.
+        if let Ok(dir) = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+            .open(&path)
+            && dir.try_lock().is_ok()
+            && let Ok(meta) = dir.metadata()
             && let Ok(modified) = meta.modified()
             && let Ok(age) = now.duration_since(modified)
             && age >= JOB_TTL
@@ -87,6 +97,7 @@ fn remove_expired_jobs(root: &Path) {
 /// client or is longer than the activity log preview; those directories stay
 /// for the client and Desktop Logs and expire after `JOB_TTL`.
 struct JobFiles {
+    _lease: File,
     dir: PathBuf,
     state: Mutex<JobFilesState>,
 }
@@ -98,19 +109,19 @@ struct JobFilesState {
 }
 
 impl JobFiles {
-    fn new(dir: PathBuf) -> Arc<Self> {
-        active_jobs()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(dir.clone());
-        Arc::new(Self {
+    fn new(dir: PathBuf) -> io::Result<Arc<Self>> {
+        let lease = File::open(&dir)?;
+        lease.try_lock_shared()?;
+        ACTIVE_JOBS.fetch_add(1, Ordering::AcqRel);
+        Ok(Arc::new(Self {
+            _lease: lease,
             dir,
             state: Mutex::new(JobFilesState {
                 exited: false,
                 relaying: true,
                 keep: false,
             }),
-        })
+        }))
     }
 
     fn relay_ended(&self, delivered_all: bool) {
@@ -155,10 +166,8 @@ fn touch_dir_mtime(path: &Path) {
 
 impl Drop for JobFiles {
     fn drop(&mut self) {
-        active_jobs()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&self.dir);
+        ACTIVE_JOBS.fetch_sub(1, Ordering::AcqRel);
+        JOB_DONE.notify_one();
     }
 }
 
@@ -246,36 +255,6 @@ fn create_output(path: &Path) -> io::Result<(File, tokio::fs::File)> {
     Ok((writer, tokio::fs::File::from_std(reader)))
 }
 
-fn signal_group(pgid: libc::pid_t, signal: libc::c_int) {
-    if pgid > 0 {
-        // SAFETY: killpg only signals the script's own process group while un-reaped.
-        unsafe {
-            libc::killpg(pgid, signal);
-        }
-    }
-}
-
-/// Guards a spawned script's process group ID so late `SIGNAL` frames cannot
-/// signal a reused PID after `supervise` reaps the child.
-struct ActivePgid(Mutex<Option<libc::pid_t>>);
-
-impl ActivePgid {
-    fn new(pgid: libc::pid_t) -> Arc<Self> {
-        Arc::new(Self(Mutex::new((pgid > 0).then_some(pgid))))
-    }
-
-    fn signal(&self, signal: libc::c_int) {
-        let guard = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(pgid) = *guard {
-            signal_group(pgid, signal);
-        }
-    }
-
-    fn clear(&self) {
-        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    }
-}
-
 /// Removes a prepared job directory if the HTTP upgrade is aborted before
 /// `run` hands the directory lifecycle to [`JobFiles`].
 struct PendingDir(Option<PathBuf>);
@@ -344,15 +323,6 @@ pub(crate) fn prepare(
         .stdin(Stdio::piped())
         .stdout(Stdio::from(stdout_writer))
         .stderr(Stdio::from(stderr_writer));
-    // SAFETY: setsid() is async-signal-safe between fork() and exec(). The
-    // new session keeps the command out of the node's process group and
-    // terminal, so it outlives the stream and the node like a terminal job.
-    unsafe {
-        command.pre_exec(|| {
-            libc::setsid();
-            Ok(())
-        });
-    }
 
     Ok(PreparedJob {
         job_id,
@@ -405,29 +375,38 @@ impl PreparedJob {
             started_at: now_iso8601(),
             ..Default::default()
         };
-        let mut child = match Command::from(command).spawn() {
-            Ok(child) => child,
-            Err(err) => {
-                drop(dir);
-                let message = format!("Could not start command: {err}");
-                append_activity_record(&PipeActivityRecord {
-                    status: "failed",
-                    finished_at: Some(now_iso8601()),
-                    error: Some(message.clone()),
-                    ..record
-                });
-                let payload = ErrorPayload {
-                    code: "spawn_failed".to_string(),
-                    message,
-                };
-                io.write_all(&exec_codec::encode_json(exec_codec::ERROR, &payload))
-                    .await?;
-                io.flush().await?;
-                return io.shutdown().await;
-            }
-        };
-        let pid = child.id().unwrap_or_default();
-        let active_pgid = ActivePgid::new(libc::pid_t::try_from(pid).unwrap_or_default());
+        let files = JobFiles::new(
+            dir.0
+                .clone()
+                .ok_or_else(|| io::Error::other("Missing output directory"))?,
+        )?;
+        // The new session keeps the command out of the node's process group and
+        // terminal, and `DropPolicy::Detach` lets it outlive the stream and node.
+        let mut group =
+            match ManagedProcessGroup::spawn(command, SessionSetup::NewSession, DropPolicy::Detach)
+            {
+                Ok(group) => group,
+                Err(err) => {
+                    drop(dir);
+                    let message = format!("Could not start command: {err}");
+                    append_activity_record(&PipeActivityRecord {
+                        status: "failed",
+                        finished_at: Some(now_iso8601()),
+                        error: Some(message.clone()),
+                        ..record
+                    });
+                    let payload = ErrorPayload {
+                        code: "spawn_failed".to_string(),
+                        message,
+                    };
+                    io.write_all(&exec_codec::encode_json(exec_codec::ERROR, &payload))
+                        .await?;
+                    io.flush().await?;
+                    return io.shutdown().await;
+                }
+            };
+        let pid = group.id().unwrap_or_default();
+        let group_handle = group.handle();
         let record = PipeActivityRecord {
             pid: Some(pid),
             remote_stdout_path: Some(stdout_path.display().to_string()),
@@ -436,17 +415,16 @@ impl PreparedJob {
         };
         append_activity_record(&record);
 
-        let files = JobFiles::new(dir.disarm());
+        dir.disarm();
         let mut relay_end = RelayEnd {
             files: files.clone(),
             delivered_all: false,
         };
-        let stdin = child.stdin.take();
+        let stdin = group.take_stdin();
         let (exit_tx, exit_rx) = watch::channel(None);
         tokio::spawn(supervise(
-            child,
+            group,
             request.timeout_ms.map(Duration::from_millis),
-            active_pgid.clone(),
             record,
             files,
             exit_tx,
@@ -482,7 +460,7 @@ impl PreparedJob {
         let delivered = tokio::select! {
             biased;
             sent = send_output(&mut writer, &started, &mut tails, limit, exit_rx) => sent.is_ok(),
-            () = receive_input(&mut reader, stdin, active_pgid) => false,
+            () = receive_input(&mut reader, stdin, group_handle) => false,
         };
         if delivered {
             relay_end.delivered_all = tails.iter().all(|tail| !tail.truncated);
@@ -532,7 +510,7 @@ async fn send_output<W: AsyncWrite + Unpin>(
 async fn receive_input<R: AsyncRead + Unpin>(
     io: &mut R,
     stdin: Option<ChildStdin>,
-    active_pgid: Arc<ActivePgid>,
+    group: ProcessGroupHandle,
 ) {
     // stdin is written by its own task; reading pauses while more than
     // STDIN_BUFFER_BYTES are queued, which holds back the tunnel window.
@@ -581,8 +559,10 @@ async fn receive_input<R: AsyncRead + Unpin>(
                     }
                 }
                 Ok(Some((exec_codec::SIGNAL, payload))) => {
-                    if let Some(signal) = parse_signal(&String::from_utf8_lossy(&payload)) {
-                        active_pgid.signal(signal);
+                    if let Some(signal) =
+                        ProcessSignal::parse_exec(&String::from_utf8_lossy(&payload))
+                    {
+                        group.signal(signal);
                     }
                 }
                 Ok(Some(_)) => {}
@@ -596,32 +576,23 @@ async fn receive_input<R: AsyncRead + Unpin>(
 /// Waits for the command independently of any stream, then writes its final
 /// activity record and reports the exit to a relay that is still attached.
 async fn supervise(
-    mut child: Child,
+    mut group: ManagedProcessGroup,
     timeout: Option<Duration>,
-    active_pgid: Arc<ActivePgid>,
     record: PipeActivityRecord,
     files: Arc<JobFiles>,
     exit_tx: watch::Sender<Option<ExitPayload>>,
 ) {
     let mut timed_out = false;
     let status = match timeout {
-        Some(limit) => match tokio::time::timeout(limit, child.wait()).await {
+        Some(limit) => match tokio::time::timeout(limit, group.wait()).await {
             Ok(status) => status,
             Err(_) => {
                 timed_out = true;
-                active_pgid.signal(libc::SIGTERM);
-                match tokio::time::timeout(KILL_GRACE, child.wait()).await {
-                    Ok(status) => status,
-                    Err(_) => {
-                        active_pgid.signal(libc::SIGKILL);
-                        child.wait().await
-                    }
-                }
+                group.terminate(KILL_GRACE).await
             }
         },
-        None => child.wait().await,
+        None => group.wait().await,
     };
-    active_pgid.clear();
     let status = status.ok();
     let code = status.and_then(|status| status.code());
     let signal = status.as_ref().and_then(signal_name);
@@ -700,7 +671,7 @@ mod tests {
         set_dir_mtime(&active_dir, two_hours_ago);
         set_dir_mtime(&stale_dir, two_hours_ago);
 
-        let active = JobFiles::new(active_dir.clone());
+        let active = JobFiles::new(active_dir.clone()).unwrap();
         remove_expired_jobs(root.path());
         assert!(active_dir.exists(), "active job dir must not be deleted");
         assert!(!stale_dir.exists(), "stale job dir should be deleted");
@@ -722,7 +693,7 @@ mod tests {
         let two_hours_ago = SystemTime::now() - Duration::from_secs(2 * 60 * 60);
         set_dir_mtime(&kept_dir, two_hours_ago);
 
-        let files = JobFiles::new(kept_dir.clone());
+        let files = JobFiles::new(kept_dir.clone()).unwrap();
         files.command_exited(true);
         files.relay_ended(false);
         drop(files);
@@ -733,18 +704,6 @@ mod tests {
             "kept output dir from a >1h script must retain its post-completion TTL"
         );
     }
-
-    #[test]
-    fn active_pgid_clears_and_ignores_non_positive_ids() {
-        let invalid = ActivePgid::new(0);
-        assert_eq!(*invalid.0.lock().unwrap(), None);
-
-        let pgid = ActivePgid::new(12345);
-        assert_eq!(*pgid.0.lock().unwrap(), Some(12345));
-        pgid.clear();
-        assert_eq!(*pgid.0.lock().unwrap(), None);
-    }
-
     #[test]
     fn pending_dir_cleans_up_until_disarmed() {
         let root = tempfile::tempdir().unwrap();

@@ -85,3 +85,32 @@ okou-node install
 okou-node status
 okou-node logout
 ```
+
+## Updates
+
+The official unpinned installer enables background updates for the user service.
+After upgrading from an older release, run `okou-node install` again and reload
+the service once to pick up the new launch arguments. Pinned and custom-source
+installations default to manual updates. Foreground runs never replace themselves.
+
+```sh
+okou-node update --check
+okou-node update           # request a live update, or install when stopped
+okou-node update --disable
+okou-node update --enable
+okou-node status
+```
+
+The service checks at startup and about every six hours. It verifies the
+GitHub Actions release workflow's Sigstore provenance and platform checksum,
+then probes the new worker before replacing the executable. Both versions
+need the same private worker protocol. Failure before promotion leaves the
+existing release in place. An unexpected worker exit routes future requests
+back to the resident version. Interrupted operations are never replayed.
+
+New tunnel requests for execution, files and resources use the new worker.
+Open streams finish on their original worker. Registration, transport, TCP,
+terminal sessions and direct loopback HTTP stay with the running supervisor
+until the next service start. A server minimum version can still require a
+full restart. Okou Desktop updates its signed bundle with Sparkle and waits
+for idle before an optional background relaunch.

@@ -660,6 +660,7 @@
       "label": "Share with people",
       "noAccounts": "No workspace matches. Enter a full email to invite.",
       "owner": "Owner",
+      "pendingInvitation": "Invitation pending",
       "placeholder": "Name or email address",
       "remove": "Remove access for {{email}}",
       "removeAccess": "Remove access",
@@ -2050,7 +2051,6 @@
         "tabDiscover": "Discover"
       },
       "find": "Find connectors...",
-      "findConnections": "Search connectors or devices",
       "title": "Connectors"
     },
     "documentTitle": "Chat",
@@ -3051,6 +3051,8 @@
     "memberSettingsDescription": "Choose which {{connector}} accounts Okou can use across your chats.",
     "permissions": "Permissions",
     "permissionsDescription": "These rules apply to this connector across your chats and accounts.",
+    "sidebarAccounts_one": "{{count}} Account",
+    "sidebarAccounts_other": "{{count}} Accounts",
     "totalAccounts": "{{value}} accounts"
   },
   "connectors": {

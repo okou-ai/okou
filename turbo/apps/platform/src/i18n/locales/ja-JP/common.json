@@ -659,6 +659,7 @@
       "label": "ユーザーに共有",
       "noAccounts": "一致するメンバーがいません。完全なメールアドレスで招待できます。",
       "owner": "オーナー",
+      "pendingInvitation": "招待は承認待ちです",
       "placeholder": "名前またはメールアドレス",
       "remove": "{{email}} のアクセス権を削除",
       "removeAccess": "アクセス権を削除",
@@ -2042,7 +2043,6 @@
         "tabDiscover": "見つける"
       },
       "find": "コネクタを検索...",
-      "findConnections": "コネクタまたはデバイスを検索",
       "title": "コネクター"
     },
     "documentTitle": "チャット",
@@ -3028,6 +3028,7 @@
     "memberSettingsDescription": "Okou がすべてのチャットで使用できる {{connector}} アカウントを選択します。",
     "permissions": "権限",
     "permissionsDescription": "このルールは、すべてのチャットとアカウントでこのコネクタに適用されます。",
+    "sidebarAccounts_other": "{{count}} 個のアカウント",
     "totalAccounts": "{{value}} 個のアカウント"
   },
   "connectors": {

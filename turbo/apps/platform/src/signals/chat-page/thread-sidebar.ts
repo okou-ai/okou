@@ -272,7 +272,8 @@ export type ThreadSidebarTarget =
       readonly fromMailBatch?: MailDraftBatchDescriptor;
     }
   | { readonly type: "email-batch"; readonly signals: MailDraftBatchSignals }
-  | { readonly type: "connections" }
+  | { readonly type: "connectors" }
+  | { readonly type: "remote-access" }
   | { readonly type: "browser" }
   | { readonly type: "automations" };
 
