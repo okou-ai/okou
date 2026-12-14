@@ -1520,21 +1520,25 @@ function createDisplayGraph(
   };
 }
 
+type CaptureContext = ControllerContext<
+  | "assertAvailable$"
+  | "available$"
+  | "captureChange$"
+  | "capturePending$"
+  | "captureScheduled$"
+  | "captureStartedState$"
+  | "captureUpdated$"
+  | "displaySize$"
+  | "settings$"
+>;
+
+type CaptureLinks = ControllerDependencies<
+  "display$" | "selectedSession$" | "waitReady$"
+>;
+
 function createCaptureGraph(
-  context: ControllerContext<
-    | "assertAvailable$"
-    | "available$"
-    | "captureChange$"
-    | "capturePending$"
-    | "captureScheduled$"
-    | "captureStartedState$"
-    | "captureUpdated$"
-    | "displaySize$"
-    | "settings$"
-  >,
-  links$: ControllerDependencies<
-    "display$" | "selectedSession$" | "waitReady$"
-  >,
+  context: CaptureContext,
+  links$: CaptureLinks,
 ): Pick<
   ControllerLinks,
   "cancelCapture$" | "configureCapture$" | "scheduleCapture$"
@@ -1566,7 +1570,7 @@ function createCaptureGraph(
       const operation = set(selected.presentation.scope$, signal);
       await set(selected.waitForAdmission$, operation);
       signal.throwIfAborted();
-      operation.throwIfAborted();
+      set(assertAvailable$, operation);
       if (!get(capturePending$)) {
         return;
       }
@@ -1591,13 +1595,10 @@ function createCaptureGraph(
   );
   const scheduleCapture$: Command<void, []> = command(({ get, set }) => {
     const selected = get(get(links$).selectedSession$);
-    const size = get(displaySize$);
     if (
       !get(context.available$) ||
       !selected ||
       !get(selected.admitted$) ||
-      !size ||
-      ![size.width, size.height, size.dpr].every(positive) ||
       get(get(links$).display$).pending
     ) {
       return;
@@ -1606,6 +1607,17 @@ function createCaptureGraph(
     const started = get(captureStartedState$);
     if (started && sameCaptureSettings(started, settings)) {
       set(cancelCapture$);
+      return;
+    }
+    const preferenceChanged =
+      !!started &&
+      (started.format !== settings.format ||
+        started.quality !== settings.quality);
+    const size = get(displaySize$);
+    if (
+      !preferenceChanged &&
+      (!size || ![size.width, size.height, size.dpr].every(positive))
+    ) {
       return;
     }
     const now = performance.now();
@@ -4798,33 +4810,41 @@ function createVisibilitySettingsGraph(
   );
 }
 
+type AuthoritySettingsContext = ControllerContext<
+  | "attachedState$"
+  | "authority$"
+  | "authorityRevoked$"
+  | "bootstrapping$"
+  | "creationOwner$"
+  | "disposedState$"
+  | "model"
+  | "nativeHost"
+  | "readinessFailure$"
+  | "resetCreate$"
+  | "selectedOwner$"
+  | "wake$"
+>;
+
+type AuthoritySettingsLinks = ControllerDependencies<
+  | "cancelCapture$"
+  | "displayGraph$"
+  | "restoreSelection$"
+  | "retireCurrent$"
+  | "scheduleCapture$"
+  | "selectedSession$"
+>;
+
 function createAuthoritySettingsGraph(
-  context: ControllerContext<
-    | "attachedState$"
-    | "authority$"
-    | "authorityRevoked$"
-    | "bootstrapping$"
-    | "disposedState$"
-    | "model"
-    | "nativeHost"
-    | "readinessFailure$"
-    | "selectedOwner$"
-    | "wake$"
-  >,
-  links$: ControllerDependencies<
-    | "cancelCapture$"
-    | "displayGraph$"
-    | "restoreSelection$"
-    | "retireCurrent$"
-    | "scheduleCapture$"
-    | "selectedSession$"
-  >,
+  context: AuthoritySettingsContext,
+  links$: AuthoritySettingsLinks,
 ) {
   const {
     model,
     authority$,
     disposedState$,
     authorityRevoked$,
+    creationOwner$,
+    resetCreate$,
     nativeHost,
     wake$,
   } = context;
@@ -4850,6 +4870,8 @@ function createAuthoritySettingsGraph(
     set(authorityRevoked$, true);
     const retained = get(retainableSession$);
     if (retained) {
+      set(resetCreate$);
+      set(creationOwner$, null);
       set(retained.input.revoke$);
       set(retained.readiness.transition$, "admission-changed");
       set(get(links$).cancelCapture$);
@@ -4942,11 +4964,13 @@ function createSettingsGraph(
     | "chosenOnce$"
     | "clientState$"
     | "crashed$"
+    | "creationOwner$"
     | "displaySize$"
     | "disposedState$"
     | "model"
     | "nativeHost"
     | "readinessFailure$"
+    | "resetCreate$"
     | "selectedOwner$"
     | "wake$"
   >,

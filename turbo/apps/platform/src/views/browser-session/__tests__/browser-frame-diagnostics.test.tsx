@@ -704,13 +704,14 @@ test("browser-frame-diagnostics-07 split-transport screencast start timeout exha
   }
 });
 
-test("browser-frame-diagnostics-08 same-binding revalidation during in-flight capture stop restores live stream", async () => {
-  const telemetry = observeDiagnostics();
+function arrangeRevalidatingPage() {
   const page = arrangeNativePage(context);
   const { browser } = page.viewer;
   let revalidating = false;
   const revalidationEntered = context.mocks.deferred<void>();
   const releaseRevalidation = context.mocks.deferred<void>();
+  const pauseHeartbeat = context.mocks.deferred<void>();
+  let leaseRenewals = 0;
   context.mocks.api(browserContract.get, async ({ respond }) => {
     if (revalidating) {
       revalidationEntered.resolve();
@@ -718,6 +719,33 @@ test("browser-frame-diagnostics-08 same-binding revalidation during in-flight ca
     }
     return respond(200, { browser, viewer: page.viewer });
   });
+  context.mocks.api(browserContract.leaseByThread, async ({ respond }) => {
+    leaseRenewals++;
+    if (leaseRenewals > 1) {
+      await pauseHeartbeat.promise;
+    }
+    return respond(200, { browser });
+  });
+  return {
+    page,
+    browser,
+    beginRevalidation() {
+      revalidating = true;
+      context.mocks.ably.trigger("browserSessionChanged", {
+        threadId: browser.threadId,
+      });
+    },
+    revalidationEntered: revalidationEntered.promise,
+    finishRevalidation() {
+      releaseRevalidation.resolve();
+    },
+  };
+}
+
+test("browser-frame-diagnostics-08 same-binding revalidation during in-flight capture stop restores live stream", async () => {
+  const telemetry = observeDiagnostics();
+  const session = arrangeRevalidatingPage();
+  const { page } = session;
 
   await page.openPage();
   await expectStreamingAt("https://example.com");
@@ -728,15 +756,12 @@ test("browser-frame-diagnostics-08 same-binding revalidation during in-flight ca
   await userEvent.click(await screen.findByText("PNG"));
   await stop.received;
 
-  revalidating = true;
-  context.mocks.ably.trigger("browserSessionChanged", {
-    threadId: browser.threadId,
-  });
-  await revalidationEntered.promise;
+  session.beginRevalidation();
+  await session.revalidationEntered;
   await acknowledgeReply(stop);
   expect(proxyInput()).toBeDisabled();
 
-  releaseRevalidation.resolve();
+  session.finishRevalidation();
   await expectStreamingAt("https://example.com");
   const input = proxyInput();
   expect(input).toBeEnabled();
@@ -760,18 +785,8 @@ test("browser-frame-diagnostics-08 same-binding revalidation during in-flight ca
 test("browser-frame-diagnostics-09 visibility toggle during pending revalidation waits for authority before restarting capture", async () => {
   const telemetry = observeDiagnostics();
   const visibility = context.mocks.browser.visibilityState("visible");
-  const page = arrangeNativePage(context);
-  const { browser } = page.viewer;
-  let revalidating = false;
-  const revalidationEntered = context.mocks.deferred<void>();
-  const releaseRevalidation = context.mocks.deferred<void>();
-  context.mocks.api(browserContract.get, async ({ respond }) => {
-    if (revalidating) {
-      revalidationEntered.resolve();
-      await releaseRevalidation.promise;
-    }
-    return respond(200, { browser, viewer: page.viewer });
-  });
+  const session = arrangeRevalidatingPage();
+  const { page } = session;
 
   await page.openPage();
   await expectStreamingAt("https://example.com");
@@ -780,11 +795,8 @@ test("browser-frame-diagnostics-09 visibility toggle during pending revalidation
     return entry.method === "Page.startScreencast";
   }).length;
 
-  revalidating = true;
-  context.mocks.ably.trigger("browserSessionChanged", {
-    threadId: browser.threadId,
-  });
-  await revalidationEntered.promise;
+  session.beginRevalidation();
+  await session.revalidationEntered;
   await waitFor(() => {
     expect(proxyInput()).toBeDisabled();
   });
@@ -804,7 +816,7 @@ test("browser-frame-diagnostics-09 visibility toggle during pending revalidation
     }),
   ).toHaveLength(startCountBefore);
 
-  releaseRevalidation.resolve();
+  session.finishRevalidation();
   await expectStreamingAt("https://example.com");
   const input = proxyInput();
   expect(input).toBeEnabled();
@@ -822,5 +834,111 @@ test("browser-frame-diagnostics-09 visibility toggle during pending revalidation
       }),
     );
   });
+  expect(telemetry.reports).toStrictEqual([]);
+});
+
+test("browser-frame-diagnostics-10 capture reconfiguration racing same-binding revalidation does not fail the viewer", async () => {
+  const telemetry = observeDiagnostics();
+  const session = arrangeRevalidatingPage();
+  const { page } = session;
+
+  await page.openPage();
+  await expectStreamingAt("https://example.com");
+
+  await userEvent.click(screen.getByLabelText("Browser settings"));
+  await userEvent.click(await screen.findByText("Image format"));
+  const pngOption = await screen.findByText("PNG");
+
+  const stopCountBefore = page.cdp.requests.filter((entry) => {
+    return entry.method === "Page.stopScreencast";
+  }).length;
+
+  act(() => {
+    fireEvent.click(pngOption);
+    session.beginRevalidation();
+  });
+
+  await session.revalidationEntered;
+  await waitFor(() => {
+    expect(proxyInput()).toBeDisabled();
+  });
+  expect(
+    page.cdp.requests.filter((entry) => {
+      return entry.method === "Page.stopScreencast";
+    }),
+  ).toHaveLength(stopCountBefore);
+
+  session.finishRevalidation();
+  await waitFor(() => {
+    expect(page.cdp.requests).toContainEqual(
+      expect.objectContaining({
+        method: "Page.startScreencast",
+        params: expect.objectContaining({ format: "png" }),
+      }),
+    );
+  });
+  await expectStreamingAt("https://example.com");
+  const input = proxyInput();
+  expect(input).toBeEnabled();
+  input.focus();
+  fireEvent.input(input, {
+    data: "png-after-revalidation",
+    inputType: "insertText",
+    target: { value: "png-after-revalidation" },
+  });
+  await waitFor(() => {
+    expect(page.cdp.inputForTarget("example-page")).toContainEqual(
+      expect.objectContaining({
+        method: "Input.insertText",
+        params: { text: "png-after-revalidation" },
+      }),
+    );
+  });
+  expect(telemetry.reports).toStrictEqual([]);
+});
+
+test("browser-frame-diagnostics-11 in-flight tab creation is cancelled across same-binding revalidation", async () => {
+  const telemetry = observeDiagnostics();
+  const session = arrangeRevalidatingPage();
+  const { page } = session;
+
+  await page.openPage();
+  await expectStreamingAt("https://example.com");
+
+  const startCountBefore = page.cdp.requests.filter((entry) => {
+    return entry.method === "Page.startScreencast";
+  }).length;
+  const targetInfoCountBefore = page.cdp.requests.filter((entry) => {
+    return entry.method === "Target.getTargetInfo";
+  }).length;
+
+  const creation = page.cdp.holdNextNative("createTab");
+  await userEvent.click(
+    screen.getByLabelText("New tab", { selector: "button" }),
+  );
+  await creation.received;
+
+  session.beginRevalidation();
+  await session.revalidationEntered;
+  await waitFor(() => {
+    expect(proxyInput()).toBeDisabled();
+  });
+
+  await creation.release();
+  expect(
+    page.cdp.requests.filter((entry) => {
+      return entry.method === "Target.getTargetInfo";
+    }),
+  ).toHaveLength(targetInfoCountBefore);
+
+  session.finishRevalidation();
+  await expectStreamingAt("https://example.com");
+  const input = proxyInput();
+  expect(input).toBeEnabled();
+  expect(
+    page.cdp.requests.filter((entry) => {
+      return entry.method === "Page.startScreencast";
+    }),
+  ).toHaveLength(startCountBefore);
   expect(telemetry.reports).toStrictEqual([]);
 });
