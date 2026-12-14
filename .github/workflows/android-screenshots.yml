@@ -14,6 +14,11 @@ on:
         type: string
         required: true
   workflow_call:
+    secrets:
+      R2_ACCESS_KEY_ID:
+        required: false
+      R2_SECRET_ACCESS_KEY:
+        required: false
     inputs:
       commit_sha:
         type: string
@@ -70,7 +75,12 @@ jobs:
           restore-keys: android-gradle-r2-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties') }}-
       - name: Restore Android dependencies from R2
         id: gradle-r2
-        if: steps.gradle-checksum.outputs.cache-matched-key != ''
+        if: >-
+          steps.gradle-checksum.outputs.cache-matched-key != '' &&
+          github.actor != 'dependabot[bot]' &&
+          (!github.event.pull_request ||
+          (github.event.pull_request.user.login != 'dependabot[bot]' &&
+          github.event.pull_request.head.repo.full_name == github.repository))
         env:
           R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
           R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
@@ -78,8 +88,15 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           GRADLE_INPUTS: ${{ hashFiles('android/**/*.gradle', 'android/**/*.gradle.kts', 'android/**/gradle.properties', 'android/gradle/**/*.toml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
           GH_TOKEN: ${{ github.token }}
-          CACHE_DRIVER: ${{ github.workflow_sha }}
+          CACHE_DRIVER: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.workflow_sha }}
         run: |
+          # GITHUB_WORKFLOW_REF identifies the caller. Reusable invocations
+          # need an explicit secret grant, even when the caller was dispatched.
+          if [[ "$GITHUB_WORKFLOW_REF" != "$GITHUB_REPOSITORY/.github/workflows/android-screenshots.yml@"* &&
+                -z "$AWS_ACCESS_KEY_ID$AWS_SECRET_ACCESS_KEY" ]]; then
+            echo "Android dependencies: caller did not grant R2 access"
+            exit 0
+          fi
           # Keep the repository credentials out of the target revision's code.
           if ! timeout 10s gh api -H 'Accept: application/vnd.github.raw+json' \
             "repos/$GITHUB_REPOSITORY/contents/android/scripts/gradle-cache.py?ref=$CACHE_DRIVER" \

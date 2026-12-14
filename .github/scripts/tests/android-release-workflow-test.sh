@@ -84,8 +84,9 @@ android = json.loads(subprocess.check_output(
     ['yq', '-o=json', 'explode(.)', str(root / '.github/workflows/android.yml')], text=True))['jobs']
 smoke, = (step for step in android['release-smoke']['steps'] if step.get('id') == 'release-smoke')
 assert smoke['env']['SENTRY_DSN_ANDROID'] == publisher['env']['SENTRY_DSN_ANDROID']
-screenshots = json.loads(subprocess.check_output(
-    ['yq', '-o=json', '.', str(root / '.github/workflows/android-screenshots.yml')], text=True))['jobs']['capture']
+screenshot_workflow = json.loads(subprocess.check_output(
+    ['yq', '-o=json', '.', str(root / '.github/workflows/android-screenshots.yml')], text=True))
+screenshots = screenshot_workflow['jobs']['capture']
 manual_workflow = json.loads(subprocess.check_output(
     ['yq', '-o=json', '.', str(root / '.github/workflows/android-release-apk.yml')], text=True))
 manual_job = manual_workflow['jobs']['build-release-apk']
@@ -109,6 +110,7 @@ credentials = {
     'AWS_SECRET_ACCESS_KEY': '${{ secrets.R2_SECRET_ACCESS_KEY }}',
 }
 readers = []
+ci_restores = set()
 checksums = []
 for consumer in (android['build-test'], android['build'], android['instrumentation'],
                  android['release-smoke'], screenshots, job, manual_job):
@@ -144,15 +146,16 @@ for consumer in (android['build-test'], android['build'], android['instrumentati
     assert bootstrap['if'] == "steps.gradle-checksum.outputs.cache-matched-key == ''"
     assert bootstrap['with']['key'].startswith('android-instrumentation-gradle-v1-')
     assert credentials.items() <= reader['env'].items()
-    readers.append((reader['run'], bootstrap['with']))
+    readers.append((reader['env']['CACHE_DRIVER'], bootstrap['with']))
+    assert 'github.event.pull_request.base.sha' in reader['env']['CACHE_DRIVER']
+    assert 'github.event.merge_group.base_sha' in reader['env']['CACHE_DRIVER']
+    assert 'github.workflow_sha' in reader['env']['CACHE_DRIVER']
+    assert 'github.event.pull_request.head.repo.full_name == github.repository' in reader['if']
+    assert 'dependabot[bot]' in reader['if']
     if consumer is screenshots:
         screenshot_restore = reader['run']
-        assert reader['env']['CACHE_DRIVER'] == '${{ github.workflow_sha }}'
     else:
-        assert 'github.event.pull_request.base.sha' in reader['env']['CACHE_DRIVER']
-        assert 'github.event.merge_group.base_sha' in reader['env']['CACHE_DRIVER']
-        assert 'github.event.pull_request.head.repo.full_name == github.repository' in reader['if']
-        assert 'dependabot[bot]' in reader['if']
+        ci_restores.add(reader['run'])
     writers = [s for s in steps if s.get('id') == 'publish-gradle']
     saves = [s for s in steps if s.get('uses', '').startswith('actions/cache/save@')]
     if consumer is android['instrumentation']:
@@ -190,10 +193,28 @@ assert sys.argv[-1] == "repos/owner/repo/contents/android/scripts/gradle-cache.p
 print('import sys; assert sys.argv[1:] == ["restore"]; print("trusted restore")')
 """)
     gh.chmod(0o755)
-    result = subprocess.check_output(['bash', '-ec', screenshot_restore], cwd=work, text=True,
-                                     env=dict(PATH=f"{work}:{os.environ['PATH']}", RUNNER_TEMP=tmp,
-                                              GITHUB_REPOSITORY='owner/repo', CACHE_DRIVER='trusted'))
-    assert result.strip() == 'trusted restore'
+    env = dict(PATH=f"{work}:{os.environ['PATH']}", RUNNER_TEMP=tmp,
+               GITHUB_REPOSITORY='owner/repo', CACHE_DRIVER='trusted')
+    for restore in ci_restores:
+        assert subprocess.check_output(['bash', '-ec', restore], cwd=work, text=True,
+                                       env=env).strip() == 'trusted restore'
+
+    # A reusable caller can run with only the two screenshot inputs. Direct
+    # dispatch and partial grants must still reach the CLI's configuration checks.
+    grants = screenshot_workflow['on']['workflow_call']['secrets']
+    for key in ('R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY'):
+        assert not grants[key]['required']
+    for workflow_name, access, secret, selected in [
+        ('android-screenshots', '', '', True),
+        ('android', '', '', False),
+        ('android', 'key', '', True),
+        ('android', 'key', 'secret', True),
+    ]:
+        caller = f'owner/repo/.github/workflows/{workflow_name}.yml@refs/heads/main'
+        result = subprocess.check_output(['bash', '-ec', screenshot_restore], cwd=work, text=True,
+                                         env=env | dict(GITHUB_WORKFLOW_REF=caller,
+                                                        AWS_ACCESS_KEY_ID=access, AWS_SECRET_ACCESS_KEY=secret))
+        assert ('trusted restore' in result) == selected
 
 action = json.loads(subprocess.check_output(
     ['yq', '-o=json', '.', str(root / '.github/actions/detect-release/action.yml')], text=True))
