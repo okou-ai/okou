@@ -2,7 +2,6 @@ import {
   auditEventsContract,
   type AuditEvent,
 } from "@okouai/api-contracts/contracts/audit-events";
-import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
@@ -30,7 +29,7 @@ function controlLabel(element: HTMLElement): string {
 }
 
 function getControl(
-  role: "button" | "link" | "radio",
+  role: "button" | "link",
   matcher: string | RegExp,
   container?: HTMLElement,
 ): HTMLElement {
@@ -45,7 +44,7 @@ function getControl(
 }
 
 async function findControl(
-  role: "button" | "link" | "radio",
+  role: "button" | "link",
   matcher: string | RegExp,
   container?: HTMLElement,
 ): Promise<HTMLElement> {
@@ -234,14 +233,7 @@ const SAMPLE_EVENTS: readonly AuditEvent[] = Object.freeze([
   },
 ]);
 
-function mockDevices() {
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, { devices: [] });
-  });
-}
-
 test("shows a readable permission summary and preserves exact grants in the details", async () => {
-  mockDevices();
   const metadataReady = createDeferredPromise<void>(context.signal);
   context.mocks.api(
     connectorCatalogContract.permissions,
@@ -318,7 +310,6 @@ test("shows a readable permission summary and preserves exact grants in the deta
 });
 
 test("shows a permission batch once with its expiry and copyable audit references", async () => {
-  mockDevices();
   const expiresAt = "2026-12-09T11:07:58.000Z";
   const event: AuditEvent = {
     ...SAMPLE_EVENTS[1],
@@ -372,7 +363,6 @@ test("shows a permission batch once with its expiry and copyable audit reference
 });
 
 test("keeps same-title conversations separate and renders added and deleted accounts by snapshot name", async () => {
-  mockDevices();
   const events: AuditEvent[] = [
     { ...SAMPLE_EVENTS[2], threadTitle: "Shared title" },
     {
@@ -399,13 +389,8 @@ test("keeps same-title conversations separate and renders added and deleted acco
       details: { displayName: "New finance account", authMethod: "oauth" },
     },
   ];
-  context.mocks.api(auditEventsContract.list, ({ query, respond }) => {
-    return respond(200, {
-      events: events.filter((event) => {
-        return !query.type || query.type === event.type;
-      }),
-      nextCursor: null,
-    });
+  context.mocks.api(auditEventsContract.list, ({ respond }) => {
+    return respond(200, { events, nextCursor: null });
   });
   await setupPage({ context, path: "/audit", featureSwitches: AUDIT_ENABLED });
   for (const [name, thread] of [
@@ -421,12 +406,6 @@ test("keeps same-title conversations separate and renders added and deleted acco
   }
   expect(screen.getByText("Removed finance account")).toBeInTheDocument();
   expect(screen.getByText("New finance account")).toBeInTheDocument();
-  click(await findControl("button", "Filters"));
-  click(await findControl("radio", "Connectors"));
-  await findControl(
-    "button",
-    /Removed finance account · Account disconnected/u,
-  );
   click(
     getControl("button", /Removed finance account · Account disconnected/u),
   );
@@ -452,25 +431,24 @@ test("hides the Audit rail entry and renders NotFound when AuditEvents is disabl
   });
 
   const rail = await screen.findByTestId("labeled-nav-rail");
-  expect(within(rail).queryByLabelText("Audit")).toBeNull();
+  expect(within(rail).queryByLabelText("Security audit log")).toBeNull();
   expect(requested).toBeFalsy();
   expect(
-    screen.queryByRole("heading", { name: "Activity history" }),
+    screen.queryByRole("heading", { name: "Security audit log" }),
   ).toBeNull();
 });
 
 test("opens the originating conversation and permission details from a daily entry", async () => {
   mockNow(new Date("2026-12-09T11:00:00.000Z"), context.signal);
-  mockDevices();
   context.mocks.api(auditEventsContract.list, ({ respond }) => {
     return respond(200, { events: [...SAMPLE_EVENTS], nextCursor: null });
   });
 
   await setupPage({ context, path: "/", featureSwitches: AUDIT_ENABLED });
   const rail = await screen.findByTestId("labeled-nav-rail");
-  click(await within(rail).findByLabelText("Audit"));
+  click(await within(rail).findByLabelText("Security audit log"));
 
-  await screen.findByRole("heading", { name: "Activity history" });
+  await screen.findByRole("heading", { name: "Security audit log" });
   expect(window.location.pathname).toBe("/audit");
 
   click(await findControl("button", /Permission granted on Github/u));
@@ -501,17 +479,11 @@ test("opens the originating conversation and permission details from a daily ent
 });
 
 test("opens one page sidebar for either resource type and returns focus on close", async () => {
-  mockDevices();
-  context.mocks.api(auditEventsContract.list, ({ query, respond }) => {
-    const events = SAMPLE_EVENTS.filter((event) => {
-      return !query.type || event.type === query.type;
-    });
-    return respond(200, { events, nextCursor: null });
+  context.mocks.api(auditEventsContract.list, ({ respond }) => {
+    return respond(200, { events: [...SAMPLE_EVENTS], nextCursor: null });
   });
   await setupPage({ context, path: "/audit", featureSwitches: AUDIT_ENABLED });
 
-  click(await findControl("button", "Filters"));
-  click(await findControl("radio", "Connectors"));
   const row = await findControl(
     "button",
     /Project account · Account disconnected/u,
@@ -535,7 +507,6 @@ test("opens one page sidebar for either resource type and returns focus on close
     expect(row).toHaveFocus();
   });
 
-  click(getControl("radio", "Remote devices"));
   const remoteRow = await findControl(
     "button",
     /Yuma Mac · Device access approved/u,
@@ -557,7 +528,6 @@ test("opens one page sidebar for either resource type and returns focus on close
 });
 
 test("shows the Node action and saved name even after removal and describes command access", async () => {
-  mockDevices();
   const events: AuditEvent[] = [
     {
       ...SAMPLE_EVENTS[0],
@@ -605,7 +575,6 @@ test("shows the Node action and saved name even after removal and describes comm
 });
 
 test("distinguishes a default account change from a temporary access grant", async () => {
-  mockDevices();
   const events: AuditEvent[] = [
     {
       ...SAMPLE_EVENTS[1],
@@ -637,65 +606,26 @@ test("distinguishes a default account change from a temporary access grant", asy
   expect(within(details).getByText(/Until.*2026/u)).toBeInTheDocument();
 });
 
-test("offers account lifecycle and explicit allow event filters for each resource type", async () => {
-  mockDevices();
-  const actions: (string | undefined)[] = [];
+test("opens the device audit log and returns to all security events", async () => {
   context.mocks.api(auditEventsContract.list, ({ query, respond }) => {
-    actions.push(query.action);
-    return respond(200, { events: [...SAMPLE_EVENTS], nextCursor: null });
+    const events = SAMPLE_EVENTS.filter((event) => {
+      return !query.deviceId || event.deviceId === query.deviceId;
+    });
+    return respond(200, { events, nextCursor: null });
   });
   await setupPage({
     context,
-    path: "/audit?action=request.completed",
+    path: `/audit?type=remote_device&resource=remote_device%3A${DEVICE_MAC}`,
     featureSwitches: AUDIT_ENABLED,
   });
-  const user = userEvent.setup();
-  await user.click(await findControl("button", "Filters"));
-  const eventsSelect = await screen.findByRole("combobox", {
-    name: "All events",
-  });
-  await user.click(eventsSelect);
-  expect(
-    screen.getAllByRole("option").map((option) => {
-      return option.textContent;
-    }),
-  ).toStrictEqual([
-    "All events",
-    "Account connected",
-    "Account disconnected",
-    "Default account changed",
-    "Account access updated",
-    "Permission updated",
-    "Node added",
-    "Node removed",
-    "Node shared",
-    "Device access updated",
-    "Connection access updated",
-  ]);
-  await user.click(screen.getByRole("option", { name: "Permission updated" }));
-  await waitFor(() => {
-    expect(actions.at(-1)).toBe("permission.changed");
-  });
-  expect(window.location.search).toBe("?action=permission.changed");
-  click(getControl("radio", "Remote devices"));
-  await user.click(eventsSelect);
-  expect(
-    screen.getAllByRole("option").map((option) => {
-      return option.textContent;
-    }),
-  ).toStrictEqual([
-    "All events",
-    "Node added",
-    "Node removed",
-    "Node shared",
-    "Device access updated",
-    "Connection access updated",
-  ]);
+  await screen.findByText("Showing 1–2");
+  click(await findControl("button", "Show all security events"));
+  await screen.findByText("Project account");
+  expect(window.location.search).toBe("");
 });
 
 test("supports cursor pagination and error retry recovery", async () => {
   mockNow(new Date("2026-12-09T11:00:00.000Z"), context.signal);
-  mockDevices();
 
   const cursorTwo = "0196d2e4-89b2-7000-8123-4a5a0a90d335";
   const seenBefore: (string | undefined)[] = [];
@@ -723,7 +653,9 @@ test("supports cursor pagination and error retry recovery", async () => {
   });
 
   await setupPage({ context, path: "/audit", featureSwitches: AUDIT_ENABLED });
-  await screen.findByRole("heading", { name: "Couldn’t load activity" });
+  await screen.findByRole("heading", {
+    name: "Couldn’t load security audit log",
+  });
   click(getControl("button", "Try again"));
 
   await screen.findByText("Showing 1–3");

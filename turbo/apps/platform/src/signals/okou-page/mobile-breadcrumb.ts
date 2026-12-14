@@ -113,7 +113,7 @@ export const mobileBreadcrumb$ = computed(
       },
       audit: {
         label: i18n.t(($) => {
-          return $.appShell.sidebar.navigation.audit;
+          return $.auditHistory.title;
         }),
         path: ROUTES.audit,
       },

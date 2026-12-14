@@ -2,11 +2,9 @@ import { auditEventsContract } from "@okouai/api-contracts/client/audit-events";
 import type { AuditEvent } from "@okouai/api-contracts/contracts/audit-events";
 import { command, computed, state } from "ccstate";
 import { animationFrame } from "signal-timers";
-import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { now } from "../../lib/time.ts";
 import { apiClient$ } from "../api-client.ts";
-import { authenticatedSessionKey$ } from "../auth.ts";
 import { pageSignal$ } from "../page-signal.ts";
 import { replaceSearchParams$ } from "../route.ts";
 import { onRef, resetSignal } from "../utils.ts";
@@ -14,19 +12,10 @@ import {
   buildAuditFilterSearchParams,
   computeSinceIso,
   DEFAULT_AUDIT_FILTERS,
-  isActionCompatibleWithType,
-  isResourceCompatibleWithType,
-  mergeObservedResources,
   parseAuditFilterSearchParams,
   parseResourceKey,
-  type AuditActionFilter,
-  type AuditActorFilter,
   type AuditFilters,
-  type AuditOutcomeFilter,
   type AuditPageSize,
-  type AuditResourceOption,
-  type AuditTimeRange,
-  type AuditTypeFilter,
 } from "./audit-page-model.ts";
 
 export interface AuditPageData {
@@ -41,10 +30,6 @@ const internalCursorStack$ = state<readonly string[]>([]);
 const internalAnchorMs$ = state(0);
 const internalSelectedEventId$ = state<string | null>(null);
 const internalDetailTrigger$ = state<HTMLElement | null>(null);
-const internalObservedSession$ = state<string | null>(null);
-const internalObservedResources$ = state<
-  ReadonlyMap<string, AuditResourceOption>
->(new Map());
 const internalPageRequest$ = state<Promise<AuditPageData>>(
   Promise.resolve({
     events: [],
@@ -62,14 +47,6 @@ export const auditFilters$ = computed((get) => {
 
 export const auditSelectedEventId$ = computed((get) => {
   return get(internalSelectedEventId$);
-});
-
-export const auditObservedResources$ = computed((get) => {
-  const session = get(authenticatedSessionKey$);
-  if (session !== get(internalObservedSession$)) {
-    return new Map<string, AuditResourceOption>();
-  }
-  return get(internalObservedResources$);
 });
 
 export const auditPage$ = computed((get) => {
@@ -109,11 +86,6 @@ function buildListQuery(
 const fetchAuditPage$ = command(
   ({ get, set }, parentSignal: AbortSignal): Promise<AuditPageData> => {
     const fetchSignal = set(resetFetchSignal$, parentSignal);
-    const session = get(authenticatedSessionKey$);
-    if (session !== get(internalObservedSession$)) {
-      set(internalObservedSession$, session);
-      set(internalObservedResources$, new Map());
-    }
     const filters = get(internalFilters$);
     const cursorStack = get(internalCursorStack$);
     const before = cursorStack.at(-1);
@@ -131,23 +103,6 @@ const fetchAuditPage$ = command(
         fetchSignal,
       );
       fetchSignal.throwIfAborted();
-      const fallbackConnector = i18n.t(($) => {
-        return $.auditHistory.fallbacks.connector;
-      });
-      const fallbackDevice = i18n.t(($) => {
-        return $.auditHistory.fallbacks.remoteDevice;
-      });
-      if (get(internalObservedSession$) === session) {
-        set(
-          internalObservedResources$,
-          mergeObservedResources(
-            get(internalObservedResources$),
-            result.body.events,
-            fallbackConnector,
-            fallbackDevice,
-          ),
-        );
-      }
       return {
         events: result.body.events,
         nextCursor: result.body.nextCursor,
@@ -188,82 +143,10 @@ export const cancelAuditPageWork$ = command(({ set }) => {
   set(internalDetailTrigger$, null);
 });
 
-export const setAuditTypeFilter$ = command(
-  ({ get, set }, type: AuditTypeFilter, signal: AbortSignal) => {
-    const current = get(internalFilters$);
-    if (current.type === type) {
-      return Promise.resolve(get(internalPageRequest$));
-    }
-    return set(
-      applyFilters$,
-      {
-        ...current,
-        type,
-        action: isActionCompatibleWithType(current.action, type)
-          ? current.action
-          : "all",
-        resourceKey: isResourceCompatibleWithType(current.resourceKey, type)
-          ? current.resourceKey
-          : "all",
-      },
-      signal,
-    );
-  },
-);
-
-export const setAuditActionFilter$ = command(
-  ({ get, set }, action: AuditActionFilter, signal: AbortSignal) => {
-    const current = get(internalFilters$);
-    return set(applyFilters$, { ...current, action }, signal);
-  },
-);
-
-export const setAuditOutcomeFilter$ = command(
-  ({ get, set }, outcome: AuditOutcomeFilter, signal: AbortSignal) => {
-    const current = get(internalFilters$);
-    return set(applyFilters$, { ...current, outcome }, signal);
-  },
-);
-
-export const setAuditActorFilter$ = command(
-  ({ get, set }, actorType: AuditActorFilter, signal: AbortSignal) => {
-    const current = get(internalFilters$);
-    return set(applyFilters$, { ...current, actorType }, signal);
-  },
-);
-
-export const setAuditTimeRange$ = command(
-  ({ get, set }, timeRange: AuditTimeRange, signal: AbortSignal) => {
-    const current = get(internalFilters$);
-    return set(applyFilters$, { ...current, timeRange }, signal);
-  },
-);
-
-export const setAuditResourceFilter$ = command(
-  ({ get, set }, resourceKey: string, signal: AbortSignal) => {
-    const current = get(internalFilters$);
-    return set(applyFilters$, { ...current, resourceKey }, signal);
-  },
-);
-
 export const setAuditPageSize$ = command(
   ({ get, set }, limit: AuditPageSize, signal: AbortSignal) => {
     const current = get(internalFilters$);
     return set(applyFilters$, { ...current, limit }, signal);
-  },
-);
-
-export const setAuditRunFilter$ = command(
-  ({ get, set }, runId: string | null, signal: AbortSignal) => {
-    const current = get(internalFilters$);
-    return set(applyFilters$, { ...current, runId }, signal);
-  },
-);
-
-export const clearAuditThreadFilter$ = command(
-  ({ get, set }, signal: AbortSignal) => {
-    const current = get(internalFilters$);
-    return set(applyFilters$, { ...current, threadId: null }, signal);
   },
 );
 

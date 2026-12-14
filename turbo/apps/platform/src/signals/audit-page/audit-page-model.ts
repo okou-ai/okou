@@ -9,14 +9,13 @@ import type {
   AuditOutcome,
   AuditType,
 } from "@okouai/api-contracts/contracts/audit-events";
-import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
 import { uuid } from "zod";
 
-export type AuditTypeFilter = "all" | AuditType;
-export type AuditActionFilter = "all" | AuditAction;
-export type AuditOutcomeFilter = "all" | AuditOutcome;
-export type AuditActorFilter = "all" | AuditActorType;
-export type AuditTimeRange = "any" | "24h" | "7d" | "30d";
+type AuditTypeFilter = "all" | AuditType;
+type AuditActionFilter = "all" | AuditAction;
+type AuditOutcomeFilter = "all" | AuditOutcome;
+type AuditActorFilter = "all" | AuditActorType;
+type AuditTimeRange = "any" | "24h" | "7d" | "30d";
 export type AuditPageSize = 25 | 50 | 100;
 
 type AuditResourceKind = "connector" | "custom_connector" | "remote_device";
@@ -24,12 +23,6 @@ type AuditResourceKind = "connector" | "custom_connector" | "remote_device";
 interface AuditResourceSelection {
   readonly kind: AuditResourceKind;
   readonly value: string;
-}
-
-export interface AuditResourceOption extends AuditResourceSelection {
-  readonly key: string;
-  readonly label: string;
-  readonly deleted: boolean;
 }
 
 export interface AuditFilters {
@@ -48,13 +41,6 @@ const DEFAULT_AUDIT_PAGE_SIZE: AuditPageSize = 25;
 
 export const AUDIT_PAGE_SIZES: readonly AuditPageSize[] = [25, 50, 100];
 
-export const AUDIT_TIME_RANGES: readonly AuditTimeRange[] = [
-  "any",
-  "24h",
-  "7d",
-  "30d",
-];
-
 const TIME_RANGE_MS: Record<
   Exclude<AuditTimeRange, "any">,
   number
@@ -64,9 +50,7 @@ const TIME_RANGE_MS: Record<
   "30d": 30 * 24 * 60 * 60 * 1000,
 });
 
-export function parseAuditActionFilter(
-  value: string | null,
-): AuditActionFilter {
+function parseAuditActionFilter(value: string | null): AuditActionFilter {
   if (
     value !== null &&
     ((CONNECTOR_AUDIT_HISTORY_ACTIONS as readonly string[]).includes(value) ||
@@ -79,16 +63,14 @@ export function parseAuditActionFilter(
   return "all";
 }
 
-export function parseAuditOutcomeFilter(
-  value: string | null,
-): AuditOutcomeFilter {
+function parseAuditOutcomeFilter(value: string | null): AuditOutcomeFilter {
   if (value === "success" || value === "failure" || value === "denied") {
     return value;
   }
   return "all";
 }
 
-export function parseAuditActorFilter(value: string | null): AuditActorFilter {
+function parseAuditActorFilter(value: string | null): AuditActorFilter {
   if (value === "user" || value === "agent" || value === "system") {
     return value;
   }
@@ -114,22 +96,7 @@ export const DEFAULT_AUDIT_FILTERS: AuditFilters = Object.freeze({
   limit: DEFAULT_AUDIT_PAGE_SIZE,
 });
 
-export function actionsForAuditType(
-  type: AuditTypeFilter,
-): readonly AuditAction[] {
-  if (type === "connector") {
-    return CONNECTOR_AUDIT_HISTORY_ACTIONS;
-  }
-  if (type === "remote_device") {
-    return REMOTE_DEVICE_AUDIT_HISTORY_ACTIONS;
-  }
-  return [
-    ...CONNECTOR_AUDIT_HISTORY_ACTIONS,
-    ...REMOTE_DEVICE_AUDIT_HISTORY_ACTIONS,
-  ];
-}
-
-export function isActionCompatibleWithType(
+function isActionCompatibleWithType(
   action: AuditActionFilter,
   type: AuditTypeFilter,
 ): boolean {
@@ -167,7 +134,7 @@ export function parseResourceKey(key: string): AuditResourceSelection | null {
   return null;
 }
 
-export function isResourceCompatibleWithType(
+function isResourceCompatibleWithType(
   resourceKey: string,
   type: AuditTypeFilter,
 ): boolean {
@@ -303,7 +270,7 @@ export function formatShortId(id: string, head = 6, tail = 4): string {
   return `${id.slice(0, head)}…${id.slice(-tail)}`;
 }
 
-export function formatConnectorSlug(slug: string): string {
+function formatConnectorSlug(slug: string): string {
   return slug
     .split(/[-_]+/u)
     .filter(Boolean)
@@ -375,86 +342,6 @@ export function resolveEventPrimaryResource(
     return resolveRemoteDeviceResource(event, snapshot, fallbackDevice);
   }
   return resolveConnectorResource(event, snapshot, fallbackConnector);
-}
-
-export function mergeObservedResources(
-  existing: ReadonlyMap<string, AuditResourceOption>,
-  events: readonly AuditEvent[],
-  fallbackConnector: string,
-  fallbackDevice: string,
-): ReadonlyMap<string, AuditResourceOption> {
-  let next: Map<string, AuditResourceOption> | null = null;
-  const upsert = (option: AuditResourceOption) => {
-    const prev = (next ?? existing).get(option.key);
-    if (
-      prev &&
-      prev.label === option.label &&
-      prev.deleted === option.deleted
-    ) {
-      return;
-    }
-    next ??= new Map(existing);
-    next.set(option.key, option);
-  };
-
-  for (const event of events) {
-    const resolved = resolveEventPrimaryResource(
-      event,
-      fallbackConnector,
-      fallbackDevice,
-    );
-    if (event.type === "remote_device" && event.deviceId) {
-      upsert({
-        key: encodeResourceKey("remote_device", event.deviceId),
-        kind: "remote_device",
-        value: event.deviceId,
-        label: resolved.name,
-        deleted: resolved.deleted,
-      });
-    } else if (event.customConnectorId) {
-      upsert({
-        key: encodeResourceKey("custom_connector", event.customConnectorId),
-        kind: "custom_connector",
-        value: event.customConnectorId,
-        label: resolved.name,
-        deleted: resolved.deleted,
-      });
-    } else if (event.connectorSlug) {
-      upsert({
-        key: encodeResourceKey("connector", event.connectorSlug),
-        kind: "connector",
-        value: event.connectorSlug,
-        label: resolved.name,
-        deleted: false,
-      });
-    }
-  }
-  return next ?? existing;
-}
-
-export function combineResourceOptions(
-  observed: ReadonlyMap<string, AuditResourceOption>,
-  devices: readonly RemoteDeviceDirectoryItem[],
-  type: AuditTypeFilter,
-): readonly AuditResourceOption[] {
-  const merged = new Map(observed);
-  for (const device of devices) {
-    const key = encodeResourceKey("remote_device", device.id);
-    merged.set(key, {
-      key,
-      kind: "remote_device",
-      value: device.id,
-      label: device.displayName,
-      deleted: false,
-    });
-  }
-  return [...merged.values()]
-    .filter((option) => {
-      return isResourceCompatibleWithType(option.key, type);
-    })
-    .sort((left, right) => {
-      return left.label.localeCompare(right.label);
-    });
 }
 
 interface AuditDaySection {

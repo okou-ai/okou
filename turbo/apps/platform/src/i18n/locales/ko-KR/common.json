@@ -372,13 +372,13 @@
       },
       "navigation": {
         "artifacts": "아티팩트",
-        "audit": "감사",
         "connectors": "커넥터",
         "settings": "설정",
         "workflows": "워크플로",
         "works": "{{assistantName}}가(이) 작업하는 곳"
       },
       "rail": {
+        "audit": "감사",
         "workflows": "워크플로",
         "works": "작업"
       },
@@ -879,7 +879,6 @@
       "eventId": "이벤트 ID",
       "exitCode": "종료 코드",
       "expiresAt": "{{date}}까지",
-      "filterByRun": "이 실행으로 활동 필터링",
       "occurredAt": "발생 시각",
       "operation": "작업",
       "permission": "권한",
@@ -914,21 +913,6 @@
       "conversation": "대화 {{id}}",
       "remoteDevice": "원격 기기"
     },
-    "filters": {
-      "allActors": "모든 수행자",
-      "allEvents": "모든 이벤트",
-      "allResources": "모든 리소스",
-      "allResults": "모든 결과",
-      "anyTime": "전체 기간",
-      "clearRunFilter": "실행 필터 지우기",
-      "clearThreadFilter": "대화 필터 지우기",
-      "deletedResourceOption": "{{name}} (삭제됨)",
-      "refresh": "기록 새로고침",
-      "runChip": "실행 {{id}}",
-      "showFilters": "필터",
-      "threadChip": "대화 {{id}}",
-      "typeAriaLabel": "감사 유형"
-    },
     "inspectEventAriaLabel": "{{resource}}의 {{event}}",
     "outcomes": {
       "denied": "거부됨",
@@ -936,7 +920,7 @@
       "success": "성공"
     },
     "pagination": {
-      "loading": "일치하는 활동 불러오는 중",
+      "loading": "이벤트 불러오는 중…",
       "next": "다음",
       "previous": "이전",
       "rows": "행",
@@ -949,31 +933,19 @@
       "deny": "거부"
     },
     "states": {
-      "clearFilters": "필터 지우기",
-      "emptyDescription": "커넥터와 원격 기기 활동이 여기에 표시됩니다.",
+      "emptyDescription": "계정 변경 내역과 커넥터 및 원격 기기의 접근 권한 기록이 여기에 표시됩니다.",
       "emptyFooter": "결과 없음",
-      "emptyTitle": "아직 활동이 없습니다",
-      "errorDescription": "다시 시도해 주세요. 필터 설정은 유지됩니다.",
-      "errorFooter": "활동을 사용할 수 없음",
-      "errorTitle": "활동을 불러올 수 없습니다",
-      "loadingFooter": "활동 불러오는 중…",
-      "loadingHeader": "내 활동",
-      "noResultsTitle": "일치하는 활동 없음",
+      "emptyTitle": "아직 보안 이벤트가 없습니다",
+      "errorDescription": "로그를 다시 불러와 주세요.",
+      "errorFooter": "로그를 사용할 수 없음",
+      "errorTitle": "보안 감사 로그를 불러올 수 없습니다",
+      "loadingFooter": "이벤트 불러오는 중…",
+      "noResultsTitle": "일치하는 이벤트가 없습니다",
+      "showAll": "모든 보안 이벤트 보기",
       "tryAgain": "다시 시도",
       "viewConnectors": "커넥터 보기"
     },
-    "tabs": {
-      "all": "전체 활동",
-      "connectors": "커넥터",
-      "remoteDevices": "원격 기기"
-    },
-    "timeRanges": {
-      "any": "전체 기간",
-      "last24Hours": "지난 24시간",
-      "last30Days": "지난 30일",
-      "last7Days": "지난 7일"
-    },
-    "title": "활동 기록"
+    "title": "보안 감사 로그"
   },
   "auth": {
     "documentTitles": {

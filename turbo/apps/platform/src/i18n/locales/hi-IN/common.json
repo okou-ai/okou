@@ -372,13 +372,13 @@
       },
       "navigation": {
         "artifacts": "आर्टिफ़ैक्ट्स",
-        "audit": "ऑडिट",
         "connectors": "कनेक्टर्स",
         "settings": "सेटिंग्स",
         "workflows": "वर्कफ़्लो",
         "works": "जहां {{assistantName}} काम करता है"
       },
       "rail": {
+        "audit": "ऑडिट",
         "workflows": "वर्कफ़्लो",
         "works": "काम करता है"
       },
@@ -880,7 +880,6 @@
       "eventId": "ईवेंट ID",
       "exitCode": "एग्ज़िट कोड",
       "expiresAt": "{{date}} तक",
-      "filterByRun": "इस रन से गतिविधि फ़िल्टर करें",
       "occurredAt": "समय",
       "operation": "ऑपरेशन",
       "permission": "अनुमति",
@@ -915,21 +914,6 @@
       "conversation": "बातचीत {{id}}",
       "remoteDevice": "रिमोट डिवाइस"
     },
-    "filters": {
-      "allActors": "सभी कर्ता",
-      "allEvents": "सभी ईवेंट",
-      "allResources": "सभी संसाधन",
-      "allResults": "सभी परिणाम",
-      "anyTime": "कभी भी",
-      "clearRunFilter": "रन फ़िल्टर हटाएँ",
-      "clearThreadFilter": "बातचीत फ़िल्टर हटाएँ",
-      "deletedResourceOption": "{{name}} (हटाया गया)",
-      "refresh": "इतिहास रीफ़्रेश करें",
-      "runChip": "रन {{id}}",
-      "showFilters": "फ़िल्टर",
-      "threadChip": "बातचीत {{id}}",
-      "typeAriaLabel": "ऑडिट प्रकार"
-    },
     "inspectEventAriaLabel": "{{resource}} पर {{event}}",
     "outcomes": {
       "denied": "अस्वीकृत",
@@ -937,7 +921,7 @@
       "success": "सफल"
     },
     "pagination": {
-      "loading": "मिलती गतिविधि लोड हो रही है",
+      "loading": "इवेंट लोड हो रहे हैं…",
       "next": "अगला",
       "previous": "पिछला",
       "rows": "पंक्तियाँ",
@@ -950,31 +934,19 @@
       "deny": "अस्वीकार करें"
     },
     "states": {
-      "clearFilters": "फ़िल्टर साफ़ करें",
-      "emptyDescription": "आपके कनेक्टर और रिमोट डिवाइस की गतिविधि यहाँ दिखाई देगी।",
+      "emptyDescription": "खाते में बदलाव और कनेक्टर व रिमोट डिवाइस की ऐक्सेस अनुमतियाँ यहाँ दिखेंगी।",
       "emptyFooter": "कोई परिणाम नहीं",
-      "emptyTitle": "अभी कोई गतिविधि नहीं",
-      "errorDescription": "अपनी गतिविधि लोड करने के लिए फिर प्रयास करें। आपके फ़िल्टर सहेजे गए हैं।",
-      "errorFooter": "गतिविधि अनुपलब्ध",
-      "errorTitle": "गतिविधि लोड नहीं हो सकी",
-      "loadingFooter": "गतिविधि लोड हो रही है…",
-      "loadingHeader": "आपकी गतिविधि",
-      "noResultsTitle": "कोई मिलती गतिविधि नहीं",
+      "emptyTitle": "अभी तक कोई सुरक्षा इवेंट नहीं है",
+      "errorDescription": "लॉग लोड करने के लिए फिर से कोशिश करें।",
+      "errorFooter": "लॉग उपलब्ध नहीं है",
+      "errorTitle": "सुरक्षा ऑडिट लॉग लोड नहीं हो सका",
+      "loadingFooter": "इवेंट लोड हो रहे हैं…",
+      "noResultsTitle": "कोई मेल खाता इवेंट नहीं मिला",
+      "showAll": "सभी सुरक्षा इवेंट देखें",
       "tryAgain": "फिर प्रयास करें",
       "viewConnectors": "कनेक्टर्स देखें"
     },
-    "tabs": {
-      "all": "सभी गतिविधियाँ",
-      "connectors": "कनेक्टर्स",
-      "remoteDevices": "रिमोट डिवाइस"
-    },
-    "timeRanges": {
-      "any": "कभी भी",
-      "last24Hours": "पिछले 24 घंटे",
-      "last30Days": "पिछले 30 दिन",
-      "last7Days": "पिछले 7 दिन"
-    },
-    "title": "गतिविधि का इतिहास"
+    "title": "सुरक्षा ऑडिट लॉग"
   },
   "auth": {
     "documentTitles": {

@@ -5,7 +5,6 @@ import type {
   AuditOutcome,
 } from "@okouai/api-contracts/contracts/audit-events";
 import { i18n } from "../../i18n/index.ts";
-import type { AuditTimeRange } from "../../signals/audit-page/audit-page-model.ts";
 import type { AuditFormatters } from "../../signals/locale-formatters.ts";
 
 // Keep every i18n.t selector static so i18next-cli extracts all keys.
@@ -152,7 +151,7 @@ function connectionActionLabel(
   }
 }
 
-export function auditActionFilterLabel(action: AuditAction): string {
+function auditActionLabel(action: AuditAction): string {
   switch (action) {
     case "device.created": {
       return i18n.t(($) => {
@@ -271,7 +270,7 @@ export function auditEventHeading(event: AuditEvent): string {
           return $.auditHistory.eventTitles.connectionAccessRevoked;
         });
   }
-  return auditActionFilterLabel(event.action);
+  return auditActionLabel(event.action);
 }
 
 export function auditOutcomeText(outcome: AuditOutcome): string {
@@ -310,31 +309,6 @@ export function auditActorText(
     case "system": {
       return i18n.t(($) => {
         return $.auditHistory.actors.system;
-      });
-    }
-  }
-}
-
-export function auditTimeRangeText(range: AuditTimeRange): string {
-  switch (range) {
-    case "any": {
-      return i18n.t(($) => {
-        return $.auditHistory.timeRanges.any;
-      });
-    }
-    case "24h": {
-      return i18n.t(($) => {
-        return $.auditHistory.timeRanges.last24Hours;
-      });
-    }
-    case "7d": {
-      return i18n.t(($) => {
-        return $.auditHistory.timeRanges.last7Days;
-      });
-    }
-    case "30d": {
-      return i18n.t(($) => {
-        return $.auditHistory.timeRanges.last30Days;
       });
     }
   }

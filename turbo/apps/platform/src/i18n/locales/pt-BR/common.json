@@ -386,13 +386,13 @@
       },
       "navigation": {
         "artifacts": "Artefatos",
-        "audit": "Auditoria",
         "connectors": "Conectores",
         "settings": "Configurações",
         "workflows": "Fluxos de trabalho",
         "works": "Onde {{assistantName}} trabalha"
       },
       "rail": {
+        "audit": "Auditoria",
         "workflows": "Fluxos de trabalho",
         "works": "Trabalha"
       },
@@ -897,7 +897,6 @@
       "eventId": "ID do evento",
       "exitCode": "Código de saída",
       "expiresAt": "Até {{date}}",
-      "filterByRun": "Filtrar atividade por esta execução",
       "occurredAt": "Ocorreu em",
       "operation": "Operação",
       "permission": "Permissão",
@@ -932,21 +931,6 @@
       "conversation": "Conversa {{id}}",
       "remoteDevice": "Dispositivo remoto"
     },
-    "filters": {
-      "allActors": "Todos os agentes",
-      "allEvents": "Todos os eventos",
-      "allResources": "Todos os recursos",
-      "allResults": "Todos os resultados",
-      "anyTime": "Qualquer período",
-      "clearRunFilter": "Limpar filtro de execução",
-      "clearThreadFilter": "Limpar filtro de conversa",
-      "deletedResourceOption": "{{name}} (Excluído)",
-      "refresh": "Atualizar histórico",
-      "runChip": "Execução {{id}}",
-      "showFilters": "Filtros",
-      "threadChip": "Conversa {{id}}",
-      "typeAriaLabel": "Tipo de auditoria"
-    },
     "inspectEventAriaLabel": "{{event}} em {{resource}}",
     "outcomes": {
       "denied": "Negado",
@@ -954,7 +938,7 @@
       "success": "Concluído"
     },
     "pagination": {
-      "loading": "Carregando atividade correspondente",
+      "loading": "Carregando eventos…",
       "next": "Próxima",
       "previous": "Anterior",
       "rows": "Linhas",
@@ -967,31 +951,19 @@
       "deny": "negar"
     },
     "states": {
-      "clearFilters": "Limpar filtros",
-      "emptyDescription": "A atividade dos seus conectores e dispositivos remotos aparecerá aqui.",
+      "emptyDescription": "As alterações de conta e as permissões de acesso a conectores e dispositivos remotos aparecerão aqui.",
       "emptyFooter": "Sem resultados",
-      "emptyTitle": "Nenhuma atividade ainda",
-      "errorDescription": "Tente novamente para carregar sua atividade. Seus filtros foram mantidos.",
-      "errorFooter": "Atividade indisponível",
-      "errorTitle": "Não foi possível carregar a atividade",
-      "loadingFooter": "Carregando atividade…",
-      "loadingHeader": "Sua atividade",
-      "noResultsTitle": "Nenhuma atividade correspondente",
+      "emptyTitle": "Ainda não há eventos de segurança",
+      "errorDescription": "Tente carregar o log novamente.",
+      "errorFooter": "Log indisponível",
+      "errorTitle": "Não foi possível carregar o log de segurança",
+      "loadingFooter": "Carregando eventos…",
+      "noResultsTitle": "Nenhum evento correspondente",
+      "showAll": "Ver todos os eventos de segurança",
       "tryAgain": "Tentar novamente",
       "viewConnectors": "Ver conectores"
     },
-    "tabs": {
-      "all": "Toda a atividade",
-      "connectors": "Conectores",
-      "remoteDevices": "Dispositivos remotos"
-    },
-    "timeRanges": {
-      "any": "Qualquer período",
-      "last24Hours": "Últimas 24 horas",
-      "last30Days": "Últimos 30 dias",
-      "last7Days": "Últimos 7 dias"
-    },
-    "title": "Histórico de atividades"
+    "title": "Log de auditoria de segurança"
   },
   "auth": {
     "documentTitles": {

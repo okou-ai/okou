@@ -372,13 +372,13 @@
       },
       "navigation": {
         "artifacts": "成果",
-        "audit": "审计",
         "connectors": "连接器",
         "settings": "设置",
         "workflows": "工作流",
         "works": "{{assistantName}} 的工作渠道"
       },
       "rail": {
+        "audit": "审计",
         "workflows": "工作流",
         "works": "渠道"
       },
@@ -879,7 +879,6 @@
       "eventId": "事件 ID",
       "exitCode": "退出码",
       "expiresAt": "有效期至 {{date}}",
-      "filterByRun": "按此 Run 筛选活动",
       "occurredAt": "发生时间",
       "operation": "操作",
       "permission": "权限",
@@ -914,21 +913,6 @@
       "conversation": "对话 {{id}}",
       "remoteDevice": "远程设备"
     },
-    "filters": {
-      "allActors": "全部操作者",
-      "allEvents": "全部事件",
-      "allResources": "全部资源",
-      "allResults": "全部结果",
-      "anyTime": "全部时间",
-      "clearRunFilter": "清除 Run 筛选",
-      "clearThreadFilter": "清除对话筛选",
-      "deletedResourceOption": "{{name}}（已删除）",
-      "refresh": "刷新记录",
-      "runChip": "Run {{id}}",
-      "showFilters": "筛选",
-      "threadChip": "对话 {{id}}",
-      "typeAriaLabel": "审计类型"
-    },
     "inspectEventAriaLabel": "{{resource}} 上的{{event}}",
     "outcomes": {
       "denied": "已拒绝",
@@ -936,7 +920,7 @@
       "success": "成功"
     },
     "pagination": {
-      "loading": "正在加载匹配的活动",
+      "loading": "正在加载事件…",
       "next": "下一页",
       "previous": "上一页",
       "rows": "每页",
@@ -949,31 +933,19 @@
       "deny": "拒绝"
     },
     "states": {
-      "clearFilters": "清除筛选",
-      "emptyDescription": "你的连接器和远程设备活动将显示在这里。",
+      "emptyDescription": "这里会显示账号变更，以及连接器和远程设备的访问权限记录。",
       "emptyFooter": "无结果",
-      "emptyTitle": "暂无活动记录",
-      "errorDescription": "请重试加载活动，当前筛选条件会保留。",
-      "errorFooter": "活动暂不可用",
-      "errorTitle": "无法加载活动",
-      "loadingFooter": "正在加载活动…",
-      "loadingHeader": "你的活动",
-      "noResultsTitle": "没有匹配的活动",
+      "emptyTitle": "暂无安全事件",
+      "errorDescription": "请重试以加载日志。",
+      "errorFooter": "日志不可用",
+      "errorTitle": "无法加载安全审计日志",
+      "loadingFooter": "正在加载事件…",
+      "noResultsTitle": "没有匹配的事件",
+      "showAll": "查看全部安全事件",
       "tryAgain": "重试",
       "viewConnectors": "查看连接器"
     },
-    "tabs": {
-      "all": "全部活动",
-      "connectors": "连接器",
-      "remoteDevices": "远程设备"
-    },
-    "timeRanges": {
-      "any": "全部时间",
-      "last24Hours": "过去 24 小时",
-      "last30Days": "过去 30 天",
-      "last7Days": "过去 7 天"
-    },
-    "title": "活动记录"
+    "title": "安全审计日志"
   },
   "auth": {
     "documentTitles": {

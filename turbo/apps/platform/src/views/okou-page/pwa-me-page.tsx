@@ -240,7 +240,7 @@ function MeNavigation({
       {auditEnabled && (
         <MeLink icon={ClipboardList} pathname={ROUTES.audit}>
           {t(($) => {
-            return $.appShell.sidebar.navigation.audit;
+            return $.auditHistory.title;
           })}
         </MeLink>
       )}
