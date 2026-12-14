@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.141.0](https://github.com/okou-ai/okou/compare/android-v0.140.1...android-v0.141.0) (2026-12-14)
+
+
+### Features
+
+* **android:** add native pdf basic reading across artifacts, chat, and composer drafts ([#56114](https://github.com/okou-ai/okou/issues/56114)) ([12c9645](https://github.com/okou-ai/okou/commit/12c9645086490bafb3eb7a98c25b99179024541d))
+
 ## [0.140.1](https://github.com/okou-ai/okou/compare/android-v0.140.0...android-v0.140.1) (2026-12-14)
 
 
