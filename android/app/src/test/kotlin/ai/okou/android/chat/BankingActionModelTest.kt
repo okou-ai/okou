@@ -38,19 +38,12 @@ class BankingActionModelTest {
         try {
             BankingApiFixture().use { api ->
                 val initial = bankingStatusFixture(granted = true)
+                val connection = initial.connection!!
+                val second = connection.accounts.first()
+                val extra = second.copy(id = BANK_REPAIR_ACCOUNT, name = "Second checking")
                 api.status =
                     initial.copy(
-                        connection =
-                            initial.connection!!.copy(
-                                accounts =
-                                    initial.connection.accounts +
-                                        initial.connection.accounts
-                                            .first()
-                                            .copy(
-                                                id = BANK_REPAIR_ACCOUNT,
-                                                name = "Second checking",
-                                            ),
-                            ),
+                        connection = connection.copy(accounts = connection.accounts + extra),
                         grant =
                             initial.grant!!.copy(
                                 accountIds = listOf(BANK_ACCOUNT, BANK_REPAIR_ACCOUNT),

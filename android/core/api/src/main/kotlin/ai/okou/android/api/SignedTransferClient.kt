@@ -15,13 +15,14 @@ import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 
-internal class SignedTransferHttpException(val status: Int, val retryAfterSeconds: Long?) :
+class SignedTransferHttpException(val status: Int, val retryAfterSeconds: Long?) :
     IOException("Signed transfer failed with HTTP $status")
 
 /** Signed assets/storage have no access to API tokens, cookies or client identity. */
 class SignedTransferClient(
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     callTimeout: Duration = DEFAULT_CALL_TIMEOUT,
+    private val allowLoopbackCleartext: Boolean = false,
 ) : Closeable {
     private val http = httpClient(callTimeout).build()
     private val reads = http.forCanonicalReads()
@@ -40,7 +41,7 @@ class SignedTransferClient(
         withContext(dispatcher) {
             currentCoroutineContext().ensureActive()
             check(!closed.get()) { "Transfer owner has closed" }
-            validateTransportUrl(url)
+            validateTransportUrl(url, allowLoopbackCleartext)
             try {
                 val client = if (maximumBytes == null) reads else http
                 client.newCall(Request.Builder().url(url).build()).awaitBody { body ->
@@ -55,7 +56,7 @@ class SignedTransferClient(
     suspend fun upload(url: HttpUrl, bytes: ByteArray, headers: Map<String, String> = emptyMap()) =
         upload(url, bytes.toRequestBody(), headers, streamingBody = false)
 
-    internal suspend fun upload(
+    suspend fun upload(
         url: HttpUrl,
         body: RequestBody,
         headers: Map<String, String> = emptyMap(),
@@ -86,7 +87,7 @@ class SignedTransferClient(
     ): ByteArray {
         currentCoroutineContext().ensureActive()
         check(!closed.get()) { "Transfer owner has closed" }
-        validateTransportUrl(request.url)
+        validateTransportUrl(request.url, allowLoopbackCleartext)
         return try {
             val call = http.newCall(request)
             // A file body can make steady progress past the small-request deadline.

@@ -22,11 +22,11 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.RequestBody
 import okio.BufferedSink
 
-internal const val MaxChatAttachmentBytes = 512L * 1024 * 1024
+const val MaxChatAttachmentBytes = 512L * 1024 * 1024
 private const val MultipartThresholdBytes = 5L * 1024 * 1024
 
 /** The caller owns the staged file and keeps it immutable until the upload finishes. */
-internal suspend fun uploadChatAttachment(
+suspend fun uploadChatAttachment(
     api: ApiClient,
     transfers: SignedTransferClient,
     file: File,

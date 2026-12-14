@@ -355,7 +355,7 @@ class BrowserSessionCardTest {
                     object : ViewModelStoreOwner {
                         override val viewModelStore = store
                     }
-                SignedTransferClient().use { transfers ->
+                SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
                     ArtifactImageFiles(::testImageContext, transfers).use { images ->
                         try {
                             compose.setContent {

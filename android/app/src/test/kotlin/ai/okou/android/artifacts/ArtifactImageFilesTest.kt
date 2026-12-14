@@ -63,7 +63,7 @@ class ArtifactImageFilesTest {
                 val first = server.url("/image?X-Amz-Signature=first")
                 val rotated =
                     first.newBuilder().setQueryParameter("X-Amz-Signature", "renewed").build()
-                SignedTransferClient().use { transfers ->
+                SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
                     ArtifactImageFiles(::testImageContext, transfers).use { files ->
                         assertEquals(
                             "original compressed bytes",
@@ -77,7 +77,7 @@ class ArtifactImageFilesTest {
                 checkNotNull(loader.diskCache).shutdown()
                 loader = newLoader()
                 SingletonImageLoader.setUnsafe(loader)
-                SignedTransferClient().use { transfers ->
+                SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
                     ArtifactImageFiles(::testImageContext, transfers).use { files ->
                         assertEquals(
                             "original compressed bytes",
@@ -114,7 +114,7 @@ class ArtifactImageFilesTest {
             server.enqueue(MockResponse().setBody("healthy"))
             val url = server.url("/image")
             val version = imageVersion("file", url)
-            SignedTransferClient().use { transfers ->
+            SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
                 ArtifactImageFiles(::testImageContext, transfers).use { files ->
                     files.withFile(url, version) { old ->
                         val pin = checkNotNull(old.pin())
@@ -190,7 +190,7 @@ class ArtifactImageFilesTest {
             val url = server.url("/image")
             server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
             server.enqueue(MockResponse().setBody("first workspace"))
-            SignedTransferClient().use { transfers ->
+            SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
                 ArtifactImageFiles(::testImageContext, transfers).use { files ->
                     val abandoned =
                         async(start = CoroutineStart.UNDISPATCHED) {
@@ -235,7 +235,7 @@ class ArtifactImageFilesTest {
                         return MockResponse().setBody("original")
                     }
                 }
-            SignedTransferClient().use { transfers ->
+            SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
                 ArtifactImageFiles(::testImageContext, transfers).use { files ->
                     val url = server.url("/image")
                     try {
@@ -270,7 +270,7 @@ class ArtifactImageFilesTest {
         MockWebServer().use { server ->
             repeat(2) { server.enqueue(MockResponse().setBody(Buffer().write(png))) }
             val url = server.url("/image")
-            SignedTransferClient().use { transfers ->
+            SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
                 ArtifactImageFiles(::testImageContext, transfers).use { files ->
                     val first = checkNotNull(files.bitmap(url, imageVersion("v1", url), 120))
                     val key =
@@ -309,7 +309,7 @@ class ArtifactImageFilesTest {
             for (body in listOf("complete", "after eviction", "new revision")) server.enqueue(
                 MockResponse().setBody(body),
             )
-            SignedTransferClient().use { transfers ->
+            SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
                 ArtifactImageFiles(::testImageContext, transfers).use { files ->
                     try {
                         files.withFile(url, imageVersion("v1", url)) {
@@ -371,7 +371,7 @@ class ArtifactImageFilesTest {
             val originalUrl = server.url("/signed/uploaded.png?X-Amz-Signature=sig1")
             val resizedUrl = server.url("/cdn-cgi/image/width=240/signed/uploaded.png")
             val version = imageVersion("file-uploaded-1", originalUrl)
-            SignedTransferClient().use { transfers ->
+            SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
                 ArtifactImageFiles(::testImageContext, transfers).use { files ->
                     assertTrue(files.retainLocalFile(uploadedKey, local))
                     assertTrue(local.delete())
@@ -444,7 +444,7 @@ class ArtifactImageFilesTest {
             server.enqueue(MockResponse().setBody(Buffer().write(png)))
             val url = server.url("/signed/healthy.png")
             val version = imageVersion("file-corrupt-1", url)
-            SignedTransferClient().use { transfers ->
+            SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
                 ArtifactImageFiles(::testImageContext, transfers).use { files ->
                     assertTrue(files.retainLocalFile(uploadedKey, corrupt))
                     assertNull(
@@ -483,7 +483,7 @@ class ArtifactImageFilesTest {
                 .toByteArray()
         val local = temporary.newFile("oversized.png").apply { writeBytes(png) }
         val uploadedKey = uploadedAttachmentImageKey("file-oversized-1")
-        SignedTransferClient().use { transfers ->
+        SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
             ArtifactImageFiles(::testImageContext, transfers).use { files ->
                 assertFalse(
                     files.retainLocalFile(
@@ -504,7 +504,7 @@ class ArtifactImageFilesTest {
     @Test
     fun invalidLocalVideoPosterExtractionFailsGracefullyWithoutThrowing() = runBlocking {
         val invalidVideo = temporary.newFile("invalid.mp4").apply { writeText("not a video") }
-        SignedTransferClient().use { transfers ->
+        SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
             ArtifactImageFiles(::testImageContext, transfers).use { files ->
                 assertFalse(
                     files.retainLocalVideoPoster(
@@ -529,7 +529,7 @@ class ArtifactImageFilesTest {
             val uploadedKey = uploadedAttachmentImageKey("file-evict-memory-1")
             val url = "https://storage.test/uploaded/evict-memory.png".toHttpUrl()
             val version = imageVersion("file-evict-memory-1", url)
-            SignedTransferClient().use { transfers ->
+            SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
                 ArtifactImageFiles(::testImageContext, transfers).use { files ->
                     assertTrue(files.retainLocalFile(uploadedKey, local))
                     assertNotNull(files.cachedBitmap(files.uploadedPreviewKey(uploadedKey)))

@@ -59,7 +59,7 @@ import {
 } from "./fixtures";
 
 export const generatedKotlinRelativeDirectory =
-  "android/app/src/main/kotlin/ai/okou/android/api/generated";
+  "android/core/api/src/main/kotlin/ai/okou/android/api/generated";
 const repositoryRoot = fileURLToPath(
   new URL("../../../../../", import.meta.url),
 );
@@ -163,7 +163,7 @@ export function renderKotlinFiles(
       ...query.parameters,
     ];
     if (query.type) {
-      helpers.push(`internal suspend fun CanonicalApi.${identifier(name)}(${[
+      helpers.push(`suspend fun CanonicalApi.${identifier(name)}(${[
         ...(authenticated === false ? [] : ["token: String"]),
         ...path.arguments.map((argument) => {
           return `${argument}: String`;
@@ -242,11 +242,11 @@ export function renderKotlinFiles(
     ],
     [
       "CanonicalApi.kt",
-      `${header}\n${routeImports}\n\ninternal interface CanonicalApi {\n${methods.join("\n\n")}\n}\n${helpers.length ? `\n${helpers.join("\n\n")}\n` : ""}`,
+      `${header}\n${routeImports}\n\ninterface CanonicalApi {\n${methods.join("\n\n")}\n}\n${helpers.length ? `\n${helpers.join("\n\n")}\n` : ""}`,
     ],
     [
       "ApiHeaders.kt",
-      `${header}\ninternal object ApiHeaders {\n${Object.entries(constants)
+      `${header}\nobject ApiHeaders {\n${Object.entries(constants)
         .map(([name, value]) => {
           return `    const val ${name} = ${quote(value)}`;
         })
@@ -259,7 +259,8 @@ export function renderKotlinFiles(
 
 export function renderKotlinTestFiles(): ReadonlyMap<string, string> {
   const files = new Map<string, string>();
-  const directory = "android/app/src/test/kotlin/ai/okou/android/api/fixtures";
+  const directory =
+    "android/core/api/src/test/kotlin/ai/okou/android/api/fixtures";
   for (const [file, source] of renderKotlinFiles({
     routes: kotlinFixtureRoutes,
     types: kotlinFixtureTypes,
@@ -268,7 +269,7 @@ export function renderKotlinTestFiles(): ReadonlyMap<string, string> {
     if (file !== "ApiHeaders.kt") files.set(join(directory, file), source);
   }
   files.set(
-    "android/app/src/test/resources/api-bindings/chat-list.json",
+    "android/core/api/src/test/resources/api-bindings/chat-list.json",
     kotlinFixtureJson(),
   );
   for (const [file, source] of renderKotlinFiles({
@@ -279,14 +280,14 @@ export function renderKotlinTestFiles(): ReadonlyMap<string, string> {
     if (file !== "ApiHeaders.kt")
       files.set(
         join(
-          "android/app/src/test/kotlin/ai/okou/android/api/historyfixtures",
+          "android/core/api/src/test/kotlin/ai/okou/android/api/historyfixtures",
           file,
         ),
         source,
       );
   }
   files.set(
-    "android/app/src/test/resources/api-bindings/chat-history.json",
+    "android/core/api/src/test/resources/api-bindings/chat-history.json",
     kotlinHistoryFixtureJson(),
   );
   files.set(
@@ -301,14 +302,14 @@ export function renderKotlinTestFiles(): ReadonlyMap<string, string> {
     if (file !== "ApiHeaders.kt")
       files.set(
         join(
-          "android/app/src/test/kotlin/ai/okou/android/api/commandfixtures",
+          "android/core/api/src/test/kotlin/ai/okou/android/api/commandfixtures",
           file,
         ),
         source,
       );
   }
   files.set(
-    "android/app/src/test/resources/api-bindings/chat-commands.json",
+    "android/core/api/src/test/resources/api-bindings/chat-commands.json",
     kotlinCommandFixtureJson(),
   );
   return files;
@@ -333,7 +334,7 @@ export function renderKotlinProductionFiles(): ReadonlyMap<string, string> {
       kotlinHeader() +
         [
           "",
-          "internal data class ImageToolOption(",
+          "data class ImageToolOption(",
           "    val id: String,",
           "    val title: String,",
           "    val price: String,",
@@ -341,16 +342,15 @@ export function renderKotlinProductionFiles(): ReadonlyMap<string, string> {
           "    val showWhenSaved: Boolean,",
           ")",
           "",
-          "internal const val dataRouterProtocolVersion = " +
+          "const val dataRouterProtocolVersion = " +
             quote(DATA_ROUTER_PROTOCOL_VERSION),
-          "internal const val defaultImageToolModel = " +
-            quote(DEFAULT_IMAGE_MODEL),
+          "const val defaultImageToolModel = " + quote(DEFAULT_IMAGE_MODEL),
           "",
-          "internal fun imageToolPaidModelsAllowed(planKey: String?): Boolean =",
+          "fun imageToolPaidModelsAllowed(planKey: String?): Boolean =",
           "    planKey != null && planKey != " +
             quote(FREE_IMAGE_MODEL_PLAN_KEY),
           "",
-          "internal val imageToolOptions = listOf(",
+          "val imageToolOptions = listOf(",
           ...[
             ...pickerIds,
             ...IMAGE_MODEL_IDS.filter((id) => {
@@ -377,7 +377,7 @@ export function renderKotlinProductionFiles(): ReadonlyMap<string, string> {
           }),
           ")",
           "",
-          "internal val publicImageToolOptions = imageToolOptions.take(" +
+          "val publicImageToolOptions = imageToolOptions.take(" +
             String(pickerIds.size) +
             ")",
           "",

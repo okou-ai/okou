@@ -40,14 +40,15 @@ internal fun BrowserUserActionResponseFieldsItemControl.validBrowserNumber(value
 }
 
 internal fun BrowserUserActionResponseFieldsItemControl.validBrowserText(value: String): Boolean {
-    if (
-        minLength != null && value.length < minLength ||
-            maxLength != null && value.length > maxLength
-    )
+    val minLen = minLength
+    val maxLen = maxLength
+    if (minLen != null && value.length < minLen || maxLen != null && value.length > maxLen) {
         return false
+    }
     // HTML uses JavaScript UnicodeSets patterns. Only compare literals locally;
     // Chrome checks all other patterns and input types against the live control.
-    return pattern == null || !literalPattern.matches(pattern) || value == pattern
+    val regex = pattern
+    return regex == null || !literalPattern.matches(regex) || value == regex
 }
 
 private fun browserCalendar(): GregorianCalendar =

@@ -1,5 +1,6 @@
 package ai.okou.android.auth
 
+import ai.okou.android.BuildConfig
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RemoteDeviceAccessTarget
@@ -79,6 +80,7 @@ import ai.okou.android.chat.WorkspaceSearchService
 import ai.okou.android.chat.asConfirmedProject
 import ai.okou.android.chat.historyJson
 import ai.okou.android.chat.readHistoryNdjson
+import ai.okou.android.chat.saveComposerDraft
 import ai.okou.android.chat.workspaceSearchMarkdownExcerpt
 import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.instructions.PersonalInstructionsService
@@ -247,7 +249,13 @@ class CanonicalWorkspaceSession(
         api.recordComposerWorkflowUse(ids)
 
     private val api =
-        ApiClient(identity.apiOrigin.toHttpUrl(), tokens, onUpdateRequired = onUpdateRequired)
+        ApiClient(
+            identity.apiOrigin.toHttpUrl(),
+            tokens,
+            version = BuildConfig.VERSION_NAME,
+            onUpdateRequired = onUpdateRequired,
+            allowLoopbackCleartext = BuildConfig.DEBUG,
+        )
     override val proactivePreferences = ProactivePreferencesService(api)
     private val builtInToolsService =
         CanonicalBuiltInToolsService(api, identity.apiOrigin.toHttpUrl())
@@ -274,7 +282,7 @@ class CanonicalWorkspaceSession(
         threadId: String,
     ) = api.approveRemoteDeviceService(deviceId, target, threadId)
 
-    private val transfers = SignedTransferClient()
+    private val transfers = SignedTransferClient(allowLoopbackCleartext = BuildConfig.DEBUG)
     override val browserUserActions =
         ai.okou.android.chat.BrowserUserActionService(
             api,

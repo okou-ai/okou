@@ -198,7 +198,14 @@ class ConnectorConversationModelTest {
                             }
                     }
                 server.start()
-                ApiClient(server.url("/"), { "fixture-token" }, version = "1.0.0").use { api ->
+                val api =
+                    ApiClient(
+                        server.url("/"),
+                        { "fixture-token" },
+                        version = "1.0.0",
+                        allowLoopbackCleartext = true,
+                    )
+                api.use {
                     val changes = MutableSharedFlow<ChatChanges>()
                     withModel(
                         ConnectorService(api),
@@ -593,7 +600,14 @@ class ConnectorConversationModelTest {
                         ),
                     )
                 }
-                ApiClient(server.url("/"), { "fixture-token" }, version = "1.0.0").use { api ->
+                val api =
+                    ApiClient(
+                        server.url("/"),
+                        { "fixture-token" },
+                        version = "1.0.0",
+                        allowLoopbackCleartext = true,
+                    )
+                api.use {
                     withModel(ConnectorService(api), TestChatComposerService(), clock) { model ->
                         val request =
                             ConnectorConversationRequest(
@@ -766,7 +780,14 @@ class ConnectorConversationModelTest {
                                 else -> MockResponse().setResponseCode(404)
                             }
                     }
-                ApiClient(server.url("/"), { "fixture-token" }, version = "1.0.0").use { api ->
+                val api =
+                    ApiClient(
+                        server.url("/"),
+                        { "fixture-token" },
+                        version = "1.0.0",
+                        allowLoopbackCleartext = true,
+                    )
+                api.use {
                     withModel(ConnectorService(api), composer, Clock.System) { model ->
                         model.activate(
                             requestId,

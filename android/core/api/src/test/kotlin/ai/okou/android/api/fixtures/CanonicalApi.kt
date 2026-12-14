@@ -7,7 +7,7 @@ import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.Query
 
-internal interface CanonicalApi {
+interface CanonicalApi {
     @GET("/api/chat-threads/snapshot")
     suspend fun `chatSnapshot`(@Header("Authorization") token: String): Response<ChatSnapshot>
 

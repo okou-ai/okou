@@ -800,19 +800,19 @@ private fun DirectoryDevice.policyStatus(service: RemoteDeviceService?): PolicyS
             } else null
     if (unifiedAccess == true) {
         if (service != null || list.isEmpty()) return null
+        val resources = resourcePolicy
         if (
-            list.any { it.action == ServiceAction.DENY } ||
-                resourcePolicy?.action == ResourceAction.DENY
+            list.any { it.action == ServiceAction.DENY } || resources?.action == ResourceAction.DENY
         ) {
             return null
         }
         val allAllowed =
             list.all { it.action == ServiceAction.ALLOW } &&
-                (resourcePolicy == null || resourcePolicy.action == ResourceAction.ALLOW)
+                (resources == null || resources.action == ResourceAction.ALLOW)
         if (!allAllowed) return PolicyStatus(allowed = false, expiresAt = null)
         val expiry =
             (list.mapNotNull { parseExpiry(it.expiresAt) } +
-                    listOfNotNull(parseExpiry(resourcePolicy?.expiresAt)))
+                    listOfNotNull(parseExpiry(resources?.expiresAt)))
                 .minOrNull()
         return PolicyStatus(allowed = true, expiresAt = expiry)
     }

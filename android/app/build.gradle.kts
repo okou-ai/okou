@@ -148,10 +148,6 @@ android {
         buildConfig = false
     }
     sourceSets["test"].kotlin.directories.add("src/sharedTest/kotlin")
-    sourceSets["test"]
-        .resources
-        .directories
-        .add("../../turbo/packages/api-contracts/src/validators/fixtures")
     sourceSets["androidTest"].kotlin.directories.add("src/sharedTest/kotlin")
     screenshotScenarioDir?.let { value ->
         val directory = file(value).canonicalFile
@@ -626,6 +622,7 @@ dependencies {
         // Ably owns foreground realtime only; FCM is declared directly by this app.
         exclude(group = "com.google.firebase", module = "firebase-messaging")
     }
+    implementation(project(":core:api"))
     implementation(project(":core:database"))
     implementation(libs.datastore.preferences.core)
     testImplementation(libs.junit)

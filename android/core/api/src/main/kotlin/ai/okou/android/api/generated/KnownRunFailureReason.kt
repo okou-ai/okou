@@ -3,7 +3,7 @@
 package ai.okou.android.api.generated
 
 // Known at build time. Keep transport and cache values as raw strings.
-internal enum class KnownRunFailureReason(val wireValue: String) {
+enum class KnownRunFailureReason(val wireValue: String) {
     UNKNOWN("unknown"),
     FINALIZATION_FAILED("finalization_failed"),
     SESSION_HISTORY_LIMIT("session_history_limit"),

@@ -1,6 +1,5 @@
 package ai.okou.android.api
 
-import ai.okou.android.BuildConfig
 import ai.okou.android.api.generated.ActivateModelAccountRequest
 import ai.okou.android.api.generated.AndroidUpgradeRequired
 import ai.okou.android.api.generated.ApiError
@@ -77,10 +76,8 @@ import ai.okou.android.api.generated.historyRows
 import ai.okou.android.api.generated.resolveArtifactReference
 import ai.okou.android.api.generated.subscriptionTokenUsage
 import ai.okou.android.api.generated.workflows
-import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.ServerDraftTarget
-import ai.okou.android.chat.plainDraftDocument
 import ai.okou.android.updates.isAndroidVersion
 import java.io.Closeable
 import java.io.File
@@ -122,7 +119,7 @@ fun interface WorkspaceTokenProvider {
 
 data class RequiredUpdate(val minimumSupportedVersion: String?)
 
-internal val finiteReadRetryDelays = listOf(3_000L, 3_000L)
+val finiteReadRetryDelays = listOf(3_000L, 3_000L)
 
 sealed class ApiFailure(message: String, cause: Throwable? = null) : Exception(message, cause) {
     class Unauthenticated : ApiFailure("An authenticated workspace session is required")
@@ -137,7 +134,7 @@ sealed class ApiFailure(message: String, cause: Throwable? = null) : Exception(m
     class Network(cause: IOException) : ApiFailure("API transport failed", cause) {
         // The mutation transport disables connection retries and redirects. Timeouts and
         // interrupted response bodies still leave delivery uncertain.
-        internal val connectionFailed =
+        val connectionFailed =
             cause is ConnectException ||
                 cause is NoRouteToHostException ||
                 cause is UnknownHostException
@@ -154,10 +151,11 @@ sealed class ApiFailure(message: String, cause: Throwable? = null) : Exception(m
 class ApiClient(
     private val origin: HttpUrl,
     private val tokens: WorkspaceTokenProvider,
-    version: String = BuildConfig.VERSION_NAME,
+    version: String,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     callTimeout: Duration = DEFAULT_CALL_TIMEOUT,
     private val onUpdateRequired: (RequiredUpdate) -> Unit = {},
+    allowLoopbackCleartext: Boolean = false,
 ) : Closeable {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -174,7 +172,7 @@ class ApiClient(
     private val reads: CanonicalApi
 
     init {
-        validateTransportUrl(origin)
+        validateTransportUrl(origin, allowLoopbackCleartext)
         require(origin.encodedPath == "/" && origin.query == null && origin.fragment == null) {
             "API URL must be an origin"
         }
@@ -220,15 +218,15 @@ class ApiClient(
 
     suspend fun workflows() = read { workflows(it, WorkflowsQuery()) }
 
-    internal suspend fun composerWorkflows() = read { composerWorkflows(it) }
+    suspend fun composerWorkflows() = read { composerWorkflows(it) }
 
-    internal suspend fun recentComposerWorkflows() = read {
+    suspend fun recentComposerWorkflows() = read {
         recentComposerWorkflows(it)
     }
         .workflowIds
         .orEmpty()
 
-    internal suspend fun recordComposerWorkflowUse(ids: List<String>) = write {
+    suspend fun recordComposerWorkflowUse(ids: List<String>) = write {
         recordComposerWorkflowUse(
             it,
             ai.okou.android.api.generated.RecordComposerWorkflowUseRequest(ids),
@@ -264,32 +262,32 @@ class ApiClient(
         if (enabled) enableWorkflowAutomation(it, id) else disableWorkflowAutomation(it, id)
     }
 
-    internal suspend fun workflowAutomation(id: String) = read { workflowAutomation(it, id) }
+    suspend fun workflowAutomation(id: String) = read { workflowAutomation(it, id) }
 
-    internal suspend fun forYouUnreadCount() = read {
+    suspend fun forYouUnreadCount() = read {
         forYouSummary(it, ForYouSummaryQuery(creditExpiry = ForYouSummaryQueryCreditExpiry.VALUE_1))
     }
         .unreadCount
 
-    internal suspend fun forYouCards() = read {
+    suspend fun forYouCards() = read {
         forYouCards(it, ForYouCardsQuery(creditExpiry = ForYouCardsQueryCreditExpiry.VALUE_1))
     }
 
-    internal suspend fun markForYouRead(id: String) = write { markForYouRead(it, id) }
+    suspend fun markForYouRead(id: String) = write { markForYouRead(it, id) }
 
-    internal suspend fun forYouConsume(id: String, body: ForYouConsumeRequest) = write {
+    suspend fun forYouConsume(id: String, body: ForYouConsumeRequest) = write {
         forYouConsume(it, id, body)
     }
 
-    internal suspend fun forYouFeedback(id: String, body: ForYouFeedbackRequest) = write {
+    suspend fun forYouFeedback(id: String, body: ForYouFeedbackRequest) = write {
         forYouFeedback(it, id, body)
     }
 
-    internal suspend fun dismissForYouEvent(id: String) = writeNoContent {
+    suspend fun dismissForYouEvent(id: String) = writeNoContent {
         dismissForYouEvent(it, id)
     }
 
-    internal suspend fun chatThreadMetadata(id: String) = read { chatThreadMetadata(it, id) }
+    suspend fun chatThreadMetadata(id: String) = read { chatThreadMetadata(it, id) }
 
     suspend fun realtimeToken(): String {
         val token = read { realtimeJwt(it) }.token
@@ -352,13 +350,7 @@ class ApiClient(
         if (target.threadId != null) threadDraft(it, target.threadId) else workspaceDraft(it)
     }
 
-    suspend fun saveComposerDraft(
-        target: ServerDraftTarget,
-        text: String,
-        attachments: List<ChatAttachmentReference> = emptyList(),
-    ) = saveComposerDocument(target, plainDraftDocument(text, attachments))
-
-    internal suspend fun saveComposerDocument(target: ServerDraftTarget, body: JsonObject) {
+    suspend fun saveComposerDocument(target: ServerDraftTarget, body: JsonObject) {
         writeNoContent {
             if (target.threadId != null)
                 saveThreadDraft(
@@ -370,7 +362,7 @@ class ApiClient(
         }
     }
 
-    internal suspend fun resolveChatUpload(id: String) = read { chatUploadedFile(it, id) }
+    suspend fun resolveChatUpload(id: String) = read { chatUploadedFile(it, id) }
 
     suspend fun userModels() = read { userModels(it) }
 
@@ -426,21 +418,21 @@ class ApiClient(
         historyRows(it, threadId, query)
     }
 
-    internal suspend fun chatThreadUsage(threadId: String, runIds: List<String>) = read {
+    suspend fun chatThreadUsage(threadId: String, runIds: List<String>) = read {
         chatThreadUsage(it, threadId, ChatThreadUsageRequest(chatEventIds = runIds))
     }
 
     suspend fun threadDetail(threadId: String) = read { threadDetail(it, threadId) }
 
-    internal suspend fun summarizeRunActivity(threadId: String, runId: String) = read {
+    suspend fun summarizeRunActivity(threadId: String, runId: String) = read {
         summarizeRunActivity(it, threadId, RunActivityRequest(runId))
     }
 
-    internal suspend fun suggestFollowup(threadId: String, userEventId: String) = read {
+    suspend fun suggestFollowup(threadId: String, userEventId: String) = read {
         suggestFollowup(it, threadId, FollowupSuggestionRequest(userEventId))
     }
 
-    internal suspend fun createConversationShare(
+    suspend fun createConversationShare(
         threadId: String,
         request: CreateConversationShareRequest,
     ) =
@@ -448,42 +440,42 @@ class ApiClient(
             createConversationShare(it, threadId, request)
         }
 
-    internal suspend fun conversationShareVisibility(id: String) = read {
+    suspend fun conversationShareVisibility(id: String) = read {
         conversationShareVisibility(it, id)
     }
 
-    internal suspend fun updateConversationShareVisibility(
+    suspend fun updateConversationShareVisibility(
         id: String,
         request: UpdateConversationShareVisibilityRequest,
     ) = write {
         updateConversationShareVisibility(it, id, request)
     }
 
-    internal suspend fun relatedCreatedChats(threadId: String) = read {
+    suspend fun relatedCreatedChats(threadId: String) = read {
         relatedCreatedChats(it, threadId)
     }
 
-    internal suspend fun relatedCommunicatingChats(threadId: String) = read {
+    suspend fun relatedCommunicatingChats(threadId: String) = read {
         relatedCommunicatingChats(it, threadId)
     }
 
-    internal suspend fun artifactCatalog(query: ArtifactCatalogQuery) = read {
+    suspend fun artifactCatalog(query: ArtifactCatalogQuery) = read {
         artifactCatalog(it, query)
     }
 
-    internal suspend fun artifactDetail(id: String) = read {
+    suspend fun artifactDetail(id: String) = read {
         artifactDetail(it, id, ArtifactDetailQuery())
     }
 
-    internal suspend fun resolveArtifactReference(reference: String) = read {
+    suspend fun resolveArtifactReference(reference: String) = read {
         resolveArtifactReference(it, reference, ResolveArtifactReferenceQuery())
     }
 
-    internal suspend fun artifactDownload(reference: String) = read {
+    suspend fun artifactDownload(reference: String) = read {
         artifactDownload(it, reference)
     }
 
-    internal suspend fun artifactSitePreview(slug: String, host: String) = read {
+    suspend fun artifactSitePreview(slug: String, host: String) = read {
         artifactSitePreview(it, slug, host)
     }
 
@@ -516,7 +508,7 @@ class ApiClient(
         writeNoContent { deleteThread(it, threadId, eventId) }
     }
 
-    internal suspend fun createProject(projectId: String, name: String, fromThreadId: String?) =
+    suspend fun createProject(projectId: String, name: String, fromThreadId: String?) =
         write(201) {
             createProject(
                 it,
@@ -529,7 +521,7 @@ class ApiClient(
             )
         }
 
-    internal suspend fun projectDetail(projectId: String) = read { projectDetail(it, projectId) }
+    suspend fun projectDetail(projectId: String) = read { projectDetail(it, projectId) }
 
     suspend fun renameProject(projectId: String, name: String, eventId: String) = write {
         renameProject(it, projectId, RenameProjectRequest(eventId = eventId, name = name))
@@ -590,34 +582,34 @@ class ApiClient(
 
     suspend fun featureSwitches() = read { enabledFeatureSwitches(it) }
 
-    internal suspend fun labFeatureSwitches() = read { labFeatureSwitches(it) }
+    suspend fun labFeatureSwitches() = read { labFeatureSwitches(it) }
 
-    internal suspend fun updateFeatureSwitches(switches: Map<String, Boolean>) = write {
+    suspend fun updateFeatureSwitches(switches: Map<String, Boolean>) = write {
         updateFeatureSwitches(
             it,
             ai.okou.android.api.generated.UpdateFeatureSwitchesRequest(switches),
         )
     }
 
-    internal suspend fun resetFeatureSwitches() = write { resetFeatureSwitches(it) }
+    suspend fun resetFeatureSwitches() = write { resetFeatureSwitches(it) }
 
-    internal suspend fun morningBriefPreference() = read { morningBriefPreference(it) }
+    suspend fun morningBriefPreference() = read { morningBriefPreference(it) }
 
-    internal suspend fun setMorningBriefPreference(enabled: Boolean) = write {
+    suspend fun setMorningBriefPreference(enabled: Boolean) = write {
         updateMorningBriefPreference(it, SetMorningBriefPreference(enabled))
     }
 
-    internal suspend fun proactiveSuggestionsPreference() = read {
+    suspend fun proactiveSuggestionsPreference() = read {
         proactiveSuggestionsPreference(it)
     }
 
-    internal suspend fun setProactiveSuggestionsWithFeed(enabled: Boolean) = write {
+    suspend fun setProactiveSuggestionsWithFeed(enabled: Boolean) = write {
         updateProactiveSuggestionsWithFeed(it, SetProactiveSuggestionsPreference(enabled))
     }
 
-    internal suspend fun forYouSources() = read { forYouSources(it) }
+    suspend fun forYouSources() = read { forYouSources(it) }
 
-    internal suspend fun updateForYouSources(patch: UpdateForYouSources) = write {
+    suspend fun updateForYouSources(patch: UpdateForYouSources) = write {
         updateForYouSources(it, patch)
     }
 
@@ -648,29 +640,29 @@ class ApiClient(
         required.value?.let { throw ApiFailure.UpdateRequired(it) }
     }
 
-    internal suspend fun <T> read(request: suspend CanonicalApi.(String) -> Response<T>): T =
+    suspend fun <T> read(request: suspend CanonicalApi.(String) -> Response<T>): T =
         send(200, renewOnUnauthorized = true) { reads.request(it) }.body()
             ?: throw ApiFailure.IncompatibleResponse()
 
-    internal suspend fun <T> write(request: suspend CanonicalApi.(String) -> Response<T>): T =
+    suspend fun <T> write(request: suspend CanonicalApi.(String) -> Response<T>): T =
         write(200, request)
 
-    internal suspend fun getMailDraft(id: String) = read { mailDraft(it, id) }
+    suspend fun getMailDraft(id: String) = read { mailDraft(it, id) }
 
-    internal suspend fun getMailDraftBatch(id: String) = read { mailDraftBatch(it, id) }
+    suspend fun getMailDraftBatch(id: String) = read { mailDraftBatch(it, id) }
 
-    internal suspend fun submitMailDraft(id: String) = write { sendMailDraft(it, id) }
+    suspend fun submitMailDraft(id: String) = write { sendMailDraft(it, id) }
 
-    internal suspend fun submitMailDrafts(ids: List<String>) = write {
+    suspend fun submitMailDrafts(ids: List<String>) = write {
         sendMailDrafts(it, SendMailDraftsRequest(ids))
     }
 
-    internal suspend fun discardMailDraft(id: String) = writeNoContent { deleteMailDraft(it, id) }
+    suspend fun discardMailDraft(id: String) = writeNoContent { deleteMailDraft(it, id) }
 
-    internal suspend fun getMailDraftPart(id: String, partId: String, limit: Long): ByteArray =
+    suspend fun getMailDraftPart(id: String, partId: String, limit: Long): ByteArray =
         readMailDraftPart(id, partId, limit) { it.bytes() }
 
-    internal suspend fun copyMailDraftPart(id: String, partId: String, file: File, limit: Long) {
+    suspend fun copyMailDraftPart(id: String, partId: String, file: File, limit: Long) {
         withContext(dispatcher) {
             file.outputStream().use { output ->
                 readMailDraftPart(id, partId, limit) { body -> body.byteStream().copyTo(output) }

@@ -79,7 +79,12 @@ class RemoteDeviceApprovalApiTest {
                             .trimIndent(),
                     ),
             )
-            ApiClient(server.url("/"), WorkspaceTokenProvider { "test-token" }, version = "0.1.0")
+            ApiClient(
+                    server.url("/"),
+                    WorkspaceTokenProvider { "test-token" },
+                    version = "0.1.0",
+                    allowLoopbackCleartext = true,
+                )
                 .use { api ->
                     val directory = api.remoteDeviceDirectory()
                     assertEquals(2, directory.devices.size)
@@ -144,7 +149,12 @@ class RemoteDeviceApprovalApiTest {
                         """{"id":"$deviceId","displayName":"Build Mac","accessAllowed":true,"accessExpiresAt":"$expiry"}""",
                     ),
             )
-            ApiClient(server.url("/"), WorkspaceTokenProvider { "test-token" }, version = "0.1.0")
+            ApiClient(
+                    server.url("/"),
+                    WorkspaceTokenProvider { "test-token" },
+                    version = "0.1.0",
+                    allowLoopbackCleartext = true,
+                )
                 .use { api ->
                     val device = api.approveRemoteConnection(threadId, deviceId)
                     assertEquals(RemoteDevice(deviceId, "Build Mac", true, expiry), device)
@@ -172,7 +182,12 @@ class RemoteDeviceApprovalApiTest {
             )
         MockWebServer().use { server ->
             repeat(cases.size) { server.enqueue(MockResponse().setResponseCode(204)) }
-            ApiClient(server.url("/"), WorkspaceTokenProvider { "test-token" }, version = "0.1.0")
+            ApiClient(
+                    server.url("/"),
+                    WorkspaceTokenProvider { "test-token" },
+                    version = "0.1.0",
+                    allowLoopbackCleartext = true,
+                )
                 .use { api ->
                     for ((target, wireValue) in cases) {
                         api.approveRemoteDeviceService(deviceId, target, threadId)

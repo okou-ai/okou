@@ -412,6 +412,7 @@ internal class ConnectorApiFixture(
                         throw ApiFailure.Network(ConnectException("Fixture connection refused"))
                     if (unauthenticated) null else "connector-test"
                 },
+                version = "0.1.0",
             )
         service = ConnectorService(api)
     }

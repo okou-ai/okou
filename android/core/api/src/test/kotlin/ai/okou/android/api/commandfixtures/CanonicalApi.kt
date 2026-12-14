@@ -7,7 +7,7 @@ import retrofit2.http.Body
 import retrofit2.http.Header
 import retrofit2.http.POST
 
-internal interface CanonicalApi {
+interface CanonicalApi {
     @POST("/api/chat-threads")
     suspend fun `createThread`(
         @Header("Authorization") token: String,

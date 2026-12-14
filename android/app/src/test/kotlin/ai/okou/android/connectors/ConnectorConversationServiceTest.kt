@@ -35,7 +35,14 @@ class ConnectorConversationServiceTest {
                     """{"connectionId":"$id","allowed":true,"enabled":true,"expiresAt":"2099-01-01T00:00:00Z"}""",
                 ),
             )
-            ApiClient(server.url("/"), { "workspace-token" }, version = "1.0.0").use { api ->
+            val api =
+                ApiClient(
+                    server.url("/"),
+                    { "workspace-token" },
+                    version = "1.0.0",
+                    allowLoopbackCleartext = true,
+                )
+            api.use {
                 val service = ConnectorService(api).conversation
                 val request = MemberApproval(customId, custom = true, id, id)
 
@@ -80,7 +87,14 @@ class ConnectorConversationServiceTest {
         MockWebServer().use { server ->
             server.start()
             server.enqueue(json(account("55555555-5555-4555-8555-555555555555")))
-            ApiClient(server.url("/"), { "workspace-token" }, version = "1.0.0").use { api ->
+            val api =
+                ApiClient(
+                    server.url("/"),
+                    { "workspace-token" },
+                    version = "1.0.0",
+                    allowLoopbackCleartext = true,
+                )
+            api.use {
                 val result = runCatching {
                     ConnectorService(api)
                         .conversation
@@ -101,7 +115,14 @@ class ConnectorConversationServiceTest {
                     """{"target":{"kind":"builtin","connectorSlug":"github"},"grants":[{"permission":"repo:write","action":"deny","expiresAt":null}]}""",
                 ),
             )
-            ApiClient(server.url("/"), { "workspace-token" }, version = "1.0.0").use { api ->
+            val api =
+                ApiClient(
+                    server.url("/"),
+                    { "workspace-token" },
+                    version = "1.0.0",
+                    allowLoopbackCleartext = true,
+                )
+            api.use {
                 assertEquals(
                     mapOf(
                         "repo:write" to
@@ -132,7 +153,14 @@ class ConnectorConversationServiceTest {
                 """{"target":{"kind":"builtin","connectorSlug":"github"},"grants":[{"permission":"repo:read","action":"allow","expiresAt":"2000-01-01T01:00:00Z"}]}"""
             server.enqueue(json(active))
             server.enqueue(json(active))
-            ApiClient(server.url("/"), { "workspace-token" }, version = "1.0.0").use { api ->
+            val api =
+                ApiClient(
+                    server.url("/"),
+                    { "workspace-token" },
+                    version = "1.0.0",
+                    allowLoopbackCleartext = true,
+                )
+            api.use {
                 val service = ConnectorService(api).conversation
                 val observed = service.grants("github")
                 val saved =

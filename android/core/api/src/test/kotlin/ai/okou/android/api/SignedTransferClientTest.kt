@@ -7,6 +7,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.test.runTest
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -22,7 +23,8 @@ class SignedTransferClientTest {
             server.enqueue(
                 MockResponse().setResponseCode(204).setHeadersDelay(1_200, TimeUnit.MILLISECONDS),
             )
-            SignedTransferClient(callTimeout = 1.seconds).use { transfers ->
+            SignedTransferClient(callTimeout = 1.seconds, allowLoopbackCleartext = true).use {
+                transfers ->
                 transfers.upload(server.url("/upload"), "file".toRequestBody())
             }
             assertEquals("file", server.takeRequest().body.readUtf8())
@@ -35,7 +37,7 @@ class SignedTransferClientTest {
             server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "20"))
             server.enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "1"))
             server.enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "-1"))
-            SignedTransferClient().use { transfers ->
+            SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
                 val failure =
                     failure<SignedTransferHttpException> {
                         transfers.download(server.url("/signed")) { it.readBytes() }
@@ -73,7 +75,7 @@ class SignedTransferClientTest {
                 }
             server.start()
             try {
-                SignedTransferClient().use { client ->
+                SignedTransferClient(allowLoopbackCleartext = true).use { client ->
                     val call = async { client.download(server.url("/signed"), 32) }
                     received.await()
                     call.cancelAndJoin()
@@ -89,7 +91,7 @@ class SignedTransferClientTest {
     fun signedDownloadAndUploadCarryOnlyTheirOwnHeaders() = runTest {
         MockWebServer().use { server ->
             server.start()
-            SignedTransferClient().use { transfers ->
+            SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
                 server.enqueue(
                     MockResponse().setBody("file").setHeader("Set-Cookie", "session=private"),
                 )
@@ -141,7 +143,7 @@ class SignedTransferClientTest {
     fun transfersBoundChunkedBytesAndNeverFollowRedirects() = runTest {
         MockWebServer().use { server ->
             server.start()
-            SignedTransferClient().use { transfers ->
+            SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
                 server.enqueue(MockResponse().setChunkedBody("too large", 2))
                 failure<ResponseLimitExceeded> { transfers.download(server.url("/signed"), 3) }
                 server.enqueue(
@@ -160,4 +162,52 @@ class SignedTransferClientTest {
             }
         }
     }
+
+    @Test
+    fun loopbackCleartextRequiresExplicitOptIn() = runTest {
+        assertTrue(isAllowedTransportUrl("https://api.example/".toHttpUrl()))
+        for (loopback in
+            listOf(
+                "http://localhost:8080/",
+                "http://127.0.0.1:8080/",
+                "http://[::1]:8080/",
+            )) {
+            val url = loopback.toHttpUrl()
+            assertFalse(isAllowedTransportUrl(url))
+            assertTrue(isAllowedTransportUrl(url, allowLoopbackCleartext = true))
+            failure<IllegalArgumentException> { validateTransportUrl(url) }
+            validateTransportUrl(url, allowLoopbackCleartext = true)
+        }
+        assertFalse(
+            isAllowedTransportUrl("http://api.example/".toHttpUrl(), allowLoopbackCleartext = true),
+        )
+        assertFalse(
+            isAllowedTransportUrl(
+                "http://user:pass@localhost:8080/".toHttpUrl(),
+                allowLoopbackCleartext = true,
+            ),
+        )
+        failure<IllegalArgumentException> {
+            ApiClient(
+                    "http://localhost:8080/".toHttpUrl(),
+                    WorkspaceTokenProvider { "unused" },
+                    version = "0.1.0",
+                )
+                .close()
+        }
+        SignedTransferClient().use { transfers ->
+            failure<IllegalArgumentException> {
+                transfers.download("http://localhost:8080/signed".toHttpUrl(), 16)
+            }
+        }
+    }
+}
+
+private suspend inline fun <reified T : Throwable> failure(block: suspend () -> Unit): T {
+    try {
+        block()
+    } catch (error: Throwable) {
+        if (error is T) return error else throw error
+    }
+    throw AssertionError("Expected ${T::class.simpleName}")
 }
