@@ -27,6 +27,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -437,6 +438,37 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             compose
                 .onNode(hasTestTag("mail-review-batch-row") and hasText("Email draft unavailable"))
                 .assert(!hasClickAction())
+
+            // Manual selection toggle clears the previous partial outcome notice.
+            compose
+                .onNodeWithTag("mail-review-batch-checkbox-$secondMailId")
+                .performScrollTo()
+                .performClick()
+                .assertIsOff()
+            compose.onNodeWithText("1 discarded · 1 failed").assertDoesNotExist()
+        } finally {
+            compose.runOnIdle { fixture.close() }
+        }
+    }
+
+    @Test
+    fun bulkSendConfirmationSurfacesSwitchCheckFailureWithoutSending() {
+        val fixture = Fixture(batchEnabled = true)
+        try {
+            content(fixture)
+            openBatch()
+            compose.waitUntilAtLeastOneExists(hasText("Quarterly follow-up"), 10_000)
+            compose.onNodeWithTag("mail-review-batch-checkbox-$firstMailId").performClick()
+            compose.onNode(inPanel and hasText("Send 1")).performClick()
+            compose.onNodeWithText("Send 1 email?").assertIsDisplayed()
+
+            fixture.switchFailure = ApiFailure.Network(IOException("offline"))
+            compose.onNode(hasText("Send 1") and !inPanel).performClick()
+            compose.waitUntilAtLeastOneExists(
+                hasText("Couldn’t verify batch sending availability. Try again."),
+                10_000,
+            )
+            compose.runOnIdle { assertTrue(fixture.batchSends.isEmpty()) }
         } finally {
             compose.runOnIdle { fixture.close() }
         }

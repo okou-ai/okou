@@ -1228,8 +1228,10 @@ class MailDraftBulkModelTest {
             assertEquals(readsBefore, fixture.reads.size)
             assertEquals(batchReadsBefore, fixture.batchReads.size)
 
-            // 403 on draft 1 stops before draft 2 without marking draft 2 unconfirmed.
+            // 403 on draft 1 stops before draft 2 without marking draft 2 unconfirmed or
+            // triggering a doomed batch reload.
             fixture.deletes.clear()
+            val batchReadsBefore403 = fixture.batchReads.size
             fixture.deleteFailure = { ApiFailure.Http(403, null, null, null) }
             model.discardBatch(mailBatchId, listOf(firstMailId, secondMailId))
             advanceUntilIdle()
@@ -1240,6 +1242,132 @@ class MailDraftBulkModelTest {
             assertEquals(MailDraftModel.Error.WriteRejected, model.state.value[firstMailId]?.error)
             assertNull(model.state.value[secondMailId]?.error)
             assertTrue(model.recoverWrites().isEmpty())
+            assertEquals(batchReadsBefore403, fixture.batchReads.size)
+        }
+    }
+
+    @Test
+    fun bulkSendLocksMissingResponseItemsSuppressesEnqueueGetStormsAndGuardsReviewedDrafts() =
+        runTest {
+            withFixture { fixture ->
+                fixture.onSessionFailure = {}
+                val original = mailDraft("Original")
+                fixture.drafts[firstMailId] = original
+                fixture.drafts[secondMailId] = mailDraft("Queued")
+                val model = fixture.model
+                model.activateBatch(mailBatchId)
+                model.activate(listOf(firstMailId, secondMailId))
+                runCurrent()
+
+                // 1. Missing item in 200 response stays PendingWrite.Send / SendUnconfirmed, while
+                // in-flight enqueue mailDraftChanged for QUEUED does not trigger per-draft GETs.
+                val readsBefore = fixture.reads.size
+                val release = CompletableDeferred<Unit>()
+                fixture.onSendBatch = {
+                    release.await()
+                    SendMailDraftsResponse(
+                        listOf(
+                            MailDraftBatchSendResult(
+                                secondMailId,
+                                MailDraftBatchSendOutcome.QUEUED,
+                            ),
+                        ),
+                    )
+                }
+                model.sendBatch(mailBatchId, listOf(firstMailId, secondMailId))
+                runCurrent()
+                fixture.changes.emit(checkNotNull(chatChanges("mailDraftChanged:$secondMailId")))
+                runCurrent()
+                release.complete(Unit)
+                advanceUntilIdle()
+
+                val missingResult = checkNotNull(model.batchActions.value[mailBatchId]?.result)
+                assertEquals(1, missingResult.awaitingConfirmation)
+                assertEquals(1, missingResult.queued)
+                assertEquals(setOf(firstMailId, secondMailId), missingResult.clearedIds)
+                assertEquals(
+                    MailDraftModel.Error.SendUnconfirmed,
+                    model.state.value[firstMailId]?.error,
+                )
+                assertEquals(
+                    mapOf(firstMailId to MailDraftModel.PendingWrite.Send),
+                    model.recoverWrites(),
+                )
+                assertEquals(readsBefore, fixture.reads.size)
+
+                // 2. Reviewed snapshot mismatch skips sending and marks Error.ReviewChanged.
+                val thirdId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23115"
+                val reviewedThird = mailDraft("Before edit")
+                val editedThird = reviewedThird.copy(subject = "Edited remotely")
+                fixture.drafts[thirdId] = editedThird
+                model.activate(listOf(thirdId))
+                runCurrent()
+                fixture.batchSends.clear()
+                model.sendBatch(mailBatchId, listOf(thirdId), mapOf(thirdId to reviewedThird))
+                advanceUntilIdle()
+                assertTrue(fixture.batchSends.isEmpty())
+                val changedResult = checkNotNull(model.batchActions.value[mailBatchId]?.result)
+                assertEquals(1, changedResult.skipped)
+                assertEquals(setOf(thirdId), changedResult.clearedIds)
+                assertEquals(
+                    MailDraftModel.Error.ReviewChanged,
+                    model.state.value[thirdId]?.error,
+                )
+
+                // 3. Workspace session failure (401) does not trigger doomed batch/draft reloads.
+                val readsBefore401 = fixture.reads.size
+                val batchReadsBefore401 = fixture.batchReads.size
+                fixture.onSendBatch = { throw ApiFailure.Unauthenticated() }
+                model.sendBatch(mailBatchId, listOf(thirdId))
+                advanceUntilIdle()
+                assertEquals(1, fixture.sessionFailures.size)
+                assertEquals(readsBefore401, fixture.reads.size)
+                assertEquals(batchReadsBefore401, fixture.batchReads.size)
+            }
+        }
+
+    @Test
+    fun bulkDiscardOutlookReadbackSkipsSentAndStopsEarlyOnRateLimitOrSessionFailure() = runTest {
+        withFixture { fixture ->
+            fixture.onSessionFailure = {}
+            val thirdId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23115"
+            fixture.drafts.clear()
+            fixture.drafts[firstMailId] = mailDraft("Already sent", MailDraftProvider.OUTLOOK)
+            fixture.drafts[secondMailId] = mailDraft("Rate limited", MailDraftProvider.OUTLOOK)
+            fixture.drafts[thirdId] = mailDraft("Remaining", MailDraftProvider.OUTLOOK)
+            val model = fixture.model
+            val allIds = listOf(firstMailId, secondMailId, thirdId)
+            model.activateBatch(mailBatchId)
+            model.activate(allIds)
+            runCurrent()
+
+            fixture.onDelete = { draft ->
+                if (draft.subject == "Already sent") draft.copy(status = MailDraftStatus.SENT)
+                else draft
+            }
+            var failSecondReadback = false
+            fixture.beforeDelete = {
+                if (fixture.deletes.lastOrNull() == secondMailId) failSecondReadback = true
+            }
+            fixture.beforeRead = {
+                if (failSecondReadback) {
+                    failSecondReadback = false
+                    throw ApiFailure.Http(429, "MAIL_RATE_LIMITED", null, 30)
+                }
+            }
+            val batchReadsBefore = fixture.batchReads.size
+
+            model.discardBatch(mailBatchId, allIds)
+            advanceUntilIdle()
+
+            val result = checkNotNull(model.batchActions.value[mailBatchId]?.result)
+            assertEquals(listOf(firstMailId, secondMailId), fixture.deletes)
+            assertEquals(1, result.skipped)
+            assertEquals(1, result.awaitingConfirmation)
+            assertEquals(1, result.notStarted)
+            assertTrue(result.rateLimited)
+            assertEquals(setOf(firstMailId, secondMailId), result.clearedIds)
+            assertEquals(batchReadsBefore, fixture.batchReads.size)
         }
     }
 }

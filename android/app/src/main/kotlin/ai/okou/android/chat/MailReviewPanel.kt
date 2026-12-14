@@ -58,6 +58,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.structuralEqualityPolicy
@@ -476,7 +477,8 @@ internal fun MailReviewPanel(
             pageStart,
             (pageStart + MailBatchPageSize).coerceAtMost(filteredMembers.size),
         )
-    val batchScroll = key(filter, page) { rememberScrollState() }
+    val batchScroll = key(review, filter, page) { rememberScrollState() }
+    val currentReview by rememberUpdatedState(review)
     var returnRow by remember(review) { mutableStateOf<String?>(null) }
     var focusedBatchOpen by remember(review) { mutableStateOf(false) }
     val id = selected
@@ -669,6 +671,7 @@ internal fun MailReviewPanel(
                                 TextButton(
                                     onClick = {
                                         switchCheckFailed = false
+                                        model.clearBatchActionResult(batchLink.id)
                                         val snapshot = effectiveSelectedIds.mapNotNull { mailId ->
                                             memberEntries[mailId]?.draft?.let { mailId to it }
                                         }
@@ -691,6 +694,7 @@ internal fun MailReviewPanel(
                                 Button(
                                     onClick = {
                                         switchCheckFailed = false
+                                        model.clearBatchActionResult(batchLink.id)
                                         val snapshot = effectiveSelectedIds.mapNotNull { mailId ->
                                             memberEntries[mailId]?.draft?.let { mailId to it }
                                         }
@@ -853,6 +857,7 @@ internal fun MailReviewPanel(
                                 role = Role.Checkbox,
                                 onClick = {
                                     switchCheckFailed = false
+                                    model.clearBatchActionResult(batchLink.id)
                                     selectedIds =
                                         if (selectAllState == ToggleableState.On) {
                                             selectedIds - filterReadyIds.toSet()
@@ -941,7 +946,7 @@ internal fun MailReviewPanel(
                                 rowEffectiveStatus != MailDraftStatus.SENT &&
                                 rowEffectiveStatus != MailDraftStatus.DELETED
                         val ready = mailId in readyIds
-                        val checked = mailId in selectedIds
+                        val checked = (ready || item?.busy == true) && mailId in selectedIds
                         val selectedRow = returnRow == mailId
                         val rowFocus = remember(mailId) { FocusRequester() }
                         val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
@@ -968,6 +973,7 @@ internal fun MailReviewPanel(
                                         checked = checked,
                                         onCheckedChange = { isChecked ->
                                             switchCheckFailed = false
+                                            model.clearBatchActionResult(batchLink.id)
                                             selectedIds =
                                                 if (isChecked) selectedIds + mailId
                                                 else selectedIds - mailId
@@ -1069,13 +1075,20 @@ internal fun MailReviewPanel(
                     onConfirm = {
                         if (checkingBatchSwitch) return@OkouConfirmationDialog
                         val confirmationIds = confirmation.drafts.map { it.first }
+                        val reviewedSnapshot = confirmation.drafts.toMap()
                         checkingBatchSwitch = true
                         scope.launch {
                             try {
-                                when (model.confirmBatchSendEnabled()) {
+                                val switchCheck = model.confirmBatchSendEnabled()
+                                if (currentReview != review) return@launch
+                                when (switchCheck) {
                                     MailDraftModel.BatchSendSwitchCheck.Enabled -> {
                                         batchConfirmation = null
-                                        model.sendBatch(batchLink.id, confirmationIds)
+                                        model.sendBatch(
+                                            batchLink.id,
+                                            confirmationIds,
+                                            reviewedSnapshot,
+                                        )
                                     }
                                     MailDraftModel.BatchSendSwitchCheck.Disabled -> {
                                         batchConfirmation = null
@@ -1149,8 +1162,9 @@ internal fun MailReviewPanel(
                     onDismiss = { batchConfirmation = null },
                     onConfirm = {
                         val confirmationIds = confirmation.drafts.map { it.first }
+                        val reviewedSnapshot = confirmation.drafts.toMap()
                         batchConfirmation = null
-                        model.discardBatch(batchLink.id, confirmationIds)
+                        model.discardBatch(batchLink.id, confirmationIds, reviewedSnapshot)
                     },
                 ) {
                     Text(stringResource(R.string.mail_review_batch_discard_description))
