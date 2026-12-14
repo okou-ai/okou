@@ -621,6 +621,95 @@ class InlineArtifactImagesTest {
         }
 
     @Test
+    fun revokingAuthenticatedFileLinkClearsDiskDecodedSessionPreviewAndActiveObserver() =
+        runTest(timeout = 15.seconds) {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val owners = ViewModelStore()
+            try {
+                ChatListApiFixture().use { api ->
+                    val png =
+                        Base64.decode(
+                            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4X28IAAQAAaCXWPbdAAAAAElFTkSuQmCC",
+                            Base64.DEFAULT,
+                        )
+                    val attachment =
+                        ChatAttachmentReference(
+                            id = "uploaded-disk-preview-revoke-1",
+                            filename = "disk-preview.png",
+                            contentType = "image/png",
+                            size = png.size.toLong(),
+                        )
+                    val staged =
+                        File(temporary.root, "staged-disk-preview.png").apply { writeBytes(png) }
+                    val resolveStarted = CompletableDeferred<Unit>()
+                    val releaseResolve = CountDownLatch(1)
+                    val previous = api.commandResponse
+                    api.commandResponse = { request ->
+                        val url = checkNotNull(request.requestUrl)
+                        if (
+                            url.encodedPath == "/api/web/file-url" &&
+                                url.queryParameter("file_id") == attachment.id
+                        ) {
+                            if (resolveStarted.complete(Unit)) {
+                                check(releaseResolve.await(10, TimeUnit.SECONDS))
+                            }
+                            MockResponse().setResponseCode(403)
+                        } else {
+                            previous(request)
+                        }
+                    }
+
+                    api.service.artifacts.cacheUploadedVisual(attachment, staged)
+                    assertTrue(staged.delete())
+                    val uploadedKey = uploadedAttachmentImageKey(attachment.id)
+                    // Simulate memory pressure evicting the warmed upload key before observe()
+                    // falls back to readCachedUploadedVisual() from disk.
+                    api.service.artifacts.images.removeMemoryPreview(uploadedKey)
+
+                    val model = ArtifactCatalogModel(api.service.artifacts) { throw it }
+                    owners.put("catalog", model)
+                    val images = model.inlineImages
+                    val request =
+                        InlineImageRequest(CHAT_PERSONAL, attachment.attachmentPreviewId(), 240)
+                    val observed =
+                        images
+                            .observe(request)
+                            .stateIn(backgroundScope, SharingStarted.Eagerly, null)
+                    try {
+                        testScheduler.runCurrent()
+                        resolveStarted.await()
+                        assertNotNull(observed.first { it?.bitmap != null }?.bitmap)
+                        assertNotNull(api.service.artifacts.images.cachedBitmap(uploadedKey, 240))
+
+                        val authenticatedLink =
+                            checkNotNull(
+                                inlineImageSource(
+                                    "/api/web/file-url?file_id=${attachment.id}&filename=${attachment.filename}",
+                                ),
+                            )
+                        images.revoke(authenticatedLink)
+                        testScheduler.runCurrent()
+
+                        assertNull(observed.first { it != null && it.bitmap == null }?.bitmap)
+                        assertNull(images.get(request)?.bitmap)
+                        assertNull(images.thumbnail(CHAT_PERSONAL, request.source))
+                        assertNull(api.service.artifacts.images.cachedBitmap(uploadedKey, 240))
+                    } finally {
+                        releaseResolve.countDown()
+                    }
+                    assertEquals(
+                        InlineImageStatus.Unavailable,
+                        observed.first { it?.status == InlineImageStatus.Unavailable }?.status,
+                    )
+                }
+            } finally {
+                backgroundScope.cancel()
+                owners.clear()
+                Dispatchers.resetMain()
+            }
+        }
+
+    @Test
     fun softCatalogInvalidationKeepsVisibleBitmapWhileRefreshingAndEvictsInactiveNames() =
         runTest(timeout = 15.seconds) {
             Dispatchers.setMain(StandardTestDispatcher(testScheduler))

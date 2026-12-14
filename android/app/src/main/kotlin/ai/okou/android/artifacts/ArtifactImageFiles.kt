@@ -78,7 +78,9 @@ internal class ArtifactImageFiles(
     fun uploadedPreviewKey(cacheKey: String): MemoryCache.Key = MemoryCache.Key(cacheKey)
 
     fun removeMemoryPreview(cacheKey: String) {
-        context().imageLoader.memoryCache?.remove(uploadedPreviewKey(cacheKey))
+        context().imageLoader.memoryCache?.let { cache ->
+            cache.keys.filter { it.key == cacheKey }.forEach(cache::remove)
+        }
     }
 
     suspend fun retainLocalFile(
@@ -443,9 +445,7 @@ internal class ArtifactImageFiles(
 
     private fun evictDiskAndMemory(cacheKey: String) {
         disk.remove(cacheKey)
-        context().imageLoader.memoryCache?.let { cache ->
-            cache.keys.filter { it.key == cacheKey }.forEach(cache::remove)
-        }
+        removeMemoryPreview(cacheKey)
     }
 
     /** Corrupt bytes may be retried. Permission changes never evict local media. */

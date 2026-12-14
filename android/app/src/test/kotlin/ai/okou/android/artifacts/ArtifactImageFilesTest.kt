@@ -515,4 +515,35 @@ class ArtifactImageFilesTest {
             }
         }
     }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun removeMemoryPreviewClearsWarmedAndDiskDecodedUploadKeysWithoutTouchingAuthorizedThumbnails() =
+        runBlocking {
+            val png =
+                Base64.decode(
+                    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4X28IAAQAAaCXWPbdAAAAAElFTkSuQmCC",
+                    Base64.DEFAULT,
+                )
+            val local = temporary.newFile("evict-memory.png").apply { writeBytes(png) }
+            val uploadedKey = uploadedAttachmentImageKey("file-evict-memory-1")
+            val url = "https://storage.test/uploaded/evict-memory.png".toHttpUrl()
+            val version = imageVersion("file-evict-memory-1", url)
+            SignedTransferClient().use { transfers ->
+                ArtifactImageFiles(::testImageContext, transfers).use { files ->
+                    assertTrue(files.retainLocalFile(uploadedKey, local))
+                    assertNotNull(files.cachedBitmap(files.uploadedPreviewKey(uploadedKey)))
+                    assertNotNull(files.cachedBitmapFromDisk(uploadedKey, uploadedKey, 120))
+                    assertNotNull(files.cachedBitmap(uploadedKey, 120))
+                    assertNotNull(files.bitmap(url, version, 120, fallbackCacheKey = uploadedKey))
+                    assertNotNull(files.cachedBitmap(version, 120))
+
+                    files.removeMemoryPreview(uploadedKey)
+
+                    assertNull(files.cachedBitmap(files.uploadedPreviewKey(uploadedKey)))
+                    assertNull(files.cachedBitmap(uploadedKey, 120))
+                    assertNotNull(files.cachedBitmap(version, 120))
+                }
+            }
+        }
 }

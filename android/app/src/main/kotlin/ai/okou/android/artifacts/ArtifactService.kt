@@ -556,28 +556,28 @@ internal constructor(
     internal fun uploadedPreviewMemoryKey(source: String): MemoryCache.Key? =
         sessionUploadedVisualKey(source)?.let(images::uploadedPreviewKey)
 
-    internal fun forgetUploadedVisual(source: String): Boolean {
+    internal fun forgetUploadedVisual(source: String): String? {
         val fileId =
             chatAttachment(source)?.id
                 ?: (parseArtifact(source) as? MessageArtifact.AuthenticatedFile)?.fileId
-                ?: return false
+                ?: return null
         val removed =
             synchronized(sessionUploadedVisuals) { sessionUploadedVisuals.remove(fileId) }
-                ?: return false
+                ?: return null
         images.removeMemoryPreview(removed)
-        return true
+        return removed
     }
 
-    internal fun clearUploadedVisuals(): Boolean {
+    internal fun clearUploadedVisuals(): Set<String> {
         val keys =
             synchronized(sessionUploadedVisuals) {
-                if (sessionUploadedVisuals.isEmpty()) return false
-                val values = sessionUploadedVisuals.values.toList()
+                if (sessionUploadedVisuals.isEmpty()) return emptySet()
+                val values = sessionUploadedVisuals.values.toSet()
                 sessionUploadedVisuals.clear()
                 values
             }
         keys.forEach(images::removeMemoryPreview)
-        return true
+        return keys
     }
 
     internal suspend fun readCachedUploadedVisual(

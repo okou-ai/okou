@@ -365,11 +365,12 @@ internal class InlineArtifactImages(
             .toMap()
 
     fun revoke(source: String) {
-        service.forgetUploadedVisual(source)
+        val clearedKey = service.forgetUploadedVisual(source)
         val next = (denied.value - source) + source
         denied.value = if (next.size <= MaxRecentImages) next else next - next.first()
         reads.keys.filter { it.source == source }.forEach { reads.remove(it)?.cancel() }
         entries.filterKeys { it.source == source }.values.forEach { it.value = unavailableEntry }
+        if (clearedKey != null) clearUploadedPreviewKeys(setOf(clearedKey))
         entryChanges.value++
     }
 
@@ -383,15 +384,29 @@ internal class InlineArtifactImages(
                 threadIds == null || it.threadId in threadIds
             }
         val sources = removed.mapTo(mutableSetOf()) { it.source }
-        val clearedUploaded =
+        val clearedKeys =
             when {
                 clearUploadedPreviews -> service.clearUploadedVisuals()
-                discardActive -> sources.count(service::forgetUploadedVisual) > 0
-                else -> false
+                discardActive -> sources.mapNotNullTo(mutableSetOf(), service::forgetUploadedVisual)
+                else -> emptySet()
             }
         denied.value -= sources
         val refreshed = refresh(removed, discard = discardActive, discardInactive = true)
-        if (clearedUploaded && !refreshed) entryChanges.value++
+        val clearedEntries = clearUploadedPreviewKeys(clearedKeys)
+        if (clearedEntries || (clearedKeys.isNotEmpty() && !refreshed)) entryChanges.value++
+    }
+
+    private fun clearUploadedPreviewKeys(keys: Set<String>): Boolean {
+        if (keys.isEmpty()) return false
+        var changed = false
+        for (slot in entries.values) {
+            val current = slot.value ?: continue
+            if (current.key?.key in keys) {
+                slot.value = current.copy(key = null)
+                changed = true
+            }
+        }
+        return changed
     }
 
     fun revalidate(excluding: Set<String>) {
