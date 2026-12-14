@@ -14,6 +14,28 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1286.0](https://github.com/okou-ai/okou/compare/app-v0.1285.0...app-v0.1286.0) (2026-12-14)
+
+
+### Features
+
+* **api:** calibrate future run estimates from settled usage ([#56202](https://github.com/okou-ai/okou/issues/56202)) ([9bae237](https://github.com/okou-ai/okou/commit/9bae237279ff5f36361a6229e8a52fdeef653734))
+* **app:** open remote nodes in a shared sidebar and stop directory polling ([#56203](https://github.com/okou-ai/okou/issues/56203)) ([18001c5](https://github.com/okou-ai/okou/commit/18001c56af535c80fe8103a1c12e344613caca43))
+
+
+### Bug Fixes
+
+* **app:** show a fallback cursor when VNC provides no visible pointer ([#56232](https://github.com/okou-ai/okou/issues/56232)) ([9892c7b](https://github.com/okou-ai/okou/commit/9892c7b139624208b6560b33c5cb6e0c257596ea))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.37.0
+    * @okouai/core bumped to 8.961.0
+    * @okouai/ui bumped to 1.29.20
+
 ## [0.1285.0](https://github.com/okou-ai/okou/compare/app-v0.1284.0...app-v0.1285.0) (2026-12-14)
 
 

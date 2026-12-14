@@ -11,6 +11,28 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.41.0](https://github.com/okou-ai/okou/compare/api-v3.40.1...api-v3.41.0) (2026-12-14)
+
+
+### Features
+
+* **api:** calibrate future run estimates from settled usage ([#56202](https://github.com/okou-ai/okou/issues/56202)) ([9bae237](https://github.com/okou-ai/okou/commit/9bae237279ff5f36361a6229e8a52fdeef653734))
+
+
+### Refactoring
+
+* **api:** simplify usage pack subscription and change services ([#56238](https://github.com/okou-ai/okou/issues/56238)) ([aee586b](https://github.com/okou-ai/okou/commit/aee586b00157b0ef16c8c8868ea53c8b1765131d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.37.0
+    * @okouai/core bumped to 8.961.0
+    * @okouai/db bumped to 3.20.0
+    * @okouai/pi-agent-runtime bumped to 1.55.20
+
 ## [3.40.1](https://github.com/okou-ai/okou/compare/api-v3.40.0...api-v3.40.1) (2026-12-14)
 
 
