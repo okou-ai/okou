@@ -14,6 +14,32 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1285.0](https://github.com/okou-ai/okou/compare/app-v0.1284.0...app-v0.1285.0) (2026-12-14)
+
+
+### Features
+
+* **app:** gate website categories separately in the composer tray ([#56224](https://github.com/okou-ai/okou/issues/56224)) ([5dee68c](https://github.com/okou-ai/okou/commit/5dee68cad8130ec4435758ce91520abb18199562))
+
+
+### Bug Fixes
+
+* **app:** fit project names and device paths in the composer and picker ([#56213](https://github.com/okou-ai/okou/issues/56213)) ([f0cb1bb](https://github.com/okou-ai/okou/commit/f0cb1bb4907d7b97fae6a9a5df1eb3d8558f57a1))
+* **app:** make subtitles opt-in for narrated presentation videos ([#56193](https://github.com/okou-ai/okou/issues/56193)) ([845ce81](https://github.com/okou-ai/okou/commit/845ce816218f1efa5becb3ae5b7fada85bce7133))
+
+
+### Refactoring
+
+* remove composer placeholder feature switch ([#56223](https://github.com/okou-ai/okou/issues/56223)) ([2f0100d](https://github.com/okou-ai/okou/commit/2f0100dd3e74809a30a20d2e9a9a48df13e966c4))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.960.0
+    * @okouai/ui bumped to 1.29.19
+
 ## [0.1284.0](https://github.com/okou-ai/okou/compare/app-v0.1283.0...app-v0.1284.0) (2026-12-14)
 
 

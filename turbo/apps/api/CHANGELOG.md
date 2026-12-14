@@ -11,6 +11,22 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.40.1](https://github.com/okou-ai/okou/compare/api-v3.40.0...api-v3.40.1) (2026-12-14)
+
+
+### Refactoring
+
+* **api:** read task limits from the reward catalog ([#56186](https://github.com/okou-ai/okou/issues/56186)) ([f500e6d](https://github.com/okou-ai/okou/commit/f500e6d3d2591a4f28646ba1e009453f20c3a094))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.960.0
+    * @okouai/db bumped to 3.19.1
+    * @okouai/pi-agent-runtime bumped to 1.55.19
+
 ## [3.40.0](https://github.com/okou-ai/okou/compare/api-v3.39.0...api-v3.40.0) (2026-12-14)
 
 
