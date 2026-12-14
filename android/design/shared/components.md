@@ -697,6 +697,11 @@ buttons). Use 16dp on compact inline text actions and for Project group-header
 collapse chevrons paired with 16dp leading icons.
 Standalone icons have localized action names. Decorative icons inherit a
 visible label or parent semantics.
+Monochrome model provider and image vendor brand marks (`Okou`, `OpenAI`,
+`Anthropic`, `Google Gemini`, `ByteDance`, `Recraft`, `Qwen`, `FLUX`) follow the
+same single-color tinting rule via `LocalContentColor` with decorative
+semantics—20dp inside model picker rows and 16dp beside Model accounts section
+headings.
 
 | Use                                                                            | Symbol                                                                                       |
 | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |

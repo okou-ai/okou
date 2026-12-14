@@ -253,6 +253,7 @@ private fun ImageModelPicker(
                     model?.chooseImage(option.id)
                 },
                 modifier = rowModifier,
+                leading = option.vendor?.let { { SettingsIcon(imageToolVendorIcon(it)) } },
                 trailing = { foreground ->
                     Column(horizontalAlignment = Alignment.End) {
                         Text(

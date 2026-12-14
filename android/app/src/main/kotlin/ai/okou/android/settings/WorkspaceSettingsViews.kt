@@ -560,7 +560,10 @@ internal fun ModelAccounts(
                     preparing = waitingForWorkspace,
                 )
             defaultModelAccountProviders.forEach { provider ->
-                SettingsSection(stringResource(provider.title)) {
+                SettingsSection(
+                    stringResource(provider.title),
+                    leading = { ModelAccountProviderIcon(provider) },
+                ) {
                     SettingsPlaceholder(visible = showSkeleton)
                 }
             }
@@ -574,7 +577,10 @@ internal fun ModelAccounts(
             for (provider in providers) {
                 val group = groups[provider].orEmpty()
                 val providerName = stringResource(provider.title)
-                SettingsSection(providerName) {
+                SettingsSection(
+                    providerName,
+                    leading = { ModelAccountProviderIcon(provider) },
+                ) {
                     SettingsGroup {
                         if (group.isEmpty()) {
                             Text(

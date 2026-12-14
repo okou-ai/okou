@@ -9,6 +9,7 @@ import {
   DEFAULT_IMAGE_MODEL,
   IMAGE_MODEL_CONFIGS,
   IMAGE_MODEL_IDS,
+  PICKER_VENDORS,
   imageModelPickerOptions,
 } from "../contracts/image-models";
 import {
@@ -315,12 +316,30 @@ export function renderKotlinTestFiles(): ReadonlyMap<string, string> {
   return files;
 }
 
+function imageToolVendorSymbol(vendor: string): string {
+  const symbol = vendor
+    .replaceAll(/([a-z0-9])([A-Z])/gu, "$1_$2")
+    .replaceAll(/[^A-Za-z0-9]+/gu, "_")
+    .replaceAll(/^_+|_+$/gu, "")
+    .toUpperCase();
+  if (!symbol || !/^[A-Z][A-Z0-9_]*$/u.test(symbol))
+    throw new Error(`ImageToolVendor: invalid enum name for ${vendor}`);
+  return symbol;
+}
+
 export function renderKotlinProductionFiles(): ReadonlyMap<string, string> {
   const pickerIds = new Set(
     imageModelPickerOptions(null).map(({ value }) => {
       return value;
     }),
   );
+  const vendorSymbols = new Map<string, string>(
+    PICKER_VENDORS.map((vendor) => {
+      return [vendor, imageToolVendorSymbol(vendor)] as const;
+    }),
+  );
+  if (new Set(vendorSymbols.values()).size !== PICKER_VENDORS.length)
+    throw new Error("ImageToolVendor: enum name collision");
   return new Map([
     ...[...renderKotlinFiles()].map(([file, source]) => {
       return [join(generatedKotlinRelativeDirectory, file), source] as const;
@@ -334,12 +353,19 @@ export function renderKotlinProductionFiles(): ReadonlyMap<string, string> {
       kotlinHeader() +
         [
           "",
+          "enum class ImageToolVendor {",
+          ...PICKER_VENDORS.map((vendor) => {
+            return `    ${vendorSymbols.get(vendor)},`;
+          }),
+          "}",
+          "",
           "data class ImageToolOption(",
           "    val id: String,",
           "    val title: String,",
           "    val price: String,",
           "    val requiresPaidPlan: Boolean,",
           "    val showWhenSaved: Boolean,",
+          "    val vendor: ImageToolVendor?,",
           ")",
           "",
           "const val dataRouterProtocolVersion = " +
@@ -357,6 +383,20 @@ export function renderKotlinProductionFiles(): ReadonlyMap<string, string> {
               return !pickerIds.has(id);
             }),
           ].map((id) => {
+            const showWhenSaved = imageModelPickerOptions(id).some((item) => {
+              return item.value === id;
+            });
+            const vendorSymbol = vendorSymbols.get(
+              IMAGE_MODEL_CONFIGS[id].vendor,
+            );
+            if (showWhenSaved && !vendorSymbol) {
+              throw new Error(
+                `ImageToolOption(${id}): missing ImageToolVendor for ${IMAGE_MODEL_CONFIGS[id].vendor}`,
+              );
+            }
+            const vendorExpression = vendorSymbol
+              ? `ImageToolVendor.${vendorSymbol}`
+              : "null";
             return (
               "    ImageToolOption(" +
               [
@@ -366,11 +406,8 @@ export function renderKotlinProductionFiles(): ReadonlyMap<string, string> {
                   IMAGE_MODEL_PRICE_TIER[id],
                 ].map(quote),
                 String(isImageModelRestrictedForPlan(id, null)),
-                String(
-                  imageModelPickerOptions(id).some((item) => {
-                    return item.value === id;
-                  }),
-                ),
+                String(showWhenSaved),
+                vendorExpression,
               ].join(", ") +
               "),"
             );
