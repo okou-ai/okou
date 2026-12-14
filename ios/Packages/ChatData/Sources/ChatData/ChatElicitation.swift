@@ -65,6 +65,14 @@ public struct ChatElicitation: Equatable, Sendable {
   public let source: String?
   public let message: String
   public let fields: [Field]
+  private let payloadBytes: Data
+
+  // Bind a shared draft to the exact payload. Comparing parsed fields alone would
+  // merge distinct wire keys that Swift considers canonically equivalent.
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.requestID == rhs.requestID && lhs.threadID == rhs.threadID
+      && lhs.payloadBytes == rhs.payloadBytes
+  }
 
   public var initialValues: [String: Input] {
     fields.reduce(into: [:]) { $0[$1.id] = $1.initial }
@@ -100,6 +108,7 @@ public struct ChatElicitation: Equatable, Sendable {
     guard Self.validID(id), let payload = try? FormPayload(data: data) else { return nil }
     requestID = id.lowercased()
     self.threadID = claimed.lowercased()
+    payloadBytes = data
     title = payload.title
     source = payload.source
     message = payload.message

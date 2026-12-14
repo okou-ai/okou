@@ -96,6 +96,25 @@ final class ElicitationCardTests: XCTestCase {
     XCTAssertTrue(try XCTUnwrap(prompts.first).contains(#""decision":"choice-2""#))
   }
 
+  func testDraftIsSharedOnlyByLinksWithTheSamePayload() throws {
+    let schema = #"{"type":"object","properties":{"Caf\u00e9":{"type":"string","title":"File"}}}"#
+    let scope = try setup(schema: schema)
+    let field = try XCTUnwrap(scope.card.form.fields.first)
+    scope.card.edit(field, value: .string("report.pdf"))
+
+    let path = String(link(id, schema: schema).dropFirst(web.absoluteString.count))
+    let repeated = try XCTUnwrap(ChatElicitation(value: path, webURL: web, threadID: thread))
+    XCTAssertTrue(scope.registry.elicitation(repeated) === scope.card)
+
+    // The labels look identical, but the provider expects a different wire key.
+    let other = schema.replacingOccurrences(of: #"Caf\u00e9"#, with: #"Cafe\u0301"#)
+    let conflict = try XCTUnwrap(
+      ChatElicitation(value: link(id, schema: other), webURL: web, threadID: thread))
+    XCTAssertNil(scope.registry.elicitation(conflict))
+    XCTAssertEqual(scope.card.current.values[field.id], .string("report.pdf"))
+    XCTAssertTrue(scope.server.state.withLock { $0.prompts.isEmpty })
+  }
+
   func testBareFormStopsAtProseButPreservesTheEntireAuthoredDestination() async throws {
     let cache = MessageMarkdownCache(baseURL: web)
     defer { cache.clear() }
