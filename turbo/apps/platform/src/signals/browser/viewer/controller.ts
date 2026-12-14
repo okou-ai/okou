@@ -4597,6 +4597,7 @@ function createDisplaySettingsGraph(
 
 type SelectionSettingsContext = ControllerContext<
   | "authority$"
+  | "authorityRevoked$"
   | "available$"
   | "bootstrapping$"
   | "chosenOnce$"
@@ -4704,7 +4705,20 @@ function createVisibilitySettingsGraph(
   links$: SelectionSettingsLinks,
   restoreSelection$: ControllerLinks["restoreSelection$"],
 ) {
-  const { model, authority$, disposedState$ } = context;
+  const { model, authority$, authorityRevoked$, disposedState$ } = context;
+  const authorized$ = computed((get) => {
+    return get(authority$) && !get(authorityRevoked$);
+  });
+  const retainable$ = computed((get): SelectedSession | null => {
+    const selected = get(get(links$).selectedSession$);
+    return selected &&
+      get(authorized$) &&
+      get(selected.alive$) &&
+      !get(model.imageRecovery$) &&
+      get(selected.readiness.established$)
+      ? selected
+      : null;
+  });
   const resumeDiscovery$ = command(({ get, set }) => {
     const client = get(context.clientState$);
     const discovery = get(get(links$).discovery$);
@@ -4730,12 +4744,7 @@ function createVisibilitySettingsGraph(
       if (get(model.intent$).paused === paused) {
         return;
       }
-      const selected = get(get(links$).selectedSession$);
-      const retained =
-        selected &&
-        get(selected.alive$) &&
-        !get(model.imageRecovery$) &&
-        get(selected.readiness.established$);
+      const retained = get(retainable$);
       if (!retained) {
         set(get(links$).retireCurrent$, "paused", false);
       }
@@ -4751,34 +4760,34 @@ function createVisibilitySettingsGraph(
       set(get(links$).cancelCapture$);
       const display = get(get(links$).displayGraph$);
       if (display) {
-        set(display.setSuspended$, !!retained || paused || !get(authority$));
+        set(display.setSuspended$, !!retained || paused || !get(authorized$));
       }
       if (retained) {
         const [result] = await Promise.allSettled([
           paused
             ? (async () => {
                 const receipt = await set(
-                  selected.presentation.pause$,
+                  retained.presentation.pause$,
                   display?.waitForIdle$ ?? null,
                 );
                 if (receipt.status === "rejected") {
                   throw receipt.reason;
                 }
               })()
-            : set(selected.presentation.resume$, signal),
+            : set(retained.presentation.resume$, signal),
         ]);
         signal.throwIfAborted();
         if (
           result.status === "rejected" &&
           !isAbortError(result.reason) &&
-          get(selected.alive$) &&
-          !get(selected.failure$)
+          get(retained.alive$) &&
+          !get(retained.failure$)
         ) {
           await set(
             get(links$).captureFailed$,
-            selected.attached.owner,
+            retained.attached.owner,
             result.reason,
-            selected.attached.client.signal,
+            retained.attached.client.signal,
           );
         }
       } else if (!paused && !get(context.bootstrapping$)) {
@@ -4826,7 +4835,9 @@ function createAuthoritySettingsGraph(
       !get(model.imageRecovery$) &&
       !get(model.intent$).paused &&
       get(selected.readiness.established$) &&
-      get(selected.presentation.presenting$)
+      get(selected.readiness.painted$) &&
+      get(selected.presentation.presenting$) &&
+      get(selected.stream.acceptingFrames$)
       ? selected
       : null;
   });

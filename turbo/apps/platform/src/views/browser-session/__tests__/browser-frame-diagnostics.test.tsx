@@ -1,6 +1,7 @@
 import { browserContract } from "@okouai/api-contracts/contracts/browser";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { userEvent } from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { browserRecoveryClock } from "../../../__tests__/browser-recovery-clock.ts";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
@@ -138,6 +139,18 @@ test("browser-frame-diagnostics-01 same-binding revalidation gates input and res
     paintedWidth = (source as ImageBitmap).width;
   });
 
+  const inputBefore = proxyInput();
+  inputBefore.focus();
+  fireEvent.keyDown(inputBefore, { key: "Shift", code: "ShiftLeft" });
+  await waitFor(() => {
+    expect(page.cdp.inputForTarget("example-page")).toContainEqual(
+      expect.objectContaining({
+        method: "Input.dispatchKeyEvent",
+        params: expect.objectContaining({ type: "rawKeyDown", key: "Shift" }),
+      }),
+    );
+  });
+
   // Hold any unexpected future frames to verify resumption does not require a new first frame.
   page.cdp.holdTargetFrames("example-page");
   revalidating = true;
@@ -147,6 +160,12 @@ test("browser-frame-diagnostics-01 same-binding revalidation gates input and res
   await revalidationEntered.promise;
   await waitFor(() => {
     expect(proxyInput()).toBeDisabled();
+    expect(page.cdp.inputForTarget("example-page")).toContainEqual(
+      expect.objectContaining({
+        method: "Input.dispatchKeyEvent",
+        params: expect.objectContaining({ type: "keyUp", key: "Shift" }),
+      }),
+    );
   });
 
   releaseRevalidation.resolve();
@@ -683,4 +702,125 @@ test("browser-frame-diagnostics-07 split-transport screencast start timeout exha
   ]) {
     expect(external).not.toContain(sensitive);
   }
+});
+
+test("browser-frame-diagnostics-08 same-binding revalidation during in-flight capture stop restores live stream", async () => {
+  const telemetry = observeDiagnostics();
+  const page = arrangeNativePage(context);
+  const { browser } = page.viewer;
+  let revalidating = false;
+  const revalidationEntered = context.mocks.deferred<void>();
+  const releaseRevalidation = context.mocks.deferred<void>();
+  context.mocks.api(browserContract.get, async ({ respond }) => {
+    if (revalidating) {
+      revalidationEntered.resolve();
+      await releaseRevalidation.promise;
+    }
+    return respond(200, { browser, viewer: page.viewer });
+  });
+
+  await page.openPage();
+  await expectStreamingAt("https://example.com");
+
+  const stop = page.cdp.holdNext("Page.stopScreencast");
+  await userEvent.click(screen.getByLabelText("Browser settings"));
+  await userEvent.click(await screen.findByText("Image format"));
+  await userEvent.click(await screen.findByText("PNG"));
+  await stop.received;
+
+  revalidating = true;
+  context.mocks.ably.trigger("browserSessionChanged", {
+    threadId: browser.threadId,
+  });
+  await revalidationEntered.promise;
+  await acknowledgeReply(stop);
+  expect(proxyInput()).toBeDisabled();
+
+  releaseRevalidation.resolve();
+  await expectStreamingAt("https://example.com");
+  const input = proxyInput();
+  expect(input).toBeEnabled();
+  input.focus();
+  fireEvent.input(input, {
+    data: "reconfigured",
+    inputType: "insertText",
+    target: { value: "reconfigured" },
+  });
+  await waitFor(() => {
+    expect(page.cdp.inputForTarget("example-page")).toContainEqual(
+      expect.objectContaining({
+        method: "Input.insertText",
+        params: { text: "reconfigured" },
+      }),
+    );
+  });
+  expect(telemetry.reports).toStrictEqual([]);
+});
+
+test("browser-frame-diagnostics-09 visibility toggle during pending revalidation waits for authority before restarting capture", async () => {
+  const telemetry = observeDiagnostics();
+  const visibility = context.mocks.browser.visibilityState("visible");
+  const page = arrangeNativePage(context);
+  const { browser } = page.viewer;
+  let revalidating = false;
+  const revalidationEntered = context.mocks.deferred<void>();
+  const releaseRevalidation = context.mocks.deferred<void>();
+  context.mocks.api(browserContract.get, async ({ respond }) => {
+    if (revalidating) {
+      revalidationEntered.resolve();
+      await releaseRevalidation.promise;
+    }
+    return respond(200, { browser, viewer: page.viewer });
+  });
+
+  await page.openPage();
+  await expectStreamingAt("https://example.com");
+
+  const startCountBefore = page.cdp.requests.filter((entry) => {
+    return entry.method === "Page.startScreencast";
+  }).length;
+
+  revalidating = true;
+  context.mocks.ably.trigger("browserSessionChanged", {
+    threadId: browser.threadId,
+  });
+  await revalidationEntered.promise;
+  await waitFor(() => {
+    expect(proxyInput()).toBeDisabled();
+  });
+
+  visibility.changeTo("hidden");
+  visibility.changeTo("visible");
+  await waitFor(() => {
+    expect(
+      page.cdp.requests.filter((entry) => {
+        return entry.method === "Target.detachFromTarget";
+      }).length,
+    ).toBeGreaterThanOrEqual(1);
+  });
+  expect(
+    page.cdp.requests.filter((entry) => {
+      return entry.method === "Page.startScreencast";
+    }),
+  ).toHaveLength(startCountBefore);
+
+  releaseRevalidation.resolve();
+  await expectStreamingAt("https://example.com");
+  const input = proxyInput();
+  expect(input).toBeEnabled();
+  input.focus();
+  fireEvent.input(input, {
+    data: "visible-again",
+    inputType: "insertText",
+    target: { value: "visible-again" },
+  });
+  await waitFor(() => {
+    expect(page.cdp.inputForTarget("example-page")).toContainEqual(
+      expect.objectContaining({
+        method: "Input.insertText",
+        params: { text: "visible-again" },
+      }),
+    );
+  });
+  expect(telemetry.reports).toStrictEqual([]);
 });
