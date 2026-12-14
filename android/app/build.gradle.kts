@@ -7,6 +7,7 @@ import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
 import org.gradle.api.artifacts.ArtifactCollection
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier
 import org.gradle.api.artifacts.result.ResolvedArtifactResult
 import org.gradle.api.artifacts.result.ResolvedComponentResult
 import org.gradle.api.artifacts.result.ResolvedDependencyResult
@@ -274,6 +275,7 @@ abstract class GenerateBuildCommitSha : DefaultTask() {
     }
 }
 
+@CacheableTask
 abstract class PrepareBrandFonts : DefaultTask() {
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.NAME_ONLY)
@@ -369,12 +371,15 @@ fun Project.mavenLicenseMetadata(
     val dependencyHandler = dependencies
     val configurationContainer = configurations
     return root.zip(artifacts.resolvedArtifacts) { component, resolved ->
-        val archives = resolved.groupBy { artifact ->
-            artifact.id.componentIdentifier as? ModuleComponentIdentifier
-                ?: throw GradleException(
-                    "No Maven license metadata for runtime artifact ${artifact.id}",
-                )
-        }
+        val archives =
+            resolved
+                .filterNot { it.id.componentIdentifier is ProjectComponentIdentifier }
+                .groupBy { artifact ->
+                    artifact.id.componentIdentifier as? ModuleComponentIdentifier
+                        ?: throw GradleException(
+                            "No Maven license metadata for runtime artifact ${artifact.id}",
+                        )
+                }
         val components = resolveLicenseComponents(component, archives.keys)
         val query =
             dependencyHandler
@@ -530,7 +535,8 @@ androidComponents.onVariants { variant ->
     }
     variant.sources.res?.addGeneratedSourceDirectory(generateBrandFonts) { it.outputDirectory }
     val runtime = variant.runtimeConfiguration.incoming
-    val licenseArtifacts = runtime.artifactView {}.artifacts
+    val licenseArtifacts =
+        runtime.artifactView { componentFilter { it !is ProjectComponentIdentifier } }.artifacts
     val licenseMetadata =
         mavenLicenseMetadata(runtime.resolutionResult.rootComponent, licenseArtifacts)
     val generateOpenSourceLicenses =

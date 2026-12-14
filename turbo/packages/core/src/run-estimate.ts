@@ -61,12 +61,8 @@ export function predictRunEstimate(
 }
 
 /** Use the exact band shown in chat when scoring a held-out run. */
-export function runEstimateMinuteRange({
-  kind,
-  estimatedSeconds,
-}: Pick<ChatThreadRunEstimate, "kind" | "estimatedSeconds">) {
-  const minutes = estimatedSeconds / 60;
-  const center = kind === "image" ? minutes : Math.ceil(minutes);
+export function runEstimateMinuteRange(estimatedSeconds: number) {
+  const center = Math.ceil(estimatedSeconds / 60);
   return { low: center - 1, high: center + 1 };
 }
 
@@ -108,10 +104,7 @@ function score(samples: readonly RunEstimateSample[], rates: RunEstimateRates) {
         prediction.baseCredits - actualBaseCredits(sample),
       );
     }
-    const { low, high } = runEstimateMinuteRange({
-      kind: sample.kind,
-      estimatedSeconds: prediction.estimatedSeconds,
-    });
+    const { low, high } = runEstimateMinuteRange(prediction.estimatedSeconds);
     if (sample.actualSeconds >= low * 60 && sample.actualSeconds <= high * 60) {
       hits++;
     }
@@ -175,7 +168,7 @@ export function calibrateRunEstimate(
       credits.push((actualBaseCredits(sample) - fixedCredits) / units);
     }
   }
-  // Preserve half-minute image labels and avoid a negative display bound.
+  // Fit image rates in 30-second steps before rounding the total for display.
   const step = isImage ? 30 : 1;
   const secondsPerUnit = Math.round(median(seconds) / step) * step;
   const creditsPerUnit = isImage

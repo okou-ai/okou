@@ -45,7 +45,7 @@ const card = Object.freeze({
   },
 });
 
-test("workflow-recap-001 renders the saved message with independent links and read-only outputs", async () => {
+test("workflow-recap-001 links the workflow title and keeps connectors and outputs read-only", async () => {
   await setupPage({
     context,
     host: "pr-431-app.omby.ai",
@@ -59,12 +59,13 @@ test("workflow-recap-001 renders the saved message with independent links and re
     "href",
     "/workflows/" + card.workflowId + "/visualization",
   );
-  const gmail = screen.getAllByText("Gmail").flatMap((label) => {
-    const link = label.closest("a");
-    return link ? [link] : [];
+  const gmail = screen.getAllByTitle("Gmail").filter((mark) => {
+    return mark.querySelector("img");
   });
   expect(gmail).toHaveLength(3);
-  expect(gmail[0]).toHaveAttribute("href", "/connectors?keywords=gmail");
+  for (const mark of gmail) {
+    expect(mark.closest("button,a")).toBeNull();
+  }
   expect(gmail[0]?.querySelector("img")).toHaveAttribute(
     "src",
     "https://pr-431-api.vm6.ai/api/connector-catalog/gmail/icon?x-vercel-protection-bypass=preview-fixture",
@@ -257,6 +258,7 @@ test("workflow-recap-006 opens a saved visualization directly for a viewer witho
     featureSwitches: { [FeatureSwitchKey.WorkflowRecap]: true },
   });
   await screen.findByText("Draft replies");
+  expect(screen.getAllByText("Gmail")[0]?.closest("button,a")).toBeNull();
   await expect(findAction("tab", "Visualization")).resolves.toHaveAttribute(
     "aria-selected",
     "true",

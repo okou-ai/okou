@@ -11,10 +11,12 @@ spotless {
     val ktfmtVersion = libs.ktfmt.get().versionConstraint.requiredVersion
     kotlin {
         target("**/src/**/*.kt")
+        targetExclude("**/build/**")
         ktfmt(ktfmtVersion).kotlinlangStyle()
     }
     kotlinGradle {
         target("*.gradle.kts", "**/build.gradle.kts")
+        targetExclude("**/build/**")
         ktfmt(ktfmtVersion).kotlinlangStyle()
     }
 }

@@ -9,8 +9,8 @@
     "detail": {
       "errorGuidance": {
         "concurrentRunLimitReached": {
-          "guidance": "現在の実行が完了するまで待ってから、新しい実行を開始してください。",
-          "title": "同時実行制限に達しました"
+          "guidance": "クラウドコンピューターが空いてからもう一度お試しください。",
+          "title": "すべてのクラウドコンピューターが使用中です"
         },
         "paidPlanRequired": {
           "title": "有料プランが必要です"
@@ -786,47 +786,47 @@
     },
     "concurrency": {
       "activeUntil": "{{date}} までアクティブ",
-      "addSlots": "スロットを追加",
+      "addSlots": "クラウドコンピューターを追加",
       "billedMonthly": "毎月請求される",
       "buyAmount": "{{amount}} を購入する",
-      "buyButton": "同時実行を購入",
-      "buyTitle": "同時実行性を購入する",
-      "cancelDescription": "これにより、現在の請求期間の終了時に更新が停止されます。それまで既存のスロットはアクティブのままです。",
+      "buyButton": "クラウドコンピューターを追加",
+      "buyTitle": "クラウドコンピューターを追加",
+      "cancelDescription": "これにより、現在の請求期間の終了時に更新が停止されます。それまで既存のクラウドコンピューターはアクティブのままです。",
       "cancelEntireOption": "サブスクリプション全体をキャンセル",
       "cancellationScheduled": "キャンセル予定",
       "changeButton": "変更",
       "changeQuantityOptionDescription": "増加はすぐに適用されます。削減は次回の請求日から開始されます。",
-      "changeTitle": "同時実行数を変更",
-      "concurrentRun_one": "{{value}} 同時実行",
-      "concurrentRun_other": "{{value}} 同時実行数",
-      "decreaseAria": "追加の同時実行数を減らす",
+      "changeTitle": "クラウドコンピューターを管理",
+      "concurrentRun_one": "クラウドコンピューター {{value}} 台",
+      "concurrentRun_other": "クラウドコンピューター {{value}} 台",
+      "decreaseAria": "クラウドコンピューターの台数を減らす",
       "dueNow": "今回のお支払い",
       "dueToday": "本日のお支払い",
-      "emptyDescription": "このワークスペースに対して追加の同時実行を購入します。",
-      "emptyTitle": "同時実行サブスクリプションなし",
+      "emptyDescription": "ワークスペースに月額制のクラウドコンピューターを追加します。",
+      "emptyTitle": "クラウドコンピューターのサブスクリプションなし",
       "includedWithPlan": "プランに含まれる",
-      "increaseAria": "追加の同時実行数を増やす",
+      "increaseAria": "クラウドコンピューターの台数を増やす",
       "monthlyTotal": "月額合計",
       "paidAddOn": "有料アドオン",
-      "payAndAddSlots": "支払ってスロットを追加",
+      "payAndAddSlots": "支払ってクラウドコンピューターを追加",
       "payAndUpdate": "支払って更新",
-      "restoreConcurrency": "同時実行枠を復元",
-      "restoreQuantityDescription": "有料の同時実行枠（{{quantity}}）の更新を再開します。プランは変更されません。",
+      "restoreConcurrency": "クラウドコンピューターを復元",
+      "restoreQuantityDescription": "有料のクラウドコンピューター（{{quantity}}）の更新を再開します。プランは変更されません。",
       "restoreTeamPlan": "Teamプランを復元",
-      "restoreTitle": "同時実行サブスクリプションを復元しますか?",
+      "restoreTitle": "クラウドコンピューターのサブスクリプションを復元しますか?",
       "reviewChange": "変更を確認",
       "reviewDescription": "今回のお支払い額と更新後の月額サブスクリプションを確認してください。",
       "reviewPurchase": "購入内容を確認",
-      "reviewPurchaseTitle": "同時実行数の購入内容を確認",
-      "reviewTitle": "同時実行数の変更を確認",
+      "reviewPurchaseTitle": "クラウドコンピューターの購入内容を確認",
+      "reviewTitle": "クラウドコンピューターの台数の変更を確認",
       "scheduleChange": "変更を予約",
       "scheduledChange": "{{date}}に{{quantity}}に変更",
-      "scheduledReviewDescription": "現在のスロットはこの請求期間の終了まで有効です。少ない数量は更新時から適用され、返金やアカウントクレジットは発生しません。",
-      "slot_one": "{{value}} スロット",
-      "slot_other": "{{value}} スロット",
-      "slots": "スロット",
-      "title": "同時実行性",
-      "updateSlots": "スロットを更新"
+      "scheduledReviewDescription": "現在のクラウドコンピューターはこの請求期間の終了まで有効です。少ない数量は更新時から適用され、返金やアカウントクレジットは発生しません。",
+      "slot_one": "クラウドコンピューター {{value}} 台",
+      "slot_other": "クラウドコンピューター {{value}} 台",
+      "slots": "クラウドコンピューター",
+      "title": "クラウドコンピューター",
+      "updateSlots": "クラウドコンピューターを更新"
     },
     "credits": {
       "amount": "金額",
@@ -849,8 +849,8 @@
     "downgrade": {
       "cancelSubscription": "サブスクリプションをキャンセルする",
       "chooseTarget": "どのプランにダウングレードするかを選択します。",
-      "concurrencyEndsDate": "有料の同時実行枠（{{quantity}}）は{{date}}まで有効で、その後Teamプランとともに終了します。それまでに追加したスロットも同じ日に終了します。",
-      "concurrencyEndsPeriod": "有料の同時実行枠（{{quantity}}）は請求期間の終了まで有効で、その後Teamプランとともに終了します。それまでに追加したスロットも同時に終了します。",
+      "concurrencyEndsDate": "有料のクラウドコンピューター（{{quantity}}）は{{date}}まで有効で、その後Teamプランとともに終了します。それまでに追加したクラウドコンピューターも同じ日に終了します。",
+      "concurrencyEndsPeriod": "有料のクラウドコンピューター（{{quantity}}）は請求期間の終了まで有効で、その後Teamプランとともに終了します。それまでに追加したクラウドコンピューターも同時に終了します。",
       "confirmProCancellation": "Pro プランをキャンセルしてもよろしいですか?",
       "confirmTarget": "{{plan}} にダウングレードしますか?",
       "inProgress": "ダウングレード中...",
@@ -889,7 +889,7 @@
         "name": "無料"
       },
       "highlights": {
-        "addOnConcurrency": "処理容量を追加",
+        "addOnConcurrency": "クラウドコンピューターを追加",
         "advancedTools": "数十種類の高度なツールを内蔵",
         "appPermissions": "操作と期限を指定したアプリ権限",
         "browserAndComputer": "ブラウザとパソコンの操作",
@@ -935,7 +935,7 @@
         "bonusCredits": "ボーナスクレジット",
         "bonusIncluded": "ボーナス {{credits}} を含む",
         "choosePlan": "プランを選択",
-        "concurrentSlots": "同時実行スロット",
+        "concurrentSlots": "クラウドコンピューター",
         "configurePackages": "メンバーパッケージを設定",
         "credits": "クレジット",
         "currentMember": "現在のメンバー",
@@ -1026,13 +1026,13 @@
     "restore": {
       "cancellationDescription": "これにより、{{plan}} プランの予定されたキャンセルが取り消されます。",
       "cancellationDescriptionDate": "これにより、{{plan}} プランの予定されたキャンセルが取り消されます。 {{date}} に更新されます。",
-      "concurrencyContinues": "有料の同時実行枠（{{quantity}}）は引き続き有効で、プランとともに更新されます。",
+      "concurrencyContinues": "有料のクラウドコンピューター（{{quantity}}）は引き続き有効で、プランとともに更新されます。",
       "downgradeDescription": "これにより、{{target}} へのスケジュールされたダウングレードがキャンセルされます。 {{plan}} プランは引き続き更新されます。",
       "inProgress": "復元中...",
       "title": "{{plan}} プランを復元しますか?"
     },
     "sidebar": {
-      "description": "より多くのクレジットと同時実行",
+      "description": "クレジットとクラウドコンピューターを増やす",
       "getPlan": "{{plan}} を取得"
     },
     "toasts": {
@@ -1040,12 +1040,12 @@
       "cancellationScheduledDate": "キャンセル予定。現在のプランは {{date}} まで有効です。",
       "cancellationScheduledPeriod": "キャンセル予定。現在のプランは、請求期間が終了するまで有効のままです。",
       "checkoutCompleted": "{{plan}} チェックアウトが完了しました。クレジットは請求書の支払い後に追加されます。",
-      "concurrencyAdded": "同時実行性が追加されました。新しいスロットは、Stripe がサブスクリプションを確認した後に利用可能になります。",
-      "concurrencyCanceled": "同時実行サブスクリプションがキャンセルされました。",
-      "concurrencyCanceledDate": "同時実行サブスクリプションがキャンセルされました。スロットは {{date}} までアクティブのままです。",
-      "concurrencyChanged": "同時実行数の変更を確定しました。Stripe の処理後にスロット数が更新されます。",
-      "concurrencyReduced": "同時実行数の削減は次回の請求日に予定されています。",
-      "concurrencyRestored": "同時実行サブスクリプションが復元されました。",
+      "concurrencyAdded": "クラウドコンピューターが追加されました。新しいクラウドコンピューターは、Stripe がサブスクリプションを確認した後に利用可能になります。",
+      "concurrencyCanceled": "クラウドコンピューターのサブスクリプションがキャンセルされました。",
+      "concurrencyCanceledDate": "クラウドコンピューターのサブスクリプションがキャンセルされました。クラウドコンピューターは {{date}} までアクティブのままです。",
+      "concurrencyChanged": "クラウドコンピューターの台数の変更を確定しました。Stripe の処理後にクラウドコンピューターの台数が更新されます。",
+      "concurrencyReduced": "クラウドコンピューターの台数の削減は次回の請求日に予定されています。",
+      "concurrencyRestored": "クラウドコンピューターのサブスクリプションが復元されました。",
       "creditPurchaseConfirmed": "支払いが確認されました。Stripe による請求書の処理後にクレジットが反映されます。",
       "creditsAdded": "クレジットが追加されました。 {{assistantName}} とのチャットを続けることができます。",
       "downgradeScheduledDate": "ダウングレードが予定されています。現在のプランは {{date}} まで有効です。",
@@ -4846,36 +4846,36 @@
     "untitledThread": "Untitled thread"
   },
   "queue": {
-    "concurrentRuns_one": "{{count}} 同時実行",
-    "concurrentRuns_other": "{{count}} 同時実行数",
-    "description": "使用中の同時実行数を確認し、アップグレードして待ち時間をスキップします。",
+    "concurrentRuns_one": "クラウドコンピューター {{count}} 台",
+    "concurrentRuns_other": "クラウドコンピューター {{count}} 台",
+    "description": "タスクは待機中です。クラウドコンピューターが空き次第、自動的に開始します。",
     "perMonth": "/月",
     "pricePerMonth": "{{price}}/月",
     "purchase": {
       "addOn": "アドオン",
       "addsToLimit": "現在の制限に追加されます",
       "appliedAfterCheckout": "チェックアウト完了後に適用されます",
-      "buy": "{{price}}/月を購入する",
-      "decreaseQuantity": "同時実行数を減らす",
-      "description": "このワークスペースに専用の同時実行を追加すると、月ごとに請求されます。",
-      "increaseQuantity": "同時実行数を増やす",
+      "buy": "追加 · {{price}}/月",
+      "decreaseQuantity": "クラウドコンピューターの台数を減らす",
+      "description": "ワークスペースに月額制のクラウドコンピューターを追加します。",
+      "increaseQuantity": "クラウドコンピューターの台数を増やす",
       "quantity": "数量",
-      "subscription_one": "{{count}} スロットの月額サブスクリプション",
-      "subscription_other": "{{count}} スロットの月次サブスクリプション",
-      "title": "追加の同時実行性"
+      "subscription_one": "クラウドコンピューター {{count}} 台（月払い）",
+      "subscription_other": "クラウドコンピューター {{count}} 台（月払い）",
+      "title": "クラウドコンピューターを追加"
     },
     "redirecting": "リダイレクト中...",
     "status": {
       "availableNow": "現在利用可能",
-      "inUse_one": "{{limit}} スロットの {{active}} が使用中です",
-      "inUse_other": "{{limit}} スロット中 {{active}} が使用中です"
+      "inUse_one": "クラウドコンピューター {{limit}} 台中 {{active}} 台を使用中",
+      "inUse_other": "クラウドコンピューター {{limit}} 台中 {{active}} 台を使用中"
     },
     "tiers": {
       "free": "無料",
       "pro": "プロ",
       "team": "チーム"
     },
-    "title": "リクエストは順番待ちです",
+    "title": "すべてのクラウドコンピューターが使用中です",
     "upgrade": {
       "action": "{{plan}} にアップグレードする",
       "features": {
@@ -4887,7 +4887,9 @@
       "proDescription": "{{price}} のメンバー使用量パック付き Pro プラン。",
       "recommended": "おすすめ",
       "teamDescription": "Team でより多くのタスクを並行実行。"
-    }
+    },
+    "usageDescription": "クラウドコンピューターは1台につき一度に1つのタスクを処理できます。",
+    "usageTitle": "クラウドコンピューターの使用状況"
   },
   "remoteAccessGuide": {
     "bannerTitle": "リモートアクセスの使い方"
@@ -4929,12 +4931,11 @@
     "setupGuide": "macOS または Linux で VNC を設定する",
     "signInTo": "{{name}} にサインイン",
     "stats": "接続統計",
-    "title": "リモートデスクトップ",
+    "title": "デスクトップ",
     "unavailable": "画面共有が有効か確認してください。",
     "unsupported": "Okou Desktop を更新してください。",
     "upload": "アップロード",
     "username": "ユーザー名",
-    "view": "デスクトップを表示",
     "watching": "表示のみ"
   },
   "remoteDevices": {
@@ -4964,6 +4965,7 @@
     "deleteDescription": "このデバイスとすべての接続が完全に削除されます。",
     "deleteDevice": "デバイスを削除",
     "deleteTitle": "{{device}} を削除しますか？",
+    "devicePermissions": "デバイスの権限",
     "empty": "リモートデバイスはまだありません。",
     "fair": "普通",
     "fast": "快適",
@@ -5010,7 +5012,7 @@
     "shared": "共有中",
     "shareDevice": "コンピュータを共有",
     "sharedWithMe": "自分と共有",
-    "sharingHelp": "メンバーは VNC でデスクトップを表示し、操作できます。メンバーは自分のエージェントにコマンド実行、ファイルへのアクセス、このコンピュータから接続できる任意の TCP ポートの転送を許可できます。共有を管理できるのはあなただけです。 メンバーはローカルシェルを開き、既存の端末を閲覧、操作、終了できます。 取り消し後は全チャットで新規アクセスが停止します。既存の WebRTC 接続は続く場合があります。",
+    "sharingHelp": "メンバーはデスクトップを表示し、操作できます。メンバーは自分のエージェントにコマンド実行、ファイルへのアクセス、このコンピュータから接続できる任意の TCP ポートの転送を許可できます。共有を管理できるのはあなただけです。 メンバーはローカルシェルを開き、既存の端末を閲覧、操作、終了できます。 取り消し後は全チャットで新規アクセスが停止します。既存の WebRTC 接続は続く場合があります。",
     "slow": "遅延大",
     "specificMembers": "指定したメンバー",
     "title": "リモートデバイス",
@@ -5028,7 +5030,6 @@
       "unavailable": "リソース情報を取得できません",
       "upload": "↑ アップロード"
     },
-    "vnc": "VNC",
     "wholeOrganization": "組織全体"
   },
   "runErrors": {

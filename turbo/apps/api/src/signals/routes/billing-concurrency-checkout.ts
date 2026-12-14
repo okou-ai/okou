@@ -56,7 +56,7 @@ const adminRequired = Object.freeze({
   status: 403 as const,
   body: Object.freeze({
     error: Object.freeze({
-      message: "Only org admins can buy concurrency",
+      message: "Only org admins can add cloud computers",
       code: "FORBIDDEN",
     }),
   }),
@@ -81,12 +81,13 @@ const loadConcurrencyPurchaseTarget$ = command(
     if (capabilities?.canBuyConcurrency !== true) {
       return {
         ok: false,
-        message: "Additional concurrency is only available for Team workspaces",
+        message:
+          "Additional cloud computers are only available for Team workspaces",
       };
     }
     const priceId = activeConcurrencyPriceId();
     if (!priceId) {
-      return { ok: false, message: "Concurrency price not configured" };
+      return { ok: false, message: "Cloud computer price not configured" };
     }
     const rows = await get(db$)
       .select({
@@ -114,7 +115,7 @@ const loadConcurrencyPurchaseTarget$ = command(
       return {
         ok: false,
         message:
-          "Restore the existing concurrency subscription before buying more slots",
+          "Restore the existing cloud computer subscription before adding more cloud computers",
       };
     }
     return { ok: true, priceId, existingSubscription };
@@ -407,7 +408,9 @@ const previewQuotedSlots$ = command(
       }
     }
     if (promotionCode) {
-      return badRequestMessage("Promotion code does not apply to these slots");
+      return badRequestMessage(
+        "Promotion code does not apply to these cloud computers",
+      );
     }
 
     return null;
@@ -459,7 +462,7 @@ const concurrencyCheckoutPreviewAuthed$ = command(
     );
     if (paymentPreview.kind === "missing_subscription") {
       return badRequestMessage(
-        "An active Plan subscription is required to buy concurrency",
+        "An active Plan subscription is required to add cloud computers",
       );
     }
 
@@ -500,32 +503,32 @@ const concurrencyCheckoutPreviewAuthed$ = command(
     if (!result.ok) {
       switch (result.reason) {
         case "invalid_quantity": {
-          return badRequestMessage(
-            "Concurrency quantity cannot exceed 1000 slots",
-          );
+          return badRequestMessage("You can add up to 1000 cloud computers");
         }
         case "missing_plan_subscription":
         case "not_found": {
           return badRequestMessage(
-            "An active Plan subscription is required to buy concurrency",
+            "An active Plan subscription is required to add cloud computers",
           );
         }
         case "canceling": {
           return badRequestMessage(
-            "Restore the concurrency subscription before buying more slots",
+            "Restore the cloud computer subscription before adding more cloud computers",
           );
         }
         case "no_change": {
-          return badRequestMessage("Concurrency quantity must change");
+          return badRequestMessage(
+            "Choose a different number of cloud computers",
+          );
         }
         case "pending_update": {
           return conflict(
-            "Complete the pending concurrency update before adding slots",
+            "Complete the pending cloud computer update before adding cloud computers",
           );
         }
         case "plan_ending": {
           return conflict(
-            "Your Plan is scheduled to end before this concurrency change can take effect. Restore your Plan first, then try again.",
+            "Your Plan is scheduled to end before this cloud computer change can take effect. Restore your Plan first, then try again.",
           );
         }
       }
@@ -675,7 +678,7 @@ const concurrencyCheckoutAuthed$ = command(
       signal,
     );
     if (!verified) {
-      return conflict("Concurrency purchase preview is no longer valid");
+      return conflict("Cloud computer purchase preview is no longer valid");
     }
     const { priced, paymentMethod } = verified;
     const purchase = await set(
@@ -695,23 +698,21 @@ const concurrencyCheckoutAuthed$ = command(
     if (!purchase.ok) {
       switch (purchase.reason) {
         case "invalid_quantity": {
-          return badRequestMessage(
-            "Concurrency quantity cannot exceed 1000 slots",
-          );
+          return badRequestMessage("You can add up to 1000 cloud computers");
         }
         case "missing_plan_subscription": {
           return badRequestMessage(
-            "An active Plan subscription is required to buy concurrency",
+            "An active Plan subscription is required to add cloud computers",
           );
         }
         case "pending_update": {
           return conflict(
-            "Complete the pending concurrency update before adding slots",
+            "Complete the pending cloud computer update before adding cloud computers",
           );
         }
         case "plan_ending": {
           return conflict(
-            "Your Plan is scheduled to end before this concurrency change can take effect. Restore your Plan first, then try again.",
+            "Your Plan is scheduled to end before this cloud computer change can take effect. Restore your Plan first, then try again.",
           );
         }
       }

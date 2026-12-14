@@ -3630,7 +3630,7 @@ describe("AgentPhone recovery and changed links", () => {
       mockEnv("CONCURRENT_RUN_LIMIT_CAP", 1);
       const phone = await setupLinkedPhoneRun();
       const notice =
-        "The workspace has reached its concurrent run limit; this will start automatically when a slot frees up.";
+        "All cloud computers are busy. Your task is queued and will start automatically when a cloud computer becomes available.";
       await phone.deliver("Occupy the only run slot", undefined, phone.handle, {
         channel: "sms",
         conversationId: null,

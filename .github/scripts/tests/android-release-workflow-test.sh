@@ -164,7 +164,8 @@ for consumer in (android['build-test'], android['build'], android['instrumentati
         assert not writer.get('continue-on-error', False)
         assert save['continue-on-error']
         assert credentials.items() <= writer['env'].items()
-        assert writer['env']['GRADLE_INPUTS'] == reader['env']['GRADLE_INPUTS']
+        assert writer['env']['GRADLE_INPUTS'] == '${{ steps.gradle-r2.outputs.inputs }}'
+        assert 'hashFiles' not in writer['env']['GRADLE_INPUTS']
         assert writer['env']['REFRESH'] == '${{ steps.gradle-r2.outputs.refresh }}'
         assert "steps.publish-gradle.outputs.published == 'true'" in save['if']
         assert save['with']['path'] == checksum['with']['path']
@@ -188,7 +189,13 @@ with tempfile.TemporaryDirectory() as tmp:
     gh.write_text("""#!/usr/bin/env python3
 import sys
 assert sys.argv[-1] == "repos/owner/repo/contents/android/scripts/gradle-cache.py?ref=trusted"
-print('import sys; assert sys.argv[1:] == ["restore"]; print("trusted restore")')
+print(
+    'import os, pathlib, re, sys; '
+    'assert sys.argv[1:] == ["restore"]; '
+    'ms = os.environ.get("GRADLE_CACHE_HELPER_FETCH_MS", ""); '
+    'assert (re.fullmatch(r"[0-9]+", ms) is not None) if pathlib.Path("/proc/uptime").is_file() else (ms == ""); '
+    'print("trusted restore")'
+)
 """)
     gh.chmod(0o755)
     env = dict(PATH=f"{work}:{os.environ['PATH']}", RUNNER_TEMP=tmp,

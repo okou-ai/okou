@@ -1,3 +1,8 @@
+import { nodeSidebarEnabled$ } from "../../signals/remote-node.ts";
+import {
+  mountRemoteHostStatus$,
+  mountRemoteDeviceDirectory$,
+} from "../../signals/remote-devices.ts";
 import {
   draggingProjectThread$,
   endProjectThreadDrag$,
@@ -1784,6 +1789,29 @@ function ChatThreadListRowGroup({
   );
 }
 
+// Keep one presence subscription for the visible local projects.
+function ProjectPresence({
+  rows,
+}: {
+  readonly rows: readonly SidebarChatThreadRow[];
+}) {
+  const sidebar = useLastResolved(nodeSidebarEnabled$);
+  const monitor = useSet(mountRemoteHostStatus$);
+  const directory = useSet(mountRemoteDeviceDirectory$);
+  const localProjects =
+    sidebar &&
+    rows.some((row) => {
+      return (
+        row.kind === "project" && row.project.connectionId && row.project.path
+      );
+    });
+  return localProjects ? (
+    <span hidden ref={monitor}>
+      <span ref={directory} />
+    </span>
+  ) : null;
+}
+
 /**
  * Projects with their expanded chats, then the chats outside Projects. Every
  * row of a Project accepts a dragged chat for that Project.
@@ -1830,6 +1858,7 @@ function ChatThreadListRowsView({
 
   return (
     <>
+      <ProjectPresence rows={rows} />
       <div
         ref={motionHostRef ?? (touch ? undefined : dragEventsRef)}
         className={cn(
