@@ -13,6 +13,7 @@ import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
@@ -118,6 +119,8 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         val transform = hasTestTag("artifact_image_transform")
         val original = transform and hasContentDescription("Launch measurement")
         compose.waitUntilExactlyOneExists(original, 10_000)
+        val scope = compose.onNodeWithTag("artifact_preview_scope_title")
+        scope.assertTextEquals("Document media")
         val actions =
             compose.onNode(original).fetchSemanticsNode().config[SemanticsActions.CustomActions]
         compose.runOnIdle { assertTrue(actions.single { it.label == "Next image" }.action()) }
@@ -125,8 +128,10 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
             transform and hasContentDescription("Comparison image"),
             10_000,
         )
+        scope.assertTextEquals("Document media")
         compose.onNodeWithContentDescription("Back to artifact preview").performClick()
         compose.waitUntilExactlyOneExists(first and isFocused(), 10_000)
+        scope.assertTextEquals("Artifacts")
         compose.onNode(first).assertIsDisplayed()
         compose.onNodeWithContentDescription("Back to artifacts").performClick()
         compose.onNodeWithTag("artifact_catalog").assertIsDisplayed()

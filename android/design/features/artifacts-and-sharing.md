@@ -126,10 +126,13 @@ through background refresh.
 | Draft and Markdown reader                   | Use readable draft image addition order, or clickable images within one document.                                                                                                               |
 
 Use the viewer's 64dp small app bar with Back and appropriate end
-actions. In the center show one identifying scope label only when useful:
-Artifacts or active category, Search Results, or Conversation Resources.
-Leave it blank for message images and attachments. A standalone
-named diagram can use its name. Use `OnSurface` `labelLarge` (14/20sp,
+actions. Center the browsing scope in the bar, even for one item. Keep
+it stable while loading and paging. Use `Artifacts` or the active category,
+`Search results`, or `Chat resources` for their respective lists. Use
+`Reply content` for an Okou reply, `Message attachments` for a user message,
+`Unsent images` for draft images and `Document media` for inline images
+and videos opened from a Markdown document. A standalone named diagram
+can use its name. Use `OnSurface` `labelLarge` (14/20sp,
 500), one line, full accessible label. Keep item type and name in
 non-image body header. Omit page and total counters. Change item
 description, state, and permitted actions after the new page settles.
@@ -583,6 +586,11 @@ cancelling system UI restores item, zoom, scroll and focus.
 
 ## Acceptance scenarios
 
+- Open a single reply image and browse a reply with mixed media and cards.
+  Verify `Reply content` throughout. Open staged images, then open them
+  from a sent message. Check for `Unsent images` and `Message attachments`
+  respectively. At 320dp and 200% font scale, check that long labels
+  ellipsize on one line, retain their accessible text and leave room for actions.
 - Open an image, return before the opening settles, and reopen it. Check the
   centered fade and scale in LTR and RTL, with the source staying in place.
   Check immediate settlement at zero animation scale. Swipe to an adjacent page
@@ -594,9 +602,11 @@ cancelling system UI restores item, zoom, scroll and focus.
   file identity, preview fragment, authorized thumbnail and original. Keep signed
   external files on direct transfer, and reject authenticated upload links from
   other trusted frontends as well as unrelated origins.
-- Open an artifact from Resources, open an image from its document and return
-  through both pages. Check that each exit preserves the visible content, and
-  that Back restores reading position and the opening control.
+- Open a document from Chat resources and tap an inline image. Verify that
+  the heading changes from `Chat resources` to `Document media`. Go back
+  to the document and check that `Chat resources` returns. Go back to the
+  list. Each exit preserves visible content and restores the reading
+  position and opening control.
 - Expand the source of a Mermaid diagram, follow a file link below it and
   go back. Repeat with a chat link at the end of the document. Verify the
   source is still visible and each link returns to its screen position.

@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.MemorySnapshotClock
+import ai.okou.android.R
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ResponseLimitExceeded
 import ai.okou.android.api.boundedRetryDelayMillis
@@ -1110,7 +1111,13 @@ internal constructor(
         return openDocumentVisit(
             id,
             focus,
-            ArtifactPreviewVisit(scope, pages, start, autoPlayInitial = autoPlay),
+            ArtifactPreviewVisit(
+                scope,
+                pages,
+                start,
+                autoPlayInitial = autoPlay,
+                scopeTitleRes = R.string.artifact_scope_document_media,
+            ),
             initiallyExpanded,
         )
     }

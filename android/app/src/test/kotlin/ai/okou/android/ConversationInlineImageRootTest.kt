@@ -11,6 +11,7 @@ import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
@@ -179,6 +180,7 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
             compose.onNode(image).assertIsDisplayed().performClick()
             compose.waitUntilExactlyOneExists(viewerImage, 8_000)
             compose.onNode(viewerImage).assertIsDisplayed()
+            compose.onNodeWithTag("artifact_preview_scope_title").assertTextEquals("Reply content")
             assertTrue(fixture.originals.isEmpty())
         } finally {
             releaseViewerGrant.countDown()
@@ -228,6 +230,7 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
                 hasTestTag("artifact_image_transform") and hasContentDescription(name),
                 8_000,
             )
+            compose.onNodeWithTag("artifact_preview_scope_title").assertTextEquals("Reply content")
         }
         awaitImage("First chart")
         pager.performTouchInput { swipeLeft() }

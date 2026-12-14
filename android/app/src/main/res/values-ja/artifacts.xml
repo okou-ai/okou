@@ -4,6 +4,10 @@
     <string name="chat_resources">チャットの資料</string>
     <string name="chat_resources_back">チャットの資料に戻る</string>
     <string name="artifact_title">成果物</string>
+    <string name="artifact_scope_reply_content">返信の内容</string>
+    <string name="artifact_scope_message_attachments">メッセージの添付ファイル</string>
+    <string name="artifact_scope_unsent_images">未送信の画像</string>
+    <string name="artifact_scope_document_media">ドキュメント内のメディア</string>
     <string name="artifact_search">成果物を検索</string>
     <string name="artifact_type_filter">成果物の種類で絞り込む</string>
     <string name="artifact_return_list">成果物一覧に戻る</string>

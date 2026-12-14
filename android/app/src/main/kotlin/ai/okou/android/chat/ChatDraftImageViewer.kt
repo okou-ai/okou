@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.io.File
@@ -182,6 +183,7 @@ internal fun ChatDraftImageViewer(
                     },
                 onSource = null,
                 links = null,
+                scopeTitle = stringResource(R.string.artifact_scope_unsent_images),
             )
         },
     ) { index, zoom, viewer, pagingActions, modifier, animationScale ->

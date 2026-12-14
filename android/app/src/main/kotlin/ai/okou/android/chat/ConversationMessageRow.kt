@@ -684,7 +684,13 @@ private fun MessageBody(
                     page.copy(description = description, item = item)
                 }
                 openPreview(
-                    ArtifactPreviewVisit(threadId, gallery, start, autoPlayInitial = autoPlay),
+                    ArtifactPreviewVisit(
+                        threadId,
+                        gallery,
+                        start,
+                        autoPlayInitial = autoPlay,
+                        scopeTitleRes = R.string.artifact_scope_reply_content,
+                    ),
                     key,
                 )
             }
