@@ -648,3 +648,70 @@ test("a local folder opens the bound terminal and desktop and grants two hours o
   await within(desktop).findByText(/Device unavailable/);
   expect(location.pathname).toBe(`/chats/${thread.id}`);
 });
+
+test("searches a project by computer or path and clears it from the new chat", async () => {
+  installDesktopDevice();
+  const local = {
+    ...project("Build"),
+    connectionId: CONNECTION_ID,
+    path: "/Users/ethan/dev/site",
+  };
+  await projectEditor(context, [local, project("Cloud notes")], {
+    projectPicker: true,
+  });
+  click(await findFastControl("button", "Select project"));
+  const menu = within(
+    await screen.findByRole("dialog", { name: "Select project" }),
+  );
+  const search = menu.getByRole("searchbox");
+  await fill(search, "macbook");
+  await expect(menu.findByText("Build")).resolves.toBeVisible();
+  expect(menu.queryByText("Cloud notes")).toBeNull();
+  await fill(search, "dev/site");
+  click(await menu.findByText("Build"));
+  const trigger = await findFastControl(
+    "button",
+    /Build.*MacBook Pro.*dev\/site/,
+  );
+  click(trigger);
+  click(await findFastControl("button", "No project"));
+  await waitFor(() => {
+    expect(location.pathname).toBe("/");
+  });
+  await expect(
+    findFastControl("button", "Select project"),
+  ).resolves.toBeEnabled();
+});
+
+test("shows the existing chat's project and device folder as read-only context", async () => {
+  installDesktopDevice();
+  const local = {
+    ...project("Website"),
+    connectionId: CONNECTION_ID,
+    path: "/Users/ethan/dev/site",
+  };
+  const thread = chatListThread(904, "Edit site", { projectId: local.id });
+  mockChatLifecycle(context, { threadId: thread.id });
+  await projectEditor(context, [local], {
+    projectPicker: true,
+    threads: [thread],
+    path: "/chats/" + thread.id,
+  });
+  const location = await screen.findByTitle(
+    "Ethan's MacBook Pro · /Users/ethan/dev/site",
+  );
+  expect(location.closest("button")).toBeNull();
+  expect(location.closest("[data-chat-composer]")).toHaveTextContent("Website");
+});
+
+test("starts a project with a device folder from the new chat picker", async () => {
+  installDesktopDevice();
+  mockLoopbackNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
+  await projectEditor(context, [], { projectPicker: true });
+  click(await findFastControl("button", "Select project"));
+  click(await findFastControl("button", "New Project"));
+  const dialog = await screen.findByRole("dialog", { name: "Create Project" });
+  click(await findFastControl("button", "Local folder (optional)", dialog));
+  click(await findFastControl("button", "Ethan's MacBook Pro", dialog));
+  await expect(within(dialog).findByText("Documents")).resolves.toBeVisible();
+});

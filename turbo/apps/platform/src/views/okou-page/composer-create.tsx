@@ -174,11 +174,13 @@ const TASK_LINE = {
  * DOM order, and so focus order, is the same at every width.
  */
 export function ComposerTaskControls({
+  projectPicker,
   signals,
   showImageModel,
   children,
 }: {
   readonly signals: ComposerSignals;
+  readonly projectPicker: boolean;
   readonly showImageModel: boolean;
   readonly children?: ReactNode;
 }) {
@@ -190,7 +192,8 @@ export function ComposerTaskControls({
     return null;
   }
   const rowHasChip =
-    Boolean(signals.project?.projectId) || Boolean(localProject?.path);
+    !projectPicker &&
+    (Boolean(signals.project?.projectId) || Boolean(localProject?.path));
   const parameters =
     task === "presentation"
       ? 2
