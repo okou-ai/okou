@@ -683,9 +683,11 @@ releases or configure FCM credentials.
 Android CI, screenshots and signed APK builds use the same private R2 bucket
 as Rust sccache. Cache steps use the existing repository variables
 `R2_ACCOUNT_ID`, `R2_USER_STORAGES_BUCKET_NAME` and secrets `R2_ACCESS_KEY_ID`,
-`R2_SECRET_ACCESS_KEY`. Android objects live under
-`android-gradle-dependencies/v1/<os>-<arch>/<wrapper-hash>/`. Gradle resolves
-additional dependencies online when build scripts change.
+`R2_SECRET_ACCESS_KEY`. Android objects are content-addressed and immutable at
+`android-gradle-dependencies/v2/<os>-<arch>/<wrapper-hash>/<archive-sha256>.tar.zst`,
+and the bucket expires objects under `android-gradle-dependencies/` after 14
+days via an R2 Object Lifecycle Rule. Gradle resolves additional dependencies
+online when build scripts change.
 
 Both APK workflows run `resolve-r2-cache-credentials` outside `production`
 to read the repository settings before the environment overrides them.
@@ -698,19 +700,24 @@ Only instrumentation shard 0 on a successful main push refreshes the Wrapper,
 Maven files and metadata. Publication reuses the restore-time `GRADLE_INPUTS`
 fingerprint passed through `steps.gradle-r2.outputs.inputs`, so generated build
 files (such as `android/.gradle/`) cannot trigger redundant refreshes. It
-validates the archive with the same checks as readers before replacing the
-previous seed. A conditional upload protects a concurrent winner. Without a
-trusted checksum, only the writer probes R2 for the ETag with a one-byte range
-request. After a successful upload, the job saves just the SHA-256 in GitHub
-Actions cache.
+validates the archive with the same checks as readers before uploading it under
+its SHA-256 key, so concurrent readers holding an earlier pointer never race
+with an in-place overwrite and a failed pointer save leaves the previous seed
+intact. After a successful upload, the job saves that SHA-256 in GitHub Actions
+cache (`android-gradle-r2-v2-...`). Without a trusted checksum, only the writer
+schedules a refresh without contacting R2.
 
-Readers verify that independent checksum before extracting anything from
-the shared bucket. Restore and publish steps log numeric per-phase timing
-diagnostics (`helper_ms` on CI/screenshots, `transfer_ms`, `sha256_ms`,
-`extract_ms`, `archive_ms`, `validate_ms`, `upload_ms`, `total_ms`, `bytes`,
-and `files`) without exposing object URLs, keys or credentials. If the checksum
-is missing, the archive fails validation or storage is unavailable, CI,
-screenshots and signed builds use normal Gradle downloads.
+Readers validate that independent SHA-256 before contacting R2 and verify the
+downloaded bytes before extracting anything from the shared bucket. When a
+verified seed is at least 7 days old (half of the 14-day lifecycle TTL) or its
+`LastModified` timestamp is unavailable, restore still unpacks the warm seed
+and schedules a refresh so active seeds renew before expiration. Restore and
+publish steps log numeric per-phase timing diagnostics (`helper_ms` on
+CI/screenshots, `transfer_ms`, `sha256_ms`, `extract_ms`, `archive_ms`,
+`validate_ms`, `upload_ms`, `total_ms`, `bytes`, and `files`) without exposing
+object URLs, keys or credentials. If the checksum is missing, the archive fails
+validation or storage is unavailable, CI, screenshots and signed builds use
+normal Gradle downloads.
 
 Fork and Dependabot PRs skip credentialed reads. Cache commands require the
 repository account and keys and reject any bucket without the `-dev` suffix
