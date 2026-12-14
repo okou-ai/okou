@@ -502,7 +502,11 @@ describe("MCP OAuth foundations", () => {
       });
 
     expect(completed.status).toBe(200);
-    expect(completed.body).toStrictEqual({ status: "success", username: null });
+    expect(completed.body).toStrictEqual({
+      status: "success",
+      username: null,
+      customConnectorId: connector.id,
+    });
     expect(userInfoAuthorizations).toStrictEqual(["Bearer secret", null]);
     const accounts = await connectors.listCustomConnectorAccounts(
       admin,
