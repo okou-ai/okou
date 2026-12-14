@@ -20,6 +20,7 @@ import ai.okou.android.artifacts.messageArtifactIdentity
 import ai.okou.android.artifacts.messageArtifactLink
 import ai.okou.android.artifacts.parseMessageArtifact
 import ai.okou.android.copyPlainTextWithFeedback
+import ai.okou.android.rememberDestinationResumed
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image as ComposeImage
 import androidx.compose.foundation.ScrollState
@@ -329,6 +330,7 @@ private fun RestoreMarkdownFocus(
     showCards: Boolean,
     restoreLinkReply: (() -> Unit)?,
 ) {
+    if (!rememberDestinationResumed()) return
     val inlineImages = artifacts?.images != null
     val restore =
         (artifacts?.restoreKey ?: links?.restoreKey)?.takeIf {
@@ -864,7 +866,8 @@ internal fun MessageArtifactCard(
     val gallery = actions.openInlineImage.takeIf { imageKey != null }
     val focusKey =
         if (gallery == null) "$turnKey/artifact/${link.hashCode()}" else checkNotNull(imageKey)
-    val restoreFocus = actions.restored.takeIf { actions.restoreKey == focusKey }
+    val resumed = rememberDestinationResumed()
+    val restoreFocus = actions.restored.takeIf { resumed && actions.restoreKey == focusKey }
     val kind = messageArtifactKind(link)
     val colors = MaterialTheme.colorScheme
     val focus = remember { FocusRequester() }
@@ -2186,7 +2189,6 @@ internal class ArtifactMarkdownDocument(
                 }
                 formatted
             } else blocks
-        val interactive = LocalDestinationInteractive.current
         val artifacts = actions?.media
         val links = actions?.links
         val code = actions?.let {
@@ -2196,7 +2198,7 @@ internal class ArtifactMarkdownDocument(
         val copy =
             if (actions != null) remember { ConversationCopyActions { feedback?.invoke(it) } }
             else null
-        if (interactive) {
+        if (rememberDestinationResumed()) {
             RestoreMarkdownFocus(
                 content,
                 DocumentBlock,

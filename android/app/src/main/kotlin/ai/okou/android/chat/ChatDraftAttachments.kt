@@ -10,6 +10,7 @@ import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.localVideoFrameRequest
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberDestinationActivated
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberPendingInteraction
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.rememberDraftAttachmentPreview
@@ -117,6 +118,7 @@ internal fun ChatDraftAttachments(
     openLocalPdf: ((String) -> Unit)? = null,
 ) {
     val interactive = LocalDestinationInteractive.current
+    val resumed = rememberDestinationResumed()
     var requestedKey by rememberPendingInteraction<String>(dismissToken)
     var openFileKey by rememberDraftAttachmentPreview()
     LaunchedEffect(dismissToken) {
@@ -124,7 +126,7 @@ internal fun ChatDraftAttachments(
     }
     val panelFocus = remember { FocusRequester() }
     val fallbackFocus =
-        if (interactive && restoreImage != null && attachments.none { it.key == restoreImage })
+        if (resumed && restoreImage != null && attachments.none { it.key == restoreImage })
             Modifier.focusRequester(panelFocus).focusable().onGloballyPositioned {
                 if (panelFocus.requestFocus()) onImageFocusRestored()
             }
@@ -146,7 +148,7 @@ internal fun ChatDraftAttachments(
                     remoteImages,
                     threadId,
                     open = { requestedKey = attachment.key },
-                    restoreFocus = interactive && restoreImage == attachment.key,
+                    restoreFocus = resumed && restoreImage == attachment.key,
                     onFocusRestored = onImageFocusRestored,
                     recover = {
                         if (

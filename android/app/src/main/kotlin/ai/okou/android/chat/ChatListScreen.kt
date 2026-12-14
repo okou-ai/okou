@@ -17,6 +17,7 @@ import ai.okou.android.contentReadCacheIsStale
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.rememberContentPresentationSkeleton
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.updateFocusOutline
 import androidx.annotation.DrawableRes
@@ -566,7 +567,7 @@ internal fun ChatListScreen(
         newChat = { newChat(null) },
         feedback = feedback,
     ) { viewportHeight, bottomSpace, inlineControls ->
-        val interactive = LocalDestinationInteractive.current
+        val resumed = rememberDestinationResumed()
         KeepChatListProjectAnchor(listState, knownProjects) { key, offset ->
             sections.findScrollAnchor(key, offset)
         }
@@ -634,7 +635,7 @@ internal fun ChatListScreen(
                 inboxFocusPending = false
             }
         }
-        val undoFocus = undoReturnFocus.pending.takeIf { interactive }
+        val undoFocus = undoReturnFocus.pending.takeIf { resumed }
         val inputMode = LocalInputModeManager.current
         fun finishUndoFocus(request: DirectoryReturnFocus.Request) {
             if (

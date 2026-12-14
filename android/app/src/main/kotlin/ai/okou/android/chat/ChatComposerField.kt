@@ -15,6 +15,7 @@ import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberDestinationActivated
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.ComposerDestinationPanel
@@ -305,6 +306,7 @@ internal fun ChatComposerField(
     val keyboard = LocalSoftwareKeyboardController.current
     val imeVisible = WindowInsets.isImeVisible
     val interactive = LocalDestinationInteractive.current
+    val resumed = rememberDestinationResumed()
     val selectedDestination = entry.sendDestination ?: DraftSendDestination(target.projectId)
     var destinationPanel by
         if (sendProjects != null) rememberComposerDestinationPanel(target.key)
@@ -674,7 +676,7 @@ internal fun ChatComposerField(
     fun dismissSuggestions() {
         dismissedSuggestionInput = latestInput.draftPosition()
     }
-    if (interactive && suggestionOpen && workflowOverlay != null) {
+    if (resumed && suggestionOpen && workflowOverlay != null) {
         DisposableEffect(workflowOverlay, workflowOwner) {
             workflowOverlay.register(workflowOwner, composerBounds, ::dismissSuggestions)
             onDispose { workflowOverlay.unregister(workflowOwner) }

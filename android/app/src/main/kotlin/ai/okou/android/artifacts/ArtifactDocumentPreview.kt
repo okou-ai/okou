@@ -23,6 +23,7 @@ import ai.okou.android.chat.rememberFullCodePageState
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.state.rememberArtifactPageHolder
 import ai.okou.android.state.rememberArtifactPageState
@@ -249,11 +250,12 @@ internal fun rememberDocumentActions(
                 ConversationMermaidRenderer(context.applicationContext)
             }
     val interactive = active && LocalDestinationInteractive.current
+    val resumed = active && rememberDestinationResumed()
     val latestInteractive by rememberUpdatedState(interactive)
     val latestExpanded by rememberUpdatedState(expanded)
     val returning =
         model.documentReturn?.takeIf {
-            interactive &&
+            resumed &&
                 allowDocumentOverlay &&
                 it.artifactId == id &&
                 it.revision == revision &&
@@ -262,7 +264,7 @@ internal fun rememberDocumentActions(
     val returningCode =
         model.documentReturn
             ?.takeIf {
-                interactive &&
+                resumed &&
                     allowDocumentOverlay &&
                     it.artifactId == id &&
                     it.revision == revision &&

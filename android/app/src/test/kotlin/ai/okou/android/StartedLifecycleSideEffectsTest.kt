@@ -116,6 +116,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -1335,6 +1336,13 @@ internal class StartedLifecycleSideEffectsTest {
         val renameTarget = WorkspaceRenameTarget.Chat("chat-1", fromConversation = false)
         val renameFocus = FocusRequester()
         var renameFinished: WorkspaceRenameTarget? = null
+        val focusedChoice = mutableStateOf<String?>(null)
+        val keyboard =
+            object : InputModeManager {
+                override val inputMode = InputMode.Keyboard
+
+                override fun requestInputMode(inputMode: InputMode) = inputMode == this.inputMode
+            }
         var maxState by mutableStateOf(Lifecycle.State.STARTED)
         compose.setContent {
             OkouTheme {
@@ -1345,6 +1353,14 @@ internal class StartedLifecycleSideEffectsTest {
                             .focusable(),
                     ) {
                         RestoreRenameOriginFocus(renameTarget, renameFocus) { renameFinished = it }
+                        SettingsChoiceFocus(
+                            focusedChoice,
+                            initialKey = "choice-1",
+                            isAvailable = { it == "choice-1" },
+                            inputMode = keyboard,
+                        ) { modifierFor ->
+                            Box(modifierFor("choice-1").size(16.dp).focusable())
+                        }
                         PushDiagnosticsSettings(app.pushDiagnostics, foregroundRevision = 0)
                     }
                 }
@@ -1356,12 +1372,14 @@ internal class StartedLifecycleSideEffectsTest {
             assertEquals(3, compose.onAllNodesWithText(checking).fetchSemanticsNodes().size)
             assertEquals("row-1", returnFocus.pending?.rowKey)
             assertNull(renameFinished)
+            assertNull(focusedChoice.value)
             maxState = Lifecycle.State.RESUMED
         }
         awaitCondition { compose.onAllNodesWithText(checking).fetchSemanticsNodes().isEmpty() }
         compose.runOnIdle {
             assertNull(returnFocus.pending)
             assertEquals(renameTarget, renameFinished)
+            assertEquals("choice-1", focusedChoice.value)
         }
     }
 
