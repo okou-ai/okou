@@ -236,7 +236,7 @@ const storeInstallation$ = command(
       signal,
     );
     signal.throwIfAborted();
-    return installed.marketingRewardEventId;
+    return installed.getStartedTaskEventId;
   },
 );
 
@@ -686,13 +686,13 @@ const finishSlackConnectorOAuth$ = command(
     );
     signal.throwIfAborted();
     if (context.flow === "install") {
-      const marketingRewardEventId = await set(
+      const getStartedTaskEventId = await set(
         storeInstallation$,
         { context, oauth },
         signal,
       );
-      if (marketingRewardEventId) {
-        waitUntil(set(refreshGetStartedTask$, marketingRewardEventId, signal));
+      if (getStartedTaskEventId) {
+        waitUntil(set(refreshGetStartedTask$, getStartedTaskEventId, signal));
       }
     }
     const connector = await set(
@@ -720,9 +720,9 @@ const finishSlackConnectorOAuth$ = command(
         context,
       );
     }
-    if (connector.marketingRewardEventId) {
+    if (connector.getStartedTaskEventId) {
       waitUntil(
-        set(refreshGetStartedTask$, connector.marketingRewardEventId, signal),
+        set(refreshGetStartedTask$, connector.getStartedTaskEventId, signal),
       );
     }
     if (context.accountConnection) {

@@ -7,9 +7,9 @@ import { and, eq, inArray, isNotNull, notExists, sql } from "drizzle-orm";
 import { iso, object, string, uuid } from "zod";
 import { env } from "../../lib/env";
 import {
-  marketingRewardInvitationAuthorityEventSchema,
-  type MarketingRewardSourceEvent,
-} from "../../lib/marketing-reward-events";
+  getStartedTaskInvitationAuthorityEventSchema,
+  type GetStartedTaskSourceEvent,
+} from "../../lib/get-started-task-events";
 import type { ClaimedBackgroundJob } from "./background-job.service";
 import { nowDate } from "../../lib/time";
 import {
@@ -117,7 +117,7 @@ const retainObservation$ = command(
   async (
     { set },
     job: ClaimedBackgroundJob,
-    event: Extract<MarketingRewardSourceEvent, { version: 6 }>,
+    event: Extract<GetStartedTaskSourceEvent, { version: 6 }>,
     signal: AbortSignal,
   ) => {
     const db = set(writeDb$);
@@ -205,7 +205,7 @@ export const captureMarketingInvitationAuthority$ = command(
         }
         continue;
       }
-      const event = marketingRewardInvitationAuthorityEventSchema.parse({
+      const event = getStartedTaskInvitationAuthorityEventSchema.parse({
         version: 6,
         id: randomUUID(),
         environment: env("ENV"),

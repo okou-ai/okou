@@ -1930,7 +1930,7 @@ type StoreCustomConnectorOAuth2ConnectionResult =
   | {
       readonly kind: "stored";
       readonly connectionId: string;
-      readonly marketingRewardEventId: string;
+      readonly getStartedTaskEventId: string;
     }
   | { readonly kind: "missing" | "ambiguous" | "sibling-disabled" };
 
@@ -2008,9 +2008,9 @@ export const storeCustomConnectorOAuth2Connection$ = command(
         "Custom OAuth reconnect has no observed account revision",
       );
     }
-    const marketingRewardEventId = randomUUID();
+    const getStartedTaskEventId = randomUUID();
     const query = customOAuthConnectionPublicationSql({
-      marketingRewardEventId,
+      getStartedTaskEventId,
       ...contractRef,
       userId: args.userId,
       definitionUpdatedAt: args.definitionUpdatedAt,
@@ -2059,7 +2059,7 @@ export const storeCustomConnectorOAuth2Connection$ = command(
       return {
         kind: "stored",
         connectionId: published.connection_id,
-        marketingRewardEventId,
+        getStartedTaskEventId,
       };
     })();
   },

@@ -8,7 +8,7 @@ import { env } from "../../lib/env";
 import { writeDb$ } from "../external/db";
 import { pendingSlackRewardSql } from "./slack-installation-reward";
 
-import { marketingRewardLinkEventInsert } from "./marketing-reward-event-publication";
+import { getStartedTaskLinkEventInsert } from "./get-started-event-publication";
 
 type SlackInstallation = typeof slackOrgInstallations.$inferSelect;
 interface SlackInstallationFields {
@@ -82,7 +82,7 @@ const commitSlackInstallation$ = command(
     args: ConnectedSlackInstallationWrite,
     signal: AbortSignal,
   ): Promise<
-    SlackInstallation & { readonly marketingRewardEventId?: string }
+    SlackInstallation & { readonly getStartedTaskEventId?: string }
   > => {
     const db = set(writeDb$);
     const at = nowDate();
@@ -124,7 +124,7 @@ const commitSlackInstallation$ = command(
         ),
       );
     const sourceEvent = db.$with("slack_installation_source_event", {}).as(
-      marketingRewardLinkEventInsert(
+      getStartedTaskLinkEventInsert(
         {
           id: sourceEventId,
           environment: env("ENV"),
@@ -151,7 +151,7 @@ const commitSlackInstallation$ = command(
     if (!installation) {
       throw new Error("Slack installation upsert did not return a row");
     }
-    return { ...installation, marketingRewardEventId: sourceEventId };
+    return { ...installation, getStartedTaskEventId: sourceEventId };
   },
 );
 
@@ -162,7 +162,7 @@ export const persistSlackInstallation$ = command(
     args: SlackInstallationWrite,
     signal: AbortSignal,
   ): Promise<
-    SlackInstallation & { readonly marketingRewardEventId?: string }
+    SlackInstallation & { readonly getStartedTaskEventId?: string }
   > => {
     if (args.orgId === null) {
       return await set(commitAnonymousSlackInstallation$, args, signal);

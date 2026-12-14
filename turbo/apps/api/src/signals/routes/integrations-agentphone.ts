@@ -723,9 +723,9 @@ const connectAgentPhone$ = command(
       );
     }
 
-    if (result.marketingRewardEventId) {
+    if (result.getStartedTaskEventId) {
       waitUntil(
-        set(refreshGetStartedTask$, result.marketingRewardEventId, signal),
+        set(refreshGetStartedTask$, result.getStartedTaskEventId, signal),
       );
     }
     await publishAgentPhoneUserLinked(auth.userId);
@@ -1465,9 +1465,9 @@ const handleAgentPhoneConnectionCode$ = command(
     }
 
     if (result.kind === "linked") {
-      if (result.marketingRewardEventId) {
+      if (result.getStartedTaskEventId) {
         waitUntil(
-          set(refreshGetStartedTask$, result.marketingRewardEventId, signal),
+          set(refreshGetStartedTask$, result.getStartedTaskEventId, signal),
         );
       }
       await publishAgentPhoneUserLinked(result.userId);

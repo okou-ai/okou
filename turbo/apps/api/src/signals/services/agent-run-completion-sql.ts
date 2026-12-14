@@ -23,8 +23,8 @@ import {
   pgBooleanDecoder,
   zodDriverValueDecoder,
 } from "../../lib/db-structured-result";
-import { workflowRewardCompletedEventInsert } from "./workflow-reward-source-publication";
-import type { MarketingRewardSourceEvent } from "../../lib/marketing-reward-events";
+import { workflowTaskCompletedEventInsert } from "./workflow-reward-source-publication";
+import type { GetStartedTaskSourceEvent } from "../../lib/get-started-task-events";
 
 type CompleteBody = zInfer<typeof webhookCompleteContract.complete.body>;
 interface CompletionPublicationInput {
@@ -33,7 +33,7 @@ interface CompletionPublicationInput {
   readonly orgId: string;
   readonly expectedChatThreadId: string | null;
   readonly at: Date;
-  readonly environment: MarketingRewardSourceEvent["environment"];
+  readonly environment: GetStartedTaskSourceEvent["environment"];
 }
 
 /** The active row is the only completion authority. Its Run has no committed
@@ -224,7 +224,7 @@ function workflowCompletionSource(
   input: CompletionPublicationInput,
   terminalStatus: "completed" | "failed",
 ) {
-  return workflowRewardCompletedEventInsert(
+  return workflowTaskCompletedEventInsert(
     {
       orgId: input.orgId,
       userId: input.userId,

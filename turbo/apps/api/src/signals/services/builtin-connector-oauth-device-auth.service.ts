@@ -146,7 +146,7 @@ type PendingSuccess = {
 type PollSuccess = {
   readonly status: 200;
   readonly body: BuiltinConnectorOauthDeviceAuthSessionPollResponse;
-  readonly marketingRewardEventId?: string | null;
+  readonly getStartedTaskEventId?: string | null;
 };
 
 function deviceAuthStartResponse(args: {
@@ -831,9 +831,9 @@ const completeClaimedSession$ = command(
     return {
       result,
       postCommitAbort: null,
-      marketingRewardEventId:
+      getStartedTaskEventId:
         publication.kind === "ready" && result.status === "connected"
-          ? publication.publication.marketingRewardEventId
+          ? publication.publication.getStartedTaskEventId
           : null,
     };
   },
@@ -954,7 +954,7 @@ const runClaimedSession$ = command(
     );
     return {
       ...response,
-      marketingRewardEventId: committed.marketingRewardEventId,
+      getStartedTaskEventId: committed.getStartedTaskEventId,
     };
   },
 );

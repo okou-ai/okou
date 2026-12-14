@@ -2,7 +2,7 @@ import { tokenConnectionWalletClauses } from "./connector-publication-wallet";
 import { isOneClickConnectorGrantKind } from "@okouai/api-contracts/contracts/connector-catalog";
 import type { ConnectorAuthMethodRuntimeConfig } from "@okouai/connectors/connector-config";
 import { env } from "../../lib/env";
-import { marketingRewardOAuthEventInsert } from "./marketing-reward-event-publication";
+import { getStartedTaskOAuthEventInsert } from "./get-started-event-publication";
 import { builtinConnectorAccountOauthBindings } from "@okouai/db/schema/connector-account-oauth-binding";
 import { secrets } from "@okouai/db/schema/secret";
 import { variables } from "@okouai/db/schema/variable";
@@ -33,7 +33,7 @@ import {
 } from "./builtin-token-connection-projection";
 
 interface TokenConnectionPublication extends TokenConnectionMetadataPublication {
-  readonly marketingRewardEventId: string;
+  readonly getStartedTaskEventId: string;
   readonly orgId: string;
   readonly grantKind: ConnectorAuthMethodRuntimeConfig["grant"]["kind"];
   readonly credentials: Parameters<typeof builtinTokenCredentialWrites>[1];
@@ -199,9 +199,9 @@ export function builtinTokenConnectionPublicationClauses(
   ];
   if (isOneClickConnectorGrantKind(args.grantKind)) {
     clauses.push(
-      sql`reward_source_event AS (${marketingRewardOAuthEventInsert(
+      sql`reward_source_event AS (${getStartedTaskOAuthEventInsert(
         {
-          id: args.marketingRewardEventId,
+          id: args.getStartedTaskEventId,
           environment: env("ENV"),
           occurredAt: nowDate().toISOString(),
           orgId: args.orgId,

@@ -198,7 +198,7 @@ type CreateUsagePackInvitationPreviewResult =
   | UsagePackInvitationPurchaseConflictResult;
 
 type ConfirmUsagePackInvitationPurchaseResult =
-  | { readonly status: "confirmed"; readonly marketingRewardEventId?: string }
+  | { readonly status: "confirmed"; readonly getStartedTaskEventId?: string }
   | { readonly status: "pending_payment"; readonly hostedInvoiceUrl: string }
   | { readonly status: "not_found" }
   | { readonly status: "expired" }
@@ -235,8 +235,8 @@ type PrepareUsagePackInvitationPurchaseResult =
 
 type RevokeUsagePackInvitationResult =
   | { readonly status: "not_found" }
-  | { readonly status: "accepted"; readonly marketingRewardEventId?: string }
-  | { readonly status: "revoked"; readonly marketingRewardEventId?: string };
+  | { readonly status: "accepted"; readonly getStartedTaskEventId?: string }
+  | { readonly status: "revoked"; readonly getStartedTaskEventId?: string };
 
 interface ClerkMembershipIdentity {
   readonly email: string;
@@ -1313,7 +1313,7 @@ const ensurePaidInvitationCreated$ = command(
         },
         signal,
       );
-      return accepted.marketingRewardEventId;
+      return accepted.getStartedTaskEventId;
     }
     const pending = await onRejection(
       loadBillingOrganizationPendingInvitations(
@@ -1653,7 +1653,7 @@ export const handleUsagePackInvitationCheckoutPaid$ = command(
   ): Promise<{
     readonly handled: boolean;
     readonly orgId: string | null;
-    readonly marketingRewardEventId?: string;
+    readonly getStartedTaskEventId?: string;
   }> => {
     const purchaseId = purchaseIdFromMetadata(session.metadata);
     if (!purchaseId) {
@@ -1688,12 +1688,12 @@ export const handleUsagePackInvitationCheckoutPaid$ = command(
       },
       signal,
     );
-    const marketingRewardEventId = await set(
+    const getStartedTaskEventId = await set(
       handleRecordedPayment$,
       purchase,
       signal,
     );
-    return { handled: true, orgId: purchase.orgId, marketingRewardEventId };
+    return { handled: true, orgId: purchase.orgId, getStartedTaskEventId };
   },
 );
 
@@ -1706,7 +1706,7 @@ export const handleUsagePackInvitationPaymentIntentSucceeded$ = command(
   ): Promise<{
     readonly handled: boolean;
     readonly orgId: string | null;
-    readonly marketingRewardEventId?: string;
+    readonly getStartedTaskEventId?: string;
   }> => {
     const purchaseId = purchaseIdFromMetadata(paymentIntent.metadata);
     if (!purchaseId) {
@@ -1731,12 +1731,12 @@ export const handleUsagePackInvitationPaymentIntentSucceeded$ = command(
       },
       signal,
     );
-    const marketingRewardEventId = await set(
+    const getStartedTaskEventId = await set(
       handleRecordedPayment$,
       purchase,
       signal,
     );
-    return { handled: true, orgId: purchase.orgId, marketingRewardEventId };
+    return { handled: true, orgId: purchase.orgId, getStartedTaskEventId };
   },
 );
 
@@ -1755,7 +1755,7 @@ export const handleUsagePackInvitationInvoicePaid$ = command(
   ): Promise<{
     readonly handled: boolean;
     readonly orgId: string | null;
-    readonly marketingRewardEventId?: string;
+    readonly getStartedTaskEventId?: string;
   }> => {
     const purchaseId = purchaseIdFromMetadata(invoiceInput.metadata);
     if (!purchaseId) {
@@ -1793,12 +1793,12 @@ export const handleUsagePackInvitationInvoicePaid$ = command(
       },
       signal,
     );
-    const marketingRewardEventId = await set(
+    const getStartedTaskEventId = await set(
       handleRecordedPayment$,
       purchase,
       signal,
     );
-    return { handled: true, orgId: purchase.orgId, marketingRewardEventId };
+    return { handled: true, orgId: purchase.orgId, getStartedTaskEventId };
   },
 );
 
@@ -1869,14 +1869,14 @@ const invitationDeliveryResult$ = command(
   async (
     { set },
     purchase: UsagePackInvitationPurchaseRow,
-    marketingRewardEventId: string | undefined,
+    getStartedTaskEventId: string | undefined,
     signal: AbortSignal,
   ): Promise<ConfirmUsagePackInvitationPurchaseResult> => {
     const current = await set(loadPurchase$, purchase.id, signal);
     signal.throwIfAborted();
     const state = invitationPurchaseConfirmState(current, purchase.orgId);
     if (state.status === "complete" && state.result.status === "confirmed") {
-      return { status: "confirmed", marketingRewardEventId };
+      return { status: "confirmed", getStartedTaskEventId };
     }
     if (state.status === "complete") {
       return state.result;
@@ -2235,7 +2235,7 @@ const billUsagePackInvitationPurchase$ = command(
     return await set(
       invitationDeliveryResult$,
       purchase,
-      handled.marketingRewardEventId,
+      handled.getStartedTaskEventId,
       signal,
     );
   },
@@ -2260,7 +2260,7 @@ export const confirmUsagePackInvitationPurchase$ = command(
       return purchaseState.result;
     }
     if (purchaseState.status === "resume_invitation") {
-      const marketingRewardEventId = await set(
+      const getStartedTaskEventId = await set(
         ensurePaidInvitationCreated$,
         purchaseState.purchase.id,
         false,
@@ -2270,7 +2270,7 @@ export const confirmUsagePackInvitationPurchase$ = command(
       return await set(
         invitationDeliveryResult$,
         purchaseState.purchase,
-        marketingRewardEventId,
+        getStartedTaskEventId,
         signal,
       );
     }
@@ -2800,7 +2800,7 @@ export const handleUsagePackInvitationAccepted$ = command(
     signal: AbortSignal,
   ): Promise<{
     readonly handled: boolean;
-    readonly marketingRewardEventId?: string;
+    readonly getStartedTaskEventId?: string;
   }> => {
     if (!args.purchaseId && !args.invitationId) {
       return { handled: false };
@@ -2810,7 +2810,7 @@ export const handleUsagePackInvitationAccepted$ = command(
       return { handled: false };
     }
     // Exact membership recovery has the same invitation evidence as the webhook.
-    const marketingRewardEventId = await set(
+    const getStartedTaskEventId = await set(
       acceptGetStartedInvitation$,
       {
         ...args,
@@ -2819,7 +2819,7 @@ export const handleUsagePackInvitationAccepted$ = command(
       signal,
     );
     if (IGNORED_ACCEPTANCE_STATUSES.has(candidate.status)) {
-      return { handled: true, marketingRewardEventId };
+      return { handled: true, getStartedTaskEventId };
     }
     if (args.acceptedAt >= candidate.currentPeriodEnd) {
       const markedForRefund = await set(
@@ -2831,11 +2831,11 @@ export const handleUsagePackInvitationAccepted$ = command(
       if (markedForRefund) {
         await set(refundPurchase$, candidate.id, false, signal);
       }
-      return { handled: true, marketingRewardEventId };
+      return { handled: true, getStartedTaskEventId };
     }
     await set(recordInvitationAcceptance$, candidate, args, signal);
     await set(activateAcceptedPurchase$, candidate.id, false, signal);
-    return { handled: true, marketingRewardEventId };
+    return { handled: true, getStartedTaskEventId };
   },
 );
 
@@ -2865,7 +2865,7 @@ const revokeAndRefundPurchase$ = command(
     signal: AbortSignal,
   ): Promise<{
     readonly status: "accepted" | "revoked";
-    readonly marketingRewardEventId?: string;
+    readonly getStartedTaskEventId?: string;
   }> => {
     const db = set(writeDb$);
     const clerk = get(clerk$);
@@ -2898,7 +2898,7 @@ const revokeAndRefundPurchase$ = command(
           current && REFUND_STATUSES.has(current.status)
             ? "revoked"
             : "accepted",
-        marketingRewardEventId: accepted.marketingRewardEventId,
+        getStartedTaskEventId: accepted.getStartedTaskEventId,
       };
     }
     if (purchase.clerkInvitationId) {
@@ -2991,26 +2991,26 @@ const reconcileUsagePackInvitationPurchaseCandidate$ = command(
     signal: AbortSignal,
   ): Promise<{
     readonly reconciled: boolean;
-    readonly marketingRewardEventId?: string;
+    readonly getStartedTaskEventId?: string;
   }> => {
     const clerk = get(clerk$);
     switch (purchase.status) {
       case "payment_succeeded":
       case "creating_invitation": {
-        const marketingRewardEventId = await set(
+        const getStartedTaskEventId = await set(
           ensurePaidInvitationCreated$,
           purchase.id,
           true,
           signal,
         );
-        return { reconciled: true, marketingRewardEventId };
+        return { reconciled: true, getStartedTaskEventId };
       }
       case "invitation_pending": {
         if (purchase.currentPeriodEnd <= at) {
           const revoked = await set(revokeAndRefundPurchase$, purchase, signal);
           return {
             reconciled: true,
-            marketingRewardEventId: revoked.marketingRewardEventId,
+            getStartedTaskEventId: revoked.getStartedTaskEventId,
           };
         }
         const membership = await membershipForPurchase(
@@ -3036,7 +3036,7 @@ const reconcileUsagePackInvitationPurchaseCandidate$ = command(
         );
         return {
           reconciled: true,
-          marketingRewardEventId: accepted.marketingRewardEventId,
+          getStartedTaskEventId: accepted.getStartedTaskEventId,
         };
       }
       case "accepted_pending_activation":
@@ -3148,11 +3148,11 @@ export const reconcileUsagePackInvitationPurchases$ = command(
         if (result.value.reconciled) {
           reconciled += 1;
         }
-        if (result.value.marketingRewardEventId) {
+        if (result.value.getStartedTaskEventId) {
           waitUntil(
             set(
               refreshGetStartedTask$,
-              result.value.marketingRewardEventId,
+              result.value.getStartedTaskEventId,
               signal,
             ),
           );
