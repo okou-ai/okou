@@ -202,6 +202,7 @@ internal constructor(
     )
 
     private val previews = LinkedHashMap<String, RecentPreview>(3, 0.75f, true)
+    private val ownsLinkEditors = sharedLinkEditors == null
     internal val linkEditors =
         sharedLinkEditors
             ?: ArtifactLinkCache(service.links, viewModelScope, ::handleSessionFailure)
@@ -284,6 +285,7 @@ internal constructor(
         relatedChatsCache.clear()
         workflowsCache.clear()
         previews.clear()
+        if (ownsLinkEditors) clearLinkEditors()
         thumbnails.evictAll()
         synchronized(activeThumbnailVersions) { activeThumbnailVersions.clear() }
         mutable.value = ArtifactCatalogState()
@@ -1321,8 +1323,7 @@ internal constructor(
         lostAccess: ArtifactProblem? = null,
     ) {
         if (lostAccess != null) {
-            evictLinkEditor(mutable.value.preview(id)?.linkSource)
-            evictLinkEditor(previews[id]?.state?.linkSource)
+            evictPreviewLinkEditors(id)
             revokeChatImage(id, lostAccess)
             previewJobs.remove(id)?.cancel()
         } else previews[id]?.let { previews[id] = it.copy(state = it.state.withoutSave()) }
@@ -2044,8 +2045,7 @@ internal constructor(
             val revoked =
                 errorType == ArtifactProblem.Denied || errorType == ArtifactProblem.Missing
             if (revoked) {
-                evictLinkEditor(mutable.value.preview(id)?.linkSource)
-                evictLinkEditor(previews[id]?.state?.linkSource)
+                evictPreviewLinkEditors(id)
                 previewJobs.remove(id)?.cancel()
                 updatePreview(id) {
                     if (previewVisit?.entries?.any { it.source == id } == true) {
@@ -2444,8 +2444,7 @@ internal constructor(
                             errorType == ArtifactProblem.Denied ||
                                 errorType == ArtifactProblem.Missing
                         if (revoked) {
-                            evictLinkEditor(failedPreview?.linkSource)
-                            evictLinkEditor(previews[id]?.state?.linkSource)
+                            evictPreviewLinkEditors(id, failedPreview)
                         }
                         if (
                             revoked &&
@@ -2591,6 +2590,15 @@ internal constructor(
 
     internal fun linkEditor(source: ArtifactLinkSource): ArtifactLinkEditor =
         linkEditors.editor(source)
+
+    private fun evictPreviewLinkEditors(
+        id: String,
+        preview: ArtifactPreviewState? = mutable.value.preview(id),
+    ) {
+        evictLinkEditor(preview?.linkSource)
+        evictLinkEditor(previews.peekKey(id)?.state?.linkSource)
+        evictLinkEditor(previewObservers.mountedValue(id)?.linkSource)
+    }
 
     private fun evictLinkEditor(source: ArtifactLinkSource?) {
         linkEditors.evict(source)
