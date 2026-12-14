@@ -605,6 +605,9 @@ else:
 
     manual_steps = manual_job['steps']
     manual_checkout = next(s for s in manual_steps if s.get('uses', '').startswith('actions/checkout@'))
+    resolver_checkout, = (s for s in manual_workflow['jobs'][resolver_name]['steps']
+                          if s.get('uses', '').startswith('actions/checkout@'))
+    assert resolver_checkout['with']['ref'] == manual_checkout['with']['ref']
     assert manual_checkout['with'] == {
         'ref': '${{ github.sha }}',
         'persist-credentials': False,
