@@ -838,6 +838,9 @@
       "deviceCreated": "Perangkat ditambahkan",
       "deviceDeleted": "Perangkat dihapus",
       "deviceRenamed": "Nama perangkat diubah",
+      "nodeAdded": "Node ditambahkan",
+      "nodeRemoved": "Node dihapus",
+      "nodeShared": "Node dibagikan",
       "operationCompleted": "Operasi jarak jauh selesai",
       "permissionChanged": "Izin diperbarui",
       "requestCompleted": "Permintaan konektor selesai",
@@ -855,12 +858,10 @@
       "vnc": "VNC"
     },
     "dates": {
-      "dayWithZone": "{{day}} · {{zone}}",
       "today": "Hari ini, {{date}}",
       "yesterday": "Kemarin, {{date}}"
     },
     "deletedMarker": "Dihapus",
-    "description": "Tinjau aktivitas konektor dan perangkat jarak jauh Anda.",
     "detail": {
       "access": "Akses",
       "accessAllowed": "Diizinkan",
@@ -870,9 +871,9 @@
       "authMethod": "Metode autentikasi",
       "changedFields": "Bidang yang diubah",
       "close": "Tutup detail peristiwa",
-      "connectionSubtitle": "Koneksi {{kind}}",
       "conversation": "Percakapan",
       "copyEventId": "Salin ID peristiwa",
+      "copyRequestId": "Salin ID permintaan",
       "copyRunId": "Salin ID run",
       "copySessionId": "Salin ID sesi",
       "eventId": "ID peristiwa",
@@ -886,11 +887,13 @@
       "permissions": "Izin",
       "reason": "Alasan",
       "request": "Permintaan",
+      "requestId": "ID permintaan",
       "resource": "Sumber daya",
       "run": "Run",
       "scopeNotice": "Hanya aktivitas Anda di ruang kerja ini yang ditampilkan.",
       "sessionId": "ID sesi",
-      "status": "Status"
+      "status": "Status",
+      "technicalDetails": "Detail teknis"
     },
     "eventTitles": {
       "accountAccessAllowed": "Akses akun diizinkan",
@@ -901,6 +904,8 @@
       "deviceAccessRevoked": "Akses perangkat dicabut",
       "operationBlocked": "Operasi jarak jauh diblokir",
       "operationFailed": "Operasi jarak jauh gagal",
+      "permissionGranted": "Izin diberikan",
+      "permissionsGranted": "{{total}} izin diberikan",
       "requestBlocked": "Permintaan konektor diblokir",
       "requestFailed": "Permintaan konektor gagal"
     },
@@ -916,23 +921,15 @@
       "allResults": "Semua hasil",
       "anyTime": "Kapan saja",
       "clearRunFilter": "Hapus filter run",
-      "clearSearch": "Hapus pencarian",
       "clearThreadFilter": "Hapus filter percakapan",
       "deletedResourceOption": "{{name}} (Dihapus)",
       "refresh": "Segarkan riwayat",
       "runChip": "Run {{id}}",
-      "searchAriaLabel": "Cari riwayat audit",
-      "searchPlaceholder": "Cari sumber daya, peristiwa, atau ID",
+      "showFilters": "Filter",
       "threadChip": "Percakapan {{id}}",
       "typeAriaLabel": "Jenis audit"
     },
     "inspectEventAriaLabel": "{{event}} pada {{resource}}",
-    "journey": {
-      "backgroundRun": "Run {{id}}",
-      "otherChanges": "Perubahan lainnya",
-      "recordsOnPage_one": "{{count}} catatan di halaman ini",
-      "recordsOnPage_other": "{{count}} catatan di halaman ini"
-    },
     "outcomes": {
       "denied": "Ditolak",
       "failure": "Gagal",
@@ -951,15 +948,6 @@
       "default": "default",
       "deny": "tolak"
     },
-    "scope": {
-      "currentWorkspace": "Aktivitas Anda di ruang kerja ini",
-      "inWorkspace": "Aktivitas Anda di {{workspace}}"
-    },
-    "scopeBadges": {
-      "connector": "Konektor",
-      "mixed": "Konektor + perangkat jarak jauh",
-      "remoteDevice": "Perangkat jarak jauh"
-    },
     "states": {
       "clearFilters": "Hapus filter",
       "emptyDescription": "Aktivitas konektor dan perangkat jarak jauh Anda akan muncul di sini.",
@@ -970,15 +958,9 @@
       "errorTitle": "Tidak dapat memuat aktivitas",
       "loadingFooter": "Memuat aktivitas…",
       "loadingHeader": "Aktivitas Anda",
-      "noResultsDescription": "Coba pencarian lain atau hapus filter Anda.",
       "noResultsTitle": "Tidak ada aktivitas yang cocok",
       "tryAgain": "Coba lagi",
       "viewConnectors": "Lihat konektor"
-    },
-    "summary": {
-      "permissionAllowed": "Izin diberikan",
-      "permissionDefault": "Akses default dipulihkan",
-      "permissionDenied": "Izin ditolak"
     },
     "tabs": {
       "all": "Semua aktivitas",
@@ -991,7 +973,7 @@
       "last30Days": "30 hari terakhir",
       "last7Days": "7 hari terakhir"
     },
-    "title": "Riwayat audit"
+    "title": "Riwayat aktivitas"
   },
   "auth": {
     "documentTitles": {
@@ -5097,6 +5079,7 @@
     "back": "Back",
     "clearLocalFolder": "Hapus folder",
     "close": "Close",
+    "cloud": "Cloud",
     "collapse": "Ciutkan",
     "confirmDeleteThreads": "Permanently delete",
     "create": "Create Project",
@@ -5126,8 +5109,9 @@
     "moveTitle": "Move chat",
     "moveTo": "Pindahkan ke {{name}}",
     "name": "Project name",
-    "new": "New Project",
-    "noMatches": "No projects found",
+    "new": "Proyek baru",
+    "noMatches": "Tidak ada proyek yang ditemukan",
+    "noProject": "Tanpa proyek",
     "openExistingProject": "Buka proyek",
     "openHome": "Chat baru di {{name}}",
     "options": "Options for {{name}}",
@@ -5141,7 +5125,9 @@
     "saveError": "Could not save Project",
     "saving": "Saving…",
     "search": "Search projects…",
+    "searchLocation": "Cari proyek, perangkat, atau folder",
     "selectFolder": "Pilih folder",
+    "selectProject": "Pilih proyek",
     "showPath": "Tampilkan jalur lengkap",
     "threadsChanged": "The threads in this Project have changed. Review the updated list and confirm again.",
     "toggle": "Show or hide chats in {{name}}",
@@ -5266,6 +5252,7 @@
     "empty": "Belum ada perangkat jarak jauh.",
     "fair": "Sedang",
     "fast": "Lancar",
+    "fileAccessWarning": "Perintah tetap dapat membaca dan menulis file meski akses file dinonaktifkan.",
     "find": "Cari perangkat",
     "ios": "iOS",
     "lastSeen": "Terakhir aktif {{time}}",

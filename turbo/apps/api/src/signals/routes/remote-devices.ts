@@ -3,6 +3,7 @@ import {
   CLIENT_TYPE_IOS,
 } from "@okouai/api-contracts/contracts/client-headers";
 import { remotePipes } from "@okouai/db/schema/remote-sharing";
+import { NODE_HOST_SESSION_PREFIX } from "../services/computer-use-host-auth.service";
 import { shareConnection$ } from "../services/remote-sharing";
 import {
   revocationPending,
@@ -140,9 +141,17 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   signal.throwIfAborted();
+  // Installed iOS only displays Off, Always or a single deadline. A partial
+  // grant must not look like Always or offer a device-wide approval (#56083).
+  const ios = get(request$).header(CLIENT_TYPE_HEADER) === CLIENT_TYPE_IOS;
+  const visible = ios
+    ? devices.filter(({ batchAccess, unifiedAccess }) => {
+        return !batchAccess || unifiedAccess;
+      })
+    : devices;
   return {
     status: 200 as const,
-    body: { devices: devices.map(directoryItem) },
+    body: { devices: visible.map(directoryItem) },
   };
 });
 
@@ -321,9 +330,7 @@ const applyServiceChange$ = command(
       return missing;
     }
     const close =
-      change.action === "deny" ||
-      change.action === "ask" ||
-      (changed.revoked && changed.service === "mac");
+      change.action === "deny" || change.action === "ask" || changed.revoked;
     const closed =
       !close ||
       (await set(
@@ -459,11 +466,17 @@ const deleteDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
         table === computerUseHosts
           ? computerUseHosts.connectionGeneration
           : phoneUseDevices.generation,
-      auditEventId: remoteConnectionAuditSql(
-        table,
-        table === computerUseHosts ? "desktop" : "ios",
-        "connection.deleted",
-      ).as("audit_event_id"),
+      auditEventId:
+        table === computerUseHosts
+          ? remoteConnectionAuditSql(
+              computerUseHosts,
+              "desktop",
+              "connection.node_removed",
+              sql`${computerUseHosts.sessionId} LIKE ${NODE_HOST_SESSION_PREFIX + "%"} AND ${computerUseHosts.revokedAt} IS NULL`,
+            ).as("audit_event_id")
+          : remoteConnectionAuditSql(table, "ios", "connection.deleted").as(
+              "audit_event_id",
+            ),
     });
   signal.throwIfAborted();
   // A retry after a failed Worker acknowledgement has no host row left.

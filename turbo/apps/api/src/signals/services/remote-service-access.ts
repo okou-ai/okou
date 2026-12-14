@@ -1,7 +1,3 @@
-import {
-  isNodeHostSessionId,
-  NODE_HOST_SESSION_PREFIX,
-} from "./computer-use-host-auth.service";
 import { sharedConnection } from "./remote-audience";
 import { remoteMemberGrants } from "@okouai/db/schema/remote-sharing";
 import { verifyClerkComputerUseMembership } from "../external/clerk";
@@ -30,17 +26,7 @@ function hasServiceGrants() {
   );
 }
 
-// A Mac grant is projected onto the five existing service rows so older
-// readers still enforce the same deadline. A partial set is never authority.
-export const macServices = [
-  "exec",
-  "fs",
-  "forward",
-  "desktop",
-  "resources",
-] as const;
-
-export function hasActiveServiceGrant() {
+function hasActiveServiceGrant() {
   return exists(
     new QueryBuilder()
       .select({ id: grants.connectionId })
@@ -51,12 +37,7 @@ export function hasActiveServiceGrant() {
           eq(grants.action, "allow"),
           sql`(${grants.expiresAt} IS NULL OR ${grants.expiresAt} > ${remoteDeviceStatementTime()})`,
         ),
-      )
-      .groupBy(grants.connectionId)
-      .having(sql`${hosts.sessionId} LIKE ${NODE_HOST_SESSION_PREFIX + "%"} OR
-        (count(*) = ${macServices.length} AND
-          (count(${grants.expiresAt}) = 0 OR
-           (count(${grants.expiresAt}) = count(*) AND min(${grants.expiresAt}) = max(${grants.expiresAt}))))`),
+      ),
   );
 }
 
@@ -70,7 +51,7 @@ export function servicePolicies(
   saved: readonly Grant[],
   legacy: { accessAllowed: boolean; accessExpiresAt: Date | null },
   now: Date,
-  { resources, unified }: { resources?: boolean; unified?: boolean } = {},
+  { resources }: { resources?: boolean } = {},
 ): RemoteServicePolicy[] {
   const services: RemoteService[] = ["exec", "fs", "forward"];
   if (desktop) {
@@ -78,28 +59,6 @@ export function servicePolicies(
   }
   if (resources) {
     services.push("resources");
-  }
-  // A legacy blanket grant excluded resource access. Never upgrade it
-  // implicitly when switching a Mac to the unified model.
-  if (unified) {
-    const first = saved[0];
-    const matches =
-      first &&
-      saved.length === macServices.length &&
-      saved.every((row) => {
-        return (
-          row.action === first.action &&
-          row.expiresAt?.getTime() === first.expiresAt?.getTime()
-        );
-      });
-    const denied = saved.some((row) => {
-      return row.action === "deny";
-    });
-    if (!matches || (first.expiresAt && first.expiresAt <= now)) {
-      return services.map((service) => {
-        return { service, action: denied ? "deny" : "ask", expiresAt: null };
-      });
-    }
   }
   return services.map((service) => {
     const grant = saved.find((item) => {
@@ -140,7 +99,6 @@ export const serviceDeadline$ = command(
       .select({
         accessAllowed: hosts.accessAllowed,
         accessExpiresAt: hosts.accessExpiresAt,
-        sessionId: hosts.sessionId,
         grant: grants,
       })
       .from(hosts)
@@ -202,7 +160,6 @@ export const serviceDeadline$ = command(
         params.services,
       );
     }
-    const unified = !isNodeHostSessionId(host.sessionId ?? "");
     const policies = servicePolicies(
       true,
       rows.flatMap(({ grant }) => {
@@ -212,7 +169,6 @@ export const serviceDeadline$ = command(
       nowDate(),
       {
         resources: true,
-        unified,
       },
     );
     return deadline(policies, params.services);

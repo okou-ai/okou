@@ -1,131 +1,89 @@
+import { remoteServiceSchema } from "@okouai/api-contracts/validators/remote-device-approval";
+import { serviceLabel } from "../okou-page/remote-service-permissions.tsx";
+import { ChevronRight } from "lucide-react";
 import type { AuditEvent } from "@okouai/api-contracts/contracts/audit-events";
 import { cn } from "@okouai/ui";
-import { useLoadable } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { auditConnectorMetadata$ } from "../../signals/audit-page/audit-connector-metadata.ts";
 import type { AuditFormatters } from "../../signals/locale-formatters.ts";
 import { auditEventHeading } from "./audit-labels.ts";
 import {
   AuditOutcome,
   AuditResourceIcon,
   useAuditResourceLine,
+  useAuditConnector,
 } from "./audit-shared.tsx";
 
-export function useAuditEventPresentation(
-  event: AuditEvent,
-  formatters: AuditFormatters,
-) {
+function deviceLabel(event: AuditEvent, fallback: string) {
+  const service = remoteServiceSchema.safeParse(event.details.permission);
+  return service.success
+    ? [fallback, serviceLabel(service.data)].join(" · ")
+    : fallback;
+}
+
+function isGrant(event: AuditEvent) {
+  return (
+    event.action === "permission.changed" &&
+    event.details.permissions?.every((grant) => {
+      return grant.action === "allow";
+    })
+  );
+}
+
+export function useAuditEventPresentation(event: AuditEvent) {
   const { t } = useTranslation();
   const resource = useAuditResourceLine(event);
-  const metadata = useLoadable(auditConnectorMetadata$);
-  const connector =
-    metadata.state === "hasData" && event.connectorSlug
-      ? metadata.data.get(event.connectorSlug)
-      : undefined;
+  const connector = useAuditConnector(event);
   const heading = auditEventHeading(event);
-  const permissions = event.details.permissions?.length
-    ? event.details.permissions
-    : event.details.permission
-      ? [
-          {
-            permission: event.details.permission,
-            action: null,
-            expiresAt: undefined,
-          },
-        ]
-      : [];
-  const permissionItems = permissions.map((grant) => {
-    const description = connector?.permissions
+  const snapshot = event.details.displayName?.trim();
+  if (event.type === "remote_device") {
+    const title = deviceLabel(event, snapshot || resource.primary);
+    return { title, heading, resource, context: null, grants: null };
+  }
+  const provider = connector?.label || resource.primary;
+  const descriptions = event.details.permissions?.map((grant) => {
+    const label = connector?.permissions
       .find((item) => {
         return item.name === grant.permission;
       })
       ?.description?.trim();
-    const action =
-      grant.action === "allow"
-        ? t(($) => {
-            return $.auditHistory.summary.permissionAllowed;
-          })
-        : grant.action === "deny"
-          ? t(($) => {
-              return $.auditHistory.summary.permissionDenied;
-            })
-          : grant.action === "default"
-            ? t(($) => {
-                return $.auditHistory.summary.permissionDefault;
-              })
-            : heading;
-    const expiry = grant.expiresAt
-      ? t(
-          ($) => {
-            return $.auditHistory.detail.expiresAt;
-          },
-          { date: formatters.fullDateTime.format(new Date(grant.expiresAt)) },
-        )
-      : grant.expiresAt === null && grant.action === "allow"
-        ? t(($) => {
-            return $.authorization.permission.durationOptions.always;
-          })
-        : null;
-    return {
-      name: grant.permission,
-      title: description || grant.permission,
-      subtitle: [
-        action,
-        expiry,
-        resource.secondary,
-        resource.deleted
-          ? t(($) => {
-              return $.auditHistory.deletedMarker;
-            })
-          : null,
-      ]
-        .filter(Boolean)
-        .join(" · "),
-    };
+    return label && label !== grant.permission
+      ? label.replace(/^Cloudflare API token group: /u, "")
+      : null;
   });
-  const snapshot = event.details.displayName?.trim();
+  const grants = event.details.permissions;
+  if (grants?.length && isGrant(event)) {
+    return {
+      title:
+        grants.length === 1
+          ? descriptions?.[0] || snapshot || provider
+          : provider,
+      heading:
+        grants.length === 1
+          ? t(($) => {
+              return $.auditHistory.eventTitles.permissionGranted;
+            })
+          : t(
+              ($) => {
+                return $.auditHistory.eventTitles.permissionsGranted;
+              },
+              { total: grants.length },
+            ),
+      resource,
+      context: provider,
+      grants: grants.map((grant, index) => {
+        return { ...grant, label: descriptions?.[index] || grant.permission };
+      }),
+    };
+  }
   const title =
-    permissionItems.length > 0
-      ? permissionItems
-          .map((item) => {
-            return item.title;
-          })
-          .join(" · ")
-      : event.action.startsWith("account.") ||
-          event.action.startsWith("connection.")
-        ? snapshot || resource.primary
-        : event.details.operation || resource.primary;
-  const subtitle =
-    permissionItems.length > 0
-      ? permissionItems
-          .map((item) => {
-            return item.subtitle;
-          })
-          .join(" · ")
-      : [
-          heading,
-          resource.kindLabel,
-          event.details.expiresAt
-            ? t(
-                ($) => {
-                  return $.auditHistory.detail.expiresAt;
-                },
-                {
-                  date: formatters.fullDateTime.format(
-                    new Date(event.details.expiresAt),
-                  ),
-                },
-              )
-            : null,
-          resource.deleted
-            ? t(($) => {
-                return $.auditHistory.deletedMarker;
-              })
-            : null,
-        ]
-          .filter(Boolean)
-          .join(" · ");
-  return { title, subtitle, permissionItems, resource, heading };
+    descriptions?.filter(Boolean).join(" · ") || snapshot || provider;
+  return {
+    title,
+    heading,
+    resource,
+    context: title === provider ? null : provider,
+    grants: null,
+  };
 }
 
 export function AuditEventRow({
@@ -140,7 +98,7 @@ export function AuditEventRow({
   readonly onSelect: (eventId: string, trigger: HTMLElement) => void;
 }) {
   const { t } = useTranslation();
-  const summary = useAuditEventPresentation(event, formatters);
+  const summary = useAuditEventPresentation(event);
   return (
     <button
       type="button"
@@ -158,53 +116,23 @@ export function AuditEventRow({
         onSelect(event.id, clickEvent.currentTarget);
       }}
       className={cn(
-        "flex w-full items-center gap-3 border-t border-divider/40 px-4 py-2 text-left transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        "flex w-full items-center gap-3 border-t border-divider/40 px-4 py-3 text-left first:border-t-0 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
         selected ? "bg-state-selected" : "hover:bg-state-hover",
       )}
     >
       <AuditResourceIcon event={event} />
-      <span className="min-w-0 flex-1">
-        {summary.permissionItems.length > 0 ? (
-          summary.permissionItems.map((permission) => {
-            return (
-              <span key={permission.name} className="block not-first:mt-1.5">
-                <span className="flex flex-wrap items-baseline gap-x-2">
-                  <span
-                    className={cn(
-                      "min-w-0 max-w-full break-words text-[13px] font-medium text-foreground",
-                      permission.title === permission.name &&
-                        "break-all font-mono",
-                    )}
-                  >
-                    {permission.title}
-                  </span>
-                  {permission.title !== permission.name && (
-                    <code className="break-all text-[11px] text-muted-foreground">
-                      {permission.name}
-                    </code>
-                  )}
-                </span>
-                <span
-                  className="mt-0.5 block truncate text-xs text-muted-foreground"
-                  title={permission.subtitle}
-                >
-                  {permission.subtitle}
-                </span>
-              </span>
-            );
-          })
+      <span className="min-w-0 flex-1 truncate text-sm">
+        {summary.grants ? (
+          <>
+            {summary.context} ·{" "}
+            <span className="font-medium">{summary.heading}</span>
+            {summary.title !== summary.context && <> · {summary.title}</>}
+          </>
         ) : (
-          <span className="block truncate text-[13px] font-medium text-foreground">
-            {summary.title}
-          </span>
-        )}
-        {summary.permissionItems.length === 0 && (
-          <span
-            className="mt-0.5 block truncate text-xs text-muted-foreground"
-            title={summary.subtitle}
-          >
-            {summary.subtitle}
-          </span>
+          <>
+            {summary.heading} · {summary.context && <>{summary.context} · </>}
+            <span className="font-medium">{summary.title}</span>
+          </>
         )}
       </span>
       <span className="flex shrink-0 flex-col items-end gap-1">
@@ -219,6 +147,10 @@ export function AuditEventRow({
           {formatters.timeWithSeconds.format(new Date(event.occurredAt))}
         </time>
       </span>
+      <ChevronRight
+        aria-hidden="true"
+        className="size-4 shrink-0 text-muted-foreground"
+      />
     </button>
   );
 }

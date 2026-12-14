@@ -64,6 +64,7 @@ async function readDirectory(inspect?: string) {
       accessExpiresAt,
       services,
       unifiedAccess,
+      batchAccess,
       managed,
       sharedWithMe,
       sharing,
@@ -83,6 +84,7 @@ async function readDirectory(inspect?: string) {
       accessAllowed,
       accessExpiresAt,
       services,
+      ...(batchAccess ? { batchAccess } : {}),
       ...(unifiedAccess ? { unifiedAccess } : {}),
       ...(managed ? { managed } : {}),
       ...(sharedWithMe ? { sharedWithMe } : {}),
@@ -335,7 +337,7 @@ export function createRemoteCommand(): Command {
           console.log(`${device.kind}: ${describeConnection(device)}`);
         }
         console.log(
-          "Use --connection-id with `okou remote exec`, `okou remote upload`, `okou remote download`, or `okou remote pipe` (Desktop/Node). Request access with `okou remote request-access`. For unifiedAccess Macs request once without --service. For per-service connections add --service exec for commands and rsync transfers (also fs on managed nodes) or --service forward for pipe. Use okou remote resources with --service resources approval for a machine snapshot.",
+          "Use --connection-id with `okou remote exec`, `okou remote upload`, `okou remote download`, or `okou remote pipe` (Desktop/Node). Request access with `okou remote request-access`. For batchAccess Macs omit --service to request all services together or select one with --service. For unifiedAccess omit --service. For per-service connections add --service exec for commands and rsync transfers (also fs on managed nodes) or --service forward for pipe. Use okou remote resources with --service resources approval for a machine snapshot.",
         );
       }),
     );
@@ -507,20 +509,26 @@ export function createRemoteCommand(): Command {
             );
           }
           if (device.services) {
-            if (!device.unifiedAccess && !action.service) {
+            if (
+              !device.unifiedAccess &&
+              !device.batchAccess &&
+              !action.service
+            ) {
               throw new Error(
                 "Choose --service exec, fs, forward, resources or desktop. Check supported services with okou remote show.",
               );
             }
-            const policy = device.services.find((item) => {
-              return (
-                (device.unifiedAccess && !action.service) ||
-                item.service === action.service
-              );
+            const requested = device.services.filter((item) => {
+              return !action.service || item.service === action.service;
             });
-            if (!policy || policy.action === "deny") {
+            if (
+              !requested.length ||
+              requested.some((item) => {
+                return item.action === "deny";
+              })
+            ) {
               throw new Error(
-                "This service is unavailable or denied. Change your service permissions in Remote access.",
+                "A requested service is unavailable or denied. Use --service for an available service or review Remote access.",
               );
             }
           } else if (action.service) {

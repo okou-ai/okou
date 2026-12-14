@@ -16,9 +16,8 @@ import {
   ChevronRight,
   CircleAlert,
   ClipboardList,
-  LockKeyhole,
   RefreshCw,
-  Search,
+  SlidersHorizontal,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
@@ -46,7 +45,6 @@ import {
   setAuditRunFilter$,
   type AuditPageData,
 } from "../../signals/audit-page/audit-page-signals.ts";
-import { org$ } from "../../signals/org.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { remoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
@@ -54,63 +52,21 @@ import { PageScrollArea } from "../components/page-scroll-area.tsx";
 import { Link } from "../router/link.tsx";
 import { AuditEventDetailPanel } from "./audit-event-detail.tsx";
 import { PageLayout } from "../okou-page/sidebar-layout.tsx";
-import { AuditJourneyView } from "./audit-journey-view.tsx";
 import { AuditPaginationFooter, runAuditCommand } from "./audit-shared.tsx";
 import { AuditResourceView } from "./audit-resource-view.tsx";
 import { AuditToolbar } from "./audit-toolbar.tsx";
 
 const SKELETON_ROWS = [0, 1, 2, 3, 4, 5] as const;
 
-function ScopeIndicator({ orgName }: { readonly orgName: string | undefined }) {
+function AuditPageHeader() {
   const { t } = useTranslation();
   return (
-    <div className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-      <LockKeyhole className="size-3.5 shrink-0" aria-hidden="true" />
-      {orgName ? (
-        <span>
-          {t(
-            ($) => {
-              return $.auditHistory.scope.inWorkspace;
-            },
-            { workspace: orgName },
-          )}
-        </span>
-      ) : (
-        <span>
-          {t(($) => {
-            return $.auditHistory.scope.currentWorkspace;
-          })}
-        </span>
-      )}
-    </div>
-  );
-}
-
-function AuditPageHeader({
-  orgName,
-}: {
-  readonly orgName: string | undefined;
-}) {
-  const { t } = useTranslation();
-  return (
-    <header className="shrink-0 bg-transparent px-4 pb-0 pt-4 sm:px-6 md:pt-10">
-      <div className="mx-auto flex w-full max-w-[1000px] items-start justify-between gap-4">
-        <div className="min-w-0">
-          <h1 className="hidden text-lg font-semibold tracking-tight text-foreground md:block">
-            {t(($) => {
-              return $.auditHistory.title;
-            })}
-          </h1>
-          <p className="text-sm text-muted-foreground md:mt-0.5">
-            {t(($) => {
-              return $.auditHistory.description;
-            })}
-          </p>
-        </div>
-        <div className="hidden shrink-0 pt-1 md:block">
-          <ScopeIndicator orgName={orgName} />
-        </div>
-      </div>
+    <header className="hidden shrink-0 px-6 pt-10 md:block">
+      <h1 className="mx-auto max-w-[1000px] text-lg font-semibold tracking-tight text-foreground">
+        {t(($) => {
+          return $.auditHistory.title;
+        })}
+      </h1>
     </header>
   );
 }
@@ -129,7 +85,7 @@ function AuditStateMessageBody({
     kind === "error"
       ? CircleAlert
       : kind === "no-results"
-        ? Search
+        ? SlidersHorizontal
         : ClipboardList;
   const title =
     kind === "error"
@@ -149,9 +105,7 @@ function AuditStateMessageBody({
           return $.auditHistory.states.errorDescription;
         })
       : kind === "no-results"
-        ? t(($) => {
-            return $.auditHistory.states.noResultsDescription;
-          })
+        ? null
         : t(($) => {
             return $.auditHistory.states.emptyDescription;
           });
@@ -165,7 +119,9 @@ function AuditStateMessageBody({
         <Icon className="size-6" />
       </span>
       <h2 className="text-sm font-medium text-foreground">{title}</h2>
-      <p className="max-w-72 text-sm text-muted-foreground">{description}</p>
+      {description && (
+        <p className="max-w-72 text-sm text-muted-foreground">{description}</p>
+      )}
       {kind === "error" ? (
         <Button
           type="button"
@@ -207,12 +163,10 @@ function AuditStateMessageBody({
 
 function AuditStateSurface({
   kind,
-  zoneLabel,
   onRetry,
   onClearFilters,
 }: {
   readonly kind: "loading" | "error" | "empty" | "no-results";
-  readonly zoneLabel: string;
   readonly onRetry: () => void;
   readonly onClearFilters: () => void;
 }) {
@@ -234,7 +188,6 @@ function AuditStateSurface({
                 return $.auditHistory.title;
               })}
         </span>
-        <span>{zoneLabel}</span>
       </div>
 
       {kind === "loading" ? (
@@ -248,7 +201,6 @@ function AuditStateSurface({
                 <Skeleton className="size-8 rounded-lg" />
                 <div className="flex-1 space-y-2">
                   <Skeleton className="h-3 w-48" />
-                  <Skeleton className="h-3 w-32" />
                 </div>
                 <Skeleton className="h-3 w-16" />
               </div>
@@ -293,38 +245,27 @@ function AuditStateSurface({
 
 function AuditPageBody({
   pageData,
-  resourceMode,
   isError,
-  isLoading,
   filtered,
   selectedEventId,
   formatters,
   onSelectEvent,
   onRetry,
   onClearFilters,
-  onPrevious,
-  onNext,
-  onPageSizeChange,
 }: {
   readonly pageData: AuditPageData | null;
-  readonly resourceMode: boolean;
   readonly isError: boolean;
-  readonly isLoading: boolean;
   readonly filtered: boolean;
   readonly selectedEventId: string | null;
   readonly formatters: AuditFormatters;
   readonly onSelectEvent: (eventId: string, trigger: HTMLElement) => void;
   readonly onRetry: () => void;
   readonly onClearFilters: () => void;
-  readonly onPrevious: () => void;
-  readonly onNext: (cursor: string) => void;
-  readonly onPageSizeChange: (size: AuditPageSize) => void;
 }) {
   if (isError) {
     return (
       <AuditStateSurface
         kind="error"
-        zoneLabel={formatters.zoneLabel}
         onRetry={onRetry}
         onClearFilters={onClearFilters}
       />
@@ -334,7 +275,6 @@ function AuditPageBody({
     return (
       <AuditStateSurface
         kind="loading"
-        zoneLabel={formatters.zoneLabel}
         onRetry={onRetry}
         onClearFilters={onClearFilters}
       />
@@ -345,46 +285,23 @@ function AuditPageBody({
     return (
       <AuditStateSurface
         kind={filtered || pageData.pageIndex > 0 ? "no-results" : "empty"}
-        zoneLabel={formatters.zoneLabel}
         onRetry={onRetry}
         onClearFilters={onClearFilters}
       />
     );
   }
 
-  if (resourceMode) {
-    return (
-      <AuditResourceView
-        events={pageData.events}
-        formatters={formatters}
-        activeRowId={selectedEventId}
-        pageIndex={pageData.pageIndex}
-        limit={pageData.limit}
-        hasNext={pageData.nextCursor !== null}
-        loading={isLoading}
-        onSelectEvent={onSelectEvent}
-        onPrevious={onPrevious}
-        onNext={() => {
-          if (pageData.nextCursor !== null) {
-            onNext(pageData.nextCursor);
-          }
-        }}
-        onPageSizeChange={onPageSizeChange}
-      />
-    );
-  }
-
   return (
-    <AuditJourneyView
+    <AuditResourceView
       events={pageData.events}
       formatters={formatters}
-      selectedEventId={selectedEventId}
+      activeRowId={selectedEventId}
       onSelectEvent={onSelectEvent}
     />
   );
 }
 
-function PinnedJourneyPagination({
+function PinnedPagination({
   pageData,
   loading,
   onPrevious,
@@ -428,7 +345,6 @@ export function AuditHistoryPage() {
   const selectedEventId = useGet(auditSelectedEventId$);
   const observedResources = useGet(auditObservedResources$);
   const devicesLoadable = useLastLoadable(remoteDeviceDirectory$);
-  const org = useLastResolved(org$);
   const browserFormatters = useGet(browserAuditFormatters$);
   const displayFormatters = useLastResolved(displayAuditFormatters$);
   const formatters = displayFormatters ?? browserFormatters;
@@ -453,7 +369,6 @@ export function AuditHistoryPage() {
   const isError = settledLoadable.state === "hasError" && !isLoading;
   const pageData =
     settledLoadable.state === "hasData" ? settledLoadable.data : null;
-  const resourceMode = filters.type !== "all";
   const selectedEvent = !isError
     ? (pageData?.events.find((item) => {
         return item.id === selectedEventId;
@@ -464,11 +379,8 @@ export function AuditHistoryPage() {
     runAuditCommand(setRunFilter(runId, pageSignal));
   };
 
-  const showPinnedJourneyPagination =
-    !resourceMode &&
-    !isError &&
-    pageData !== null &&
-    pageData.events.length > 0;
+  const showPinnedPagination =
+    !isError && pageData !== null && pageData.events.length > 0;
 
   return (
     <PageLayout
@@ -486,7 +398,7 @@ export function AuditHistoryPage() {
       }}
     >
       <div className="flex min-h-0 flex-1 flex-col">
-        <AuditPageHeader orgName={org?.name} />
+        <AuditPageHeader />
 
         <main className="flex min-h-0 flex-1 flex-col">
           <AuditToolbar
@@ -498,7 +410,7 @@ export function AuditHistoryPage() {
             testId="audit-scroll-viewport"
             busy={isLoading}
             className={
-              showPinnedJourneyPagination
+              showPinnedPagination
                 ? "px-4 pb-5 pt-5 sm:px-6 md:pt-6"
                 : "px-4 pb-safe-or-8 pt-5 sm:px-6 md:pt-6"
             }
@@ -506,9 +418,7 @@ export function AuditHistoryPage() {
             <div className="mx-auto w-full min-w-0 max-w-[1000px]">
               <AuditPageBody
                 pageData={pageData}
-                resourceMode={resourceMode}
                 isError={isError}
-                isLoading={isLoading}
                 filtered={hasActiveAuditFilters(filters)}
                 selectedEventId={selectedEventId}
                 formatters={formatters}
@@ -519,20 +429,11 @@ export function AuditHistoryPage() {
                 onClearFilters={() => {
                   runAuditCommand(clearFilters(pageSignal));
                 }}
-                onPrevious={() => {
-                  runAuditCommand(previousPage(pageSignal));
-                }}
-                onNext={(cursor) => {
-                  runAuditCommand(nextPage(cursor, pageSignal));
-                }}
-                onPageSizeChange={(size) => {
-                  runAuditCommand(setPageSize(size, pageSignal));
-                }}
               />
             </div>
           </PageScrollArea>
-          {showPinnedJourneyPagination && (
-            <PinnedJourneyPagination
+          {showPinnedPagination && (
+            <PinnedPagination
               pageData={pageData}
               loading={isLoading}
               onPrevious={() => {
@@ -547,10 +448,6 @@ export function AuditHistoryPage() {
             />
           )}
         </main>
-
-        <div className="shrink-0 border-t border-divider/50 px-4 py-2.5 md:hidden">
-          <ScopeIndicator orgName={org?.name} />
-        </div>
       </div>
     </PageLayout>
   );

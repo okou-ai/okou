@@ -856,6 +856,9 @@
       "deviceCreated": "Dispositivo añadido",
       "deviceDeleted": "Dispositivo eliminado",
       "deviceRenamed": "Dispositivo renombrado",
+      "nodeAdded": "Nodo añadido",
+      "nodeRemoved": "Nodo eliminado",
+      "nodeShared": "Nodo compartido",
       "operationCompleted": "Operación remota completada",
       "permissionChanged": "Permiso actualizado",
       "requestCompleted": "Solicitud de conector completada",
@@ -873,12 +876,10 @@
       "vnc": "VNC"
     },
     "dates": {
-      "dayWithZone": "{{day}} · {{zone}}",
       "today": "Hoy, {{date}}",
       "yesterday": "Ayer, {{date}}"
     },
     "deletedMarker": "Eliminado",
-    "description": "Revisa la actividad de tus conectores y dispositivos remotos.",
     "detail": {
       "access": "Acceso",
       "accessAllowed": "Permitido",
@@ -888,9 +889,9 @@
       "authMethod": "Método de autenticación",
       "changedFields": "Campos modificados",
       "close": "Cerrar detalles del evento",
-      "connectionSubtitle": "Conexión {{kind}}",
       "conversation": "Conversación",
       "copyEventId": "Copiar ID del evento",
+      "copyRequestId": "Copiar ID de solicitud",
       "copyRunId": "Copiar ID de ejecución",
       "copySessionId": "Copiar ID de sesión",
       "eventId": "ID del evento",
@@ -904,11 +905,13 @@
       "permissions": "Permisos",
       "reason": "Motivo",
       "request": "Solicitud",
+      "requestId": "ID de solicitud",
       "resource": "Recurso",
       "run": "Ejecución",
       "scopeNotice": "Solo se muestra tu actividad en este espacio de trabajo.",
       "sessionId": "ID de sesión",
-      "status": "Estado"
+      "status": "Estado",
+      "technicalDetails": "Detalles técnicos"
     },
     "eventTitles": {
       "accountAccessAllowed": "Acceso a la cuenta permitido",
@@ -919,6 +922,8 @@
       "deviceAccessRevoked": "Acceso al dispositivo revocado",
       "operationBlocked": "Operación remota bloqueada",
       "operationFailed": "Error en la operación remota",
+      "permissionGranted": "Permiso concedido",
+      "permissionsGranted": "{{total}} permisos concedidos",
       "requestBlocked": "Solicitud de conector bloqueada",
       "requestFailed": "Error en la solicitud de conector"
     },
@@ -934,24 +939,15 @@
       "allResults": "Todos los resultados",
       "anyTime": "Cualquier fecha",
       "clearRunFilter": "Quitar filtro de ejecución",
-      "clearSearch": "Borrar búsqueda",
       "clearThreadFilter": "Quitar filtro de conversación",
       "deletedResourceOption": "{{name}} (Eliminado)",
       "refresh": "Actualizar historial",
       "runChip": "Ejecución {{id}}",
-      "searchAriaLabel": "Buscar en el historial de auditoría",
-      "searchPlaceholder": "Buscar recursos, eventos o IDs",
+      "showFilters": "Filtros",
       "threadChip": "Conversación {{id}}",
       "typeAriaLabel": "Tipo de auditoría"
     },
     "inspectEventAriaLabel": "{{event}} en {{resource}}",
-    "journey": {
-      "backgroundRun": "Ejecución {{id}}",
-      "otherChanges": "Otros cambios",
-      "recordsOnPage_one": "{{count}} registro en esta página",
-      "recordsOnPage_many": "",
-      "recordsOnPage_other": "{{count}} registros en esta página"
-    },
     "outcomes": {
       "denied": "Denegado",
       "failure": "Fallido",
@@ -970,15 +966,6 @@
       "default": "predeterminado",
       "deny": "denegar"
     },
-    "scope": {
-      "currentWorkspace": "Tu actividad en este espacio de trabajo",
-      "inWorkspace": "Tu actividad en {{workspace}}"
-    },
-    "scopeBadges": {
-      "connector": "Conector",
-      "mixed": "Conector + dispositivo remoto",
-      "remoteDevice": "Dispositivo remoto"
-    },
     "states": {
       "clearFilters": "Limpiar filtros",
       "emptyDescription": "La actividad de tus conectores y dispositivos remotos aparecerá aquí.",
@@ -989,15 +976,9 @@
       "errorTitle": "No se pudo cargar la actividad",
       "loadingFooter": "Cargando actividad…",
       "loadingHeader": "Tu actividad",
-      "noResultsDescription": "Prueba con otra búsqueda o limpia tus filtros.",
       "noResultsTitle": "No hay actividad coincidente",
       "tryAgain": "Reintentar",
       "viewConnectors": "Ver conectores"
-    },
-    "summary": {
-      "permissionAllowed": "Permiso concedido",
-      "permissionDefault": "Acceso predeterminado restablecido",
-      "permissionDenied": "Permiso denegado"
     },
     "tabs": {
       "all": "Toda la actividad",
@@ -1010,7 +991,7 @@
       "last30Days": "Últimos 30 días",
       "last7Days": "Últimos 7 días"
     },
-    "title": "Historial de auditoría"
+    "title": "Historial de actividad"
   },
   "auth": {
     "documentTitles": {
@@ -5193,6 +5174,7 @@
     "back": "Back",
     "clearLocalFolder": "Quitar carpeta",
     "close": "Close",
+    "cloud": "Nube",
     "collapse": "Contraer",
     "confirmDeleteThreads": "Permanently delete",
     "create": "Create Project",
@@ -5226,8 +5208,9 @@
     "moveTitle": "Move chat",
     "moveTo": "Mover a {{name}}",
     "name": "Project name",
-    "new": "New Project",
-    "noMatches": "No projects found",
+    "new": "Nuevo proyecto",
+    "noMatches": "No se encontraron proyectos",
+    "noProject": "Sin proyecto",
     "openExistingProject": "Abrir proyecto",
     "openHome": "Nuevo chat en {{name}}",
     "options": "Options for {{name}}",
@@ -5241,7 +5224,9 @@
     "saveError": "Could not save Project",
     "saving": "Saving…",
     "search": "Search projects…",
+    "searchLocation": "Buscar proyectos, dispositivos o carpetas",
     "selectFolder": "Seleccionar carpeta",
+    "selectProject": "Seleccionar proyecto",
     "showPath": "Mostrar ruta completa",
     "threadsChanged": "The threads in this Project have changed. Review the updated list and confirm again.",
     "toggle": "Show or hide chats in {{name}}",
@@ -5369,6 +5354,7 @@
     "empty": "Aún no hay dispositivos remotos.",
     "fair": "Regular",
     "fast": "Buena",
+    "fileAccessWarning": "Aunque desactives el acceso a archivos, los comandos pueden seguir leyendo y escribiendo archivos.",
     "find": "Buscar dispositivos",
     "ios": "iOS",
     "lastSeen": "Última conexión {{time}}",

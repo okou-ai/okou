@@ -839,6 +839,9 @@
       "deviceCreated": "Gerät hinzugefügt",
       "deviceDeleted": "Gerät gelöscht",
       "deviceRenamed": "Gerät umbenannt",
+      "nodeAdded": "Node hinzugefügt",
+      "nodeRemoved": "Node entfernt",
+      "nodeShared": "Node geteilt",
       "operationCompleted": "Remote-Vorgang abgeschlossen",
       "permissionChanged": "Berechtigung aktualisiert",
       "requestCompleted": "Konnektor-Anfrage abgeschlossen",
@@ -856,12 +859,10 @@
       "vnc": "VNC"
     },
     "dates": {
-      "dayWithZone": "{{day}} · {{zone}}",
       "today": "Heute, {{date}}",
       "yesterday": "Gestern, {{date}}"
     },
     "deletedMarker": "Gelöscht",
-    "description": "Überprüfen Sie Ihre Aktivitäten für Konnektoren und Remote-Geräte.",
     "detail": {
       "access": "Zugriff",
       "accessAllowed": "Zugelassen",
@@ -871,9 +872,9 @@
       "authMethod": "Auth-Methode",
       "changedFields": "Geänderte Felder",
       "close": "Ereignisdetails schließen",
-      "connectionSubtitle": "{{kind}}-Verbindung",
       "conversation": "Unterhaltung",
       "copyEventId": "Ereignis-ID kopieren",
+      "copyRequestId": "Anfrage-ID kopieren",
       "copyRunId": "Ausführungs-ID kopieren",
       "copySessionId": "Sitzungs-ID kopieren",
       "eventId": "Ereignis-ID",
@@ -887,11 +888,13 @@
       "permissions": "Berechtigungen",
       "reason": "Grund",
       "request": "Anfrage",
+      "requestId": "Anfrage-ID",
       "resource": "Ressource",
       "run": "Ausführung",
       "scopeNotice": "Es wird nur Ihre Aktivität in diesem Arbeitsbereich angezeigt.",
       "sessionId": "Sitzungs-ID",
-      "status": "Status"
+      "status": "Status",
+      "technicalDetails": "Technische Details"
     },
     "eventTitles": {
       "accountAccessAllowed": "Kontozugriff erlaubt",
@@ -902,6 +905,8 @@
       "deviceAccessRevoked": "Gerätezugriff widerrufen",
       "operationBlocked": "Remote-Vorgang blockiert",
       "operationFailed": "Remote-Vorgang fehlgeschlagen",
+      "permissionGranted": "Berechtigung erteilt",
+      "permissionsGranted": "{{total}} Berechtigungen erteilt",
       "requestBlocked": "Konnektor-Anfrage blockiert",
       "requestFailed": "Konnektor-Anfrage fehlgeschlagen"
     },
@@ -917,23 +922,15 @@
       "allResults": "Alle Ergebnisse",
       "anyTime": "Beliebiger Zeitraum",
       "clearRunFilter": "Ausführungsfilter entfernen",
-      "clearSearch": "Suche löschen",
       "clearThreadFilter": "Unterhaltungsfilter entfernen",
       "deletedResourceOption": "{{name}} (Gelöscht)",
       "refresh": "Verlauf aktualisieren",
       "runChip": "Ausführung {{id}}",
-      "searchAriaLabel": "Audit-Verlauf durchsuchen",
-      "searchPlaceholder": "Ressourcen, Ereignisse oder IDs suchen",
+      "showFilters": "Filter",
       "threadChip": "Unterhaltung {{id}}",
       "typeAriaLabel": "Audit-Typ"
     },
     "inspectEventAriaLabel": "{{event}} auf {{resource}}",
-    "journey": {
-      "backgroundRun": "Ausführung {{id}}",
-      "otherChanges": "Weitere Änderungen",
-      "recordsOnPage_one": "{{count}} Eintrag auf dieser Seite",
-      "recordsOnPage_other": "{{count}} Einträge auf dieser Seite"
-    },
     "outcomes": {
       "denied": "Abgelehnt",
       "failure": "Fehlgeschlagen",
@@ -952,15 +949,6 @@
       "default": "Standard",
       "deny": "ablehnen"
     },
-    "scope": {
-      "currentWorkspace": "Ihre Aktivität in diesem Arbeitsbereich",
-      "inWorkspace": "Ihre Aktivität in {{workspace}}"
-    },
-    "scopeBadges": {
-      "connector": "Konnektor",
-      "mixed": "Konnektor + Remote-Gerät",
-      "remoteDevice": "Remote-Gerät"
-    },
     "states": {
       "clearFilters": "Filter zurücksetzen",
       "emptyDescription": "Ihre Aktivitäten für Konnektoren und Remote-Geräte erscheinen hier.",
@@ -971,15 +959,9 @@
       "errorTitle": "Aktivität konnte nicht geladen werden",
       "loadingFooter": "Aktivität wird geladen…",
       "loadingHeader": "Ihre Aktivität",
-      "noResultsDescription": "Probieren Sie eine andere Suche oder setzen Sie die Filter zurück.",
       "noResultsTitle": "Keine passende Aktivität",
       "tryAgain": "Erneut versuchen",
       "viewConnectors": "Konnektoren ansehen"
-    },
-    "summary": {
-      "permissionAllowed": "Berechtigung erteilt",
-      "permissionDefault": "Standardzugriff wiederhergestellt",
-      "permissionDenied": "Berechtigung verweigert"
     },
     "tabs": {
       "all": "Alle Aktivitäten",
@@ -992,7 +974,7 @@
       "last30Days": "Letzte 30 Tage",
       "last7Days": "Letzte 7 Tage"
     },
-    "title": "Audit-Verlauf"
+    "title": "Aktivitätsverlauf"
   },
   "auth": {
     "documentTitles": {
@@ -5125,6 +5107,7 @@
     "back": "Back",
     "clearLocalFolder": "Ordner entfernen",
     "close": "Close",
+    "cloud": "Cloud",
     "collapse": "Einklappen",
     "confirmDeleteThreads": "Permanently delete",
     "create": "Create Project",
@@ -5156,8 +5139,9 @@
     "moveTitle": "Move chat",
     "moveTo": "Nach {{name}} verschieben",
     "name": "Project name",
-    "new": "New Project",
-    "noMatches": "No projects found",
+    "new": "Neues Projekt",
+    "noMatches": "Keine Projekte gefunden",
+    "noProject": "Kein Projekt",
     "openExistingProject": "Projekt öffnen",
     "openHome": "Neuer Chat in {{name}}",
     "options": "Options for {{name}}",
@@ -5171,7 +5155,9 @@
     "saveError": "Could not save Project",
     "saving": "Saving…",
     "search": "Search projects…",
+    "searchLocation": "Projekte, Geräte oder Ordner suchen",
     "selectFolder": "Ordner auswählen",
+    "selectProject": "Projekt auswählen",
     "showPath": "Vollständigen Pfad anzeigen",
     "threadsChanged": "The threads in this Project have changed. Review the updated list and confirm again.",
     "toggle": "Show or hide chats in {{name}}",
@@ -5296,6 +5282,7 @@
     "empty": "Noch keine Remote-Geräte.",
     "fair": "Mittel",
     "fast": "Gut",
+    "fileAccessWarning": "Auch bei deaktiviertem Dateizugriff können Befehle Dateien lesen und schreiben.",
     "find": "Geräte suchen",
     "ios": "iOS",
     "lastSeen": "Zuletzt gesehen {{time}}",

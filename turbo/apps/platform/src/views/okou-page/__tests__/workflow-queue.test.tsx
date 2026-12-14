@@ -1,3 +1,6 @@
+import { project, projectEditor } from "./project-editor-fixtures.ts";
+import { chatListThread } from "./chat-list-test-helpers.ts";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
@@ -94,4 +97,65 @@ test("workflow-queue-003 skipping the deployment check revokes its own event and
     return expect(screen.queryByText("Check deployment")).toBeNull();
   });
   expect(screen.getByText("Publish digest")).toBeVisible();
+});
+
+test("the compact queue disappears after the last event is skipped", async () => {
+  const target = pending("Check deployment", 2);
+  createChatRunFixtures(context).installRunChat({
+    chatEvents: [
+      promptEvent({
+        id: crypto.randomUUID(),
+        runId: crypto.randomUUID(),
+        seqId: 1,
+        text: "Start operations",
+      }),
+      target,
+    ],
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    featureSwitches: { [FeatureSwitchKey.ComposerProjectPicker]: true },
+  });
+  const toggle = await findAction("button", "1 event waiting");
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  click(toggle);
+  await expect(screen.findByText("Check deployment")).resolves.toBeVisible();
+  click(await findAction("button", "Skip automation event"));
+  await waitFor(() => {
+    expect(screen.queryByLabelText("1 event waiting")).toBeNull();
+  });
+});
+
+test("a cloud project stays visible when reviewing its pending events", async () => {
+  const launch = project("Launch");
+  const thread = chatListThread(905, "Review rollout", {
+    projectId: launch.id,
+  });
+  await projectEditor(context, [launch], {
+    chat: {
+      threadId: thread.id,
+      chatEvents: [
+        promptEvent({
+          id: crypto.randomUUID(),
+          runId: crypto.randomUUID(),
+          seqId: 1,
+          text: "Review rollout",
+        }),
+        pending("Verify release", 2),
+        pending("Send digest", 3),
+      ],
+    },
+    projectPicker: true,
+    threads: [thread],
+    path: "/chats/" + thread.id,
+  });
+  const toggle = await findAction("button", "2 events waiting");
+  click(toggle);
+  const composer = toggle.closest("[data-chat-composer]");
+  await expect(screen.findByText("Verify release")).resolves.toBeVisible();
+  expect(composer).toHaveTextContent("Launch");
+  expect(composer).toHaveTextContent("Cloud");
+  click(toggle);
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
 });

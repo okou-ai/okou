@@ -838,6 +838,9 @@
       "deviceCreated": "已新增裝置",
       "deviceDeleted": "已刪除裝置",
       "deviceRenamed": "已重新命名裝置",
+      "nodeAdded": "已新增節點",
+      "nodeRemoved": "已刪除節點",
+      "nodeShared": "已分享節點",
       "operationCompleted": "遠端操作已完成",
       "permissionChanged": "已更新操作權限",
       "requestCompleted": "連接器請求已完成",
@@ -855,12 +858,10 @@
       "vnc": "VNC"
     },
     "dates": {
-      "dayWithZone": "{{day}} · {{zone}}",
       "today": "今天，{{date}}",
       "yesterday": "昨天，{{date}}"
     },
     "deletedMarker": "已刪除",
-    "description": "檢視你的連接器與遠端裝置活動。",
     "detail": {
       "access": "存取狀態",
       "accessAllowed": "已允許",
@@ -870,9 +871,9 @@
       "authMethod": "驗證方式",
       "changedFields": "變更欄位",
       "close": "關閉事件詳情",
-      "connectionSubtitle": "{{kind}} 連線",
       "conversation": "對話",
       "copyEventId": "複製事件 ID",
+      "copyRequestId": "複製請求 ID",
       "copyRunId": "複製 Run ID",
       "copySessionId": "複製工作階段 ID",
       "eventId": "事件 ID",
@@ -886,11 +887,13 @@
       "permissions": "權限變更",
       "reason": "原因",
       "request": "請求",
+      "requestId": "請求 ID",
       "resource": "資源",
       "run": "Run",
       "scopeNotice": "僅顯示你在目前工作區中的活動。",
       "sessionId": "工作階段 ID",
-      "status": "狀態碼"
+      "status": "狀態碼",
+      "technicalDetails": "技術詳情"
     },
     "eventTitles": {
       "accountAccessAllowed": "已允許帳號存取",
@@ -901,6 +904,8 @@
       "deviceAccessRevoked": "已撤銷裝置存取",
       "operationBlocked": "遠端操作遭拒",
       "operationFailed": "遠端操作失敗",
+      "permissionGranted": "已授予權限",
+      "permissionsGranted": "已授予 {{total}} 項權限",
       "requestBlocked": "連接器請求遭拒",
       "requestFailed": "連接器請求失敗"
     },
@@ -916,23 +921,15 @@
       "allResults": "全部結果",
       "anyTime": "全部時間",
       "clearRunFilter": "清除 Run 篩選",
-      "clearSearch": "清除搜尋",
       "clearThreadFilter": "清除對話篩選",
       "deletedResourceOption": "{{name}}（已刪除）",
       "refresh": "重新整理紀錄",
       "runChip": "Run {{id}}",
-      "searchAriaLabel": "搜尋稽核紀錄",
-      "searchPlaceholder": "搜尋資源、事件或 ID",
+      "showFilters": "篩選",
       "threadChip": "對話 {{id}}",
       "typeAriaLabel": "稽核類型"
     },
     "inspectEventAriaLabel": "{{resource}} 上的{{event}}",
-    "journey": {
-      "backgroundRun": "Run {{id}}",
-      "otherChanges": "其他變更",
-      "recordsOnPage_one": "本頁 {{count}} 筆記錄",
-      "recordsOnPage_other": "本頁 {{count}} 筆記錄"
-    },
     "outcomes": {
       "denied": "已拒絕",
       "failure": "失敗",
@@ -951,15 +948,6 @@
       "default": "預設",
       "deny": "拒絕"
     },
-    "scope": {
-      "currentWorkspace": "你在目前工作區的活動",
-      "inWorkspace": "你在 {{workspace}} 的活動"
-    },
-    "scopeBadges": {
-      "connector": "連接器",
-      "mixed": "連接器 + 遠端裝置",
-      "remoteDevice": "遠端裝置"
-    },
     "states": {
       "clearFilters": "清除篩選",
       "emptyDescription": "你的連接器與遠端裝置活動將顯示於此。",
@@ -970,15 +958,9 @@
       "errorTitle": "無法載入活動",
       "loadingFooter": "正在載入活動…",
       "loadingHeader": "你的活動",
-      "noResultsDescription": "請嘗試其他搜尋字詞或清除篩選條件。",
       "noResultsTitle": "沒有符合的活動",
       "tryAgain": "重試",
       "viewConnectors": "檢視連接器"
-    },
-    "summary": {
-      "permissionAllowed": "權限已允許",
-      "permissionDefault": "已恢復預設權限",
-      "permissionDenied": "權限已拒絕"
     },
     "tabs": {
       "all": "全部活動",
@@ -991,7 +973,7 @@
       "last30Days": "過去 30 天",
       "last7Days": "過去 7 天"
     },
-    "title": "稽核紀錄"
+    "title": "活動紀錄"
   },
   "auth": {
     "documentTitles": {
@@ -5097,6 +5079,7 @@
     "back": "返回",
     "clearLocalFolder": "清除資料夾",
     "close": "Close",
+    "cloud": "雲端",
     "collapse": "收合",
     "confirmDeleteThreads": "永久刪除",
     "create": "创建 Project",
@@ -5126,8 +5109,9 @@
     "moveTitle": "移动聊天",
     "moveTo": "移至 {{name}}",
     "name": "Project 名称",
-    "new": "新建 Project",
-    "noMatches": "No projects found",
+    "new": "新增專案",
+    "noMatches": "找不到相符的專案",
+    "noProject": "不關聯專案",
     "openExistingProject": "開啟專案",
     "openHome": "在 {{name}} 中新增聊天",
     "options": "Options for {{name}}",
@@ -5141,7 +5125,9 @@
     "saveError": "无法保存 Project",
     "saving": "正在保存…",
     "search": "Search projects…",
+    "searchLocation": "搜尋專案、裝置或資料夾",
     "selectFolder": "選擇資料夾",
+    "selectProject": "選擇專案",
     "showPath": "顯示完整路徑",
     "threadsChanged": "此 Project 中的聊天已發生變化，請檢查更新後的清單並再次確認。",
     "toggle": "Show or hide chats in {{name}}",
@@ -5266,6 +5252,7 @@
     "empty": "目前沒有遠端裝置。",
     "fair": "普通",
     "fast": "順暢",
+    "fileAccessWarning": "即使關閉檔案存取，執行指令仍可讀寫檔案。",
     "find": "搜尋裝置",
     "ios": "iOS",
     "lastSeen": "上次上線 {{time}}",
