@@ -21,8 +21,6 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
-    alias(libs.plugins.ksp)
-    alias(libs.plugins.room)
     alias(libs.plugins.sentry.android)
 }
 
@@ -224,8 +222,6 @@ tasks.withType<Test>().configureEach {
         }
     }
 }
-
-room { schemaDirectory("$projectDir/schemas") }
 
 // Stable variant configuration lets compilation outputs be reused across Git revisions.
 @CacheableTask
@@ -630,10 +626,8 @@ dependencies {
         // Ably owns foreground realtime only; FCM is declared directly by this app.
         exclude(group = "com.google.firebase", module = "firebase-messaging")
     }
-    implementation(libs.room.runtime)
+    implementation(project(":core:database"))
     implementation(libs.datastore.preferences.core)
-    implementation(libs.sqlite.bundled)
-    ksp(libs.room.compiler)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.mockwebserver)

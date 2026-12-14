@@ -21,3 +21,5 @@ dependencyResolutionManagement {
 rootProject.name = "OkouAndroid"
 
 include(":app")
+
+include(":core:database")

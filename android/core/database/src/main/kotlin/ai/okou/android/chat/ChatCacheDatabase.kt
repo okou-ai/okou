@@ -18,7 +18,7 @@ import androidx.sqlite.execSQL
 
 /** Only server-confirmed cache data belongs here; drafts and credentials have other owners. */
 @Entity(tableName = "chat_scopes")
-internal data class ChatScopeRecord(
+data class ChatScopeRecord(
     @PrimaryKey val scope: String,
     val authorization: String,
     val confirmedAt: Long,
@@ -39,7 +39,7 @@ internal data class ChatScopeRecord(
             ),
         ],
 )
-internal data class ChatSnapshotRecord(
+data class ChatSnapshotRecord(
     val scope: String,
     val id: String,
     val position: Int,
@@ -60,7 +60,7 @@ internal data class ChatSnapshotRecord(
             ),
         ],
 )
-internal data class ChatEventRecord(
+data class ChatEventRecord(
     val scope: String,
     val id: String,
     val seqId: Long,
@@ -68,7 +68,7 @@ internal data class ChatEventRecord(
 )
 
 @Entity(tableName = "project_scopes")
-internal data class ProjectScopeRecord(
+data class ProjectScopeRecord(
     @PrimaryKey val scope: String,
     val authorization: String,
     val confirmedAt: Long,
@@ -90,7 +90,7 @@ internal data class ProjectScopeRecord(
             ),
         ],
 )
-internal data class ChatProjectRecord(
+data class ChatProjectRecord(
     val scope: String,
     val id: String,
     val position: Int,
@@ -111,7 +111,7 @@ internal data class ChatProjectRecord(
             ),
         ],
 )
-internal data class ProjectEventRecord(
+data class ProjectEventRecord(
     val scope: String,
     val id: String,
     val seqId: Long,
@@ -119,7 +119,7 @@ internal data class ProjectEventRecord(
 )
 
 @Entity(tableName = "history_scopes", primaryKeys = ["scope", "threadId"])
-internal data class HistoryScopeRecord(
+data class HistoryScopeRecord(
     val scope: String,
     val threadId: String,
     val authorization: String,
@@ -143,7 +143,7 @@ internal data class HistoryScopeRecord(
             ),
         ],
 )
-internal data class HistoryEventRecord(
+data class HistoryEventRecord(
     val scope: String,
     val threadId: String,
     val id: String,
@@ -152,7 +152,7 @@ internal data class HistoryEventRecord(
 )
 
 @Entity(tableName = "chat_artifact_catalogs", primaryKeys = ["scope", "threadId"])
-internal data class ChatArtifactCatalogRecord(
+data class ChatArtifactCatalogRecord(
     val scope: String,
     val threadId: String,
     val authorization: String,
@@ -173,7 +173,7 @@ internal data class ChatArtifactCatalogRecord(
             ),
         ],
 )
-internal data class ChatArtifactItemRecord(
+data class ChatArtifactItemRecord(
     val scope: String,
     val threadId: String,
     val position: Int,
@@ -184,7 +184,7 @@ internal data class ChatArtifactItemRecord(
 )
 
 @Entity(tableName = "chat_related_resources", primaryKeys = ["scope", "threadId"])
-internal data class ChatRelatedResourceRecord(
+data class ChatRelatedResourceRecord(
     val scope: String,
     val threadId: String,
     val authorization: String,
@@ -192,7 +192,7 @@ internal data class ChatRelatedResourceRecord(
 )
 
 @Dao
-internal interface ChatCacheDao {
+interface ChatCacheDao {
     @Query("SELECT * FROM chat_related_resources WHERE scope = :scope AND threadId = :threadId")
     suspend fun relatedResources(scope: String, threadId: String): ChatRelatedResourceRecord?
 
@@ -339,18 +339,18 @@ internal interface ChatCacheDao {
             AutoMigration(from = 6, to = 7),
         ],
 )
-internal abstract class ChatCacheDatabase : RoomDatabase() {
+abstract class ChatCacheDatabase : RoomDatabase() {
     abstract fun chats(): ChatCacheDao
 }
 
-internal val chatCacheMigration2To3 =
+val chatCacheMigration2To3: Migration =
     object : Migration(2, 3) {
         override fun migrate(connection: SQLiteConnection) {
             connection.execSQL("ALTER TABLE chat_scopes DROP COLUMN projectsEnabled")
         }
     }
 
-internal val chatCacheMigration3To4 =
+val chatCacheMigration3To4: Migration =
     object : Migration(3, 4) {
         override fun migrate(connection: SQLiteConnection) {
             connection.execSQL("DROP TABLE chat_agents")
