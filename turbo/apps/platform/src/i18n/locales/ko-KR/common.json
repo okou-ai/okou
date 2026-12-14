@@ -5304,6 +5304,7 @@
     "title": "원격 기기",
     "unavailable": "이 기기를 사용할 수 없습니다.",
     "usage": {
+      "browser": "브라우저",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU 사용률",
       "diskUsed": "디스크 사용량",

@@ -83,8 +83,12 @@ export function ResourceDetails({
     .filter(Boolean)
     .join(" · ");
   const { transport, country, colo } = data.link;
+  const browser = t(($) => {
+    return $.remoteDevices.usage.browser;
+  });
+  // Both location codes describe the Node side of the relay.
   const route =
-    transport === "Relay" ? [country, colo].filter(Boolean) : [transport];
+    transport === "Relay" ? [colo, country].filter(Boolean) : [transport];
   return (
     <>
       <p className="truncate text-muted-foreground" title={system}>
@@ -133,7 +137,7 @@ export function ResourceDetails({
           })}
         </h4>
         <div className="col-span-full flex items-center gap-2">
-          {["Node", ...route, "Okou"].map((hop) => {
+          {[browser, ...route, "Node"].map((hop) => {
             return (
               <span
                 key={hop}

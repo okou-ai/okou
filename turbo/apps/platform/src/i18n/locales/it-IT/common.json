@@ -5406,6 +5406,7 @@
     "title": "Dispositivi remoti",
     "unavailable": "Questo dispositivo non è disponibile.",
     "usage": {
+      "browser": "Browser",
       "cpuLabel": "CPU",
       "cpuUsage": "Utilizzo CPU",
       "diskUsed": "Disco utilizzato",

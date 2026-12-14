@@ -5304,6 +5304,7 @@
     "title": "远程设备",
     "unavailable": "此设备不可用。",
     "usage": {
+      "browser": "浏览器",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU 使用率",
       "diskUsed": "已用磁盘",

@@ -1318,8 +1318,9 @@ test("owners can inspect live resources with all agent permissions denied", asyn
     "aria-valuenow",
     "75",
   );
-  expect(details.getByText("US")).toBeInTheDocument();
-  expect(details.getByText("SEA")).toBeInTheDocument();
+  expect(details.getByText("Browser")).toAppearBefore(details.getByText("SEA"));
+  expect(details.getByText("SEA")).toAppearBefore(details.getByText("US"));
+  expect(details.getByText("US")).toAppearBefore(details.getByText("Node"));
   expect(details.getByRole("img", { name: "↑ Upload" })).toBeInTheDocument();
   expect(details.getByText("100 B/s")).toBeInTheDocument();
   expect(details.getByText("Peak 200 B/s")).toBeInTheDocument();

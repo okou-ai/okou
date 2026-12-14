@@ -5332,6 +5332,7 @@
     "title": "Remote devices",
     "unavailable": "This device is unavailable.",
     "usage": {
+      "browser": "Browser",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU usage",
       "diskUsed": "Disk used",

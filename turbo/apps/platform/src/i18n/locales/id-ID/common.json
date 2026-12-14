@@ -5304,6 +5304,7 @@
     "title": "Perangkat jarak jauh",
     "unavailable": "Perangkat ini tidak tersedia.",
     "usage": {
+      "browser": "Browser",
       "cpuLabel": "CPU",
       "cpuUsage": "Penggunaan CPU",
       "diskUsed": "Disk terpakai",

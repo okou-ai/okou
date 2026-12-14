@@ -5334,6 +5334,7 @@
     "title": "रिमोट डिवाइस",
     "unavailable": "यह डिवाइस उपलब्ध नहीं है।",
     "usage": {
+      "browser": "ब्राउज़र",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU उपयोग",
       "diskUsed": "इस्तेमाल की गई डिस्क",
