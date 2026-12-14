@@ -1,4 +1,4 @@
-import type { PeerFactory, WebRtcStage } from "./webrtc";
+import { LABEL, STUN, type Exchange, type PreparedRtc } from "./webrtc";
 
 export interface RtcSignaling {
   readonly session: string;
@@ -7,11 +7,6 @@ export interface RtcSignaling {
     receive: (data: unknown) => void,
     signal: AbortSignal,
   ): Promise<void>;
-}
-
-export interface RtcChannels {
-  readonly offer: string;
-  readonly answer: string;
 }
 
 const LIMIT = 128;
@@ -78,13 +73,6 @@ export function answerInbox(
   };
 }
 
-interface Exchange {
-  channels: RtcChannels;
-  token: string;
-  signal: AbortSignal;
-  onStage?: (stage: WebRtcStage) => void;
-  failed: () => void;
-}
 async function publish({ channels, token, signal }: Exchange, data: Frame) {
   const response = await fetch(
     `https://rest.ably.io/channels/${channels.offer}/messages`,
@@ -103,9 +91,6 @@ async function publish({ channels, token, signal }: Exchange, data: Frame) {
   if (!response.ok) throw new Error("WebRTC publish failed");
 }
 
-export const STUN = "stun:stun.cloudflare.com:3478";
-export const LABEL = "okou-node-v2";
-
 async function offerSdp(peer: RTCPeerConnection) {
   const offer = await peer.createOffer();
   await peer.setLocalDescription(offer);
@@ -117,7 +102,7 @@ async function offerSdp(peer: RTCPeerConnection) {
 export function prepareTrickle(
   realtime: RtcSignaling | undefined,
   owner: AbortSignal,
-) {
+): PreparedRtc | undefined {
   if (!realtime || !globalThis.RTCPeerConnection || owner.aborted) return;
   let peer: RTCPeerConnection;
   let channel: RTCDataChannel;
@@ -156,9 +141,7 @@ export function prepareTrickle(
   return {
     session: realtime.session,
     [Symbol.dispose]: dispose,
-    take(): ReturnType<PeerFactory> & {
-      start(exchange: Exchange): Promise<void>;
-    } {
+    take() {
       if (!available) throw new Error("WebRTC offer expired");
       available = false;
       owner.removeEventListener("abort", dispose);
@@ -204,4 +187,3 @@ export function prepareTrickle(
     },
   };
 }
-export type PreparedRtc = ReturnType<typeof prepareTrickle>;

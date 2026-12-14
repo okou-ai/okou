@@ -4,11 +4,12 @@
  * Session types and errors live in `./session`, HTTP requests in `./http`,
  * and commands in `./exec`.
  */
-import type { PreparedRtc, RtcChannels } from "./trickle";
 import {
   openWebRtcLink,
   nativePeer,
   type PeerFactory,
+  type PreparedRtc,
+  type RtcChannels,
   type WebRtcStage,
 } from "./webrtc";
 import { RelayLink, type RelayLinkOptions } from "./links";

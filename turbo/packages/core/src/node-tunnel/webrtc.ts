@@ -1,5 +1,7 @@
-import { STUN, LABEL, type RtcChannels, type PreparedRtc } from "./trickle";
 import { createTunnelMux, SocketTransport, type TunnelLink } from "./links";
+
+export const STUN = "stun:stun.cloudflare.com:3478";
+export const LABEL = "okou-node-v2";
 
 // The CLI supplies a Node implementation without installing browser globals.
 interface Peer {
@@ -65,6 +67,26 @@ export function nativePeer(): PeerFactory | undefined {
 }
 
 export type WebRtcStage = "trickle" | "offer" | "answer" | "ice" | "channel";
+
+export interface RtcChannels {
+  readonly offer: string;
+  readonly answer: string;
+}
+
+export interface Exchange {
+  channels: RtcChannels;
+  token: string;
+  signal: AbortSignal;
+  onStage?: (stage: WebRtcStage) => void;
+  failed: () => void;
+}
+
+export interface PreparedRtc extends Disposable {
+  readonly session: string;
+  take(): ReturnType<PeerFactory> & {
+    start(exchange: Exchange): Promise<void>;
+  };
+}
 
 async function signalPeer(
   peer: Peer,

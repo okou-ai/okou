@@ -1,4 +1,4 @@
-import type { PreparedRtc } from "./trickle";
+import type { PreparedRtc } from "./webrtc";
 import { openRelayTunnel, type NodeTunnelPipeGrant } from "./index";
 import type { NodeTunnelStream } from "./session";
 

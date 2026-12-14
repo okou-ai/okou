@@ -1,4 +1,4 @@
-import type { PreparedRtc } from "@okouai/core/node-tunnel/trickle";
+import type { PreparedRtc } from "@okouai/core/node-tunnel/webrtc";
 import type RFB from "@novnc/novnc";
 import {
   openBrowserService,
