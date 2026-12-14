@@ -83,10 +83,8 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         awaitText(fixture.summary.title)
         compose.onNode(hasText(fixture.summary.title) and hasClickAction()).performClick()
 
+        awaitText(fixture.summaryBody.lineSequence().first().removePrefix("1. "), partial = true)
         val preview = compose.onNodeWithTag("artifact_preview_surface")
-        waitUntilMainIdle(10_000) {
-            compose.onAllNodesWithTag("artifact_preview_surface").fetchSemanticsNodes().isNotEmpty()
-        }
         val back = PredictiveBackGesture(compose)
         val bounds = preview.getUnclippedBoundsInRoot()
         back.assertShrinks(preview)
