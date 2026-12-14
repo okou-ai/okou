@@ -292,14 +292,9 @@ internal fun ArtifactSelectionPreview(
     }
     key(selectedId) {
         val id = selectedId
-        ArtifactDocumentHost(model, wide, threads, onSource) {
+        ArtifactDocumentHost(model, wide) {
             val contentInteractive = LocalDestinationInteractive.current
-            val pendingSourceReturn =
-                model.documentReturn?.takeIf {
-                    it.fromSourceButton && !it.inOverlay && it.artifactId == id
-                }
-            val restoreSourceFocus =
-                page.restoreSourceArtifactId == id || pendingSourceReturn != null
+            val restoreSourceFocus = page.restoreSourceArtifactId == id
             val preview =
                 retainLivePageContent(
                         contentInteractive || state.preview(id) != null,
@@ -318,15 +313,13 @@ internal fun ArtifactSelectionPreview(
                     original,
                 )
             val unavailableChat =
-                model.documentReturn?.takeIf {
-                    it.chatUnavailable && !it.inOverlay && it.artifactId == id
-                }
+                model.documentReturn?.takeIf { it.chatUnavailable && it.artifactId == id }
             LaunchedWhenInteractive(unavailableChat) {
                 if (unavailableChat != null) {
                     export.onLinkCopyFeedback(
                         CopyFeedbackNotice(R.string.conversation_link_unavailable, isError = true),
                     )
-                    model.consumeDocumentChatUnavailable(id, inOverlay = false)
+                    model.consumeDocumentChatUnavailable(id)
                 }
             }
             val source =
@@ -345,7 +338,7 @@ internal fun ArtifactSelectionPreview(
             }
             val finishSourceReturn: () -> Unit = {
                 if (page.restoreSourceArtifactId == id) page.restoreSourceArtifactId = null
-                model.finishDocumentReturn(pendingSourceReturn)
+                model.clearDocumentSourceChat(id)
             }
             ArtifactLinkControls(
                 id,

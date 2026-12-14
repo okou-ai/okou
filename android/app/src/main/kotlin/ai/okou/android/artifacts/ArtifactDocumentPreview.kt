@@ -97,8 +97,6 @@ internal data class ArtifactDocumentReturn(
     val revision: ByteString? = null,
     val openingFocus: String? = null,
     val codeVisit: ConversationCodeVisit? = null,
-    val fromSourceButton: Boolean = false,
-    val inOverlay: Boolean = false,
     val chatUnavailable: Boolean = false,
 )
 
@@ -115,15 +113,13 @@ private fun ArtifactDocumentOverlay?.usesImageTransition(): Boolean =
     }
 
 /**
- * Single-level overlay host for readers, viewers and linked artifacts above one document preview.
+ * Single-level terminal overlay host for readers, viewers and linked artifacts above one document
+ * preview.
  */
 @Composable
 internal fun ArtifactDocumentHost(
     model: ArtifactCatalogModel,
     wide: Boolean,
-    threads: List<ConfirmedChat>,
-    onSource: ((ConversationLink.Chat) -> Unit)?,
-    returnOwner: ArtifactCatalogModel = model,
     root: @Composable () -> Unit,
 ) {
     val interactive = LocalDestinationInteractive.current
@@ -215,11 +211,8 @@ internal fun ArtifactDocumentHost(
                     backLabel = R.string.artifact_return_preview,
                     page = pageState,
                     saveLauncher = rememberArtifactSaveLauncher(viewer, pageState),
-                    threads = threads,
-                    onSource = onSource,
                     initiallyExpanded = entry.initiallyExpanded,
-                    returnOwner = returnOwner,
-                    inOverlay = true,
+                    allowDocumentOverlay = false,
                     onReplaceDocumentVisit = { nextVisit, expanded ->
                         model.replaceDocumentOverlayVisit(entry, nextVisit, expanded)
                     },
@@ -239,8 +232,7 @@ internal fun rememberDocumentActions(
     threads: List<ConfirmedChat>,
     onSource: ((ConversationLink.Chat) -> Unit)?,
     active: Boolean,
-    returnOwner: ArtifactCatalogModel = model,
-    inOverlay: Boolean = false,
+    allowDocumentOverlay: Boolean = true,
     onReplaceDocumentVisit: ((ArtifactPreviewVisit, Boolean) -> Boolean)? = null,
 ): ArtifactDocumentActions {
     val context = LocalContext.current
@@ -253,33 +245,19 @@ internal fun rememberDocumentActions(
     val interactive = active && LocalDestinationInteractive.current
     val latestInteractive by rememberUpdatedState(interactive)
     val latestExpanded by rememberUpdatedState(expanded)
-    val localReturn =
+    val returning =
         model.documentReturn?.takeIf {
             interactive &&
-                !it.fromSourceButton &&
-                !it.inOverlay &&
+                allowDocumentOverlay &&
                 it.artifactId == id &&
                 it.revision == revision &&
                 it.openingFocus != null
         }
-    val overlayReturn =
-        if (inOverlay && returnOwner !== model) {
-            returnOwner.documentReturn?.takeIf {
-                interactive &&
-                    !it.fromSourceButton &&
-                    it.inOverlay &&
-                    it.artifactId == id &&
-                    it.revision == revision &&
-                    it.openingFocus != null
-            }
-        } else null
-    val returning = overlayReturn ?: localReturn
-    val returningOwner = if (overlayReturn != null) returnOwner else model
     val returningCode =
         model.documentReturn
             ?.takeIf {
                 interactive &&
-                    !it.inOverlay &&
+                    allowDocumentOverlay &&
                     it.artifactId == id &&
                     it.revision == revision &&
                     it.codeVisit != null
@@ -289,11 +267,10 @@ internal fun rememberDocumentActions(
         export.onLinkCopyFeedback(CopyFeedbackNotice(message, isError = true))
     }
     val restore = returning?.openingFocus
-    val restored = { returningOwner.finishDocumentReturn(returning) }
+    val restored = { model.finishDocumentReturn(returning) }
     fun open(visit: ArtifactPreviewVisit, focus: String) {
         if (!latestInteractive) return
         if (model.openDocumentVisit(id, focus, visit, latestExpanded)) {
-            if (inOverlay) returnOwner.clearOverlayReturn()
             export.leavePreview()
         } else {
             failure(R.string.artifact_link_unavailable)
@@ -311,8 +288,10 @@ internal fun rememberDocumentActions(
         val opened =
             if (onReplaceDocumentVisit != null) {
                 onReplaceDocumentVisit(visit, latestExpanded)
-            } else {
+            } else if (allowDocumentOverlay) {
                 model.openDocumentVisit(id, focus, visit, latestExpanded)
+            } else {
+                false
             }
         if (opened) export.leavePreview() else failure(R.string.artifact_link_unavailable)
     }
@@ -325,25 +304,38 @@ internal fun rememberDocumentActions(
         }
         openArtifact(item, focus)
     }
+    val sourceAction = onSource.takeIf { allowDocumentOverlay }
     return ArtifactDocumentActions(
         ChatArtifactActions(
             open = ::artifact,
-            openPreview = ::open,
-            openInlineImage = { _, focus ->
-                if (latestInteractive && model.openDocumentImages(id, focus, latestExpanded)) {
-                    if (inOverlay) returnOwner.clearOverlayReturn()
-                    export.leavePreview()
-                }
-            },
-            openInlineVideo = { _, focus ->
-                if (
-                    latestInteractive &&
-                        model.openDocumentImages(id, focus, latestExpanded, autoPlay = true)
-                ) {
-                    if (inOverlay) returnOwner.clearOverlayReturn()
-                    export.leavePreview()
-                }
-            },
+            openPreview = (::open).takeIf { allowDocumentOverlay },
+            openInlineImage =
+                if (allowDocumentOverlay) {
+                    { _, focus ->
+                        if (
+                            latestInteractive && model.openDocumentImages(id, focus, latestExpanded)
+                        ) {
+                            export.leavePreview()
+                        }
+                    }
+                } else null,
+            openInlineVideo =
+                if (allowDocumentOverlay) {
+                    { _, focus ->
+                        if (
+                            latestInteractive &&
+                                model.openDocumentImages(
+                                    id,
+                                    focus,
+                                    latestExpanded,
+                                    autoPlay = true,
+                                )
+                        ) {
+                            export.leavePreview()
+                        }
+                    }
+                } else null,
+            canOpenInlineMedia = allowDocumentOverlay,
             restoreKey = restore,
             restored = restored,
             images = model.inlineImages,
@@ -360,12 +352,12 @@ internal fun rememberDocumentActions(
                     }
                     is ConversationLink.Chat -> {
                         if (
-                            onSource != null &&
-                                threads.any { it.id == link.threadId && it.hidden != true } &&
-                                returnOwner.openDocumentChat(id, revision, focus, inOverlay)
+                            sourceAction != null &&
+                                threads.any { it.id == link.threadId && it.hidden != true }
                         ) {
+                            model.openDocumentChat(id, revision, focus)
                             export.leavePreview()
-                            onSource(link)
+                            sourceAction(link)
                         } else failure(R.string.conversation_link_unavailable)
                     }
                     is ConversationLink.Mail ->
@@ -377,15 +369,17 @@ internal fun rememberDocumentActions(
             restored = restored,
         ),
         ConversationCodeActions(
-            open = { target, offset ->
-                if (
-                    latestInteractive &&
-                        model.openDocumentFullCode(id, target, offset, latestExpanded)
-                ) {
-                    if (inOverlay) returnOwner.clearOverlayReturn()
-                    export.leavePreview()
-                }
-            },
+            open =
+                if (allowDocumentOverlay) {
+                    { target, offset ->
+                        if (
+                            latestInteractive &&
+                                model.openDocumentFullCode(id, target, offset, latestExpanded)
+                        ) {
+                            export.leavePreview()
+                        }
+                    }
+                } else null,
             returning = returningCode,
             restored = { visit -> model.finishDocumentCodeReturn(visit) },
             feedback = export.onLinkCopyFeedback,

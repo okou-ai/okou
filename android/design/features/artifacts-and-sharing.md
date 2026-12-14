@@ -159,16 +159,17 @@ times on the first layout so they do not move the opener after Back.
 
 Browse inline images and videos together in document order, excluding
 media with an active outer link. Full Code, Mermaid diagrams, inline media
-galleries and linked artifacts open in a single overlay level; following
-another artifact link inside that overlay replaces the overlay in place
-rather than stacking deeper. Back from a reader, viewer or linked
-destination restores the opening document page, scroll position and
-keyboard focus at the opener. When a paragraph or table cell contains
-several links, focus returns to the exact link that opened the
-destination. If a linked chat, message or run is unavailable, return to
-the opening document, restore focus at the opener and report the failure
-in its Snackbar. If the opening document changes or becomes unavailable,
-close the overlay and show the updated state.
+galleries and linked artifacts open in a single terminal overlay level without
+nesting deeper or leaving for another conversation from inside the overlay;
+following another artifact link inside that overlay replaces the overlay in
+place rather than stacking deeper, while long code renders inline in full. Back
+from a reader, viewer or linked destination restores the opening document page,
+scroll position and keyboard focus at the opener. When a paragraph or table
+cell contains several links, focus returns to the exact link that opened the
+destination. If a linked chat, message or run is unavailable, return to the
+opening document, restore focus at the opener and report the failure in its
+Snackbar. If the opening document changes or becomes unavailable, close the
+overlay and show the updated state.
 
 ### Loading neighboring results
 

@@ -136,6 +136,7 @@ internal data class ChatArtifactActions(
     val openPreview: ((ArtifactPreviewVisit, String) -> Unit)? = null,
     val openInlineImage: ((String, String) -> Unit)? = null,
     val openInlineVideo: ((String, String) -> Unit)? = null,
+    val canOpenInlineMedia: Boolean = true,
 )
 
 internal val MessageArtifactCardSpacing = 8.dp
@@ -372,7 +373,11 @@ private fun RestoreMarkdownFocus(
     if (code != null && returningCode != null) {
         LaunchedEffect(returningCode, blocks) {
             val restored = blocks.codeAt(returningCode.path)
-            if (restored == null || restored.source.lineCount <= ConversationCodePreviewLines) {
+            if (
+                restored == null ||
+                    restored.source.lineCount <= ConversationCodePreviewLines ||
+                    code.reader.open == null
+            ) {
                 code.restoreReply()
             }
         }

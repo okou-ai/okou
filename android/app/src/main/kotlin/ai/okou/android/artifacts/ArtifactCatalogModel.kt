@@ -168,8 +168,6 @@ internal constructor(
     private val onCatalogDenied: () -> Unit = {},
     sharedInlineImages: InlineArtifactImages? = null,
     sharedLinkEditors: ArtifactLinkCache? = null,
-    private val onOverlayDocumentReconciled: ((String, ByteString?, Boolean, Boolean) -> Unit)? =
-        null,
     private val sessionFailure: (Exception) -> Unit,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(ArtifactCatalogState())
@@ -476,7 +474,7 @@ internal constructor(
         }
         clearSaveConfirmation()
         documentOverlay = null
-        if (documentReturn?.let { it.inOverlay || it.artifactId != id } == true) {
+        if (documentReturn?.artifactId != id) {
             documentReturn = null
         }
         if (id == null || previewVisit == null) cancelPreviewReads()
@@ -577,7 +575,6 @@ internal constructor(
                 service,
                 sharedInlineImages = inlineImages,
                 sharedLinkEditors = linkEditors,
-                onOverlayDocumentReconciled = ::reconcileOverlayReturn,
                 sessionFailure = sessionFailure,
             )
             .apply { showArtifactVisit(visit) }
@@ -650,7 +647,6 @@ internal constructor(
         initiallyExpanded: Boolean = false,
     ): Boolean {
         if (documentOverlay !== current) return false
-        if (documentReturn?.inOverlay == true) documentReturn = null
         documentOverlay =
             ArtifactDocumentOverlay.Visit(
                 openerArtifactId = current.openerArtifactId,
@@ -712,97 +708,70 @@ internal constructor(
             }
     }
 
-    internal fun openDocumentChat(
-        id: String,
-        revision: ByteString,
-        focus: String,
-        inOverlay: Boolean = false,
-    ): Boolean {
-        if (inOverlay && documentOverlay !is ArtifactDocumentOverlay.Visit) return false
+    internal fun openDocumentChat(id: String, revision: ByteString, focus: String) {
         documentReturn =
             ArtifactDocumentReturn(
                 artifactId = id,
                 revision = revision,
                 openingFocus = focus,
-                inOverlay = inOverlay,
-            )
-        return true
-    }
-
-    internal fun openDocumentSourceChat(id: String, inOverlay: Boolean = false) {
-        if (inOverlay && documentOverlay !is ArtifactDocumentOverlay.Visit) return
-        documentReturn =
-            ArtifactDocumentReturn(
-                artifactId = id,
-                fromSourceButton = true,
-                inOverlay = inOverlay,
             )
     }
 
-    internal fun reportDocumentChatUnavailable(): Boolean {
-        val current = documentReturn ?: return false
-        if (current.inOverlay && documentOverlay !is ArtifactDocumentOverlay.Visit) return false
-        documentReturn = current.copy(chatUnavailable = true)
-        return true
+    internal fun openDocumentSourceChat(id: String) {
+        documentReturn = ArtifactDocumentReturn(artifactId = id)
     }
 
-    internal fun consumeDocumentChatUnavailable(artifactId: String, inOverlay: Boolean) {
+    internal fun clearDocumentSourceChat(artifactId: String) {
         val current = documentReturn ?: return
         if (
-            current.chatUnavailable &&
-                current.inOverlay == inOverlay &&
-                current.artifactId == artifactId
-        ) {
-            documentReturn =
-                if (
-                    current.openingFocus != null ||
-                        current.codeVisit != null ||
-                        current.fromSourceButton
-                )
-                    current.copy(chatUnavailable = false)
-                else null
-        }
-    }
-
-    internal fun clearOverlayReturn(otherThanArtifactId: String? = null) {
-        val current = documentReturn ?: return
-        if (
-            current.inOverlay &&
-                (otherThanArtifactId == null || current.artifactId != otherThanArtifactId)
+            current.artifactId == artifactId &&
+                current.openingFocus == null &&
+                current.codeVisit == null &&
+                !current.chatUnavailable
         ) {
             documentReturn = null
         }
     }
 
-    internal fun hasPendingDocumentReturn(artifactId: String, inOverlay: Boolean): Boolean =
+    internal fun reportDocumentChatUnavailable(): Boolean {
+        val current = documentReturn ?: return false
+        documentReturn = current.copy(chatUnavailable = true)
+        return true
+    }
+
+    internal fun consumeDocumentChatUnavailable(artifactId: String) {
+        val current = documentReturn ?: return
+        if (current.chatUnavailable && current.artifactId == artifactId) {
+            documentReturn =
+                if (current.openingFocus != null || current.codeVisit != null)
+                    current.copy(chatUnavailable = false)
+                else null
+        }
+    }
+
+    internal fun hasPendingDocumentReturn(artifactId: String): Boolean =
         documentReturn?.let {
-            !it.fromSourceButton &&
-                it.inOverlay == inOverlay &&
-                it.artifactId == artifactId &&
-                (it.openingFocus != null || it.codeVisit != null)
+            it.artifactId == artifactId && (it.openingFocus != null || it.codeVisit != null)
         } == true
 
     internal fun finishDocumentReturn(returning: ArtifactDocumentReturn?) {
         if (returning == null) return
         val current = documentReturn ?: return
         if (
-            current.inOverlay == returning.inOverlay &&
-                current.artifactId == returning.artifactId &&
+            current.artifactId == returning.artifactId &&
                 current.revision == returning.revision &&
                 current.openingFocus == returning.openingFocus &&
-                current.codeVisit == returning.codeVisit &&
-                current.fromSourceButton == returning.fromSourceButton
+                current.codeVisit == returning.codeVisit
         ) {
             documentReturn =
-                if (current.chatUnavailable)
-                    current.copy(openingFocus = null, codeVisit = null, fromSourceButton = false)
+                if (current.chatUnavailable) current.copy(openingFocus = null, codeVisit = null)
                 else null
         }
     }
 
     internal fun finishDocumentCodeReturn(visit: ConversationCodeVisit) {
         val current = documentReturn ?: return
-        if (!current.inOverlay && current.codeVisit == visit) {
+        if (current.codeVisit == visit) {
             documentReturn = if (current.chatUnavailable) current.copy(codeVisit = null) else null
         }
     }
@@ -820,31 +789,10 @@ internal constructor(
                 (unavailable || (hasContent && overlay.openerRevision != markdownRevision))
         ) {
             documentOverlay = null
-            if (documentReturn?.inOverlay == true) documentReturn = null
         }
         val pending = documentReturn
         if (
             pending != null &&
-                !pending.inOverlay &&
-                pending.artifactId == artifactId &&
-                (unavailable ||
-                    (pending.revision != null &&
-                        hasContent &&
-                        pending.revision != markdownRevision))
-        ) {
-            documentReturn = null
-        }
-    }
-
-    private fun reconcileOverlayReturn(
-        artifactId: String,
-        markdownRevision: ByteString?,
-        hasContent: Boolean,
-        unavailable: Boolean,
-    ) {
-        val pending = documentReturn ?: return
-        if (
-            pending.inOverlay &&
                 pending.artifactId == artifactId &&
                 (unavailable ||
                     (pending.revision != null &&
@@ -858,10 +806,7 @@ internal constructor(
     private fun invalidateDocuments(ids: Set<String>) {
         if (ids.isEmpty()) return
         inlineImages.invalidate(ids.mapTo(mutableSetOf(), ::artifactDocumentImageScope))
-        if (documentOverlay?.openerArtifactId in ids) {
-            documentOverlay = null
-            if (documentReturn?.inOverlay == true) documentReturn = null
-        }
+        if (documentOverlay?.openerArtifactId in ids) documentOverlay = null
         if (documentReturn?.artifactId in ids) documentReturn = null
     }
 
@@ -2283,7 +2228,6 @@ internal constructor(
             inlineImages.invalidate(setOf(artifactDocumentImageScope(id)))
         }
         reconcileDocumentState(id, replacement?.revision, hasContent, unavailable)
-        onOverlayDocumentReconciled?.invoke(id, replacement?.revision, hasContent, unavailable)
         mutable.value =
             if (current.preview?.id == id) current.copy(preview = next)
             else current.copy(adjacentPreviews = current.adjacentPreviews + (id to next))

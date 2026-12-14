@@ -2,8 +2,12 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.ArtifactApiFixture
 import ai.okou.android.ChatListApiFixture
+import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.R
+import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationCodeTarget
+import ai.okou.android.chat.ConversationLink
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.SnackbarHostState
@@ -113,7 +117,6 @@ class ArtifactDocumentOverlayTest {
                 assertNull(model.documentOverlay)
                 assertEquals(fixture.summary.id, model.documentReturn?.artifactId)
                 assertEquals("link:checklist", model.documentReturn?.openingFocus)
-                assertFalse(model.documentReturn?.inOverlay == true)
             }
         }
     }
@@ -170,43 +173,47 @@ class ArtifactDocumentOverlayTest {
                 val rev = "rev-1".encodeUtf8()
                 assertFalse(model.reportDocumentChatUnavailable())
 
-                assertTrue(model.openDocumentChat(fixture.summary.id, rev, "link:chat"))
+                model.openDocumentChat(fixture.summary.id, rev, "link:chat")
                 assertTrue(model.reportDocumentChatUnavailable())
-                assertTrue(model.hasPendingDocumentReturn(fixture.summary.id, inOverlay = false))
+                assertTrue(model.hasPendingDocumentReturn(fixture.summary.id))
                 assertTrue(model.documentReturn?.chatUnavailable == true)
 
                 // Consuming unavailable feedback first keeps focus return pending.
-                model.consumeDocumentChatUnavailable(fixture.summary.id, inOverlay = false)
+                model.consumeDocumentChatUnavailable(fixture.summary.id)
                 assertFalse(model.documentReturn?.chatUnavailable == true)
                 assertEquals("link:chat", model.documentReturn?.openingFocus)
                 model.finishDocumentReturn(model.documentReturn)
                 assertNull(model.documentReturn)
 
                 // Finishing focus return first keeps unavailable feedback pending.
-                assertTrue(model.openDocumentChat(fixture.summary.id, rev, "link:chat"))
+                model.openDocumentChat(fixture.summary.id, rev, "link:chat")
                 assertTrue(model.reportDocumentChatUnavailable())
                 model.finishDocumentReturn(model.documentReturn)
                 assertNull(model.documentReturn?.openingFocus)
                 assertTrue(model.documentReturn?.chatUnavailable == true)
-                model.consumeDocumentChatUnavailable(fixture.summary.id, inOverlay = false)
+                model.consumeDocumentChatUnavailable(fixture.summary.id)
                 assertNull(model.documentReturn)
             }
         }
     }
 
     @Test
-    fun overlayChatReturnRespectsOverlayLifecycleAndDifferentArtifactSelect() {
+    fun sourceChatReturnClearsOnNormalReturnAndSurvivesUntilUnavailableFeedbackConsumed() {
         withLoadedSummary { model, fixture ->
             compose.runOnIdle {
-                val rev = "rev-1".encodeUtf8()
-                assertFalse(
-                    model.openDocumentChat(
-                        fixture.checklist.id,
-                        rev,
-                        "link:chat",
-                        inOverlay = true,
-                    ),
-                )
+                model.openDocumentSourceChat(fixture.summary.id)
+                assertFalse(model.hasPendingDocumentReturn(fixture.summary.id))
+                model.clearDocumentSourceChat(fixture.summary.id)
+                assertNull(model.documentReturn)
+
+                model.openDocumentSourceChat(fixture.summary.id)
+                assertTrue(model.reportDocumentChatUnavailable())
+                // Normal source-focus completion leaves pending unavailable feedback intact.
+                model.clearDocumentSourceChat(fixture.summary.id)
+                assertTrue(model.documentReturn?.chatUnavailable == true)
+                model.consumeDocumentChatUnavailable(fixture.summary.id)
+                assertNull(model.documentReturn)
+
                 assertTrue(
                     model.openDocumentVisit(
                         fixture.summary.id,
@@ -214,24 +221,11 @@ class ArtifactDocumentOverlayTest {
                         documentVisit(fixture.checklist.id),
                     ),
                 )
-                assertTrue(
-                    model.openDocumentChat(
-                        fixture.checklist.id,
-                        rev,
-                        "link:chat",
-                        inOverlay = true,
-                    ),
-                )
-                assertTrue(model.reportDocumentChatUnavailable())
-                assertTrue(model.hasPendingDocumentReturn(fixture.checklist.id, inOverlay = true))
-                assertFalse(model.hasPendingDocumentReturn(fixture.checklist.id, inOverlay = false))
-
-                // Selecting the same root keeps the overlay and return intact.
+                // Selecting the same root keeps the overlay intact.
                 model.select(fixture.summary.id)
                 assertNotNull(model.documentOverlay)
-                assertNotNull(model.documentReturn)
 
-                // Selecting another root clears both overlay and overlay return.
+                // Selecting another root clears both overlay and document return.
                 model.select(fixture.checklist.id)
                 assertNull(model.documentOverlay)
                 assertNull(model.documentReturn)
@@ -240,33 +234,7 @@ class ArtifactDocumentOverlayTest {
     }
 
     @Test
-    fun clearOverlayReturnDropsOtherArtifactWithoutDisturbingRootReturn() {
-        withLoadedSummary { model, fixture ->
-            compose.runOnIdle {
-                val rev = "rev-1".encodeUtf8()
-                assertTrue(model.openDocumentChat(fixture.summary.id, rev, "link:root"))
-                model.clearOverlayReturn()
-                assertEquals("link:root", model.documentReturn?.openingFocus)
-
-                assertTrue(
-                    model.openDocumentVisit(
-                        fixture.summary.id,
-                        "link:checklist",
-                        documentVisit(fixture.checklist.id),
-                    ),
-                )
-                model.openDocumentSourceChat(fixture.checklist.id, inOverlay = true)
-                model.clearOverlayReturn(otherThanArtifactId = fixture.checklist.id)
-                assertNotNull(model.documentReturn)
-
-                model.clearOverlayReturn(otherThanArtifactId = fixture.site.id)
-                assertNull(model.documentReturn)
-            }
-        }
-    }
-
-    @Test
-    fun overlayLeafReturnIsNotShadowedByPendingSourceReturnOnRootOwner() {
+    fun overlayDocumentActionsStayTerminalAndReplaceSingleOverlayInPlace() {
         withLoadedSummary { rootModel, fixture ->
             val checklistVisit = documentVisit(fixture.checklist.id)
             val overlayModel = compose.runOnIdle {
@@ -293,6 +261,9 @@ class ArtifactDocumentOverlayTest {
                         (overlayModel.state.value.preview?.content as? ArtifactContent.Text)
                             ?.markdown,
                     )
+                val firstOverlay = rootModel.documentOverlay as ArtifactDocumentOverlay.Visit
+                val feedback = mutableListOf<CopyFeedbackNotice>()
+                var sourceOpened = false
                 var captured: ArtifactDocumentActions? = null
                 compose.setContent {
                     CompositionLocalProvider(LocalDestinationInteractive provides true) {
@@ -310,38 +281,62 @@ class ArtifactDocumentOverlayTest {
                                         result = null,
                                         save = {},
                                         share = null,
-                                        onLinkCopyFeedback = {},
+                                        onLinkCopyFeedback = { feedback += it },
                                         onBrowserLaunchFailure = {},
                                         leavePreview = {},
                                     ),
-                                threads = emptyList(),
-                                onSource = null,
+                                threads =
+                                    listOf(
+                                        ConfirmedChat(
+                                            id = "chat-1",
+                                            title = "Chat 1",
+                                            sortAt = "2026-01-01T00:00:00Z",
+                                            createdAt = "2026-01-01T00:00:00Z",
+                                            updatedAt = "2026-01-01T00:00:00Z",
+                                            pinnedAt = null,
+                                            archived = false,
+                                            renamedAt = null,
+                                        ),
+                                    ),
+                                onSource = { sourceOpened = true },
                                 active = true,
-                                returnOwner = rootModel,
-                                inOverlay = true,
+                                allowDocumentOverlay = false,
+                                onReplaceDocumentVisit = { nextVisit, expanded ->
+                                    rootModel.replaceDocumentOverlayVisit(
+                                        firstOverlay,
+                                        nextVisit,
+                                        expanded,
+                                    )
+                                },
                             )
                     }
                 }
                 compose.runOnIdle {
-                    rootModel.openDocumentSourceChat(fixture.checklist.id, inOverlay = true)
-                    assertNotNull(rootModel.documentReturn)
+                    val actions = checkNotNull(captured)
+                    assertNull(actions.media.openPreview)
+                    assertNull(actions.media.openInlineImage)
+                    assertNull(actions.media.openInlineVideo)
+                    assertFalse(actions.media.canOpenInlineMedia)
+                    assertNull(actions.code.open)
 
-                    // Opening a leaf viewer inside the overlay clears stale overlay source return.
-                    checkNotNull(captured?.media?.openPreview)
-                        .invoke(documentVisit("inline-image"), "image/document/0/0/image")
-                    assertNull(rootModel.documentReturn)
-                    assertTrue(overlayModel.documentOverlay is ArtifactDocumentOverlay.Visit)
-
-                    // Closing the leaf viewer restores focus even if root owner has a source
-                    // return.
-                    rootModel.openDocumentSourceChat(fixture.checklist.id, inOverlay = true)
-                    overlayModel.closeDocumentOverlay()
-                }
-                compose.runOnIdle {
-                    assertEquals("image/document/0/0/image", captured?.media?.restoreKey)
-                    captured?.media?.restored?.invoke()
+                    // Chat links inside an overlay report unavailable without navigating or
+                    // mutating return state.
+                    actions.links.open(ConversationLink.Chat("chat-1", null), "link:chat")
+                    assertFalse(sourceOpened)
+                    assertEquals(
+                        listOf(CopyFeedbackNotice(R.string.conversation_link_unavailable, true)),
+                        feedback,
+                    )
                     assertNull(overlayModel.documentReturn)
-                    assertNotNull(rootModel.documentReturn)
+                    assertNull(rootModel.documentReturn)
+
+                    // Artifact links replace the root's single overlay in place without nesting.
+                    actions.media.open("/artifacts/seconddoc1.md", "link:second")
+                    assertNull(overlayModel.documentOverlay)
+                    val replaced = rootModel.documentOverlay as ArtifactDocumentOverlay.Visit
+                    assertEquals(fixture.summary.id, replaced.openerArtifactId)
+                    assertEquals("link:checklist", replaced.openingFocus)
+                    assertEquals("/artifacts/seconddoc1.md", replaced.visit.initialLink)
                 }
             } finally {
                 compose.runOnIdle { overlayModel.setActive(false) }

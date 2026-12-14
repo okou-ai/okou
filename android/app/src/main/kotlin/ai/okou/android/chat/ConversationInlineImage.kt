@@ -164,6 +164,7 @@ internal fun ConversationInlineImage(
                 outer != null && links != null -> {
                     { links.open(outer, focusKey) }
                 }
+                !artifacts.canOpenInlineMedia -> null
                 isVideo -> {
                     {
                         (artifacts.openInlineVideo ?: artifacts.openInlineImage ?: artifacts.open)(

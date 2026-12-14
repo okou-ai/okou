@@ -696,7 +696,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
     }
 
     @Test
-    fun nestedPreviewsRestoreTheActivatedLinkInEachTextGroup() = withHardwareKeyboard {
+    fun multipleLinksRestoreTheActivatedLinkInTableAndParagraph() = withHardwareKeyboard {
         fun openLink(label: String, index: Int) =
             compose
                 .onAllNodes(
@@ -712,21 +712,17 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         openDocument(
             markdown =
                 "| Files |\n| --- |\n" +
-                    "| [Notes](https://example.org) and [Checklist](/artifacts/checklist1.md) |",
+                    "| [Notes](https://example.org) and [Checklist](/artifacts/checklist1.md) |\n\n" +
+                    "Notes\n\n".repeat(24) +
+                    "[Chat](/chats/$CHAT_PERSONAL) or [same chat](/chats/$CHAT_PERSONAL)",
         )
-        val respond = app.fixture.commandResponse
-        app.fixture.commandResponse = { request ->
-            if (request.requestUrl?.encodedPath == "/artifact-bytes/checklist") {
-                MockResponse()
-                    .setBody(
-                        "Notes\n\n".repeat(24) +
-                            "[Chat](/chats/$CHAT_PERSONAL) or [same chat](/chats/$CHAT_PERSONAL)",
-                    )
-            } else respond(request)
-        }
         awaitText("Checklist", partial = true)
         val checklist = openLink("Checklist", 1)
-        awaitText("same chat", partial = true)
+        awaitText("Check the release notes")
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        awaitText("Checklist", partial = true)
+        checklist.assertIsFocused()
+
         val paragraph = compose.onNodeWithText("same chat", substring = true)
         paragraph.performScrollTo()
         val original = paragraph.getUnclippedBoundsInRoot()
@@ -736,9 +732,47 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         awaitText("same chat", partial = true)
         chat.assertIsFocused()
         assertEquals(original, paragraph.getUnclippedBoundsInRoot())
-        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        awaitText("Checklist", partial = true)
-        checklist.assertIsFocused()
+    }
+
+    @Test
+    fun overlayDocumentStaysTerminalWithoutNestedViewersOrChatNavigation() = withHardwareKeyboard {
+        val longOverlayCode =
+            (1..16).joinToString("\n", postfix = "\n") { "val overlayLine$it = $it" }
+        openDocument(markdown = "[Checklist](/artifacts/checklist1.md)")
+        val respond = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/artifact-bytes/checklist") {
+                MockResponse()
+                    .setBody(
+                        "~~~kotlin\n$longOverlayCode~~~\n\n" +
+                            "~~~mermaid\nflowchart LR\nA --> B\n~~~\n\n" +
+                            "[Overlay chat](/chats/$CHAT_PERSONAL)",
+                    )
+            } else respond(request)
+        }
+        awaitText("Checklist")
+        compose.onNodeWithText("Checklist").performFirstLinkClick()
+        awaitText("val overlayLine16 = 16", partial = true)
+        compose.onNodeWithTag("artifact_source_conversation").assertDoesNotExist()
+        compose.onNodeWithText("View full code").assertDoesNotExist()
+
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation_mermaid_preview"), 10_000)
+        compose.onNodeWithTag("conversation_mermaid_preview").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("artifact_image_transform").assertDoesNotExist()
+        compose.onNodeWithText("Show source").performScrollTo().performClick()
+        compose.onNodeWithText("Hide source").assertExists()
+
+        compose
+            .onNodeWithText("Overlay chat", substring = true)
+            .performScrollTo()
+            .performFirstLinkClick()
+        awaitText(app.getString(R.string.conversation_link_unavailable))
+        compose.onNodeWithTag("conversation").assertDoesNotExist()
+        assertNull(artifactModel.documentReturn)
+
+        compose.onNodeWithContentDescription("Back to artifact preview").performClick()
+        assertLinkFocused("Checklist")
     }
 
     @Test
@@ -832,23 +866,13 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
     }
 
     @Test
-    fun missingEventReturnsToTheLinkedDocumentWithFeedback() = withHardwareKeyboard {
-        openDocument(markdown = "[Checklist](/artifacts/checklist1.md)")
-        val respond = app.fixture.commandResponse
-        app.fixture.commandResponse = { request ->
-            if (request.requestUrl?.encodedPath == "/artifact-bytes/checklist")
-                MockResponse().setBody("[Missing event](/chats/$CHAT_PERSONAL#event-missing)")
-            else respond(request)
-        }
-        awaitText("Checklist")
-        compose.onNodeWithText("Checklist").performFirstLinkClick()
+    fun missingEventReturnsToTheDocumentWithFeedback() = withHardwareKeyboard {
+        openDocument(markdown = "[Missing event](/chats/$CHAT_PERSONAL#event-missing)")
         awaitText("Missing event", partial = true)
         compose.onNodeWithText("Missing event", substring = true).performFirstLinkClick()
         awaitText(app.getString(R.string.conversation_link_unavailable))
         assertLinkFocused("Missing event")
         compose.onNodeWithTag("conversation").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Back to artifact preview").performClick()
-        assertLinkFocused("Checklist")
     }
 
     @Test

@@ -140,7 +140,7 @@ internal class ConversationCodeReading(
 }
 
 internal data class ConversationCodeActions(
-    val open: (ConversationCodeTarget, previewOffsetPx: Int) -> Unit,
+    val open: ((ConversationCodeTarget, previewOffsetPx: Int) -> Unit)?,
     val returning: ConversationCodeVisit?,
     val restored: (ConversationCodeVisit) -> Unit,
     val feedback: (CopyFeedbackNotice) -> Unit,
@@ -178,8 +178,9 @@ internal fun ConversationCodeCard(
     }
     val focus = remember { FocusRequester() }
     val horizontal = rememberScrollState()
+    val openFullCode = reader?.open
     val returning = reader?.returning?.takeIf { interactive && it.target == target }
-    val long = source.lineCount > ConversationCodePreviewLines
+    val expandable = source.lineCount > ConversationCodePreviewLines && openFullCode != null
     val closedDiagram = source.isMermaid && source.closed
     val renderer = reader?.mermaid.takeIf { closedDiagram }
     val request = renderer?.let {
@@ -227,8 +228,8 @@ internal fun ConversationCodeCard(
     if (diagramRestore != null && result != null && diagram == null) {
         LaunchedWhenInteractive(diagramRestore.restoreKey) { diagramRestore.restoreReply() }
     }
-    LaunchedWhenInteractive(returning, long) {
-        if (reader != null && returning != null && long) {
+    LaunchedWhenInteractive(returning, expandable) {
+        if (reader != null && returning != null && expandable) {
             sourceExpansion?.value = true
             horizontal.scrollTo(returning.previewOffsetPx)
             if (focus.requestFocus()) reader.restored(returning)
@@ -302,7 +303,7 @@ internal fun ConversationCodeCard(
                 }
                 if (diagram == null || sourceExpanded || returning != null) {
                     CodeText(
-                        source.preview,
+                        if (reader != null && openFullCode == null) source.text else source.preview,
                         source.language,
                         background,
                         Modifier.fillMaxWidth()
@@ -316,11 +317,15 @@ internal fun ConversationCodeCard(
                         enabled = reader != null && interactive,
                         onFocus = retainSource,
                     )
-                    if (long && reader != null && target != null) {
+                    if (
+                        openFullCode != null &&
+                            source.lineCount > ConversationCodePreviewLines &&
+                            target != null
+                    ) {
                         CodePreviewFooter(source.lineCount, focus, retainSource) {
                             if (!latestInteractive) return@CodePreviewFooter
                             sourceExpansion?.value = true
-                            reader.open(target, horizontal.value)
+                            openFullCode(target, horizontal.value)
                         }
                     }
                 }
