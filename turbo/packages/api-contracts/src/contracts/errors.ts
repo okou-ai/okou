@@ -260,8 +260,9 @@ export const CLAUDE_CODE_TERMS_ACCEPTANCE_REQUIRED_MESSAGE =
 export const CLAUDE_ACCOUNT_VERIFICATION_REQUIRED_MESSAGE =
   "Your Claude account can't receive replies right now. Check the Anthropic Verification Portal for the next step.";
 
+// Failed-run notifications include the first 80 characters of this guidance.
 const GOOGLE_ACCOUNT_VERIFICATION_REQUIRED_MESSAGE =
-  "Open Antigravity with the same Google account, complete verification, then try again.";
+  "Open Antigravity with the same Google account to verify it, then try again.";
 
 const CLAUDE_PROVIDER_OVERLOADED_FALLBACK_MODEL = "Claude Model";
 const GOOGLE_AI_OVERLOADED_FALLBACK_MODEL = "Google AI";

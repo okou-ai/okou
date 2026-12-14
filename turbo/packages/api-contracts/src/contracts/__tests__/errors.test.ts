@@ -47,7 +47,7 @@ describe("structured client failure copy", () => {
       "google_account_verification_required",
     );
     expect(message).toBe(
-      "Open Antigravity with the same Google account, complete verification, then try again.",
+      "Open Antigravity with the same Google account to verify it, then try again.",
     );
     expect(isGenericRunErrorForDisplay(message)).toBe(false);
   });
