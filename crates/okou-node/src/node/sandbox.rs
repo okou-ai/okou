@@ -4,8 +4,9 @@ use super::{
     context::{NodeContext, NodeContextOptions, NodeKind},
     frame::{Control, OpenPayload, read_json, write_json},
     link_relay,
+    policy::SessionPolicy,
     session::LinkKind,
-    ticket::{PublicKeySet, TicketClaims, TicketKeys, now_unix, parse_key_set},
+    ticket::{PublicKeySet, TicketKeys, now_unix, parse_key_set},
 };
 use crate::{directories::DirectoryBrowser, pipe_host::parse_pipe_wake_payload};
 use serde::Deserialize;
@@ -42,32 +43,33 @@ async fn reject(stream: &mut Compat<yamux::Stream>, code: &str, message: &str) -
 }
 
 impl Publication {
-    pub(super) fn accepts(&self, claims: &TicketClaims) -> bool {
-        !claims.loopback_only
-            && claims.managed_link.is_none()
-            && claims.sub == self.subject
-            && matches!(claims.scope.as_slice(),[target] if self.targets.contains(target))
+    pub(crate) fn subject(&self) -> &str {
+        &self.subject
     }
+
+    pub(crate) fn allows_target(&self, target: &str) -> bool {
+        self.targets.iter().any(|allowed| allowed == target)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(subject: impl Into<String>, targets: Vec<String>) -> Self {
+        Self {
+            subject: subject.into(),
+            targets,
+            agent_port: None,
+            context: None,
+        }
+    }
+
     pub(super) async fn serve(
         self: Arc<Self>,
         mut stream: Compat<yamux::Stream>,
-        claims: TicketClaims,
+        policy: SessionPolicy,
         draining: bool,
     ) -> io::Result<()> {
         let open: OpenPayload = timeout(Duration::from_secs(10), read_json(&mut stream)).await??;
-        if draining {
-            return reject(&mut stream, "going_away", "Session is draining").await;
-        }
-        if claims.exp <= now_unix() {
-            return reject(
-                &mut stream,
-                "unauthorized",
-                "Ticket expired; re-authenticate",
-            )
-            .await;
-        }
-        if !claims.allows(&open.target) {
-            return reject(&mut stream, "policy_denied", "Target not authorized").await;
+        if let Err(err) = policy.authorize_stream(&open.target, draining, now_unix()) {
+            return reject(&mut stream, err.code, &err.message).await;
         }
         if open.target == "svc:agent"
             && let Some(path) = &self.context
@@ -364,6 +366,9 @@ pub async fn run(run_id: Uuid) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::node::frame::ClientInfo;
+    use crate::node::session::PROTOCOL_VERSION;
+    use crate::node::ticket::TicketClaims;
     use std::future::poll_fn;
     use tokio_util::compat::{FuturesAsyncReadCompatExt, TokioAsyncReadCompatExt};
 
@@ -373,6 +378,16 @@ mod tests {
         draining: bool,
         target: &str,
     ) -> Control {
+        let policy = SessionPolicy::admit(
+            LinkKind::Sandbox(publication.clone()),
+            [PROTOCOL_VERSION; 2],
+            claims,
+            ClientInfo {
+                kind: "web".into(),
+                version: "test".into(),
+            },
+        )
+        .unwrap();
         let (client_io, server_io) = tokio::io::duplex(64 * 1024);
         let mut client_mux = yamux::Connection::new(
             client_io.compat(),
@@ -391,7 +406,7 @@ mod tests {
                 .unwrap()
                 .unwrap()
                 .compat();
-            let serve = publication.serve(stream, claims, draining);
+            let serve = publication.serve(stream, policy, draining);
             tokio::pin!(serve);
             let res = loop {
                 tokio::select! {

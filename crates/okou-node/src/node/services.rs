@@ -15,6 +15,7 @@ use crate::activity_log::{
 };
 use crate::node::context::{NodeContext, Workspace};
 use crate::node::http::{self, BodyError, Request, Response, ResponseBody, UpgradeSlot};
+use crate::node::policy;
 use crate::node::resources::Resources;
 use crate::node::session::LinkKind;
 use crate::node::ticket::{SCOPE_EXEC, SCOPE_FS, SCOPE_META, SCOPE_RESOURCES, TicketClaims};
@@ -74,21 +75,12 @@ async fn route(
             "Route is not served by this target",
         );
     }
-    let claims = match authorize(&ctx, req.headers(), scope).await {
+    let loopback = LinkKind::Loopback;
+    let link = target.as_ref().map_or(&loopback, |(_, link)| link);
+    let claims = match authorize(&ctx, req.headers(), link, scope).await {
         Ok(claims) => claims,
-        Err((status, code, message)) => return http::error_response(status, code, message),
+        Err((status, code, message)) => return http::error_response(status, code, &message),
     };
-    let link_allowed = match &target {
-        Some((_, link)) => link.accepts(&claims),
-        None => LinkKind::Loopback.accepts(&claims),
-    };
-    if !link_allowed {
-        return http::error_response(
-            StatusCode::FORBIDDEN,
-            "policy_denied",
-            "Ticket belongs to another link",
-        );
-    }
     let reason = http::header_lossy(req.headers(), "x-okou-reason");
     let thread_id = http::header_lossy(req.headers(), "x-okou-thread-id");
     let thread_title = http::header_lossy(req.headers(), "x-okou-thread-title");
@@ -130,25 +122,25 @@ async fn route(
 async fn authorize(
     ctx: &NodeContext,
     headers: &HeaderMap,
+    link: &LinkKind,
     scope: &str,
-) -> Result<TicketClaims, (StatusCode, &'static str, &'static str)> {
+) -> Result<TicketClaims, (StatusCode, &'static str, String)> {
     let Some(ticket) = http::bearer(headers) else {
-        return Err((StatusCode::UNAUTHORIZED, "unauthorized", "Missing ticket"));
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            "unauthorized",
+            "Missing ticket".into(),
+        ));
     };
     let claims = ctx.verify_ticket(ticket).await.map_err(|_| {
         (
             StatusCode::UNAUTHORIZED,
             "unauthorized",
-            "Ticket is invalid or expired",
+            "Ticket is invalid or expired".into(),
         )
     })?;
-    if !claims.allows(scope) {
-        return Err((
-            StatusCode::FORBIDDEN,
-            "policy_denied",
-            "Ticket scope does not allow this service",
-        ));
-    }
+    policy::authorize_http_scope(link, &claims, scope)
+        .map_err(|err| (StatusCode::FORBIDDEN, err.code, err.message))?;
     Ok(claims)
 }
 
