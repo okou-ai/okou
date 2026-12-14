@@ -17,6 +17,21 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.962.1](https://github.com/okou-ai/okou/compare/core-v8.962.0...core-v8.962.1) (2026-12-14)
+
+
+### Refactoring
+
+* **app,api-contracts:** remove offline /activities/inspect log inspector ([#56292](https://github.com/okou-ai/okou/issues/56292)) ([6c0ad4d](https://github.com/okou-ai/okou/commit/6c0ad4d69d3ebc6a9d043d5241e440929ac1b4b5))
+* **presentation:** remove worker scheduling from template guidance ([#56278](https://github.com/okou-ai/okou/issues/56278)) ([7eab8fc](https://github.com/okou-ai/okou/commit/7eab8fc4e84e44bad2a6984e2bc4a2992d9134c2))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.39.0
+
 ## [8.962.0](https://github.com/okou-ai/okou/compare/core-v8.961.0...core-v8.962.0) (2026-12-14)
 
 
