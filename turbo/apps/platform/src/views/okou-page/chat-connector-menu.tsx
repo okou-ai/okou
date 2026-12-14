@@ -360,7 +360,7 @@ function ManageAccountsButton({ signals, entry, inline }: ConnectorEntryProps) {
       size={inline ? "lg" : "default"}
       className={cn(
         "justify-start px-2 font-normal text-foreground",
-        inline ? "min-w-0 gap-2" : "w-full",
+        inline ? "min-w-0 gap-2 text-left" : "w-full",
       )}
       pending={openingAccountManager.state === "loading"}
       onClick={(event) => {
