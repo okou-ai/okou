@@ -255,6 +255,7 @@ test("chat-composer-document-templates-006 Create opened as a whole offers its t
   // The close control ends the tabs' row; the home's cards come back.
   click(getNamedButton("All capabilities"));
   const create = await screen.findByRole("region", { name: "Create" });
+  expect(screen.queryByLabelText("Remove Document")).toBeNull();
   click(getNamedButton("Document", create));
   await screen.findByRole("tablist", { name: "Filter by category" });
   // The card has given way to the tray, which keeps Create's name and
@@ -479,6 +480,20 @@ test("chat-composer-presentation-options-001 the launch brief survives opening t
   const { editor } = await presentationDraft();
   await screen.findByRole("group", { name: "Presentation templates" });
   expect(editor).toHaveTextContent(/^Our launch$/);
+});
+
+test("closing the presentation tray removes its controls and sends the draft as ordinary text", async () => {
+  const { sent, editor } = await presentationDraft();
+  await screen.findByLabelText("Slide count");
+  click(await findAction("button", "All capabilities"));
+  await screen.findByRole("region", { name: "Find people" });
+  expect(screen.queryByLabelText("Slide count")).toBeNull();
+  expect(screen.queryByLabelText("Remove Presentation")).toBeNull();
+  expect(editor).toHaveTextContent(/^Our launch$/);
+  click(await findAction("button", "Send"));
+  expect((await sent.promise).userMessage?.parts).toStrictEqual([
+    { type: "text", text: "Our launch" },
+  ]);
 });
 
 test("chat-composer-presentation-options-004 a slide range is sent alongside the unchanged launch brief", async () => {
