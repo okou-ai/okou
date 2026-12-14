@@ -327,22 +327,7 @@ internal constructor(
                     ) {
                         unavailableChatFailures.remove(threadId)
                     }
-                    val recoveredPreviewIds = evictedChatPreviews.remove(threadId).orEmpty()
-                    for (id in recoveredPreviewIds) {
-                        if (evictedChatPreviews.values.none { id in it }) {
-                            previewObservers.updateIfMounted(id) { current ->
-                                if (
-                                    current != null &&
-                                        current.problem == ArtifactProblem.Missing &&
-                                        current.content == null &&
-                                        current.info == null &&
-                                        current.item == null
-                                ) {
-                                    snapshotPreview(id)
-                                } else current
-                            }
-                        }
-                    }
+                    clearRecoveredEvictedPreviews(evictedChatPreviews.remove(threadId).orEmpty())
                     val query = ArtifactQuery(chatThreadId = threadId)
                     if (mutable.value.query == query) {
                         if (mutable.value.failedRead == ArtifactCatalogFailure.ChatUnavailable) {
@@ -375,6 +360,24 @@ internal constructor(
             val ids = iterator.next().value
             ids.remove(id)
             if (ids.isEmpty()) iterator.remove()
+        }
+    }
+
+    private fun clearRecoveredEvictedPreviews(recoveredIds: Set<String>) {
+        for (id in recoveredIds) {
+            if (evictedChatPreviews.values.none { id in it }) {
+                previewObservers.updateIfMounted(id) { mounted ->
+                    if (
+                        mounted != null &&
+                            mounted.problem == ArtifactProblem.Missing &&
+                            mounted.content == null &&
+                            mounted.info == null &&
+                            mounted.item == null
+                    ) {
+                        snapshotPreview(id)
+                    } else mounted
+                }
+            }
         }
     }
 
@@ -1625,11 +1628,13 @@ internal constructor(
                     8,
                     retain = ::isPreviewRetainedQuery,
                 )
+                val wasWorkspaceDenied = workspaceCatalogDenied
                 workspaceCatalogDenied = false
-                if (threadId != null) {
-                    unavailableChatFailures.remove(threadId)
-                    evictedChatPreviews.remove(threadId)
-                }
+                val recoveredPreviewIds =
+                    if (threadId != null) {
+                        unavailableChatFailures.remove(threadId)
+                        evictedChatPreviews.remove(threadId).orEmpty()
+                    } else emptySet()
                 updateActiveState {
                     it.copy(
                         catalog = snapshot,
@@ -1639,6 +1644,29 @@ internal constructor(
                         initialReadRound = null,
                     )
                 }
+                if (wasWorkspaceDenied) {
+                    val activeQuery = mutable.value.query
+                    catalogObservers.forEachMounted { observedQuery, mounted, publish ->
+                        if (
+                            observedQuery != activeQuery &&
+                                mounted.failedRead == ArtifactCatalogFailure.Denied
+                        ) {
+                            publish(snapshotCatalog(observedQuery))
+                        }
+                    }
+                    previewObservers.forEachMounted { id, mounted, publish ->
+                        if (
+                            mounted != null &&
+                                mounted.problem == ArtifactProblem.Denied &&
+                                mounted.content == null &&
+                                mounted.info == null &&
+                                mounted.item == null
+                        ) {
+                            publish(snapshotPreview(id))
+                        }
+                    }
+                }
+                clearRecoveredEvictedPreviews(recoveredPreviewIds)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {

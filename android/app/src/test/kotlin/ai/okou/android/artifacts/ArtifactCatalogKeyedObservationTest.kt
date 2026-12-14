@@ -925,6 +925,168 @@ class ArtifactCatalogKeyedObservationTest {
             }
         }
 
+    @Test
+    fun successfulCatalogReadReconcilesMountedDeniedAndMissingObservers() =
+        runTest(timeout = 15.seconds) {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val owners = ViewModelStore()
+            try {
+                ChatListApiFixture().use { api ->
+                    var chatPersonalStatus = 200
+                    api.commandResponse = { request ->
+                        val url = checkNotNull(request.requestUrl)
+                        when {
+                            url.encodedPath == "/api/artifacts/catalog" -> {
+                                val threadId = url.queryParameter("chatThreadId")
+                                if (threadId == CHAT_PERSONAL && chatPersonalStatus != 200) {
+                                    MockResponse().setResponseCode(chatPersonalStatus)
+                                } else {
+                                    jsonResponse(singleCatalog("art-${threadId ?: "all"}"))
+                                }
+                            }
+                            url.encodedPath == "/api/artifacts/catalog/art-personal" ->
+                                jsonResponse(
+                                    fileDetail(
+                                        id = "art-personal",
+                                        title = "Personal File",
+                                        sourceChatId = CHAT_PERSONAL,
+                                        fileUrl =
+                                            api.server
+                                                .url("/artifact-bytes/art-personal.md")
+                                                .toString(),
+                                    ),
+                                )
+                            url.encodedPath == "/api/artifacts/catalog/art-project" ->
+                                jsonResponse(
+                                    fileDetail(
+                                        id = "art-project",
+                                        title = "Project File",
+                                        sourceChatId = CHAT_IN_PROJECT,
+                                        fileUrl =
+                                            api.server
+                                                .url("/artifact-bytes/art-project.md")
+                                                .toString(),
+                                    ),
+                                )
+                            url.encodedPath.startsWith("/artifact-bytes/") ->
+                                MockResponse().setBody("# Content")
+                            else -> null
+                        }
+                    }
+                    val unavailable = MutableStateFlow<Set<String>>(emptySet())
+                    val model =
+                        ArtifactCatalogModel(
+                            api.service.artifacts,
+                            unavailableThreads = unavailable,
+                        ) {
+                            throw AssertionError("Unexpected session failure", it)
+                        }
+                    owners.put("catalog", model)
+
+                    val queryA = ArtifactQuery(chatThreadId = CHAT_PERSONAL)
+                    val queryB = ArtifactQuery(chatThreadId = CHAT_IN_PROJECT)
+                    val queryAll = ArtifactQuery(ArtifactFilter.All)
+
+                    // 1. Recovering from a 404 chat catalog read clears mounted Missing preview
+                    // observers evicted by that chat catalog.
+                    model.setActive(true, queryA)
+                    model.observeCatalog(queryA).first { it.page != null && it.reading == null }
+                    model.select("art-personal", sourceChatId = CHAT_PERSONAL)
+                    model.observePreview("art-personal").first {
+                        it?.content is ArtifactContent.Text
+                    }
+                    model.select(null)
+
+                    val previewAStates = mutableListOf<ArtifactPreviewState?>()
+                    val previewACollector =
+                        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                            model.observePreview("art-personal").collect { previewAStates += it }
+                        }
+                    try {
+                        runCurrent()
+                        chatPersonalStatus = 404
+                        model.setActive(false)
+                        model.setActive(true, queryA)
+                        model.observeCatalog(queryA).first {
+                            it.failedRead == ArtifactCatalogFailure.Missing
+                        }
+                        runCurrent()
+                        assertEquals(ArtifactProblem.Missing, previewAStates.last()?.problem)
+
+                        chatPersonalStatus = 200
+                        model.setActive(false)
+                        model.setActive(true, queryA)
+                        model.observeCatalog(queryA).first {
+                            it.page != null && it.reading == null && it.failedRead == null
+                        }
+                        runCurrent()
+                        assertNull(previewAStates.last())
+                    } finally {
+                        previewACollector.cancel()
+                    }
+
+                    // 2. Recovering from workspace-wide denial clears mounted Denied catalog and
+                    // preview observers while preserving unrelated unavailable-chat failures.
+                    model.select("art-project", sourceChatId = CHAT_IN_PROJECT)
+                    model.observePreview("art-project").first {
+                        it?.content is ArtifactContent.Text
+                    }
+                    model.select(null)
+                    unavailable.value = setOf(CHAT_PERSONAL)
+                    runCurrent()
+
+                    val queryAStates = mutableListOf<ArtifactCatalogState>()
+                    val queryAllStates = mutableListOf<ArtifactCatalogState>()
+                    val previewBStates = mutableListOf<ArtifactPreviewState?>()
+                    val collectors =
+                        listOf(
+                            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                                model.observeCatalog(queryA).collect { queryAStates += it }
+                            },
+                            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                                model.observeCatalog(queryAll).collect { queryAllStates += it }
+                            },
+                            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                                model.observePreview("art-project").collect { previewBStates += it }
+                            },
+                        )
+                    try {
+                        runCurrent()
+                        model.evictDeniedCatalogs()
+                        runCurrent()
+                        assertEquals(
+                            ArtifactCatalogFailure.Denied,
+                            queryAStates.last().failedRead,
+                        )
+                        assertEquals(
+                            ArtifactCatalogFailure.Denied,
+                            queryAllStates.last().failedRead,
+                        )
+                        assertEquals(ArtifactProblem.Denied, previewBStates.last()?.problem)
+
+                        model.query(queryB, debounce = false)
+                        model.observeCatalog(queryB).first {
+                            it.page != null && it.reading == null && it.failedRead == null
+                        }
+                        runCurrent()
+
+                        assertEquals(
+                            ArtifactCatalogFailure.ChatUnavailable,
+                            queryAStates.last().failedRead,
+                        )
+                        assertNull(queryAllStates.last().failedRead)
+                        assertNull(previewBStates.last())
+                    } finally {
+                        collectors.forEach { it.cancel() }
+                    }
+                    model.setActive(false)
+                }
+            } finally {
+                owners.clear()
+                Dispatchers.resetMain()
+            }
+        }
+
     private fun singleCatalog(id: String): String =
         """{"artifacts":[{"id":"$id","title":"Artifact $id","kind":"file","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null}],"nextCursor":null}"""
 
