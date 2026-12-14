@@ -267,6 +267,39 @@ def test_malformed_credits_does_not_discard_valid_windows() -> None:
     }
 
 
+def test_out_of_range_window_timing_omits_optional_fields_without_dropping_quota() -> None:
+    payload = {
+        "plan_type": "pro",
+        "rate_limit": {
+            "primary_window": {
+                "used_percent": 100,
+                "limit_window_seconds": 0,
+                "reset_at": 1_800_000_000.9,
+                "reset_after_seconds": -1,
+            },
+            "secondary_window": {
+                "used_percent": 40,
+                "limit_window_seconds": 604800,
+                "reset_after_seconds": 12.5,
+            },
+        },
+    }
+    records = _run_and_capture(_make_flow(content=json.dumps(payload).encode("utf-8")))
+    assert len(records) == 1
+    assert records[0]["body"] == {
+        "planType": "pro",
+        "primaryWindow": {
+            "usedPercent": 100.0,
+            "resetAtEpochSeconds": 1_800_000_000,
+        },
+        "secondaryWindow": {
+            "usedPercent": 40.0,
+            "limitWindowSeconds": 604800,
+            "resetAfterSeconds": 12,
+        },
+    }
+
+
 def test_emits_401_without_body_and_ignores_non_200_401_and_invalid_200() -> None:
     records_401 = _run_and_capture(_make_flow(status_code=401, content=b'{"error":"expired"}'))
     assert len(records_401) == 1
@@ -281,6 +314,9 @@ def test_emits_401_without_body_and_ignores_non_200_401_and_invalid_200() -> Non
         b'{"plan_type":"unknown"}',
         b'{"plan_type":"pro\\nnewline"}',
         b'{"rate_limit":{"primary_window":{}}}',
+        b'{"rate_limit":{"primary_window":{"limit_window_seconds":18000}}}',
+        b'{"rate_limit":{"primary_window":{"used_percent":50,"reset_after_seconds":"soon"}}}',
+        b'{"rate_limit":{"primary_window":{"used_percent":50,"limit_window_seconds":true}}}',
         b'{"plan_type":"pro","plan_type":"plus"}',
         b'{"rate_limit":{"primary_window":{"used_percent":NaN}}}',
         b'{"rate_limit":{"primary_window":{"used_percent":Infinity}}}',

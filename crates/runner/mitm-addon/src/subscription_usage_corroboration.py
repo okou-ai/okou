@@ -356,6 +356,19 @@ def _normalize_plan_type(value: object) -> str | None:
     return trimmed
 
 
+def _parse_optional_window_int(value: object, *, minimum: int) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TypeError("expected number")
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ValueError("expected finite number")
+    if value < minimum:
+        return None
+    truncated = value if isinstance(value, int) else math.trunc(value)
+    if truncated > MAX_SAFE_INT:
+        return None
+    return truncated
+
+
 def _extract_window(raw: object) -> dict[str, object] | None:
     if raw is None:
         return None
@@ -365,12 +378,22 @@ def _extract_window(raw: object) -> dict[str, object] | None:
     if raw.get("used_percent") is not None:
         window["usedPercent"] = _parse_used_percent(raw["used_percent"])
     if raw.get("limit_window_seconds") is not None:
-        window["limitWindowSeconds"] = _parse_int(raw["limit_window_seconds"], minimum=1)
+        limit_window_seconds = _parse_optional_window_int(raw["limit_window_seconds"], minimum=1)
+        if limit_window_seconds is not None:
+            window["limitWindowSeconds"] = limit_window_seconds
     if raw.get("reset_at") is not None:
-        window["resetAtEpochSeconds"] = _parse_int(raw["reset_at"], minimum=0)
+        reset_at = _parse_optional_window_int(raw["reset_at"], minimum=0)
+        if reset_at is not None:
+            window["resetAtEpochSeconds"] = reset_at
     if raw.get("reset_after_seconds") is not None:
-        window["resetAfterSeconds"] = _parse_int(raw["reset_after_seconds"], minimum=0)
-    return window or None
+        reset_after_seconds = _parse_optional_window_int(raw["reset_after_seconds"], minimum=0)
+        if reset_after_seconds is not None:
+            window["resetAfterSeconds"] = reset_after_seconds
+    if not any(
+        key in window for key in ("usedPercent", "resetAtEpochSeconds", "resetAfterSeconds")
+    ):
+        return None
+    return window
 
 
 def _extract_credits(raw: object) -> dict[str, object] | None:

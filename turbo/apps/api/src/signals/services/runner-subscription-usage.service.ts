@@ -15,7 +15,7 @@ import { command } from "ccstate";
 import { and, eq, isNull } from "drizzle-orm";
 
 import { now } from "../../lib/time";
-import { writeDb$, type Db } from "../external/db";
+import { db$, writeDb$ } from "../external/db";
 import { invalidateCodexResetCreditExpiry } from "./codex-reset-credit-expiry.service";
 import { userFeatureSwitchContext } from "./feature-switches.service";
 import type {
@@ -69,69 +69,75 @@ function nextCheckFromAccount(
   );
 }
 
-async function loadEligibleRunScope(
-  db: Db,
-  runId: string,
-  expectedAccountId: string | undefined,
-  signal: AbortSignal,
-): Promise<EligibleRunScope | undefined> {
-  const [run] = await db
-    .select({
-      orgId: activeAgentRuns.orgId,
-      userId: activeAgentRuns.userId,
-      status: activeAgentRuns.status,
-      modelProvider: activeAgentRuns.modelProvider,
-      modelProviderId: activeAgentRuns.modelProviderId,
-      modelProviderCredentialScope:
-        activeAgentRuns.modelProviderCredentialScope,
-    })
-    .from(activeAgentRuns)
-    .where(eq(activeAgentRuns.runId, runId))
-    .limit(1);
-  signal.throwIfAborted();
-  if (
-    !run ||
-    run.status !== "running" ||
-    run.modelProvider !== CODEX_PROVIDER_TYPE ||
-    run.modelProviderCredentialScope !== "member" ||
-    !run.modelProviderId
-  ) {
-    return undefined;
-  }
-  if (
-    expectedAccountId !== undefined &&
-    run.modelProviderId !== expectedAccountId
-  ) {
-    return undefined;
-  }
-  return {
-    orgId: run.orgId,
-    userId: run.userId,
-    accountId: run.modelProviderId,
-  };
-}
+const loadEligibleRunScope$ = command(
+  async (
+    { get },
+    args: {
+      readonly runId: string;
+      readonly expectedAccountId?: string;
+    },
+    signal: AbortSignal,
+  ): Promise<EligibleRunScope | undefined> => {
+    const [run] = await get(db$)
+      .select({
+        orgId: activeAgentRuns.orgId,
+        userId: activeAgentRuns.userId,
+        status: activeAgentRuns.status,
+        modelProvider: activeAgentRuns.modelProvider,
+        modelProviderId: activeAgentRuns.modelProviderId,
+        modelProviderCredentialScope:
+          activeAgentRuns.modelProviderCredentialScope,
+      })
+      .from(activeAgentRuns)
+      .where(eq(activeAgentRuns.runId, args.runId))
+      .limit(1);
+    signal.throwIfAborted();
+    if (
+      !run ||
+      run.status !== "running" ||
+      run.modelProvider !== CODEX_PROVIDER_TYPE ||
+      run.modelProviderCredentialScope !== "member" ||
+      !run.modelProviderId
+    ) {
+      return undefined;
+    }
+    if (
+      args.expectedAccountId !== undefined &&
+      run.modelProviderId !== args.expectedAccountId
+    ) {
+      return undefined;
+    }
+    return {
+      orgId: run.orgId,
+      userId: run.userId,
+      accountId: run.modelProviderId,
+    };
+  },
+);
 
-async function loadConnectedCodexAccount(
-  db: Db,
-  scope: EligibleRunScope,
-  signal: AbortSignal,
-): Promise<AccountRow | undefined> {
-  const [account] = await db
-    .select()
-    .from(modelProviderAccounts)
-    .where(
-      and(
-        eq(modelProviderAccounts.id, scope.accountId),
-        eq(modelProviderAccounts.orgId, scope.orgId),
-        eq(modelProviderAccounts.userId, scope.userId),
-        eq(modelProviderAccounts.type, CODEX_PROVIDER_TYPE),
-        isNull(modelProviderAccounts.disconnectedAt),
-      ),
-    )
-    .limit(1);
-  signal.throwIfAborted();
-  return account;
-}
+const loadConnectedCodexAccount$ = command(
+  async (
+    { get },
+    scope: EligibleRunScope,
+    signal: AbortSignal,
+  ): Promise<AccountRow | undefined> => {
+    const [account] = await get(db$)
+      .select()
+      .from(modelProviderAccounts)
+      .where(
+        and(
+          eq(modelProviderAccounts.id, scope.accountId),
+          eq(modelProviderAccounts.orgId, scope.orgId),
+          eq(modelProviderAccounts.userId, scope.userId),
+          eq(modelProviderAccounts.type, CODEX_PROVIDER_TYPE),
+          isNull(modelProviderAccounts.disconnectedAt),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    return account;
+  },
+);
 
 function parseHostWindow(
   raw: RunnerSubscriptionUsageWindow | undefined,
@@ -224,8 +230,11 @@ export const getRunnerSubscriptionUsageStatus$ = command(
     args: { readonly runId: string },
     signal: AbortSignal,
   ): Promise<RunnerSubscriptionUsageStatusResponse> => {
-    const db = set(writeDb$);
-    const scope = await loadEligibleRunScope(db, args.runId, undefined, signal);
+    const scope = await set(
+      loadEligibleRunScope$,
+      { runId: args.runId },
+      signal,
+    );
     if (!scope) {
       return { action: "stop" };
     }
@@ -243,7 +252,7 @@ export const getRunnerSubscriptionUsageStatus$ = command(
       return { action: "stop" };
     }
 
-    const account = await loadConnectedCodexAccount(db, scope, signal);
+    const account = await set(loadConnectedCodexAccount$, scope, signal);
     if (!account || account.needsReconnect) {
       return { action: "stop" };
     }
@@ -326,96 +335,98 @@ function parseObservationPayload(
   return null;
 }
 
-async function commitObservedAccountUsage(
-  args: {
-    readonly db: Db;
-    readonly scope: EligibleRunScope;
-    readonly account: AccountRow;
-    readonly parsed: ParsedObservation;
-    readonly nowMs: number;
-  },
-  signal: AbortSignal,
-): Promise<RunnerSubscriptionUsagePublishResponse | null> {
-  const { db, scope, account, parsed, nowMs } = args;
-  const isAuthRejected = parsed.kind === "auth_rejected";
-  const observed =
-    parsed.kind === "success"
-      ? buildHostObservedSnapshot(
-          parsed.body,
-          parsed.effectiveObservedAtMs,
-          nowMs,
-        )
-      : null;
-  const cacheUpdate = subscriptionCacheUpdate({
-    account,
-    readId: randomUUID(),
-    nowMs,
-    observed: observed
-      ? {
-          snapshot: observed.snapshot,
-          usage: observed.usage,
-          startedAtMs: parsed.effectiveObservedAtMs,
-        }
-      : undefined,
-    usageRetryAfterMs: isAuthRejected
-      ? usageAuthRetryAfterMs(nowMs)
-      : undefined,
-  });
-
-  const cache = modelProviderAccounts.subscriptionUsageCache;
-  const cachedAt = modelProviderAccounts.subscriptionUsageCachedAt;
-  const [updated] = await db
-    .update(modelProviderAccounts)
-    .set(
-      isAuthRejected ? { ...cacheUpdate, tokenExpiresAt: null } : cacheUpdate,
-    )
-    .where(
-      and(
-        eq(modelProviderAccounts.id, account.id),
-        eq(modelProviderAccounts.orgId, scope.orgId),
-        eq(modelProviderAccounts.userId, scope.userId),
-        eq(modelProviderAccounts.type, CODEX_PROVIDER_TYPE),
-        isNull(modelProviderAccounts.disconnectedAt),
-        eq(modelProviderAccounts.needsReconnect, false),
-        eq(modelProviderAccounts.updatedAt, account.updatedAt),
-        account.subscriptionUsageCache
-          ? eq(cache, account.subscriptionUsageCache)
-          : isNull(cache),
-        account.subscriptionUsageCachedAt
-          ? eq(cachedAt, account.subscriptionUsageCachedAt)
-          : isNull(cachedAt),
-      ),
-    )
-    .returning();
-  signal.throwIfAborted();
-  if (!updated) {
-    return null;
-  }
-
-  if (
-    observed !== null &&
-    (updated.subscriptionUsageCache?.subscriptionResetCredits ?? 0) <= 0
-  ) {
-    invalidateCodexResetCreditExpiry(
-      { orgId: scope.orgId, userId: scope.userId },
-      { binding: account.id },
-    );
-  }
-  const advancedQuotaFreshness =
-    observed !== null &&
-    (cacheUpdate.subscriptionUsageCachedAt?.getTime() ?? null) !==
-      (account.subscriptionUsageCachedAt?.getTime() ?? null);
-  return {
-    status: isAuthRejected ? "auth_rejected" : "published",
-    nextCheckAtMs: nextCheckFromAccount(
-      updated,
+const commitObservedAccountUsage$ = command(
+  async (
+    { set },
+    args: {
+      readonly scope: EligibleRunScope;
+      readonly account: AccountRow;
+      readonly parsed: ParsedObservation;
+      readonly nowMs: number;
+    },
+    signal: AbortSignal,
+  ): Promise<RunnerSubscriptionUsagePublishResponse | null> => {
+    const { scope, account, parsed, nowMs } = args;
+    const isAuthRejected = parsed.kind === "auth_rejected";
+    const observed =
+      parsed.kind === "success"
+        ? buildHostObservedSnapshot(
+            parsed.body,
+            parsed.effectiveObservedAtMs,
+            nowMs,
+          )
+        : null;
+    const cacheUpdate = subscriptionCacheUpdate({
+      account,
+      readId: randomUUID(),
       nowMs,
-      isAuthRejected || advancedQuotaFreshness
-        ? MIN_NEXT_CHECK_DELAY_MS
-        : RETRY_DELAY_MS,
-    ),
-  };
-}
+      observed: observed
+        ? {
+            snapshot: observed.snapshot,
+            usage: observed.usage,
+            startedAtMs: parsed.effectiveObservedAtMs,
+          }
+        : undefined,
+      usageRetryAfterMs: isAuthRejected
+        ? usageAuthRetryAfterMs(nowMs)
+        : undefined,
+    });
+
+    const cache = modelProviderAccounts.subscriptionUsageCache;
+    const cachedAt = modelProviderAccounts.subscriptionUsageCachedAt;
+    const [updated] = await set(writeDb$)
+      .update(modelProviderAccounts)
+      .set(
+        isAuthRejected ? { ...cacheUpdate, tokenExpiresAt: null } : cacheUpdate,
+      )
+      .where(
+        and(
+          eq(modelProviderAccounts.id, account.id),
+          eq(modelProviderAccounts.orgId, scope.orgId),
+          eq(modelProviderAccounts.userId, scope.userId),
+          eq(modelProviderAccounts.type, CODEX_PROVIDER_TYPE),
+          isNull(modelProviderAccounts.disconnectedAt),
+          eq(modelProviderAccounts.needsReconnect, false),
+          eq(modelProviderAccounts.updatedAt, account.updatedAt),
+          account.subscriptionUsageCache
+            ? eq(cache, account.subscriptionUsageCache)
+            : isNull(cache),
+          account.subscriptionUsageCachedAt
+            ? eq(cachedAt, account.subscriptionUsageCachedAt)
+            : isNull(cachedAt),
+        ),
+      )
+      .returning();
+    signal.throwIfAborted();
+    if (!updated) {
+      return null;
+    }
+
+    if (
+      observed !== null &&
+      (updated.subscriptionUsageCache?.subscriptionResetCredits ?? 0) <= 0
+    ) {
+      invalidateCodexResetCreditExpiry(
+        { orgId: scope.orgId, userId: scope.userId },
+        { binding: account.id },
+      );
+    }
+    const advancedQuotaFreshness =
+      observed !== null &&
+      (cacheUpdate.subscriptionUsageCachedAt?.getTime() ?? null) !==
+        (account.subscriptionUsageCachedAt?.getTime() ?? null);
+    return {
+      status: isAuthRejected ? "auth_rejected" : "published",
+      nextCheckAtMs: nextCheckFromAccount(
+        updated,
+        nowMs,
+        isAuthRejected || advancedQuotaFreshness
+          ? MIN_NEXT_CHECK_DELAY_MS
+          : RETRY_DELAY_MS,
+      ),
+    };
+  },
+);
 
 export const publishRunnerSubscriptionUsage$ = command(
   async (
@@ -433,11 +444,12 @@ export const publishRunnerSubscriptionUsage$ = command(
       return { status: "ignored", nextCheckAtMs: retryLaterMs };
     }
 
-    const db = set(writeDb$);
-    const scope = await loadEligibleRunScope(
-      db,
-      args.runId,
-      args.body.accountId,
+    const scope = await set(
+      loadEligibleRunScope$,
+      {
+        runId: args.runId,
+        expectedAccountId: args.body.accountId,
+      },
       signal,
     );
     if (!scope) {
@@ -457,7 +469,7 @@ export const publishRunnerSubscriptionUsage$ = command(
       return { status: "ignored", nextCheckAtMs: retryLaterMs };
     }
 
-    const account = await loadConnectedCodexAccount(db, scope, signal);
+    const account = await set(loadConnectedCodexAccount$, scope, signal);
     if (!account || account.needsReconnect) {
       return { status: "ignored", nextCheckAtMs: retryLaterMs };
     }
@@ -475,9 +487,9 @@ export const publishRunnerSubscriptionUsage$ = command(
       };
     }
 
-    const result = await commitObservedAccountUsage(
+    const result = await set(
+      commitObservedAccountUsage$,
       {
-        db,
         scope,
         account,
         parsed,

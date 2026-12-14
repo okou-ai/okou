@@ -504,7 +504,6 @@ const subscriptionUsageStatusInner$ = command(
     const { runId } = get(
       pathParamsOf(runnersSubscriptionUsageContract.status),
     );
-    set(writeDb$);
     const result = await set(
       getRunnerSubscriptionUsageStatus$,
       { runId },
@@ -530,7 +529,6 @@ const subscriptionUsagePublishInner$ = command(
     const { runId } = get(
       pathParamsOf(runnersSubscriptionUsageContract.publish),
     );
-    set(writeDb$);
     const result = await set(
       publishRunnerSubscriptionUsage$,
       { runId, body: body.data },
