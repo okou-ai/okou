@@ -196,22 +196,22 @@ class ComposerApiFixture(private val simulateHistory: Boolean = true) : Closeabl
                         """{"threadId":"${parts[2]}","eventId":"${parts[4]}","input":$coordinate,"replacement":$replacement,"status":"$status","runId":${if (consumed) "\"$HISTORY_RUN\"" else "null"},"terminal":$terminal}""",
                     )
                 }
-                created.any {
-                    path.startsWith(
-                        "/api/chat-threads/" + it.getValue("clientThreadId").jsonPrimitive.content,
-                    )
-                } ->
-                    when {
-                        path.endsWith("/event-snapshot") ->
-                            json(
-                                    """{"error":{"code":"CHAT_EVENT_SNAPSHOT_NOT_FOUND","message":"Not archived"}}""",
-                                )
-                                .setResponseCode(404)
-                        path.endsWith("/event-rows") -> rows(request)
-                        path.endsWith("/mark-read") -> json("""{"lastReadAt":"$CHAT_DATE"}""")
-                        else -> json("""{"lastReadAt":null}""")
+                else ->
+                    createdThreadId(path)?.let { threadId ->
+                        when (path.removePrefix("/api/chat-threads/$threadId")) {
+                            "/event-snapshot" ->
+                                json(
+                                        """{"error":{"code":"CHAT_EVENT_SNAPSHOT_NOT_FOUND","message":"Not archived"}}""",
+                                    )
+                                    .setResponseCode(404)
+                            "/event-rows" -> rows(request)
+                            "/relations/children",
+                            "/relations/communications" -> json("""{"items":[]}""")
+                            "/usage" -> json("""{"runs":[]}""")
+                            "/mark-read" -> json("""{"lastReadAt":"$CHAT_DATE"}""")
+                            else -> json("""{"lastReadAt":null}""")
+                        }
                     }
-                else -> null
             }
         }
         chats.events = { request ->
@@ -255,18 +255,37 @@ class ComposerApiFixture(private val simulateHistory: Boolean = true) : Closeabl
             beforeListReturn(containsCreatedChat)
             json("""{"events":${JsonArray(rows)},"hasMore":false}""")
         }
-        if (simulateHistory) {
-            chats.historyRows = ::rows
-            chats.historyCatchUp = { request ->
-                val events =
-                    Json.parseToJsonElement(request.body.clone().readUtf8()).jsonArray.associate {
-                        val tuple = it.jsonArray
-                        val thread = tuple[0].jsonPrimitive.content
-                        thread to JsonArray(history(thread, tuple[1].jsonPrimitive.long))
-                    }
-                json("""{"events":${JsonObject(events)},"notFoundThreads":[]}""")
+        if (simulateHistory) chats.historyRows = ::rows
+        chats.historyCatchUp = ::catchUpResponse
+    }
+
+    private fun createdThreadId(path: String): String? =
+        created
+            .asSequence()
+            .map { it.getValue("clientThreadId").jsonPrimitive.content }
+            .firstOrNull { id ->
+                path == "/api/chat-threads/$id" || path.startsWith("/api/chat-threads/$id/")
             }
-        }
+
+    private fun isCreatedThread(thread: String): Boolean =
+        created.any { it.getValue("clientThreadId").jsonPrimitive.content == thread }
+
+    private fun catchUpResponse(request: RecordedRequest): MockResponse {
+        val events =
+            Json.parseToJsonElement(request.body.clone().readUtf8()).jsonArray.associate {
+                val tuple = it.jsonArray
+                val thread = tuple[0].jsonPrimitive.content
+                val since = tuple[1].jsonPrimitive.long
+                val rows =
+                    when {
+                        chats.hasHistoryEvents(thread) -> chats.historyEventsAfter(thread, since)
+                        simulateHistory || isCreatedThread(thread) ->
+                            JsonArray(history(thread, since))
+                        else -> chats.historyEventsAfter(thread, since)
+                    }
+                thread to rows
+            }
+        return json("""{"events":${JsonObject(events)},"notFoundThreads":[]}""")
     }
 
     private fun history(thread: String, since: Long): List<JsonObject> =
@@ -290,9 +309,14 @@ class ComposerApiFixture(private val simulateHistory: Boolean = true) : Closeabl
 
     private fun rows(request: RecordedRequest): MockResponse {
         val url = checkNotNull(request.requestUrl)
+        val thread = url.pathSegments[2]
+        if (chats.hasHistoryEvents(thread)) {
+            beforeHistoryReturn(thread)
+            return chats.historyRowsResponse(request)
+        }
         val since = checkNotNull(url.queryParameter("sinceSeqId")).toLong()
-        val rows = history(url.pathSegments[2], since)
-        beforeHistoryReturn(url.pathSegments[2])
+        val rows = history(thread, since)
+        beforeHistoryReturn(thread)
         val cursor =
             rows.lastOrNull()?.let {
                 "{\"lastEventId\":${it.getValue("id")},\"lastSeqId\":${it.getValue("seqId")}}"

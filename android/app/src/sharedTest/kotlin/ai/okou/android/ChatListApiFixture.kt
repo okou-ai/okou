@@ -108,6 +108,11 @@ class ChatListApiFixture : Closeable {
         historyByThread[thread] = rows.map { Json.parseToJsonElement(it).jsonObject }
     }
 
+    internal fun hasHistoryEvents(thread: String): Boolean = historyByThread.containsKey(thread)
+
+    internal fun historyEventsAfter(thread: String, sequence: Long): JsonArray =
+        historyAfter(historyEvents(thread), sequence)
+
     private fun historyEvents(thread: String): List<JsonObject> =
         historyByThread[thread]
             ?: listOf(
@@ -173,18 +178,20 @@ class ChatListApiFixture : Closeable {
             .setResponseCode(404)
     }
     @Volatile var historyArchive: () -> MockResponse = { MockResponse().setBody("") }
-    @Volatile
-    var historyRows: (RecordedRequest) -> MockResponse = { request ->
+
+    internal fun historyRowsResponse(request: RecordedRequest): MockResponse {
         val url = checkNotNull(request.requestUrl)
         val history = historyEvents(url.pathSegments[2])
         val rows = historyAfter(history, url.queryParameter("sinceSeqId")?.toLong() ?: 0)
         val last = history.lastOrNull()
         val lastEventId = last?.getValue("id") ?: JsonNull
         val lastSequence = last?.getValue("seqId") ?: JsonPrimitive(0)
-        jsonResponse(
+        return jsonResponse(
             """{"rows":$rows,"cursor":{"lastEventId":$lastEventId,"lastSeqId":$lastSequence},"hasMore":false}""",
         )
     }
+
+    @Volatile var historyRows: (RecordedRequest) -> MockResponse = ::historyRowsResponse
     @Volatile
     var snapshot: () -> MockResponse = {
         jsonResponse("""{"chatThreads":[],"latestEventId":null,"latestSeqId":null}""")

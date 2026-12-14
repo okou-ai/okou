@@ -5,6 +5,8 @@ import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.ComposerApiFixture
+import ai.okou.android.HISTORY_LAST_EVENT
+import ai.okou.android.HISTORY_RUN
 import ai.okou.android.api.generated.CreateThreadRequest
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.chat.DraftChatAttachment
@@ -13,6 +15,7 @@ import ai.okou.android.chat.HistoryEvent
 import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.TextDisposition
 import ai.okou.android.chat.plainText
+import ai.okou.android.historyEventWire
 import java.io.RandomAccessFile
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
@@ -256,6 +259,96 @@ class ChatComposerApiTest {
                 assertEquals(cursor, page.cursor)
                 assertFalse(page.hasMore)
             }
+        }
+    }
+
+    @Test
+    fun createdAndSeededHistoryStayConsistentAcrossCatchUpAndEventRows() = runTest {
+        ComposerApiFixture(simulateHistory = false).use { fixture ->
+            val simulated =
+                fixture.service
+                    .createThread(
+                        CreateThreadRequest(
+                            clientThreadId = UUID.randomUUID().toString(),
+                            eventId = UUID.randomUUID().toString(),
+                        ),
+                    )
+                    .id
+            val seeded =
+                fixture.service
+                    .createThread(
+                        CreateThreadRequest(
+                            clientThreadId = UUID.randomUUID().toString(),
+                            eventId = UUID.randomUUID().toString(),
+                        ),
+                    )
+                    .id
+            val sent = input(simulated, "Created without simulated existing history")
+            fixture.service.sendInput(sent)
+            val automationRows =
+                listOf(
+                    historyEventWire(
+                        id = HISTORY_RUN,
+                        seq = 1,
+                        thread = seeded,
+                        type = "input.automation",
+                        payload =
+                            """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowName":"Release follow-up"}]}}""",
+                    ),
+                    historyEventWire(thread = seeded, type = "run.completed", payload = "null"),
+                )
+            fixture.chats.setHistoryEvents(seeded, automationRows)
+
+            val threads = listOf(CHAT_PERSONAL, simulated, seeded)
+            val cold = threads.associateWith { HistoryCursor() }
+            val batch = fixture.service.historyCatchUp(cold)
+            assertTrue(batch.notFoundThreads.isEmpty())
+            assertEquals(
+                listOf("input", "output", HISTORY_LAST_EVENT),
+                batch.events.getValue(CHAT_PERSONAL).map { it.id },
+            )
+            assertEquals(listOf(sent.clientEventId), batch.events.getValue(simulated).map { it.id })
+            assertEquals(
+                listOf(HISTORY_RUN, HISTORY_LAST_EVENT),
+                batch.events.getValue(seeded).map { it.id },
+            )
+            val tails = cold.mapValues { (id, cursor) ->
+                val page = fixture.service.historyRows(id, cursor)
+                assertEquals(batch.events.getValue(id), page.rows)
+                assertFalse(page.hasMore)
+                page.cursor
+            }
+            val caughtUp = fixture.service.historyCatchUp(tails)
+            assertEquals(tails.mapValues { emptyList<HistoryEvent>() }, caughtUp.events)
+
+            assertTrue(
+                fixture.service.artifacts.relatedChats(seeded, communicating = false).isEmpty(),
+            )
+            assertTrue(
+                fixture.service.artifacts.relatedChats(seeded, communicating = true).isEmpty(),
+            )
+            assertTrue(
+                fixture.service.conversationRunUsage.read(seeded, listOf(HISTORY_RUN)).isEmpty(),
+            )
+        }
+        ComposerApiFixture(simulateHistory = true).use { fixture ->
+            fixture.chats.setHistoryEvents(
+                CHAT_PERSONAL,
+                listOf(
+                    historyEventWire(
+                        id = HISTORY_RUN,
+                        seq = 1,
+                        thread = CHAT_PERSONAL,
+                        type = "input.automation",
+                        payload =
+                            """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowName":"Release checklist"}]}}""",
+                    ),
+                ),
+            )
+            val batch = fixture.service.historyCatchUp(mapOf(CHAT_PERSONAL to HistoryCursor()))
+            val page = fixture.service.historyRows(CHAT_PERSONAL, HistoryCursor())
+            assertEquals(listOf(HISTORY_RUN), batch.events.getValue(CHAT_PERSONAL).map { it.id })
+            assertEquals(batch.events.getValue(CHAT_PERSONAL), page.rows)
         }
     }
 
