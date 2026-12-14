@@ -49,7 +49,7 @@ class ApiClientTest {
 
     private fun client(
         tokens: WorkspaceTokenProvider = WorkspaceTokenProvider { "workspace-token" },
-    ) = ApiClient(server.url("/"), tokens, version = "0.1.0")
+    ) = ApiClient(server.url("/"), tokens, version = "0.1.0", allowLoopbackCleartext = true)
 
     @Test
     fun mailBindingsUseAuthenticatedPathsAndBoundChunkedPartResponses() = runTest {
@@ -437,9 +437,11 @@ class ApiClientTest {
                 WorkspaceTokenProvider { "workspace-token" },
                 version = "0.1.0",
                 callTimeout = 5.seconds,
+                allowLoopbackCleartext = true,
             )
             .use { api ->
-                SignedTransferClient(callTimeout = 5.seconds).use { transfers ->
+                SignedTransferClient(callTimeout = 5.seconds, allowLoopbackCleartext = true).use {
+                    transfers ->
                     val update = async { failure<ApiFailure.UpdateRequired> { api.organization() } }
                     val transfer = async {
                         failure<SignedTransferHttpException> {
@@ -502,7 +504,12 @@ class ApiClientTest {
                 "https://api.example/?token=secret",
             )) {
             failure<IllegalArgumentException> {
-                ApiClient(url.toHttpUrl(), WorkspaceTokenProvider { "unused" }).close()
+                ApiClient(
+                        url.toHttpUrl(),
+                        WorkspaceTokenProvider { "unused" },
+                        version = "0.1.0",
+                    )
+                    .close()
             }
         }
         client { null }.use { api -> failure<ApiFailure.Unauthenticated> { api.organization() } }

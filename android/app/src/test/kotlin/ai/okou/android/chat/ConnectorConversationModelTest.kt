@@ -198,7 +198,13 @@ class ConnectorConversationModelTest {
                             }
                     }
                 server.start()
-                ApiClient(server.url("/"), { "fixture-token" }, version = "1.0.0").use { api ->
+                ApiClient(
+                        server.url("/"),
+                        { "fixture-token" },
+                        version = "1.0.0",
+                        allowLoopbackCleartext = true,
+                    )
+                    .use { api ->
                     val changes = MutableSharedFlow<ChatChanges>()
                     withModel(
                         ConnectorService(api),
@@ -593,7 +599,13 @@ class ConnectorConversationModelTest {
                         ),
                     )
                 }
-                ApiClient(server.url("/"), { "fixture-token" }, version = "1.0.0").use { api ->
+                ApiClient(
+                        server.url("/"),
+                        { "fixture-token" },
+                        version = "1.0.0",
+                        allowLoopbackCleartext = true,
+                    )
+                    .use { api ->
                     withModel(ConnectorService(api), TestChatComposerService(), clock) { model ->
                         val request =
                             ConnectorConversationRequest(
@@ -766,7 +778,13 @@ class ConnectorConversationModelTest {
                                 else -> MockResponse().setResponseCode(404)
                             }
                     }
-                ApiClient(server.url("/"), { "fixture-token" }, version = "1.0.0").use { api ->
+                ApiClient(
+                        server.url("/"),
+                        { "fixture-token" },
+                        version = "1.0.0",
+                        allowLoopbackCleartext = true,
+                    )
+                    .use { api ->
                     withModel(ConnectorService(api), composer, Clock.System) { model ->
                         model.activate(
                             requestId,

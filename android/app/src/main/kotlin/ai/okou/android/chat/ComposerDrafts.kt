@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.api.ApiClient
 import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.api.generated.SendRequestVariant1UserMessage
 import kotlinx.serialization.Serializable
@@ -11,12 +12,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.longOrNull
-
-/** The same two draft identities used by Web; Project is only create-thread context. */
-data class ServerDraftTarget(val threadId: String? = null) {
-    val key: String
-        get() = threadId?.let { "thread:$it" } ?: "new:"
-}
 
 @Serializable
 data class EditableComposerDraft(
@@ -329,6 +324,12 @@ internal fun plainDraftDocument(
             ),
     )
 }
+
+internal suspend fun ApiClient.saveComposerDraft(
+    target: ServerDraftTarget,
+    text: String,
+    attachments: List<ChatAttachmentReference> = emptyList(),
+) = saveComposerDocument(target, plainDraftDocument(text, attachments))
 
 internal fun ChatAttachmentReference.draftPart() = buildJsonObject {
     put("type", JsonPrimitive("file"))

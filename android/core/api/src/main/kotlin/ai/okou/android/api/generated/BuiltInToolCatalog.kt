@@ -2,7 +2,7 @@
 // Regenerate: cd turbo && pnpm -F @okouai/api-contracts generate:kotlin
 package ai.okou.android.api.generated
 
-internal data class ImageToolOption(
+data class ImageToolOption(
     val id: String,
     val title: String,
     val price: String,
@@ -10,13 +10,13 @@ internal data class ImageToolOption(
     val showWhenSaved: Boolean,
 )
 
-internal const val dataRouterProtocolVersion = "2026-07-28"
-internal const val defaultImageToolModel = "gpt-image-2"
+const val dataRouterProtocolVersion = "2026-07-28"
+const val defaultImageToolModel = "gpt-image-2"
 
-internal fun imageToolPaidModelsAllowed(planKey: String?): Boolean =
+fun imageToolPaidModelsAllowed(planKey: String?): Boolean =
     planKey != null && planKey != "limited-free-1"
 
-internal val imageToolOptions =
+val imageToolOptions =
     listOf(
         ImageToolOption("gpt-image-2", "GPT Image 2", "\$\$\$", false, true),
         ImageToolOption("gpt-image-2.5-flare", "GPT Image 2.5 Flare", "\$\$\$", true, true),
@@ -50,4 +50,4 @@ internal val imageToolOptions =
         ImageToolOption("krea/krea-2-large", "Krea 2 Large", "\$\$\$", true, false),
     )
 
-internal val publicImageToolOptions = imageToolOptions.take(11)
+val publicImageToolOptions = imageToolOptions.take(11)

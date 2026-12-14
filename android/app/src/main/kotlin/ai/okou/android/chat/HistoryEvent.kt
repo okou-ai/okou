@@ -194,11 +194,6 @@ private fun JsonElement.estimatedRetentionCost(limit: Long, depth: Int): Long {
     return cost.coerceAtMost(limit)
 }
 
-data class HistoryCursor(val eventId: String? = null, val seqId: Long = 0) {
-    fun validate() =
-        requireChatWire((eventId == null && seqId == 0L) || (eventId != null && seqId > 0))
-}
-
 data class HistoryCheckpoint(
     val threadId: String,
     val rows: List<HistoryEvent>,

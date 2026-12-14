@@ -2,7 +2,7 @@
 // Regenerate: cd turbo && pnpm -F @okouai/api-contracts generate:kotlin
 package ai.okou.android.api.generated
 
-internal object ApiHeaders {
+object ApiHeaders {
     const val CLIENT_TYPE = "Android"
     const val TYPE_HEADER = "X-Client-Type"
     const val VERSION_HEADER = "X-Client-Version"

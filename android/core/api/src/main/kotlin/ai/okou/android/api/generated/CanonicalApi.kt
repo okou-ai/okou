@@ -22,7 +22,7 @@ import retrofit2.http.Query
 import retrofit2.http.QueryMap
 import retrofit2.http.Streaming
 
-internal interface CanonicalApi {
+interface CanonicalApi {
     @GET("/api/browser/user-actions/{requestToken}")
     suspend fun `browserUserAction`(
         @Header("Authorization") token: String,
@@ -1034,14 +1034,14 @@ internal interface CanonicalApi {
     ): Response<CustomConnectorValues>
 }
 
-internal suspend fun CanonicalApi.`browserSession`(
+suspend fun CanonicalApi.`browserSession`(
     token: String,
     `pathThreadId`: String,
     query: BrowserSessionQuery,
 ): Response<BrowserSessionResponse> =
     `browserSessionWire`(token, `pathThreadId`, query.toQueryParameters())
 
-internal fun BrowserSessionQuery.toQueryParameters(): Map<String, String> {
+fun BrowserSessionQuery.toQueryParameters(): Map<String, String> {
     val value = Json.encodeToJsonElement(BrowserSessionQuery.serializer(), this) as JsonObject
     require(
         listOf(
@@ -1058,13 +1058,13 @@ internal fun BrowserSessionQuery.toQueryParameters(): Map<String, String> {
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
 
-internal suspend fun CanonicalApi.`connectorAccountPolicies`(
+suspend fun CanonicalApi.`connectorAccountPolicies`(
     token: String,
     query: ConnectorAccountPoliciesQuery,
 ): Response<ConnectorAccountPolicies> =
     `connectorAccountPoliciesWire`(token, query.toQueryParameters())
 
-internal fun ConnectorAccountPoliciesQuery.toQueryParameters(): Map<String, String> {
+fun ConnectorAccountPoliciesQuery.toQueryParameters(): Map<String, String> {
     val value =
         Json.encodeToJsonElement(ConnectorAccountPoliciesQuery.serializer(), this) as JsonObject
     require(
@@ -1100,13 +1100,13 @@ internal fun ConnectorAccountPoliciesQuery.toQueryParameters(): Map<String, Stri
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
 
-internal suspend fun CanonicalApi.`connectorPermissionGrants`(
+suspend fun CanonicalApi.`connectorPermissionGrants`(
     token: String,
     query: ConnectorPermissionGrantsQuery,
 ): Response<ConnectorPermissionGrants> =
     `connectorPermissionGrantsWire`(token, query.toQueryParameters())
 
-internal fun ConnectorPermissionGrantsQuery.toQueryParameters(): Map<String, String> {
+fun ConnectorPermissionGrantsQuery.toQueryParameters(): Map<String, String> {
     val value =
         Json.encodeToJsonElement(ConnectorPermissionGrantsQuery.serializer(), this) as JsonObject
     require(
@@ -1142,12 +1142,12 @@ internal fun ConnectorPermissionGrantsQuery.toQueryParameters(): Map<String, Str
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
 
-internal suspend fun CanonicalApi.`connectorAccounts`(
+suspend fun CanonicalApi.`connectorAccounts`(
     token: String,
     query: ConnectorAccountsQuery,
 ): Response<ConnectorAccounts> = `connectorAccountsWire`(token, query.toQueryParameters())
 
-internal fun ConnectorAccountsQuery.toQueryParameters(): Map<String, String> {
+fun ConnectorAccountsQuery.toQueryParameters(): Map<String, String> {
     val value = Json.encodeToJsonElement(ConnectorAccountsQuery.serializer(), this) as JsonObject
     require(
         listOf(
@@ -1234,14 +1234,14 @@ internal fun ConnectorAccountsQuery.toQueryParameters(): Map<String, String> {
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
 
-internal suspend fun CanonicalApi.`connectorAccount`(
+suspend fun CanonicalApi.`connectorAccount`(
     token: String,
     `pathConnectionId`: String,
     query: ConnectorAccountQuery,
 ): Response<ConnectorAccount> =
     `connectorAccountWire`(token, `pathConnectionId`, query.toQueryParameters())
 
-internal fun ConnectorAccountQuery.toQueryParameters(): Map<String, String> {
+fun ConnectorAccountQuery.toQueryParameters(): Map<String, String> {
     val value = Json.encodeToJsonElement(ConnectorAccountQuery.serializer(), this) as JsonObject
     require(
         listOf(
@@ -1276,14 +1276,14 @@ internal fun ConnectorAccountQuery.toQueryParameters(): Map<String, String> {
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
 
-internal suspend fun CanonicalApi.`connectorAccountInspect`(
+suspend fun CanonicalApi.`connectorAccountInspect`(
     token: String,
     body: ConnectorAccountInspectionRequest,
     query: ConnectorAccountInspectQuery,
 ): Response<ConnectorAccountInspection> =
     `connectorAccountInspectWire`(token, body, query.toQueryParameters())
 
-internal fun ConnectorAccountInspectQuery.toQueryParameters(): Map<String, String> {
+fun ConnectorAccountInspectQuery.toQueryParameters(): Map<String, String> {
     val value =
         Json.encodeToJsonElement(ConnectorAccountInspectQuery.serializer(), this) as JsonObject
     require(
@@ -1301,14 +1301,14 @@ internal fun ConnectorAccountInspectQuery.toQueryParameters(): Map<String, Strin
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
 
-internal suspend fun CanonicalApi.`connectorAccountImpact`(
+suspend fun CanonicalApi.`connectorAccountImpact`(
     token: String,
     `pathConnectionId`: String,
     query: ConnectorAccountImpactQuery,
 ): Response<ConnectorAccountImpact> =
     `connectorAccountImpactWire`(token, `pathConnectionId`, query.toQueryParameters())
 
-internal fun ConnectorAccountImpactQuery.toQueryParameters(): Map<String, String> {
+fun ConnectorAccountImpactQuery.toQueryParameters(): Map<String, String> {
     val value =
         Json.encodeToJsonElement(ConnectorAccountImpactQuery.serializer(), this) as JsonObject
     require(
@@ -1344,14 +1344,14 @@ internal fun ConnectorAccountImpactQuery.toQueryParameters(): Map<String, String
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
 
-internal suspend fun CanonicalApi.`connectorOauthCompletion`(
+suspend fun CanonicalApi.`connectorOauthCompletion`(
     token: String,
     `pathAttemptId`: String,
     query: ConnectorOauthCompletionQuery,
 ): Response<ConnectorOauthCompletion> =
     `connectorOauthCompletionWire`(token, `pathAttemptId`, query.toQueryParameters())
 
-internal fun ConnectorOauthCompletionQuery.toQueryParameters(): Map<String, String> {
+fun ConnectorOauthCompletionQuery.toQueryParameters(): Map<String, String> {
     val value =
         Json.encodeToJsonElement(ConnectorOauthCompletionQuery.serializer(), this) as JsonObject
     require(
@@ -1387,12 +1387,12 @@ internal fun ConnectorOauthCompletionQuery.toQueryParameters(): Map<String, Stri
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
 
-internal suspend fun CanonicalApi.`artifactCatalog`(
+suspend fun CanonicalApi.`artifactCatalog`(
     token: String,
     query: ArtifactCatalogQuery,
 ): Response<ArtifactCatalog> = `artifactCatalogWire`(token, query.toQueryParameters())
 
-internal fun ArtifactCatalogQuery.toQueryParameters(): Map<String, String> {
+fun ArtifactCatalogQuery.toQueryParameters(): Map<String, String> {
     val value = Json.encodeToJsonElement(ArtifactCatalogQuery.serializer(), this) as JsonObject
     require(
         listOf(
@@ -1491,14 +1491,14 @@ internal fun ArtifactCatalogQuery.toQueryParameters(): Map<String, String> {
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
 
-internal suspend fun CanonicalApi.`artifactDetail`(
+suspend fun CanonicalApi.`artifactDetail`(
     token: String,
     `pathArtifactId`: String,
     query: ArtifactDetailQuery,
 ): Response<ArtifactDetail> =
     `artifactDetailWire`(token, `pathArtifactId`, query.toQueryParameters())
 
-internal fun ArtifactDetailQuery.toQueryParameters(): Map<String, String> {
+fun ArtifactDetailQuery.toQueryParameters(): Map<String, String> {
     val value = Json.encodeToJsonElement(ArtifactDetailQuery.serializer(), this) as JsonObject
     require(
         listOf(
@@ -1530,14 +1530,14 @@ internal fun ArtifactDetailQuery.toQueryParameters(): Map<String, String> {
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
 
-internal suspend fun CanonicalApi.`resolveArtifactReference`(
+suspend fun CanonicalApi.`resolveArtifactReference`(
     token: String,
     `pathReference`: String,
     query: ResolveArtifactReferenceQuery,
 ): Response<ArtifactReference> =
     `resolveArtifactReferenceWire`(token, `pathReference`, query.toQueryParameters())
 
-internal fun ResolveArtifactReferenceQuery.toQueryParameters(): Map<String, String> {
+fun ResolveArtifactReferenceQuery.toQueryParameters(): Map<String, String> {
     val value =
         Json.encodeToJsonElement(ResolveArtifactReferenceQuery.serializer(), this) as JsonObject
     require(
@@ -1557,12 +1557,12 @@ internal fun ResolveArtifactReferenceQuery.toQueryParameters(): Map<String, Stri
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
 
-internal suspend fun CanonicalApi.`workflows`(
+suspend fun CanonicalApi.`workflows`(
     token: String,
     query: WorkflowsQuery,
 ): Response<Workflows> = `workflowsWire`(token, query.toQueryParameters())
 
-internal fun WorkflowsQuery.toQueryParameters(): Map<String, String> {
+fun WorkflowsQuery.toQueryParameters(): Map<String, String> {
     val value = Json.encodeToJsonElement(WorkflowsQuery.serializer(), this) as JsonObject
     require(
         listOf(
@@ -1581,12 +1581,12 @@ internal fun WorkflowsQuery.toQueryParameters(): Map<String, String> {
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
 
-internal suspend fun CanonicalApi.`forYouSummary`(
+suspend fun CanonicalApi.`forYouSummary`(
     token: String,
     query: ForYouSummaryQuery,
 ): Response<ForYouSummary> = `forYouSummaryWire`(token, query.toQueryParameters())
 
-internal fun ForYouSummaryQuery.toQueryParameters(): Map<String, String> {
+fun ForYouSummaryQuery.toQueryParameters(): Map<String, String> {
     val value = Json.encodeToJsonElement(ForYouSummaryQuery.serializer(), this) as JsonObject
     require(
         listOf(
@@ -1603,12 +1603,12 @@ internal fun ForYouSummaryQuery.toQueryParameters(): Map<String, String> {
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
 
-internal suspend fun CanonicalApi.`forYouCards`(
+suspend fun CanonicalApi.`forYouCards`(
     token: String,
     query: ForYouCardsQuery,
 ): Response<ForYouCards> = `forYouCardsWire`(token, query.toQueryParameters())
 
-internal fun ForYouCardsQuery.toQueryParameters(): Map<String, String> {
+fun ForYouCardsQuery.toQueryParameters(): Map<String, String> {
     val value = Json.encodeToJsonElement(ForYouCardsQuery.serializer(), this) as JsonObject
     require(
         listOf(
@@ -1638,13 +1638,13 @@ internal fun ForYouCardsQuery.toQueryParameters(): Map<String, String> {
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
 
-internal suspend fun CanonicalApi.`subscriptionTokenUsage`(
+suspend fun CanonicalApi.`subscriptionTokenUsage`(
     token: String,
     query: SubscriptionTokenUsageQuery,
 ): Response<UsageSubscriptionTokens> =
     `subscriptionTokenUsageWire`(token, query.toQueryParameters())
 
-internal fun SubscriptionTokenUsageQuery.toQueryParameters(): Map<String, String> {
+fun SubscriptionTokenUsageQuery.toQueryParameters(): Map<String, String> {
     val value =
         Json.encodeToJsonElement(SubscriptionTokenUsageQuery.serializer(), this) as JsonObject
     require(
@@ -1665,13 +1665,13 @@ internal fun SubscriptionTokenUsageQuery.toQueryParameters(): Map<String, String
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
 
-internal suspend fun CanonicalApi.`historyRows`(
+suspend fun CanonicalApi.`historyRows`(
     token: String,
     `pathThreadId`: String,
     query: HistoryRowsQuery,
 ): Response<HistoryRows> = `historyRowsWire`(token, `pathThreadId`, query.toQueryParameters())
 
-internal fun HistoryRowsQuery.toQueryParameters(): Map<String, String> {
+fun HistoryRowsQuery.toQueryParameters(): Map<String, String> {
     val value = Json.encodeToJsonElement(HistoryRowsQuery.serializer(), this) as JsonObject
     require(
         listOf(

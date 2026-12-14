@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.BuildConfig
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.canRetryUnexecutedWrite
 import ai.okou.android.api.definitivelyRejectedWrite
@@ -508,7 +509,10 @@ internal constructor(
                         ),
                     )
                 ensureActive()
-                val url = result.url.toHttpUrlOrNull()?.takeIf(::isAllowedTransportUrl)
+                val url =
+                    result.url.toHttpUrlOrNull()?.takeIf {
+                        isAllowedTransportUrl(it, allowLoopbackCleartext = BuildConfig.DEBUG)
+                    }
                 pending = null
                 writeCard = null
                 keepWriteFailed = url == null

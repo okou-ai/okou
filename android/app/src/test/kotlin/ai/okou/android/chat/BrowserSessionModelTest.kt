@@ -43,7 +43,13 @@ class BrowserSessionModelTest {
                     MockResponse()
                         .setBody(browserSessionWire(threadId = other, name = "Refreshed browser")),
                 )
-                ApiClient(server.url("/"), WorkspaceTokenProvider { "token" }).use { api ->
+                ApiClient(
+                        server.url("/"),
+                        WorkspaceTokenProvider { "token" },
+                        version = "0.1.0",
+                        allowLoopbackCleartext = true,
+                    )
+                    .use { api ->
                     val model =
                         BrowserSessionModel(
                             BrowserSessionService(api),
@@ -98,7 +104,13 @@ class BrowserSessionModelTest {
                         }
                     }
                 server.start()
-                ApiClient(server.url("/"), WorkspaceTokenProvider { "token" }).use { api ->
+                ApiClient(
+                        server.url("/"),
+                        WorkspaceTokenProvider { "token" },
+                        version = "0.1.0",
+                        allowLoopbackCleartext = true,
+                    )
+                    .use { api ->
                     try {
                         val model =
                             BrowserSessionModel(
@@ -133,7 +145,13 @@ class BrowserSessionModelTest {
     fun summaryReadsOmitViewerAcquisitionAndMapCanonicalStates() = runTest {
         MockWebServer().use { server ->
             server.start()
-            ApiClient(server.url("/"), WorkspaceTokenProvider { "token" }).use { api ->
+            ApiClient(
+                    server.url("/"),
+                    WorkspaceTokenProvider { "token" },
+                    version = "0.1.0",
+                    allowLoopbackCleartext = true,
+                )
+                .use { api ->
                 val service = BrowserSessionService(api)
                 server.enqueue(MockResponse().setBody(browserSessionWire()))
                 assertEquals(BrowserSessionStatus.Live, service.read(CHAT_PERSONAL).status)
@@ -214,7 +232,13 @@ class BrowserSessionModelTest {
                         }
                     }
                 server.start()
-                ApiClient(server.url("/"), WorkspaceTokenProvider { "token" }).use { api ->
+                ApiClient(
+                        server.url("/"),
+                        WorkspaceTokenProvider { "token" },
+                        version = "0.1.0",
+                        allowLoopbackCleartext = true,
+                    )
+                    .use { api ->
                     try {
                         val changes = MutableSharedFlow<ChatChanges>()
                         val model =
@@ -273,7 +297,13 @@ class BrowserSessionModelTest {
                 server.enqueue(MockResponse().setBody(browserSessionWire()))
                 server.enqueue(MockResponse().setResponseCode(400))
                 server.enqueue(MockResponse().setBody(browserSessionWire(active = false)))
-                ApiClient(server.url("/"), WorkspaceTokenProvider { "token" }).use { api ->
+                ApiClient(
+                        server.url("/"),
+                        WorkspaceTokenProvider { "token" },
+                        version = "0.1.0",
+                        allowLoopbackCleartext = true,
+                    )
+                    .use { api ->
                     val changes = MutableSharedFlow<ChatChanges>()
                     val model =
                         BrowserSessionModel(
@@ -334,7 +364,13 @@ class BrowserSessionModelTest {
                         }
                     }
                 server.start()
-                ApiClient(server.url("/"), WorkspaceTokenProvider { "token" }).use { api ->
+                ApiClient(
+                        server.url("/"),
+                        WorkspaceTokenProvider { "token" },
+                        version = "0.1.0",
+                        allowLoopbackCleartext = true,
+                    )
+                    .use { api ->
                     try {
                         val changes = MutableSharedFlow<ChatChanges>()
                         val failures = mutableListOf<ApiFailure>()

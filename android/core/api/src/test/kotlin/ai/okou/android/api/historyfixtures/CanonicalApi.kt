@@ -14,7 +14,7 @@ import retrofit2.http.Path
 import retrofit2.http.Query
 import retrofit2.http.QueryMap
 
-internal interface CanonicalApi {
+interface CanonicalApi {
     @GET("/api/chat-threads/{threadId}/event-snapshot")
     suspend fun `snapshot`(
         @Header("Authorization") token: String,
@@ -42,13 +42,13 @@ internal interface CanonicalApi {
     ): Response<ReadState>
 }
 
-internal suspend fun CanonicalApi.`rows`(
+suspend fun CanonicalApi.`rows`(
     token: String,
     `pathThreadId`: String,
     query: RowsQuery,
 ): Response<HistoryRows> = `rowsWire`(token, `pathThreadId`, query.toQueryParameters())
 
-internal fun RowsQuery.toQueryParameters(): Map<String, String> {
+fun RowsQuery.toQueryParameters(): Map<String, String> {
     val value = Json.encodeToJsonElement(RowsQuery.serializer(), this) as JsonObject
     require(
         listOf(

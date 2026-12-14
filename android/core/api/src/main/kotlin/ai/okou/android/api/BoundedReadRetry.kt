@@ -14,14 +14,14 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-internal val continuousRetryDelays = listOf(3_000L, 3_000L, 6_000L, 12_000L, 24_000L, 48_000L)
+val continuousRetryDelays = listOf(3_000L, 3_000L, 6_000L, 12_000L, 24_000L, 48_000L)
 
-internal fun Throwable.isWorkspaceSessionFailure(): Boolean =
+fun Throwable.isWorkspaceSessionFailure(): Boolean =
     this is ApiFailure.Unauthenticated ||
         this is ApiFailure.UpdateRequired ||
         this is ApiFailure.Http && status == 401
 
-internal fun Throwable.retryAfterSeconds(): Long? =
+fun Throwable.retryAfterSeconds(): Long? =
     when (this) {
         is ApiFailure.Http -> retryAfterSeconds
         is SignedTransferHttpException -> retryAfterSeconds
@@ -29,19 +29,19 @@ internal fun Throwable.retryAfterSeconds(): Long? =
         else -> null
     }
 
-internal fun retryAfterDelayMillis(seconds: Long?): Long? =
+fun retryAfterDelayMillis(seconds: Long?): Long? =
     seconds?.takeIf { it >= 0L }?.coerceAtMost(Long.MAX_VALUE / 1_000)?.times(1_000)
 
-internal fun continuousRetryDelayMillis(index: Int, retryAfterSeconds: Long? = null): Long =
+fun continuousRetryDelayMillis(index: Int, retryAfterSeconds: Long? = null): Long =
     retryAfterDelayMillis(retryAfterSeconds)
         ?: continuousRetryDelays[index.coerceAtMost(continuousRetryDelays.lastIndex)]
 
-internal fun nextContinuousRetryIndex(index: Int, retryAfterSeconds: Long?): Int =
+fun nextContinuousRetryIndex(index: Int, retryAfterSeconds: Long?): Int =
     if (retryAfterSeconds != null && retryAfterSeconds >= 0L) index
     else (index + 1).coerceAtMost(continuousRetryDelays.lastIndex)
 
 /** Await a scheduled retry delay that a manual user action can advance immediately. */
-internal class InterruptibleRetryWait {
+class InterruptibleRetryWait {
     private val pending = AtomicReference<CompletableDeferred<Unit>?>(null)
 
     fun advance(): Boolean = pending.get()?.complete(Unit) == true
@@ -62,7 +62,7 @@ internal class InterruptibleRetryWait {
  * The caller handles each attempt and returns an error when the read failed. A null result means
  * the caller finished or abandoned the read. Return the last error when retrying must stop.
  */
-internal suspend fun <E : Throwable> retryBoundedRead(
+suspend fun <E : Throwable> retryBoundedRead(
     canRead: () -> Boolean,
     attempt: suspend () -> E?,
 ): E? =
@@ -72,7 +72,7 @@ internal suspend fun <E : Throwable> retryBoundedRead(
         attempt = attempt,
     )
 
-internal suspend fun <E : Throwable> retryBoundedRead(
+suspend fun <E : Throwable> retryBoundedRead(
     canRead: () -> Boolean,
     retryDelay: (E, Int) -> Long?,
     awaitRetry: suspend (Long, E) -> Unit = { wait, _ -> delay(wait) },
@@ -86,7 +86,7 @@ internal suspend fun <E : Throwable> retryBoundedRead(
         attempt()
     }
 
-internal suspend fun <E : Throwable> retryBoundedReadWithRemaining(
+suspend fun <E : Throwable> retryBoundedReadWithRemaining(
     canRead: () -> Boolean,
     retryDelay: (E, Int) -> Long? = { error, retries -> error.boundedApiRetryDelayMillis(retries) },
     awaitRetry: suspend (Long, E) -> Unit = { wait, _ -> delay(wait) },
@@ -108,7 +108,7 @@ internal suspend fun <E : Throwable> retryBoundedReadWithRemaining(
 }
 
 /** Reads a value with the shared retry budget, including a successful nullable value. */
-internal suspend fun <T> readWithBoundedRetry(
+suspend fun <T> readWithBoundedRetry(
     canRead: () -> Boolean,
     read: suspend () -> T,
 ): T {
@@ -130,7 +130,7 @@ internal suspend fun <T> readWithBoundedRetry(
  * Retries transient failures using the shared 3..48s foreground backoff while respecting
  * `Retry-After` without advancing exponential backoff or running retries in the background.
  */
-internal suspend fun <T> retryContinuousForegroundRead(
+suspend fun <T> retryContinuousForegroundRead(
     canRead: () -> Boolean,
     foreground: Flow<Boolean>,
     onFailure: (Exception, retryable: Boolean) -> Boolean,
@@ -189,44 +189,44 @@ private suspend fun awaitRetryAfterObservingBackground(
 }
 
 /** Timing after the operation owner has decided that another attempt is eligible. */
-internal fun boundedRetryDelayMillis(retries: Int, failure: Throwable? = null): Long? =
+fun boundedRetryDelayMillis(retries: Int, failure: Throwable? = null): Long? =
     boundedRetryDelayMillis(retries, retryAfterSeconds = failure?.retryAfterSeconds())
 
-internal fun boundedRetryDelayMillis(retries: Int, retryAfterSeconds: Long?): Long? {
+fun boundedRetryDelayMillis(retries: Int, retryAfterSeconds: Long?): Long? {
     val defaultDelay = finiteReadRetryDelays.getOrNull(retries) ?: return null
     return retryAfterDelayMillis(retryAfterSeconds) ?: defaultDelay
 }
 
 /** Timing for transient API failures on reads and writes that are safe to repeat. */
-internal fun Throwable.boundedApiRetryDelayMillis(retries: Int): Long? =
+fun Throwable.boundedApiRetryDelayMillis(retries: Int): Long? =
     if (isTransientApiFailure()) boundedRetryDelayMillis(retries, this) else null
 
-internal fun Throwable.isTransientApiFailure(): Boolean =
+fun Throwable.isTransientApiFailure(): Boolean =
     when (this) {
         is ApiFailure.Network -> true
         is ApiFailure.Http -> isTransientHttpStatus(status)
         else -> false
     }
 
-internal fun IOException.boundedTransportRetryDelayMillis(retries: Int): Long? {
+fun IOException.boundedTransportRetryDelayMillis(retries: Int): Long? {
     if (this is ResponseLimitExceeded) return null
     val status = (this as? SignedTransferHttpException)?.status ?: httpRejection()?.status
     if (status != null && !isTransientHttpStatus(status)) return null
     return boundedRetryDelayMillis(retries, this)
 }
 
-internal fun isTransientHttpStatus(status: Int): Boolean =
+fun isTransientHttpStatus(status: Int): Boolean =
     status == 408 || status == 429 || status in 500..599
 
-internal fun Throwable.canRetryUnexecutedWrite(): Boolean =
+fun Throwable.canRetryUnexecutedWrite(): Boolean =
     this is ApiFailure.Network && connectionFailed || this is ApiFailure.Http && status == 429
 
 /** Timing for writes that failed before execution and are safe to repeat. */
-internal fun Throwable.boundedUnexecutedWriteRetryDelayMillis(retries: Int): Long? =
+fun Throwable.boundedUnexecutedWriteRetryDelayMillis(retries: Int): Long? =
     if (canRetryUnexecutedWrite()) boundedRetryDelayMillis(retries, this) else null
 
 /** Tracks the shared bounded retry budget across one or more unexecuted write steps. */
-internal class UnexecutedWriteRetryBudget {
+class UnexecutedWriteRetryBudget {
     private var retries = 0
 
     suspend fun <T> run(
@@ -263,7 +263,7 @@ internal class UnexecutedWriteRetryBudget {
 }
 
 /** Repeats a write under the shared bounded budget only when failure proves non-execution. */
-internal suspend fun <T> retryUnexecutedWrite(
+suspend fun <T> retryUnexecutedWrite(
     canWrite: () -> Boolean = { true },
     awaitRetired: (suspend () -> Unit)? = null,
     write: suspend (retrying: Boolean) -> T,

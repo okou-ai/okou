@@ -1,5 +1,6 @@
 package ai.okou.android.push
 
+import ai.okou.android.BuildConfig
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.WorkspaceTokenProvider
@@ -64,7 +65,9 @@ internal class CanonicalAndroidPushService(
                             }
                     }
                 },
+            version = BuildConfig.VERSION_NAME,
             onUpdateRequired = onUpdateRequired,
+            allowLoopbackCleartext = BuildConfig.DEBUG,
         )
     }
 

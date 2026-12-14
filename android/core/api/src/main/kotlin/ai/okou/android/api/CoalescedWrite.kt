@@ -5,12 +5,12 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 
-internal fun Exception.definitivelyRejectedWrite(): Boolean =
+fun Exception.definitivelyRejectedWrite(): Boolean =
     this is ApiFailure.Unauthenticated ||
         this is ApiFailure.UpdateRequired ||
         this is ApiFailure.Http && status in 400..499 && status != 408 && status != 409
 
-internal sealed interface CoalescedWriteAttempt<out T> {
+sealed interface CoalescedWriteAttempt<out T> {
     data class Confirmed<T>(val value: T) : CoalescedWriteAttempt<T>
 
     data object Superseded : CoalescedWriteAttempt<Nothing>
@@ -25,7 +25,7 @@ internal sealed interface CoalescedWriteAttempt<out T> {
  * Preempts retry backoff immediately when a newer intent supersedes the attempt, and returns null
  * when the write owner retires.
  */
-internal suspend fun <T> attemptCoalescedWrite(
+suspend fun <T> attemptCoalescedWrite(
     canWrite: () -> Boolean,
     isSuperseded: () -> Boolean,
     awaitSuperseded: suspend () -> Unit,

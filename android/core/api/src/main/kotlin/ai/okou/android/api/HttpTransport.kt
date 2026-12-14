@@ -1,6 +1,5 @@
 package ai.okou.android.api
 
-import ai.okou.android.BuildConfig
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.text.ParsePosition
@@ -24,14 +23,14 @@ import okio.ForwardingSource
 import okio.GzipSource
 import okio.buffer
 
-internal val DEFAULT_CALL_TIMEOUT = 30.seconds
+val DEFAULT_CALL_TIMEOUT = 30.seconds
 
-internal class ResponseLimitExceeded : IOException("Response exceeds the supported size")
+class ResponseLimitExceeded : IOException("Response exceeds the supported size")
 
-internal class HttpRejection(val status: Int, val retryAfter: String?, val envelope: String?) :
+class HttpRejection(val status: Int, val retryAfter: String?, val envelope: String?) :
     IOException("HTTP $status")
 
-internal fun retryAfter(value: String?, nowMillis: Long = System.currentTimeMillis()): Long? {
+fun retryAfter(value: String?, nowMillis: Long = System.currentTimeMillis()): Long? {
     val header = value?.trim(' ', '\t') ?: return null
     if (header.all { it in '0'..'9' }) return header.toLongOrNull()
 
@@ -49,7 +48,7 @@ internal fun retryAfter(value: String?, nowMillis: Long = System.currentTimeMill
     return if (remaining <= 0L) 0L else 1L + (remaining - 1L) / 1_000L
 }
 
-internal fun IOException.httpRejection(): HttpRejection? =
+fun IOException.httpRejection(): HttpRejection? =
     when (this) {
         is HttpRejection -> this
         // OkHttp wraps an interceptor failure when the whole-call deadline expires.
@@ -61,20 +60,20 @@ private val DebugCleartextHosts = setOf("localhost", "127.0.0.1", "::1")
 
 private fun HttpUrl.hasNoCredentials(): Boolean = username.isEmpty() && password.isEmpty()
 
-private fun HttpUrl.hasAllowedTransportScheme(): Boolean =
-    isHttps || (BuildConfig.DEBUG && host in DebugCleartextHosts)
+private fun HttpUrl.hasAllowedTransportScheme(allowLoopbackCleartext: Boolean): Boolean =
+    isHttps || (allowLoopbackCleartext && host in DebugCleartextHosts)
 
-internal fun isAllowedTransportUrl(url: HttpUrl): Boolean =
-    url.hasNoCredentials() && url.hasAllowedTransportScheme()
+fun isAllowedTransportUrl(url: HttpUrl, allowLoopbackCleartext: Boolean = false): Boolean =
+    url.hasNoCredentials() && url.hasAllowedTransportScheme(allowLoopbackCleartext)
 
-internal fun validateTransportUrl(url: HttpUrl) {
+fun validateTransportUrl(url: HttpUrl, allowLoopbackCleartext: Boolean = false) {
     require(url.hasNoCredentials()) { "URL credentials are not allowed" }
-    require(url.hasAllowedTransportScheme()) {
+    require(url.hasAllowedTransportScheme(allowLoopbackCleartext)) {
         "HTTPS is required; debug cleartext is limited to loopback"
     }
 }
 
-internal fun httpClient(callTimeout: Duration = DEFAULT_CALL_TIMEOUT): OkHttpClient.Builder {
+fun httpClient(callTimeout: Duration = DEFAULT_CALL_TIMEOUT): OkHttpClient.Builder {
     require(callTimeout.isFinite() && callTimeout.inWholeMilliseconds > 0) {
         "The HTTP call timeout must be finite and at least one millisecond"
     }
@@ -109,7 +108,7 @@ internal fun httpClient(callTimeout: Duration = DEFAULT_CALL_TIMEOUT): OkHttpCli
 }
 
 /** Share the owner's dispatcher/pool and idle protection while allowing progressing reads. */
-internal fun OkHttpClient.forCanonicalReads(): OkHttpClient =
+fun OkHttpClient.forCanonicalReads(): OkHttpClient =
     newBuilder().callTimeout(0, TimeUnit.MILLISECONDS).build()
 
 private fun Response.errorBody(): ResponseBody {
@@ -127,7 +126,7 @@ private fun Response.errorBody(): ResponseBody {
     }
 }
 
-internal fun OkHttpClient.closeTransport() {
+fun OkHttpClient.closeTransport() {
     dispatcher.cancelAll()
     val executor = dispatcher.executorService
     if (connectionPool.connectionCount() > 0) {
@@ -137,7 +136,7 @@ internal fun OkHttpClient.closeTransport() {
     executor.shutdown()
 }
 
-internal fun ResponseBody.bounded(maximumBytes: Long): ResponseBody {
+fun ResponseBody.bounded(maximumBytes: Long): ResponseBody {
     val original = this
     if (contentLength() > maximumBytes) {
         close()
@@ -164,15 +163,15 @@ internal fun ResponseBody.bounded(maximumBytes: Long): ResponseBody {
     }
 }
 
-internal suspend fun Call.awaitBytes(maximumBytes: Long): ByteArray = awaitBody { body ->
+suspend fun Call.awaitBytes(maximumBytes: Long): ByteArray = awaitBody { body ->
     body.bounded(maximumBytes).use { it.bytes() }
 }
 
-internal suspend fun <T> Call.awaitBody(read: (ResponseBody) -> T): T = awaitResponse {
+suspend fun <T> Call.awaitBody(read: (ResponseBody) -> T): T = awaitResponse {
     read(checkNotNull(it.body))
 }
 
-internal suspend fun <T> Call.awaitResponse(read: (Response) -> T): T =
+suspend fun <T> Call.awaitResponse(read: (Response) -> T): T =
     suspendCancellableCoroutine { continuation ->
         continuation.invokeOnCancellation { cancel() }
         enqueue(
