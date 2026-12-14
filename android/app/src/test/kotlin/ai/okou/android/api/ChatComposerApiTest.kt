@@ -1,5 +1,6 @@
 package ai.okou.android.api
 
+import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
@@ -9,6 +10,7 @@ import ai.okou.android.HISTORY_LAST_EVENT
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.api.generated.CreateThreadRequest
 import ai.okou.android.api.generated.SendRequestVariant1
+import ai.okou.android.chat.BrowserSessionStatus
 import ai.okou.android.chat.DraftChatAttachment
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryEvent
@@ -338,6 +340,13 @@ class ChatComposerApiTest {
             )
             assertNull(fixture.service.summarizeRunActivity(seeded, HISTORY_RUN))
             assertNull(fixture.service.suggestFollowup(seeded, HISTORY_RUN))
+            assertNull(fixture.service.threadDetail(seeded).lastReadAt)
+            assertEquals(CHAT_DATE, fixture.service.markRead(seeded, null).lastReadAt)
+            assertEquals(1, fixture.chats.readRequests.get())
+            assertEquals(
+                BrowserSessionStatus.Stopped,
+                fixture.service.browserSessions.read(seeded).status,
+            )
         }
         ComposerApiFixture(simulateHistory = true).use { fixture ->
             fixture.chats.setHistoryEvents(

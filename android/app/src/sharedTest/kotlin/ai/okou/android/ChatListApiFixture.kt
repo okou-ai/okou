@@ -92,6 +92,7 @@ class ChatListApiFixture : Closeable {
     @Volatile var commandResponse: (RecordedRequest) -> MockResponse? = { null }
     @Volatile var beforeHistoryResponse: (RecordedRequest) -> Unit = {}
     @Volatile var historyThreadIds = setOf(CHAT_PERSONAL, CHAT_IN_PROJECT)
+    @Volatile internal var isAdditionalHistoryThread: (String) -> Boolean = { false }
     @Volatile
     var searchMessages: (RecordedRequest) -> MockResponse = { jsonResponse("""{"results":[]}""") }
     @Volatile
@@ -112,6 +113,9 @@ class ChatListApiFixture : Closeable {
 
     internal fun historyEventsAfter(thread: String, sequence: Long): JsonArray =
         historyAfter(historyEvents(thread), sequence)
+
+    private fun isHistoryThread(thread: String): Boolean =
+        thread in historyThreadIds || isAdditionalHistoryThread(thread)
 
     private fun historyEvents(thread: String): List<JsonObject> =
         historyByThread[thread]
@@ -269,7 +273,7 @@ class ChatListApiFixture : Closeable {
                         segments.size >= 3 &&
                             segments[0] == "api" &&
                             segments[1] == "chat-threads" &&
-                            segments[2] in historyThreadIds
+                            isHistoryThread(segments[2])
                     ) {
                         beforeHistoryResponse(request)
                         return when (segments.getOrNull(3)) {
