@@ -684,7 +684,7 @@ export const usagePackManagement$ = command(
     orgId: string,
     includePricing: boolean,
     signal: AbortSignal,
-  ): Promise<UsagePackManagementResponse | null> => {
+  ): Promise<UsagePackManagementResponse | null | "pricing_unavailable"> => {
     const context = await loadUsagePackChangeContextByWhere(
       get(db$),
       activeOrgUsagePackSubscriptionWhere(orgId),
@@ -696,12 +696,15 @@ export const usagePackManagement$ = command(
     if (!management || !includePricing || !id) {
       return management;
     }
-    // A missing renewal (e.g. cancellation) must not block management.
+    // Keep absent renewals distinct from failed provider requests.
     const pricing = await settle(
       planPricing(id, context.subscription.stripePlanPriceId, signal),
       signal,
     );
-    return pricing.ok && pricing.value
+    if (!pricing.ok) {
+      return "pricing_unavailable";
+    }
+    return pricing.value
       ? { ...management, currentPricing: pricing.value }
       : management;
   },

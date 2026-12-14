@@ -1768,7 +1768,7 @@ describe("POST /api/billing/concurrency-checkout", () => {
     ).toBeFalsy();
   });
 
-  it.each(["existing", "apply", "expired"] as const)(
+  it.each(["existing", "apply", "expired", "repriced"] as const)(
     "billing-concurrency-checkout-049 quotes only slot discounts and verifies them on confirmation (%s)",
     async (mode) => {
       const fixedNow = Date.parse("2026-06-01T00:00:00.000Z");
@@ -1817,6 +1817,7 @@ describe("POST /api/billing/concurrency-checkout", () => {
         ],
       });
       let due = 0;
+      let subtotal = 30_000;
       stripe.invoices.createPreview.mockImplementation((params: unknown) => {
         if (
           typeof params === "object" &&
@@ -1844,8 +1845,8 @@ describe("POST /api/billing/concurrency-checkout", () => {
           ...previewInvoice({
             lines: [
               {
-                ...recurringLine({ ...period, amount: 30_000 }),
-                discount_amounts: [{ amount: 30_000, discount: "di_org" }],
+                ...recurringLine({ ...period, amount: subtotal }),
+                discount_amounts: [{ amount: subtotal, discount: "di_org" }],
               },
               {
                 ...recurringLine({
@@ -1858,7 +1859,10 @@ describe("POST /api/billing/concurrency-checkout", () => {
             ],
           }),
           total_discount_amounts: [
-            { amount: 30_000, discount: { id: "di_org", source: { coupon } } },
+            {
+              amount: subtotal,
+              discount: { id: "di_org", source: { coupon } },
+            },
             { amount: 10_000, discount: "di_other" },
           ],
         });
@@ -1897,10 +1901,13 @@ describe("POST /api/billing/concurrency-checkout", () => {
       }
       expect(preview.body.promotion).toMatchObject({
         code: "SLOTS",
+        subtotalCents: 30_000,
         discountCents: 30_000,
       });
       if (mode === "expired") {
         due = 100;
+      } else if (mode === "repriced") {
+        subtotal = 33_000;
       }
       const confirm = concurrencyCheckout.create({
         headers,
@@ -1910,7 +1917,7 @@ describe("POST /api/billing/concurrency-checkout", () => {
           paymentMethodPreviewToken: preview.body.paymentMethodPreviewToken,
         },
       });
-      if (mode === "expired") {
+      if (mode === "expired" || mode === "repriced") {
         await accept(confirm, [409]);
         expect(stripe.subscriptions.update).not.toHaveBeenCalled();
         return;

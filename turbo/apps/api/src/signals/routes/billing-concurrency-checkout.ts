@@ -251,6 +251,8 @@ const quoteSchema = object({
   prorationTimestamp: number(),
   code: string().optional(),
   promotionId: string().optional(),
+  subtotalCents: number().optional(),
+  discountCents: number(),
   currency: string(),
   immediateAmountCents: number(),
   nextRecurringAmountCents: number(),
@@ -261,6 +263,16 @@ function slotDiscount(preview: ConcurrencySubscriptionChangePreviewResponse) {
     preview.appliedDiscounts?.reduce((sum, discount) => {
       return sum + discount.amountCents;
     }, 0) ?? 0
+  );
+}
+function applicableSlotDiscount(
+  preview: ConcurrencySubscriptionChangePreviewResponse,
+  discountCents: number,
+) {
+  return (
+    preview.promotionCodesEnabled &&
+    discountCents > 0 &&
+    preview.subtotalCents !== undefined
   );
 }
 function hasScheduledChange(target: ReadyConcurrencyPurchaseTarget) {
@@ -332,7 +344,8 @@ const quoteConcurrency$ = command(
     const { currency, immediateAmountCents, nextRecurringAmountCents } =
       preview;
     const discountCents = slotDiscount(preview);
-    if (promotion && (!preview.promotionCodesEnabled || !discountCents)) {
+    const subtotalCents = preview.subtotalCents;
+    if (promotion && !applicableSlotDiscount(preview, discountCents)) {
       return null;
     }
     const paymentMethodPreviewToken = createBillingPreviewToken({
@@ -343,6 +356,8 @@ const quoteConcurrency$ = command(
       prorationTimestamp: args.prorationTimestamp,
       code: promotion?.code,
       promotionId: quote.promotionId,
+      subtotalCents,
+      discountCents,
       currency,
       immediateAmountCents,
       nextRecurringAmountCents,
@@ -352,7 +367,7 @@ const quoteConcurrency$ = command(
       body: {
         ...preview,
         paymentMethodPreviewToken,
-        ...(promotion
+        ...(promotion && subtotalCents !== undefined
           ? {
               appliedDiscounts: undefined,
               promotion: {
@@ -360,9 +375,7 @@ const quoteConcurrency$ = command(
                 percentOff: promotion.percentOff,
                 duration: promotion.duration,
                 months: promotion.months,
-                subtotalCents:
-                  preview.subtotalCents ??
-                  nextRecurringAmountCents + discountCents,
+                subtotalCents,
                 discountCents,
               },
             }

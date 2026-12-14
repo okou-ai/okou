@@ -711,6 +711,9 @@ const usagePackManagementGetAuthed$ = command(
       signal,
     );
     signal.throwIfAborted();
+    if (management === "pricing_unavailable") {
+      return providerUnavailable("Stripe renewal preview unavailable");
+    }
     if (!management) {
       return notFound("Usage pack subscription not found");
     }

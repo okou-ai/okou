@@ -479,6 +479,29 @@ describe("usage pack subscription management", () => {
       ],
     });
   });
+  it("billing-usage-pack-subscriptions-063 reports a Stripe outage only when renewal pricing is requested", async () => {
+    const owner = admin();
+    await purchaseUsagePacks(
+      context,
+      owner,
+      [{ userId: owner.userId, usd: 20 }],
+      { tier: "team" },
+    );
+    await updateFeatureSwitchesForUser(context, owner, {
+      [FeatureSwitchKey.SubscriptionPromotionCodes]: true,
+    });
+    context.mocks.stripe.invoices.createPreview.mockRejectedValue(
+      new Error("Preview unavailable"),
+    );
+    signIn(owner);
+    const failed = await accept(
+      managementClient.get({ headers, query: { pricing: "renewal" } }),
+      [503],
+    );
+    expect(failed.body.error.code).toBe("PROVIDER_UNAVAILABLE");
+    const configuration = await readManagement(owner);
+    expect(configuration.tier).toBe("team");
+  });
   it("billing-usage-pack-subscriptions-058 retains the subscribed Team fee after a price rotation", async () => {
     const owner = admin();
     await purchaseUsagePacks(

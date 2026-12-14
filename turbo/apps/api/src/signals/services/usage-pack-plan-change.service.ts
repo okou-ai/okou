@@ -3065,7 +3065,7 @@ const applyImmediateSubscriptionChange$ = command(
           ...(promotionId && args.paymentMethod
             ? stripeBillingPurchasePaymentParams(args.paymentMethod)
             : {}),
-          // Stripe pending updates do not accept top-level discounts.
+          // Reject incomplete promoted payments instead of leaving a pending change.
           payment_behavior: promotionId
             ? "error_if_incomplete"
             : "pending_if_incomplete",
