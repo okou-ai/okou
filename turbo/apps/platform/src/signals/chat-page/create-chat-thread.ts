@@ -1,6 +1,7 @@
 import { createLiveDiagnostics } from "../agent-context.ts";
 import { isChatRunReference } from "@okouai/api-contracts/contracts/chat-run-reference";
 import { userMessageDocumentSchema } from "@okouai/api-contracts/validators/chat-threads";
+import { startsWithWorkflowRecap } from "@okouai/api-contracts/validators/workflow-recap";
 import { createMessageArtifactDetails } from "./chat-artifact-preview.ts";
 import { readSuggestionContext } from "@okouai/api-contracts/contracts/suggestion-context";
 import {
@@ -976,6 +977,7 @@ function createCardRefRegistrar(
 
 interface EventBodyIdentity {
   readonly content: string;
+  readonly workflowRecap?: "chat" | "mermaid";
   /** The same text and ID can switch from a streaming URL tail to final. */
   readonly requireUrlTerminator: boolean;
   readonly mailDraftBatchEnabled: boolean;
@@ -998,6 +1000,7 @@ interface RichEventTreePlan {
 function sameEventBody(entry: EventTree | undefined, body: EventBodyIdentity) {
   return (
     entry?.content === body.content &&
+    entry.workflowRecap === body.workflowRecap &&
     entry.requireUrlTerminator === body.requireUrlTerminator &&
     entry.mailDraftBatchEnabled === body.mailDraftBatchEnabled &&
     entry.footnotesEnabled === body.footnotesEnabled
@@ -1027,6 +1030,7 @@ function createEventTreeParser(registries: EventTreeRegistries) {
         );
       }
       const tree = parseMarkdownTree(plan.treeSource, {
+        workflowRecap: plan.body.workflowRecap,
         math: true,
         mermaid: true,
         footnotes: plan.body.footnotesEnabled,
@@ -1067,7 +1071,11 @@ function needsTreeFeatures(event: ChatEvent): boolean {
   const content = event.content;
   if (
     !content ||
-    !(content.includes("/mail/drafts/batch") || content.includes("[^"))
+    !(
+      content.includes("/mail/drafts/batch") ||
+      content.includes("[^") ||
+      (event.eventType === "output.message" && startsWithWorkflowRecap(content))
+    )
   ) {
     return false;
   }
@@ -1078,9 +1086,11 @@ function planEventTreeUpdates(
   events: readonly ChatEvent[],
   current: ReadonlyMap<string, EventTree>,
   chatActionContext: ChatActionContext,
-  mailDraftBatchEnabled: boolean,
-  footnotesEnabled: boolean,
+  features: Readonly<Record<FeatureSwitchKey, boolean>> | undefined,
 ) {
+  const recapView = features?.[FeatureSwitchKey.WorkflowRecap]
+    ? "chat"
+    : "mermaid";
   let next: Map<string, EventTree> | undefined;
   const richPlans: RichEventTreePlan[] = [];
   for (const event of events) {
@@ -1089,12 +1099,19 @@ function planEventTreeUpdates(
       continue;
     }
     const eventId = event.id;
-    const body = {
+    const body: EventBodyIdentity = {
       content,
+      workflowRecap:
+        event.eventType === "output.message" && startsWithWorkflowRecap(content)
+          ? recapView
+          : undefined,
       requireUrlTerminator: isTransientOutputMessage(event),
       mailDraftBatchEnabled:
-        mailDraftBatchEnabled && content.includes("/mail/drafts/batch"),
-      footnotesEnabled: footnotesEnabled && content.includes("[^"),
+        features?.[FeatureSwitchKey.MailBatchSend] === true &&
+        content.includes("/mail/drafts/batch"),
+      footnotesEnabled:
+        features?.[FeatureSwitchKey.MarkdownFootnotes] === true &&
+        content.includes("[^"),
     };
     if (sameEventBody(current.get(eventId), body)) {
       continue;
@@ -1108,7 +1125,11 @@ function planEventTreeUpdates(
     // deduplicates concurrent ensures for the same body.
     next.set(eventId, { ...body, tree: plainTree ?? undefined });
     if (plainTree === null) {
-      richPlans.push({ eventId, body, ...plan });
+      richPlans.push({
+        eventId,
+        body,
+        ...plan,
+      });
     }
   }
   return { next, richPlans };
@@ -1198,18 +1219,13 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       const features = events.some(needsTreeFeatures)
         ? await get(featureSwitches$)
         : undefined;
-      const mailDraftBatchEnabled =
-        features?.[FeatureSwitchKey.MailBatchSend] === true;
-      const footnotesEnabled =
-        features?.[FeatureSwitchKey.MarkdownFootnotes] === true;
       signal.throwIfAborted();
       const current = get(internalEventTrees$);
       const { next, richPlans } = planEventTreeUpdates(
         events,
         current,
         chatActionContext,
-        mailDraftBatchEnabled,
-        footnotesEnabled,
+        features,
       );
       if (next) {
         set(internalEventTrees$, next);

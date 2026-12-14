@@ -6770,6 +6770,7 @@
       "openPrivateCopy": "비공개 사본 열기",
       "overridden": "내 비공개 버전 사용 중",
       "overrideHelp": "/{{name}}은 내 비공개 사본을 사용합니다. 현재 공유 정의를 보고 있습니다.",
+      "recapVisualization": "시각화",
       "sharedWith": "{{workspace}}와 공유",
       "usedFor": "/{{name}}에 사용"
     }

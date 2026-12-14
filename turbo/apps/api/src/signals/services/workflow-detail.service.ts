@@ -140,6 +140,7 @@ export const workflowDetail$ = command(
       createdAt: workflow.createdAt.toISOString(),
       updatedAt: workflow.updatedAt.toISOString(),
       instruction: official?.workflow.instruction ?? workflow.instruction,
+      recap: workflow.recap,
       files,
       fileContents,
       automations: [...automations],

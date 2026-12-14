@@ -62,7 +62,9 @@ import {
   EllipsisVertical,
   Eye,
   Video,
+  Workflow,
   X,
+  type LucideIcon,
 } from "lucide-react";
 import {
   surfaceVariants,
@@ -105,6 +107,9 @@ import {
 } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
+import { WorkflowRecapView } from "../components/workflow-recap-card.tsx";
 import { currentLocale, i18n } from "../../i18n/index.ts";
 import { ApiError } from "../../lib/api-error.ts";
 import { user$ } from "../../signals/auth.ts";
@@ -828,7 +833,14 @@ function WorkflowDetailContent() {
     detailLoadable.state === "hasData"
       ? detailLoadable.data
       : (lastResolvedDetail ?? null);
-  const activeTab = useGet(workflowDetailActiveTab$);
+  const requestedTab = useGet(workflowDetailActiveTab$);
+  const showVisualization =
+    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.WorkflowRecap] ===
+      true && Boolean(detail?.recap);
+  const activeTab =
+    requestedTab === "visualization" && !showVisualization
+      ? "instructions"
+      : requestedTab;
   const setActiveTab = useSet(setWorkflowDetailActiveTab$);
 
   if (!detail && detailLoadable.state !== "hasData") {
@@ -859,6 +871,7 @@ function WorkflowDetailContent() {
           detail={detail}
           activeTab={activeTab}
           onTabChange={setActiveTab}
+          showVisualization={showVisualization}
         />
       )}
       <DetailPageMain>
@@ -955,10 +968,12 @@ function DetailHeader({
   detail,
   activeTab,
   onTabChange,
+  showVisualization,
 }: {
   readonly detail: WorkflowDetailResponse | null;
   readonly activeTab: WorkflowDetailTab;
   readonly onTabChange: (tab: WorkflowDetailTab) => void;
+  readonly showVisualization: boolean;
 }) {
   return (
     <DetailPageHeader>
@@ -983,8 +998,12 @@ function DetailHeader({
             </div>
             <WorkflowChatButton detail={detail} />
           </div>
-          <div className="mt-4 flex items-center gap-2 sm:mt-6">
-            <WorkflowTabNav activeTab={activeTab} onTabChange={onTabChange} />
+          <div className="@container mt-4 flex flex-wrap items-center gap-2 sm:mt-6">
+            <WorkflowTabNav
+              activeTab={activeTab}
+              onTabChange={onTabChange}
+              showVisualization={showVisualization}
+            />
             {activeTab === "automations" ? <AutomationCreateAction /> : null}
             {activeTab === "instructions" ? (
               <WorkflowFilePicker detail={detail} />
@@ -1005,39 +1024,58 @@ function DetailHeader({
 function WorkflowTabNav({
   activeTab,
   onTabChange,
+  showVisualization,
 }: {
   readonly activeTab: WorkflowDetailTab;
   readonly onTabChange: (tab: WorkflowDetailTab) => void;
+  readonly showVisualization: boolean;
 }) {
-  const tabItems: { value: WorkflowDetailTab; label: string }[] = [
+  const sections: {
+    value: WorkflowDetailTab;
+    label: string;
+    icon: LucideIcon;
+  }[] = [
     {
       value: "automations",
+      icon: Clock,
       label: i18n.t(($) => {
         return $.workflows.list.automations;
       }),
     },
     {
+      value: "visualization",
+      icon: Workflow,
+      label: i18n.t(($) => {
+        return $.workflows.workspace.recapVisualization;
+      }),
+    },
+    {
       value: "instructions",
+      icon: FileText,
       label: i18n.t(($) => {
         return $.workflows.common.instructions;
       }),
     },
     {
       value: "info",
+      icon: Info,
       label: i18n.t(($) => {
         return $.workflows.common.settings;
       }),
     },
   ];
+  const tabItems = sections.filter((section) => {
+    return showVisualization || section.value !== "visualization";
+  });
   return (
     <Tabs
       value={activeTab}
       onValueChange={(tab) => {
         onTabChange(tab as WorkflowDetailTab);
       }}
-      className="min-w-0 flex-1"
+      className="min-w-0 flex-1 @[544px]:flex-auto"
     >
-      <div className="sm:hidden">
+      <div className="@[544px]:hidden">
         <Select
           items={tabItems}
           value={activeTab}
@@ -1070,25 +1108,19 @@ function WorkflowTabNav({
           </SelectContent>
         </Select>
       </div>
-      <TabsList className="hidden sm:inline-flex">
-        <TabsTrigger value="automations">
-          <Clock size={14} />
-          {i18n.t(($) => {
-            return $.workflows.list.automations;
-          })}
-        </TabsTrigger>
-        <TabsTrigger value="instructions">
-          <FileText size={14} />
-          {i18n.t(($) => {
-            return $.workflows.common.instructions;
-          })}
-        </TabsTrigger>
-        <TabsTrigger value="info">
-          <Info size={14} />
-          {i18n.t(($) => {
-            return $.workflows.common.settings;
-          })}
-        </TabsTrigger>
+      <TabsList className="hidden max-w-full @[544px]:inline-flex">
+        {tabItems.map(({ value, label, icon: Icon }) => {
+          return (
+            <TabsTrigger
+              key={value}
+              value={value}
+              className="min-w-0 shrink @max-[600px]:gap-1 @max-[600px]:px-1.5"
+            >
+              <Icon size={14} />
+              <span className="truncate">{label}</span>
+            </TabsTrigger>
+          );
+        })}
       </TabsList>
     </Tabs>
   );
@@ -1170,6 +1202,21 @@ function WorkflowTabContent({
     switch (activeTab) {
       case "automations": {
         return <AutomationsSection detail={detail} />;
+      }
+      case "visualization": {
+        return detail.recap ? (
+          <div className="mx-auto max-w-[900px]">
+            <WorkflowRecapView
+              card={{
+                version: 1,
+                name: detail.name,
+                displayName: detail.displayName,
+                recap: detail.recap,
+              }}
+              source="detail"
+            />
+          </div>
+        ) : null;
       }
       case "instructions": {
         return <WorkflowInstructionsTab detail={detail} />;

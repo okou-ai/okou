@@ -5,6 +5,7 @@ import {
   isChatInputEventType,
   isChatRunTerminalEventType,
 } from "@okouai/api-contracts/contracts/chat-events";
+import { readWorkflowRecap } from "@okouai/api-contracts/validators/workflow-recap";
 import {
   chatEventDisplayError,
   isRenderableAssistantEvent,
@@ -34,6 +35,8 @@ export const toggleRunWorkExpanded$ = command(({ set }, key: string) => {
 export interface RunWorkSection {
   readonly key: string;
   readonly stepCount: number;
+  /** Messages at the start of the group, before any status tail. */
+  readonly resultCount: number;
   readonly hiddenEvents: readonly EnrichedChatEvent[];
   readonly remainingArtifactCards: readonly RunWorkArtifactCard[];
   readonly startTime: number;
@@ -348,13 +351,22 @@ export function buildRunWorkFolding(
     if (input) {
       visibleEvents.push(first);
     }
-    visibleEvents.push(anchor);
-    sectionsByAnchorEventId.set(anchor.id, {
+    // Keep saved cards and the final reply in one answer. Work history
+    // belongs above the first result, even when the confirmation arrives later.
+    const results = messages.filter((message) => {
+      return (
+        message === anchor ||
+        (message.content && readWorkflowRecap(message.content))
+      );
+    });
+    visibleEvents.push(...results);
+    sectionsByAnchorEventId.set(results[0]!.id, {
       key: `${runId}:${first.id}`,
-      stepCount: messages.length - 1,
-      hiddenEvents: events
-        .slice(0, anchorIndex)
-        .filter(isRunWorkAssistantOutput),
+      stepCount: messages.length - results.length,
+      resultCount: results.length,
+      hiddenEvents: events.slice(0, anchorIndex).filter((event) => {
+        return !results.includes(event) && isRunWorkAssistantOutput(event);
+      }),
       remainingArtifactCards: remainingArtifactCards(messages),
       startTime,
       ...(endTime === undefined ? {} : { endTime }),

@@ -38,6 +38,7 @@ const ONBOARDING_GUARDED_PATHS = [
   ROUTES.workflowDetailAutomations,
   ROUTES.workflowDetailInfo,
   ROUTES.workflowDetailInstructions,
+  ROUTES.workflowDetailVisualization,
   ROUTES.workflows,
   ROUTES.works,
   "/firewall-allow/:id",

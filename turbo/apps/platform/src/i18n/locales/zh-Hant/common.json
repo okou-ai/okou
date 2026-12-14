@@ -6770,6 +6770,7 @@
       "openPrivateCopy": "開啟私有副本",
       "overridden": "已使用你的私有版本",
       "overrideHelp": "/{{name}} 使用你的私有副本。你正在查看共用定義。",
+      "recapVisualization": "視覺化",
       "sharedWith": "與 {{workspace}} 共用",
       "usedFor": "用於 /{{name}}"
     }

@@ -6800,6 +6800,7 @@
       "openPrivateCopy": "Open private copy",
       "overridden": "Overridden for you",
       "overrideHelp": "/{{name}} uses your private copy. You are viewing the shared definition.",
+      "recapVisualization": "Visualization",
       "sharedWith": "Shared with {{workspace}}",
       "usedFor": "Used for /{{name}}"
     }

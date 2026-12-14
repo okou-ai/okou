@@ -15,6 +15,7 @@ import {
   type infer as zInfer,
 } from "zod";
 
+import { workflowRecapSchema } from "../validators/workflow-recap";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 import {
@@ -1358,6 +1359,7 @@ export const workflowSummarySchema = object({
 });
 
 export const workflowDetailResponseSchema = workflowSummarySchema.extend({
+  recap: workflowRecapSchema.nullable().optional(),
   createdByUserId: string(),
   updatedByUserId: string(),
   updatedAt: iso.datetime(),
@@ -1392,6 +1394,8 @@ export const workflowAutomationsListResponseSchema = array(
 );
 
 export const workflowCreateRequestSchema = object({
+  recap: workflowRecapSchema.optional(),
+  recapOperationId: uuid().optional(),
   chatThreadId: uuid().optional(),
   name: workflowNameSchema,
   instruction: workflowInstructionSchema.optional(),
@@ -1402,6 +1406,8 @@ export const workflowCreateRequestSchema = object({
 });
 
 export const workflowUpdateRequestSchema = object({
+  recap: workflowRecapSchema.optional(),
+  recapOperationId: uuid().optional(),
   name: workflowNameSchema.optional(),
   instruction: workflowInstructionSchema.nullable().optional(),
   files: workflowFilesSchema.optional(),

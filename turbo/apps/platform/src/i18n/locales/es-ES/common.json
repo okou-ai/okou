@@ -6884,6 +6884,7 @@
       "openPrivateCopy": "Abrir copia privada",
       "overridden": "Sustituido para ti",
       "overrideHelp": "/{{name}} usa tu copia privada. Estás viendo la definición compartida.",
+      "recapVisualization": "Visualización",
       "sharedWith": "Compartido con {{workspace}}",
       "usedFor": "Se usa para /{{name}}"
     }

@@ -116,6 +116,11 @@ describe("okou workflow view command", () => {
             canManage: true,
             canPublish: true,
             instruction: "Do helpful things.",
+            recap: {
+              steps: [{ title: "整理请求", description: "按紧急程度排序" }],
+              mermaid: "flowchart TD\n  A[整理请求] --> B[按紧急程度排序]",
+              outputs: [],
+            },
             files: [],
             fileContents: [],
             automations: [],
@@ -130,6 +135,8 @@ describe("okou workflow view command", () => {
       expect(logCalls).toContain("My Workflow");
       expect(logCalls).toContain("A helpful workflow");
       expect(logCalls).toContain("Do helpful things.");
+      expect(logCalls).toContain("整理请求");
+      expect(logCalls).toContain("按紧急程度排序");
     });
 
     it("should resolve a workflow name in the workspace using the runtime winner", async () => {

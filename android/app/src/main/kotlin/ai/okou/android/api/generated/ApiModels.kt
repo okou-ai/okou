@@ -8159,6 +8159,21 @@ enum class WorkflowDetailImportSource {
 }
 
 @Serializable
+data class WorkflowDetailRecapStepsItem(
+    val `title`: String,
+    val `description`: String? = null,
+    val `connectors`: List<String>? = null,
+)
+
+@Serializable
+data class WorkflowDetailRecap(
+    val `icon`: String? = null,
+    val `steps`: List<WorkflowDetailRecapStepsItem>,
+    val `outputs`: List<String>,
+    val `mermaid`: String,
+)
+
+@Serializable
 data class WorkflowDetailFilesItem(
     val `path`: String,
     val `size`: Double,
@@ -8184,6 +8199,7 @@ data class WorkflowDetail(
     val `official`: WorkflowDetailOfficial?,
     val `shadowedBy`: WorkflowDetailShadowedBy? = null,
     val `importSource`: WorkflowDetailImportSource?,
+    val `recap`: WorkflowDetailRecap? = null,
     val `createdByUserId`: String,
     val `updatedByUserId`: String,
     val `updatedAt`: String,
@@ -8191,6 +8207,21 @@ data class WorkflowDetail(
     val `files`: List<WorkflowDetailFilesItem>?,
     val `fileContents`: List<WorkflowDetailFileContentsItem>?,
     val `automations`: List<WorkflowAutomation>,
+)
+
+@Serializable
+data class UpdateWorkflowRequestRecapStepsItem(
+    val `title`: String,
+    val `description`: String? = null,
+    val `connectors`: List<String>? = null,
+)
+
+@Serializable
+data class UpdateWorkflowRequestRecap(
+    val `icon`: String? = null,
+    val `steps`: List<UpdateWorkflowRequestRecapStepsItem>,
+    val `outputs`: List<String>,
+    val `mermaid`: String,
 )
 
 @Serializable(with = CanonicalOptionalSerializer::class)
@@ -8223,6 +8254,8 @@ data class UpdateWorkflowRequestFilesItem(
 
 @Serializable
 data class UpdateWorkflowRequest(
+    val `recap`: UpdateWorkflowRequestRecap? = null,
+    val `recapOperationId`: String? = null,
     val `name`: String? = null,
     val `instruction`: CanonicalOptional<String?> = CanonicalOptional.Absent,
     val `files`: List<UpdateWorkflowRequestFilesItem>? = null,
