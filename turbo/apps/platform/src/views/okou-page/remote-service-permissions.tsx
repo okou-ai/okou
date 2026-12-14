@@ -17,6 +17,8 @@ import {
   DialogTitle,
   DialogDescription,
   DialogBody,
+  DialogFooter,
+  DialogClose,
 } from "@okouai/ui";
 import { SlidersHorizontal } from "lucide-react";
 import { useGet } from "ccstate-react";
@@ -27,6 +29,7 @@ import { i18n } from "../../i18n/index.ts";
 import { now } from "../../lib/time.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
+  deviceAccessAllowed,
   currentServiceAction,
   remoteDeviceAccessPending$,
   updateRemoteDeviceAccess$,
@@ -188,7 +191,9 @@ function ServiceRow({
 
 export function ServiceDialogContent({
   device,
+  selectFolder,
 }: {
+  readonly selectFolder?: () => void;
   readonly device: RemoteDeviceDirectoryItem;
 }) {
   const { t } = useTranslation();
@@ -261,6 +266,27 @@ export function ServiceDialogContent({
           </p>
         )}
       </DialogBody>
+      {selectFolder && (
+        <DialogFooter>
+          <DialogClose render={<Button variant="outline" />}>
+            {t(($) => {
+              return $.chat.workspace.back;
+            })}
+          </DialogClose>
+          <DialogClose
+            render={
+              <Button
+                disabled={pending || !deviceAccessAllowed(device, now(), "fs")}
+                onClick={selectFolder}
+              />
+            }
+          >
+            {t(($) => {
+              return $.projects.selectFolder;
+            })}
+          </DialogClose>
+        </DialogFooter>
+      )}
     </DialogContent>
   );
 }

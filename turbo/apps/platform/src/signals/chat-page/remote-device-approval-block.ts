@@ -17,6 +17,7 @@ import {
 import { onRef } from "../utils.ts";
 import {
   currentServiceAction,
+  remoteHostStatus$,
   deviceAccessAllowed,
   invalidateRemoteDeviceDirectory$,
   remoteDeviceDirectory$,
@@ -87,6 +88,15 @@ function approvalStatus(action: RemoteDeviceApprovalDescriptor) {
     const device = (await get(remoteDeviceDirectory$)).find(({ id }) => {
       return id === action.deviceId;
     });
+    const computer = device?.connections.find((connection) => {
+      return connection.kind === "desktop";
+    });
+    if (computer) {
+      const hosts = await get(remoteHostStatus$);
+      if (hosts?.get(computer.id)?.status === "offline") {
+        return { device: undefined, allowed: false, scope: undefined } as const;
+      }
+    }
     if (!device || !device.services) {
       return !device || action.service
         ? ({ device: undefined, allowed: false, scope: undefined } as const)
@@ -103,15 +113,15 @@ function approvalStatus(action: RemoteDeviceApprovalDescriptor) {
         ? !device.unifiedAccess && item.service === action.service
         : batch;
     });
+    const time = now();
     if (
       !requested.length ||
       requested.some((item) => {
-        return item.action === "deny";
+        return currentServiceAction(item, time) === "deny";
       })
     ) {
       return { device: undefined, allowed: false, scope: undefined } as const;
     }
-    const time = now();
     return {
       device,
       scope: batch ? "batch" : device.batchAccess ? action.service : undefined,
@@ -242,7 +252,9 @@ export const remoteDeviceApprovalLink$ = computed((get) => {
     `${get(pathname$)}?${params.toString()}`,
   );
   const result = link && parseRemoteDeviceApprovalUrl(link, { threadId });
-  return result?.status === "valid" ? result.descriptor : null;
+  return result?.status === "valid"
+    ? result.descriptor
+    : ({ invalid: true, originalUrl: params.toString() } as const);
 });
 
 const linkSignals$ = state<RemoteDeviceApprovalSignals | null>(null);
@@ -253,7 +265,7 @@ export const remoteDeviceApprovalLinkSignals$ = computed((get) => {
 export const mountRemoteDeviceApprovalLink$ = onRef(
   command(({ get, set }, _element: HTMLElement, signal: AbortSignal) => {
     const action = get(remoteDeviceApprovalLink$);
-    if (!action) {
+    if (!action || "invalid" in action) {
       return;
     }
     const signals = createRemoteDeviceApprovalSignals(action);

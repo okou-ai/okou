@@ -22,6 +22,7 @@ export const remoteSidebar$ = computed((get) => {
 });
 export const closeRemotePanel$ = command(({ get, set }) => {
   const params = new URLSearchParams(get(searchParams$));
+  params.delete("node");
   params.delete("desktop");
   params.delete("terminal");
   params.delete("session");
@@ -60,6 +61,14 @@ export function createDesktopSignals() {
       async ({ set, get }, element: HTMLDivElement, signal: AbortSignal) => {
         const update = (status: DesktopPhase, client?: DesktopClient) => {
           if (signal.aborted) {
+            return;
+          }
+          if (
+            status === "controlling" &&
+            client &&
+            element.closest("[hidden]")
+          ) {
+            client.control(false);
             return;
           }
           set(current$, client);

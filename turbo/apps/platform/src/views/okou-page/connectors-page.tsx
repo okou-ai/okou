@@ -1,5 +1,14 @@
+import { AddNodeDialog } from "./computer-use-download-dialog.tsx";
+import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
+import { SplitPane } from "./page-frame.tsx";
+import {
+  nodeSidebarEnabled$,
+  directoryNode,
+  dashboardConnection$,
+} from "../../signals/remote-node.ts";
 import {
   remoteSidebar$,
+  closeRemotePanel$,
   standaloneDesktopId$,
 } from "../../signals/remote-desktop.ts";
 import {
@@ -52,6 +61,7 @@ import {
 } from "./connectors-directory-content.tsx";
 import {
   connectorDirectoryCustomScope$,
+  revealRemoteScope$,
   connectorsScope$,
   isRemoteAccessScope,
   setConnectorsScope$,
@@ -182,8 +192,10 @@ function ConnectorsScopeSegment() {
   const { t } = useTranslation();
   const scope = useGet(connectorsScope$);
   const setScope = useSet(setConnectorsScope$);
+  const reveal = useSet(revealRemoteScope$);
   return (
     <SegmentControl
+      className="@max-md:min-w-full @max-md:[&_[role=radio]]:grow @max-md:[&_[role=radio]]:px-1.5 @max-md:[&_[role=radio]]:text-xs @max-xs:[&_[role=radio]]:px-1"
       aria-label={t(($) => {
         return $.connectors.catalog.scope.aria;
       })}
@@ -215,6 +227,7 @@ function ConnectorsScopeSegment() {
       </SegmentControlItem>
       <SegmentControlItem
         value="remote-control"
+        ref={isRemoteAccessScope(scope) ? reveal : undefined}
         data-testid="connectors-scope-remote-access"
       >
         {t(($) => {
@@ -231,6 +244,8 @@ function ConnectorsScopeSegment() {
  * built.
  */
 function ConnectorsDirectoryToolbar() {
+  const sidebar = useLastResolved(nodeSidebarEnabled$);
+  const remote = isRemoteAccessScope(useGet(connectorsScope$));
   return (
     // The controls stay reachable by standing above the scroll region rather
     // than being pinned inside it: nothing scrolls beneath them, so they paint
@@ -238,9 +253,12 @@ function ConnectorsDirectoryToolbar() {
     // leaves its top edge. The 24px above the segment is the top-edge
     // clearance; below `md` the header hides and this padding owns all of it.
     <div className="shrink-0 px-4 pt-6 sm:px-6">
-      <div className="mx-auto flex w-full max-w-[900px] flex-col gap-3">
-        <div className="min-w-0 overflow-x-auto">
-          <ConnectorsScopeSegment />
+      <div className="@container mx-auto flex w-full max-w-[900px] flex-col gap-3">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 overflow-x-auto @max-md:w-full">
+            <ConnectorsScopeSegment />
+          </div>
+          {remote && sidebar && <AddNodeDialog />}
         </div>
         <DirectoryControlsPresence />
       </div>
@@ -804,6 +822,7 @@ function ConnectorCatalogHeader() {
   const count = useLastLoadable(connectorDirectoryPageSignals.catalogCount$);
   const connectorCatalogCount = count.state === "hasData" ? count.data : null;
   const remote = isRemoteAccessScope(useGet(connectorsScope$));
+  const sidebar = useLastResolved(nodeSidebarEnabled$);
   const catalogDescription =
     connectorCatalogCount !== null
       ? t(
@@ -827,22 +846,24 @@ function ConnectorCatalogHeader() {
             })}
           </h1>
           {/* Both descriptions size the row so translated text can wrap without shifting the toolbar. */}
-          <p className="mt-0.5 grid text-sm text-muted-foreground">
-            <span
-              aria-hidden={remote}
-              className="col-start-1 row-start-1 aria-hidden:invisible"
-            >
-              {catalogDescription}
-            </span>
-            <span
-              aria-hidden={!remote}
-              className="col-start-1 row-start-1 aria-hidden:invisible"
-            >
-              {t(($) => {
-                return $.remoteControlSetup.catalogDescription;
-              })}
-            </span>
-          </p>
+          {!(sidebar && remote) && (
+            <p className="mt-0.5 grid text-sm text-muted-foreground">
+              <span
+                aria-hidden={remote}
+                className="col-start-1 row-start-1 aria-hidden:invisible"
+              >
+                {catalogDescription}
+              </span>
+              <span
+                aria-hidden={!remote}
+                className="col-start-1 row-start-1 aria-hidden:invisible"
+              >
+                {t(($) => {
+                  return $.remoteControlSetup.catalogDescription;
+                })}
+              </span>
+            </p>
+          )}
         </div>
       </div>
     </header>
@@ -1071,6 +1092,48 @@ export function ConnectorsPage() {
   const terminalId = useGet(terminalConnection$);
   const terminalEnabled = useLastResolved(terminalEnabled$);
   const sidebar = useGet(remoteSidebar$);
+  const enabled = useLastResolved(nodeSidebarEnabled$);
+  const dashboard = useGet(dashboardConnection$);
+  const close = useSet(closeRemotePanel$);
+  const scope = useGet(connectorsScope$);
+  // Do not start standalone sessions while resolving a sidebar link.
+  if (sidebar && enabled === undefined) {
+    return null;
+  }
+  if (
+    enabled &&
+    isRemoteAccessScope(scope) &&
+    (sidebar || (!desktopId && !terminalId))
+  ) {
+    const terminal = terminalEnabled ? terminalId : undefined;
+    const id = terminal ?? desktopId ?? dashboard;
+    const initial = terminal ? "terminal" : desktopId ? "desktop" : "dashboard";
+    return (
+      <>
+        <SplitPane
+          pwaNavigation={false}
+          header={null}
+          footer={null}
+          rightSidebar={{
+            widthKey: "remote-node",
+            open: !!id,
+            content: id ? (
+              <RemoteNodeSidebar
+                key={initial + id}
+                initial={initial}
+                connectionId={id}
+                panel={directoryNode}
+                onClose={close}
+              />
+            ) : null,
+          }}
+        >
+          <ConnectorsDirectoryPage />
+        </SplitPane>
+        <RemoteAccessDialogs />
+      </>
+    );
+  }
   const panel =
     terminalEnabled && terminalId ? (
       <StandaloneTerminal

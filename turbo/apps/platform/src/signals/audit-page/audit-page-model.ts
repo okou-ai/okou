@@ -141,7 +141,7 @@ export function isActionCompatibleWithType(
     : REMOTE_DEVICE_AUDIT_HISTORY_ACTIONS.includes(action);
 }
 
-function encodeResourceKey(kind: AuditResourceKind, value: string) {
+export function encodeResourceKey(kind: AuditResourceKind, value: string) {
   return `${kind}:${value}`;
 }
 

@@ -6,7 +6,7 @@ import {
   terminalChannel,
   type TerminalAction,
 } from "@okouai/core/node-tunnel/terminal";
-import { command, computed, state } from "ccstate";
+import { command, computed, state, type Computed, type Command } from "ccstate";
 import { uuid } from "zod";
 import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
@@ -34,13 +34,18 @@ interface View {
 function initial(): View {
   return { phase: "connecting", ids: [], control: false };
 }
-export function createTerminalSignals() {
+interface TerminalNavigation {
+  active$: Computed<boolean>;
+  empty$: Command<void, []>;
+}
+export function createTerminalSignals(sidebar?: TerminalNavigation) {
   const {
     view$,
     client$,
     terminalView$,
     terminalAction$,
     terminalAttempt$,
+    openFirst$,
     reconnectTerminal$,
   } = createTerminalState();
   const resetView$ = resetSignal();
@@ -51,6 +56,8 @@ export function createTerminalSignals() {
         if (!connectionId) {
           return;
         }
+        const embedded =
+          element.dataset.embedded && sidebar ? sidebar : undefined;
         const params = get(searchParams$);
         const resume =
           element.dataset.resume ??
@@ -95,8 +102,7 @@ export function createTerminalSignals() {
             });
             return;
           }
-          await init();
-          signal.throwIfAborted();
+
           const { session, stream } = await openBrowserService({
             ...response.body,
             target: "svc:terminal",
@@ -107,27 +113,24 @@ export function createTerminalSignals() {
             return session.close();
           };
           signal.addEventListener("abort", close, { once: true });
-          const term = new Terminal({
-            fontSize: 14,
-            cursorBlink: true,
-            theme: { background: "#1e1e1e" },
-          });
           const owner = set(resetView$, signal);
-          owner.addEventListener(
-            "abort",
-            () => {
-              term.dispose();
-            },
-            { once: true },
-          );
           const [outcome] = await Promise.allSettled([
             runView(
               {
-                term,
                 element,
                 update,
                 close,
                 resume,
+                sidebar: embedded
+                  ? {
+                      active: () => {
+                        return get(embedded.active$);
+                      },
+                      empty: () => {
+                        set(embedded.empty$);
+                      },
+                    }
+                  : undefined,
                 ready: (send) => {
                   set(client$, { send });
                 },
@@ -155,6 +158,7 @@ export function createTerminalSignals() {
   );
 
   return {
+    openFirst$,
     resources: createResourceMonitor(),
     terminalView$,
     terminalAction$,
@@ -205,36 +209,40 @@ function serialWriter(
   };
 }
 
-async function runView(
-  {
-    term,
-    element,
-    update,
-    close,
-    resume,
-    ready,
-  }: {
-    term: Terminal;
-    element: HTMLDivElement;
-    update: (change: Partial<View>) => void;
-    close: () => void;
-    resume: string | undefined;
-    ready: (send: (action: TerminalAction) => void) => void;
-  },
-  handshake: Promise<Channel>,
+interface SidebarSession {
+  active: () => boolean;
+  empty: () => void;
+}
+function mountScreen(
+  element: HTMLDivElement,
+  send: (request: Request) => void,
+  controlledId: () => string | undefined,
+  active: () => boolean,
   signal: AbortSignal,
 ) {
-  const channel = await handshake;
-  signal.throwIfAborted();
-  const send = serialWriter(channel, signal, close);
+  const term = new Terminal({
+    fontSize: 14,
+    cursorBlink: true,
+    theme: { background: "#1e1e1e" },
+  });
+  signal.addEventListener(
+    "abort",
+    () => {
+      term.dispose();
+    },
+    { once: true },
+  );
   const fit = new FitAddon();
   term.loadAddon(fit);
   term.open(element);
-  let id: string | undefined;
-  let control = false;
+
   function resize() {
+    if (!active()) {
+      return;
+    }
     const size = fit.proposeDimensions();
-    if (size && id && control) {
+    const id = controlledId();
+    if (size && id) {
       const cols = Math.min(400, size.cols);
       const rows = Math.min(160, size.rows);
       if (cols !== term.cols || rows !== term.rows) {
@@ -246,7 +254,8 @@ async function runView(
   document.addEventListener("fullscreenchange", resize, { signal });
   window.addEventListener("pointerup", resize, { signal });
   term.onData((data) => {
-    if (!control || !id) {
+    const id = controlledId();
+    if (!id || !active()) {
       return;
     }
     let part = "";
@@ -261,28 +270,80 @@ async function runView(
       send({ type: "input", id, data: part });
     }
   });
-  const { refresh, receiveList } = trackSessions(
+  return { term, resize };
+}
+async function runView(
+  {
+    element,
+    update,
+    close,
+    resume,
+    sidebar,
+    ready,
+  }: {
+    element: HTMLDivElement;
+    update: (change: Partial<View>) => void;
+    close: () => void;
+    resume: string | undefined;
+    sidebar: SidebarSession | undefined;
+    ready: (send: (action: TerminalAction) => void) => void;
+  },
+  handshake: Promise<Channel>,
+  signal: AbortSignal,
+) {
+  const channel = await handshake;
+  signal.throwIfAborted();
+  const send = serialWriter(channel, signal, close);
+  let id: string | undefined;
+  let control = false;
+  let screen: ReturnType<typeof mountScreen> | undefined;
+  const active = () => {
+    return !sidebar || sidebar.active();
+  };
+  const { refresh, receiveList, detached } = trackSessions(
     send,
     update,
     ready,
-    resume,
+    { resume, sidebar },
     signal,
   );
+  async function fit(focus = false) {
+    if (!document.hidden && active()) {
+      await waitForAnimationFrame(signal);
+      if (active()) {
+        screen?.resize();
+        if (focus) {
+          screen?.term.focus();
+        }
+      }
+    }
+  }
   while (!signal.aborted) {
     const message = await channel.receive();
     signal.throwIfAborted();
     switch (message.type) {
       case "list": {
         receiveList(message);
-        if (!document.hidden) {
-          await waitForAnimationFrame(signal);
-          resize();
-        }
+        await fit();
         break;
       }
       case "snapshot": {
         control = false;
         id = message.id;
+        if (!screen) {
+          await init();
+          signal.throwIfAborted();
+          screen = mountScreen(
+            element,
+            send,
+            () => {
+              return control ? id : undefined;
+            },
+            active,
+            signal,
+          );
+        }
+        const { term } = screen;
         term.reset();
         term.resize(message.cols, message.rows);
         term.clear();
@@ -293,19 +354,17 @@ async function runView(
       case "control": {
         control = message.control;
         update({ control });
-        if (control && !document.hidden) {
-          await waitForAnimationFrame(signal);
-          resize();
-          term.focus();
+        if (control) {
+          await fit(true);
         }
         break;
       }
       case "size": {
-        term.resize(message.cols, message.rows);
+        screen?.term.resize(message.cols, message.rows);
         break;
       }
       case "output": {
-        term.write(
+        screen?.term.write(
           Uint8Array.from(atob(message.data), (char) => {
             return char.charCodeAt(0);
           }),
@@ -313,11 +372,12 @@ async function runView(
         break;
       }
       case "detached": {
+        detached();
         id = undefined;
         control = false;
         // Ghostty can reuse cells from the previous screen after a resize and reset.
-        term.reset();
-        term.clear();
+        screen?.term.reset();
+        screen?.term.clear();
         update({ id, control, phase: "ready" });
         refresh();
         break;
@@ -357,6 +417,16 @@ function createTerminalState() {
   });
 
   return {
+    openFirst$: command(({ get, set }) => {
+      const view = get(view$);
+      if (view.phase === "ready" || view.phase === "unavailable") {
+        const first = view.ids[0];
+        set(
+          terminalAction$,
+          first ? { type: "attach", id: first } : { type: "create" },
+        );
+      }
+    }),
     view$,
     client$,
     terminalView$,
@@ -370,10 +440,14 @@ function trackSessions(
   send: (request: Request) => void,
   update: (change: Partial<View>) => void,
   ready: (send: (action: TerminalAction) => void) => void,
-  resume: string | undefined,
+  {
+    resume,
+    sidebar,
+  }: { resume: string | undefined; sidebar: SidebarSession | undefined },
   signal: AbortSignal,
 ) {
   let firstList = true;
+  let followExit = false;
   let order: string[] = [];
   let requestedAt: number | undefined;
   function refresh() {
@@ -422,18 +496,38 @@ function trackSessions(
     ];
     const ids = order;
     update({ ids, titles, latency });
+    if (followExit) {
+      followExit = false;
+      if (sidebar?.active()) {
+        if (ids[0]) {
+          send({ type: "attach", id: ids[0] });
+        } else {
+          sidebar.empty();
+        }
+      }
+    }
     if (firstList) {
       firstList = false;
+      if (sidebar && !sidebar.active()) {
+        update({ phase: "ready" });
+        return;
+      }
       if (resume) {
         send({ type: "attach", id: resume });
       } else if (ids.length === 0) {
         send({ type: "create" });
-      } else if (ids.length === 1 && ids[0]) {
+      } else if ((sidebar || ids.length === 1) && ids[0]) {
         send({ type: "attach", id: ids[0] });
       } else {
         update({ phase: "ready" });
       }
     }
   }
-  return { refresh, receiveList };
+  return {
+    refresh,
+    receiveList,
+    detached: () => {
+      followExit = Boolean(sidebar?.active());
+    },
+  };
 }

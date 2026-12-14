@@ -1,3 +1,4 @@
+import { nodeSidebarEnabled$ } from "../../signals/remote-node.ts";
 import {
   Tooltip,
   TooltipContent,
@@ -8,7 +9,7 @@ import {
 } from "@okouai/ui";
 import { BookOpen } from "lucide-react";
 import { publicSiteUrl } from "../../lib/public-site-url.ts";
-import { useGet, useSet } from "ccstate-react";
+import { useGet, useSet, useLastResolved } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import {
@@ -77,17 +78,20 @@ function ResourceControls() {
 
 export function RemoteAccessDirectory() {
   const session = useGet(authenticatedSessionKey$);
+  const sidebar = useLastResolved(nodeSidebarEnabled$);
   const { t } = useTranslation();
   return session ? (
     <div key={session} className="@container grid min-w-0 gap-4">
-      <div className="flex min-w-0 flex-wrap items-center gap-3">
-        <p className="text-xs text-muted-foreground">
-          {t(($) => {
-            return $.remoteDevices.accessScope;
-          })}
-        </p>
-        <ResourceControls />
-      </div>
+      {!sidebar && (
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
+          <p className="text-xs text-muted-foreground">
+            {t(($) => {
+              return $.remoteDevices.accessScope;
+            })}
+          </p>
+          <ResourceControls />
+        </div>
+      )}
       <RemoteControlPanel />
     </div>
   ) : null;
