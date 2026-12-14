@@ -108,8 +108,9 @@ impl ProcessGroupHandle {
         let Some(pgid) = self.pgid() else {
             return false;
         };
-        // SAFETY: `pgid` is strictly positive and owned by a live, unreaped
-        // child session created with `setsid(2)` so the PGID cannot be reused.
+        // SAFETY: `pgid` is strictly positive (never `0` or `-1`) and belongs
+        // to a child session created with `setsid(2)`; `ManagedProcessGroup`
+        // clears it immediately on reap or drop to prevent post-reap reuse.
         unsafe { libc::killpg(pgid, signal.as_raw()) == 0 }
     }
 
@@ -247,7 +248,7 @@ mod tests {
     use std::process::Stdio;
     use std::time::Duration;
 
-    use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
     use super::{DropPolicy, ManagedProcessGroup, ProcessGroupHandle, ProcessSignal, SessionSetup};
 
@@ -274,20 +275,27 @@ mod tests {
         !process_alive(pid)
     }
 
-    /// Ensures a test-spawned detached session leader is killed and reaped
-    /// even if an assertion fails. Only valid for a direct, unreaped child
-    /// spawned with [`DropPolicy::Detach`] so its PGID cannot be reused before
-    /// `waitpid(2)` completes.
-    struct CleanupDetachedGroup(libc::pid_t);
+    /// Best-effort cleanup for a test process if an assertion panics before
+    /// exit is observed. Disarmed once `wait_for_exit` succeeds so it never
+    /// signals an already-exited (potentially reused) PID.
+    struct KillOnUnwind(Option<libc::pid_t>);
 
-    impl Drop for CleanupDetachedGroup {
+    impl KillOnUnwind {
+        fn new(pid: libc::pid_t) -> Self {
+            Self((pid > 0).then_some(pid))
+        }
+
+        fn disarm(&mut self) {
+            self.0 = None;
+        }
+    }
+
+    impl Drop for KillOnUnwind {
         fn drop(&mut self) {
-            if self.0 > 0 {
-                ProcessGroupHandle::from_raw_pgid(self.0).signal(ProcessSignal::Kill);
-                // SAFETY: `self.0` is a direct, unreaped child spawned by this
-                // test whose `ManagedProcessGroup` was dropped with `Detach`.
+            if let Some(pid) = self.0.take() {
+                // SAFETY: armed only while `pid` has not yet been confirmed exited.
                 unsafe {
-                    libc::waitpid(self.0, std::ptr::null_mut(), 0);
+                    libc::kill(pid, libc::SIGKILL);
                 }
             }
         }
@@ -385,6 +393,7 @@ mod tests {
             .expect("missing READY prefix")
             .parse()
             .unwrap();
+        let mut bg_cleanup = KillOnUnwind::new(bg_pid);
         assert!(process_alive(bg_pid));
 
         let status = tokio::time::timeout(
@@ -405,11 +414,8 @@ mod tests {
             .expect("stdout should reach EOF once background child is killed")
             .unwrap();
         let bg_exited = wait_for_exit(bg_pid).await;
-        if !bg_exited {
-            // SAFETY: `bg_pid` was just observed alive after teardown failed.
-            unsafe {
-                libc::kill(bg_pid, libc::SIGKILL);
-            }
+        if bg_exited {
+            bg_cleanup.disarm();
         }
         assert!(
             bg_exited,
@@ -485,6 +491,7 @@ mod tests {
             .expect("missing READY prefix")
             .parse()
             .unwrap();
+        let mut bg_cleanup = KillOnUnwind::new(bg_pid);
 
         drop(group);
         assert_eq!(handle.pgid(), None);
@@ -499,11 +506,8 @@ mod tests {
             "session leader {leader_pgid} survived KillGroup drop"
         );
         let bg_exited = wait_for_exit(bg_pid).await;
-        if !bg_exited {
-            // SAFETY: `bg_pid` was just observed alive after drop teardown failed.
-            unsafe {
-                libc::kill(bg_pid, libc::SIGKILL);
-            }
+        if bg_exited {
+            bg_cleanup.disarm();
         }
         assert!(
             bg_exited,
@@ -515,8 +519,11 @@ mod tests {
     async fn detach_drop_policy_leaves_process_running_on_drop() {
         let mut command = std::process::Command::new("/bin/sh");
         command
-            .args(["-c", "printf 'READY\\n'; exec sleep 30"])
-            .stdin(Stdio::null())
+            .args([
+                "-c",
+                "printf 'READY\\n'; IFS= read -r token && printf 'ALIVE %s\\n' \"$token\"",
+            ])
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
         let mut group =
@@ -524,7 +531,8 @@ mod tests {
                 .unwrap();
         let handle = group.handle();
         let pgid = handle.pgid().unwrap();
-        let _cleanup = CleanupDetachedGroup(pgid);
+        let mut cleanup = KillOnUnwind::new(pgid);
+        let mut stdin = group.take_stdin().unwrap();
         let mut stdout = BufReader::new(group.take_stdout().unwrap());
         let mut line = String::new();
         tokio::time::timeout(Duration::from_secs(5), stdout.read_line(&mut line))
@@ -536,10 +544,28 @@ mod tests {
         drop(group);
         assert_eq!(handle.pgid(), None);
 
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        assert!(
-            process_alive(pgid),
-            "detached process {pgid} should remain alive after DropPolicy::Detach"
-        );
+        // Drive an observable round-trip over stdin/stdout to prove the
+        // detached process is still alive after drop without a fixed sleep or
+        // `/proc`-only zombie checks.
+        stdin.write_all(b"ping\n").await.unwrap();
+        stdin.flush().await.unwrap();
+        line.clear();
+        tokio::time::timeout(Duration::from_secs(5), stdout.read_line(&mut line))
+            .await
+            .expect("detached process should respond after DropPolicy::Detach")
+            .unwrap();
+        assert_eq!(line.trim(), "ALIVE ping");
+
+        // Let the detached shell exit cleanly and be reaped by Tokio's orphan queue.
+        let mut remaining = Vec::new();
+        tokio::time::timeout(Duration::from_secs(3), stdout.read_to_end(&mut remaining))
+            .await
+            .expect("detached shell should exit after responding")
+            .unwrap();
+        let exited = wait_for_exit(pgid).await;
+        if exited {
+            cleanup.disarm();
+        }
+        assert!(exited, "detached shell {pgid} did not exit cleanly");
     }
 }
