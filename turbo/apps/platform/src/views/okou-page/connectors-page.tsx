@@ -1092,6 +1092,10 @@ export function ConnectorsPage() {
   const dashboard = useGet(dashboardConnection$);
   const close = useSet(closeRemotePanel$);
   const scope = useGet(connectorsScope$);
+  // Do not start standalone sessions while resolving a sidebar link.
+  if (sidebar && enabled === undefined) {
+    return null;
+  }
   if (
     enabled &&
     isRemoteAccessScope(scope) &&

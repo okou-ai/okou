@@ -552,6 +552,9 @@ function ThreadRemotePanel({
 }) {
   const close = useSet(thread.sidebar.close$);
   const enabled = useLastResolved(nodeSidebarEnabled$);
+  if (enabled === undefined) {
+    return null;
+  }
   if (enabled || target.type === "dashboard") {
     return (
       <RemoteNodeSidebar

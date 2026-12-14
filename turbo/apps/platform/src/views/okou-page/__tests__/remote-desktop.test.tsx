@@ -361,6 +361,8 @@ test("switching away from VNC releases control without discarding the desktop", 
   click(await findFastControl("link", /Build Mac/));
   click(await findFastControl("button", "VNC"));
   const input = await screen.findByLabelText("Remote input");
+  expect(input).toHaveAttribute("aria-pressed", "false");
+  click(input);
   expect(input).toHaveAttribute("aria-pressed", "true");
   click(await findFastControl("button", "Dashboard"));
   await waitFor(() => {

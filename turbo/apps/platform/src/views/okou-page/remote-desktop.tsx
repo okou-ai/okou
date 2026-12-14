@@ -230,6 +230,7 @@ export function RemoteDesktop({
       <div className="relative min-h-0 flex-1 overflow-hidden">
         <div
           key={generation}
+          data-view-only={embedded}
           data-connection-id={connectionId}
           ref={mount}
           className={cn(

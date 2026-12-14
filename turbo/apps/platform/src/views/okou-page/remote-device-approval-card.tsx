@@ -23,6 +23,8 @@ import {
   remoteDeviceApprovalLinkSignals$,
   type RemoteDeviceApprovalSignals,
 } from "../../signals/chat-page/remote-device-approval-block.ts";
+import { nodeSidebarEnabled$ } from "../../signals/remote-node.ts";
+import { mountRemoteHostStatus$ } from "../../signals/remote-devices.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ChatCard } from "./components/chat-card.tsx";
@@ -268,6 +270,8 @@ export function RemoteDeviceApprovalCard({
 }) {
   const { t } = useTranslation();
   const signal = useGet(pageSignal$);
+  const sidebar = useLastResolved(nodeSidebarEnabled$);
+  const monitor = useSet(mountRemoteHostStatus$);
   const load = useLoadable(signals.status$);
   const lastStatus = useLastResolved(signals.status$);
   const statusData = load.state === "hasData" ? load.data : lastStatus;
@@ -278,8 +282,7 @@ export function RemoteDeviceApprovalCard({
   const cancel = useSet(signals.cancel$);
   const [operation, confirm] = useLoadableSet(signals.confirm$);
   const pending = operation.state === "loading";
-  const canContinue =
-    allowed && needsContinuation && signals.action.callbackPrompt !== null;
+  const canContinue = allowed && needsContinuation;
   if (cancelled) {
     return null;
   }
@@ -317,21 +320,24 @@ export function RemoteDeviceApprovalCard({
     />
   );
   return (
-    <RemoteDeviceApprovalLayout
-      presentation={presentation}
-      title={
-        signals.action.service
-          ? serviceLabel(signals.action.service) + " · " + title
-          : title
-      }
-      reason={signals.action.reason}
-      scope={statusData?.scope}
-      refreshing={loading}
-      showSkeleton={loading && !device}
-      busy={loading || pending}
-      status={status}
-      actions={actions}
-    />
+    <>
+      {sidebar && <span hidden ref={monitor} />}
+      <RemoteDeviceApprovalLayout
+        presentation={presentation}
+        title={
+          signals.action.service
+            ? serviceLabel(signals.action.service) + " · " + title
+            : title
+        }
+        reason={signals.action.reason}
+        scope={statusData?.scope}
+        refreshing={loading}
+        showSkeleton={loading && !device}
+        busy={loading || pending}
+        status={status}
+        actions={actions}
+      />
+    </>
   );
 }
 

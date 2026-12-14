@@ -171,6 +171,10 @@ export async function runDesktopClient(
     viewer.addEventListener("connect", () => {
       clearCredentials();
       failure = "disconnected";
+      if (element.dataset.viewOnly === "true") {
+        update("watching", client);
+        return;
+      }
       // Enable input after authentication. Focus stays in the chat until the
       // user clicks the desktop, so connecting cannot redirect ongoing typing.
       viewer.viewOnly = false;

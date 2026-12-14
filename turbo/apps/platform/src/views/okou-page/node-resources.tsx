@@ -37,52 +37,44 @@ function capacity(available: number, total: number) {
 }
 
 function UsageMeter({
-  points,
+  color,
   icon: Icon,
   label,
   value,
   detail,
 }: {
-  readonly points?: readonly number[];
+  readonly color: string;
   readonly icon: LucideIcon;
   readonly label: string;
   readonly value: number;
   readonly detail: string;
 }) {
   return (
-    <div className="grid gap-2 rounded-xl border border-divider p-3 last:col-span-full">
-      <Meter.Root
-        value={value}
-        className="grid grid-cols-[1fr_auto] items-center gap-x-2.5 gap-y-1 text-[13px] font-medium"
-      >
-        <Meter.Label className="col-span-2 flex items-center gap-1.5">
-          <Icon size={16} aria-hidden className="text-muted-foreground" />
-          {label}
-        </Meter.Label>
-        <Meter.Track className="h-1.25 overflow-hidden rounded-full bg-muted-foreground/20">
-          <Meter.Indicator className="rounded-full bg-emerald-500" />
-        </Meter.Track>
-        <Meter.Value className="min-w-8 text-right" />
-      </Meter.Root>
-      <span className="text-muted-foreground">{detail}</span>
-      {points && (
-        <RateChart
-          compact
-          sparkline
-          color={Icon === Cpu ? "text-emerald-600" : "text-sky-600"}
-          points={points}
-          label={label}
-          formatRate={String}
-        />
-      )}
-    </div>
+    <Meter.Root
+      value={value}
+      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 @sm:grid-cols-[auto_minmax(0,1fr)_auto]"
+    >
+      <Meter.Label className="flex items-center gap-1.5 text-[13px] font-medium">
+        <Icon size={16} aria-hidden className="text-muted-foreground" />
+        {label}
+      </Meter.Label>
+      <span className="col-span-full row-start-3 text-muted-foreground @sm:col-span-1 @sm:row-start-auto @sm:text-right">
+        {detail}
+      </span>
+      <Meter.Value className="min-w-9 text-right text-[13px] font-medium" />
+      <Meter.Track className="col-span-full h-1.5 overflow-hidden rounded-full bg-muted-foreground/15">
+        <Meter.Indicator className={`rounded-full ${color}`} />
+      </Meter.Track>
+    </Meter.Root>
   );
 }
 
 export function ResourceDetails({
+  sidebar = false,
   data,
   name,
 }: {
+  readonly sidebar?: boolean;
   readonly data: ResourceSample;
   readonly name: string;
 }) {
@@ -98,12 +90,10 @@ export function ResourceDetails({
       <p className="truncate text-muted-foreground" title={system}>
         {system}
       </p>
-      <div className="grid grid-cols-1 gap-3 @sm:grid-cols-2">
+      <div className="grid gap-5 rounded-xl border border-divider p-4 @sm:p-5">
         <UsageMeter
           icon={Cpu}
-          points={data.traffic.map((point) => {
-            return point.cpu;
-          })}
+          color="bg-emerald-500"
           label={t(($) => {
             return $.remoteDevices.usage.cpuLabel;
           })}
@@ -115,9 +105,7 @@ export function ResourceDetails({
         {data.memoryTotal > 0 && (
           <UsageMeter
             icon={MemoryStick}
-            points={data.traffic.map((point) => {
-              return point.memory;
-            })}
+            color="bg-blue-500"
             label={t(($) => {
               return $.remoteDevices.usage.memoryUsed;
             })}
@@ -129,6 +117,7 @@ export function ResourceDetails({
           data.diskTotal > 0 && (
             <UsageMeter
               icon={HardDrive}
+              color="bg-slate-400"
               label={t(($) => {
                 return $.remoteDevices.usage.diskUsed;
               })}
@@ -136,7 +125,7 @@ export function ResourceDetails({
             />
           )}
       </div>
-      <div className="grid gap-2 rounded-xl border border-divider p-3">
+      <div className="grid gap-4 rounded-xl border border-divider p-4 @sm:p-5">
         <h4 className="flex items-center gap-1.5 text-[13px] font-medium">
           <Network size={16} aria-hidden className="text-muted-foreground" />
           {t(($) => {
@@ -156,6 +145,7 @@ export function ResourceDetails({
           })}
         </div>
         <RateChart
+          showScale={!sidebar}
           compact
           color="text-emerald-600 dark:text-emerald-400"
           label={t(($) => {
@@ -167,6 +157,7 @@ export function ResourceDetails({
           formatRate={transferRate}
         />
         <RateChart
+          showScale={!sidebar}
           compact
           color="text-sky-600 dark:text-sky-400"
           label={t(($) => {

@@ -31,8 +31,6 @@ const snapshot = object({
 });
 type Traffic = {
   readonly at: number;
-  readonly cpu: number;
-  readonly memory: number;
   readonly tx: number;
   readonly rx: number;
 };
@@ -135,11 +133,6 @@ const readResources$ = command(
             at,
             tx: value.tx,
             rx: value.rx,
-            cpu: 100 - value.cpuIdle,
-            memory:
-              value.memoryTotal > 0
-                ? usedPercent(value.memoryAvailable, value.memoryTotal)
-                : 0,
           },
         ];
 

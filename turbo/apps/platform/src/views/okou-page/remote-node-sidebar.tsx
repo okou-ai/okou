@@ -33,6 +33,7 @@ import {
   deviceAccessAllowed,
   remoteDeviceDirectory$,
   remoteHostStatus$,
+  mountRemoteHostStatus$,
 } from "../../signals/remote-devices.ts";
 import type { NodeSidebarSignals, NodeTab } from "../../signals/remote-node.ts";
 import {
@@ -235,7 +236,7 @@ function Dashboard({
           })}
         </p>
       ) : data ? (
-        <ResourceDetails data={data} name={name} />
+        <ResourceDetails sidebar data={data} name={name} />
       ) : (
         <Skeleton className="h-36" />
       )}
@@ -298,6 +299,7 @@ export function RemoteNodeSidebar({
   const { t } = useTranslation();
   const { title, terminal, desktop, device } = useNode(connectionId, name);
   const mount = useSet(panel.mount$);
+  const monitor = useSet(mountRemoteHostStatus$);
   // A keyed replacement renders before the previous panel releases its refs.
   // Never carry a live desktop into a different node's initial render.
   const owner = initial + connectionId;
@@ -321,7 +323,10 @@ export function RemoteNodeSidebar({
       aria-label={title}
       className="@container flex min-h-0 min-w-0 flex-1 flex-col bg-background"
     >
-      <header className="flex min-h-14 shrink-0 items-center gap-2 px-3 @lg:px-5">
+      <header
+        ref={monitor}
+        className="flex min-h-14 shrink-0 items-center gap-2 px-3 @lg:px-5"
+      >
         <Laptop size={18} className="shrink-0" />
         <h2 title={title} className="truncate text-sm font-medium">
           {title}

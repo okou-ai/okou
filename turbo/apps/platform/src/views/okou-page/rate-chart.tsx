@@ -7,21 +7,21 @@ export function RateChart({
   formatRate,
   color = "text-primary",
   compact = false,
-  sparkline = false,
+  showScale = true,
 }: {
   readonly points: readonly number[];
   readonly label: string;
   readonly formatRate: (rate: number) => string;
   readonly color?: string;
   readonly compact?: boolean;
-  readonly sparkline?: boolean;
+  readonly showScale?: boolean;
 }) {
   const { t } = useTranslation();
   const current = points.at(-1);
   if (current === undefined) {
     throw new Error("Missing live speed samples");
   }
-  const peak = sparkline ? 100 : Math.max(...points);
+  const peak = Math.max(...points);
   const start = (30 - points.length) * 8;
   const height = compact ? 40 : 60;
   const baseline = height - 5;
@@ -35,12 +35,10 @@ export function RateChart({
     .join(" ");
   return (
     <div className="space-y-1">
-      {!sparkline && (
-        <div className="flex items-baseline justify-between gap-2 text-xs">
-          <span className="text-muted-foreground">{label}</span>
-          <span>{formatRate(current)}</span>
-        </div>
-      )}
+      <div className="flex items-baseline justify-between gap-2 text-xs">
+        <span className="text-muted-foreground">{label}</span>
+        <span>{formatRate(current)}</span>
+      </div>
       <svg
         role="img"
         aria-label={label}
@@ -67,15 +65,13 @@ export function RateChart({
         />
         <circle cx="232" cy={y(current)} r="3" fill="currentColor" />
       </svg>
-      {!sparkline && (
+      {showScale && (
         <div className="flex justify-between text-xs text-muted-foreground">
-          {!compact && (
-            <span>
-              {t(($) => {
-                return $.agentContext.secondsAgo;
-              })}
-            </span>
-          )}
+          <span>
+            {t(($) => {
+              return $.agentContext.secondsAgo;
+            })}
+          </span>
           <span>
             {t(
               ($) => {

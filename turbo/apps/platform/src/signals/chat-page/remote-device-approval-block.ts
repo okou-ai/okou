@@ -17,6 +17,7 @@ import {
 import { onRef } from "../utils.ts";
 import {
   currentServiceAction,
+  remoteHostStatus$,
   deviceAccessAllowed,
   invalidateRemoteDeviceDirectory$,
   remoteDeviceDirectory$,
@@ -87,6 +88,15 @@ function approvalStatus(action: RemoteDeviceApprovalDescriptor) {
     const device = (await get(remoteDeviceDirectory$)).find(({ id }) => {
       return id === action.deviceId;
     });
+    const computer = device?.connections.find((connection) => {
+      return connection.kind === "desktop";
+    });
+    if (computer) {
+      const hosts = await get(remoteHostStatus$);
+      if (hosts?.get(computer.id)?.status === "offline") {
+        return { device: undefined, allowed: false, scope: undefined } as const;
+      }
+    }
     if (!device || !device.services) {
       return !device || action.service
         ? ({ device: undefined, allowed: false, scope: undefined } as const)

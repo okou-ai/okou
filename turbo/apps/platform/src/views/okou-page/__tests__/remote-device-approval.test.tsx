@@ -1454,7 +1454,7 @@ test("opening the node sidebar starts one resource stream and closing it leaves 
   );
   await sidebar.findByTitle("macOS · office");
   expect(sidebar.getByText("37 ms")).toBeInTheDocument();
-  expect(sidebar.getByRole("img", { name: "CPU" })).toBeInTheDocument();
+  expect(sidebar.getByRole("meter", { name: "CPU" })).toBeInTheDocument();
   await user.click(await findFastControl("button", "Disconnect"));
   await waitFor(() => {
     expect(screen.queryByTitle("macOS · office")).toBeNull();
@@ -1584,6 +1584,7 @@ test.each(["composer", "connections"])(
     click(await findFastControl("button", /Build Mac.*Online/));
     const panel = await screen.findByRole("region", { name: "Build Mac" });
     await within(panel).findByTitle("macOS · office");
+    await within(panel).findByText("37 ms");
     expect(location.pathname).toBe(path);
     click(await findFastControl("button", "Disconnect", panel));
     await waitFor(() => {
@@ -1659,3 +1660,55 @@ test("a rejected service grant can be retried from the expanded request without 
   };
   expect(requests).toStrictEqual([approval, approval]);
 });
+
+test.each(["offline", "denied"])(
+  "a %s node cannot be approved through a direct service link",
+  async (state) => {
+    installMessageExperienceChat({
+      threadId: context.resourceId,
+      chatEvents: [],
+    });
+    const disconnect = mockResourceHost();
+    if (state === "offline") {
+      disconnect();
+    }
+    context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+      return respond(200, {
+        devices: [
+          {
+            id: deviceId,
+            displayName: "Build Mac",
+            accessAllowed: false,
+            accessExpiresAt: null,
+            connections: [
+              {
+                id: deviceId,
+                kind: "desktop",
+                displayName: "Build Mac",
+                lastSeenAt: null,
+                sshDependencyIds: [],
+              },
+            ],
+            services: [
+              {
+                service: "fs",
+                action: state === "denied" ? "deny" : "ask",
+                expiresAt: null,
+              },
+            ],
+          },
+        ],
+      });
+    });
+    const link = new URL(authorizationLink(crypto.randomUUID()));
+    link.searchParams.set("remoteService", "fs");
+    await setupPage({
+      context,
+      path: link.pathname + link.search,
+      featureSwitches: { [FeatureSwitchKey.RemoteNodeSidebar]: true },
+    });
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText("This device is unavailable.");
+    expect(queryFastControl("button", "Allow for 1 hour", dialog)).toBeNull();
+  },
+);
