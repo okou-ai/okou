@@ -125,14 +125,14 @@ export function ResourceDetails({
             />
           )}
       </div>
-      <div className="grid gap-4 rounded-xl border border-divider p-4 @sm:p-5">
-        <h4 className="flex items-center gap-1.5 text-[13px] font-medium">
+      <div className="grid gap-4 rounded-xl border border-divider p-4 @sm:p-5 @2xl:grid-cols-2">
+        <h4 className="col-span-full flex items-center gap-1.5 text-[13px] font-medium">
           <Network size={16} aria-hidden className="text-muted-foreground" />
           {t(($) => {
             return $.remoteDevices.usage.network;
           })}
         </h4>
-        <div className="flex items-center gap-2">
+        <div className="col-span-full flex items-center gap-2">
           {["Node", ...route, "Okou"].map((hop) => {
             return (
               <span
