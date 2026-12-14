@@ -1073,4 +1073,152 @@ class ArtifactPdfDetectionTest {
             Dispatchers.resetMain()
         }
     }
+
+    @Test
+    fun releasingLastPdfPinAfterPauseOrDeactivateClearsDeadHandleBeforeResume() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val owners = ViewModelStore()
+        try {
+            ChatListApiFixture().use { api ->
+                val fixture = ArtifactApiFixture(api)
+                fixture.install()
+                val pdfId = "10000000-1000-4000-8000-000000000108"
+                val downloads = AtomicInteger()
+                val previous = api.commandResponse
+                api.commandResponse = { request ->
+                    when (request.requestUrl?.encodedPath) {
+                        "/api/artifacts/catalog/$pdfId" ->
+                            jsonResponse(
+                                """{"id":"$pdfId","title":"Lifecycle PDF","kind":"file","createdAt":"2026-12-10T10:00:00.000Z","updatedAt":"2026-12-10T10:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-lifecycle-1","filename":"lifecycle.pdf","contentType":"application/pdf","size":64,"url":"${api.server.url("/artifact-bytes/lifecycle.pdf")}","previewImageUrl":null}}""",
+                            )
+                        "/artifact-bytes/lifecycle.pdf" -> {
+                            downloads.incrementAndGet()
+                            MockResponse().setBody("%PDF-1.7 lifecycle")
+                        }
+                        else -> previous(request)
+                    }
+                }
+                val model = ArtifactCatalogModel(api.service.artifacts) { throw it }
+                owners.put("catalog", model)
+                model.setActive(true, showCatalog = false)
+
+                model.select(pdfId, ArtifactItem(pdfId, "Lifecycle PDF", ArtifactKind.Pdf, null))
+                val initial = model.state.first { it.preview?.content is ArtifactContent.Pdf }
+                val firstSource = (initial.preview?.content as ArtifactContent.Pdf).source
+                assertEquals(1, downloads.get())
+
+                // Order 1 (config change): ON_STOP pause() runs before ON_DESTROY unmounts viewer.
+                val rotationPin = checkNotNull(firstSource.pin())
+                model.pause()
+                runCurrent()
+                assertSame(
+                    firstSource,
+                    (model.state.value.preview?.content as? ArtifactContent.Pdf)?.source,
+                )
+                rotationPin.close()
+                assertNull(firstSource.pin())
+                assertNull(model.state.value.preview?.content)
+                assertNull(model.state.value.preview?.readStartedAt)
+
+                // ON_START resume() reopens from disk cache without re-downloading.
+                model.resume()
+                val reopened = model.state.first { it.preview?.content is ArtifactContent.Pdf }
+                val secondSource = (reopened.preview?.content as ArtifactContent.Pdf).source
+                assertNotSame(firstSource, secondSource)
+                assertEquals(1, downloads.get())
+
+                // Order 2 (tab switch / source detour): viewer unmounts before setActive(false).
+                val detourPin = checkNotNull(secondSource.pin())
+                detourPin.close()
+                model.setActive(false)
+                runCurrent()
+                assertNull(secondSource.pin())
+                assertNull(model.state.value.preview?.content)
+                assertNull(model.state.value.preview?.readStartedAt)
+
+                model.setActive(true, showCatalog = false)
+                val returned = model.state.first { it.preview?.content is ArtifactContent.Pdf }
+                val thirdSource = (returned.preview?.content as ArtifactContent.Pdf).source
+                assertNotSame(secondSource, thirdSource)
+                assertEquals(1, downloads.get())
+            }
+        } finally {
+            owners.clear()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun failedLocalPdfFallbackClearsLocalContentWhenRemoteDownloadFails() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val owners = ViewModelStore()
+        val localPdf =
+            File(testImageContext().cacheDir, "sent-local-fallback-offline.pdf").apply {
+                writeText("%PDF-1.7 unreadable-by-renderer")
+            }
+        try {
+            ChatListApiFixture().use { api ->
+                val fixture = ArtifactApiFixture(api)
+                fixture.install()
+                var failRemoteDownload = false
+                val previous = api.commandResponse
+                api.commandResponse = { request ->
+                    when (request.requestUrl?.encodedPath) {
+                        "/api/web/file-url" ->
+                            jsonResponse(
+                                """{"url":"${api.server.url("/artifact-bytes/local-fallback-offline.pdf")}","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"${api.server.url("/artifact-bytes/local-fallback-offline.pdf")}","publicUrl":null,"previewImageUrl":null}""",
+                            )
+                        "/artifact-bytes/local-fallback-offline.pdf" ->
+                            if (failRemoteDownload) {
+                                MockResponse().setResponseCode(503).addHeader("Retry-After", "0")
+                            } else {
+                                MockResponse().setBody("%PDF-1.7 remote-ok")
+                            }
+                        else -> previous(request)
+                    }
+                }
+                val model = ArtifactCatalogModel(api.service.artifacts) { throw it }
+                owners.put("catalog", model)
+                model.setActive(true, showCatalog = false)
+
+                val attachment =
+                    ChatAttachmentReference(
+                        "att-local-fallback-offline",
+                        "BrokenLocal.pdf",
+                        "application/pdf",
+                        128L,
+                    )
+                val pdfId = attachment.attachmentPreviewId()
+                val pdfItem = ArtifactItem(pdfId, attachment.filename, ArtifactKind.Pdf, null)
+                val visit =
+                    ArtifactPreviewVisit(
+                        CHAT_PERSONAL,
+                        entries =
+                            listOf(
+                                ArtifactPreviewEntry(
+                                    source = pdfId,
+                                    description = attachment.filename,
+                                    localFile = localPdf,
+                                    item = pdfItem,
+                                ),
+                            ),
+                        start = 0,
+                    )
+                model.showArtifactVisit(visit)
+                model.select(pdfId, pdfItem)
+                model.state.first { it.preview?.content == ArtifactContent.LocalPdf }
+
+                failRemoteDownload = true
+                model.fallbackFromLocalPdf(pdfId)
+                assertNull(model.state.value.preview?.content)
+                val failed = model.state.first { it.preview?.problem == ArtifactProblem.Temporary }
+                assertNull(failed.preview?.content)
+                assertFalse(model.canUseLocalPdf(pdfId))
+            }
+        } finally {
+            owners.clear()
+            localPdf.delete()
+            Dispatchers.resetMain()
+        }
+    }
 }

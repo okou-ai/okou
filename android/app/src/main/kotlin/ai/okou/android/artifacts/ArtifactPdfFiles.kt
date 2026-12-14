@@ -31,6 +31,7 @@ internal class ArtifactPdfFile(
     val cacheKey: String,
     val pin: () -> Closeable?,
     val discardUnreadable: suspend () -> Unit,
+    val onRelease: (() -> Unit) -> Unit = {},
 )
 
 /** Session-owned transfers and pins; the application-owned PDF disk cache outlives this owner. */
@@ -58,6 +59,8 @@ internal class ArtifactPdfFiles(
         val ready = CompletableDeferred<ArtifactPdfFile?>()
         lateinit var job: Job
         var readers = 0
+        val releaseListeners = mutableListOf<() -> Unit>()
+        var released = false
     }
 
     suspend fun <T> withFile(
@@ -107,7 +110,12 @@ internal class ArtifactPdfFiles(
         reads[key] = read
         job.invokeOnCompletion { cause ->
             if (cause != null) read.ready.completeExceptionally(cause)
-            synchronized(reads) { if (reads[key] === read) reads.remove(key) }
+            val listeners =
+                synchronized(reads) {
+                    if (reads[key] === read) reads.remove(key)
+                    drainReleaseListenersLocked(read)
+                }
+            listeners.forEach { it() }
         }
         job.start()
         return read
@@ -155,6 +163,7 @@ internal class ArtifactPdfFiles(
                 cacheKey = key,
                 pin = { pin(key, read) },
                 discardUnreadable = { discardUnreadable(key, read) },
+                onRelease = { onRelease(read, it) },
             ),
         )
         awaitCancellation()
@@ -162,16 +171,44 @@ internal class ArtifactPdfFiles(
 
     private fun pin(key: String, read: Read): Closeable? =
         synchronized(reads) {
-            if (reads[key] !== read || read.readers == 0 || !read.job.isActive) return null
+            if (reads[key] !== read || read.released || read.readers == 0 || !read.job.isActive) {
+                return null
+            }
             read.readers++
             val closed = AtomicBoolean()
             Closeable { if (closed.compareAndSet(false, true)) release(read) }
         }
 
-    private fun release(read: Read) =
-        synchronized(reads) {
-            if (--read.readers == 0) read.job.cancel()
-        }
+    private fun onRelease(read: Read, listener: () -> Unit) {
+        val runNow =
+            synchronized(reads) {
+                if (read.released) true
+                else {
+                    read.releaseListeners.add(listener)
+                    false
+                }
+            }
+        if (runNow) listener()
+    }
+
+    private fun drainReleaseListenersLocked(read: Read): List<() -> Unit> {
+        if (read.released) return emptyList()
+        read.released = true
+        val snapshot = read.releaseListeners.toList()
+        read.releaseListeners.clear()
+        return snapshot
+    }
+
+    private fun release(read: Read) {
+        val listeners =
+            synchronized(reads) {
+                if (--read.readers == 0) {
+                    read.job.cancel()
+                    drainReleaseListenersLocked(read)
+                } else null
+            }
+        listeners?.forEach { it() }
+    }
 
     private fun retain(cache: DiskCache, key: String, file: File): DiskCache.Snapshot? =
         try {
@@ -218,6 +255,11 @@ internal class ArtifactPdfFiles(
     }
 
     override fun close() {
+        val listeners =
+            synchronized(reads) {
+                reads.values.flatMap(::drainReleaseListenersLocked)
+            }
         scope.cancel()
+        listeners.forEach { it() }
     }
 }

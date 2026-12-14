@@ -399,4 +399,52 @@ class ArtifactPdfFilesTest {
             }
         }
     }
+
+    @Test
+    fun onReleaseFiresOnceWhenLastReaderLeavesOrOwnerCloses() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("%PDF-release"))
+            val url = server.url("/release.pdf")
+            val version = imageVersion("rel-1", url)
+            SignedTransferClient().use { transfers ->
+                ArtifactPdfFiles(::testImageContext, transfers).use { files ->
+                    var releaseCount = 0
+                    lateinit var heldPin: java.io.Closeable
+                    lateinit var captured: ArtifactPdfFile
+                    files.withFile(url, version) { file ->
+                        captured = file
+                        file.onRelease { releaseCount++ }
+                        heldPin = checkNotNull(file.pin())
+                    }
+                    // Still pinned by heldPin, so onRelease has not fired yet.
+                    assertEquals(0, releaseCount)
+                    heldPin.close()
+                    assertEquals(1, releaseCount)
+                    assertNull(captured.pin())
+
+                    // Registering a listener after release fires immediately.
+                    var lateCount = 0
+                    captured.onRelease { lateCount++ }
+                    assertEquals(1, lateCount)
+                }
+
+                // Closing the owner fires onRelease even while a reader still holds a pin.
+                val owner = ArtifactPdfFiles(::testImageContext, transfers)
+                var closeReleaseCount = 0
+                lateinit var closePin: java.io.Closeable
+                lateinit var closeFile: ArtifactPdfFile
+                owner.withFile(url, version, cachedOnly = true) { file ->
+                    closeFile = file
+                    file.onRelease { closeReleaseCount++ }
+                    closePin = checkNotNull(file.pin())
+                }
+                assertEquals(0, closeReleaseCount)
+                owner.close()
+                assertEquals(1, closeReleaseCount)
+                assertNull(closeFile.pin())
+                closePin.close()
+                assertEquals(1, closeReleaseCount)
+            }
+        }
+    }
 }

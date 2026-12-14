@@ -520,9 +520,19 @@ internal constructor(
 
     internal fun fallbackFromLocalPdf(id: String) {
         if (!failedLocalPdfs.add(id)) return
+        val wasLocal = mutable.value.preview(id)?.content is ArtifactContent.LocalPdf
+        if (wasLocal) {
+            mutable.update { state ->
+                val current = state.preview(id) ?: return@update state
+                if (current.content !is ArtifactContent.LocalPdf) return@update state
+                val cleared = current.copy(content = null)
+                if (state.preview?.id == id) state.copy(preview = cleared)
+                else state.copy(adjacentPreviews = state.adjacentPreviews + (id to cleared))
+            }
+        }
         val current = mutable.value.preview(id) ?: return
         if (
-            current.content is ArtifactContent.LocalPdf ||
+            wasLocal ||
                 current.content is ArtifactContent.PreparedPdf ||
                 previewJobs[id]?.isActive != true
         ) {
@@ -708,6 +718,17 @@ internal constructor(
     internal suspend fun discardUnreadablePdf(id: String, file: ArtifactPdfFile) {
         val preview = mutable.value.preview(id) ?: return
         if ((preview.content as? ArtifactContent.Pdf)?.source === file) file.discardUnreadable()
+    }
+
+    private fun releasePdfContent(id: String, file: ArtifactPdfFile) {
+        mutable.update { state ->
+            val current = state.preview(id) ?: return@update state
+            val pdf = current.content as? ArtifactContent.Pdf ?: return@update state
+            if (pdf.source !== file) return@update state
+            val cleared = current.copy(content = null, readStartedAt = null)
+            if (state.preview?.id == id) state.copy(preview = cleared)
+            else state.copy(adjacentPreviews = state.adjacentPreviews + (id to cleared))
+        }
     }
 
     private fun rememberPreview(preview: ArtifactPreviewState, fitted: MemoryCache.Key? = null) {
@@ -1736,7 +1757,11 @@ internal constructor(
                                             ) { file ->
                                                 releaseHandoffPins()
                                                 val neighboring = mutable.value.preview?.id != id
+                                                var attachRelease = false
                                                 updatePreview(id) {
+                                                    attachRelease =
+                                                        (content as? ArtifactContent.Pdf)
+                                                            ?.source !== file
                                                     copy(
                                                         access =
                                                             when {
@@ -1753,6 +1778,9 @@ internal constructor(
                                                             ),
                                                         problem = null,
                                                     )
+                                                }
+                                                if (attachRelease) {
+                                                    file.onRelease { releasePdfContent(id, file) }
                                                 }
                                                 kotlinx.coroutines.awaitCancellation()
                                             }
@@ -1884,7 +1912,8 @@ internal constructor(
                                     content.takeIf {
                                         !discardContent &&
                                             (hasReadableContent ||
-                                                content is ArtifactContent.LocalPdf ||
+                                                (content is ArtifactContent.LocalPdf &&
+                                                    canUseLocalPdf(id)) ||
                                                 content is ArtifactContent.HostedPresentation ||
                                                 content is ArtifactContent.Media ||
                                                 (content as? ArtifactContent.PreparedImage)

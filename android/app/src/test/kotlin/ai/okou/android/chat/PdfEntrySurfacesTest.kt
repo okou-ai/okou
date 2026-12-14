@@ -20,13 +20,17 @@ import ai.okou.android.artifacts.FakePdfDocumentHandle
 import ai.okou.android.artifacts.LocalPdfDocumentOpener
 import ai.okou.android.artifacts.LocalPdfPasswordUnlockSupported
 import ai.okou.android.artifacts.PdfDocumentOpener
+import ai.okou.android.artifacts.PdfViewerPage
 import ai.okou.android.artifacts.attachRobolectricDisplay
 import ai.okou.android.artifacts.attachmentPreviewId
 import ai.okou.android.jsonResponse
 import android.net.Uri
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -43,6 +47,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.pdf.PdfPasswordException
@@ -657,6 +662,83 @@ internal class PdfEntrySurfacesTest {
             } finally {
                 viewModels.clear()
                 runBlocking { journal.close() }
+            }
+        }
+    }
+
+    @Test
+    fun remountingPdfViewerAfterPauseAndUnmountDoesNotFlashOpenFailedBeforeResume() {
+        ChatListApiFixture().use { api ->
+            val fixture = ArtifactApiFixture(api)
+            fixture.install()
+            val pdfId = "10000000-1000-4000-8000-000000000110"
+            val remoteDownloads = AtomicInteger(0)
+            val previous = api.commandResponse
+            api.commandResponse = { request ->
+                when (request.requestUrl?.encodedPath) {
+                    "/api/artifacts/catalog/$pdfId" ->
+                        jsonResponse(
+                            """{"id":"$pdfId","title":"Rotate.pdf","kind":"file","createdAt":"2026-12-10T10:00:00.000Z","updatedAt":"2026-12-10T10:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-rotate-1","filename":"rotate.pdf","contentType":"application/pdf","size":64,"url":"${api.server.url("/artifact-bytes/rotate.pdf")}","previewImageUrl":null}}""",
+                        )
+                    "/artifact-bytes/rotate.pdf" -> {
+                        remoteDownloads.incrementAndGet()
+                        MockResponse().setBody("%PDF-1.7 rotate")
+                    }
+                    else -> previous(request)
+                }
+            }
+            val owners = ViewModelStore()
+            val model = ArtifactCatalogModel(api.service.artifacts) { throw it }
+            owners.put("catalog", model)
+            model.setActive(true, showCatalog = false)
+            model.select(pdfId, ArtifactItem(pdfId, "Rotate.pdf", ArtifactKind.Pdf, null))
+            val opener = PdfDocumentOpener { _, uri, _ -> FakePdfDocumentHandle(uri).document }
+            val mounted = mutableStateOf(true)
+            try {
+                attachRobolectricDisplay(compose.activity)
+                compose.setContent {
+                    val catalogState by model.state.collectAsStateWithLifecycle()
+                    CompositionLocalProvider(
+                        LocalDestinationInteractive provides true,
+                        LocalPdfDocumentOpener provides opener,
+                    ) {
+                        OkouTheme {
+                            if (mounted.value) {
+                                PdfViewerPage(
+                                    preview = catalogState.preview,
+                                    model = model,
+                                    description = "Rotate.pdf",
+                                    modifier = Modifier.fillMaxSize(),
+                                    active = true,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
+                assertEquals(1, remoteDownloads.get())
+
+                // Simulate config change: ON_STOP pauses model, then ON_DESTROY unmounts viewer.
+                compose.runOnIdle { model.pause() }
+                compose.waitForIdle()
+                compose.runOnIdle { mounted.value = false }
+                compose.waitForIdle()
+
+                // Recreated Activity composes before ON_START resume(): must not flash error.
+                compose.runOnIdle { mounted.value = true }
+                compose.waitForIdle()
+                compose
+                    .onNodeWithText(compose.activity.getString(R.string.artifact_pdf_open_failed))
+                    .assertDoesNotExist()
+                compose.onNodeWithTag("artifact_pdf_loading_skeleton").assertDoesNotExist()
+
+                // ON_START resume() reopens from disk cache with no extra remote download.
+                compose.runOnIdle { model.resume() }
+                compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
+                assertEquals(1, remoteDownloads.get())
+            } finally {
+                owners.clear()
             }
         }
     }
