@@ -73,8 +73,7 @@ internal fun BankingAccessSheet(
                             followup == FollowupState.Sending ->
                                 stringResource(R.string.composer_sending)
                             state.busy -> stringResource(R.string.settings_saving)
-                            needsCheck ->
-                                stringResource(R.string.conversation_action_check_status)
+                            needsCheck -> stringResource(R.string.conversation_action_check_status)
                             showEditor -> stringResource(R.string.banking_allow)
                             followup.isSettled -> null
                             else -> stringResource(R.string.conversation_action_continue)

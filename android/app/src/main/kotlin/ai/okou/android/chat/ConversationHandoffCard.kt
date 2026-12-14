@@ -66,10 +66,7 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
                 ActionStatusNote(R.string.handoff_wallet_check_failed)
             settledFollowup != null -> followupStatusCopy(settledFollowup)
             showUnconfirmed ->
-                followupStatusCopy(
-                    FollowupState.Unconfirmed,
-                    unconfirmedRes = R.string.conversation_action_access_followup_unconfirmed,
-                )
+                ActionStatusNote(R.string.conversation_action_access_followup_unconfirmed)
             status == HandoffStatus.Pending && request is ConversationHandoff.Spend ->
                 ActionStatusNote(R.string.handoff_wallet_spend_pending)
             status == HandoffStatus.Pending ->

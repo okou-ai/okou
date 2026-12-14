@@ -1277,7 +1277,8 @@ private fun HistoryMarkdownContent.renderedLinkKeys(
         if (action.block is ConversationActionBlock.Mail) {
             yield("$focusPrefix/${action.start}")
             yieldAll(
-                text.subSequence(action.start, action.end)
+                text
+                    .subSequence(action.start, action.end)
                     .inlineLinkKeys("$focusPrefix/${action.start}"),
             )
         }

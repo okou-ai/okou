@@ -1650,8 +1650,7 @@ abstract class MailReviewPanelFixture {
                                     open = null
                                     restoreKey = visit.focusKey
                                 }
-                                val switches by
-                                    fixture.model.switches.collectAsStateWithLifecycle()
+                                val switches by fixture.model.switches.collectAsStateWithLifecycle()
                                 val enabled = switches.batchEnabled
                                 if (visit.review is MailReviewLink.Batch && enabled == false) {
                                     LaunchedEffect(visit) {
