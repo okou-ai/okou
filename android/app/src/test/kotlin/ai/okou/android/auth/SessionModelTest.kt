@@ -54,6 +54,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -174,10 +175,12 @@ abstract class SessionModelTestFixture {
         notificationTaps: NotificationTapInbox? = null,
         journalDirectory: File? = null,
         defaultWorkspaceName: () -> String = { "My Workspace" },
+        immediateMain: Boolean = false,
         block: suspend TestScope.(SessionModel, MutableList<Resource>) -> Unit,
     ) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
-        Dispatchers.setMain(dispatcher)
+        val main = if (immediateMain) UnconfinedTestDispatcher(testScheduler) else dispatcher
+        Dispatchers.setMain(main)
         val store = ViewModelStore()
         val resources = mutableListOf<Resource>()
         val drafts =

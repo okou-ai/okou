@@ -593,4 +593,138 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
             assertTrue(state.canCreateWorkspace)
         }
     }
+
+    @Test
+    fun inAppSwitchFailureAfterMembershipAccessUpdateKeepsActiveWorkspaceFunctional() {
+        val auth =
+            TestAuthentication(
+                testAuthenticationState()
+                    .copy(
+                        membershipAccess =
+                            listOf(MembershipAccess("org-a", "org:member", emptyList())),
+                    ),
+            )
+        val originalSelect = auth.selectAction
+        var failSelect = true
+        auth.selectAction = { session, workspaceId ->
+            if (failSelect) {
+                auth.state.value =
+                    auth.state.value.copy(
+                        membershipAccess =
+                            listOf(
+                                MembershipAccess("org-a", "org:member", emptyList()),
+                                MembershipAccess("org-c", "org:member", emptyList()),
+                            ),
+                    )
+                error("switch failed")
+            }
+            originalSelect(session, workspaceId)
+        }
+        check(auth) { model, resources ->
+            runCurrent()
+            val initial = requireNotNull(model.uiState.value.ready)
+
+            model.chooseWorkspace("org-b", model.uiState.value.generation)
+            runCurrent()
+            val failed = model.uiState.value
+            assertSame(initial, failed.ready)
+            assertFalse(resources.single().closed)
+            assertEquals(WorkspaceSwitch("org-b", failed = true), failed.workspaceSwitch)
+            assertEquals("test-token", resources.single().tokens.token())
+
+            failSelect = false
+            model.chooseWorkspace("org-b", failed.generation)
+            runCurrent()
+            assertTrue(resources.first().closed)
+            assertEquals("org-b", model.uiState.value.ready?.identity?.workspaceId)
+        }
+    }
+
+    @Test
+    fun failedEntryActionReplacedByNewSignInPreservesReplacementEntryActionGuard() {
+        val auth = TestAuthentication(testAuthenticationState("user-a", "session-a", null))
+        val replacementState = testAuthenticationState("user-b", "session-b", null)
+        auth.available = emptyList()
+        auth.canCreateWorkspaceValue = true
+        val createGateA = CompletableDeferred<Unit>()
+        val createGateB = CompletableDeferred<Unit>()
+        val createdB = WorkspaceMembership("org-b", "My Workspace", "org:admin")
+        var createCallsForB = 0
+        var cancelledB = false
+        auth.createWorkspaceAction = { session, _, _ ->
+            if (session.userId == "user-a") {
+                createGateA.await()
+                auth.state.value = replacementState
+                throw ApiFailure.Unauthenticated()
+            } else {
+                createCallsForB++
+                try {
+                    createGateB.await()
+                } catch (cancelled: CancellationException) {
+                    cancelledB = true
+                    throw cancelled
+                }
+                auth.available = listOf(createdB)
+                createdB
+            }
+        }
+        check(auth, immediateMain = true) { model, _ ->
+            createGateA.complete(Unit)
+            assertEquals(1, createCallsForB)
+
+            auth.state.value =
+                replacementState.copy(
+                    membershipAccess = listOf(MembershipAccess("org-b", "org:admin", null)),
+                )
+            assertFalse(cancelledB)
+            assertEquals(1, createCallsForB)
+
+            createGateB.complete(Unit)
+            runCurrent()
+            assertFalse(cancelledB)
+            assertEquals(1, createCallsForB)
+            assertEquals(SessionStage.Ready, model.uiState.value.stage)
+            assertEquals("org-b", model.uiState.value.ready?.identity?.workspaceId)
+        }
+    }
+
+    @Test
+    fun foregroundDoesNotStartDuplicateMembershipLoadWhileChooserRefreshIsActive() {
+        val auth =
+            TestAuthentication(
+                testAuthenticationState()
+                    .copy(
+                        membershipAccess =
+                            listOf(MembershipAccess("org-a", "org:member", emptyList())),
+                    ),
+            )
+        val startupGate = CompletableDeferred<List<WorkspaceMembership>>()
+        val chooserGate = CompletableDeferred<List<WorkspaceMembership>>()
+        var membershipCalls = 0
+        auth.membershipsAction = {
+            when (++membershipCalls) {
+                1 -> startupGate.await()
+                2 -> chooserGate.await()
+                else -> error("Unexpected duplicate membership load #$membershipCalls")
+            }
+        }
+        check(auth) { model, _ ->
+            runCurrent()
+            assertEquals(SessionStage.Ready, model.uiState.value.stage)
+            assertEquals(1, membershipCalls)
+
+            model.refreshWorkspaceChooser(model.uiState.value.generation)
+            runCurrent()
+            assertEquals(2, membershipCalls)
+
+            model.foregroundChanged(true)
+            runCurrent()
+            assertEquals(2, membershipCalls)
+
+            chooserGate.complete(auth.available)
+            runCurrent()
+            assertEquals(auth.available, model.uiState.value.memberships)
+            assertEquals(2, membershipCalls)
+        }
+    }
 }

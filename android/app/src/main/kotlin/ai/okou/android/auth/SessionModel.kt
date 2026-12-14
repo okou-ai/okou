@@ -1474,9 +1474,7 @@ class SessionModel(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            if (generation == ticket) reconcile(authentication.state.value)
-            entryActionPending = false
-            if (acceptsAction(ticket)) {
+            if (settleEntryAction(ticket)) {
                 restoreEntryPicker(picker, SessionEntryFailure.Selection)
             }
         }
@@ -1518,10 +1516,9 @@ class SessionModel(
                                 existing.id
                             }
                             latestMemberships.size > 1 -> {
-                                if (generation == ticket) reconcile(authentication.state.value)
-                                entryActionPending = false
-                                if (!acceptsAction(ticket)) return
+                                if (!settleEntryAction(ticket)) return
                                 val canCreate = authentication.canCreateWorkspace(liveSession)
+                                retire()
                                 publishSessionState(
                                     SessionUiState(
                                         generation,
@@ -1572,9 +1569,7 @@ class SessionModel(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            if (generation == ticket) reconcile(authentication.state.value)
-            entryActionPending = false
-            if (acceptsAction(ticket)) {
+            if (settleEntryAction(ticket)) {
                 if (error is WorkspaceCreationForbiddenException) {
                     retire()
                     publishSessionState(
@@ -1637,6 +1632,7 @@ class SessionModel(
         if (
             membershipsComplete ||
                 membershipLoad?.isActive == true ||
+                chooserRefreshJob?.isActive == true ||
                 mutable.value.workspaceSwitch?.failed == false
         ) {
             return
@@ -1958,6 +1954,14 @@ class SessionModel(
         }
     }
 
+    private fun settleEntryAction(ticket: Long): Boolean {
+        if (generation == ticket) {
+            reconcile(authentication.state.value)
+            if (generation == ticket) entryActionPending = false
+        }
+        return acceptsAction(ticket)
+    }
+
     private fun current(ticket: Long, snapshot: AuthenticationState): Boolean {
         if (ticket != generation || !snapshot.initialized || snapshot.failed) return false
         if (!snapshot.complete && snapshot.session?.choosingWorkspace != true) return false
@@ -2259,11 +2263,7 @@ class SessionModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                if (ticket == generation) {
-                    reconcile(authentication.state.value)
-                }
-                entryActionPending = false
-                if (acceptsAction(ticket)) {
+                if (settleEntryAction(ticket)) {
                     restoreEntryPicker(
                         selection?.picker ?: pickerAfterAttempt(),
                         SessionEntryFailure.Join,
@@ -2408,11 +2408,7 @@ class SessionModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                if (ticket == generation) {
-                    reconcile(authentication.state.value)
-                }
-                entryActionPending = false
-                if (acceptsAction(ticket)) {
+                if (settleEntryAction(ticket)) {
                     val canCreate =
                         if (error is WorkspaceCreationForbiddenException) false
                         else previous.canCreateWorkspace
@@ -2457,6 +2453,7 @@ class SessionModel(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
+                    absorbPreservedMembershipUpdate(expectedGeneration)
                     if (acceptsAction(expectedGeneration)) {
                         setUiState(
                             mutable.value.copy(
