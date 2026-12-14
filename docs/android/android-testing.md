@@ -114,9 +114,11 @@ tests, targeted JVM tests (`:core:api:test --tests ...` or `:app:testDebugUnitTe
 daemon heap adapts to available host/cgroup memory and warm runs reuse the local
 Gradle daemon instead of paying a cold JVM/classpath startup on every command.
 
-A `--tests` filter runs only after Gradle compiles `:app`'s complete Debug main
-and unit-test source sets. It shortens test execution, not Kotlin compilation
-memory or cold build time. Stop the idle Gradle daemon
+A `--tests` filter runs only after Gradle compiles the targeted module's
+complete main and unit-test source sets (`:core:api` for `:core:api:test`, or
+`:app`'s Debug main and unit-test source sets for `:app:testDebugUnitTest`). It
+shortens test execution, not Kotlin compilation memory or cold build time within
+that module. Stop the idle Gradle daemon
 (`bash android/scripts/gradle.sh --stop`) before switching to unrelated
 memory-heavy toolchains (such as Rust or TypeScript checks) in the same sandbox.
 A narrower local check—or skipping local SDK-dependent checks when no SDK is
