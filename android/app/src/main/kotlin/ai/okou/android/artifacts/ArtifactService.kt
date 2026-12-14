@@ -654,13 +654,13 @@ internal constructor(
                 ArtifactContent.Media(url, video = true, cacheKey = mediaKey, posterUrl = poster)
             type.startsWith("audio/") ->
                 ArtifactContent.Media(url, video = false, cacheKey = mediaKey)
-            isPreviewableDocument(type, file.filename) -> {
+            isPreviewableDocument(type, access.name) -> {
                 val text =
                     transfers
                         .download(url, MAX_TEXT_BYTES)
                         .toString(Charsets.UTF_8)
                         .removePrefix("\uFEFF")
-                val markdown = isMarkdownDocument(type, file.filename)
+                val markdown = isMarkdownDocument(type, access.name)
                 val document =
                     if (markdown)
                         withContext(Dispatchers.Default) {

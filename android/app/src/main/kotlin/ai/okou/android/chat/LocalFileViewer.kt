@@ -17,6 +17,7 @@ import ai.okou.android.artifacts.artifactFileType
 import ai.okou.android.artifacts.isMarkdownDocument
 import ai.okou.android.artifacts.isPreviewableDocument
 import ai.okou.android.artifacts.shareOriginalFile
+import ai.okou.android.artifacts.viewpoint
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.rememberSystemAnimationScale
 import ai.okou.android.state.rememberArtifactImageViewerState
@@ -157,7 +158,7 @@ internal fun LocalFileViewer(
     val scope = rememberCoroutineScope()
     var expanded by rememberImageViewerExpanded()
     var writing by remember { mutableStateOf(false) }
-    var sharing by remember { mutableStateOf(false) }
+    var sharingKey by remember { mutableStateOf<String?>(null) }
     var pickerKey by rememberLocalFileSaveTarget()
     var result by remember { mutableStateOf<Pair<String, ArtifactSaveResult>?>(null) }
     val snackbar = remember(accessKey) { SnackbarHostState() }
@@ -175,16 +176,19 @@ internal fun LocalFileViewer(
                     response.resultCode == Activity.RESULT_OK &&
                     uri?.scheme == "content"
             ) {
-                val targetFile = readableFile
+                val targetFile = file.takeUnless { unavailable }
                 writing = true
                 scope.launch {
                     try {
                         val outcome =
-                            if (targetFile != null && canAccess()) {
-                                copyDraftFile(targetFile) {
-                                    context.contentResolver.openOutputStream(uri, "wt")
-                                }
-                            } else ArtifactSaveResult.Denied
+                            when {
+                                !canAccess() -> ArtifactSaveResult.Denied
+                                targetFile == null -> ArtifactSaveResult.Failed
+                                else ->
+                                    copyDraftFile(targetFile) {
+                                        context.contentResolver.openOutputStream(uri, "wt")
+                                    }
+                            }
                         if (outcome != ArtifactSaveResult.Saved || canAccess()) {
                             result = key to outcome
                         }
@@ -198,6 +202,7 @@ internal fun LocalFileViewer(
     val wide = listPaneWidth != null
     val wideDetail = wide && !expanded
     val activeSaveResult = result?.second?.takeIf { result?.first == accessKey }
+    val sharing = sharingKey == accessKey
     ImageViewerSurface(
         wide = wide,
         expanded = expanded,
@@ -211,11 +216,16 @@ internal fun LocalFileViewer(
                 wide = wide,
                 expanded = fullWindow,
                 onExpand = toggle,
-                saveEnabled = !sharing && !writing && pickerKey == null,
+                saveEnabled = sharingKey == null && !writing && pickerKey == null,
                 onSave =
                     readableFile?.let {
                         {
-                            if (!sharing && !writing && pickerKey == null && canAccess()) {
+                            if (
+                                sharingKey == null &&
+                                    !writing &&
+                                    pickerKey == null &&
+                                    canAccess()
+                            ) {
                                 pickerKey = accessKey
                                 result = null
                                 try {
@@ -235,8 +245,14 @@ internal fun LocalFileViewer(
                 onShare =
                     readableFile?.let { targetFile ->
                         {
-                            if (!sharing && !writing && pickerKey == null && canAccess()) {
-                                sharing = true
+                            if (
+                                sharingKey == null &&
+                                    !writing &&
+                                    pickerKey == null &&
+                                    canAccess()
+                            ) {
+                                val shareKey = accessKey
+                                sharingKey = shareKey
                                 result = null
                                 scope.launch {
                                     try {
@@ -254,14 +270,14 @@ internal fun LocalFileViewer(
                                                 else ArtifactSaveResult.Denied
                                             }
                                         if (shared != ArtifactSaveResult.Saved) {
-                                            result = accessKey to shared
+                                            result = shareKey to shared
                                         }
                                     } catch (cancelled: CancellationException) {
                                         throw cancelled
                                     } catch (_: Exception) {
-                                        result = accessKey to ArtifactSaveResult.Failed
+                                        result = shareKey to ArtifactSaveResult.Failed
                                     } finally {
-                                        sharing = false
+                                        sharingKey = null
                                     }
                                 }
                             }

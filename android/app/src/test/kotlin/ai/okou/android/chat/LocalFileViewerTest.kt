@@ -152,12 +152,17 @@ internal class LocalFileViewerTest {
             )
         val attachmentsState = mutableStateOf(listOf(videoAttachment))
         try {
-            withDraftHost(attachmentsState) { model, _ ->
-                val videoFile =
-                    model.attachmentFile(videoAttachment.key).apply {
-                        parentFile!!.mkdirs()
-                        writeBytes(byteArrayOf(0x00, 0x00, 0x00, 0x18))
-                    }
+            var videoFile: File? = null
+            withDraftHost(
+                attachmentsState,
+                prepareFiles = { model ->
+                    videoFile =
+                        model.attachmentFile(videoAttachment.key).apply {
+                            parentFile!!.mkdirs()
+                            writeBytes(byteArrayOf(0x00, 0x00, 0x00, 0x18))
+                        }
+                },
+            ) { _, _ ->
                 compose.onNodeWithContentDescription("demo.mp4").performClick()
                 compose.waitUntilExactlyOneExists(hasTestTag("artifact_video_controls"), 5_000)
                 compose.onNodeWithTag("artifact_video_play_overlay").assertIsDisplayed()
@@ -168,7 +173,10 @@ internal class LocalFileViewerTest {
                 compose.waitUntil(5_000) { compose.runOnIdle { players.activeCount == 1 } }
                 val activePlayer = checkNotNull(compose.runOnIdle { players.current })
                 assertTrue(activePlayer.video)
-                assertEquals(Uri.fromFile(videoFile).toString(), activePlayer.currentUriString)
+                assertEquals(
+                    Uri.fromFile(checkNotNull(videoFile)).toString(),
+                    activePlayer.currentUriString,
+                )
                 assertNull(activePlayer.currentCacheKey)
 
                 // Removing the staged attachment releases ExoPlayer and shows unavailable.
@@ -200,12 +208,17 @@ internal class LocalFileViewerTest {
             )
         val attachmentsState = mutableStateOf(listOf(audioAttachment))
         try {
-            withDraftHost(attachmentsState) { model, _ ->
-                val audioFile =
-                    model.attachmentFile(audioAttachment.key).apply {
-                        parentFile!!.mkdirs()
-                        writeBytes(byteArrayOf(0x01, 0x02, 0x03, 0x04))
-                    }
+            var audioFile: File? = null
+            withDraftHost(
+                attachmentsState,
+                prepareFiles = { model ->
+                    audioFile =
+                        model.attachmentFile(audioAttachment.key).apply {
+                            parentFile!!.mkdirs()
+                            writeBytes(byteArrayOf(0x01, 0x02, 0x03, 0x04))
+                        }
+                },
+            ) { _, _ ->
                 compose.onNodeWithContentDescription("voice-memo.m4a").performClick()
                 compose.waitUntilExactlyOneExists(hasTestTag("artifact_audio_player"), 5_000)
                 compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
@@ -216,7 +229,10 @@ internal class LocalFileViewerTest {
                 compose.waitUntil(5_000) { compose.runOnIdle { players.activeCount == 1 } }
                 val activePlayer = checkNotNull(compose.runOnIdle { players.current })
                 assertFalse(activePlayer.video)
-                assertEquals(Uri.fromFile(audioFile).toString(), activePlayer.currentUriString)
+                assertEquals(
+                    Uri.fromFile(checkNotNull(audioFile)).toString(),
+                    activePlayer.currentUriString,
+                )
                 assertNull(activePlayer.currentCacheKey)
 
                 // Playback failure renders unavailable state in place.
@@ -269,19 +285,23 @@ internal class LocalFileViewerTest {
                 staged = true,
             )
         val attachmentsState = mutableStateOf(listOf(mdAttachment, jsonAttachment, csvAttachment))
-        withDraftHost(attachmentsState) { model, _ ->
-            model.attachmentFile(mdAttachment.key).apply {
-                parentFile!!.mkdirs()
-                writeText("\uFEFF# Release Notes\n\nBody paragraph text.")
-            }
-            model.attachmentFile(jsonAttachment.key).apply {
-                parentFile!!.mkdirs()
-                writeText("""{"status":"ok"}""")
-            }
-            model.attachmentFile(csvAttachment.key).apply {
-                parentFile!!.mkdirs()
-                writeText("name,score\nokou,100")
-            }
+        withDraftHost(
+            attachmentsState,
+            prepareFiles = { model ->
+                model.attachmentFile(mdAttachment.key).apply {
+                    parentFile!!.mkdirs()
+                    writeText("\uFEFF# Release Notes\n\nBody paragraph text.")
+                }
+                model.attachmentFile(jsonAttachment.key).apply {
+                    parentFile!!.mkdirs()
+                    writeText("""{"status":"ok"}""")
+                }
+                model.attachmentFile(csvAttachment.key).apply {
+                    parentFile!!.mkdirs()
+                    writeText("name,score\nokou,100")
+                }
+            },
+        ) { model, _ ->
 
             // Markdown renders parsed heading without raw '#' syntax.
             compose.onNodeWithContentDescription("brief.md").performClick()
@@ -345,15 +365,19 @@ internal class LocalFileViewerTest {
                 staged = true,
             )
         val attachmentsState = mutableStateOf(listOf(hugeText, zipFile))
-        withDraftHost(attachmentsState) { model, _ ->
-            model.attachmentFile(hugeText.key).apply {
-                parentFile!!.mkdirs()
-                writeBytes(ByteArray((MAX_TEXT_BYTES + 16L).toInt()) { 'a'.code.toByte() })
-            }
-            model.attachmentFile(zipFile.key).apply {
-                parentFile!!.mkdirs()
-                writeBytes(byteArrayOf(0x50, 0x4B, 0x03, 0x04))
-            }
+        withDraftHost(
+            attachmentsState,
+            prepareFiles = { model ->
+                model.attachmentFile(hugeText.key).apply {
+                    parentFile!!.mkdirs()
+                    writeBytes(ByteArray((MAX_TEXT_BYTES + 16L).toInt()) { 'a'.code.toByte() })
+                }
+                model.attachmentFile(zipFile.key).apply {
+                    parentFile!!.mkdirs()
+                    writeBytes(byteArrayOf(0x50, 0x4B, 0x03, 0x04))
+                }
+            },
+        ) { _, _ ->
 
             compose.onNodeWithContentDescription("huge.log").performClick()
             compose.waitUntilExactlyOneExists(hasText("Open with"), 5_000)
@@ -398,6 +422,7 @@ internal class LocalFileViewerTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
     fun wideLocalDocumentViewerSupportsExpandAndCollapseControls() {
         val textAttachment =
             DraftChatAttachment(
@@ -408,11 +433,16 @@ internal class LocalFileViewerTest {
                 staged = true,
             )
         val attachmentsState = mutableStateOf(listOf(textAttachment))
-        withDraftHost(attachmentsState, listPaneWidth = 320.dp) { model, _ ->
-            model.attachmentFile(textAttachment.key).apply {
-                parentFile!!.mkdirs()
-                writeText("Wide pane note body")
-            }
+        withDraftHost(
+            attachmentsState,
+            listPaneWidth = 320.dp,
+            prepareFiles = { model ->
+                model.attachmentFile(textAttachment.key).apply {
+                    parentFile!!.mkdirs()
+                    writeText("Wide pane note body")
+                }
+            },
+        ) { model, _ ->
             compose.onNodeWithContentDescription("wide-note.txt").performClick()
             compose.waitUntilExactlyOneExists(hasText("Wide pane note body"), 5_000)
 
@@ -496,6 +526,7 @@ internal class LocalFileViewerTest {
     private fun withDraftHost(
         attachmentsState: MutableState<List<DraftChatAttachment>>,
         listPaneWidth: Dp? = null,
+        prepareFiles: (ChatComposerModel) -> Unit = {},
         block: (ChatComposerModel, MutableList<ChatAttachmentReference>) -> Unit,
     ) {
         ComposerApiFixture().use { fixture ->
@@ -540,6 +571,7 @@ internal class LocalFileViewerTest {
                             },
                         )[ChatComposerModel::class]
                 val target = ComposerTarget()
+                prepareFiles(model)
                 compose.setContent {
                     CompositionLocalProvider(LocalDestinationInteractive provides true) {
                         OkouTheme {
