@@ -856,8 +856,8 @@ const stripPendingReadForId$ = command(
   async (
     { set },
     args: {
-      readonly orgId: string;
-      readonly userId: string;
+      readonly orgId?: string;
+      readonly userId?: string;
       readonly accountId: string;
       readonly readId: string;
     },
@@ -873,8 +873,12 @@ const stripPendingReadForId$ = command(
       .where(
         and(
           eq(modelProviderAccounts.id, args.accountId),
-          eq(modelProviderAccounts.orgId, args.orgId),
-          eq(modelProviderAccounts.userId, args.userId),
+          ...(args.orgId !== undefined
+            ? [eq(modelProviderAccounts.orgId, args.orgId)]
+            : []),
+          ...(args.userId !== undefined
+            ? [eq(modelProviderAccounts.userId, args.userId)]
+            : []),
           eq(modelProviderAccounts.type, CODEX_PROVIDER_TYPE),
           isNull(modelProviderAccounts.disconnectedAt),
           sql`${cache}->'pendingRead'->>'id' = ${args.readId}`,
@@ -1294,6 +1298,92 @@ const publishCollectedOrFailedOutcome$ = command(
   },
 );
 
+const releaseLeaseAndRejectPublish$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId?: string;
+      readonly userId?: string;
+      readonly accountId: string;
+      readonly readId: string;
+      readonly reason: "run_inactive" | "feature_disabled";
+      readonly nowMs: number;
+    },
+    signal: AbortSignal,
+  ): Promise<RunnerSubscriptionUsagePublishResponse> => {
+    // Strip the owned lease so post-run reads and rollback EphemeralTasks
+    // resume immediately without waiting for the 30-second lease to expire.
+    await set(
+      stripPendingReadForId$,
+      {
+        ...(args.orgId !== undefined ? { orgId: args.orgId } : {}),
+        ...(args.userId !== undefined ? { userId: args.userId } : {}),
+        accountId: args.accountId,
+        readId: args.readId,
+      },
+      signal,
+    );
+    return {
+      published: false,
+      reason: args.reason,
+      nextCheckAtMs: args.nowMs + FAILED_PUBLISH_RETRY_DELAY_MS,
+    };
+  },
+);
+
+const handleDeletedRunPublish$ = command(
+  async (
+    { set },
+    args: {
+      readonly accountId: string;
+      readonly readId: string;
+      readonly outcome: RunnerSubscriptionUsagePublishRequest["outcome"];
+      readonly nowMs: number;
+    },
+    signal: AbortSignal,
+  ): Promise<RunnerSubscriptionUsagePublishResponse> => {
+    // Completed/failed/cancelled runs are removed from active_agent_runs.
+    // Release the exact server-issued readId claim (never publish snapshot data
+    // or set a cooldown) so post-run reads resume immediately.
+    if (args.outcome === "cancelled") {
+      const updated = await set(
+        stripPendingReadForId$,
+        { accountId: args.accountId, readId: args.readId },
+        signal,
+      );
+      if (updated) {
+        recordTelemetry("publishCancelled");
+        return {
+          published: false,
+          reason: "cancelled",
+          nextCheckAtMs: clampNextCheckAtMs(
+            nextSubscriptionUsageCheckAtMs(
+              storedSubscription(updated),
+              args.nowMs,
+            ),
+            args.nowMs,
+          ),
+        };
+      }
+      return {
+        published: false,
+        reason: "run_inactive",
+        nextCheckAtMs: args.nowMs + FAILED_PUBLISH_RETRY_DELAY_MS,
+      };
+    }
+    return await set(
+      releaseLeaseAndRejectPublish$,
+      {
+        accountId: args.accountId,
+        readId: args.readId,
+        reason: "run_inactive",
+        nowMs: args.nowMs,
+      },
+      signal,
+    );
+  },
+);
+
 export const publishRunnerSubscriptionUsage$ = command(
   async (
     { get, set },
@@ -1306,8 +1396,14 @@ export const publishRunnerSubscriptionUsage$ = command(
     const nowMs = now();
     const { readId, accountId, outcome } = args.body;
     const run = await set(loadRunScope$, args.runId, signal);
+    if (!run) {
+      return await set(
+        handleDeletedRunPublish$,
+        { accountId, readId, outcome, nowMs },
+        signal,
+      );
+    }
     if (
-      !run ||
       run.modelProvider !== CODEX_PROVIDER_TYPE ||
       run.modelProviderCredentialScope !== "member" ||
       run.modelProviderId !== accountId
@@ -1319,29 +1415,27 @@ export const publishRunnerSubscriptionUsage$ = command(
       };
     }
 
+    const leaseScope = {
+      orgId: run.orgId,
+      userId: run.userId,
+      accountId,
+      readId,
+      nowMs,
+    };
+
     // Cancellation releases the exact readId claim even if the Run just
     // transitioned to terminal or the feature switch was turned off mid-flight,
     // without setting a cooldown or launching an EphemeralTask.
     if (outcome === "cancelled") {
-      return await set(
-        handleCancelledPublish$,
-        {
-          orgId: run.orgId,
-          userId: run.userId,
-          accountId,
-          readId,
-          nowMs,
-        },
-        signal,
-      );
+      return await set(handleCancelledPublish$, leaseScope, signal);
     }
 
     if (run.status !== "running") {
-      return {
-        published: false,
-        reason: "run_inactive",
-        nextCheckAtMs: nowMs + FAILED_PUBLISH_RETRY_DELAY_MS,
-      };
+      return await set(
+        releaseLeaseAndRejectPublish$,
+        { ...leaseScope, reason: "run_inactive" },
+        signal,
+      );
     }
 
     const featureSwitchContext = await get(
@@ -1354,23 +1448,11 @@ export const publishRunnerSubscriptionUsage$ = command(
         featureSwitchContext,
       )
     ) {
-      // Strip the owned lease so isolated EphemeralTask reads resume immediately
-      // on rollback without waiting for the 30-second lease to expire.
-      await set(
-        stripPendingReadForId$,
-        {
-          orgId: run.orgId,
-          userId: run.userId,
-          accountId,
-          readId,
-        },
+      return await set(
+        releaseLeaseAndRejectPublish$,
+        { ...leaseScope, reason: "feature_disabled" },
         signal,
       );
-      return {
-        published: false,
-        reason: "feature_disabled",
-        nextCheckAtMs: nowMs + FAILED_PUBLISH_RETRY_DELAY_MS,
-      };
     }
 
     const grantState = await set(

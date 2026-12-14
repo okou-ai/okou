@@ -460,7 +460,7 @@ function codexResetCreditExpiry(
   if (expiry !== null && expiry !== undefined) {
     return expiry;
   }
-  if (preserveLivePriorExpiry) {
+  if (preserveLivePriorExpiry && resetCredits !== null && resetCredits > 0) {
     return liveFutureExpiry(priorExpiry, nowMs);
   }
   return null;
@@ -483,7 +483,7 @@ function preservedCodexCredits(
 }
 
 function metadataOnlyCredits(ctx: CacheUpdateContext) {
-  const { account, observed, prior } = ctx;
+  const { account, observed, prior, nowMs } = ctx;
   if (account.type !== "codex-oauth-token") {
     return {
       subscriptionCredits: undefined,
@@ -493,23 +493,37 @@ function metadataOnlyCredits(ctx: CacheUpdateContext) {
     };
   }
   const { snapshot, startedAtMs } = observed;
+  const priorObservedAtMs = priorMetadataTimestampMs(ctx);
+  const preserveUncorroborated =
+    observed.preserveUncorroboratedCredits === true;
   if (
     isPresent(snapshot.subscriptionCredits) ||
     isPresent(snapshot.subscriptionResetCredits)
   ) {
-    const resetCredits = snapshot.subscriptionResetCredits ?? null;
+    const creditsOmitted =
+      preserveUncorroborated && snapshot.subscriptionCredits === undefined;
+    const resetCreditsOmitted =
+      preserveUncorroborated && snapshot.subscriptionResetCredits === undefined;
+    const canCarryPrior = fresh(priorObservedAtMs, nowMs);
+    const subscriptionCredits = creditsOmitted
+      ? carryOrNull(prior?.subscriptionCredits, canCarryPrior)
+      : (snapshot.subscriptionCredits ?? null);
+    const resetCredits = resetCreditsOmitted
+      ? carryOrNull(prior?.subscriptionResetCredits, canCarryPrior)
+      : (snapshot.subscriptionResetCredits ?? null);
     return {
-      subscriptionCredits: snapshot.subscriptionCredits ?? null,
+      subscriptionCredits,
       subscriptionResetCredits: resetCredits,
       subscriptionResetCreditsNextExpiresAt: codexResetCreditExpiry(
         resetCredits,
         snapshot.subscriptionResetCreditsNextExpiresAt,
+        prior?.subscriptionResetCreditsNextExpiresAt,
+        observed.preserveLiveResetCreditExpiry === true || resetCreditsOmitted,
+        nowMs,
       ),
       metadataObservedAtMs: startedAtMs,
     };
   }
-  const priorObservedAtMs =
-    prior?.metadataObservedAtMs ?? account.subscriptionUsageCachedAt?.getTime();
   if (fresh(priorObservedAtMs, startedAtMs)) {
     return preservedCodexCredits(
       prior,
@@ -706,7 +720,8 @@ function metadataOnlyUpdate(ctx: CacheUpdateContext) {
   const resolvedResetCredits = credits.subscriptionResetCredits;
   const resolvedExpiry =
     observed.preserveLiveResetCreditExpiry === true &&
-    resolvedResetCredits !== 0 &&
+    resolvedResetCredits !== null &&
+    resolvedResetCredits > 0 &&
     credits.subscriptionResetCreditsNextExpiresAt === null
       ? liveFutureExpiry(prior?.subscriptionResetCreditsNextExpiresAt, nowMs)
       : credits.subscriptionResetCreditsNextExpiresAt;

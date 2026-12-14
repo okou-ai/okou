@@ -528,6 +528,123 @@ test("healthy cached list snapshot triggers one targeted GET /api/me/subscriptio
   });
 });
 
+test("retries targeted GET /api/me/subscriptions/:id after a transient 500 without losing recovery or poisoning the cache", async () => {
+  const thread = crypto.randomUUID();
+  const { codex } = accountModels(context, [sol, luna], sol);
+  const healthyCached = connectedPersonalCodexProvider({
+    id: codex.id,
+    isActive: true,
+    accountEmail: "transient-500@example.com",
+    subscriptionResetCredits: 0,
+    subscriptionUsage: {
+      fiveHour: {
+        usedPercent: 15,
+        remainingPercent: 85,
+        windowSeconds: 18_000,
+        resetAt: "2026-08-01T12:00:00.000Z",
+      },
+      weekly: null,
+    },
+  });
+  const refreshedExhausted = connectedPersonalCodexProvider({
+    id: codex.id,
+    isActive: true,
+    accountEmail: "transient-500@example.com",
+    subscriptionResetCredits: 2,
+    subscriptionUsage: {
+      fiveHour: {
+        usedPercent: 100,
+        remainingPercent: 0,
+        windowSeconds: 18_000,
+        resetAt: "2026-08-01T15:00:00.000Z",
+      },
+      weekly: null,
+    },
+  });
+
+  let listCalls = 0;
+  let detailCalls = 0;
+  context.mocks.data.personalModelProviders([healthyCached]);
+  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+    listCalls += 1;
+    return respond(200, { subscriptions: [healthyCached] });
+  });
+  context.mocks.api(
+    personalSubscriptionsContract.get,
+    ({ params, respond }) => {
+      detailCalls += 1;
+      expect(params.id).toBe(codex.id);
+      if (detailCalls === 1) {
+        return respond(500, {
+          error: { code: "INTERNAL_ERROR", message: "Transient failure" },
+        });
+      }
+      return respond(200, refreshedExhausted);
+    },
+  );
+
+  const lifecycle = mockChatLifecycle(context, {
+    threadId: thread,
+    selectedModel: sol,
+    chatEvents: [],
+  });
+  await setupPage({ context, path: "/chats/" + thread });
+
+  await sendText("Trigger transient limit");
+  await screen.findByText("Trigger transient limit");
+  lifecycle.failRun("Current subscription limit reached", "usage_limit");
+
+  // First targeted detail GET returns 500: recovery falls back to the known
+  // account instead of dropping the recovery card or poisoning the cache.
+  const recovery = await card();
+  expect(recovery).toHaveTextContent("transient-500@example.com");
+  await expect(
+    findFastControl("button", /Try again/, recovery),
+  ).resolves.toBeEnabled();
+  expect(detailCalls).toBe(1);
+
+  // Triggering a subscription reload retries GET /api/me/subscriptions/:id and
+  // surfaces the refreshed reset window and reset-credit action.
+  const listCallsBeforeReload = listCalls;
+  const subscriptionUsageButton = await findFastControl(
+    "button",
+    /^Subscription usage/,
+  );
+  click(subscriptionUsageButton);
+  const usagePanel = await screen.findByRole("dialog", {
+    name: /^Subscription usage/,
+  });
+  await waitFor(() => {
+    return expect(listCalls).toBeGreaterThan(listCallsBeforeReload);
+  });
+  click(subscriptionUsageButton);
+  await waitFor(() => {
+    return expect(usagePanel).not.toBeInTheDocument();
+  });
+  await waitFor(() => {
+    return expect(recovery).toHaveTextContent(/Aug(?:ust)? 1,? 2026/i);
+  });
+  await expect(
+    findFastControl("button", /Reset.*2 left/, recovery),
+  ).resolves.toBeEnabled();
+  expect(detailCalls).toBe(2);
+
+  // Once settled with 200, subsequent reloads stay cached and do not loop GET.
+  const listCallsAfterRecovery = listCalls;
+  click(subscriptionUsageButton);
+  const usagePanelAgain = await screen.findByRole("dialog", {
+    name: /^Subscription usage/,
+  });
+  await waitFor(() => {
+    return expect(listCalls).toBeGreaterThan(listCallsAfterRecovery);
+  });
+  click(subscriptionUsageButton);
+  await waitFor(() => {
+    return expect(usagePanelAgain).not.toBeInTheDocument();
+  });
+  expect(detailCalls).toBe(2);
+});
+
 test("already-exhausted cached snapshot issues zero targeted GET /api/me/subscriptions/:id calls", async () => {
   let detailCalls = 0;
   context.mocks.api(personalSubscriptionsContract.get, ({ respond }) => {

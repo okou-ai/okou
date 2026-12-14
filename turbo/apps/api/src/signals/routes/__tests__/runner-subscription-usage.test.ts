@@ -3,6 +3,7 @@ import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature
 import {
   personalModelProviderAccountsByIdContract,
   personalModelProvidersMainContract,
+  personalSubscriptionsContract,
 } from "@okouai/api-contracts/contracts/personal-model-providers";
 import {
   runnersSubscriptionUsageContract,
@@ -1211,6 +1212,376 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
         return sub.id === account.providerId;
       });
       expect(item?.subscriptionUsage?.fiveHour?.usedPercent).toBe(12);
+    },
+  );
+
+  it.each(["collected", "cancelled"] as const)(
+    "strips the owned pendingRead lease when a post-termination %s publish arrives after active_agent_runs deletion",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async (outcome) => {
+      const start = Date.UTC(2030, 6, 4, 14, 0, 0);
+      mockNow(start);
+      const { actor, tokens, ephemeralUrl, refreshRunnerHeartbeat } =
+        await setupCodexRunEnvironment({
+          enableSandboxUsage: true,
+          enableEphemeralUsage: true,
+        });
+
+      let ephemeralCalls = 0;
+      server.use(
+        http.post(ephemeralUrl, async ({ request }) => {
+          ephemeralCalls += 1;
+          const body = (await request.json()) as { readonly taskId: string };
+          return HttpResponse.json({
+            taskId: body.taskId,
+            status: "completed",
+            exitCode: 0,
+            stdout: JSON.stringify({
+              provider: "codex",
+              status: "ok",
+              snapshot: {
+                planType: "pro",
+                usage: {
+                  fiveHour: {
+                    usedPercent: 100,
+                    remainingPercent: 0,
+                    resetAt: new Date(now() + 3_600_000).toISOString(),
+                    windowSeconds: FIVE_HOURS,
+                  },
+                  weekly: null,
+                },
+                credits: { balance: 10, unlimited: false },
+                resetCredits: {
+                  availableCount: 2,
+                  nextExpiresAt: null,
+                  detailsStatus: "fetched",
+                },
+              },
+              failure: null,
+            }),
+            stderr: "",
+            stdoutTruncated: false,
+            stderrTruncated: false,
+            files: [],
+            egress: {
+              requests: [
+                {
+                  host: "chatgpt.com",
+                  method: "GET",
+                  path: "/backend-api/wham/usage",
+                  status: 200,
+                },
+              ],
+              requestsTruncated: false,
+              deniedCount: 0,
+            },
+          });
+        }),
+      );
+
+      const account = await runsApi.createPersonalModelProvider(actor, {
+        type: "codex-oauth-token",
+        authMethod: "auth_json",
+        secrets: {
+          CODEX_AUTH_JSON: makeCodexAuthJson({
+            accountId: `ws-terminal-race-${outcome}`,
+          }),
+        },
+      });
+      const launched = await chat.sendAndLaunch(actor, {
+        prompt: "Terminal race run",
+        model: "gpt-6-sol",
+      });
+      const execution = await runsApi.executionInput(launched.runId);
+      tokens.set(launched.runId, execution.sandboxToken);
+      const subApi = app()(runnersSubscriptionUsageContract);
+
+      // Expire the connect-time cache so the running sandbox claims a live read.
+      mockNow(start + FIVE_MINUTES_MS + 1000);
+      await refreshRunnerHeartbeat();
+
+      // Claim an in-flight read while the Run is running.
+      const claimBeforeEnd = await accept(
+        subApi.claim({
+          headers: officialRunnerHeaders(),
+          params: { runId: launched.runId },
+          body: {
+            providerType: "codex-oauth-token",
+            accountId: account.providerId,
+          },
+        }),
+        [200],
+      );
+      expect(claimBeforeEnd.body.action).toBe("collect");
+      if (claimBeforeEnd.body.action !== "collect") {
+        throw new Error("Expected collect");
+      }
+
+      // Run terminates (e.g. usage_limit failure) and deletes active_agent_runs
+      // before Runner publishes the in-flight attempt or teardown cancellation.
+      await webhooks.requestAgentComplete(
+        { runId: launched.runId, exitCode: 1 },
+        { authorization: `Bearer ${execution.sandboxToken}` },
+        [200],
+      );
+      tokens.delete(launched.runId);
+
+      const postEndPair = makeMatchedPair({
+        baseMs: now(),
+        fiveHourUsed: 100,
+      });
+      const postEndPublish = await accept(
+        subApi.publish({
+          headers: officialRunnerHeaders(),
+          params: { runId: launched.runId },
+          body:
+            outcome === "cancelled"
+              ? {
+                  readId: claimBeforeEnd.body.readId,
+                  providerType: "codex-oauth-token",
+                  accountId: account.providerId,
+                  outcome: "cancelled",
+                }
+              : {
+                  readId: claimBeforeEnd.body.readId,
+                  providerType: "codex-oauth-token",
+                  accountId: account.providerId,
+                  outcome: "collected",
+                  guestResult: postEndPair.guestResult,
+                  hostObservation: postEndPair.hostObservation,
+                },
+        }),
+        [200],
+      );
+      expect(postEndPublish.body.published).toBeFalsy();
+      expect(postEndPublish.body.reason).toBe(
+        outcome === "cancelled" ? "cancelled" : "run_inactive",
+      );
+
+      // Immediate post-run detail read (same timestamp, no 30s wait) runs
+      // isolated EphemeralTask right away instead of seeing a stuck lease.
+      ephemeralCalls = 0;
+      mocks.clerk.session(actor.userId, actor.orgId, "org:admin");
+      const immediateDetail = await accept(
+        app()(personalSubscriptionsContract).get({
+          headers: userHeaders,
+          params: { id: account.providerId },
+        }),
+        [200],
+      );
+      expect(ephemeralCalls).toBe(1);
+      expect(
+        immediateDetail.body.subscriptionUsage?.fiveHour?.usedPercent,
+      ).toBe(100);
+    },
+  );
+
+  it(
+    "preserves fresh omitted credits/reset-credits on verified metadata-only sandbox publishes without tearing expiry",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const start = Date.UTC(2030, 6, 5, 10, 0, 0);
+      mockNow(start);
+      const { actor, tokens } = await setupCodexRunEnvironment({
+        enableSandboxUsage: true,
+        enableEphemeralUsage: false,
+      });
+
+      const futureExpiry = new Date(start + 7_200_000).toISOString();
+      let directAvailable = true;
+      server.use(
+        http.get(DIRECT_USAGE_URL, () => {
+          if (!directAvailable) {
+            return new HttpResponse(null, { status: 503 });
+          }
+          return HttpResponse.json({
+            plan_type: "pro",
+            rate_limit: {
+              primary_window: {
+                used_percent: 10,
+                limit_window_seconds: FIVE_HOURS,
+                reset_at: Math.floor((start + 120_000) / 1000),
+              },
+            },
+            credits: { unlimited: false, balance: "25.0" },
+            rate_limit_reset_credits: { available_count: 3 },
+          });
+        }),
+        http.get(DIRECT_DETAILS_URL, () => {
+          if (!directAvailable) {
+            return new HttpResponse(null, { status: 503 });
+          }
+          return HttpResponse.json({
+            credits: [{ status: "available", expires_at: futureExpiry }],
+          });
+        }),
+      );
+
+      const account = await runsApi.createPersonalModelProvider(actor, {
+        type: "codex-oauth-token",
+        authMethod: "auth_json",
+        secrets: {
+          CODEX_AUTH_JSON: makeCodexAuthJson({ accountId: "ws-meta-partial" }),
+        },
+      });
+      mocks.clerk.session(actor.userId, actor.orgId, "org:admin");
+      const seeded = await accept(
+        app()(thirdPartySubscriptionsMainContract).list({
+          headers: userHeaders,
+        }),
+        [200],
+      );
+      expect(
+        seeded.body.subscriptions.find((sub) => {
+          return sub.id === account.providerId;
+        }),
+      ).toMatchObject({
+        subscriptionCredits: { unlimited: false, balance: 25 },
+        subscriptionResetCredits: 3,
+        subscriptionResetCreditsNextExpiresAt: futureExpiry,
+      });
+
+      const launched = await chat.sendAndLaunch(actor, {
+        prompt: "Metadata-only partial credits run",
+        model: "gpt-6-sol",
+      });
+      const execution = await runsApi.executionInput(launched.runId);
+      tokens.set(launched.runId, execution.sandboxToken);
+      const subApi = app()(runnersSubscriptionUsageContract);
+
+      // Disable direct upstream so subsequent list reads observe persisted
+      // sandbox cache without overwriting it.
+      directAvailable = false;
+
+      async function claimAndPublishMetadataOnly(
+        atMs: number,
+        fields: {
+          readonly credits: {
+            readonly unlimited: boolean;
+            readonly balance: number | null;
+          } | null;
+          readonly availableCount: number | null;
+        },
+      ) {
+        mockNow(atMs);
+        const claimed = await accept(
+          subApi.claim({
+            headers: officialRunnerHeaders(),
+            params: { runId: launched.runId },
+            body: {
+              providerType: "codex-oauth-token",
+              accountId: account.providerId,
+            },
+          }),
+          [200],
+        );
+        expect(claimed.body.action).toBe("collect");
+        if (claimed.body.action !== "collect") {
+          throw new Error(`Expected collect, got ${claimed.body.action}`);
+        }
+        const published = await accept(
+          subApi.publish({
+            headers: officialRunnerHeaders(),
+            params: { runId: launched.runId },
+            body: {
+              readId: claimed.body.readId,
+              providerType: "codex-oauth-token",
+              accountId: account.providerId,
+              outcome: "collected",
+              guestResult: {
+                provider: "codex",
+                status: "ok",
+                snapshot: {
+                  planType: "pro",
+                  usage: null,
+                  credits: fields.credits,
+                  resetCredits:
+                    fields.availableCount === null
+                      ? null
+                      : {
+                          availableCount: fields.availableCount,
+                          nextExpiresAt: null,
+                          detailsStatus: "excluded",
+                        },
+                },
+                failure: null,
+              },
+              hostObservation: {
+                observedAtMs: atMs,
+                httpStatus: 200,
+                bodyVerified: true,
+                body: {
+                  planType: "pro",
+                  primaryWindow: null,
+                  secondaryWindow: null,
+                  credits: fields.credits,
+                  resetCreditsAvailableCount: fields.availableCount,
+                },
+              },
+            },
+          }),
+          [200],
+        );
+        expect(published.body.published).toBeTruthy();
+        mocks.clerk.session(actor.userId, actor.orgId, "org:admin");
+        const listed = await accept(
+          app()(thirdPartySubscriptionsMainContract).list({
+            headers: userHeaders,
+          }),
+          [200],
+        );
+        return listed.body.subscriptions.find((sub) => {
+          return sub.id === account.providerId;
+        });
+      }
+
+      // 1. Credits present, resetCredits omitted within TTL: preserves fresh
+      //    resetCredits (3) and its live expiry without tearing them apart.
+      const afterCreditsOnly = await claimAndPublishMetadataOnly(
+        start + 121_000,
+        {
+          credits: { unlimited: false, balance: 18.5 },
+          availableCount: null,
+        },
+      );
+      expect(afterCreditsOnly).toMatchObject({
+        subscriptionCredits: { unlimited: false, balance: 18.5 },
+        subscriptionResetCredits: 3,
+        subscriptionResetCreditsNextExpiresAt: futureExpiry,
+      });
+
+      // 2. ResetCredits present, credits omitted within TTL: preserves fresh
+      //    subscriptionCredits (18.5) and live expiry.
+      const afterResetOnly = await claimAndPublishMetadataOnly(
+        start + 182_000,
+        {
+          credits: null,
+          availableCount: 1,
+        },
+      );
+      expect(afterResetOnly).toMatchObject({
+        subscriptionCredits: { unlimited: false, balance: 18.5 },
+        subscriptionResetCredits: 1,
+        subscriptionResetCreditsNextExpiresAt: futureExpiry,
+      });
+
+      // 3. Once prior metadata is stale (> 5m), omitted resetCredits is not
+      //    carried and expiry is not orphaned alongside an absent count.
+      const afterStaleCreditsOnly = await claimAndPublishMetadataOnly(
+        start + 182_000 + FIVE_MINUTES_MS + 1000,
+        {
+          credits: { unlimited: false, balance: 15 },
+          availableCount: null,
+        },
+      );
+      expect(afterStaleCreditsOnly?.subscriptionCredits).toStrictEqual({
+        unlimited: false,
+        balance: 15,
+      });
+      expect(afterStaleCreditsOnly?.subscriptionResetCredits).toBeUndefined();
+      expect(
+        afterStaleCreditsOnly?.subscriptionResetCreditsNextExpiresAt,
+      ).toBeNull();
     },
   );
 });

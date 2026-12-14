@@ -494,12 +494,12 @@ function createPersonalSubscriptionRecoveryComputed(
   >,
   failureAccounts$: Computed<Promise<readonly ModelProviderResponse[]>>,
 ): Computed<Promise<PersonalSubscriptionRecovery>> {
-  // Memoize targeted detail refreshes for the active (failure event, account)
-  // inside this thread's recovery closure so revision bumps never loop
-  // GET /subscriptions/:id.
+  // Memoize settled targeted detail refreshes for the active
+  // (failure event, account) inside this thread's recovery closure so revision
+  // bumps never loop GET /subscriptions/:id, while transient failures can retry.
   let cachedRefresh: {
     readonly key: string;
-    readonly promise: Promise<PersonalSubscriptionRecovery>;
+    readonly value: PersonalSubscriptionRecovery;
   } | null = null;
 
   return computed(async (get): Promise<PersonalSubscriptionRecovery> => {
@@ -531,22 +531,25 @@ function createPersonalSubscriptionRecoveryComputed(
 
     const refreshKey = `${classified.sourceEventId}:${provider.id}`;
     if (cachedRefresh?.key === refreshKey) {
-      return await cachedRefresh.promise;
+      return cachedRefresh.value;
     }
 
     const client = get(apiClient$)(personalSubscriptionsContract);
-    const promise = (async (): Promise<PersonalSubscriptionRecovery> => {
-      const response = await accept(
-        client.get({ params: { id: provider.id } }),
-        [200, 404],
-      );
-      if (response.status === 404 || response.body.needsReconnect) {
-        return { personalSubscription: "disconnected", provider: undefined };
-      }
-      return { personalSubscription: "connected", provider: response.body };
-    })();
-    cachedRefresh = { key: refreshKey, promise };
-    return await promise;
+    const response = await accept(
+      client.get({ params: { id: provider.id } }),
+      [200, 404, 500],
+      undefined,
+      { showErrorToast: false },
+    );
+    if (response.status === 500) {
+      return { personalSubscription: "connected", provider };
+    }
+    const refreshed: PersonalSubscriptionRecovery =
+      response.status === 404 || response.body.needsReconnect
+        ? { personalSubscription: "disconnected", provider: undefined }
+        : { personalSubscription: "connected", provider: response.body };
+    cachedRefresh = { key: refreshKey, value: refreshed };
+    return refreshed;
   });
 }
 
