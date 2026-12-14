@@ -436,7 +436,7 @@ describe("Google AI subscription usage", () => {
       expect.objectContaining({ id: account.id, needsReconnect: false }),
     );
     expect(deniedQuotaRequests).toBe(1);
-    mockNow(baseTimeMs + AUTH_RETRY_AFTER_MS);
+    mockNow(baseTimeMs + 2 * AUTH_RETRY_AFTER_MS - 2);
     await expect(listGoogleAccount()).resolves.toMatchObject({
       id: account.id,
       needsReconnect: false,
