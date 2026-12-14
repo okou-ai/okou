@@ -1662,3 +1662,291 @@ async fn argv_exec_timeout_and_backpressured_stdin_complete_cleanly() {
     assert_eq!(received, total_bytes);
     assert_eq!(exit_payload.unwrap().code, Some(0));
 }
+
+#[tokio::test]
+async fn upgrade_endpoints_reject_invalid_requests_and_support_chunked_exec() {
+    let node = start_node().await;
+    let exec_ticket = ticket(&["svc:exec"]);
+    let fs_ticket = ticket(&["svc:fs"]);
+    let ws_key = base64::engine::general_purpose::STANDARD.encode([0u8; 16]);
+
+    // 1. /v2/tunnel rejects non-upgrade, empty key, HTTP/1.0 upgrade, and invalid/duplicate Origin.
+    let plain_tunnel = direct_http(node.port, "GET /v2/tunnel HTTP/1.1\r\n\r\n").await;
+    assert!(plain_tunnel.starts_with("HTTP/1.1 400"), "{plain_tunnel}");
+    assert!(
+        plain_tunnel.contains("WebSocket upgrade required"),
+        "{plain_tunnel}"
+    );
+
+    let empty_key_tunnel = direct_http(
+        node.port,
+        "GET /v2/tunnel HTTP/1.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key:   \r\n\r\n",
+    )
+    .await;
+    assert!(
+        empty_key_tunnel.starts_with("HTTP/1.1 400"),
+        "{empty_key_tunnel}"
+    );
+    assert!(
+        empty_key_tunnel.contains("WebSocket upgrade required"),
+        "{empty_key_tunnel}"
+    );
+
+    let http10_tunnel = direct_http(
+        node.port,
+        &format!(
+            "GET /v2/tunnel HTTP/1.0\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {ws_key}\r\n\r\n"
+        ),
+    )
+    .await;
+    assert!(http10_tunnel.starts_with("HTTP/1.0 400"), "{http10_tunnel}");
+    assert!(
+        http10_tunnel.contains("WebSocket upgrade required"),
+        "{http10_tunnel}"
+    );
+
+    let duplicate_origin = direct_http(
+        node.port,
+        &format!(
+            "GET /v2/tunnel HTTP/1.1\r\nOrigin: https://app.okou.ai\r\nOrigin: https://evil.example.com\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {ws_key}\r\n\r\n"
+        ),
+    )
+    .await;
+    assert!(
+        duplicate_origin.starts_with("HTTP/1.1 403"),
+        "{duplicate_origin}"
+    );
+
+    let mut raw_origin = Vec::new();
+    raw_origin.extend_from_slice(b"GET /v2/tunnel HTTP/1.1\r\nOrigin: ");
+    raw_origin.push(0xff);
+    raw_origin.extend_from_slice(
+        format!(
+            "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {ws_key}\r\n\r\n"
+        )
+        .as_bytes(),
+    );
+    let mut origin_tcp = TcpStream::connect(("127.0.0.1", node.port)).await.unwrap();
+    origin_tcp.write_all(&raw_origin).await.unwrap();
+    let mut origin_resp = String::new();
+    origin_tcp.read_to_string(&mut origin_resp).await.unwrap();
+    assert!(origin_resp.starts_with("HTTP/1.1 403"), "{origin_resp}");
+
+    // /v2/tunnel rejects requests carrying an HTTP body (would otherwise corrupt WebSocket framing)
+    // while still allowing an explicit Content-Length: 0 upgrade.
+    let body_tunnel = direct_http(
+        node.port,
+        &format!(
+            "GET /v2/tunnel HTTP/1.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {ws_key}\r\nContent-Length: 5\r\n\r\nhello"
+        ),
+    )
+    .await;
+    assert!(body_tunnel.starts_with("HTTP/1.1 400"), "{body_tunnel}");
+    assert!(
+        body_tunnel.contains("WebSocket upgrade required"),
+        "{body_tunnel}"
+    );
+
+    let chunked_tunnel = direct_http(
+        node.port,
+        &format!(
+            "GET /v2/tunnel HTTP/1.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {ws_key}\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n"
+        ),
+    )
+    .await;
+    assert!(
+        chunked_tunnel.starts_with("HTTP/1.1 400"),
+        "{chunked_tunnel}"
+    );
+    assert!(
+        chunked_tunnel.contains("WebSocket upgrade required"),
+        "{chunked_tunnel}"
+    );
+
+    let mut zero_len_tcp = TcpStream::connect(("127.0.0.1", node.port)).await.unwrap();
+    zero_len_tcp
+        .write_all(
+            format!(
+                "GET /v2/tunnel HTTP/1.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {ws_key}\r\nContent-Length: 0\r\n\r\n"
+            )
+            .as_bytes(),
+        )
+        .await
+        .unwrap();
+    let mut zero_len_head = Vec::new();
+    let mut zero_len_buf = [0u8; 1024];
+    loop {
+        let n = zero_len_tcp.read(&mut zero_len_buf).await.unwrap();
+        assert_ne!(n, 0, "unexpected EOF waiting for 101");
+        zero_len_head.extend_from_slice(&zero_len_buf[..n]);
+        if let Some(end) = zero_len_head.windows(4).position(|w| w == b"\r\n\r\n") {
+            let head = String::from_utf8_lossy(&zero_len_head[..end]).to_string();
+            assert!(head.starts_with("HTTP/1.1 101"), "{head}");
+            break;
+        }
+    }
+    drop(zero_len_tcp);
+
+    // Non-UTF-8 Range header must be rejected with 416 rather than falling back to 200.
+    let dir = tempfile::tempdir().unwrap();
+    let sample_path = dir.path().join("sample.txt");
+    std::fs::write(&sample_path, b"hello").unwrap();
+    let mut raw_range = Vec::new();
+    raw_range.extend_from_slice(
+        format!(
+            "GET /v1/fs/read?path={} HTTP/1.1\r\nAuthorization: Bearer {fs_ticket}\r\nRange: bytes=0-",
+            sample_path.display()
+        )
+        .as_bytes(),
+    );
+    raw_range.push(0xff);
+    raw_range.extend_from_slice(b"\r\n\r\n");
+    let mut range_tcp = TcpStream::connect(("127.0.0.1", node.port)).await.unwrap();
+    range_tcp.write_all(&raw_range).await.unwrap();
+    let mut range_resp = String::new();
+    range_tcp.read_to_string(&mut range_resp).await.unwrap();
+    assert!(range_resp.starts_with("HTTP/1.1 416"), "{range_resp}");
+    assert!(
+        range_resp.contains("Content-Range: bytes */5"),
+        "{range_resp}"
+    );
+
+    // 2. POST /v1/exec rejects missing Upgrade, HTTP/1.0, invalid JSON, and ambiguous argv+script.
+    let missing_upgrade = direct_http(
+        node.port,
+        &format!(
+            "POST /v1/exec HTTP/1.1\r\nAuthorization: Bearer {exec_ticket}\r\nContent-Length: 2\r\n\r\n{{}}"
+        ),
+    )
+    .await;
+    assert!(
+        missing_upgrade.starts_with("HTTP/1.1 400"),
+        "{missing_upgrade}"
+    );
+    assert!(
+        missing_upgrade.contains("Upgrade: okou-exec/1 is required"),
+        "{missing_upgrade}"
+    );
+
+    let http10_exec = direct_http(
+        node.port,
+        &format!(
+            "POST /v1/exec HTTP/1.0\r\nAuthorization: Bearer {exec_ticket}\r\nUpgrade: okou-exec/1\r\nConnection: Upgrade\r\nContent-Length: 2\r\n\r\n{{}}"
+        ),
+    )
+    .await;
+    assert!(http10_exec.starts_with("HTTP/1.0 400"), "{http10_exec}");
+    assert!(
+        http10_exec.contains("Upgrade: okou-exec/1 is required"),
+        "{http10_exec}"
+    );
+
+    let bad_json = direct_http(
+        node.port,
+        &format!(
+            "POST /v1/exec HTTP/1.1\r\nAuthorization: Bearer {exec_ticket}\r\nUpgrade: okou-exec/1\r\nConnection: Upgrade\r\nContent-Length: 3\r\n\r\nnot"
+        ),
+    )
+    .await;
+    assert!(bad_json.starts_with("HTTP/1.1 400"), "{bad_json}");
+    assert!(bad_json.contains("Invalid exec request"), "{bad_json}");
+
+    let both_modes_body = json!({ "argv": ["/bin/echo", "hi"], "script": "echo hi" }).to_string();
+    let both_modes = direct_http(
+        node.port,
+        &format!(
+            "POST /v1/exec HTTP/1.1\r\nAuthorization: Bearer {exec_ticket}\r\nUpgrade: okou-exec/1\r\nConnection: Upgrade\r\nContent-Length: {}\r\n\r\n{both_modes_body}",
+            both_modes_body.len()
+        ),
+    )
+    .await;
+    assert!(both_modes.starts_with("HTTP/1.1 400"), "{both_modes}");
+    assert!(
+        both_modes.contains("Provide exactly one of argv or script"),
+        "{both_modes}"
+    );
+
+    // 3. Chunked POST /v1/exec upgrades over loopback TCP and preserves pipelined exec frames.
+    let body = json!({ "argv": ["/bin/cat"] }).to_string();
+    let mut chunked_request = format!(
+        "POST /v1/exec HTTP/1.1\r\nAuthorization: Bearer {exec_ticket}\r\nUpgrade: okou-exec/1\r\nConnection: Upgrade\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{body}\r\n0\r\n\r\n",
+        body.len()
+    )
+    .into_bytes();
+    chunked_request.extend_from_slice(&exec_codec::encode(exec_codec::STDIN, b"loopback-ok"));
+    chunked_request.extend_from_slice(&exec_codec::encode(exec_codec::STDIN_EOF, b""));
+    let mut tcp = tokio::net::TcpStream::connect(("127.0.0.1", node.port))
+        .await
+        .unwrap();
+    tcp.write_all(&chunked_request).await.unwrap();
+    let mut bytes = Vec::new();
+    let mut buf = [0u8; 4096];
+    let pending = loop {
+        let n = tcp.read(&mut buf).await.unwrap();
+        assert_ne!(n, 0, "unexpected EOF waiting for 101");
+        bytes.extend_from_slice(&buf[..n]);
+        if let Some(end) = bytes.windows(4).position(|w| w == b"\r\n\r\n") {
+            let head = String::from_utf8_lossy(&bytes[..end]).to_string();
+            assert!(head.starts_with("HTTP/1.1 101"), "{head}");
+            break bytes[end + 4..].to_vec();
+        }
+    };
+    let mut decoder = exec_codec::Decoder::default();
+    decoder.push(&pending);
+    let mut stdout = Vec::new();
+    let mut exit = None;
+    loop {
+        while let Some((kind, payload)) = decoder.next_message().unwrap() {
+            match kind {
+                exec_codec::STDOUT => stdout.extend_from_slice(&payload),
+                exec_codec::EXIT => {
+                    exit =
+                        Some(serde_json::from_slice::<exec_codec::ExitPayload>(&payload).unwrap());
+                }
+                _ => {}
+            }
+        }
+        if exit.is_some() {
+            break;
+        }
+        let n = tcp.read(&mut buf).await.unwrap();
+        assert_ne!(n, 0, "unexpected EOF before EXIT");
+        decoder.push(&buf[..n]);
+    }
+    assert_eq!(stdout, b"loopback-ok");
+    assert_eq!(exit.unwrap().code, Some(0));
+
+    // 4. Chunked POST /v1/exec upgrades and streams output over a Yamux tunnel stream.
+    let mut client = Client::connect(node.port).await;
+    client.hello(&exec_ticket, "cli").await;
+    assert_eq!(client.open("svc:exec").await, Control::Opened);
+    let tunnel_body = json!({ "argv": ["/bin/sh", "-c", "printf tunnel-ok"] }).to_string();
+    let tunnel_chunked = format!(
+        "POST /v1/exec HTTP/1.1\r\nAuthorization: Bearer {exec_ticket}\r\nUpgrade: okou-exec/1\r\nConnection: Upgrade\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{tunnel_body}\r\n0\r\n\r\n",
+        tunnel_body.len()
+    );
+    client
+        .stream()
+        .write_all(tunnel_chunked.as_bytes())
+        .await
+        .unwrap();
+    let mut tunnel_bytes = Vec::new();
+    let tunnel_pending = loop {
+        tunnel_bytes.extend_from_slice(&client.read().await);
+        if let Some(end) = tunnel_bytes.windows(4).position(|w| w == b"\r\n\r\n") {
+            let head = String::from_utf8_lossy(&tunnel_bytes[..end]).to_string();
+            assert!(head.starts_with("HTTP/1.1 101"), "{head}");
+            break tunnel_bytes[end + 4..].to_vec();
+        }
+    };
+    let messages = read_exec_messages(&mut client, tunnel_pending).await;
+    let tunnel_stdout: Vec<u8> = messages
+        .iter()
+        .filter(|(kind, _)| *kind == exec_codec::STDOUT)
+        .flat_map(|(_, data)| data.iter().copied())
+        .collect();
+    let tunnel_exit: exec_codec::ExitPayload =
+        serde_json::from_slice(&messages.last().unwrap().1).unwrap();
+    assert_eq!(tunnel_stdout, b"tunnel-ok");
+    assert_eq!(tunnel_exit.code, Some(0));
+}

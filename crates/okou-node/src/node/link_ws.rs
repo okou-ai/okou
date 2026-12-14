@@ -1,7 +1,9 @@
-use std::io;
 use std::sync::Arc;
 
 use futures_util::{SinkExt, StreamExt};
+use http_body::Body as _;
+use hyper::header::{self, HeaderValue};
+use hyper::{Method, StatusCode, Version};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
@@ -9,42 +11,55 @@ use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::Role;
 
 use crate::node::context::NodeContext;
-use crate::node::http::{self, Request};
+use crate::node::http::{self, Request, Response, UpgradeSlot};
 
 use crate::node::session::{self, LinkKind};
 use crate::pipe_host::{HEARTBEAT_INTERVAL, RELAY_SILENCE_TIMEOUT};
 
 const BUFFER_SIZE: usize = 64 * 1024;
 
-pub async fn accept<S>(mut io: S, request: Request, ctx: Arc<NodeContext>) -> io::Result<()>
-where
-    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
-{
-    if let Some(origin) = request.header("origin")
-        && !is_allowed_origin(origin)
-    {
-        return http::write_error(&mut io, 403, "policy_denied", "Origin is not allowed").await;
+pub fn prepare(mut req: Request, upgrade: UpgradeSlot, ctx: Arc<NodeContext>) -> Response {
+    for origin in req.headers().get_all(header::ORIGIN) {
+        if std::str::from_utf8(origin.as_bytes())
+            .ok()
+            .map(str::trim)
+            .is_none_or(|value| !is_allowed_origin(value))
+        {
+            return http::error_response(
+                StatusCode::FORBIDDEN,
+                "policy_denied",
+                "Origin is not allowed",
+            );
+        }
     }
-    let Some(key) = request
-        .header("sec-websocket-key")
-        .filter(|_| request.method == "GET" && request.has_upgrade("websocket"))
-    else {
-        return http::write_error(&mut io, 400, "bad_request", "WebSocket upgrade required").await;
+    let Some(key) = http::header(req.headers(), "sec-websocket-key").filter(|key| {
+        !key.is_empty()
+            && req.version() == Version::HTTP_11
+            && *req.method() == Method::GET
+            && http::has_upgrade(req.headers(), "websocket")
+            && req.body().is_end_stream()
+    }) else {
+        return http::error_response(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "WebSocket upgrade required",
+        );
     };
-    http::write_head(
-        &mut io,
-        101,
-        &[
-            ("Upgrade", "websocket".to_string()),
-            ("Connection", "Upgrade".to_string()),
-            ("Sec-WebSocket-Accept", derive_accept_key(key.as_bytes())),
-        ],
-    )
-    .await?;
-    let ws = WebSocketStream::from_raw_socket(io, Role::Server, None).await;
-    let reason = run_ws_link(ws, ctx.clone(), ctx.session_token(), LinkKind::Loopback).await;
-    tracing::info!(%reason, "Loopback tunnel session closed");
-    Ok(())
+    let Ok(accept) = HeaderValue::from_str(&derive_accept_key(key.as_bytes())) else {
+        return http::error_response(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "WebSocket upgrade required",
+        );
+    };
+    let on_upgrade = hyper::upgrade::on(&mut req);
+    upgrade.arm(on_upgrade, move |io| async move {
+        let ws = WebSocketStream::from_raw_socket(io, Role::Server, None).await;
+        let reason = run_ws_link(ws, ctx.clone(), ctx.session_token(), LinkKind::Loopback).await;
+        tracing::info!(%reason, "Loopback tunnel session closed");
+        Ok(())
+    });
+    http::upgrade_response("websocket", &[(header::SEC_WEBSOCKET_ACCEPT, accept)])
 }
 
 #[derive(serde::Deserialize)]

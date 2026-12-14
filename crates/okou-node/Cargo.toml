@@ -18,7 +18,9 @@ bytes = { workspace = true, features = ["std"] }
 chrono = { workspace = true, features = ["clock", "std", "serde"] }
 clap = { workspace = true, features = ["derive", "std", "help", "usage", "error-context"] }
 futures-util = { workspace = true, features = ["async-await", "std"] }
-httparse = { workspace = true, features = ["std"] }
+http-body = { workspace = true }
+hyper = { workspace = true, features = ["server", "http1"] }
+hyper-util = { workspace = true, features = ["tokio"] }
 libc = { workspace = true, features = ["std"] }
 reqwest = { workspace = true, features = ["json", "rustls"] }
 rustls = { workspace = true, features = ["aws_lc_rs"] }

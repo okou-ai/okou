@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use hyper::{StatusCode, Version};
 use serde::Deserialize;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::process::{Child, Command};
@@ -22,7 +23,7 @@ use crate::config::home_dir;
 use crate::node::context::NodeContext;
 use crate::node::exec_codec::{self, Decoder, ErrorPayload, ExitPayload};
 use crate::node::exec_job;
-use crate::node::http::{self, BodyReader, Request};
+use crate::node::http::{self, Request, Response, UpgradeSlot};
 use crate::node::ticket::TicketClaims;
 
 pub const UPGRADE_PROTOCOL: &str = "okou-exec/1";
@@ -220,68 +221,82 @@ async fn terminate(child: &mut Child, pgid: &mut Option<libc::pid_t>) {
     *pgid = None;
 }
 
-pub(crate) async fn serve<S>(
-    mut io: S,
+pub(crate) async fn handle(
+    mut req: Request,
+    upgrade: UpgradeSlot,
     ctx: &NodeContext,
-    request: Request,
-    rest: Vec<u8>,
     _claims: &TicketClaims,
+    labels: ActivityLabels,
+) -> Response {
+    if req.version() != Version::HTTP_11 || !http::has_upgrade(req.headers(), UPGRADE_PROTOCOL) {
+        return http::error_response(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "Upgrade: okou-exec/1 is required",
+        );
+    }
+    let on_upgrade = hyper::upgrade::on(&mut req);
+    let raw = match http::read_body_limited(req.into_body(), MAX_REQUEST_BYTES).await {
+        Ok(raw) => raw,
+        Err(err) => return http::body_error_response(err),
+    };
+    let Ok(mut exec_request) = serde_json::from_slice::<ExecRequest>(&raw) else {
+        return http::error_response(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "Invalid exec request",
+        );
+    };
+    match (exec_request.argv.take(), exec_request.script.take()) {
+        (None, Some(script)) => {
+            let shell = ctx.shell_env().await;
+            let job = match exec_job::prepare(exec_request, script, labels, shell) {
+                Ok(job) => job,
+                Err(message) => {
+                    return http::error_response(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "internal",
+                        &message,
+                    );
+                }
+            };
+            upgrade.arm(on_upgrade, move |io| job.run(io));
+            http::upgrade_response(UPGRADE_PROTOCOL, &[])
+        }
+        (Some(argv), None) => {
+            let cwd = exec_request.cwd();
+            let Some(command) = ExecRequest::argv_command(&argv, &cwd, exec_request.env.as_ref())
+            else {
+                return http::error_response(
+                    StatusCode::BAD_REQUEST,
+                    "bad_request",
+                    "argv must not be empty",
+                );
+            };
+            upgrade.arm(on_upgrade, move |io| {
+                run_argv(io, command, argv, cwd, exec_request.timeout_ms, labels)
+            });
+            http::upgrade_response(UPGRADE_PROTOCOL, &[])
+        }
+        _ => http::error_response(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "Provide exactly one of argv or script",
+        ),
+    }
+}
+
+async fn run_argv<S>(
+    mut io: S,
+    mut command: Command,
+    argv: Vec<String>,
+    cwd: std::path::PathBuf,
+    timeout_ms: Option<u64>,
     labels: ActivityLabels,
 ) -> io::Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send,
 {
-    if !request.has_upgrade(UPGRADE_PROTOCOL) {
-        return http::write_error(
-            &mut io,
-            400,
-            "bad_request",
-            "Upgrade: okou-exec/1 is required",
-        )
-        .await;
-    }
-    let raw = match BodyReader::new(&request, &mut io, rest) {
-        Ok(mut body) => match body.read_to_end(MAX_REQUEST_BYTES).await {
-            Ok(raw) => raw,
-            Err(err) => return http::write_body_error(&mut io, err).await,
-        },
-        Err(err) => return http::write_body_error(&mut io, err).await,
-    };
-    let Ok(exec_request) = serde_json::from_slice::<ExecRequest>(&raw) else {
-        return http::write_error(&mut io, 400, "bad_request", "Invalid exec request").await;
-    };
-    let argv = match (exec_request.argv.clone(), exec_request.script.clone()) {
-        (None, Some(script)) => {
-            let shell = ctx.shell_env().await;
-            return exec_job::serve(io, exec_request, script, labels, shell).await;
-        }
-        (Some(argv), None) => argv,
-        _ => {
-            return http::write_error(
-                &mut io,
-                400,
-                "bad_request",
-                "Provide exactly one of argv or script",
-            )
-            .await;
-        }
-    };
-    let cwd = exec_request.cwd();
-    let Some(mut command) = ExecRequest::argv_command(&argv, &cwd, exec_request.env.as_ref())
-    else {
-        return http::write_error(&mut io, 400, "bad_request", "argv must not be empty").await;
-    };
-    http::write_head(
-        &mut io,
-        101,
-        &[
-            ("Upgrade", UPGRADE_PROTOCOL.to_string()),
-            ("Connection", "Upgrade".to_string()),
-        ],
-    )
-    .await?;
-    io.flush().await?;
-
     let rsync_meta = (argv.first().is_some_and(|p| p == "rsync")
         && argv.iter().any(|a| a == "--server"))
     .then(|| parse_rsync_activity_meta(argv.get(1..).unwrap_or_default()));
@@ -375,7 +390,7 @@ where
     let outcome = run(
         &mut io,
         &mut child,
-        exec_request.timeout_ms,
+        timeout_ms,
         &mut running.pgid,
         &mut running.output,
     )
