@@ -16,7 +16,7 @@ from xml.etree import ElementTree
 PACKAGE = "ai.okou.android"
 PORT = "5580"
 SERIAL = f"emulator-{PORT}"
-IMAGE = "system-images;android-35;default;x86_64"
+IMAGE = "system-images;android-35;google_apis;x86_64"
 UI_DUMP = "/data/local/tmp/okou-release-smoke.xml"
 APP_DATA = f"/data/user/0/{PACKAGE}"
 UPDATE_STATE = "no_backup/updates/state.json"

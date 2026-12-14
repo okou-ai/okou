@@ -579,7 +579,7 @@ packages and run the helper from `android/`:
 
 ```bash
 "$ANDROID_HOME/cmdline-tools/13114758/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
-  emulator 'system-images;android-35;default;x86_64'
+  emulator 'system-images;android-35;google_apis;x86_64'
 bash scripts/test-release.sh
 ```
 
@@ -672,7 +672,17 @@ independently of this Android installation identifier.
 
 Release enables AGP's `optimization` pipeline: R8 removes unused code, optimizes
 and shortens identifiers, and shrinks resources using the default Android rules
-and dependency-provided consumer rules. Debug stays unoptimized. Run
+and dependency-provided consumer rules. Direct-distribution Release APKs also
+restrict native libraries to ARM ABIs (`arm64-v8a` and `armeabi-v7a`), filter
+`resources.arsc` with `androidResources.localeFilters` to the app's 12 supported
+locales plus matching third-party library region configs (`pt-rBR`, `zh-rCN`,
+`zh-rTW`, `zh-rHK`), and enable `useLegacyPackaging = true` for `dex` and
+`jniLibs` via the Release variant API. This trades install-time extraction and
+roughly 3.6–4.5 MB of extracted on-device native library storage for a much
+smaller direct-download APK while keeping Debug builds uncompressed with all
+four ABIs (for emulator and instrumentation tests) and leaving
+`useLegacyPackagingFromBundle` false for future Google Play App Bundle builds.
+Debug stays unoptimized. Run
 `./gradlew :app:assembleRelease` to build the optimized APK. The matching
 `app/build/outputs/mapping/release/mapping.txt` is required to retrace obfuscated
 stack traces; the release job publishes a versioned `.txt.gz` copy alongside the

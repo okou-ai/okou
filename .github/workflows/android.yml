@@ -275,7 +275,7 @@ jobs:
         run: |
           export ANDROID_HOME=${ANDROID_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/android-sdk}
           "$ANDROID_HOME/cmdline-tools/13114758/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
-            emulator 'system-images;android-35;default;x86_64'
+            emulator 'system-images;android-35;google_apis;x86_64'
       - name: Smoke-test the optimized Release APK
         id: release-smoke
         timeout-minutes: 20
