@@ -25,10 +25,13 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -1087,8 +1090,255 @@ class ArtifactCatalogKeyedObservationTest {
             }
         }
 
+    @Test
+    fun keyedPreviewLinkEditorsEvictOnUnavailableChatAndPreserveSharedCacheOnChildClear() =
+        runTest(timeout = 15.seconds) {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val owners = ViewModelStore()
+            val childOwners = ViewModelStore()
+            val siblingOwners = ViewModelStore()
+            try {
+                ChatListApiFixture().use { api ->
+                    val mountedId = "10000000-1000-4000-8000-000000000201"
+                    val cachedId = "10000000-1000-4000-8000-000000000202"
+                    val healthy1Id = "10000000-1000-4000-8000-000000000203"
+                    val healthy2Id = "10000000-1000-4000-8000-000000000204"
+                    val directId = "10000000-1000-4000-8000-000000000205"
+                    val sitePreviewRequests = CopyOnWriteArrayList<String>()
+                    val sitesBySlug =
+                        mapOf(
+                            "mounted-a" to mountedId,
+                            "cached-a" to cachedId,
+                            "healthy-b-1" to healthy1Id,
+                            "healthy-b-2" to healthy2Id,
+                            "direct-unavail" to directId,
+                        )
+                    val slugsById = sitesBySlug.entries.associate { (slug, id) -> id to slug }
+                    api.commandResponse = { request ->
+                        val path = checkNotNull(request.requestUrl).encodedPath
+                        when {
+                            path == "/api/artifacts/catalog/$mountedId" ->
+                                jsonResponse(
+                                    websiteDetail(
+                                        id = mountedId,
+                                        title = "Mounted Site A",
+                                        sourceChatId = CHAT_PERSONAL,
+                                        slug = "mounted-a",
+                                    ),
+                                )
+                            path == "/api/artifacts/catalog/$cachedId" ->
+                                jsonResponse(
+                                    websiteDetail(
+                                        id = cachedId,
+                                        title = "Cached Site A",
+                                        sourceChatId = CHAT_PERSONAL,
+                                        slug = "cached-a",
+                                    ),
+                                )
+                            path == "/api/artifacts/catalog/$healthy1Id" ->
+                                jsonResponse(
+                                    websiteDetail(
+                                        id = healthy1Id,
+                                        title = "Healthy Site B 1",
+                                        sourceChatId = CHAT_IN_PROJECT,
+                                        slug = "healthy-b-1",
+                                    ),
+                                )
+                            path == "/api/artifacts/catalog/$healthy2Id" ->
+                                jsonResponse(
+                                    websiteDetail(
+                                        id = healthy2Id,
+                                        title = "Healthy Site B 2",
+                                        sourceChatId = CHAT_IN_PROJECT,
+                                        slug = "healthy-b-2",
+                                    ),
+                                )
+                            path.startsWith("/api/host/sites/") && path.endsWith("/url") -> {
+                                val slug =
+                                    path.removePrefix("/api/host/sites/").removeSuffix("/url")
+                                val siteId = checkNotNull(sitesBySlug[slug])
+                                jsonResponse(
+                                    """{"siteId":"$siteId","artifactId":"$siteId","publicSlug":"$slug","url":"https://$slug.okou.app/","isActive":true,"effectiveUrl":"https://$slug.okou.app/"}""",
+                                )
+                            }
+                            path.startsWith("/api/host/sites/") && path.endsWith("/preview") -> {
+                                sitePreviewRequests += path
+                                MockResponse().setResponseCode(500)
+                            }
+                            path.startsWith("/api/artifacts/") && path.endsWith("/visibility") -> {
+                                val id =
+                                    path.removePrefix("/api/artifacts/").removeSuffix("/visibility")
+                                val slug = checkNotNull(slugsById[id])
+                                val address = "https://$slug.okou.app/"
+                                jsonResponse(
+                                    """{"artifactId":"$id","kind":"hosted-site","visibility":"public","audienceRole":"viewer","ownerUrl":"$address","shareUrl":"$address","shortUrl":"$address","organization":{"id":"org","name":"Launch team"}}""",
+                                )
+                            }
+                            else -> null
+                        }
+                    }
+
+                    val unavailable = MutableStateFlow<Set<String>>(emptySet())
+                    val model =
+                        ArtifactCatalogModel(
+                            api.service.artifacts,
+                            unavailableThreads = unavailable,
+                        ) {
+                            throw AssertionError("Unexpected session failure", it)
+                        }
+                    owners.put("catalog", model)
+
+                    model.setActive(true, showCatalog = false)
+
+                    // 1. Load mounted-a (evicted from the 3-entry `previews` LRU while still
+                    // mounted in `previewObservers`), cached-a (stays in `previews` LRU without
+                    // a mounted observer), and two healthy Chat B previews.
+                    model.select(mountedId, sourceChatId = CHAT_PERSONAL)
+                    val mountedPreview =
+                        model.observePreview(mountedId).first {
+                            it?.content is ArtifactContent.WebsiteCover
+                        }
+                    val mountedSource = checkNotNull(mountedPreview?.linkSource)
+                    val mountedCollector =
+                        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                            model.observePreview(mountedId).collect {}
+                        }
+                    try {
+                        model.select(cachedId, sourceChatId = CHAT_PERSONAL)
+                        val cachedPreview =
+                            model.observePreview(cachedId).first {
+                                it?.content is ArtifactContent.WebsiteCover
+                            }
+                        val cachedSource = checkNotNull(cachedPreview?.linkSource)
+
+                        model.select(healthy1Id, sourceChatId = CHAT_IN_PROJECT)
+                        model.observePreview(healthy1Id).first {
+                            it?.content is ArtifactContent.WebsiteCover
+                        }
+                        model.select(healthy2Id, sourceChatId = CHAT_IN_PROJECT)
+                        val healthyPreview =
+                            model.observePreview(healthy2Id).first {
+                                it?.content is ArtifactContent.WebsiteCover
+                            }
+                        val healthySource = checkNotNull(healthyPreview?.linkSource)
+
+                        val mountedEditor = model.linkEditor(mountedSource)
+                        val cachedEditor = model.linkEditor(cachedSource)
+                        val healthyEditor = model.linkEditor(healthySource)
+                        mountedEditor.refresh()
+                        cachedEditor.refresh()
+                        healthyEditor.refresh()
+                        mountedEditor.state.first { it.phase == ArtifactLinkPhase.Ready }
+                        cachedEditor.state.first { it.phase == ArtifactLinkPhase.Ready }
+                        healthyEditor.state.first { it.phase == ArtifactLinkPhase.Ready }
+
+                        // Evicting inactive Chat A invalidates both the mounted-only and cached
+                        // Chat A link editors while leaving healthy Chat B's link editor intact.
+                        unavailable.value = setOf(CHAT_PERSONAL)
+                        runCurrent()
+
+                        assertEquals(ArtifactLinkPhase.Idle, mountedEditor.state.value.phase)
+                        assertNull(mountedEditor.state.value.usable)
+                        assertNotSame(mountedEditor, model.linkEditor(mountedSource))
+
+                        assertEquals(ArtifactLinkPhase.Idle, cachedEditor.state.value.phase)
+                        assertNull(cachedEditor.state.value.usable)
+                        assertNotSame(cachedEditor, model.linkEditor(cachedSource))
+
+                        assertEquals(ArtifactLinkPhase.Ready, healthyEditor.state.value.phase)
+                        assertEquals(
+                            ArtifactAudience.PUBLIC,
+                            healthyEditor.state.value.usable?.audience,
+                        )
+                        assertSame(healthyEditor, model.linkEditor(healthySource))
+
+                        // 2. Selecting a direct hosted-site link in an already-unavailable chat
+                        // fails closed without calling site preview and evicts its pre-cached link
+                        // editor.
+                        val directSource =
+                            ArtifactLinkSource.Website(
+                                "https://direct-unavail.okou.app/".toHttpUrl(),
+                            )
+                        val directEditor = model.linkEditor(directSource)
+                        directEditor.refresh()
+                        directEditor.state.first { it.phase == ArtifactLinkPhase.Ready }
+
+                        val directUrl = "https://direct-unavail.okou.app/report"
+                        model.select(directUrl, sourceChatId = CHAT_PERSONAL)
+                        runCurrent()
+
+                        assertEquals(
+                            ArtifactProblem.Missing,
+                            model.observePreview(directUrl).value?.problem,
+                        )
+                        assertTrue(sitePreviewRequests.isEmpty())
+                        assertEquals(ArtifactLinkPhase.Idle, directEditor.state.value.phase)
+                        assertNull(directEditor.state.value.usable)
+                        assertNotSame(directEditor, model.linkEditor(directSource))
+
+                        // 3. Clearing a borrowing child model does not clear the shared link
+                        // cache, while clearing the owning model clears it.
+                        val child =
+                            model.documentImageModel(
+                                ArtifactPreviewVisit(
+                                    threadId = CHAT_IN_PROJECT,
+                                    entries =
+                                        listOf(
+                                            ArtifactPreviewEntry(
+                                                source = healthy2Id,
+                                                description = "Healthy",
+                                            ),
+                                        ),
+                                    start = 0,
+                                ),
+                            )
+                        val sibling =
+                            ArtifactCatalogModel(
+                                api.service.artifacts,
+                                sharedInlineImages = model.inlineImages,
+                                sharedLinkEditors = model.linkEditors,
+                            ) {
+                                throw AssertionError("Unexpected session failure", it)
+                            }
+                        childOwners.put("child", child)
+                        siblingOwners.put("sibling", sibling)
+
+                        assertSame(healthyEditor, child.linkEditor(healthySource))
+                        childOwners.clear()
+                        runCurrent()
+                        assertEquals(ArtifactLinkPhase.Ready, healthyEditor.state.value.phase)
+                        assertSame(healthyEditor, model.linkEditor(healthySource))
+                        assertSame(healthyEditor, sibling.linkEditor(healthySource))
+
+                        owners.clear()
+                        runCurrent()
+                        assertEquals(ArtifactLinkPhase.Idle, healthyEditor.state.value.phase)
+                        assertNull(healthyEditor.state.value.usable)
+                        assertNotSame(healthyEditor, sibling.linkEditor(healthySource))
+                    } finally {
+                        mountedCollector.cancel()
+                    }
+                }
+            } finally {
+                childOwners.clear()
+                siblingOwners.clear()
+                owners.clear()
+                Dispatchers.resetMain()
+            }
+        }
+
     private fun singleCatalog(id: String): String =
         """{"artifacts":[{"id":"$id","title":"Artifact $id","kind":"file","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null}],"nextCursor":null}"""
+
+    private fun websiteDetail(
+        id: String,
+        title: String,
+        sourceChatId: String?,
+        slug: String,
+    ): String {
+        val source = sourceChatId?.let { """"$it"""" } ?: "null"
+        return """{"id":"$id","title":"$title","kind":"hosted-site","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null,"sourceChatThreadId":$source,"site":{"id":"$id","slug":"$slug","publicSlug":"$slug","url":"https://$slug.okou.app/","deploymentVersion":1,"entrypoint":"index.html","spaFallback":false}}"""
+    }
 
     private fun fileDetail(
         id: String,
