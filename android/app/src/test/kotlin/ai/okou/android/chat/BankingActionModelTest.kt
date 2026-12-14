@@ -258,7 +258,18 @@ class BankingActionModelTest {
         val store = ViewModelStore()
         try {
             BankingApiFixture().use { api ->
-                api.status = bankingStatusFixture(granted = true)
+                val initial = bankingStatusFixture(granted = true)
+                val connection = initial.connection!!
+                val second = connection.accounts.first()
+                val extra = second.copy(id = BANK_REPAIR_ACCOUNT, name = "Second checking")
+                api.status =
+                    initial.copy(
+                        connection = connection.copy(accounts = connection.accounts + extra),
+                        grant =
+                            initial.grant!!.copy(
+                                accountIds = listOf(BANK_ACCOUNT, BANK_REPAIR_ACCOUNT),
+                            ),
+                    )
                 api.mutationStatus = 502
                 val model =
                     BankingActionModel(
@@ -271,10 +282,23 @@ class BankingActionModelTest {
                 track(store, model)
                 model.activate(key, bankingRequest)
                 model.state.first { !it.reading }
+                // Reordered account IDs with the same deadline must not confirm an unapplied save.
+                api.status =
+                    api.status.copy(
+                        grant =
+                            api.status.grant!!.copy(
+                                accountIds = listOf(BANK_REPAIR_ACCOUNT, BANK_ACCOUNT),
+                            ),
+                    )
+                val selection =
+                    setOf(
+                        model.state.value.choices.getValue(BANK_ACCOUNT),
+                        model.state.value.choices.getValue(BANK_REPAIR_ACCOUNT),
+                    )
                 model.saveGrant(
                     key,
                     bankingRequest,
-                    setOf(model.state.value.choices.getValue(BANK_ACCOUNT)),
+                    selection,
                     SaveBankingGrantRequestDuration.VALUE_1H,
                 )
                 model.state.first { !it.busy }
@@ -287,7 +311,7 @@ class BankingActionModelTest {
                 model.saveGrant(
                     key,
                     bankingRequest,
-                    setOf(model.state.value.choices.getValue(BANK_ACCOUNT)),
+                    selection,
                     SaveBankingGrantRequestDuration.VALUE_1H,
                 )
                 model.state.first { !it.busy }
@@ -299,7 +323,7 @@ class BankingActionModelTest {
                 model.saveGrant(
                     key,
                     bankingRequest,
-                    setOf(model.state.value.choices.getValue(BANK_ACCOUNT)),
+                    selection,
                     SaveBankingGrantRequestDuration.VALUE_1H,
                 )
                 model.state.first { !it.busy }

@@ -461,7 +461,7 @@ internal constructor(
         val current = mutable.value
         if (selection.isEmpty() || selection.any { current.choices[it.id] !== it } || !begin())
             return
-        val beforeGrant = current.status?.grant
+        val beforeGrant = current.status?.grant?.normalized()
         val body = SaveBankingGrantRequest(selection.map { it.id }, duration, request.reason)
         val submittedIds = body.accountIds.toSet()
         viewModelScope.launch {
@@ -476,7 +476,7 @@ internal constructor(
                             grant.status == BankingWorkspaceStatusGrantStatus.ACTIVE &&
                                 grant.accountIds.toSet() == submittedIds &&
                                 grant.purpose == body.purpose &&
-                                grant != beforeGrant
+                                grant.normalized() != beforeGrant
                         } == true
                     publish(refreshed, clearWriteFailed = applied, saved = applied)
                 }
@@ -638,3 +638,6 @@ internal constructor(
         return sessionFailure || disabled
     }
 }
+
+private fun BankingWorkspaceStatusGrant.normalized(): BankingWorkspaceStatusGrant =
+    copy(accountIds = accountIds.distinct().sorted())

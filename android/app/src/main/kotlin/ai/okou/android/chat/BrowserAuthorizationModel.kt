@@ -102,6 +102,7 @@ internal constructor(
         )
             return
         if (inFlight.putIfAbsent(request.token, request) != null) return
+        val retrying = entry.approval == ApprovalState.RetryApply
         put(request, entry.copy(approval = ApprovalState.Applying))
         viewModelScope.launch {
             try {
@@ -109,7 +110,9 @@ internal constructor(
                     try {
                         readBrowser(request, id)
                     } catch (error: ApiFailure) {
-                        fail(request, entry, error, ApprovalState.ReadFailed)
+                        val fallback =
+                            if (retrying) ApprovalState.RetryApply else ApprovalState.ReadFailed
+                        fail(request, entry, error, fallback)
                         return@launch
                     }
                 if (
@@ -178,6 +181,7 @@ internal constructor(
                 previous.approval == ApprovalState.Authorized &&
                     previous.followup == FollowupState.Ready
         if (!canRead) return
+        val retrying = previous?.approval == ApprovalState.RetryApply
         put(
             request,
             (previous ?: Entry(ApprovalState.Reading)).copy(approval = ApprovalState.Reading),
@@ -197,7 +201,7 @@ internal constructor(
                     request,
                     previous ?: Entry(ApprovalState.Reading),
                     error,
-                    ApprovalState.ReadFailed,
+                    if (retrying) ApprovalState.RetryApply else ApprovalState.ReadFailed,
                 )
             } finally {
                 drainRefresh(request)

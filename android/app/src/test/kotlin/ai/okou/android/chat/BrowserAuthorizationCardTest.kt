@@ -141,15 +141,18 @@ class BrowserAuthorizationCardTest {
     @Test
     fun unresolvedBrowserApprovalOffersRetryAndReconcilesWithoutRepeatingWrite() {
         ChatListApiFixture().use { fixture ->
+            val reads = AtomicInteger()
             val writes = AtomicInteger()
             val authorizedReadAvailable = AtomicBoolean(false)
             val sent = CopyOnWriteArrayList<String?>()
             fixture.commandResponse = { request ->
                 when (request.path) {
-                    "/api/browser/authorization-requests/$browserToken" ->
+                    "/api/browser/authorization-requests/$browserToken" -> {
+                        reads.incrementAndGet()
                         if (writes.get() > 0 && !authorizedReadAvailable.get()) {
                             MockResponse().setResponseCode(400)
                         } else browserRequest(threadId, writes.get() > 0)
+                    }
                     "/api/browser/authorization-requests/$browserToken/apply" -> {
                         writes.incrementAndGet()
                         MockResponse().setResponseCode(503)
@@ -176,6 +179,13 @@ class BrowserAuthorizationCardTest {
             assertStatusColor("Cloud Browser access is unconfirmed.", colors.error)
             compose.onNodeWithText("Check status").assertDoesNotExist()
             compose.onNodeWithText("Cancel").assertDoesNotExist()
+            compose.onNodeWithText("Allow Cloud Browser").assertIsEnabled()
+
+            // A second failed readback keeps Allow Cloud Browser available instead of ReadFailed.
+            tap("Allow Cloud Browser")
+            compose.waitUntil(10_000) { compose.runOnIdle { reads.get() == 4 } }
+            waitFor("Cloud Browser access is unconfirmed.")
+            assertStatusColor("Cloud Browser access is unconfirmed.", colors.error)
             compose.onNodeWithText("Allow Cloud Browser").assertIsEnabled()
 
             authorizedReadAvailable.set(true)

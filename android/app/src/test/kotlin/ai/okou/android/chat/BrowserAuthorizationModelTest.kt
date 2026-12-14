@@ -93,7 +93,8 @@ internal class BrowserAuthorizationModelTest {
                     return AcceptedInput(thread)
                 }
             }
-        withModel(service = service, composer = composer) { model ->
+        val invalidations = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+        withModel(service = service, composer = composer, invalidations = invalidations) { model ->
             model.activate(uncertain)
             runCurrent()
             model.allow(uncertain)
@@ -102,6 +103,18 @@ internal class BrowserAuthorizationModelTest {
             model.deactivate(uncertain)
             assertEquals(ApprovalState.RetryApply, model.state.value[uncertain]?.approval)
 
+            // Failed retry readback or resync keeps RetryApply instead of dropping to ReadFailed.
+            model.allow(uncertain)
+            advanceUntilIdle()
+            assertEquals(ApprovalState.RetryApply, model.state.value[uncertain]?.approval)
+            model.activate(uncertain)
+            advanceUntilIdle()
+            assertEquals(ApprovalState.RetryApply, model.state.value[uncertain]?.approval)
+            check(invalidations.tryEmit(ChatChanges(resync = true)))
+            advanceUntilIdle()
+            assertEquals(ApprovalState.RetryApply, model.state.value[uncertain]?.approval)
+            assertEquals(1, allowWrites)
+
             authorized = true
             model.allow(uncertain)
             advanceUntilIdle()
@@ -109,7 +122,7 @@ internal class BrowserAuthorizationModelTest {
             assertEquals(ApprovalState.Authorized, model.state.value[uncertain]?.approval)
             assertEquals(FollowupState.Sent, model.state.value[uncertain]?.followup)
             assertEquals(listOf(browserId), sent)
-            assertEquals(4, reads)
+            assertEquals(7, reads)
         }
     }
 
