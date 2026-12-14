@@ -38,6 +38,7 @@ export enum FeatureSwitchKey {
   WechatIntegration = "wechatIntegration",
   WhatsappIntegration = "whatsappIntegration",
   GeminiAntigravity = "_geminiAntigravity",
+  CodexEphemeralSubscriptionUsage = "_codexEphemeralSubscriptionUsage",
   SubscriptionLinkingEntry = "subscriptionLinkingEntry",
   SlashActions = "slashActions",
   ChatReplyNameLine = "chatReplyNameLine",

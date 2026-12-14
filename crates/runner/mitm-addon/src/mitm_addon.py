@@ -813,13 +813,29 @@ def _handle_ephemeral_request(
     )
 
 
+_EPHEMERAL_RETRY_AFTER_STATUS_CODES = frozenset({429, 503})
+
+
+def _ephemeral_retry_after_seconds(response: http.Response) -> int | None:
+    if response.status_code not in _EPHEMERAL_RETRY_AFTER_STATUS_CODES:
+        return None
+    values = response.headers.get_all("retry-after")
+    if len(values) != 1:
+        return None
+    return ephemeral_registry.parse_retry_after_seconds(values[0])
+
+
 def _finish_ephemeral_http(flow: http.HTTPFlow) -> None:
     _ephemeral_body_budget.release_from_flow(flow)
     observation = flow.metadata.pop(_EPHEMERAL_OBSERVATION, None)
     if observation is not None and flow.response is not None:
         client_ip, registration, index = observation
         ephemeral_registry.registry.finish(
-            client_ip, registration, index, flow.response.status_code
+            client_ip,
+            registration,
+            index,
+            flow.response.status_code,
+            retry_after_seconds=_ephemeral_retry_after_seconds(flow.response),
         )
     header_auth_response.take(flow)
 

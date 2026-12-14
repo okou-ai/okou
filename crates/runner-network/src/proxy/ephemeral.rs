@@ -27,7 +27,10 @@ pub struct EphemeralEgressRule {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub port: Option<u16>,
     pub methods: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub path_prefixes: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub exact_paths: Vec<String>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub inject_headers: BTreeMap<String, Zeroizing<String>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -84,6 +87,8 @@ pub struct EphemeralEgressObservation {
     pub method: String,
     pub path: String,
     pub status: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_after_seconds: Option<u32>,
 }
 
 #[derive(Debug, PartialEq, Eq, Deserialize)]

@@ -260,6 +260,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.CodexEphemeralSubscriptionUsage]: {
+    maintainer: "liangyou@okou.ai",
+    description:
+      "Refresh personal Codex subscription usage on demand through official Runner ephemeral tasks instead of direct API HTTP requests.",
+    enabled: false,
+  },
   [FeatureSwitchKey.LarkIntegration]: {
     maintainer: "yuma@okou.ai",
     description: "Enable Lark bot setup, account connections, and messaging.",
