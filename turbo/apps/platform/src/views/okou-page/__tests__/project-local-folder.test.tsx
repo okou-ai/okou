@@ -731,72 +731,65 @@ test("starts a project with a device folder from the new chat picker", async () 
   await expect(within(dialog).findByText("Documents")).resolves.toBeVisible();
 });
 
-test("a project waits for the selected node's file grant before browsing", async () => {
-  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-    return respond(200, { enabled: [FeatureSwitchKey.RemoteNodeSidebar] });
-  });
-  let allowed = false;
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
-      devices: [
-        {
-          id: DEVICE_ID,
-          displayName: "Build Mac",
-          accessAllowed: allowed,
-          accessExpiresAt: null,
-          services: [
-            {
-              service: "fs",
-              action: allowed ? "allow" : "ask",
-              expiresAt: null,
-            },
-          ],
-          connections: [
-            {
-              id: CONNECTION_ID,
-              kind: "desktop",
-              displayName: "Build Mac",
-              lastSeenAt: TIMESTAMP,
-              sshDependencyIds: [],
-            },
-          ],
-        },
-      ],
+test.each(["ask", "deny"] as const)(
+  "browses project folders when Agent file access is set to %s",
+  async (action) => {
+    context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+      return respond(200, { enabled: [FeatureSwitchKey.RemoteNodeSidebar] });
     });
-  });
-  const changes: unknown[] = [];
-  context.mocks.api(
-    remoteDevicesContract.setServiceAccess,
-    ({ respond, body }) => {
-      changes.push(body);
-      allowed = true;
-      return respond(204);
-    },
-  );
-  mockRelayNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
-  await projectEditor(context, [], { path: "chat" });
-  click(await findFastControl("button", "Create Project"));
-  const editor = await screen.findByRole("dialog", { name: "Create Project" });
-  click(await findFastControl("button", "Local folder (optional)", editor));
-  await fill(
-    await within(editor).findByPlaceholderText("Search computers…"),
-    "build",
-  );
-  await within(editor).findByRole("option", { name: /Build Mac/ });
-  await userEvent.keyboard("{Enter}");
-  const permissions = await screen.findByRole("dialog", { name: "Build Mac" });
-  const proceed = await findFastControl("button", "Select folder", permissions);
-  expect(proceed).toBeDisabled();
-  click(await findFastControl("button", "Allow", permissions));
-  await waitFor(() => {
-    expect(proceed).toBeEnabled();
-  });
-  expect(changes).toStrictEqual([
-    { service: "fs", action: "allow", expiresIn: "1h" },
-  ]);
-  click(proceed);
-  await within(editor).findByText("Documents");
-});
+    context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+      return respond(200, {
+        devices: [
+          {
+            id: DEVICE_ID,
+            displayName: "Build Mac",
+            accessAllowed: false,
+            accessExpiresAt: null,
+            services: [
+              {
+                service: "fs",
+                action,
+                expiresAt: null,
+              },
+            ],
+            connections: [
+              {
+                id: CONNECTION_ID,
+                kind: "desktop",
+                displayName: "Build Mac",
+                lastSeenAt: TIMESTAMP,
+                sshDependencyIds: [],
+              },
+            ],
+          },
+        ],
+      });
+    });
+    mockRelayNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
+    await projectEditor(context, [], { path: "chat" });
+    click(await findFastControl("button", "Create Project"));
+    const editor = await screen.findByRole("dialog", {
+      name: "Create Project",
+    });
+    click(await findFastControl("button", "Local folder (optional)", editor));
+    await fill(
+      await within(editor).findByPlaceholderText("Search computers…"),
+      "build",
+    );
+    const device = await within(editor).findByRole("option", {
+      name: /Build Mac/,
+    });
+    if (action === "ask") {
+      click(device);
+    } else {
+      await userEvent.keyboard("{Enter}");
+    }
+    click(await findFastControl("button", "dev", editor));
+    await findFastControl("button", "okou", editor);
+    click(await findFastControl("button", "Select “dev”", editor));
+    expect(within(editor).getByText("~/dev")).toBeInTheDocument();
+  },
+);
 
 test.each(["project", "chat"])(
   "the project picker opens the bound node from a %s without leaving the page",
