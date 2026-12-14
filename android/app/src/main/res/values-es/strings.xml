@@ -17,8 +17,7 @@
     <string name="auth_preparing_workspace">Preparando tu espacio de trabajo…</string>
     <string name="auth_choose_workspace">Elige tu espacio de trabajo</string>
     <string name="auth_no_workspace">Aún no hay espacios de trabajo accesibles</string>
-    <string name="auth_no_workspace_detail">Crea un espacio de trabajo o acepta una invitación en el navegador y vuelve a Okou.</string>
-    <string name="auth_workspace_setup">Configurar un espacio de trabajo en la web</string>
+    <string name="auth_no_workspace_detail">Pide acceso a tu administrador o vuelve a comprobarlo cuando recibas una invitación.</string>
     <string name="auth_access_removed">Ya no puedes acceder a este espacio de trabajo</string>
     <string name="auth_access_removed_detail">Comprueba a qué espacios de trabajo puede seguir accediendo esta cuenta.</string>
     <string name="auth_update_required">Actualiza Okou para continuar</string>
@@ -32,6 +31,15 @@
     <string name="auth_switch_workspace">Cambiar de espacio de trabajo</string>
     <string name="auth_switch_workspace_pending">Cambiando de espacio de trabajo</string>
     <string name="auth_switch_workspace_failed">No se pudo cambiar a este espacio de trabajo.</string>
+    <string name="auth_default_workspace_name">Mi espacio de trabajo</string>
+    <string name="auth_invitations_section">Invitaciones pendientes</string>
+    <string name="auth_workspaces_section">Espacios de trabajo</string>
+    <string name="auth_join_workspace">Unirse</string>
+    <string name="auth_join_workspace_pending">Uniéndose al espacio de trabajo</string>
+    <string name="auth_join_workspace_failed">No se pudo unir a este espacio de trabajo.</string>
+    <string name="auth_create_workspace">Crear espacio de trabajo</string>
+    <string name="auth_create_workspace_pending">Creando espacio de trabajo</string>
+    <string name="auth_create_workspace_failed">No se pudo crear el espacio de trabajo.</string>
     <string name="browser_unavailable">No se pudo abrir el navegador</string>
     <string name="mail_app_unavailable">No se pudo abrir una aplicación de correo</string>
     <string name="preference_color_theme">Tema de color</string>

@@ -8,10 +8,18 @@ system-browser session. First-party credentials are entered in native controls.
 
 The platform launch window briefly covers SDK initialization. The first native
 frame shows the shared brand if restoration is still pending. Initialization
-errors expose a localized retry. An authenticated user without a usable workspace
-sees membership selection or web workspace setup and refresh/sign-out actions.
-The empty workspace page checks memberships when the user returns from web setup
-in the same session. Full first-user onboarding remains a separate slice.
+errors expose a localized retry. An authenticated user without an active workspace
+reads memberships, pending Clerk organization invitations, and organization-creation
+eligibility. When pending invitations exist, the native entry screen presents them
+for single-tap acceptance alongside any existing workspaces and workspace creation
+when permitted. On initial sign-in with no invitations, a single membership is
+activated automatically; with no memberships and creation enabled, Android
+automatically creates and activates the localized default workspace (`My Workspace`)
+using a deterministic slug matching iOS, converging with any racing device on slug
+conflict. When automatic creation is unavailable or fails, native `Create workspace`,
+`Check workspaces`, and `Sign out` recovery remain in-app. Once inside a workspace,
+the shared `WorkspaceChooser` (opened from the toolbar avatar or Settings) also
+refreshes and exposes pending invitations and one-tap workspace creation.
 
 ## Public configuration and provider setup
 

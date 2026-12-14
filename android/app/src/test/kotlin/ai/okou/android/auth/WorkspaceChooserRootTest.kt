@@ -148,6 +148,81 @@ class WorkspaceChooserRootTest {
         }
     }
 
+    @Test
+    fun chooserRefreshesPendingInvitationsJoinsAndCreatesWorkspaces() {
+        val currentAvatar = avatarLabel(CURRENT_WORKSPACE)
+        compose.waitUntilExactlyOneExists(
+            hasContentDescription(currentAvatar) and isEnabled(),
+            5_000,
+        )
+        val authentication =
+            (compose.activity.application as TestOkouApplication).authentication
+                as TestAuthentication
+        val previousAvailable = authentication.available
+        val previousInvitations = authentication.pendingInvitationsList
+        val previousCanCreate = authentication.canCreateWorkspaceValue
+        val previousAccept = authentication.acceptInvitationAction
+        val previousCreate = authentication.createWorkspaceAction
+        val invitation =
+            WorkspaceInvitation("inv-chooser", "org-joined", "Joined Team", "org:member")
+        try {
+            compose.runOnIdle {
+                authentication.available =
+                    listOf(
+                        WorkspaceMembership("org-a", CURRENT_WORKSPACE, "org:member"),
+                        WorkspaceMembership("org-b", TARGET_WORKSPACE, "org:member"),
+                    )
+                authentication.pendingInvitationsList = listOf(invitation)
+                authentication.canCreateWorkspaceValue = true
+            }
+            compose.onNodeWithContentDescription(currentAvatar).performClick()
+            compose.waitUntilExactlyOneExists(hasText("Joined Team"), 5_000)
+            compose.onNodeWithText(label(R.string.auth_join_workspace)).assertIsDisplayed()
+            compose.onNodeWithText(label(R.string.auth_create_workspace)).assertIsDisplayed()
+
+            var failJoin = true
+            compose.runOnIdle {
+                authentication.acceptInvitationAction = { session, id ->
+                    if (failJoin) error("Join failed")
+                    previousAccept(session, id)
+                }
+            }
+            compose.onNodeWithText("Joined Team").performClick()
+            compose.waitUntilExactlyOneExists(
+                hasText(label(R.string.auth_join_workspace_failed)),
+                5_000,
+            )
+
+            compose.runOnIdle { failJoin = false }
+            compose.onNodeWithText("Joined Team").performClick()
+            val joinedAvatar = avatarLabel("Joined Team")
+            compose.waitUntilExactlyOneExists(
+                hasContentDescription(joinedAvatar) and isEnabled(),
+                5_000,
+            )
+
+            compose.onNodeWithContentDescription(joinedAvatar).performClick()
+            compose.waitUntilExactlyOneExists(
+                hasText(label(R.string.auth_create_workspace)),
+                5_000,
+            )
+            compose.onNodeWithText(label(R.string.auth_create_workspace)).performClick()
+            val createdAvatar = avatarLabel(label(R.string.auth_default_workspace_name))
+            compose.waitUntilExactlyOneExists(
+                hasContentDescription(createdAvatar) and isEnabled(),
+                5_000,
+            )
+        } finally {
+            compose.runOnIdle {
+                authentication.available = previousAvailable
+                authentication.pendingInvitationsList = previousInvitations
+                authentication.canCreateWorkspaceValue = previousCanCreate
+                authentication.acceptInvitationAction = previousAccept
+                authentication.createWorkspaceAction = previousCreate
+            }
+        }
+    }
+
     private fun option(name: String) = compose.onNode(hasText(name) and isSelectable())
 
     private fun awaitCurrentOption() =

@@ -17,8 +17,7 @@
     <string name="auth_preparing_workspace">워크스페이스 준비 중…</string>
     <string name="auth_choose_workspace">워크스페이스 선택</string>
     <string name="auth_no_workspace">아직 접근할 수 있는 워크스페이스가 없습니다</string>
-    <string name="auth_no_workspace_detail">브라우저에서 워크스페이스를 만들거나 초대를 수락한 후 Okou로 돌아오세요.</string>
-    <string name="auth_workspace_setup">웹에서 워크스페이스 설정</string>
+    <string name="auth_no_workspace_detail">관리자에게 접근 권한을 요청하거나 초대를 받은 후 다시 확인하세요.</string>
     <string name="auth_access_removed">이 워크스페이스에 더 이상 접근할 수 없습니다</string>
     <string name="auth_access_removed_detail">이 계정으로 계속 접근할 수 있는 워크스페이스를 확인하세요.</string>
     <string name="auth_update_required">계속하려면 Okou를 업데이트하세요</string>
@@ -32,6 +31,15 @@
     <string name="auth_switch_workspace">워크스페이스 전환</string>
     <string name="auth_switch_workspace_pending">워크스페이스 전환 중</string>
     <string name="auth_switch_workspace_failed">이 워크스페이스로 전환할 수 없습니다.</string>
+    <string name="auth_default_workspace_name">내 워크스페이스</string>
+    <string name="auth_invitations_section">대기 중인 초대</string>
+    <string name="auth_workspaces_section">워크스페이스</string>
+    <string name="auth_join_workspace">참여</string>
+    <string name="auth_join_workspace_pending">워크스페이스 참여 중</string>
+    <string name="auth_join_workspace_failed">이 워크스페이스에 참여할 수 없습니다.</string>
+    <string name="auth_create_workspace">워크스페이스 만들기</string>
+    <string name="auth_create_workspace_pending">워크스페이스 만드는 중</string>
+    <string name="auth_create_workspace_failed">워크스페이스를 만들 수 없습니다.</string>
     <string name="browser_unavailable">브라우저를 열지 못했습니다</string>
     <string name="mail_app_unavailable">이메일 앱을 열지 못했습니다</string>
     <string name="preference_color_theme">컬러 테마</string>

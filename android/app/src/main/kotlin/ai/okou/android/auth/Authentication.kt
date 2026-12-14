@@ -36,6 +36,19 @@ data class WorkspaceMembership(
     val uploadedImageUrl: String? = null,
 )
 
+data class WorkspaceInvitation(
+    val id: String,
+    val workspaceId: String,
+    val workspaceName: String,
+    val role: String,
+    val uploadedImageUrl: String? = null,
+)
+
+class WorkspaceSlugConflictException : IllegalStateException("Workspace slug already exists")
+
+class WorkspaceCreationForbiddenException :
+    IllegalStateException("Workspace creation is not permitted")
+
 /** Credentials, authentication attempts and protocol callbacks remain owned by the SDK. */
 interface Authentication {
     val state: StateFlow<AuthenticationState>
@@ -58,7 +71,23 @@ interface Authentication {
     /** Already hydrated presentation metadata for the selected workspace. */
     fun cachedWorkspaceMembership(expected: NativeSession): WorkspaceMembership? = null
 
+    fun canCreateWorkspace(expected: NativeSession): Boolean = false
+
     suspend fun memberships(expected: NativeSession): List<WorkspaceMembership>
+
+    suspend fun pendingInvitations(expected: NativeSession): List<WorkspaceInvitation> = emptyList()
+
+    suspend fun acceptInvitation(expected: NativeSession, invitationId: String): String {
+        throw UnsupportedOperationException("Workspace invitations are unavailable")
+    }
+
+    suspend fun createWorkspace(
+        expected: NativeSession,
+        name: String,
+        deterministicSlug: Boolean = false,
+    ): WorkspaceMembership {
+        throw UnsupportedOperationException("Workspace creation is unavailable")
+    }
 
     suspend fun selectWorkspace(expected: NativeSession, workspaceId: String)
 

@@ -447,7 +447,6 @@ class AdaptivePanelAndIconBaselineTest {
                         retry = {},
                         chooseWorkspace = {},
                         signOut = {},
-                        openWorkspaceSetup = {},
                     )
                 } else {
                     WorkspaceChooser(

@@ -6,14 +6,23 @@ import ai.okou.android.api.retryAfter
 import android.content.Context
 import com.clerk.api.Clerk
 import com.clerk.api.ClerkConfigurationOptions
+import com.clerk.api.network.model.error.ClerkErrorResponse
 import com.clerk.api.network.serialization.ClerkResult
+import com.clerk.api.organizations.Organization
 import com.clerk.api.organizations.OrganizationMembership
+import com.clerk.api.organizations.UserOrganizationInvitation
+import com.clerk.api.organizations.accept
 import com.clerk.api.session.GetTokenOptions
 import com.clerk.api.session.Session
 import com.clerk.api.session.SessionTaskKey
 import com.clerk.api.session.pendingTaskKey
+import com.clerk.api.user.getOrganizationInvitations
 import com.clerk.api.user.getOrganizationMemberships
 import java.io.IOException
+import java.security.MessageDigest
+import java.util.Locale
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -34,6 +43,8 @@ import okhttp3.Response
 class ClerkAuthentication(private val context: Context) : Authentication {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val setupFailed = MutableStateFlow(false)
+    private val cachedInvitations =
+        ConcurrentHashMap<Pair<String, String>, Map<String, UserOrganizationInvitation>>()
 
     override val account =
         Clerk.userFlow.map { user ->
@@ -157,6 +168,9 @@ class ClerkAuthentication(private val context: Context) : Authentication {
             ?.firstOrNull { it.organization.id == expected.workspaceId }
             ?.toWorkspaceMembership()
 
+    override fun canCreateWorkspace(expected: NativeSession): Boolean =
+        matchingSession(expected, Clerk.session)?.user?.createOrganizationEnabled == true
+
     override suspend fun memberships(expected: NativeSession): List<WorkspaceMembership> {
         requireSession(expected)
         val user = checkNotNull(Clerk.user)
@@ -173,6 +187,79 @@ class ClerkAuthentication(private val context: Context) : Authentication {
             }
         } while (offset < page.totalCount)
         return result.distinctBy { it.id }
+    }
+
+    override suspend fun pendingInvitations(expected: NativeSession): List<WorkspaceInvitation> =
+        fetchPendingInvitations(expected)
+            .map(UserOrganizationInvitation::toWorkspaceInvitation)
+            .distinctBy { it.id }
+
+    private suspend fun fetchPendingInvitations(
+        expected: NativeSession,
+    ): List<UserOrganizationInvitation> {
+        requireSession(expected)
+        val user = checkNotNull(Clerk.user)
+        val result = mutableListOf<UserOrganizationInvitation>()
+        var offset = 0
+        do {
+            val page =
+                user
+                    .getOrganizationInvitations(limit = 100, offset = offset, status = "pending")
+                    .required()
+            currentCoroutineContext().ensureActive()
+            requireSession(expected)
+            result += page.data
+            offset += page.data.size
+            check(page.data.isNotEmpty() || offset >= page.totalCount) {
+                "Invitation pagination made no progress"
+            }
+        } while (offset < page.totalCount)
+        val key = expected.userId to expected.sessionId
+        cachedInvitations.keys.retainAll(setOf(key))
+        cachedInvitations[key] = result.associateBy { it.id }
+        return result
+    }
+
+    override suspend fun acceptInvitation(expected: NativeSession, invitationId: String): String {
+        requireSession(expected)
+        val key = expected.userId to expected.sessionId
+        val invitation =
+            cachedInvitations[key]?.get(invitationId)
+                ?: fetchPendingInvitations(expected).firstOrNull { it.id == invitationId }
+                ?: throw IllegalStateException("Workspace invitation is no longer available")
+        val accepted = invitation.accept().requiredForWorkspaceAction()
+        currentCoroutineContext().ensureActive()
+        requireSession(expected)
+        cachedInvitations.computeIfPresent(key) { _, entries -> entries - invitationId }
+        return accepted.publicOrganizationData.id
+    }
+
+    override suspend fun createWorkspace(
+        expected: NativeSession,
+        name: String,
+        deterministicSlug: Boolean,
+    ): WorkspaceMembership {
+        requireSession(expected)
+        val slug =
+            workspaceCreationSlug(
+                userId = expected.userId,
+                deterministic = deterministicSlug,
+                slugEnabled = Clerk.organizationSlugIsEnabled,
+            )
+        val created =
+            Organization.create(name = name, slug = slug)
+                .requiredForWorkspaceAction(
+                    allowSlugConflict = deterministicSlug,
+                    mapForbiddenToCreationDenied = true,
+                )
+        currentCoroutineContext().ensureActive()
+        requireSession(expected)
+        return WorkspaceMembership(
+            created.id,
+            created.name,
+            "org:admin",
+            uploadedImageUrl = created.imageUrl.takeIf { created.hasImage },
+        )
     }
 
     override suspend fun selectWorkspace(expected: NativeSession, workspaceId: String) {
@@ -216,6 +303,7 @@ class ClerkAuthentication(private val context: Context) : Authentication {
     override suspend fun signOut() {
         val sessionId = state.value.session?.sessionId
         val result = Clerk.auth.signOut()
+        cachedInvitations.clear()
         // Clerk can clear its local session even when remote revocation reports an error.
         // Wait for that change to reach the app before returning the operation result.
         if (sessionId != null && Clerk.session?.id != sessionId) {
@@ -253,6 +341,70 @@ internal fun OrganizationMembership.toWorkspaceMembership(): WorkspaceMembership
         // Clerk supplies a generated image URL for organizations without an upload.
         uploadedImageUrl = organization.imageUrl.takeIf { organization.hasImage },
     )
+
+internal fun UserOrganizationInvitation.toWorkspaceInvitation(): WorkspaceInvitation =
+    WorkspaceInvitation(
+        id = id,
+        workspaceId = publicOrganizationData.id,
+        workspaceName = publicOrganizationData.name,
+        role = role,
+        // Clerk supplies a generated image URL for organizations without an upload.
+        uploadedImageUrl =
+            publicOrganizationData.imageUrl?.takeIf { publicOrganizationData.hasImage },
+    )
+
+internal fun workspaceCreationSlug(
+    userId: String,
+    deterministic: Boolean,
+    slugEnabled: Boolean,
+    randomSuffix: () -> String = {
+        UUID.randomUUID().toString().replace("-", "").take(12).lowercase(Locale.ROOT)
+    },
+): String? {
+    if (!slugEnabled) return null
+    if (!deterministic) return "workspace-${randomSuffix()}"
+    val digest = MessageDigest.getInstance("SHA-256").digest(userId.toByteArray(Charsets.UTF_8))
+    val prefix = buildString(24) {
+        for (index in 0 until 12) {
+            append("%02x".format(Locale.ROOT, digest[index].toInt() and 0xff))
+        }
+    }
+    return "workspace-$prefix"
+}
+
+internal fun <T : Any> ClerkResult<T, ClerkErrorResponse>.requiredForWorkspaceAction(
+    allowSlugConflict: Boolean = false,
+    mapForbiddenToCreationDenied: Boolean = false,
+): T =
+    when (this) {
+        is ClerkResult.Success -> value
+        is ClerkResult.Failure -> {
+            val status = code
+            if (status == 401) throw ApiFailure.Unauthenticated()
+            if (mapForbiddenToCreationDenied && status == 403) {
+                throw WorkspaceCreationForbiddenException()
+            }
+            if (
+                allowSlugConflict &&
+                    status == 422 &&
+                    error?.errors?.any { it.code == "form_identifier_exists" } == true
+            ) {
+                throw WorkspaceSlugConflictException()
+            }
+            if (status != null && (status == 408 || status == 429 || status in 500..599)) {
+                val response = tags[Response::class] as? Response
+                throw ApiFailure.Http(
+                    status,
+                    null,
+                    null,
+                    retryAfter(response?.header("Retry-After")),
+                )
+            }
+            val cause = throwable
+            if (cause is IOException) throw ApiFailure.Network(cause)
+            throw IllegalStateException("Workspace action failed")
+        }
+    }
 
 internal fun <T : Any, E : Any> ClerkResult<T, E>.required(): T =
     when (this) {
