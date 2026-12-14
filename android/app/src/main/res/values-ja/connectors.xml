@@ -135,4 +135,5 @@
     <string name="connector_access_allow_hour">1時間許可</string>
     <string name="connector_access_allow_day">24時間許可</string>
     <string name="connector_access_allow_week">7日間許可</string>
+    <string name="connector_field_configured">設定済み</string>
 </resources>

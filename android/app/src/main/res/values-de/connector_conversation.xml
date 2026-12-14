@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="chat_connector_service">den Connector</string>
     <string name="chat_connector_member_approval">Connector-Konto genehmigen</string>
     <string name="chat_connector_member_scope">Die Genehmigung gilt für dieses Konto in allen Chats dieses Arbeitsbereichs.</string>
     <string name="chat_connector_review_permissions">Connector-Berechtigungen prüfen</string>

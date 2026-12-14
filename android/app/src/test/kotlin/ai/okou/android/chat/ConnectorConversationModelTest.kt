@@ -759,9 +759,9 @@ class ConnectorConversationModelTest {
                                     json(
                                         """[{"connectionId":"$connectionId","allowed":true,"enabled":true,"expiresAt":null}]""",
                                     )
-                                "/api/connectors/connected" ->
+                                "/api/custom-connectors" ->
                                     json(
-                                        """{"builtinConnectors":[],"customConnectors":[{"id":"$connectorId","slug":"calendar-tools","displayName":"Calendar Tools","permissionBundleRef":null,"integrationManaged":false}]}""",
+                                        """{"connectors":[{"id":"$connectorId","slug":"_calendar-tools","displayName":"Calendar Tools","iconDataUrl":null,"authMode":"manual","fields":[],"oauthConfig":null}]}""",
                                     )
                                 else -> MockResponse().setResponseCode(404)
                             }

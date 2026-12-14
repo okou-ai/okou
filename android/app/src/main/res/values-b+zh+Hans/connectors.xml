@@ -135,4 +135,5 @@
     <string name="connector_access_allow_hour">允许 1 小时</string>
     <string name="connector_access_allow_day">允许 24 小时</string>
     <string name="connector_access_allow_week">允许 7 天</string>
+    <string name="connector_field_configured">已配置</string>
 </resources>

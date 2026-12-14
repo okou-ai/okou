@@ -717,20 +717,30 @@ internal fun classifyConversationActionUrl(
                 (!searchUrl.queryParameterNames.contains("callbackPrompt") ||
                     isValidRequiredCallback(searchUrl, context))
         if (!validCallback) return invalid
-        val valid =
-            if (connectionId != null) {
-                val customId = slug.takeIf { it.startsWith("custom:") }?.removePrefix("custom:")
-                isStrictUuid(connectionId) && (isStrictUuid(customId) || isValidConnectorSlug(slug))
-            } else {
-                isValidConnectorSlug(slug) ||
-                    (action == "connect" && customConnectorSlugPattern.matches(slug))
+        if (connectionId != null) {
+            if (!isStrictUuid(connectionId)) return invalid
+            val normalizedConnectionId = connectionId.lowercase(Locale.ROOT)
+            val customId = slug.takeIf { it.startsWith("custom:") }?.removePrefix("custom:")
+            return when {
+                isStrictUuid(customId) ->
+                    connector(
+                        ConnectorConversationAction.CustomReconnect(
+                            checkNotNull(customId),
+                            normalizedConnectionId,
+                        ),
+                    )
+                isValidConnectorSlug(slug) ->
+                    connector(ConnectorConversationAction.Authorize(slug, normalizedConnectionId))
+                else -> invalid
             }
-        if (!valid) return invalid
-        return connector(
-            if (isValidConnectorSlug(slug))
-                ConnectorConversationAction.Authorize(slug, connectionId?.lowercase(Locale.ROOT))
-            else ConnectorConversationAction.Browser(reconnect = connectionId != null),
-        )
+        }
+        return when {
+            isValidConnectorSlug(slug) ->
+                connector(ConnectorConversationAction.Authorize(slug, connectionId = null))
+            action == "connect" && customConnectorSlugPattern.matches(slug) ->
+                connector(ConnectorConversationAction.CustomConnect(slug))
+            else -> invalid
+        }
     }
 
     if (isRemoteDeviceApprovalUrl(url)) {

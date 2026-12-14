@@ -112,11 +112,11 @@ internal class ConnectorConversationService(
         )
     }
 
-    suspend fun customConnectorName(id: String): String? =
-        api.read { connectedConnectors(it) }
-            .customConnectors
-            .singleOrNull { it.id == id }
-            ?.displayName
+    suspend fun customConnectorBranding(id: String): CustomConnectorBranding? =
+        api.read { customConnectors(it) }
+            .connectors
+            .firstOrNull { it.id.equals(id, ignoreCase = true) }
+            ?.let { CustomConnectorBranding(it.id, it.displayName, it.iconDataUrl) }
 
     suspend fun approve(action: MemberApproval) {
         val target =

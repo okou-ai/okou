@@ -20,6 +20,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -44,6 +45,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -294,7 +296,7 @@ class ConversationMarkdownRichInlineLayoutTest {
         val artifactName = "ab12cd34ef.pdf"
         val artifact = "/artifacts/$artifactName"
         val threadId = "11111111-1111-4111-8111-111111111111"
-        val action = "https://app.okou.ai/connectors/_example/connect?threadId=$threadId"
+        val action = "https://app.okou.ai/browsers/$threadId"
         val openedArtifacts = mutableListOf<String>()
         val openedLinks = mutableListOf<ConversationLink>()
         var source by mutableStateOf("$artifact<br")
@@ -326,14 +328,20 @@ class ConversationMarkdownRichInlineLayoutTest {
         compose.onNode(artifactCard).performClick()
         compose.onNodeWithText("Summary.", substring = true).assertIsDisplayed()
         compose.onNodeWithText("$action<b").assertIsDisplayed()
-        compose.onNodeWithText("Continue authorization").assertDoesNotExist()
+        compose.onNode(hasTestTag("browser-session-card")).assertDoesNotExist()
 
         source += ">Proceed</b>"
-        val actionButton = hasText("Continue authorization")
-        compose.waitUntilExactlyOneExists(actionButton, 5_000)
-        compose.onNode(actionButton).performClick()
+        val actionCard = hasTestTag("browser-session-card") and hasClickAction()
+        compose.waitUntilExactlyOneExists(actionCard, 5_000)
+        compose.onNode(actionCard).performClick()
         assertEquals(listOf(artifact), openedArtifacts)
-        assertEquals(action, (openedLinks.single() as ConversationLink.Web).url.toString())
+        assertTrue(openedLinks.isEmpty())
+        assertEquals(
+            action,
+            shadowOf(ApplicationProvider.getApplicationContext<TestOkouApplication>())
+                .nextStartedActivity
+                .dataString,
+        )
     }
 
     private fun linkActions(onOpen: (ConversationLink) -> Unit) =

@@ -350,11 +350,11 @@ class ConversationUrlScannerTest {
             classify("/connectors/github/connect?threadId=$threadId&callbackPrompt=Continue"),
         )
         assertEquals(
-            ConnectorConversationAction.Browser(reconnect = false),
+            ConnectorConversationAction.CustomConnect("_my-conn"),
             classify("/connectors/_my-conn/connect?threadId=$threadId").action,
         )
         assertEquals(
-            ConnectorConversationAction.Browser(reconnect = true),
+            ConnectorConversationAction.CustomReconnect(accountId, deviceId),
             classify("/connectors/custom:$accountId/reconnect/$deviceId?threadId=$threadId").action,
         )
         assertEquals(

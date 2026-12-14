@@ -1013,6 +1013,25 @@ internal interface CanonicalApi {
         @Path("id") `pathId`: String,
         @Body body: ReorderPinnedThreadRequest,
     ): Response<Unit>
+
+    @GET("/api/custom-connectors")
+    suspend fun `customConnectors`(
+        @Header("Authorization") token: String,
+    ): Response<CustomConnectors>
+
+    @POST("/api/custom-connectors/{id}/oauth2/start")
+    suspend fun `customConnectorOauthStart`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+        @Body body: CustomConnectorOauthStartRequest,
+    ): Response<CustomConnectorOauthStart>
+
+    @PUT("/api/custom-connectors/{id}/values")
+    suspend fun `customConnectorValuesSet`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+        @Body body: CustomConnectorValuesRequest,
+    ): Response<CustomConnectorValues>
 }
 
 internal suspend fun CanonicalApi.`browserSession`(
