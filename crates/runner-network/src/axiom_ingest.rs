@@ -237,6 +237,10 @@ mod tests {
     use super::*;
     use httpmock::prelude::{MockServer, POST};
     use serde_json::json;
+    use std::future::Future;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+    use tokio::sync::oneshot;
 
     #[tokio::test]
     async fn flushes_at_event_and_byte_limits() {
@@ -286,26 +290,79 @@ mod tests {
         pending_flush.assert_calls_async(1).await;
     }
 
-    struct RawItem(Vec<u8>);
+    struct NotifyingItem {
+        payload: Vec<u8>,
+        on_read: Option<oneshot::Sender<()>>,
+    }
 
-    impl IngestItem for RawItem {
+    impl IngestItem for NotifyingItem {
         fn events(&mut self) -> impl Iterator<Item = Vec<u8>> + Send {
-            std::iter::once(std::mem::take(&mut self.0))
+            if let Some(on_read) = self.on_read.take() {
+                let _ = on_read.send(());
+            }
+            std::iter::once(std::mem::take(&mut self.payload))
+        }
+    }
+
+    async fn advance_timer_phase(duration: Duration) {
+        tokio::time::pause();
+        let before = Instant::now();
+        let mut advance = std::pin::pin!(tokio::time::advance(duration));
+        let advanced =
+            std::future::poll_fn(|cx| std::task::Poll::Ready(advance.as_mut().poll(cx))).await;
+        let elapsed = before.elapsed();
+        tokio::time::resume();
+        assert_eq!(
+            elapsed, duration,
+            "the timer phase must advance before yielding"
+        );
+        if advanced.is_pending() {
+            advance.await;
+        }
+    }
+
+    async fn read_one_post(listener: &TcpListener) -> String {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut raw = Vec::new();
+        let mut buf = [0u8; 4096];
+        loop {
+            let n = stream.read(&mut buf).await.unwrap();
+            assert!(n > 0, "connection closed before complete HTTP POST");
+            raw.extend_from_slice(&buf[..n]);
+            if let Some(header_end) = raw.windows(4).position(|window| window == b"\r\n\r\n") {
+                let headers = String::from_utf8_lossy(&raw[..header_end]);
+                let content_len = headers
+                    .lines()
+                    .find_map(|line| {
+                        let (name, value) = line.split_once(':')?;
+                        name.eq_ignore_ascii_case("content-length")
+                            .then(|| value.trim().parse::<usize>().ok())
+                            .flatten()
+                    })
+                    .unwrap_or(0);
+                if raw.len() >= header_end + 4 + content_len {
+                    let body = String::from_utf8(
+                        raw[header_end + 4..header_end + 4 + content_len].to_vec(),
+                    )
+                    .unwrap();
+                    let receipt = r#"{"ingested":2,"failed":0}"#;
+                    let response = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{receipt}",
+                        receipt.len(),
+                    );
+                    stream.write_all(response.as_bytes()).await.unwrap();
+                    return body;
+                }
+            }
         }
     }
 
     #[tokio::test]
-    async fn spawn_defers_first_interval_tick_so_initial_items_batch_together() {
-        let server = MockServer::start_async().await;
-        let combined = server
-            .mock_async(|when, then| {
-                when.method(POST).path("/ingest").body("[1,2]");
-                then.status(200)
-                    .json_body(json!({"ingested": 2, "failed": 0}));
-            })
-            .await;
+    async fn spawn_defers_first_interval_tick_and_flushes_at_interval() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
         let ingest = AxiomIngest::new(
-            server.url("/ingest"),
+            format!("http://{addr}/ingest"),
             "test-token".into(),
             64,
             10,
@@ -314,10 +371,36 @@ mod tests {
             },
         )
         .unwrap();
-        let (queue, guard) = ingest.spawn(4, Duration::from_secs(60));
-        queue.try_send(RawItem(b"1".to_vec())).unwrap();
-        queue.try_send(RawItem(b"2".to_vec())).unwrap();
+        let flush_interval = Duration::from_secs(60);
+        let (first_seen_tx, first_seen_rx) = oneshot::channel();
+        let (second_seen_tx, second_seen_rx) = oneshot::channel();
+        let (queue, guard) = ingest.spawn(4, flush_interval);
+
+        queue
+            .try_send(NotifyingItem {
+                payload: b"1".to_vec(),
+                on_read: Some(first_seen_tx),
+            })
+            .unwrap();
+        first_seen_rx.await.unwrap();
+        tokio::task::yield_now().await;
+
+        queue
+            .try_send(NotifyingItem {
+                payload: b"2".to_vec(),
+                on_read: Some(second_seen_tx),
+            })
+            .unwrap();
+        second_seen_rx.await.unwrap();
+        tokio::task::yield_now().await;
+
+        advance_timer_phase(flush_interval).await;
+
+        let body = timeout(Duration::from_secs(5), read_one_post(&listener))
+            .await
+            .expect("periodic interval tick should flush buffered items");
+        assert_eq!(body, "[1,2]");
+
         guard.shutdown().await;
-        combined.assert_calls_async(1).await;
     }
 }

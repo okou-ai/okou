@@ -2,7 +2,7 @@ use super::*;
 use base64::Engine;
 use chrono::{DateTime, Utc};
 use httpmock::prelude::*;
-use raw_http_test_support::raw_http::{RawHttpAction, RawHttpTestServer};
+use raw_http_test_support::raw_http::{RawHttpAction, RawHttpTestServer, json_response};
 use runner_network::proxy::{MitmProxy, MitmUsageHandle};
 use runner_rpc_proto::debug_events::{MAX_BATCH_EVENTS, METHOD, write_batch};
 use sandbox::Sandbox;
@@ -35,12 +35,10 @@ impl TestClock {
 }
 
 fn http_200_receipt(ingested: usize) -> Vec<u8> {
-    let body = format!(r#"{{"ingested":{ingested},"failed":0}}"#);
-    format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len(),
+    json_response(
+        "200 OK",
+        &format!(r#"{{"ingested":{ingested},"failed":0}}"#),
     )
-    .into_bytes()
 }
 
 fn raw_http_json_body(request: &str) -> Vec<Value> {
