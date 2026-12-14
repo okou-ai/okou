@@ -25,13 +25,7 @@ interface SizeFormats {
   readonly oneDecimal: Intl.NumberFormat;
 }
 
-function formatSize(
-  bytes: number | undefined | null,
-  formats: SizeFormats,
-): string {
-  if (bytes === null || bytes === undefined) {
-    return "—";
-  }
+function formatSize(bytes: number, formats: SizeFormats): string {
   if (bytes < 1024) {
     return `${formats.ungrouped.format(bytes)}B`;
   }

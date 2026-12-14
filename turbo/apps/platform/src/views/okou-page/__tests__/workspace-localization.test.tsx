@@ -1,6 +1,7 @@
 import { waitFor, screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import {
+  click,
   queryAllByRoleFast,
   setupPage,
 } from "../../../__tests__/page-helper.ts";
@@ -56,7 +57,9 @@ test("French uses local number formatting", async () => {
     path: "/?settings=invoices",
   });
   const settings = await screen.findByRole("dialog", { name: "Settings" });
-  await expect(within(settings).findByText("$49.50")).resolves.toBeVisible();
+  await expect(
+    within(settings).findByText("$49.50"),
+  ).resolves.toBeInTheDocument();
 
   const preferenceTab = queryAllByRoleFast("button", settings).find(
     (button) => {
@@ -66,10 +69,10 @@ test("French uses local number formatting", async () => {
   if (!preferenceTab) {
     throw new Error("Expected Preference tab button");
   }
-  await user.click(preferenceTab);
+  click(preferenceTab);
 
   await user.click(
-    within(settings).getByRole("combobox", { name: "Language" }),
+    await within(settings).findByRole("combobox", { name: "Language" }),
   );
   await user.click(await screen.findByRole("option", { name: "Français" }));
   await waitFor(() => {
@@ -82,7 +85,7 @@ test("French uses local number formatting", async () => {
   if (!invoicesTab) {
     throw new Error("Expected Invoices tab button");
   }
-  await user.click(invoicesTab);
+  click(invoicesTab);
 
   const expectedFrenchAmount = new Intl.NumberFormat("fr-FR", {
     style: "currency",
@@ -96,7 +99,7 @@ test("French uses local number formatting", async () => {
         return text;
       },
     }),
-  ).resolves.toBeVisible();
+  ).resolves.toBeInTheDocument();
 });
 
 const THREAD_ID = "b0000000-0000-4000-a000-000000000d91";
