@@ -5181,6 +5181,7 @@
     "release": "操作を終了",
     "retry": "再接続",
     "sent": "送信済み",
+    "setupGuide": "macOS または Linux で VNC を設定する",
     "signInTo": "{{name}} にサインイン",
     "stats": "接続統計",
     "title": "リモートデスクトップ",

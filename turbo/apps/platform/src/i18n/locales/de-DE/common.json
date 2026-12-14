@@ -5211,6 +5211,7 @@
     "release": "Freigeben",
     "retry": "Erneut verbinden",
     "sent": "Gesendet",
+    "setupGuide": "VNC unter macOS oder Linux einrichten",
     "signInTo": "Bei {{name}} anmelden",
     "stats": "Verbindungsstatistik",
     "title": "Remotedesktop",

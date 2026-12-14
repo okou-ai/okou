@@ -5181,6 +5181,7 @@
     "release": "제어 중지",
     "retry": "다시 연결",
     "sent": "송신량",
+    "setupGuide": "macOS 또는 Linux에서 VNC 설정하기",
     "signInTo": "{{name}}에 로그인",
     "stats": "연결 통계",
     "title": "원격 데스크톱",

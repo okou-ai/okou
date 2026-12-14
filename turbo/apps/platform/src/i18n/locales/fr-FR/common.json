@@ -5283,6 +5283,7 @@
     "release": "Rendre la main",
     "retry": "Se reconnecter",
     "sent": "Envoyé",
+    "setupGuide": "Configurer VNC sous macOS ou Linux",
     "signInTo": "Se connecter à {{name}}",
     "stats": "Statistiques de connexion",
     "title": "Bureau à distance",

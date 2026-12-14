@@ -17,6 +17,7 @@ import {
 } from "../../signals/remote-desktop.ts";
 import { remoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
 import { detach, Reason } from "../../signals/utils.ts";
+import { publicSiteUrl } from "../../lib/public-site-url.ts";
 import { DesktopStatistics } from "./remote-desktop-statistics.tsx";
 
 function DesktopPrompt({
@@ -26,7 +27,7 @@ function DesktopPrompt({
   readonly signals: DesktopSignals;
   readonly name: string;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const phase = useGet(signals.phase$);
   const login = useSet(signals.login$);
   const retry = useSet(signals.retry$);
@@ -94,6 +95,21 @@ function DesktopPrompt({
           return $.remoteDesktop[phase];
         })}
       </p>
+      {phase === "unavailable" && (
+        <a
+          href={publicSiteUrl(
+            i18n.resolvedLanguage ?? i18n.language,
+            "docs/connectors/remote-access#vnc",
+          )}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-sm font-medium underline underline-offset-4"
+        >
+          {t(($) => {
+            return $.remoteDesktop.setupGuide;
+          })}
+        </a>
+      )}
       {phase !== "connecting" && (
         <Button variant="outline" size="sm" onClick={retry}>
           {t(($) => {
