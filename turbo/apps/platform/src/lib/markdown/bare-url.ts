@@ -19,24 +19,56 @@ const URI_STRUCTURAL_DELIMITER = /^[/?=&#+:([{_-]$/u;
 const TYPOGRAPHIC_DELIMITER =
   /^[\p{Pd}\p{Pe}\p{Pf}\p{Pi}\p{Po}\p{Ps}\p{Sm}\p{So}]$/u;
 const EMBEDDING_DELIMITER = /^[-./\\_*;~=&%+@#?[\]]$/u;
-const PRECEDING_GRAPHEME_BASE = /([\s\S])[\p{M}\p{Sk}]*$/u;
+const COMBINING_OR_MODIFIER = /^[\p{M}\p{Sk}]$/u;
 const TRAILING_EMOJI_SEQUENCE =
   /(?:[#*0-9]\uFE0F?\u20E3|\u{1F3F4}[\u{E0061}-\u{E007A}]+\u{E007F})$/u;
 const EXCLUDED_BODY_DELIMITERS: ReadonlySet<string> = new Set(
   "<>\"'`（）【】《》「」『』〈〉〔〕［］｛｝“”‘’，。；：！？、…—",
 );
-const TRAILING_HTML_ENTITY = /&[A-Za-z0-9]+;$/u;
+const TRAILING_HTML_ENTITY = /^&[A-Za-z0-9]+;$/u;
 const TRAILING_PUNCTUATION = /[?!.,:;*_~]$/u;
 const WWW_DOMAIN_LABEL = /^[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?$/u;
 const HOSTNAME_LABEL = /^[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?$/u;
 const HOSTNAME_FINAL_LABEL = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u;
 const PORT_SUFFIX = /^\d+$/u;
 
+function hasTrailingEmojiSequence(prefix: string): boolean {
+  return (
+    (prefix.endsWith("\u20E3") || prefix.endsWith("\u{E007F}")) &&
+    TRAILING_EMOJI_SEQUENCE.test(prefix)
+  );
+}
+
+function precedingGraphemeBase(prefix: string): string {
+  // Walk backwards from the end so long runs of combining marks stay linear
+  // instead of triggering regex backtracking across the full prefix.
+  let index = prefix.length;
+  while (index > 0) {
+    const low = prefix.charCodeAt(index - 1);
+    const start =
+      low >= 0xdc_00 &&
+      low <= 0xdf_ff &&
+      index >= 2 &&
+      prefix.charCodeAt(index - 2) >= 0xd8_00 &&
+      prefix.charCodeAt(index - 2) <= 0xdb_ff
+        ? index - 2
+        : index - 1;
+    const character = prefix.slice(start, index);
+    if (!COMBINING_OR_MODIFIER.test(character)) {
+      return character;
+    }
+    index = start;
+  }
+  return prefix === ""
+    ? ""
+    : prefix.slice(0, (prefix.codePointAt(0) ?? 0) > 0xff_ff ? 2 : 1);
+}
+
 function hasBareUrlLeadingBoundary(prefix: string): boolean {
-  if (prefix === "" || TRAILING_EMOJI_SEQUENCE.test(prefix)) {
+  if (prefix === "" || hasTrailingEmojiSequence(prefix)) {
     return true;
   }
-  const previousCodePoint = PRECEDING_GRAPHEME_BASE.exec(prefix)?.[1] ?? "";
+  const previousCodePoint = precedingGraphemeBase(prefix);
   if (
     previousCodePoint === "" ||
     /\s/u.test(previousCodePoint) ||
@@ -78,12 +110,15 @@ function precedingTokenText(tokens: readonly Token[]): string {
 function isExcludedBodyCharacter(
   character: string,
   codePoint: number,
+  nextCharacter: string | undefined,
 ): boolean {
   return (
     codePoint <= 0x1f ||
     codePoint === 0x7f ||
     /\s/u.test(character) ||
-    EXCLUDED_BODY_DELIMITERS.has(character)
+    EXCLUDED_BODY_DELIMITERS.has(character) ||
+    // Stop before Markdown footnote references like `https://example.com/doc[^1]`.
+    (character === "[" && nextCharacter === "^")
   );
 }
 
@@ -118,7 +153,7 @@ function scanBareUrlBody(source: string, prefixLength: number): string {
 
   for (const character of source.slice(prefixLength)) {
     const codePoint = character.codePointAt(0) ?? 0;
-    if (isExcludedBodyCharacter(character, codePoint)) {
+    if (isExcludedBodyCharacter(character, codePoint, source[end + 1])) {
       break;
     }
     const openDepth = bracketDepth.get(character);
@@ -158,10 +193,15 @@ function trimTrailingPunctuation(
   let previous = "";
   while (trimmed !== previous) {
     previous = trimmed;
-    const entity = TRAILING_HTML_ENTITY.exec(trimmed);
-    if (entity) {
-      trimmed = trimmed.slice(0, trimmed.length - entity[0].length);
-      continue;
+    if (trimmed.endsWith(";")) {
+      const ampersand = trimmed.lastIndexOf("&");
+      if (
+        ampersand !== -1 &&
+        TRAILING_HTML_ENTITY.test(trimmed.slice(ampersand))
+      ) {
+        trimmed = trimmed.slice(0, ampersand);
+        continue;
+      }
     }
     if (TRAILING_PUNCTUATION.test(trimmed)) {
       if (
