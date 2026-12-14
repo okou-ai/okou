@@ -630,7 +630,7 @@ use 200ms (Short4) with standard easing. Fade the viewer in over its stationary
 source while scaling from 98% to 100% about the center. On ordinary dismissal,
 reverse the same treatment over the restored source. Preserve the existing
 predictive Back treatment when a gesture owns the transition. Show the
-destination directly if its source pixels are unavailable.
+destination directly if its source is unavailable.
 
 Apply these transitions to draw layers and settle directly on resize or at zero
 animation scale. Use immediate switching between wide detail peers. Fading a
@@ -640,9 +640,8 @@ pane's pixels can obscure the newly selected destination.
 ### Adaptive panel transitions
 
 Within a `SettingsSheet`, a child level and its parent use
-`WorkspacePageMotion.Compact`. Supply the actual hierarchy as
-`navigationDepth`. A depth increase pushes the source 20dp toward start and
-brings the destination in from 20dp toward end. A depth decrease reverses
+`WorkspacePageMotion.Compact`. Supply the actual hierarchy as `pageDepth`. A
+depth increase pushes the source 20dp toward start and brings the destination in from 20dp toward end. A depth decrease reverses
 those directions. At 1×, run the horizontal shared-axis transition over
 200ms (Short4) with standard translation easing `(0.2, 0, 0, 1)`, 72ms of
 accelerating fade-out, and 128ms of decelerating fade-in. Mirror in RTL and
@@ -662,15 +661,16 @@ controls reachable, replace the header and body in place.
 
 On Android 14 and later, a system Back gesture from a Chat Options or batch
 mail review child moves the body up to 20dp toward the logical end and fades
-it from 100% to 55% opacity using standard easing. Clip the motion and the
-retained parent preview to the body viewport. Fill missing preview pixels
-with the panel surface. Keep the panel frame, title and pinned footer steady
+it from 100% to 55% opacity using standard easing over the live parent. Clip
+both layers to the body viewport, fill the moving child with the panel
+surface, and disable input, keyboard focus, and accessibility on the parent
+until Back completes. Keep the panel frame, title and pinned footer steady
 during the drag. Fade the Back icon in its fixed slot when the parent has no
 Back icon, and keep full-screen Back visible. Cancellation restores the
-current body and icon from the dragged position. On release, reveal the live
-parent and finish the compact pop from the same position and opacity over
-120–200ms, proportional to the remaining distance. A scrolling header and
-zero animation scale settle directly.
+current body and icon from the dragged position. On release, hand ownership
+to the live parent and finish the compact pop from the same position and
+opacity over 120–200ms, proportional to the remaining distance. A scrolling
+header and zero animation scale settle directly.
 
 Replace same-level states or substeps in place without horizontal
 translation. This includes changes between equal depths and panels with a

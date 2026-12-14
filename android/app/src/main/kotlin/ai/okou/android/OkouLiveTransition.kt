@@ -180,7 +180,7 @@ private val LayerHitTarget = Modifier.pointerInput(Unit) {}
 
 // Compose tracks a shared hit as one path. Removing the exit's hit surface mid-press
 // would cancel the gesture on the destination too. Keep only the surface until release.
-private data class ShareLayerHits(val onPressedChange: (Boolean) -> Unit) :
+internal data class ShareLayerHits(val onPressedChange: (Boolean) -> Unit) :
     ModifierNodeElement<ShareLayerHitsNode>() {
     override fun create() = ShareLayerHitsNode(onPressedChange)
 
@@ -193,7 +193,7 @@ private data class ShareLayerHits(val onPressedChange: (Boolean) -> Unit) :
     }
 }
 
-private class ShareLayerHitsNode(var onPressedChange: (Boolean) -> Unit) :
+internal class ShareLayerHitsNode(var onPressedChange: (Boolean) -> Unit) :
     Modifier.Node(), PointerInputModifierNode {
     override fun sharePointerInputWithSiblings() = true
 
@@ -214,7 +214,7 @@ private class ShareLayerHitsNode(var onPressedChange: (Boolean) -> Unit) :
 }
 
 @Composable
-private fun LiveTransitionLayer(
+internal fun LiveTransitionLayer(
     active: Boolean,
     maxLifecycle: Lifecycle.State,
     modifier: Modifier,

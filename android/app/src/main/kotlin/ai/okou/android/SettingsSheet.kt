@@ -50,6 +50,7 @@ import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -62,6 +63,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
@@ -78,11 +80,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
-import kotlin.math.roundToInt
+import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.launch
 
 internal val SettingsSheetSidePadding = 16.dp
@@ -106,10 +108,8 @@ internal data class SettingsSheetFeedback(
     val manageTimeout: Boolean = true,
 )
 
-// An opted-in root records a preview for its children even though it has no parent.
-internal data class SettingsSheetBackPreview(val parentContentKey: Any? = null)
-
-private data class SettingsSheetPage(
+private data class SettingsSheetPage<P : Any>(
+    val page: P,
     val key: Any,
     val depth: Int,
     val title: String,
@@ -132,7 +132,6 @@ private val LocalSettingsSheetSnackbarClearance = compositionLocalOf { 0.dp }
 internal fun currentSettingsSheetSnackbarClearance(): Dp =
     LocalSettingsSheetSnackbarClearance.current
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SettingsSheet(
     title: String,
@@ -160,12 +159,83 @@ internal fun SettingsSheet(
     confirmDismiss: (() -> Boolean)? = null,
     feedback: SettingsSheetFeedback? = null,
     alwaysFullScreen: Boolean = false,
-    navigationDepth: Int? = null,
     secure: Boolean = false,
-    backPreview: SettingsSheetBackPreview? = null,
     contentHandlesHorizontalPadding: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    SettingsSheet(
+        page = contentKey,
+        pageDepth = { null },
+        title = title,
+        onDismiss = onDismiss,
+        modifier = modifier,
+        actions = actions,
+        pinActions = pinActions,
+        titleMaxLines = titleMaxLines,
+        progress = progress,
+        actionSpacing = actionSpacing,
+        pageScroll = { scroll },
+        pageRetainedScroll = { retainedScroll },
+        animateSize = animateSize,
+        pageCenterCompactContent = { centerCompactContent },
+        dismissible = dismissible,
+        fullScreenInShortWindow = fullScreenInShortWindow,
+        keyboardReadingBody = keyboardReadingBody,
+        compactActionHeight = compactActionHeight,
+        actionStatusHeight = actionStatusHeight,
+        showBack = showBack,
+        onBack = onBack,
+        backFocus = backFocus,
+        titleFocus = titleFocus,
+        confirmDismiss = confirmDismiss,
+        feedback = feedback,
+        alwaysFullScreen = alwaysFullScreen,
+        secure = secure,
+        contentHandlesHorizontalPadding = contentHandlesHorizontalPadding,
+    ) {
+        content()
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun <P : Any> SettingsSheet(
+    page: P,
+    pageDepth: (P) -> Int?,
+    title: String,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    pageKey: (P) -> Any = { it },
+    backParent: P? = null,
+    actions: (@Composable () -> Unit)? = null,
+    pinActions: Boolean = false,
+    titleMaxLines: Int = Int.MAX_VALUE,
+    progress: (@Composable () -> Unit)? = null,
+    actionSpacing: Dp = 8.dp,
+    pageScroll: (P) -> SettingsSheetScroll = { SettingsSheetScroll.Body },
+    pageRetainedScroll: (P) -> ScrollState? = { null },
+    animateSize: Boolean = false,
+    pageCenterCompactContent: (P) -> Boolean = { false },
+    dismissible: Boolean = true,
+    fullScreenInShortWindow: Boolean = true,
+    keyboardReadingBody: Boolean = false,
+    compactActionHeight: ((width: Dp) -> Dp)? = null,
+    actionStatusHeight: Dp = 0.dp,
+    showBack: Boolean = false,
+    onBack: (() -> Unit)? = null,
+    backFocus: FocusRequester? = null,
+    titleFocus: FocusRequester? = null,
+    confirmDismiss: (() -> Boolean)? = null,
+    feedback: SettingsSheetFeedback? = null,
+    alwaysFullScreen: Boolean = false,
+    secure: Boolean = false,
+    contentHandlesHorizontalPadding: Boolean = false,
+    content: @Composable ColumnScope.(P) -> Unit,
+) {
+    val contentKey = pageKey(page)
+    val navigationDepth = pageDepth(page)
+    val scroll = pageScroll(page)
+    val retainedScroll = pageRetainedScroll(page)
     val window = currentWindowSizeDp()
     val compactHeight = isShortWindowHeight(window.height)
     val fullScreen = alwaysFullScreen || compactHeight && fullScreenInShortWindow
@@ -198,13 +268,13 @@ internal fun SettingsSheet(
         else Modifier
     val titleStyle = MaterialTheme.typography.titleLarge
     val backPageKey =
-        if (separateBody && backPreview != null && navigationDepth != null)
-            contentKey to navigationDepth
-        else null
+        if (separateBody && navigationDepth != null) contentKey to navigationDepth else null
     val backParentKey =
-        if (navigationDepth != null && navigationDepth > 0)
-            backPreview?.parentContentKey?.let { it to (navigationDepth - 1) }
-        else null
+        if (navigationDepth != null && navigationDepth > 0 && backParent != null) {
+            pageDepth(backParent)
+                ?.takeIf { it < navigationDepth }
+                ?.let { pageKey(backParent) to it }
+        } else null
     SettingsModal(
         onDismiss,
         dismissible = dismissible,
@@ -230,7 +300,7 @@ internal fun SettingsSheet(
             @Composable
             (
                 compactBottomPadding: Dp,
-                pageFrame: WorkspacePageFrame<SettingsSheetPage>?,
+                pageFrame: WorkspacePageFrame<SettingsSheetPage<P>>?,
                 backGesture: WorkspacePredictiveBackState?,
             ) -> Unit =
             { compactBottomPadding, pageFrame, backGesture ->
@@ -358,6 +428,7 @@ internal fun SettingsSheet(
                     if (navigationDepth != null) {
                         rememberWorkspacePageFrame(
                             SettingsSheetPage(
+                                page,
                                 contentKey,
                                 navigationDepth,
                                 title,
@@ -412,15 +483,21 @@ internal fun SettingsSheet(
                             else Modifier.weight(1f, fill = fullScreen).fillMaxWidth()
                         SettingsSheetBodyViewport(
                             modifier = body,
-                            contentKey = contentKey,
+                            page = page,
+                            pageKey = pageKey,
+                            pageDepth = pageDepth,
+                            backParent = backParent,
                             feedback = panelFeedback,
                             outsideAnchor = snackbarBodyBottom,
-                            scroll = if (scrollHeader) SettingsSheetScroll.None else scroll,
-                            retainedScroll = unpagedScroll ?: retainedScroll,
+                            scrollHeader = scrollHeader,
+                            pageScroll = pageScroll,
+                            pageRetainedScroll = { entry ->
+                                unpagedScroll ?: pageRetainedScroll(entry)
+                            },
                             keyboardReadingBody = keyboardReadingBody,
                             centered = centered,
                             fullScreen = fullScreen,
-                            centerCompactContent = centerCompactContent,
+                            pageCenterCompactContent = pageCenterCompactContent,
                             scrollTogether = scrollActions,
                             scrolledActions = actions.takeIf { scrollBodyActions },
                             actionGap = actionGap,
@@ -508,8 +585,9 @@ internal fun SettingsSheet(
                                 Modifier.fillMaxWidth()
                                     .trackSettingsSheetBodyBottom(snackbarBodyBottom),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
-                                content = content,
-                            )
+                            ) {
+                                content(page)
+                            }
                             if (actions != null) {
                                 val anchor =
                                     if (panelSnackbar == null) Modifier
@@ -559,8 +637,8 @@ internal fun SettingsSheet(
 }
 
 @Composable
-private fun PagedSettingsSheetHeader(
-    frame: WorkspacePageFrame<SettingsSheetPage>,
+private fun <P : Any> PagedSettingsSheetHeader(
+    frame: WorkspacePageFrame<SettingsSheetPage<P>>,
     backGesture: WorkspacePredictiveBackState?,
     onBack: () -> Unit,
     backEnabled: Boolean,
@@ -726,35 +804,60 @@ private fun Modifier.settingsSheetBodyScroll(
         else -> verticalScroll(scroll)
     }
 
+private fun Modifier.inactiveVerticalScrollOffset(scroll: ScrollState): Modifier =
+    clipToBounds().layout { measurable, constraints ->
+        val placeable =
+            measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+        val height = constraints.constrainHeight(placeable.height)
+        layout(placeable.width, height) { placeable.placeRelative(0, -scroll.value) }
+    }
+
 @Composable
-private fun SettingsSheetBodyViewport(
+private fun <P : Any> SettingsSheetBodyViewport(
     modifier: Modifier,
-    contentKey: Any,
+    page: P,
+    pageKey: (P) -> Any,
+    pageDepth: (P) -> Int?,
+    backParent: P?,
     feedback: SettingsSheetFeedback?,
     outsideAnchor: MutableState<Int?>?,
-    scroll: SettingsSheetScroll,
-    retainedScroll: ScrollState?,
+    scrollHeader: Boolean,
+    pageScroll: (P) -> SettingsSheetScroll,
+    pageRetainedScroll: (P) -> ScrollState?,
     keyboardReadingBody: Boolean,
     centered: Boolean,
     fullScreen: Boolean,
-    centerCompactContent: Boolean,
+    pageCenterCompactContent: (P) -> Boolean,
     scrollTogether: Boolean,
     scrolledActions: (@Composable () -> Unit)?,
     actionGap: Dp,
-    pageFrame: WorkspacePageFrame<SettingsSheetPage>?,
+    pageFrame: WorkspacePageFrame<SettingsSheetPage<P>>?,
     backGesture: WorkspacePredictiveBackState?,
     surfaceColor: Color,
-    content: @Composable ColumnScope.() -> Unit,
+    content: @Composable ColumnScope.(P) -> Unit,
 ) {
     val lastMeasuredNotice =
         if (pageFrame == null) null
         else remember(pageFrame.viewport, LocalDensity.current) { SheetNoticeCache() }
-    val render: @Composable (Modifier) -> Unit = { viewport ->
-        val pageScroll =
-            if (scroll == SettingsSheetScroll.None) null
-            else retainedScroll ?: rememberScrollState()
-        val bodyScroll = Modifier.settingsSheetBodyScroll(pageScroll, keyboardReadingBody, centered)
-        if (scrolledActions != null) {
+    val render: @Composable (P, Boolean, Modifier) -> Unit = { entryPage, active, viewport ->
+        val entryKey = pageKey(entryPage)
+        val entryScroll = if (scrollHeader) SettingsSheetScroll.None else pageScroll(entryPage)
+        val scrollState =
+            if (entryScroll == SettingsSheetScroll.None) null
+            else pageRetainedScroll(entryPage) ?: rememberScrollState()
+        val bodyScroll =
+            when {
+                scrollState == null -> Modifier
+                active ->
+                    Modifier.settingsSheetBodyScroll(scrollState, keyboardReadingBody, centered)
+                else -> Modifier.inactiveVerticalScrollOffset(scrollState)
+            }
+        val activeFeedback = feedback.takeIf { active }
+        val activeOutsideAnchor = outsideAnchor.takeIf { active }
+        val activeLastNotice = lastMeasuredNotice.takeIf { active }
+        val activeScrolledActions = scrolledActions.takeIf { active }
+        val entryCenterCompact = pageCenterCompactContent(entryPage)
+        if (activeScrolledActions != null) {
             Column(
                 viewport
                     .then(if (fullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
@@ -762,113 +865,153 @@ private fun SettingsSheetBodyViewport(
                 verticalArrangement = Arrangement.spacedBy(actionGap),
             ) {
                 BoxWithConstraints(
-                    Modifier.fillMaxWidth().trackSettingsSheetBodyBottom(outsideAnchor),
+                    Modifier.fillMaxWidth().trackSettingsSheetBodyBottom(activeOutsideAnchor),
                     propagateMinConstraints = true,
                 ) {
                     SettingsSheetFeedbackBody(
-                        contentKey = contentKey,
-                        feedback = feedback,
+                        contentKey = entryKey,
+                        feedback = activeFeedback,
                         modifier = Modifier,
                         availableWidth = maxWidth,
                         availableHeight = maxHeight,
                         fullScreen = fullScreen,
-                        centerCompactContent = centerCompactContent,
+                        centerCompactContent = entryCenterCompact,
                         scrollTogether = true,
-                        lastMeasuredNotice = lastMeasuredNotice,
-                        content = content,
+                        lastMeasuredNotice = activeLastNotice,
+                        content = { content(entryPage) },
                     )
                 }
-                scrolledActions()
+                activeScrolledActions()
             }
         } else {
             BoxWithConstraints(
-                viewport.trackSettingsSheetBodyBottom(outsideAnchor),
+                viewport.trackSettingsSheetBodyBottom(activeOutsideAnchor),
                 propagateMinConstraints = true,
             ) {
                 SettingsSheetFeedbackBody(
-                    contentKey = contentKey,
-                    feedback = feedback,
+                    contentKey = entryKey,
+                    feedback = activeFeedback,
                     modifier = bodyScroll,
                     availableWidth = maxWidth,
                     availableHeight = maxHeight,
                     fullScreen = fullScreen,
-                    centerCompactContent = centerCompactContent,
+                    centerCompactContent = entryCenterCompact,
                     scrollTogether = scrollTogether,
-                    lastMeasuredNotice = lastMeasuredNotice,
-                    content = content,
+                    lastMeasuredNotice = activeLastNotice,
+                    content = { content(entryPage) },
                 )
             }
         }
     }
-    if (pageFrame == null) render(modifier)
-    else SettingsSheetPageBody(modifier, pageFrame, backGesture, surfaceColor, render)
+    if (pageFrame == null) render(page, true, modifier)
+    else
+        SettingsSheetPageBody(
+            modifier = modifier,
+            frame = pageFrame,
+            gesture = backGesture,
+            backParent = backParent,
+            pageKey = pageKey,
+            pageDepth = pageDepth,
+            surfaceColor = surfaceColor,
+            content = { entryPage, active -> render(entryPage, active, Modifier.fillMaxWidth()) },
+        )
 }
 
 @Composable
-private fun SettingsSheetPageBody(
+private fun <P : Any> SettingsSheetPageBody(
     modifier: Modifier,
-    frame: WorkspacePageFrame<SettingsSheetPage>,
+    frame: WorkspacePageFrame<SettingsSheetPage<P>>,
     gesture: WorkspacePredictiveBackState?,
+    backParent: P?,
+    pageKey: (P) -> Any,
+    pageDepth: (P) -> Int?,
     surfaceColor: Color,
-    content: @Composable (Modifier) -> Unit,
+    content: @Composable (P, Boolean) -> Unit,
 ) {
     val target = frame.target
-    val outgoing = frame.outgoing
-    val snapshots =
-        rememberWorkspaceSnapshots(
-            target.key to target.depth,
-            outgoing?.let { it.key to it.depth },
-            enabled = !target.scrollHeader,
-            viewport = frame.viewport,
-            retainBackPreviews = gesture != null,
-            direction = frame.direction,
-            underlayKey = gesture?.previousKey,
-        )
-    val underlay = snapshots.underlay
-    val preview =
-        if (gesture == null || underlay == null) Modifier
-        else
-            Modifier.drawBehind {
-                // Parent and child can have different heights. A width change invalidates
-                // the recording, while the viewport clips any excess height.
-                if (
-                    gesture.progress() > 0f &&
-                        underlay.recordedSize.width == size.width.roundToInt()
-                ) {
-                    underlay.draw(this, usePreview = true)
+    val targetId = target.key to target.depth
+    val underlay =
+        backParent
+            ?.let { parent ->
+                pageDepth(parent)
+                    ?.takeIf { it < target.depth }
+                    ?.let { depth ->
+                        (pageKey(parent) to depth) to parent
+                    }
+            }
+            ?.takeIf { (parentId, _) -> parentId == gesture?.previousKey && parentId != targetId }
+    val outgoing = frame.outgoing?.takeIf { underlay == null && (it.key to it.depth) != targetId }
+    val segment = frame.segment
+    val release = segment?.predictiveCommit
+    val exitOnTop = release != null
+    var heldExitKey by remember(targetId) { mutableStateOf<Any?>(null) }
+    val otherId = underlay?.first ?: outgoing?.let { it.key to it.depth } ?: heldExitKey
+    val otherPage = underlay?.second ?: outgoing?.page
+    Layout(
+        content = {
+            for (entryKey in listOfNotNull(otherId, targetId)) {
+                key(entryKey) {
+                    val active = entryKey == targetId
+                    val entryPage = if (active) target.page else otherPage
+                    val layer =
+                        when {
+                            otherPage == null -> Modifier
+                            active && underlay != null && gesture != null ->
+                                Modifier.zIndex(1f)
+                                    .settingsSheetBackLayer(gesture.progress)
+                                    .drawBehind {
+                                        if (gesture.progress() > 0f) drawRect(surfaceColor)
+                                    }
+                            active ->
+                                Modifier.zIndex(if (exitOnTop) 0f else 1f)
+                                    .workspacePageLayer(frame, target)
+                            underlay != null ->
+                                Modifier.zIndex(0f).drawWithContent {
+                                    if (gesture != null && gesture.progress() > 0f) drawContent()
+                                }
+                            release != null ->
+                                Modifier.zIndex(1f)
+                                    .settingsSheetBackLayer({ release.startProgress }) {
+                                        segment.progress.value
+                                    }
+                                    .drawBehind { drawRect(surfaceColor) }
+                            outgoing != null ->
+                                Modifier.zIndex(0f).workspacePageLayer(frame, outgoing)
+                            else -> Modifier
+                        }
+                    val input =
+                        if (!active && (exitOnTop || entryPage == null)) {
+                            ShareLayerHits { pressed ->
+                                heldExitKey = if (pressed) entryKey else null
+                            }
+                        } else Modifier
+                    val maxLifecycle =
+                        when {
+                            active -> Lifecycle.State.RESUMED
+                            underlay != null -> Lifecycle.State.STARTED
+                            else -> Lifecycle.State.CREATED
+                        }
+                    LiveTransitionLayer(
+                        active = active,
+                        maxLifecycle = maxLifecycle,
+                        modifier = layer.then(input),
+                        content =
+                            entryPage?.let { entry -> @Composable { content(entry, active) } },
+                    )
                 }
             }
-    Box(modifier.clipToBounds().then(preview)) {
-        val outgoingSnapshot = snapshots.outgoing
-        if (outgoing != null && outgoingSnapshot != null) {
-            val segment = frame.segment
-            val release = segment?.predictiveCommit
-            val exit =
-                if (release != null) {
-                    Modifier.zIndex(1f).settingsSheetBackLayer({ release.startProgress }) {
-                        segment.progress.value
-                    }
-                } else Modifier.workspacePageLayer(frame, outgoing)
-            Box(
-                Modifier.matchParentSize().then(exit).drawBehind {
-                    if (release != null) {
-                        drawRect(surfaceColor, size = outgoingSnapshot.recordedSize.toSize())
-                    }
-                    outgoingSnapshot.draw(
-                        this,
-                        usePreview = release != null && outgoingSnapshot.hasBackPreview,
-                    )
-                },
-            )
-        }
-        key(target.key, target.depth) {
-            val layer =
-                if (gesture?.previousKey != null) {
-                    Modifier.settingsSheetBackLayer(gesture.progress).drawBehind {
-                        if (gesture.progress() > 0f) drawRect(surfaceColor)
-                    }
-                } else Modifier.workspacePageLayer(frame, target)
-            content(Modifier.fillMaxWidth().then(layer).then(snapshots.recordModifier))
+        },
+        modifier = if (otherPage != null) modifier.clipToBounds() else modifier,
+    ) { measurables, constraints ->
+        // Keep live layers in one keyed pass; only the active layer determines body height.
+        val active = measurables.last().measure(constraints)
+        val inactive =
+            if (measurables.size > 1) {
+                measurables[0].measure(Constraints.fixed(active.width, active.height))
+            } else null
+        layout(active.width, active.height) {
+            inactive?.placeRelative(0, 0)
+            active.placeRelative(0, 0)
         }
     }
 }
