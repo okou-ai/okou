@@ -276,10 +276,14 @@ class NativeUpdateTest {
                         "Expected settled unclipped Settings update control $label"
                     }
                 }
+                assertTrue(
+                    "Expected chat list to close before revealing $label",
+                    device.wait(Until.gone(chatListRegion(app)), 10_000),
+                )
                 checkNotNull(find(settingsSelector)) {
                     "Expected scrollable Settings container before revealing $label"
                 }
-                if (device.wait(ready, 600) != null) return settleMeasurement()
+                if (ready.apply(device) != null) return settleMeasurement()
                 var searchDirection = Direction.DOWN
                 var lastBounds: Rect? = null
                 var lastViewport: Rect? = null
@@ -306,6 +310,7 @@ class NativeUpdateTest {
                             if (device.wait(ready, 600) != null) return settleMeasurement()
                             return@repeat
                         }
+                        var scrolled = false
                         try {
                             check(automation.clearCache())
                             val settings = device.findObject(settingsSelector) ?: return@repeat
@@ -314,13 +319,18 @@ class NativeUpdateTest {
                             val canMove =
                                 if (nudge == Direction.DOWN) lastCanScrollForward
                                 else lastCanScrollBackward
-                            if (canMove) settings.scroll(nudge, 0.4f)
+                            if (canMove) {
+                                settings.scroll(nudge, 0.4f)
+                                scrolled = true
+                            }
                         } catch (_: StaleObjectException) {
                             // Retry with a fresh Settings container snapshot.
                         }
-                        if (device.wait(ready, 600) != null) return settleMeasurement()
+                        val found = if (scrolled) ready.apply(device) else device.wait(ready, 600)
+                        if (found != null) return settleMeasurement()
                         return@repeat
                     }
+                    var scrolled = false
                     try {
                         check(automation.clearCache())
                         val settings = device.findObject(settingsSelector) ?: return@repeat
@@ -339,11 +349,15 @@ class NativeUpdateTest {
                                     Direction.UP
                                 else -> null
                             }
-                        if (direction != null) settings.scroll(direction, 0.75f)
+                        if (direction != null) {
+                            settings.scroll(direction, 0.75f)
+                            scrolled = true
+                        }
                     } catch (_: StaleObjectException) {
                         // Retry with a fresh Settings container snapshot.
                     }
-                    if (device.wait(ready, 600) != null) return settleMeasurement()
+                    val found = if (scrolled) ready.apply(device) else device.wait(ready, 600)
+                    if (found != null) return settleMeasurement()
                 }
                 error(
                     "Expected fully visible Settings update control $label " +
