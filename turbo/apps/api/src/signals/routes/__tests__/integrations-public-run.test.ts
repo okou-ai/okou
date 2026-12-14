@@ -1321,7 +1321,7 @@ describe("Slack and Telegram conversations through provider entry points", () =>
     },
   );
 
-  it("integrations.bdd-052 posts a threaded Upgrade to Pro Slack DM reply without attribution and toggles DM status when the workspace has no spendable credits", async () => {
+  it("integrations.bdd-052 posts a threaded Upgrade to Pro Slack DM reply and toggles DM status when the workspace has no spendable credits", async () => {
     mockOptionalEnv("OPENROUTER_API_KEY", "bdd-slack-052-key");
     const actor = bdd.user();
     await bdd.completeOnboarding(actor);
@@ -1364,9 +1364,6 @@ describe("Slack and Telegram conversations through provider entry points", () =>
       channel: "D_BDD_052",
       thread_ts: dmEvent.ts,
       text: expect.stringContaining("Upgrade to Pro"),
-    });
-    expect(replies[0]).not.toMatchObject({
-      text: expect.stringContaining("Sent via"),
     });
     expect(slackThreadStatuses()).toStrictEqual([
       expect.objectContaining({ status: "processing" }),

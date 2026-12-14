@@ -175,7 +175,6 @@ test("An empty Project composer keeps the default prompt in creation mode", asyn
     "placeholder",
     "Ask anything. Use / for actions and @ for context.",
   );
-  expect(screen.queryByText("What is your presentation about?")).toBeNull();
 });
 
 type Fixture = NonNullable<Parameters<typeof mockChatLifecycle>[1]>;

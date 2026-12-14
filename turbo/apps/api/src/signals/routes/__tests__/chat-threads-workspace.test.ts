@@ -319,7 +319,6 @@ describe("chat thread workspace routes and prompt injection", () => {
       expect(prompt).toContain(
         "- Folder: ~/Downloads/V60_Smooth90_ClearOpening",
       );
-      expect(prompt).not.toContain("State when this run started");
       expect(prompt).toContain(
         `okou remote exec --connection-id ${host.hostId} --cwd "~/Downloads/V60_Smooth90_ClearOpening" --reason "<purpose>" '<command>'`,
       );

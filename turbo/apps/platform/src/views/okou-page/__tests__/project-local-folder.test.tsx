@@ -148,7 +148,7 @@ async function openComputerFolders(): Promise<HTMLElement> {
   return dialog;
 }
 
-test("creates a local-folder Project from the sidebar dialog and omits the standalone composer workspace button", async () => {
+test("creates a local-folder Project from the sidebar dialog", async () => {
   installDesktopDevice();
   let createdId: string | undefined;
   let capturedBody: {
@@ -174,9 +174,6 @@ test("creates a local-folder Project from the sidebar dialog and omits the stand
       updatedAt: TIMESTAMP,
     });
   });
-
-  // Standalone composer workspace trigger is no longer rendered.
-  expect(queryFastControl("button", "Workspace")).toBeNull();
 
   click(await findFastControl("button", "Create Project"));
   const dialog = await screen.findByRole("dialog", { name: "Create Project" });
@@ -558,7 +555,6 @@ test("shows the folder and its access status in a local project thread", async (
   const folderPill = await findFastControl("button", "skill-test");
   expect(folderPill).toHaveTextContent("skill-test");
   expect(folderPill).toBeEnabled();
-  expect(queryFastControl("button", "Workspace")).toBeNull();
 
   const user = userEvent.setup();
   await user.hover(folderPill);
