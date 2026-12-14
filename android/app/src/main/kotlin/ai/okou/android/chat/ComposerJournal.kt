@@ -336,8 +336,9 @@ internal constructor(
     internal fun draftModel(target: ComposerTarget) =
         when {
             target.fork != null -> entry(target).forkModel
-            target.threadId == null && entry(target).createdThreadId != null ->
-                entry(target).createdModel
+            target.threadId == null &&
+                target.suggestionId == null &&
+                entry(target).createdThreadId != null -> entry(target).createdModel
             else -> journal?.newChatModel
         }
 

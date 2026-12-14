@@ -21,9 +21,9 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -52,7 +52,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -129,6 +128,16 @@ internal class ChatTitleMotionTest {
                 start,
                 compose.onNodeWithText("Release notes").getUnclippedBoundsInRoot().left,
             )
+
+            compose.runOnIdle { title.value = "Draft title" }
+            compose.mainClock.advanceTimeByFrame()
+            compose.mainClock.advanceTimeBy(48)
+            compose.runOnIdle { title.value = "Release notes" }
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithText("Draft title").assertDoesNotExist()
+            compose.onNodeWithText("Release notes").assertIsDisplayed()
+            compose.mainClock.advanceTimeBy(300)
+            assertTrue(settled.samePixelsAs(pixels("bar")))
 
             compose.runOnIdle {
                 scale.floatValue = 0f
@@ -265,18 +274,24 @@ internal class ChatTitleMotionTest {
     fun shareChromeKeepsChildMountedWhenConversationBecomesEligible() {
         val conversationId = mutableStateOf<String?>(null)
         val slotKey = mutableStateOf("slot-1")
+        val sharing = mutableStateOf(false)
         var activeToken: Any? = null
         compose.setContent {
             OkouTheme(false) {
-                ConversationShareChrome(
-                    conversationId = conversationId.value,
-                    sharing = false,
-                    alignment = Alignment.TopStart,
-                    transitionKey = slotKey.value,
-                ) {
-                    val token = remember { Any() }
-                    SideEffect { activeToken = token }
-                    Text("Header")
+                Box(Modifier.size(240.dp, 64.dp).background(Color.White).testTag("chrome")) {
+                    ConversationShareChrome(
+                        conversationId = conversationId.value,
+                        sharing = sharing.value,
+                        alignment = Alignment.TopStart,
+                        transitionKey = slotKey.value,
+                    ) { active ->
+                        val token = remember { Any() }
+                        if (!active) SideEffect { activeToken = token }
+                        Box(
+                            Modifier.size(240.dp, 64.dp)
+                                .background(if (active) Color.Blue else Color.Red),
+                        )
+                    }
                 }
             }
         }
@@ -285,12 +300,26 @@ internal class ChatTitleMotionTest {
         val afterPromotion = checkNotNull(compose.runOnIdle { activeToken })
         assertSame(beforePromotion, afterPromotion)
 
-        compose.runOnIdle {
-            slotKey.value = "slot-2"
-            conversationId.value = "22222222-2222-4222-8222-222222222222"
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle { sharing.value = true }
+            compose.mainClock.advanceTimeByFrame()
+            compose.mainClock.advanceTimeBy(48)
+            val midShare = pixels("chrome")
+            val midPixel = midShare[midShare.width / 2, midShare.height / 2]
+            assertTrue(midPixel.blue in 0.05f..0.95f)
+
+            compose.runOnIdle {
+                slotKey.value = "slot-2"
+                conversationId.value = "22222222-2222-4222-8222-222222222222"
+                sharing.value = false
+            }
+            compose.mainClock.advanceTimeByFrame()
+            val afterSwitch = pixels("chrome")
+            assertEquals(Color.Red, afterSwitch[afterSwitch.width / 2, afterSwitch.height / 2])
+        } finally {
+            compose.mainClock.autoAdvance = true
         }
-        val afterChatSwitch = checkNotNull(compose.runOnIdle { activeToken })
-        assertNotSame(afterPromotion, afterChatSwitch)
     }
 
     @Test

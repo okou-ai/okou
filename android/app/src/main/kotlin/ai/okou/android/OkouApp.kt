@@ -3192,12 +3192,12 @@ internal fun OkouApp(
             }
         }
     }
-    val workspaceDetailBar: @Composable () -> Unit = {
+    val workspaceDetailBar: @Composable (Any) -> Unit = { transitionKey ->
         ConversationShareChrome(
             shareChromeConversation,
             shareVisit != null,
             Alignment.TopStart,
-            transitionKey = mainDetailPage.key,
+            transitionKey = transitionKey,
         ) { sharing ->
             val visit = retainLivePageContent(shareVisit != null, shareVisit)
             val conversationTitle = useConversationTitleStyle(sharing)
@@ -3207,7 +3207,7 @@ internal fun OkouApp(
                     if (sharing) stringResource(R.string.conversation_share_title)
                     else detailTitle(target, thread),
                 titleTransitionKey =
-                    mainDetailPage.key.takeUnless { sharing || target == WorkspaceTarget.ForYou },
+                    transitionKey.takeUnless { sharing || target == WorkspaceTarget.ForYou },
                 titleActionModifier =
                     titleModel?.let { Modifier.chatModelSelector(it) { openModelDirectly = true } },
                 subtitle = { if (!sharing) ChatModelSubtitle(titleModel, projectSubtitle) },
@@ -4491,7 +4491,7 @@ internal fun OkouApp(
                             (page.target != WorkspaceTarget.List || wideWelcome) &&
                                 !(page.target == WorkspaceTarget.ForYou && compactForYouEditor)
                         ) {
-                            if (currentMain) workspaceDetailBar()
+                            if (currentMain) workspaceDetailBar(page.key)
                             else
                                 WorkspaceDetailTopBar(
                                     title = detailTitle(page.target, pageThread),

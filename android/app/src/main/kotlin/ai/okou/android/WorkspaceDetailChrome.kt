@@ -133,7 +133,9 @@ internal fun AnimatedTitleText(
         key(transitionKey, viewport) { updateTransition(text, label = "Chat title transition") }
     val driftPx = with(LocalDensity.current) { TitleTransitionDrift.roundToPx() }
     val container =
-        if (transition.currentState != transition.targetState) modifier.clipToBounds() else modifier
+        if (transition.isRunning || transition.currentState != transition.targetState)
+            modifier.clipToBounds()
+        else modifier
     transition.AnimatedContent(
         modifier = container,
         transitionSpec = {
