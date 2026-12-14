@@ -20,9 +20,64 @@
   ],
   "templates": [
     {
+      "slug": "beauty-riot",
+      "resourceId": "template:beauty-riot",
+      "storageId": "ce512599-0ccb-54f9-8c34-551baf497625"
+    },
+    {
+      "slug": "consumer-ember",
+      "resourceId": "template:consumer-ember",
+      "storageId": "383682e1-c556-5851-9132-fe97fab27ce5"
+    },
+    {
+      "slug": "creative-orbit",
+      "resourceId": "template:creative-orbit",
+      "storageId": "0e6753bd-e926-5ef9-92ef-490c036d1366"
+    },
+    {
+      "slug": "creator-signature",
+      "resourceId": "template:creator-signature",
+      "storageId": "338d7bb0-e613-5da2-8733-a5b0edb89d1d"
+    },
+    {
       "slug": "culture-stickerbomb",
       "resourceId": "template:culture-stickerbomb",
       "storageId": "1e705452-a7b9-5263-a911-b22745f28cc9"
+    },
+    {
+      "slug": "events-cobalt",
+      "resourceId": "template:events-cobalt",
+      "storageId": "b496b987-b29b-5dc0-b215-64f6ce924f2c"
+    },
+    {
+      "slug": "health-monochrome",
+      "resourceId": "template:health-monochrome",
+      "storageId": "3c4b0286-2ff8-541c-bbc4-3cee4ca10903"
+    },
+    {
+      "slug": "hotel-cumulus",
+      "resourceId": "template:hotel-cumulus",
+      "storageId": "03aedcda-66fb-503e-a7e0-9e574b017acf"
+    },
+    {
+      "slug": "hotel-daylight",
+      "resourceId": "template:hotel-daylight",
+      "storageId": "175a8e0a-9f2f-5cdc-ab50-df8d5307c21c"
+    },
+    {
+      "slug": "professional-halftone",
+      "resourceId": "template:professional-halftone",
+      "storageId": "4df9608c-a8d2-5e7e-b5f7-fe9f14ce6617"
+    },
+    {
+      "slug": "realestate-axon",
+      "resourceId": "template:realestate-axon",
+      "storageId": "be54a2ca-29dd-57d3-a1ab-4bc31d712282"
+    },
+    {
+      "slug": "restaurant-roundel",
+      "resourceId": "template:restaurant-roundel",
+      "storageId": "f9174a2d-48a2-5535-93c1-bca74a40f843"
     }
   ]
 }
