@@ -1,5 +1,4 @@
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
-import userEvent from "@testing-library/user-event";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import { chatListThread } from "./chat-list-test-helpers.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
@@ -208,7 +207,6 @@ test("an authorized desktop starts with input enabled and measures only fresh sc
 });
 
 test("opening the active desktop from the folder again preserves watch-only mode", async () => {
-  const user = userEvent.setup();
   const connectionId = crypto.randomUUID();
   const local = { ...project("Build"), connectionId, path: "/Users/dev/build" };
   const thread = chatListThread(903, "Build site", { projectId: local.id });
@@ -244,16 +242,15 @@ test("opening the active desktop from the folder again preserves watch-only mode
     threads: [thread],
     path: `/chats/${thread.id}`,
   });
-  const folder = await findFastControl("button", "build");
-  await user.click(folder);
-  await user.click(await screen.findByText("VNC"));
-  await user.click(await screen.findByLabelText("Remote input"));
+  click(await findFastControl("button", "build"));
+  click(await screen.findByText("VNC"));
+  click(await screen.findByLabelText("Remote input"));
   expect(screen.getByLabelText("Remote input")).toHaveAttribute(
     "aria-pressed",
     "false",
   );
-  await user.click(folder);
-  await user.click(await screen.findByText("VNC"));
+  click(await findFastControl("button", "build"));
+  click(await screen.findByText("VNC"));
   await expect(screen.findByLabelText("Remote input")).resolves.toHaveAttribute(
     "aria-pressed",
     "false",

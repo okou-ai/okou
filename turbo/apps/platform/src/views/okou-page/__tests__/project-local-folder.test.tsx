@@ -545,7 +545,6 @@ test("shows the folder and its access status in a local project thread", async (
 });
 
 test("a local folder opens the bound terminal and desktop and grants two hours of Mac access without changing the chat", async () => {
-  const user = userEvent.setup();
   const localProject = {
     ...project("Build"),
     connectionId: CONNECTION_ID,
@@ -617,17 +616,17 @@ test("a local folder opens the bound terminal and desktop and grants two hours o
     threads: [thread],
     path: `/chats/${thread.id}`,
   });
-  const folder = await findFastControl("button", "gfw");
-  await user.click(folder);
-  await screen.findByText("Build Mac");
-  await user.click(await screen.findByText("Agent access"));
-  await user.click(await screen.findByText("Allow 2h"));
-  await screen.findByText("2 hours");
-  await user.click(await screen.findByText("Terminal"));
+  click(await findFastControl("button", "gfw"));
+  const menu = within(await screen.findByRole("dialog"));
+  expect(menu.getByText("Build Mac")).toBeInTheDocument();
+  click(await menu.findByText("Agent access"));
+  click(await menu.findByText("Allow 2h"));
+  await menu.findByText("2 hours");
+  click(await menu.findByText("Terminal"));
   const terminal = await screen.findByRole("region", { name: "Terminal" });
   await within(terminal).findByText("Access denied.");
-  await user.click(folder);
-  await user.click(await screen.findByText("VNC"));
+  click(await findFastControl("button", "gfw"));
+  click(await screen.findByText("VNC"));
   const desktop = await screen.findByRole("region", { name: "Remote desktop" });
   await within(desktop).findByText(/Device unavailable/);
   expect(location.pathname).toBe(`/chats/${thread.id}`);
