@@ -1104,7 +1104,7 @@
       "reviewTitle": "確認併發變更",
       "scheduleChange": "安排變更",
       "scheduledChange": "將於{{date}}變更為{{quantity}}",
-      "scheduledReviewDescription": "你目前的併發名額在本帳單週期內依然有效；調低後的名額將從下次續訂日開始生效，期間不予退款，也不退還帳戶餘額。",
+      "scheduledReviewDescription": "本帳單週期內，你仍可使用目前的併發名額。調整將於下次續訂時生效。差額不予退還，也不會轉為帳戶餘額。",
       "slot_one": "{{value}} 個名額",
       "slot_other": "{{value}} 個名額",
       "slots": "名額",
@@ -2149,35 +2149,35 @@
           "checkin": {
             "amount": "+{{amount}} 積分",
             "confirm": "知道了",
-            "description": "積分用來支付真正的工作：每一次執行、每一份成果、每一個按時間執行的工作流。",
+            "description": "執行任務、產生內容和定時執行工作流都會消耗積分。",
             "pendingDescription": "簽到已記錄。符合獎勵條件的積分通常會在 10 分鐘內到帳。",
             "title": "今日已簽到"
           },
           "connector": {
             "confirm": "瀏覽全部連接器",
             "connected": "已連線",
-            "description": "選一個，{{assistantName}} 就能在裡面開始工作。",
+            "description": "連接後，{{assistantName}} 就能在你授權的範圍內查詢資料、處理任務。",
             "notConnected": "未連線",
             "pickerFailed": "無法載入連接器。",
             "pickerLoading": "正在載入連接器…",
-            "title": "{{assistantName}} 直接在你常用的工具裡工作"
+            "title": "連接你常用的工具"
           },
           "invite": {
             "confirm": "邀請同事",
-            "description": "把同事邀請到這個工作區。",
-            "note": "你搭好一次的東西，不再只屬於你自己。上午剛加入的同事，下午就能直接跑起來，不用再問你怎麼用。",
-            "title": "一人搭建，全團隊都能用"
+            "description": "邀請同事加入這個工作區。",
+            "note": "同事可以直接使用你分享的工作流，不必從頭設定。",
+            "title": "邀請同事，共用工作流"
           },
           "later": "以後再說",
           "slack": {
             "confirm": "新增到 Slack",
             "description": "把 {{assistantName}} 新增到團隊的 Slack 工作區。",
-            "note": "同事不用再先來找你。他們在頻道裡提一句，結果會直接回到同一條討論串裡，所有人都看得到。",
-            "title": "在團隊日常溝通的地方和 {{assistantName}} 協作"
+            "note": "在頻道裡用 @ 提問，團隊成員就能在同一個討論串裡查看回覆。",
+            "title": "在 Slack 裡協作"
           },
           "workflow": {
-            "description": "把你反覆要做的事，變成團隊都能跑的工作流。",
-            "title": "一次跑通，團隊就能長期重複使用"
+            "description": "例如，把整理郵件的步驟儲存為工作流，設定每天早上自動執行。",
+            "title": "讓重複的工作自動完成"
           }
         },
         "invite": {
@@ -2993,8 +2993,8 @@
       "addAccount": "新增帳號",
       "connected": "已連線",
       "disconnectAccount": "斷開帳號連線",
-      "disconnectDescription": "中斷連線後，該帳號將與 Okou 解除連結；先前使用它的對話將自動改回使用預設帳號。你在原平台上的帳號不會被刪除。",
-      "disconnectDescriptionWithCount": "中斷連線後，該帳號將與 Okou 解除連結；先前使用它的 {{value}} 個對話將自動改回使用預設帳號。你在原平台上的帳號不會被刪除。",
+      "disconnectDescription": "中斷連線後，原本使用此帳號的對話會改用預設帳號（如有）。你在原平台上的帳號不會被刪除。",
+      "disconnectDescriptionWithCount": "中斷連線後，原本使用此帳號的 {{value}} 個對話會改用預設帳號（如有）。你在原平台上的帳號不會被刪除。",
       "disconnectDescriptionWithCount_other": "",
       "disconnectTitle": "斷開{{account}}的連線？",
       "fallbackByMethod": {
@@ -6229,14 +6229,14 @@
       "chat": {
         "addAction": "新增聊天自動化",
         "addAria": "新增聊天執行完成自動化",
-        "addDescription": "當所監聽的對話中有執行結束時執行此工作流。",
+        "addDescription": "指定對話中的任務結束後，自動執行此工作流。",
         "addTitle": "新增聊天自動化",
         "anyOutput": "任意輸出",
         "anyStatus": "任意結束狀態",
         "patternHint": "可選，用*萬用字元匹配執行的最終回覆。留空則匹配任意輸出。",
         "patternLabel": "輸出匹配規則",
         "patternPlaceholder": "*deploy failed*",
-        "runFinishedDescription": "當你的某個對話中有執行結束時執行。",
+        "runFinishedDescription": "指定對話中的任務結束後，自動執行此工作流。",
         "runFinishedTitle": "聊天執行已結束",
         "statusCancelled": "已取消",
         "statusCompleted": "已完成",

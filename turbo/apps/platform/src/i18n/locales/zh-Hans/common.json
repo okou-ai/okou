@@ -1104,7 +1104,7 @@
       "reviewTitle": "确认并发变更",
       "scheduleChange": "安排变更",
       "scheduledChange": "将于{{date}}变更为{{quantity}}",
-      "scheduledReviewDescription": "你当前的并发名额在本账单周期内依然有效；调低后的名额将从下个续订日开始生效，期间不予退款，也不退还账户余额。",
+      "scheduledReviewDescription": "本账单周期内，你仍可使用当前的并发名额。调整将在下次续订时生效。差额不予退还，也不会转为账户余额。",
       "slot_one": "{{value}} 个名额",
       "slot_other": "{{value}} 个名额",
       "slots": "名额",
@@ -2149,35 +2149,35 @@
           "checkin": {
             "amount": "+{{amount}} 积分",
             "confirm": "知道了",
-            "description": "积分用来支付真正的工作：每一次运行、每一份成果、每一个按时间运行的工作流。",
+            "description": "执行任务、生成内容和定时运行工作流都会消耗积分。",
             "pendingDescription": "签到已记录。符合奖励条件的积分通常会在 10 分钟内到账。",
             "title": "今日已签到"
           },
           "connector": {
             "confirm": "浏览全部连接器",
             "connected": "已连接",
-            "description": "选一个，{{assistantName}} 就能在里面开始工作。",
+            "description": "连接后，{{assistantName}} 就能在你授权的范围内查找资料、处理任务。",
             "notConnected": "未连接",
             "pickerFailed": "连接器加载失败。",
             "pickerLoading": "正在加载连接器…",
-            "title": "{{assistantName}} 直接在你常用的工具里工作"
+            "title": "连接你常用的工具"
           },
           "invite": {
             "confirm": "邀请同事",
-            "description": "把同事邀请到这个工作区。",
-            "note": "你搭好一次的东西，不再只属于你自己。上午刚加入的同事，下午就能直接跑起来，不用再问你怎么用。",
-            "title": "一人搭建，全团队都能用"
+            "description": "邀请同事加入这个工作区。",
+            "note": "你分享的工作流，同事可以直接用，不用从头设置。",
+            "title": "邀请同事，共享工作流"
           },
           "later": "以后再说",
           "slack": {
             "confirm": "添加到 Slack",
             "description": "把 {{assistantName}} 添加到团队的 Slack 工作区。",
-            "note": "同事不用再先来找你。他们在频道里提一句，结果会直接回到同一条讨论串里，所有人都看得到。",
-            "title": "在团队日常沟通的地方和 {{assistantName}} 协作"
+            "note": "在频道里用 @ 提问，团队成员就能在同一条讨论串里查看回复。",
+            "title": "在 Slack 里协作"
           },
           "workflow": {
-            "description": "把你反复要做的事，变成团队都能跑的工作流。",
-            "title": "一次跑通，团队就能长期复用"
+            "description": "比如，把整理邮件的步骤保存为工作流，设为每天早上自动执行。",
+            "title": "让重复的工作自动完成"
           }
         },
         "invite": {
@@ -2993,8 +2993,8 @@
       "addAccount": "添加账号",
       "connected": "已连接",
       "disconnectAccount": "断开账号连接",
-      "disconnectDescription": "断开后，该账号将与 Okou 解除连接；此前使用它的对话将自动改回使用默认账号。你在原平台上的账号不会被删除。",
-      "disconnectDescriptionWithCount": "断开后，该账号将与 Okou 解除连接；此前使用它的 {{value}} 个对话将自动改回使用默认账号。你在原平台上的账号不会被删除。",
+      "disconnectDescription": "断开后，原先使用此账号的对话将改用默认账号（如有）。你在原平台上的账号不会被删除。",
+      "disconnectDescriptionWithCount": "断开后，原先使用此账号的 {{value}} 个对话将改用默认账号（如有）。你在原平台上的账号不会被删除。",
       "disconnectDescriptionWithCount_other": "",
       "disconnectTitle": "断开{{account}}的连接？",
       "fallbackByMethod": {
@@ -6229,14 +6229,14 @@
       "chat": {
         "addAction": "添加聊天自动化",
         "addAria": "添加聊天运行完成自动化",
-        "addDescription": "当所监听的对话中有运行结束时运行此工作流。",
+        "addDescription": "指定对话中的任务结束后，自动执行此工作流。",
         "addTitle": "添加聊天自动化",
         "anyOutput": "任意输出",
         "anyStatus": "任意结束状态",
         "patternHint": "可选，用*通配符匹配运行的最终回复。留空则匹配任意输出。",
         "patternLabel": "输出匹配规则",
         "patternPlaceholder": "*deploy failed*",
-        "runFinishedDescription": "当你的某个对话中有运行结束时运行。",
+        "runFinishedDescription": "指定对话中的任务结束后，自动执行此工作流。",
         "runFinishedTitle": "聊天运行已结束",
         "statusCancelled": "已取消",
         "statusCompleted": "已完成",
