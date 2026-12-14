@@ -1,7 +1,7 @@
 import { cronProcessGetStartedTasksContract } from "@okouai/api-contracts/contracts/cron";
 import { command } from "ccstate";
 import type { RouteEntry } from "../route-entry";
-import { observePendingInvitations$ } from "../services/marketing-invitation-observation.service";
+import { observePendingInvitations$ } from "../services/invitation-observation.service";
 import { archiveGetStartedTaskHistory$ } from "../services/get-started-task-facts.service";
 import { cronUnauthorized, hasValidCronSecret$ } from "./cron-auth";
 

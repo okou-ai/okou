@@ -11,7 +11,7 @@ import { getStartedTaskSourceEventSchema } from "../../lib/get-started-task-even
 import { writeDb$ } from "../external/db";
 import { publishGetStartedProgressChanged } from "../external/realtime";
 import { settle } from "../utils";
-import { LEGACY_TASK_EVENT_JOB_KIND } from "./marketing-reward-event-publication";
+import { LEGACY_TASK_EVENT_JOB_KIND } from "./legacy-task-job-kinds";
 
 /** The page limit applies to the original primary-key scan, including unrelated jobs.
  * Previously acknowledged events are for display only and never enter the financial feed.

@@ -1,4 +1,4 @@
-import { workflowTaskQueuedEventInsert } from "./workflow-reward-source-publication";
+import { workflowTaskQueuedEventInsert } from "./workflow-task-events";
 import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
 import { randomUUID } from "node:crypto";
 import { chatAutomationContext } from "@okouai/db/schema/chat-automation-context";

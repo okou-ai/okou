@@ -1,4 +1,4 @@
-import { retireMarketingMetadata } from "../../lib/marketing-metadata";
+import { stripAttributionMetadata } from "../../lib/attribution-metadata";
 import type { OrgTier } from "@okouai/api-contracts/contracts/orgs";
 import type { OrgPlanEntitlementSourceMetadata } from "@okouai/db/jsonb-contracts/org-plan-entitlement";
 import { nowDate } from "../../lib/time";
@@ -36,7 +36,7 @@ export function resolveStripeSubscriptionSnapshot(
   >,
   existingOrgId: string | null = null,
 ): ResolvedStripeSubscriptionSnapshot {
-  const sourceMetadata = retireMarketingMetadata(args.sourceMetadata ?? {});
+  const sourceMetadata = stripAttributionMetadata(args.sourceMetadata ?? {});
   const stripeSubscriptionId = args.stripeSubscriptionId ?? null;
   if (!stripeSubscriptionId) {
     return { stripeSubscriptionId: null, sourceMetadata };

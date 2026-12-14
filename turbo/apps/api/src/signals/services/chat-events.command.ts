@@ -1,7 +1,7 @@
 import {
   workflowTaskQueuedEventInsert,
   workflowTaskSourceEventId,
-} from "./workflow-reward-source-publication";
+} from "./workflow-task-events";
 import { createHash, randomUUID } from "node:crypto";
 import {
   resolveVoiceClipRecords,
