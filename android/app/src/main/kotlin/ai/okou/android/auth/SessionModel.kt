@@ -1518,7 +1518,9 @@ class SessionModel(
                                 existing.id
                             }
                             latestMemberships.size > 1 -> {
+                                if (generation == ticket) reconcile(authentication.state.value)
                                 entryActionPending = false
+                                if (!acceptsAction(ticket)) return
                                 val canCreate = authentication.canCreateWorkspace(liveSession)
                                 publishSessionState(
                                     SessionUiState(
@@ -1940,6 +1942,17 @@ class SessionModel(
         return previousAccess == currentAccess
     }
 
+    private fun absorbPreservedMembershipUpdate(expectedGeneration: Long) {
+        if (expectedGeneration != generation) return
+        val live = authentication.state.value
+        if (
+            observed?.copy(membershipAccess = live.membershipAccess) == live &&
+                preservesActiveWorkspaceAccess(observed, live, mutable.value.ready?.identity)
+        ) {
+            observed = live
+        }
+    }
+
     private fun current(ticket: Long, snapshot: AuthenticationState): Boolean {
         if (ticket != generation || !snapshot.initialized || snapshot.failed) return false
         if (!snapshot.complete && snapshot.session?.choosingWorkspace != true) return false
@@ -2163,6 +2176,7 @@ class SessionModel(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
+                    absorbPreservedMembershipUpdate(expectedGeneration)
                     if (acceptsAction(expectedGeneration)) {
                         val current = mutable.value
                         val updatedMemberships =
@@ -2302,6 +2316,7 @@ class SessionModel(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
+                    absorbPreservedMembershipUpdate(expectedGeneration)
                     if (acceptsAction(expectedGeneration)) {
                         val current = mutable.value
                         val updatedMemberships =

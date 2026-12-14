@@ -229,6 +229,7 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
             runCurrent()
             assertEquals(SessionStage.AccessRemoved, model.uiState.value.stage)
 
+            auth.refreshedMembership = { null }
             model.retry(model.uiState.value.generation)
             runCurrent()
             val empty = model.uiState.value
@@ -382,6 +383,62 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
             runCurrent()
             assertTrue(resources.first().closed)
             assertEquals("org-team", model.uiState.value.ready?.identity?.workspaceId)
+        }
+    }
+
+    @Test
+    fun inAppCreateActivationFailureAfterMembershipAccessUpdateKeepsActiveWorkspaceFunctional() {
+        val auth =
+            TestAuthentication(
+                testAuthenticationState()
+                    .copy(
+                        membershipAccess =
+                            listOf(MembershipAccess("org-a", "org:member", emptyList())),
+                    ),
+            )
+        auth.canCreateWorkspaceValue = true
+        val originalCreate = auth.createWorkspaceAction
+        auth.createWorkspaceAction = { session, name, deterministic ->
+            val created = originalCreate(session, name, deterministic)
+            auth.state.value =
+                auth.state.value.copy(
+                    membershipAccess =
+                        auth.state.value.membershipAccess.orEmpty() +
+                            MembershipAccess(created.id, created.role, emptyList()),
+                )
+            created
+        }
+        val originalSelect = auth.selectAction
+        var failSelect = true
+        auth.selectAction = { session, workspaceId ->
+            if (failSelect) error("activation failed")
+            originalSelect(session, workspaceId)
+        }
+        check(auth) { model, resources ->
+            runCurrent()
+            val initial = requireNotNull(model.uiState.value.ready)
+
+            model.createWorkspace(model.uiState.value.generation)
+            runCurrent()
+            val failed = model.uiState.value
+            assertSame(initial, failed.ready)
+            assertFalse(resources.single().closed)
+            assertTrue(failed.memberships.any { it.id == "org-created-1" })
+            assertEquals(
+                WorkspaceSwitch(
+                    CREATE_WORKSPACE_TARGET,
+                    failed = true,
+                    kind = WorkspaceSwitchKind.Create,
+                ),
+                failed.workspaceSwitch,
+            )
+            assertEquals("test-token", resources.single().tokens.token())
+
+            failSelect = false
+            model.chooseWorkspace("org-created-1", failed.generation)
+            runCurrent()
+            assertTrue(resources.first().closed)
+            assertEquals("org-created-1", model.uiState.value.ready?.identity?.workspaceId)
         }
     }
 
