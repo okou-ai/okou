@@ -13,6 +13,9 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "linux")]
+mod read_ahead;
+
 const WIDE_TARGET_COUNT: usize = 64;
 const TARGET_READERS: usize = 4;
 const SAMPLE_TARGETS: usize = 16;
