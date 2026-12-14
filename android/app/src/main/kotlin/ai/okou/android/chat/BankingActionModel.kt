@@ -29,6 +29,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -64,29 +67,6 @@ internal enum class BankingWrite {
     Save,
     Revoke,
 }
-
-internal enum class BankingContinuation {
-    Ready,
-    Sending,
-    Unconfirmed,
-    Refused,
-    Rejected,
-    Revoked,
-    Sent;
-
-    val settled
-        get() = this == Sent || this == Refused || this == Rejected || this == Revoked
-}
-
-private fun FollowupDelivery.bankingPhase() =
-    when (this) {
-        FollowupDelivery.Sent -> BankingContinuation.Sent
-        FollowupDelivery.Refused -> BankingContinuation.Refused
-        FollowupDelivery.Rejected -> BankingContinuation.Rejected
-        FollowupDelivery.Revoked -> BankingContinuation.Revoked
-        FollowupDelivery.Unconfirmed -> BankingContinuation.Unconfirmed
-        FollowupDelivery.PrerequisiteLost -> BankingContinuation.Ready
-    }
 
 /** Comparison commitments retain no bank identifiers, purpose, account metadata or URLs. */
 internal data class BankingPendingWrite(
@@ -145,7 +125,7 @@ internal data class BankingState(
     val unconfirmed: BankingWrite? = null,
     val writeFailed: Boolean = false,
     val saveRevision: Int = 0,
-    val continuations: Map<String, BankingContinuation> = emptyMap(),
+    val continuations: Map<String, FollowupState> = emptyMap(),
     val connectLaunch: BankingConnectLaunch? = null,
 ) {
     val healthyAccounts
@@ -179,6 +159,11 @@ internal data class BankingState(
         get() = status?.session?.status == BankingWorkspaceStatusSessionStatus.PENDING
 }
 
+internal data class BankingCardState(
+    val workspace: BankingState,
+    val followup: FollowupState = FollowupState.Idle,
+)
+
 /** One workspace owner serializes writes and coalesces visible cards' canonical reads. */
 class BankingActionModel
 internal constructor(
@@ -189,7 +174,7 @@ internal constructor(
     private val onSessionFailure: (ApiFailure) -> Unit,
     private val clock: Clock = Clock.System,
     recovered: Map<String, BankingRecovery> = emptyMap(),
-    history: StateFlow<ConversationUiState>? = null,
+    private val history: StateFlow<ConversationUiState>? = null,
 ) : ViewModel() {
     private enum class StatusCheck {
         Passive,
@@ -203,12 +188,44 @@ internal constructor(
             BankingState(
                 unconfirmed = recovered.values.firstNotNullOfOrNull { it.write?.kind },
                 continuations =
-                    recovered
-                        .filterValues { it.followup }
-                        .mapValues { BankingContinuation.Unconfirmed },
+                    recovered.filterValues { it.followup }.mapValues { FollowupState.Unconfirmed },
             ),
         )
     internal val state = mutable.asStateFlow()
+
+    internal fun currentCard(key: BankingCardKey, request: BankingAccessRequest): BankingCardState =
+        projectCard(key, request, mutable.value, history?.value)
+
+    internal fun observe(
+        key: BankingCardKey,
+        request: BankingAccessRequest,
+    ): Flow<BankingCardState> {
+        val base = mutable.map { projectCard(key, request, it, null) }.distinctUntilChanged()
+        return history?.let {
+            combine(mutable, it) { state, ui -> projectCard(key, request, state, ui) }
+                .distinctUntilChanged()
+        } ?: base
+    }
+
+    private fun projectCard(
+        key: BankingCardKey,
+        request: BankingAccessRequest,
+        state: BankingState,
+        ui: ConversationUiState?,
+    ): BankingCardState {
+        val stored = state.continuations[key.clientEventId] ?: FollowupState.Idle
+        val reconciled =
+            stored.reconcile(continuation.recorded(request.threadId, key.clientEventId, ui))
+        return BankingCardState(
+            workspace =
+                state.copy(
+                    continuations = emptyMap(),
+                    connectLaunch = state.connectLaunch?.takeIf { it.cardId == key.clientEventId },
+                ),
+            followup = reconciled,
+        )
+    }
+
     // Only resumed cards drive reads. Visible, paused cards still observe local expiry.
     private val visible = VisibleConversationCards<BankingCardKey>()
     private val requests = mutableMapOf<BankingCardKey, BankingAccessRequest>()
@@ -234,8 +251,8 @@ internal constructor(
                     continuations =
                         state.continuations.filter { (id, phase) ->
                             id in retained ||
-                                phase == BankingContinuation.Sending ||
-                                phase == BankingContinuation.Unconfirmed
+                                phase == FollowupState.Sending ||
+                                phase == FollowupState.Unconfirmed
                         },
                 )
             }
@@ -333,7 +350,7 @@ internal constructor(
                             var receiptFailed = false
                             for (key in visible.keys.toList()) {
                                 val previous = mutable.value.continuations[key.clientEventId]
-                                if (previous?.settled == true) continue
+                                if (previous?.isSettled == true) continue
                                 val threadId = requests[key]?.threadId ?: continue
                                 val recorded =
                                     try {
@@ -354,20 +371,20 @@ internal constructor(
                                     }
                                 ensureActive()
                                 if (recorded != null) {
-                                    setContinuation(key, recorded.bankingPhase())
+                                    setContinuation(key, recorded.toFollowupState())
                                     if (
-                                        previous == BankingContinuation.Unconfirmed &&
+                                        previous == FollowupState.Unconfirmed &&
                                             recorded == FollowupDelivery.Sent
                                     ) {
                                         onAccepted(threadId)
                                     }
                                 } else if (
                                     requestedCheck != StatusCheck.Passive &&
-                                        previous == BankingContinuation.Unconfirmed
+                                        previous == FollowupState.Unconfirmed
                                 ) {
                                     // Checking on entry or on demand settles an unrecorded send so
                                     // the next Continue reuses the original idempotent input IDs.
-                                    setContinuation(key, BankingContinuation.Ready)
+                                    setContinuation(key, FollowupState.Ready)
                                 }
                             }
                             if (!receiptSessionFailed) {
@@ -620,9 +637,12 @@ internal constructor(
     }
 
     internal fun continueRequest(key: BankingCardKey, request: BankingAccessRequest) {
-        val previousPhase = mutable.value.continuations[key.clientEventId]
-        if (previousPhase?.settled == true || !begin()) return
-        setContinuation(key, BankingContinuation.Sending)
+        val previousPhase =
+            (mutable.value.continuations[key.clientEventId] ?: FollowupState.Idle).reconcile(
+                continuation.recorded(request.threadId, key.clientEventId),
+            )
+        if (previousPhase.isSettled || !begin()) return
+        setContinuation(key, FollowupState.Sending)
         viewModelScope.launch {
             var submitted = false
             var bankingError: ApiFailure? = null
@@ -648,14 +668,16 @@ internal constructor(
                         matched
                     }
                 ensureActive()
-                setContinuation(key, delivery.bankingPhase())
+                setContinuation(key, delivery.toFollowupState())
                 if (delivery == FollowupDelivery.Sent) onAccepted(request.threadId)
             } catch (error: ApiFailure) {
                 ensureActive()
                 setContinuation(
                     key,
-                    if (submitted) BankingContinuation.Unconfirmed
-                    else previousPhase ?: BankingContinuation.Ready,
+                    if (submitted) FollowupState.Unconfirmed
+                    else
+                        previousPhase.takeUnless { it == FollowupState.Idle }
+                            ?: FollowupState.Ready,
                 )
                 if (!submitted || error.isWorkspaceSessionFailure()) {
                     failure(error, reading = !submitted, allowDisabled = error === bankingError)
@@ -677,7 +699,7 @@ internal constructor(
         }
     }
 
-    private fun setContinuation(key: BankingCardKey, phase: BankingContinuation) {
+    private fun setContinuation(key: BankingCardKey, phase: FollowupState) {
         mutable.update { it.copy(continuations = it.continuations + (key.clientEventId to phase)) }
     }
 
@@ -718,7 +740,7 @@ internal constructor(
     internal fun recoverEntries(): Map<String, BankingRecovery> = buildMap {
         val current = mutable.value
         for ((id, phase) in current.continuations) {
-            if (phase == BankingContinuation.Sending || phase == BankingContinuation.Unconfirmed)
+            if (phase == FollowupState.Sending || phase == FollowupState.Unconfirmed)
                 put(id, BankingRecovery(followup = true))
         }
         writeCard?.let { id ->

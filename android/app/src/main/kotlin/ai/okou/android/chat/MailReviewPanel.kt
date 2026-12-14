@@ -436,6 +436,9 @@ internal fun MailReviewPanel(
     var deleteConfirmation by remember(id) { mutableStateOf<MailDraft?>(null) }
     var attachment by remember(id) { mutableStateOf<MailDraftAttachment?>(null) }
     val reconnect by model.reconnect.collectAsStateWithLifecycle()
+    val overlayBusy by
+        remember(model) { model.overlayOccupiedByOtherOwner }
+            .collectAsStateWithLifecycle(model.isOverlayOccupiedByOtherOwner())
     val reconnectDraftId = id.takeUnless { entry?.unavailable == true }
     DisposableEffect(model, reconnectDraftId) {
         onDispose { reconnectDraftId?.let(model::hideReconnect) }
@@ -529,7 +532,8 @@ internal fun MailReviewPanel(
                 member,
                 showBounces = switches.bounceEnabled,
                 reconnect = { model.openReconnect(id, it) },
-                reconnectEnabled = reconnect?.let { it.draftId == id && !it.presented } != false,
+                reconnectEnabled =
+                    !overlayBusy && reconnect?.let { it.draftId == id && !it.presented } != false,
                 openAttachment = { attachment = it },
                 openLink = openLink,
             )

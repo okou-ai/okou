@@ -32,6 +32,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -54,7 +56,7 @@ class ConnectorConversationModel
 internal constructor(
     private val service: ConnectorService,
     composer: ChatComposerService,
-    internal val authorization: ConnectorModel,
+    private val overlayAuthorization: ConversationConnectorAuthorization,
     private val onAccepted: (String) -> Unit,
     private val onSessionFailure: (ApiFailure) -> Unit,
     recoveredEntries: Map<String, Entry> = emptyMap(),
@@ -65,25 +67,19 @@ internal constructor(
     permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
     private val onPermissionsChanged: (String) -> Unit = {},
 ) : ViewModel() {
+    internal val authorization: ConnectorModel
+        get() = overlayAuthorization.connector
+
     internal enum class Phase {
         Initial,
         Reading,
         Ready,
         CheckingPolicy,
         Applying,
-        Continuing,
-        FollowupUnconfirmed,
         Applied,
-        FollowupRefused,
-        FollowupRejected,
-        FollowupRevoked,
-        Sent,
         ReadFailed,
         ApplyFailed,
-        Unavailable;
-
-        val isReceipt: Boolean
-            get() = this == Sent || this == FollowupRejected || this == FollowupRevoked
+        Unavailable,
     }
 
     internal data class PermissionRow(
@@ -101,6 +97,7 @@ internal constructor(
     internal data class Entry(
         val request: ConnectorConversationRequest,
         val phase: Phase = Phase.Initial,
+        val followup: FollowupState = FollowupState.Idle,
         val label: String? = null,
         val icon: ConnectorBrandIcon? = null,
         val account: ConnectorConnectionReview? = null,
@@ -129,6 +126,11 @@ internal constructor(
                 }
     }
 
+    internal data class CardState(
+        val entry: Entry? = null,
+        val canOpenAuthorization: Boolean = true,
+    )
+
     internal data class Snapshot(
         val entries: Map<String, Entry> = emptyMap(),
         val authorizing: AuthorizationPanel? = null,
@@ -153,24 +155,46 @@ internal constructor(
     private val recent = RecentConversationEntries<String>()
     private var authorizationNavigationEpoch = 0
 
+    internal fun currentCard(id: String): CardState =
+        projectCard(id, mutable.value, overlayAuthorization.owner.value, history?.value)
+
+    internal fun observe(id: String): Flow<CardState> {
+        val base =
+            combine(mutable, overlayAuthorization.owner) { snapshot, owner ->
+                    projectCard(id, snapshot, owner, null)
+                }
+                .distinctUntilChanged()
+        return history?.let { uiFlow ->
+            combine(mutable, overlayAuthorization.owner, uiFlow) { snapshot, owner, ui ->
+                    projectCard(id, snapshot, owner, ui)
+                }
+                .distinctUntilChanged()
+        } ?: base
+    }
+
+    private fun projectCard(
+        id: String,
+        snapshot: Snapshot,
+        owner: ConversationAuthorizationOwner?,
+        ui: ConversationUiState?,
+    ): CardState {
+        val entry = snapshot.entries[id]?.let { reconcileEntry(id, it, ui) }
+        val available =
+            (owner == null || owner == ConversationAuthorizationOwner.ConnectorCard) &&
+                snapshot.authorizing?.canReopen(id) != false
+        return CardState(entry = entry, canOpenAuthorization = available)
+    }
+
     internal fun recoveryEntries(): Map<String, Entry> = buildMap {
         for ((id, entry) in mutable.value.entries) {
-            when (entry.phase) {
-                Phase.Applying -> put(id, entry.copy(phase = Phase.ApplyFailed))
-                Phase.Continuing -> put(id, entry.copy(phase = Phase.FollowupUnconfirmed))
-                Phase.ApplyFailed,
-                Phase.FollowupUnconfirmed,
-                Phase.Applied,
-                Phase.FollowupRefused,
-                Phase.FollowupRejected,
-                Phase.FollowupRevoked,
-                Phase.Sent -> put(id, entry)
-                Phase.Reading,
-                Phase.Ready,
-                Phase.CheckingPolicy,
-                Phase.ReadFailed ->
-                    if (entry.selectedDuration != null) put(id, entry.copy(phase = Phase.Initial))
-                else -> Unit
+            when {
+                entry.followup.needsRecovery ->
+                    put(id, entry.copy(followup = entry.followup.toRecovery()))
+                entry.phase == Phase.Applying -> put(id, entry.copy(phase = Phase.ApplyFailed))
+                entry.phase == Phase.ApplyFailed || entry.phase == Phase.Applied -> put(id, entry)
+                entry.phase in
+                    setOf(Phase.Reading, Phase.Ready, Phase.CheckingPolicy, Phase.ReadFailed) &&
+                    entry.selectedDuration != null -> put(id, entry.copy(phase = Phase.Initial))
             }
         }
     }
@@ -209,17 +233,19 @@ internal constructor(
         }
         if (history != null) {
             viewModelScope.launch {
-                history.collect {
+                history.collect { ui ->
                     for (id in visible.keys) {
                         val entry = mutable.value.entries[id] ?: continue
-                        val recorded = recordedPhase(id, entry.request) ?: continue
-                        if (entry.phase != recorded) put(id, entry)
+                        if (reconcileEntry(id, entry, ui) != entry) put(id, entry)
                     }
                 }
             }
         }
         viewModelScope.launch {
             authorization.uiState.collect { snapshot ->
+                if (!overlayAuthorization.isOwnedBy(ConversationAuthorizationOwner.ConnectorCard)) {
+                    return@collect
+                }
                 val panel = mutable.value.authorizing ?: return@collect
                 val id = panel.entryId
                 val entry = mutable.value.entries[id] ?: return@collect
@@ -253,7 +279,7 @@ internal constructor(
         // Start any outstanding receipt check before projecting a queued row as sent.
         prepare(id, request)
         val entry = mutable.value.entries[id]
-        if (entry?.request == request && recordedPhase(id, request) != null) put(id, entry)
+        if (entry?.request == request && reconcileEntry(id, entry) != entry) put(id, entry)
     }
 
     internal fun deactivate(id: String) {
@@ -267,15 +293,21 @@ internal constructor(
     private fun prepare(id: String, request: ConnectorConversationRequest) {
         val entry = mutable.value.entries[id] ?: Entry(request)
         if (entry.request != request) return
-        when (entry.phase) {
-            Phase.FollowupUnconfirmed -> {
+        when {
+            entry.followup == FollowupState.Unconfirmed -> {
                 complete(id, entry, recheck = true)
                 return
             }
+            entry.followup == FollowupState.Sending -> {
+                refreshAgain.add(id)
+                return
+            }
+            entry.followup.isSettled -> return
+        }
+        when (entry.phase) {
             Phase.Reading,
             Phase.CheckingPolicy,
-            Phase.Applying,
-            Phase.Continuing -> {
+            Phase.Applying -> {
                 refreshAgain.add(id)
                 return
             }
@@ -286,10 +318,6 @@ internal constructor(
                 if (request.action !is MemberApproval && request.action !is Permissions) return
             Phase.Applied,
             Phase.Unavailable -> if (request.action !is Permissions) return
-            Phase.FollowupRefused,
-            Phase.FollowupRejected,
-            Phase.FollowupRevoked,
-            Phase.Sent -> return
         }
         put(id, entry.copy(phase = Phase.Reading))
         viewModelScope.launch {
@@ -298,9 +326,12 @@ internal constructor(
                     readWithBoundedRetry({ viewModelScope.isActive }) {
                         // The last copy may have left during backoff. Recheck on activation.
                         if (id !in visible.keys) return@readWithBoundedRetry entry
-                        val recorded = followupPhase(id, request)
+                        val recorded = followupDelivery(id, request)
                         if (recorded != null) {
-                            entry.copy(phase = recorded)
+                            entry.copy(
+                                phase = Phase.Applied,
+                                followup = recorded.toFollowupState(),
+                            )
                         } else {
                             when (val action = request.action) {
                                 is Authorize -> {
@@ -344,11 +375,25 @@ internal constructor(
                         }
                     }
                 val current = mutable.value.entries[id] ?: return@launch
-                if (current.phase == Phase.Reading) put(id, loaded)
-                else if (current.phase.isReceipt && loaded.phase.isReceipt)
-                    put(id, current.copy(phase = loaded.phase))
+                if (current.phase == Phase.Reading && current.followup == FollowupState.Idle) {
+                    put(id, loaded)
+                } else if (current.followup.isReceipt && loaded.followup.isReceipt) {
+                    put(
+                        id,
+                        current.copy(
+                            followup =
+                                current.followup.reconcileFollowup(
+                                    loaded.followup,
+                                    FollowupState.Rejected,
+                                    FollowupState.Revoked,
+                                ),
+                        ),
+                    )
+                }
             } catch (error: ApiFailure) {
-                if (mutable.value.entries[id]?.phase != Phase.Reading) return@launch
+                val current = mutable.value.entries[id]
+                if (current?.phase != Phase.Reading || current.followup != FollowupState.Idle)
+                    return@launch
                 put(
                     id,
                     entry.copy(
@@ -375,31 +420,30 @@ internal constructor(
         pruneInactive(id)
     }
 
-    private suspend fun followupPhase(id: String, request: ConnectorConversationRequest): Phase? {
+    private suspend fun followupDelivery(
+        id: String,
+        request: ConnectorConversationRequest,
+    ): FollowupDelivery? {
         if (request.prompt == null) return null
-        return continuation.receipt(request.threadId, id)?.phase()
+        return continuation.receipt(request.threadId, id)
     }
 
-    private fun FollowupDelivery.phase() =
-        when (this) {
-            FollowupDelivery.Sent -> Phase.Sent
-            FollowupDelivery.Refused -> Phase.FollowupRefused
-            FollowupDelivery.Rejected -> Phase.FollowupRejected
-            FollowupDelivery.Revoked -> Phase.FollowupRevoked
-            FollowupDelivery.Unconfirmed -> Phase.FollowupUnconfirmed
-            FollowupDelivery.PrerequisiteLost -> null
+    private fun reconcileEntry(
+        id: String,
+        entry: Entry,
+        ui: ConversationUiState? = history?.value,
+    ): Entry {
+        if (
+            entry.request.prompt == null ||
+                entry.phase == Phase.CheckingPolicy ||
+                entry.phase == Phase.Applying ||
+                entry.phase == Phase.Unavailable
+        ) {
+            return entry
         }
-
-    private fun recordedPhase(id: String, request: ConnectorConversationRequest): Phase? {
-        if (request.prompt == null) return null
-        val previous = mutable.value.entries[id]?.takeIf { it.request == request }?.phase
-        return previous
-            ?.takeIf { it.isReceipt }
-            .reconcileFollowup(
-                continuation.recorded(request.threadId, id)?.phase(),
-                Phase.FollowupRejected,
-                Phase.FollowupRevoked,
-            )
+        val next = entry.followup.reconcile(continuation.recorded(entry.request.threadId, id, ui))
+        if (next == entry.followup) return entry
+        return entry.copy(phase = Phase.Applied, followup = next)
     }
 
     private suspend fun loadPermissions(items: List<Permission>): List<PermissionRow>? =
@@ -437,6 +481,7 @@ internal constructor(
         val action = entry.request.action as? Authorize ?: return
         if (
             entry.phase != Phase.Ready ||
+                entry.followup != FollowupState.Idle ||
                 entry.account != reviewedAccount ||
                 action.connectionId == null &&
                     reviewedAccount?.connected == true &&
@@ -449,19 +494,28 @@ internal constructor(
                 mutable.update { it.copy(authorizing = panel.copy(presented = true)) }
             return
         }
+        if (!overlayAuthorization.isAvailableFor(ConversationAuthorizationOwner.ConnectorCard)) {
+            return
+        }
         val navigationEpoch = authorizationNavigationEpoch
         put(id, entry.copy(phase = Phase.Reading))
         val actionId = id.takeIf { entry.request.prompt != null }
         continuation.launchWithReceipt(viewModelScope, entry.request.threadId, actionId) { input ->
             try {
-                input?.receipt()?.phase()?.let {
-                    put(id, entry.copy(phase = it))
+                input?.receipt()?.let { delivery ->
+                    put(
+                        id,
+                        entry.copy(phase = Phase.Applied, followup = delivery.toFollowupState()),
+                    )
                     return@launchWithReceipt
                 }
                 val account = service.connection(action.slug, action.connectionId)
                 val updated = entry.copy(account = account, defaultAccountMismatch = false)
-                input?.capture()?.phase()?.let {
-                    put(id, updated.copy(phase = it))
+                input?.capture()?.let { delivery ->
+                    put(
+                        id,
+                        updated.copy(phase = Phase.Applied, followup = delivery.toFollowupState()),
+                    )
                     return@launchWithReceipt
                 }
                 if (action.connectionId == null && reviewedAccount != account) {
@@ -473,15 +527,21 @@ internal constructor(
                     return@launchWithReceipt
                 }
                 put(id, updated)
+                val latest = mutable.value.entries[id]
                 if (
-                    mutable.value.entries[id]?.phase != Phase.Ready ||
+                    latest?.phase != Phase.Ready ||
+                        latest.followup != FollowupState.Idle ||
                         navigationEpoch != authorizationNavigationEpoch ||
                         mutable.value.authorizing != null
                 )
                     return@launchWithReceipt
-                authorization.dismissAction()
-                authorization.setOpen(true, loadBrowse = false)
-                authorization.select(action.slug)
+                if (
+                    !overlayAuthorization.tryAcquire(
+                        ConversationAuthorizationOwner.ConnectorCard,
+                        action.slug,
+                    )
+                )
+                    return@launchWithReceipt
                 mutable.update { it.copy(authorizing = AuthorizationPanel(id, account?.id)) }
             } catch (error: ApiFailure) {
                 put(
@@ -499,7 +559,11 @@ internal constructor(
     }
 
     internal fun closeAuthorization() {
-        if (authorization.uiState.value.action?.canDismissConversationPanel == false) return
+        if (
+            overlayAuthorization.isOwnedBy(ConversationAuthorizationOwner.ConnectorCard) &&
+                !overlayAuthorization.canDismiss
+        )
+            return
         val id = mutable.value.authorizing?.entryId
         clearAuthorizationPanel()
         id?.let(::pruneInactive)
@@ -507,14 +571,16 @@ internal constructor(
 
     private fun clearAuthorizationPanel() {
         mutable.update { it.copy(authorizing = null) }
-        authorization.dismissAction()
-        authorization.setOpen(false)
+        overlayAuthorization.release(ConversationAuthorizationOwner.ConnectorCard)
     }
 
     internal fun hideAuthorizationForNavigation() {
         authorizationNavigationEpoch++
         val panel = mutable.value.authorizing ?: return
-        if (authorization.uiState.value.action?.canDismissConversationPanel == false) {
+        if (
+            overlayAuthorization.isOwnedBy(ConversationAuthorizationOwner.ConnectorCard) &&
+                !overlayAuthorization.canDismiss
+        ) {
             if (panel.presented)
                 mutable.update { it.copy(authorizing = panel.copy(presented = false)) }
         } else {
@@ -563,7 +629,11 @@ internal constructor(
         duration: PermissionDuration? = null,
     ) {
         val entry = mutable.value.entries[id] ?: return
-        if (entry != reviewed || entry.phase != Phase.Ready && entry.phase != Phase.ApplyFailed)
+        if (
+            entry != reviewed ||
+                entry.followup != FollowupState.Idle ||
+                entry.phase != Phase.Ready && entry.phase != Phase.ApplyFailed
+        )
             return
         val action = entry.request.action
         if (action !is MemberApproval && action !is Permissions) return
@@ -575,13 +645,22 @@ internal constructor(
         val actionId = id.takeIf { entry.request.prompt != null }
         continuation.launchWithReceipt(viewModelScope, entry.request.threadId, actionId) { input ->
             try {
-                input?.receipt()?.phase()?.let {
-                    put(id, pending.copy(phase = it))
+                input?.receipt()?.let { delivery ->
+                    put(
+                        id,
+                        pending.copy(phase = Phase.Applied, followup = delivery.toFollowupState()),
+                    )
                     return@launchWithReceipt
                 }
                 val review = readPolicyReview(pending)
-                input?.capture()?.phase()?.let {
-                    put(id, (review ?: pending).copy(phase = it))
+                input?.capture()?.let { delivery ->
+                    put(
+                        id,
+                        (review ?: pending).copy(
+                            phase = Phase.Applied,
+                            followup = delivery.toFollowupState(),
+                        ),
+                    )
                     return@launchWithReceipt
                 }
                 if (review == null) {
@@ -625,9 +704,15 @@ internal constructor(
                     }
                 }
                 val applied = mutable.value.entries.getValue(id)
-                val recorded = input?.capture()?.phase()
-                if (recorded != null) put(id, applied.copy(phase = recorded))
-                else complete(id, applied)
+                val recorded = input?.capture()
+                if (recorded != null) {
+                    put(
+                        id,
+                        applied.copy(phase = Phase.Applied, followup = recorded.toFollowupState()),
+                    )
+                } else {
+                    complete(id, applied)
+                }
             } catch (error: ApiFailure) {
                 val current = mutable.value.entries.getValue(id)
                 put(
@@ -706,10 +791,15 @@ internal constructor(
             val account = service.connection(action.slug, action.connectionId)
             return when {
                 account?.connected == true && account.id == entry.connectedAccountId ->
-                    entry.copy(phase = Phase.Continuing, account = account)
+                    entry.copy(
+                        phase = Phase.Applied,
+                        followup = FollowupState.Sending,
+                        account = account,
+                    )
                 action.connectionId == null || account?.connected == false ->
                     entry.copy(
                         phase = Phase.Ready,
+                        followup = FollowupState.Idle,
                         account = account,
                         connectedAccountId = null,
                         defaultAccountMismatch =
@@ -717,14 +807,19 @@ internal constructor(
                                 account != null &&
                                 account.id != entry.connectedAccountId,
                     )
-                else -> entry.copy(phase = Phase.Unavailable)
+                else -> entry.copy(phase = Phase.Unavailable, followup = FollowupState.Idle)
             }
         }
         val review = readPolicyReview(entry)
         return when {
-            review == null -> entry.copy(phase = Phase.Unavailable)
-            review.needsPolicyChange -> review.copy(phase = Phase.Ready, selectedDuration = null)
-            else -> review.copy(phase = Phase.Continuing)
+            review == null -> entry.copy(phase = Phase.Unavailable, followup = FollowupState.Idle)
+            review.needsPolicyChange ->
+                review.copy(
+                    phase = Phase.Ready,
+                    followup = FollowupState.Idle,
+                    selectedDuration = null,
+                )
+            else -> review.copy(phase = Phase.Applied, followup = FollowupState.Sending)
         }
     }
 
@@ -735,8 +830,8 @@ internal constructor(
             return
         }
         val previous = mutable.value.entries[id]
-        if (previous?.request == entry.request && previous.phase.isReceipt) {
-            put(id, entry.copy(phase = previous.phase))
+        if (previous?.request == entry.request && previous.followup.isReceipt) {
+            put(id, entry.copy(phase = Phase.Applied, followup = previous.followup))
             return
         }
         val action = entry.request.action
@@ -746,7 +841,7 @@ internal constructor(
                 val target = "$kind:${action.connector}"
                 "Before using the approved connector account, run okou connector account switch $target --connection-id ${action.connectionId}. Then continue: $prompt"
             } else prompt
-        put(id, entry.copy(phase = Phase.Continuing))
+        put(id, entry.copy(phase = Phase.Applied, followup = FollowupState.Sending))
         followups.add(id)
         viewModelScope.launch {
             var verified = entry
@@ -761,14 +856,26 @@ internal constructor(
                         recheck,
                     ) {
                         verified = verifyFollowup(verified)
-                        verified.phase == Phase.Continuing
+                        verified.followup == FollowupState.Sending
                     }
-                val published = put(id, verified.copy(phase = delivery.phase() ?: verified.phase))
-                if (published.phase == Phase.Sent) onAccepted(entry.request.threadId)
+                val published =
+                    put(
+                        id,
+                        if (delivery == FollowupDelivery.PrerequisiteLost) verified
+                        else
+                            verified.copy(
+                                phase = Phase.Applied,
+                                followup = delivery.toFollowupState(),
+                            ),
+                    )
+                if (published.followup == FollowupState.Sent) onAccepted(entry.request.threadId)
             } catch (error: ApiFailure) {
-                val phase =
-                    if (error.targetUnavailable()) Phase.Unavailable else Phase.FollowupUnconfirmed
-                put(id, verified.copy(phase = phase))
+                put(
+                    id,
+                    if (error.targetUnavailable())
+                        verified.copy(phase = Phase.Unavailable, followup = FollowupState.Idle)
+                    else verified.copy(phase = Phase.Applied, followup = FollowupState.Unconfirmed),
+                )
                 report(error)
             } finally {
                 followups.remove(id)
@@ -787,23 +894,18 @@ internal constructor(
                 entry.phase == Phase.Unavailable -> entry.copy(permissions = emptyList())
                 else -> entry.copy(permissions = entry.permissions.withActiveGrants(now))
             }
-        val settled =
-            when (entry.phase) {
-                Phase.Applied ->
-                    if (now != null && current.needsPolicyChange) current.copy(phase = Phase.Ready)
-                    else current
-                Phase.CheckingPolicy,
-                Phase.Applying -> current
-                else -> {
-                    val phase =
-                        entry.phase.reconcileFollowup(
-                            recordedPhase(id, entry.request),
-                            Phase.FollowupRejected,
-                            Phase.FollowupRevoked,
-                        )
-                    if (phase == current.phase) current else current.copy(phase = phase)
-                }
+        val expired =
+            if (
+                current.phase == Phase.Applied &&
+                    current.followup == FollowupState.Idle &&
+                    now != null &&
+                    current.needsPolicyChange
+            ) {
+                current.copy(phase = Phase.Ready)
+            } else {
+                current
             }
+        val settled = reconcileEntry(id, expired)
         mutable.update {
             if (it.entries[id] == settled) it else it.copy(entries = it.entries + (id to settled))
         }
@@ -823,22 +925,14 @@ internal constructor(
         )
             return
         val retain =
-            when (entry.phase) {
-                Phase.Reading,
-                Phase.CheckingPolicy,
-                Phase.Applying,
-                Phase.Continuing,
-                Phase.ApplyFailed,
-                Phase.FollowupUnconfirmed -> return
-                Phase.Applied,
-                Phase.FollowupRefused,
-                Phase.FollowupRejected,
-                Phase.FollowupRevoked,
-                Phase.Sent,
-                Phase.Unavailable -> true
-                Phase.Initial,
-                Phase.Ready,
-                Phase.ReadFailed -> entry.selectedDuration != null || entry.defaultAccountMismatch
+            when {
+                entry.followup.isPending -> return
+                entry.followup.isSettled -> true
+                entry.phase in
+                    setOf(Phase.Reading, Phase.CheckingPolicy, Phase.Applying, Phase.ApplyFailed) ->
+                    return
+                entry.phase == Phase.Applied || entry.phase == Phase.Unavailable -> true
+                else -> entry.selectedDuration != null || entry.defaultAccountMismatch
             }
         val evicted = recent.keyToEvict(id, retain) ?: return
         mutable.value = snapshot.copy(entries = snapshot.entries - evicted)
@@ -855,6 +949,7 @@ internal constructor(
         permissionExpiries.remove(id)?.cancel()
         if (
             id !in visible.keys ||
+                entry.followup != FollowupState.Idle ||
                 entry.phase !in setOf(Phase.Ready, Phase.ApplyFailed, Phase.Applied)
         )
             return

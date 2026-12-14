@@ -44,7 +44,11 @@ internal fun BankingActionCard(
         remember(block, messageKey) {
             BankingCardKey.forCard(block.request, messageKey, block.originalUrl)
         }
-    val state by model.state.collectAsStateWithLifecycle()
+    val card by
+        remember(model, key, block.request) { model.observe(key, block.request) }
+            .collectAsStateWithLifecycle(model.currentCard(key, block.request))
+    val state = card.workspace
+    val followup = card.followup
     val overlayEpoch = LocalConversationOverlayEpoch.current
     var reviewing by remember(model, key, overlayEpoch) { mutableStateOf(false) }
     val reviewFocus = remember(model, key) { FocusRequester() }
@@ -78,7 +82,7 @@ internal fun BankingActionCard(
         model.activate(key, block.request)
         onPauseOrDispose { model.deactivate(key) }
     }
-    val launch = state.connectLaunch?.takeIf { it.cardId == key.clientEventId }
+    val launch = state.connectLaunch
     val context = LocalContext.current
     val unavailable = LocalConversationBrowserUnavailable.current
     LaunchedWhenInteractive(model, launch?.sessionId) {
@@ -101,12 +105,10 @@ internal fun BankingActionCard(
         if (state.status == null && state.reading)
             ConversationActionSkeleton(key, "banking-skeleton")
         else {
-            BankingStatusNote(state, key, block.request)
+            BankingStatusNote(state, followup, block.request)
             val ready = !state.busy && state.unconfirmed == null
-            val continuation = state.followup(key)
-            val needsCheck =
-                state.unconfirmed != null || continuation == BankingContinuation.Unconfirmed
-            val settled = continuation?.settled == true
+            val needsCheck = state.unconfirmed != null || followup == FollowupState.Unconfirmed
+            val settled = followup.isSettled
             val hasPrimary = needsCheck || state.status != null
             val matchesRequest = state.matches(block.request)
             val showManage =
@@ -129,7 +131,7 @@ internal fun BankingActionCard(
                             ) {
                                 Text(
                                     stringResource(
-                                        if (continuation == BankingContinuation.Sending)
+                                        if (followup == FollowupState.Sending)
                                             R.string.composer_sending
                                         else R.string.banking_continue,
                                     ),
@@ -185,37 +187,26 @@ internal fun BankingActionCard(
             }
         }
     }
-    if (reviewing) BankingAccessSheet(model, key, block.request, state) { reviewing = false }
+    if (reviewing)
+        BankingAccessSheet(model, key, block.request, state, followup) { reviewing = false }
 }
-
-@Composable
-internal fun BankingState.followup(key: BankingCardKey): BankingContinuation? =
-    continuations[key.clientEventId].withRecordedFollowup(
-        key.clientEventId,
-        BankingContinuation.Sent,
-        BankingContinuation.Rejected,
-        BankingContinuation.Revoked,
-    )
 
 @Composable
 internal fun BankingStatusNote(
     state: BankingState,
-    key: BankingCardKey,
+    followup: FollowupState,
     request: BankingAccessRequest,
     includeGrantSummary: Boolean = true,
 ) {
-    val continuation = state.followup(key)
     val note =
         when {
             state.unconfirmed != null -> R.string.banking_unconfirmed to false
-            continuation == BankingContinuation.Unconfirmed ->
-                R.string.banking_followup_unconfirmed to false
+            followup == FollowupState.Unconfirmed -> R.string.banking_followup_unconfirmed to false
             state.writeFailed -> R.string.banking_write_failed to true
-            continuation == BankingContinuation.Rejected ||
-                continuation == BankingContinuation.Refused ->
+            followup == FollowupState.Rejected || followup == FollowupState.Refused ->
                 R.string.chat_followup_rejected to true
-            continuation == BankingContinuation.Revoked -> R.string.chat_followup_revoked to true
-            continuation == BankingContinuation.Sent -> R.string.chat_remote_followup_sent to false
+            followup == FollowupState.Revoked -> R.string.chat_followup_revoked to true
+            followup == FollowupState.Sent -> R.string.chat_remote_followup_sent to false
             state.failed -> R.string.banking_read_failed to false
             state.pendingConnection -> R.string.banking_pending to false
             state.status?.session?.status == BankingWorkspaceStatusSessionStatus.FAILED ->

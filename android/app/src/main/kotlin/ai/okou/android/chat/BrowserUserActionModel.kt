@@ -20,6 +20,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -50,15 +51,6 @@ internal enum class BrowserEditorProblem {
 internal enum class BrowserActionWrite(val settled: ActionState) {
     Apply(ActionState.SUCCEEDED),
     Cancel(ActionState.CANCELLED),
-}
-
-internal enum class BrowserFollowup {
-    Ready,
-    NeedsProof,
-    Refused,
-    Rejected,
-    Revoked,
-    Sent,
 }
 
 internal data class BrowserActionRecovery(
@@ -94,7 +86,7 @@ internal data class BrowserActionEntry(
     val operation: BrowserActionOperation? = null,
     val problem: BrowserActionProblem? = null,
     val pendingWrite: BrowserActionWrite? = null,
-    val followup: BrowserFollowup = BrowserFollowup.Ready,
+    val followup: FollowupState = FollowupState.Ready,
 ) {
     val followupEventId: String?
         get() = action?.callback()?.clientEventId
@@ -117,14 +109,14 @@ internal data class BrowserActionEntry(
     val showsCheck: Boolean
         get() =
             pendingWrite != null ||
-                followup == BrowserFollowup.NeedsProof ||
+                followup == FollowupState.Unconfirmed ||
                 action?.state == ActionState.APPLYING
 
     val canContinue: Boolean
         get() =
             !terminalProblem &&
                 pendingWrite == null &&
-                followup == BrowserFollowup.Ready &&
+                followup == FollowupState.Ready &&
                 (action?.state == ActionState.SUCCEEDED || action?.state == ActionState.CANCELLED)
 
     override fun toString() = "BrowserActionEntry"
@@ -139,7 +131,7 @@ internal constructor(
     private val onAccepted: (String) -> Unit,
     private val onSessionFailure: (ApiFailure) -> Unit,
     recovered: Map<String, BrowserActionRecovery> = emptyMap(),
-    history: StateFlow<ConversationUiState>? = null,
+    private val history: StateFlow<ConversationUiState>? = null,
 ) : ViewModel() {
     private val continuation = ChatActionContinuation(composer, history)
     private val mounted = VisibleConversationCards<BrowserUserActionRequest>()
@@ -162,15 +154,37 @@ internal constructor(
         }
     }
 
-    internal fun observe(request: BrowserUserActionRequest): Flow<BrowserActionEntry?> =
-        entries
-            .map { current ->
-                current[request.token]?.let {
-                    if (it.request == request) it
-                    else BrowserActionEntry(request, problem = BrowserActionProblem.Unavailable)
-                }
-            }
-            .distinctUntilChanged()
+    internal fun currentEntry(request: BrowserUserActionRequest): BrowserActionEntry? =
+        reconcile(rawEntry(entries.value, request), history?.value)
+
+    internal fun observe(request: BrowserUserActionRequest): Flow<BrowserActionEntry?> {
+        val base = entries.map { rawEntry(it, request) }.distinctUntilChanged()
+        return history?.let { combine(base, it, ::reconcile).distinctUntilChanged() } ?: base
+    }
+
+    private fun rawEntry(
+        current: Map<String, BrowserActionEntry>,
+        request: BrowserUserActionRequest,
+    ): BrowserActionEntry? =
+        current[request.token]?.let {
+            if (it.request == request) it
+            else BrowserActionEntry(request, problem = BrowserActionProblem.Unavailable)
+        }
+
+    private fun reconcile(
+        entry: BrowserActionEntry?,
+        ui: ConversationUiState?,
+    ): BrowserActionEntry? {
+        if (entry == null || entry.terminalProblem) return entry
+        val eventId = entry.followupEventId ?: return entry
+        val recorded =
+            entry.followup.reconcile(continuation.recorded(entry.request.threadId, eventId, ui))
+        if (recorded == entry.followup) return entry
+        return entry.copy(
+            followup = recorded,
+            problem = entry.problem?.takeUnless { it == BrowserActionProblem.ReadFailed },
+        )
+    }
 
     internal fun mount(request: BrowserUserActionRequest) {
         mounted.enter(request)
@@ -390,7 +404,7 @@ internal constructor(
     }
 
     internal fun continueRequest(request: BrowserUserActionRequest) {
-        val entry = current(request) ?: return
+        val entry = currentEntry(request) ?: return
         val action = entry.action ?: return
         if (!entry.canContinue) return
         run(request, BrowserActionOperation.FollowingUp) { deliver(request, action) }
@@ -409,7 +423,7 @@ internal constructor(
         val next = change(previous)
         if (next != previous) entries.value = entries.value + (request.token to next)
         val state =
-            BrowserActionRecovery(next.pendingWrite, next.followup == BrowserFollowup.NeedsProof)
+            BrowserActionRecovery(next.pendingWrite, next.followup == FollowupState.Unconfirmed)
         if (state.write != null || state.followupUnconfirmed) recovery[request.token] = state
         else recovery.remove(request.token)
     }
@@ -490,8 +504,8 @@ internal constructor(
                             request,
                             pendingWrite = saved?.write,
                             followup =
-                                if (saved?.followupUnconfirmed == true) BrowserFollowup.NeedsProof
-                                else BrowserFollowup.Ready,
+                                if (saved?.followupUnconfirmed == true) FollowupState.Unconfirmed
+                                else FollowupState.Ready,
                         ))
         } else if (current.request != request) {
             return
@@ -509,7 +523,7 @@ internal constructor(
                     readWithBoundedRetry({ request in visible.keys }) { service.read(request) }
                 currentCoroutineContext().ensureActive()
                 val write = publishAction(request, action, settlePending = explicit)
-                val proofNeeded = current(request)?.followup == BrowserFollowup.NeedsProof
+                val proofNeeded = current(request)?.followup == FollowupState.Unconfirmed
                 if (write?.settled == action.state && !proofNeeded) deliver(request, action)
                 else if (proofNeeded && action.callbackDelivered != true)
                     checkFollowup(request, action, explicit)
@@ -537,8 +551,7 @@ internal constructor(
         val finalReceipt =
             callback != null &&
                 previous?.followupEventId == callback.clientEventId &&
-                (previous.followup == BrowserFollowup.Rejected ||
-                    previous.followup == BrowserFollowup.Revoked)
+                previous.followup.isFinalReceipt
         val checkDelivery = callback != null && action.callbackDelivered == true && !finalReceipt
         update(request) {
             it.copy(
@@ -552,8 +565,8 @@ internal constructor(
                     },
                 followup =
                     when {
-                        callback == null -> BrowserFollowup.Ready
-                        checkDelivery -> BrowserFollowup.NeedsProof
+                        callback == null -> FollowupState.Ready
+                        checkDelivery -> FollowupState.Unconfirmed
                         else -> it.followup
                     },
             )
@@ -563,7 +576,7 @@ internal constructor(
                 request,
                 action,
                 explicit = false,
-                notify = write != null || previous?.followup == BrowserFollowup.NeedsProof,
+                notify = write != null || previous?.followup == FollowupState.Unconfirmed,
             )
         }
         return write
@@ -640,7 +653,7 @@ internal constructor(
                 receipt != null -> settleFollowup(request, receipt, notify)
                 action.callbackDelivered == true ->
                     settleFollowup(request, FollowupDelivery.Sent, notify)
-                explicit -> update(request) { it.copy(followup = BrowserFollowup.Ready) }
+                explicit -> update(request) { it.copy(followup = FollowupState.Ready) }
             }
         } catch (error: ApiFailure) {
             currentCoroutineContext().ensureActive()
@@ -654,7 +667,7 @@ internal constructor(
         action: BrowserUserActionResponse,
     ) {
         val callback = action.callback() ?: return
-        if (current(request)?.followup != BrowserFollowup.Ready) return
+        if (current(request)?.followup != FollowupState.Ready) return
         update(request) {
             it.copy(operation = BrowserActionOperation.FollowingUp, problem = null)
         }
@@ -669,11 +682,11 @@ internal constructor(
                     sortEventId = callback.sortEventId,
                     stillAllowed = {
                         // A retry after a confirmed rejection starts with fresh verification.
-                        if (current(request)?.followup == BrowserFollowup.NeedsProof)
-                            update(request) { it.copy(followup = BrowserFollowup.Ready) }
+                        if (current(request)?.followup == FollowupState.Unconfirmed)
+                            update(request) { it.copy(followup = FollowupState.Ready) }
                         val allowed = verifyCallback(request, action, callback)
                         if (allowed)
-                            update(request) { it.copy(followup = BrowserFollowup.NeedsProof) }
+                            update(request) { it.copy(followup = FollowupState.Unconfirmed) }
                         allowed
                     },
                 )
@@ -682,12 +695,12 @@ internal constructor(
             val checked = current(request) ?: return
             if (checked.followupEventId != callback.clientEventId) return
             if (result == FollowupDelivery.PrerequisiteLost) {
-                if (checked.followup == BrowserFollowup.Sent) onAccepted(request.threadId)
+                if (checked.followup == FollowupState.Sent) onAccepted(request.threadId)
             } else settleFollowup(request, result, notify = true)
         } catch (error: ApiFailure) {
             currentCoroutineContext().ensureActive()
             if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
-            else if (current(request)?.followup == BrowserFollowup.Ready)
+            else if (current(request)?.followup == FollowupState.Ready)
                 update(request) { it.copy(problem = BrowserActionProblem.ReadFailed) }
         }
     }
@@ -720,20 +733,16 @@ internal constructor(
         result: FollowupDelivery,
         notify: Boolean,
     ) {
-        val phase =
-            when (result) {
-                FollowupDelivery.Sent -> BrowserFollowup.Sent
-                FollowupDelivery.Refused -> BrowserFollowup.Refused
-                FollowupDelivery.Rejected -> BrowserFollowup.Rejected
-                FollowupDelivery.Revoked -> BrowserFollowup.Revoked
-                FollowupDelivery.Unconfirmed -> BrowserFollowup.NeedsProof
-                FollowupDelivery.PrerequisiteLost -> return
-            }
+        if (result == FollowupDelivery.PrerequisiteLost) return
         val previous = current(request)?.followup ?: return
         val settled =
-            previous.reconcileFollowup(phase, BrowserFollowup.Rejected, BrowserFollowup.Revoked)
+            previous.reconcileFollowup(
+                result.toFollowupState(),
+                FollowupState.Rejected,
+                FollowupState.Revoked,
+            )
         update(request) { it.copy(followup = settled) }
-        if (notify && settled == BrowserFollowup.Sent) onAccepted(request.threadId)
+        if (notify && settled == FollowupState.Sent) onAccepted(request.threadId)
     }
 
     private fun surfaceAccessFailure(
@@ -751,7 +760,7 @@ internal constructor(
                     it.copy(
                         editor = null,
                         pendingWrite = null,
-                        followup = BrowserFollowup.Ready,
+                        followup = FollowupState.Ready,
                         problem = BrowserActionProblem.Expired,
                     )
                 }

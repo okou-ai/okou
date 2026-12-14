@@ -27,6 +27,7 @@ internal fun BankingAccessSheet(
     key: BankingCardKey,
     request: BankingAccessRequest,
     state: BankingState,
+    followup: FollowupState,
     dismiss: () -> Unit,
 ) {
     val matches = state.matches(request)
@@ -45,10 +46,8 @@ internal fun BankingAccessSheet(
     fun selectedAccounts() = draft.orEmpty().filterTo(linkedSetOf()) { state.choices[it.id] === it }
     val ids = selectedAccounts()
     val enabled = !state.busy && state.unconfirmed == null && !state.disabled
-    val continuation = state.followup(key)
     val needsCheck =
-        state.unconfirmed != null ||
-            (!showEditor && continuation == BankingContinuation.Unconfirmed)
+        state.unconfirmed != null || (!showEditor && followup == FollowupState.Unconfirmed)
     LaunchedEffect(matches) {
         if (!matches && draft == null) draft = emptySet()
     }
@@ -63,18 +62,20 @@ internal fun BankingAccessSheet(
         actions = {
             ConversationFormFooter(
                 statusLabels = bankingFormStatusLabels,
-                status = { BankingStatusNote(state, key, request, includeGrantSummary = false) },
+                status = {
+                    BankingStatusNote(state, followup, request, includeGrantSummary = false)
+                },
             ) {
                 OkouFormActions(
                     cancelLabel = stringResource(R.string.settings_cancel),
                     confirmLabel =
                         when {
-                            continuation == BankingContinuation.Sending ->
+                            followup == FollowupState.Sending ->
                                 stringResource(R.string.composer_sending)
                             state.busy -> stringResource(R.string.settings_saving)
                             needsCheck -> stringResource(R.string.banking_check)
                             showEditor -> stringResource(R.string.banking_allow)
-                            continuation?.settled == true -> null
+                            followup.isSettled -> null
                             else -> stringResource(R.string.banking_continue)
                         },
                     cancel = dismiss,
@@ -91,7 +92,7 @@ internal fun BankingAccessSheet(
                             !state.disabled &&
                             (if (needsCheck) !state.reading
                             else if (showEditor) ids.isNotEmpty()
-                            else state.matches(request) && continuation?.settled != true),
+                            else state.matches(request) && !followup.isSettled),
                     cancelEnabled = !state.busy,
                     confirmLayoutLabels =
                         listOf(

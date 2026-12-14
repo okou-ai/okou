@@ -77,8 +77,9 @@ internal fun ConnectorConversationCard(
         return
     }
     val id = remember(block, messageKey) { connectorConversationId(block, messageKey) }
-    val snapshot by model.state.collectAsStateWithLifecycle()
-    val entry = snapshot.entries[id]
+    val card by
+        remember(model, id) { model.observe(id) }.collectAsStateWithLifecycle(model.currentCard(id))
+    val entry = card.entry
     LifecycleResumeEffect(id, model) {
         model.activate(id, request)
         onPauseOrDispose { model.deactivate(id) }
@@ -100,6 +101,7 @@ internal fun ConnectorConversationCard(
             else -> R.string.chat_connector_review_permissions
         }
     val phase = entry?.phase ?: Phase.Initial
+    val followup = entry?.followup ?: FollowupState.Idle
     val hasDetails =
         entry != null &&
             (entry.label != null || entry.member != null || entry.permissions.isNotEmpty())
@@ -119,7 +121,11 @@ internal fun ConnectorConversationCard(
                     )
                 }
                 account?.label?.let { ConversationActionText(it) }
-                if (reuseAccount && (phase == Phase.Ready || phase == Phase.Reading)) {
+                if (
+                    reuseAccount &&
+                        followup == FollowupState.Idle &&
+                        (phase == Phase.Ready || phase == Phase.Reading)
+                ) {
                     ConversationActionText(stringResource(R.string.connector_connected))
                 }
                 if (entry?.defaultAccountMismatch == true) {
@@ -144,16 +150,7 @@ internal fun ConnectorConversationCard(
                 entry?.member?.let { member ->
                     ConversationActionText(member.label)
                     member.identity?.let { ConversationActionText(it) }
-                    if (
-                        !member.enabled &&
-                            phase !in
-                                setOf(
-                                    Phase.Sent,
-                                    Phase.FollowupRefused,
-                                    Phase.FollowupRejected,
-                                    Phase.FollowupRevoked,
-                                )
-                    ) {
+                    if (!member.enabled && !followup.isSettled) {
                         ConversationActionText(stringResource(R.string.chat_connector_member_scope))
                     }
                     if (member.reconnectRequired) {
@@ -184,6 +181,7 @@ internal fun ConnectorConversationCard(
                 }
                 if (
                     phase == Phase.Ready &&
+                        followup == FollowupState.Idle &&
                         request.prompt == null &&
                         entry?.needsPolicyChange == false
                 ) {
@@ -198,42 +196,48 @@ internal fun ConnectorConversationCard(
             is ConnectorConversationAction.Browser -> Unit
         }
         val status =
-            when (phase) {
-                Phase.Reading -> R.string.chat_remote_checking.takeIf { hasDetails }
-                Phase.ReadFailed -> R.string.chat_remote_check_failed
-                Phase.ApplyFailed -> R.string.chat_connector_apply_failed
-                Phase.Applied ->
-                    if (action is Authorize) R.string.connector_connected
-                    else R.string.chat_connector_saved
-                Phase.CheckingPolicy -> R.string.chat_remote_checking
-                Phase.Applying -> R.string.chat_connector_saving
-                Phase.Continuing -> R.string.chat_connector_sending
-                Phase.FollowupUnconfirmed -> R.string.chat_connector_followup_failed
-                Phase.Sent -> R.string.chat_remote_followup_sent
-                Phase.FollowupRefused,
-                Phase.FollowupRejected -> R.string.chat_followup_rejected
-                Phase.FollowupRevoked -> R.string.chat_followup_revoked
-                else -> null
+            when {
+                followup == FollowupState.Sending -> R.string.chat_connector_sending
+                followup == FollowupState.Unconfirmed -> R.string.chat_connector_followup_failed
+                followup == FollowupState.Sent -> R.string.chat_remote_followup_sent
+                followup == FollowupState.Refused || followup == FollowupState.Rejected ->
+                    R.string.chat_followup_rejected
+                followup == FollowupState.Revoked -> R.string.chat_followup_revoked
+                else ->
+                    when (phase) {
+                        Phase.Reading -> R.string.chat_remote_checking.takeIf { hasDetails }
+                        Phase.ReadFailed -> R.string.chat_remote_check_failed
+                        Phase.ApplyFailed -> R.string.chat_connector_apply_failed
+                        Phase.Applied ->
+                            if (action is Authorize) R.string.connector_connected
+                            else R.string.chat_connector_saved
+                        Phase.CheckingPolicy -> R.string.chat_remote_checking
+                        Phase.Applying -> R.string.chat_connector_saving
+                        else -> null
+                    }
             }
         status?.let {
             RecoveryNote(
                 stringResource(it),
                 error =
                     phase == Phase.ApplyFailed ||
-                        phase == Phase.FollowupRefused ||
-                        phase == Phase.FollowupRejected ||
-                        phase == Phase.FollowupRevoked,
+                        followup == FollowupState.Refused ||
+                        followup.isFinalReceipt,
                 announced = true,
             )
         }
-        if (phase == Phase.Initial || phase == Phase.Reading && !hasDetails) {
+        if (
+            followup == FollowupState.Idle &&
+                (phase == Phase.Initial || phase == Phase.Reading && !hasDetails)
+        ) {
             ConversationActionSkeleton(id, "connector-conversation-skeleton")
         }
         val button =
             when {
-                phase == Phase.Ready ||
-                    phase == Phase.ApplyFailed ||
-                    phase == Phase.Reading && hasDetails ->
+                followup == FollowupState.Idle &&
+                    (phase == Phase.Ready ||
+                        phase == Phase.ApplyFailed ||
+                        phase == Phase.Reading && hasDetails) ->
                     when (action) {
                         is Authorize ->
                             if (reuseAccount)
@@ -258,7 +262,7 @@ internal fun ConnectorConversationCard(
                     },
                     enabled =
                         phase != Phase.Reading &&
-                            (action !is Authorize || snapshot.authorizing?.canReopen(id) != false),
+                            (action !is Authorize || card.canOpenAuthorization),
                 ) {
                     Text(stringResource(button))
                 }
@@ -269,6 +273,7 @@ internal fun ConnectorConversationCard(
         review &&
             action is Permissions &&
             entry != null &&
+            followup == FollowupState.Idle &&
             phase in
                 setOf(
                     Phase.Reading,
@@ -286,20 +291,10 @@ internal fun ConnectorConversationCard(
         )
     } else if (
         review &&
-            phase in
-                setOf(
-                    Phase.Applied,
-                    Phase.Sent,
-                    Phase.FollowupRefused,
-                    Phase.FollowupRejected,
-                    Phase.FollowupRevoked,
-                    Phase.ReadFailed,
-                    Phase.FollowupUnconfirmed,
-                    Phase.Continuing,
-                    Phase.Unavailable,
-                )
+            (followup != FollowupState.Idle ||
+                phase in setOf(Phase.Applied, Phase.ReadFailed, Phase.Unavailable))
     ) {
-        LaunchedEffect(phase) { review = false }
+        LaunchedEffect(phase, followup) { review = false }
     }
 }
 
