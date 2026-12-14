@@ -28,7 +28,7 @@ clamp_limit_file() {
   local current="$1"
   local file="$2"
   local raw=""
-  if [[ -r "$file" ]]; then
+  if [[ -f "$file" && -r "$file" ]]; then
     IFS= read -r raw <"$file" || true
     # Ignore "max", non-numeric values, and >18-digit sentinels (e.g. cgroup v1 UINT64_MAX)
     # that would overflow Bash signed 64-bit arithmetic.
@@ -72,7 +72,7 @@ detect_linux_memory_bytes() {
     exit 2
   fi
   while IFS= read -r line || [[ -n "$line" ]]; do
-    if [[ "$line" == MemTotal:* ]]; then
+    if [[ "$line" == MemTotal:*kB* ]]; then
       mem_kb=${line#MemTotal:}
       mem_kb=${mem_kb%kB*}
       mem_kb=${mem_kb//[[:space:]]/}

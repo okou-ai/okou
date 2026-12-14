@@ -502,7 +502,7 @@ From `android/`:
 
 ```bash
 bash scripts/gradle.sh spotlessApply
-bash scripts/gradle.sh :app:testDebugUnitTest --tests ai.okou.android.ExampleTest
+bash scripts/gradle.sh :app:testDebugUnitTest --tests ai.okou.android.BuildMetadataTest
 bash scripts/gradle.sh :app:lintDebug :app:assembleDebug
 bash scripts/gradle.sh --stop
 pnpm --dir scripts/theme install --frozen-lockfile --ignore-scripts
@@ -1116,7 +1116,7 @@ Regenerate from the repository root with the Turbo workspace dependencies instal
 cd turbo
 pnpm -F @okouai/api-contracts generate:kotlin
 cd ../android
-./gradlew spotlessApply
+bash scripts/gradle.sh spotlessApply
 ```
 
 The generated source is committed, so ordinary Android builds need no Node/pnpm.

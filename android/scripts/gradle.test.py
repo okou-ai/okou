@@ -299,6 +299,21 @@ class GradleWrapperTest(unittest.TestCase):
         _, _, parsed = self.parse_output(zero_args.stdout)
         self.assertEqual(parsed, ["-Dorg.gradle.jvmargs=-Xmx3072m -Dfile.encoding=UTF-8"])
 
+    def test_low_memory_tier_matches_gradle_properties_baseline(self):
+        properties_file = Path(__file__).resolve().parents[1] / "gradle.properties"
+        baseline = None
+        for line in properties_file.read_text().splitlines():
+            if line.startswith("org.gradle.jvmargs="):
+                baseline = line.removeprefix("org.gradle.jvmargs=").strip()
+                break
+        self.assertIsNotNone(baseline)
+        self.write_stub("uname", "#!/usr/bin/env bash\nprintf 'Darwin\\n'\n")
+        self.write_stub("sysctl", f"#!/usr/bin/env bash\nprintf '{4 * GIB}\\n'\n")
+        result = self.run_wrapper(["spotlessCheck"], use_fake_bin=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        _, _, args = self.parse_output(result.stdout)
+        self.assertEqual(args, [f"-Dorg.gradle.jvmargs={baseline}", "spotlessCheck"])
+
 
 if __name__ == "__main__":
     unittest.main()
