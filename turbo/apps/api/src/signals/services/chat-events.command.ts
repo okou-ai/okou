@@ -15,6 +15,9 @@ import { refreshGetStartedTask$ } from "./get-started-task-facts.service";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { apiStartTime$, route$ } from "../context/hono";
 import { availableIdleDbConnections, db$, writeDb$ } from "../external/db";
+import { currentRunnerDispatchTransport } from "../external/runner-dispatch-transport";
+import { warmRunnerDispatchOrigin } from "../external/runner-ingress";
+import { isCanonicalRunnerHostname } from "@okouai/api-contracts/contracts/runner-dispatch";
 import { withPgPoolAcquisitionCapture } from "../../lib/db-instrumentation";
 import { cancelRun$ } from "./agent-run-cancellation.service";
 import { notifyBrowserUserActionCallback$ } from "./browser-user-action-callback.service";
@@ -190,7 +193,7 @@ import {
   type ChatRunSourceAnnotation,
   withServerSourceAnnotation,
 } from "./chat-user-message.service";
-import { env } from "../../lib/env";
+import { env, optionalEnv } from "../../lib/env";
 import type { ModelCatalog } from "./model-catalog.service";
 import { isCatalogCodexServiceTierSupported } from "./model-route-capabilities.service";
 import type { ExecutionOrgPlan } from "./execution-org-context.service";
@@ -1121,7 +1124,7 @@ interface ExistingSendThread {
   readonly threadId: string;
   readonly runSettings: ThreadRunSettings;
   readonly current: ThreadRunSettings &
-    Pick<ExistingSendThreadRow, "frameworkSessionRunId">;
+    Pick<ExistingSendThreadRow, "frameworkSessionRunId" | "warmRunnerHostname">;
   /** The replaced model the input's captured successor rewrites. */
   readonly replacedModel?: string;
 }
@@ -2906,6 +2909,9 @@ const startNormalSendReads$ = command(
       {
         inputId,
         newThread: body.threadId === undefined,
+        warmRunnerGroup: currentRunnerDispatchTransport()?.warmOrigin
+          ? optionalEnv("RUNNER_DEFAULT_GROUP")
+          : undefined,
         requireVisibleThread: args.requireVisibleThread,
         presentationIds,
         userTemplateIds,
@@ -3360,6 +3366,13 @@ export const sendNormalEvent$ = command(
       return prepared;
     }
     const { args, thread, publication } = prepared;
+    // Overlap TLS with publication. The pick still warms its ranked host
+    // independently, sharing this entry only when the origins match.
+    const host =
+      thread.kind === "existing" ? thread.current.warmRunnerHostname : null;
+    if (host && isCanonicalRunnerHostname(host)) {
+      warmRunnerDispatchOrigin(host);
+    }
     const enqueued = await settle(
       measureChatEnqueue(args.enqueueTiming, "publication", async () => {
         return await set(publishPreparedNormalSend$, args, publication, signal);

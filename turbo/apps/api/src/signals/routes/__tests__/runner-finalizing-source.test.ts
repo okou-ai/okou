@@ -26,7 +26,9 @@ import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__
 import { env, mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
+import { createRunnerDispatchTransport } from "../../../runner-dispatch-transport.node";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { withRunnerDispatchTransport } from "../../external/runner-dispatch-transport";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
@@ -656,7 +658,54 @@ async function addPersonalCodexProvider(actor: ApiTestUser): Promise<void> {
   );
 }
 
+function withFailedTlsWarmup<T>(origins: Set<string>, send: () => Promise<T>) {
+  const transport = createRunnerDispatchTransport({
+    warmOrigin(origin) {
+      origins.add(origin);
+      throw new Error("TLS preconnect unavailable");
+    },
+    observe() {},
+  });
+  return withRunnerDispatchTransport(transport, send);
+}
+
 describe("Independent finalizing resource dispatch", () => {
+  it("dispatches to the exact sandbox holder despite a failed TLS hint for the previous host", async () => {
+    const fixture = await setupTerminalPredecessor("completed", true);
+    mockNow(fixture.clock + 2500);
+    const holder = await fixture.registry.registerRunner({
+      heldSandboxStates: [
+        {
+          reuseKey: fixture.reuseKey,
+          lastCompletedAt: fixture.completedAtIso,
+          reusableSandbox: {
+            profile: DEFAULT_PROFILE,
+            sourceRunId: fixture.predecessor.runId,
+          },
+        },
+      ],
+    });
+
+    const origins = new Set<string>();
+    const next = await withFailedTlsWarmup(origins, () => {
+      return fixture.launchChatRun({
+        threadId: fixture.predecessor.threadId,
+        prompt: "Continue on the current sandbox holder",
+      });
+    });
+
+    expect(origins).toStrictEqual(
+      new Set([
+        `https://${fixture.runnerA.hostname}`,
+        `https://${holder.hostname}`,
+      ]),
+    );
+    expect(next.dispatch.envelope.runnerId).toBe(holder.runnerId);
+    await expect(
+      fixture.readRunStatus(next.threadId, next.runId),
+    ).resolves.toBe("running");
+  });
+
   it(
     "runner-finalizing-source-001 routes previous-Run sandbox independently of native history",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
@@ -915,12 +964,16 @@ describe("Independent finalizing resource dispatch", () => {
         }),
       ]);
 
-      const next = await fixture.launchChatRun({
-        threadId: fixture.predecessor.threadId,
-        prompt: "Continue on dispatchable Home holder",
+      const origins = new Set<string>();
+      const next = await withFailedTlsWarmup(origins, () => {
+        return fixture.launchChatRun({
+          threadId: fixture.predecessor.threadId,
+          prompt: "Continue on dispatchable Home holder",
+        });
       });
       const status = await fixture.readRunStatus(next.threadId, next.runId);
 
+      expect(origins).toStrictEqual(new Set([`https://${runnerC.hostname}`]));
       expect(status).toBe("running");
       expect(next.dispatch.envelope.runnerId).toBe(runnerC.runnerId);
       expect(next.dispatch.envelope.heartbeatGeneration).toBe(
