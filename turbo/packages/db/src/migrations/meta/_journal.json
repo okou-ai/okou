@@ -4761,6 +4761,13 @@
       "when": 1797214655906,
       "tag": "1758_restore_artifact_email_invitations",
       "breakpoints": true
+    },
+    {
+      "idx": 1759,
+      "version": "7",
+      "when": 1797219681221,
+      "tag": "1759_neutral_task_receipts",
+      "breakpoints": true
     }
   ]
 }

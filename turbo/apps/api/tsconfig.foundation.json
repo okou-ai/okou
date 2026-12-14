@@ -22,7 +22,6 @@
     "src/lib/db-raw-rows.ts",
     "src/lib/db-structured-result.ts",
     "src/lib/db.ts",
-    "src/lib/get-started-constants.ts",
     "src/lib/marketing-metadata.ts",
     "src/lib/marketing-reward-events.ts",
     "src/lib/model-provider-config.ts",

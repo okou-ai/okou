@@ -5,7 +5,6 @@ import {
   type GetStartedQuestKey,
   type GetStartedProgress,
 } from "@okouai/api-contracts/contracts/get-started";
-import { GET_STARTED_REWARDS } from "../../lib/get-started-constants";
 import {
   getStartedTaskFacts as tasks,
   getStartedTaskPayments as payments,
@@ -595,7 +594,7 @@ export const readGetStartedStatus$ = command(
         return g.key === "imessage" && g.completed > 0;
       });
     const quests = visibleKeys(identity, phoneDone).map((key) => {
-      const rule = GET_STARTED_REWARDS[key];
+      const limit = key === "checkin" ? null : catalog.limits[key];
       const group = row.groups.find((g) => {
         return g.key === key;
       });
@@ -607,13 +606,13 @@ export const readGetStartedStatus$ = command(
           ? Number(checkin.checkedInToday)
           : Math.min(
               Math.max(group?.completed ?? 0, Number(linked)),
-              rule.limit ?? Infinity,
+              limit ?? Infinity,
             );
       return {
         key,
         rewardAmount: catalog.rewards[key],
-        rewardTarget: rule.target,
-        limit: rule.limit,
+        rewardTarget: key === "slack" ? ("org" as const) : ("user" as const),
+        limit,
         claimedCount: group?.paid ?? 0,
         completedCount,
         earnedCredits: group?.credits ?? 0,
@@ -621,7 +620,7 @@ export const readGetStartedStatus$ = command(
         canEarnMore:
           key === "checkin"
             ? !checkin.checkedInToday
-            : rule.limit === null || completedCount < rule.limit,
+            : limit === null || completedCount < limit,
       };
     });
     return {

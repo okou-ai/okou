@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { GET_STARTED_REWARDS } from "../../lib/get-started-constants";
 import { getStartedClaims } from "@okouai/db/schema/get-started-claim";
 import { command } from "ccstate";
 import { and, eq, sql } from "drizzle-orm";
@@ -23,7 +22,6 @@ export const prepareGetStartedInvitation$ = command(
       ? `purchase:${args.purchaseId}`
       : randomUUID();
     const at = nowDate();
-    const reward = GET_STARTED_REWARDS.invite;
     const [claim] = await db
       .insert(getStartedClaims)
       .values({
@@ -32,8 +30,8 @@ export const prepareGetStartedInvitation$ = command(
         beneficiaryUserId: args.userId,
         questKey: "invite",
         sourceKey,
-        rewardAmount: reward.amount,
-        rewardTarget: reward.target,
+        rewardAmount: 0, // Unpriced activity. Paid receipts carry the actual credits.
+        rewardTarget: "user",
         nextAttemptAt: at,
         createdAt: at,
         updatedAt: at,
