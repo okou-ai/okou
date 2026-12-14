@@ -1,3 +1,10 @@
+import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
+import {
+  billingPlanCapabilities,
+  defaultBillingStatus,
+} from "../../../mocks/handlers/api-billing.ts";
+import { chatThreadEstimatesContract } from "@okouai/api-contracts/contracts/chat-threads";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
 import { mockRelayNode } from "../../../__tests__/node-tunnel-fixture.ts";
 import userEvent from "@testing-library/user-event";
@@ -10,7 +17,7 @@ import {
   setupPage,
   queryAllByRoleFast,
 } from "../../../__tests__/page-helper.ts";
-import { mockNow, now } from "../../../lib/time.ts";
+import { mockMonotonicNow, mockNow, now } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import type { MockChatEventInput } from "./chat-event-test-helpers.ts";
 import {
@@ -19,6 +26,7 @@ import {
   completedEvent,
   createChatRunFixtures,
   promptEvent,
+  publishRunUpdate,
   usageEvent,
   creditUsage,
   RUN_PATH,
@@ -132,6 +140,176 @@ test("chat-run-history-003 an active answer has one work label and thinking cont
     expect(within(pane).getAllByText(/^Working for /)).toHaveLength(1);
   });
   expect(historyControls(pane)).toHaveLength(0);
+});
+async function showEstimate(
+  kind: "image" | "website" | "presentation",
+  seconds: number,
+  credits: number,
+  elapsed = 30,
+) {
+  const runId = crypto.randomUUID();
+  const at = (ago: number) => {
+    return new Date(now() - ago * 1000).toISOString();
+  };
+  const service = createChatRunFixtures(context).installRunChat({
+    selectedModel: null,
+    runUsage: {
+      [runId]: creditUsage(83, [
+        {
+          kind: "model",
+          credits: 83,
+          providers: [{ provider: "auto", credits: 83 }],
+        },
+      ]),
+    },
+    chatEvents: [
+      input(runId, 1, "Create a " + kind, at(elapsed)),
+      output(runId, 2, "Choosing a palette", at(elapsed - 5)),
+      ...(kind === "image"
+        ? []
+        : [output(runId, 3, "Setting up the layout", at(elapsed - 10))]),
+    ],
+    activeRunIds: [runId],
+  });
+  context.mocks.api(chatThreadEstimatesContract.read, ({ respond }) => {
+    return respond(200, {
+      runs: [
+        {
+          runId,
+          kind,
+          pages: kind === "presentation" ? 10 : null,
+          images: kind === "image" ? seconds / 150 : 0,
+          estimatedSeconds: seconds,
+          estimatedCredits: credits,
+        },
+      ],
+    });
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.RunEstimate]: true },
+  });
+  return service;
+}
+test("a late estimate appears on the next update even if the system clock went back", async () => {
+  const start = now();
+  mockNow(start, context.signal);
+  mockMonotonicNow(0, context.signal);
+  const runId = crypto.randomUUID();
+  const events = [
+    input(runId, 1, "Create a website", new Date(start - 10_000).toISOString()),
+    output(runId, 2, "Designing the header", new Date(start).toISOString()),
+  ];
+  createChatRunFixtures(context).installRunChat({
+    selectedModel: null,
+    chatEvents: events,
+    activeRunIds: [runId],
+  });
+  const firstRead = context.mocks.deferred<void>();
+  let ready = false;
+  context.mocks.api(chatThreadEstimatesContract.read, ({ respond }) => {
+    if (!ready) {
+      firstRead.resolve();
+      return respond(200, { runs: [] });
+    }
+    return respond(200, {
+      runs: [
+        {
+          runId,
+          kind: "website",
+          pages: null,
+          images: 3,
+          estimatedSeconds: 540,
+          estimatedCredits: 420,
+        },
+      ],
+    });
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.RunEstimate]: true },
+  });
+  await firstRead.promise;
+  await screen.findByText(/^Working for /u);
+  ready = true;
+  mockNow(start - 60_000, context.signal);
+  mockMonotonicNow(5000, context.signal);
+  events.push(
+    output(
+      runId,
+      3,
+      "Drawing three illustrations",
+      new Date(start + 5000).toISOString(),
+    ),
+  );
+  publishRunUpdate();
+  await screen.findByText("Drawing three illustrations");
+  await expect(findEnabledButton("Est. 8–10 min")).resolves.toBeVisible();
+});
+test("an estimate without steps gives way to settled usage on completion", async () => {
+  const service = await showEstimate("image", 150, 115);
+  const pane = transcript(await screen.findByText("Est. 1.5–3.5 min"));
+  expect(pane.querySelector("[data-chat-run-work-history]")).toBeNull();
+  expect(queryButton("Credit usage 83", pane)).toBeNull();
+  service.completeRun();
+  await findEnabledButton("Credit usage 83", pane);
+  expect(within(pane).queryByText(/^Est[.] /u)).toBeNull();
+  expect(within(pane).getByText(/^Worked for /u)).toBeVisible();
+});
+test("Free shows one estimate in the latest message actions with time and credits in its details", async () => {
+  context.mocks.api(billingStatusContract.get, ({ respond }) => {
+    return respond(200, {
+      ...defaultBillingStatus(),
+      tier: "limited-free-1",
+      ...billingPlanCapabilities("limited-free-1"),
+      onboardingPaymentPending: false,
+    });
+  });
+  await showEstimate("presentation", 400, 90);
+  const trigger = await findEnabledButton("Est. 6–8 min · 90 credits");
+  expect(
+    trigger.closest('[data-testid="chat-event-actions"]'),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/^Working for /)).toBeNull();
+  click(await findEnabledButton("Expand work history"));
+  await screen.findByText("Choosing a palette");
+  expect(screen.getAllByText(/Est. 6–8 min/u)).toHaveLength(1);
+  const keyboard = userEvent.setup({ delay: null });
+  trigger.focus();
+  await keyboard.keyboard("{Enter}");
+  await screen.findByText("Estimated total time");
+  expect(screen.getByText("6–8 min")).toBeInTheDocument();
+  expect(screen.getByText("Estimated credits")).toBeInTheDocument();
+  expect(screen.getByText("90")).toBeInTheDocument();
+  expect(screen.getByText(/^00:\d{2}$/u)).toBeInTheDocument();
+  await keyboard.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(trigger).toHaveFocus();
+  });
+});
+test.each([
+  { kind: "image", seconds: 150, credits: 115, range: "1.5–3.5 min" },
+  { kind: "image", seconds: 450, credits: 315, range: "6.5–8.5 min" },
+  { kind: "website", seconds: 480, credits: 120, range: "7–9 min" },
+] as const)(
+  "paid $kind estimates show $range without credits",
+  async ({ kind, seconds, credits, range }) => {
+    await showEstimate(kind, seconds, credits);
+    click(await screen.findByText("Est. " + range));
+    await screen.findByText("Elapsed");
+    expect(screen.queryByText("Estimated credits")).toBeNull();
+    expect(screen.getByText(range)).toBeInTheDocument();
+  },
+);
+test("long runs keep elapsed time accessible without repeating the expired estimate", async () => {
+  await showEstimate("image", 150, 115, 330);
+  click(await screen.findByText("Task details"));
+  await screen.findByText("Elapsed");
+  expect(screen.queryByText(/1.5–3.5 min/u)).toBeNull();
 });
 test("live work history expands inline even when diagnostics are unavailable", async () => {
   const run = crypto.randomUUID();
