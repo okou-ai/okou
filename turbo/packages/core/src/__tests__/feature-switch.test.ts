@@ -45,7 +45,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ChannelAppDownloads,
     FeatureSwitchKey.HideEmptyForYou,
     FeatureSwitchKey.ChatResponseFeedback,
-    FeatureSwitchKey.ComposerImageModelPicker,
     FeatureSwitchKey.MailBatchSend,
     FeatureSwitchKey.MailBounceStatus,
     FeatureSwitchKey.PresentationDeliveryActions,
