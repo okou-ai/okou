@@ -37,6 +37,7 @@ final class ChatElicitationTests: XCTestCase {
       valid.replacingOccurrences(of: "app.okou.ai", with: "app.okou.ai.evil.test"),
       valid.replacingOccurrences(of: "app.okou.ai", with: "user@app.okou.ai"),
       valid.replacingOccurrences(of: "app.okou.ai", with: "app.okou.ai:8443"),
+      valid.replacingOccurrences(of: "app.okou.ai", with: "app.okou.ai:999999999999999999999"),
       valid.replacingOccurrences(of: "https:", with: "http:"),
       valid.replacingOccurrences(of: thread, with: id),
       valid.replacingOccurrences(of: id, with: "bad-id"),
@@ -145,6 +146,44 @@ final class ChatElicitationTests: XCTestCase {
         "plan": .string("b"), "on": .bool(false), "num": .number(3),
         "tags": .array([.string("x")]), "note": .string("😊a")
       ]))
+  }
+
+  func testDecimalDefaultsAndUserInputUseTheSameBounds() throws {
+    let form = try request(
+      """
+      {"type":"object","properties":{
+        "rate":{"type":"number","maximum":0.07,"default":0.07},
+        "minimum":{"type":"number","minimum":0.00000001}}}
+      """)
+    XCTAssertEqual(form.initialValues["rate"], .string("0.07"))
+    let values: [String: MessageJSON] = ["rate": .string("0.07"), "minimum": .string("0.00000001")]
+    let message = try form.response(.accept, values: values)
+    XCTAssertEqual(
+      try response(message)["content"],
+      .object(["rate": .number(Decimal(7) / 100), "minimum": .number(Decimal(1) / 100_000_000)]))
+    XCTAssertEqual(form.validate(["rate": .string("0.071")]).issues["rate"], .maximum(0.07))
+  }
+
+  func testURIFormatChecksAuthoritiesAndPreservesOriginalValues() throws {
+    let form = try request(
+      #"{"type":"object","properties":{"ref":{"type":"string","format":"uri"}}}"#)
+    for ref in [
+      "https://example.org:65535/path", "https://127.0.0.1/", "file:///tmp/report",
+      "file://[::1]/tmp/report", "urn:isbn:9780140327243", "mailto:test@example.org"
+    ] {
+      let values = ["ref": MessageJSON.string(ref)]
+      let message = try form.response(.accept, values: values)
+      XCTAssertEqual(try response(message)["content"], .object(values))
+    }
+    for ref in [
+      "https://999.999.999.999/", "https://example.org:65536", "https://bad%20host.org/",
+      "https://[not-ip]/", "file://user@host/path", "file://[::1]:80/path",
+      "file://example.123/path"
+    ] {
+      let values = ["ref": MessageJSON.string(ref)]
+      XCTAssertEqual(form.validate(values).issues["ref"], .format(.uri), ref)
+      XCTAssertThrowsError(try form.response(.accept, values: values), ref)
+    }
   }
 
   func testStringFormatsAndExplicitEmptyValues() throws {

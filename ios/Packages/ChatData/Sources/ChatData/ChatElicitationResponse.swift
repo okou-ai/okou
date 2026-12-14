@@ -140,11 +140,7 @@ extension ChatElicitation.Format {
         of:
           #/(?:[A-Za-z0-9_'+-]+\.)*[A-Za-z0-9_'+-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9-]*\.)+[A-Za-z]{2,}/#
       ) != nil
-    case .uri:
-      guard let url = URL(string: text.formTrimmed), let scheme = url.scheme?.lowercased() else {
-        return false
-      }
-      return !["http", "https", "ftp", "ws", "wss"].contains(scheme) || url.host?.isEmpty == false
+    case .uri: return text.isFormURI
     case .date: return text.isFormDate
     case .dateTime:
       guard
@@ -159,6 +155,35 @@ extension ChatElicitation.Format {
 }
 
 extension String {
+  fileprivate var isFormURI: Bool {
+    guard let parts = URLComponents(string: formTrimmed), let scheme = parts.scheme?.lowercased(),
+      parts.hasValidFormPort
+    else { return false }
+    let network = ["http", "https", "ftp", "ws", "wss"].contains(scheme)
+    if scheme == "file" && (parts.user != nil || parts.password != nil || parts.port != nil) {
+      return false
+    }
+    guard let host = parts.host, !host.isEmpty else {
+      return !network && parts.user == nil && parts.port == nil
+    }
+    if let literal = parts.encodedHost, literal.hasPrefix("[") {
+      var address = in6_addr()
+      return inet_pton(AF_INET6, String(literal.dropFirst().dropLast()), &address) == 1
+    }
+    guard network || scheme == "file" else { return true }
+    // The shared Web URL validator treats a numeric final domain label as IPv4.
+    guard
+      !host.unicodeScalars.contains(where: {
+        $0.value <= 32 || $0.value == 127 || "#%/:<>?@[\\]^|".unicodeScalars.contains($0)
+      })
+    else { return false }
+    let domain = host.hasSuffix(".") ? host.dropLast() : host[...]
+    let last = domain.split(separator: ".", omittingEmptySubsequences: false).last
+    guard last?.wholeMatch(of: #/[0-9]+|0[xX][0-9a-fA-F]*/#) != nil else { return true }
+    var address = in_addr()
+    return inet_aton(String(domain), &address) == 1
+  }
+
   fileprivate var isFormDate: Bool {
     guard let match = wholeMatch(of: #/([0-9]{4})-([0-9]{2})-([0-9]{2})/#),
       let year = Int(match.1), let month = Int(match.2), let day = Int(match.3)

@@ -47,6 +47,7 @@ public struct ChatElicitation: Equatable, Sendable {
       let scheme = url.scheme?.lowercased(), ["https", "http"].contains(scheme),
       scheme == webURL.scheme?.lowercased(), let host = url.host?.lowercased(),
       host == webURL.host?.lowercased(), url.user == nil, url.password == nil,
+      let parts = URLComponents(url: url, resolvingAgainstBaseURL: false), parts.hasValidFormPort,
       (url.port ?? (scheme == "https" ? 443 : 80))
         == (webURL.port ?? (scheme == "https" ? 443 : 80)),
       url.path(percentEncoded: true).hasPrefix("/elicitation/")
@@ -92,6 +93,15 @@ public struct ChatElicitation: Equatable, Sendable {
       String(data: data, encoding: .utf8) != nil
     else { return nil }
     return data
+  }
+}
+
+extension URLComponents {
+  // Foundation reports nil both for a missing port and for one too large to fit in Int.
+  var hasValidFormPort: Bool {
+    guard let range = rangeOfPort, !range.isEmpty else { return true }
+    guard let port else { return false }
+    return UInt16(exactly: port) != nil
   }
 }
 
@@ -316,8 +326,9 @@ extension MessageJSON {
 
   fileprivate func finiteNumber() throws -> Double {
     guard case .number(let number) = self else { throw FormError.invalid }
-    let value = NSDecimalNumber(decimal: number).doubleValue
-    guard value.isFinite else { throw FormError.invalid }
+    // Parse bounds and defaults like typed input. NSDecimalNumber.doubleValue can round
+    // differently from Double("0.07"), making the exact limit impossible to enter.
+    guard let value = Double(number.description), value.isFinite else { throw FormError.invalid }
     return value
   }
 
