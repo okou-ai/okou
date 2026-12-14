@@ -51,6 +51,11 @@ const THREAD_CONCURRENT_WORKER: &str = "gctl-store-2";
 const THREAD_STDIN: &str = "gctl-store-in";
 const THREAD_STDOUT: &str = "gctl-store-out";
 const THREAD_STDERR: &str = "gctl-store-err";
+// Run concurrent decoded follow-up batches (`0x2B`) at the minimum Linux cgroup v2
+// `cpu.weight` (1 vs the primary batch's default 100). CFS remains work-conserving so
+// the follow-up still saturates idle vCPUs while yielding immediately whenever the
+// critical-path primary batch needs CPU.
+const CONCURRENT_STORAGE_CPU_WEIGHT: u64 = 1;
 #[cfg(target_os = "linux")]
 const SEALED_STORAGE_MIN_BYTES: usize = 1024 * 1024;
 // Bound the copy from owned bytes into the helper's sealed stdin.
@@ -120,6 +125,7 @@ impl GuestStorageManifestProgram {
         mode: ProcessContainmentMode,
         run_id: &str,
         collect_resources: bool,
+        cpu_weight: Option<u64>,
     ) -> Result<ExecProcessContainment, ProcessContainmentError> {
         if let Self::TestResources { resource_path, .. } = self {
             return Ok(ExecProcessContainment::for_test_storage_resources(
@@ -128,14 +134,19 @@ impl GuestStorageManifestProgram {
                 seq,
             ));
         }
-        ExecProcessContainment::create(seq, mode, guest_control_proto::ExecProcessRole::Workload)
-            .map(|containment| {
-                if collect_resources {
-                    containment.with_storage_resources(run_id, seq)
-                } else {
-                    containment
-                }
-            })
+        ExecProcessContainment::create_with_cpu_weight(
+            seq,
+            mode,
+            guest_control_proto::ExecProcessRole::Workload,
+            cpu_weight,
+        )
+        .map(|containment| {
+            if collect_resources {
+                containment.with_storage_resources(run_id, seq)
+            } else {
+                containment
+            }
+        })
     }
 }
 
@@ -806,6 +817,7 @@ fn run_and_encode_request(
     request: GuestStorageManifestRequest,
     connection_cancel: &AtomicBool,
     context: &GuestStorageManifestWorkerContext,
+    cpu_weight: Option<u64>,
 ) -> io::Result<ExecutedRequest> {
     let worker_wait_us = microseconds(request.enqueue_ready.elapsed());
     let GuestStorageManifestRequest {
@@ -833,6 +845,7 @@ fn run_and_encode_request(
         connection_cancel,
         process_containment_mode: context.process_containment_mode,
         drain_deadline: context.drain_deadline,
+        cpu_weight,
         resources: &mut resources,
     });
     let succeeded = matches!(output.termination, ExecTermination::Exited { exit_code: 0 });
@@ -900,7 +913,7 @@ fn execute_and_handoff(
         succeeded,
         frame,
         operation_guard,
-    } = run_and_encode_request(request, connection_cancel, context)?;
+    } = run_and_encode_request(request, connection_cancel, context, None)?;
 
     let mut next_to_run: Option<GuestStorageManifestRequest> = None;
     let mut aborted_next: Option<GuestStorageManifestRequest> = None;
@@ -980,7 +993,12 @@ fn execute_concurrent(
         succeeded,
         frame,
         operation_guard,
-    } = run_and_encode_request(request, connection_cancel, context)?;
+    } = run_and_encode_request(
+        request,
+        connection_cancel,
+        context,
+        Some(CONCURRENT_STORAGE_CPU_WEIGHT),
+    )?;
 
     let written =
         writer.write_frame_after_lock_unless_cancelled(&frame, connection_cancel, || {
@@ -1128,6 +1146,7 @@ struct RunManifestInput<'a> {
     connection_cancel: &'a AtomicBool,
     process_containment_mode: ProcessContainmentMode,
     drain_deadline: Duration,
+    cpu_weight: Option<u64>,
 }
 
 fn configure_helper_stdin(
@@ -1191,6 +1210,7 @@ fn run_manifest(input: RunManifestInput<'_>) -> CapturedHelperOutput {
         connection_cancel,
         process_containment_mode,
         drain_deadline,
+        cpu_weight,
         resources,
     } = input;
     let started = Instant::now();
@@ -1209,6 +1229,7 @@ fn run_manifest(input: RunManifestInput<'_>) -> CapturedHelperOutput {
         process_containment_mode,
         run_id,
         instruction_operation.is_none(),
+        cpu_weight,
     ) {
         Ok(process_containment) => process_containment,
         Err(error) => {

@@ -476,60 +476,6 @@ fn validate_mount(mount: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// Scan the unique mount paths carried by a decoded-files payload without copying file data.
-///
-/// Validates group and file count/size bounds, UTF-8 absolute mount paths, mount uniqueness,
-/// and exact payload consumption while skipping file paths, metadata, and contents.
-/// Full semantic file validation remains the responsibility of [`decode`].
-pub fn decoded_mount_paths(mut input: &[u8]) -> io::Result<Vec<&str>> {
-    if input.len() > MAX_PAYLOAD_BYTES {
-        return Err(invalid());
-    }
-    let count = u32::from_be_bytes(number(&mut input)?) as usize;
-    if count == 0 || count > MAX_MOUNTS {
-        return Err(invalid());
-    }
-    let mut mounts = Vec::with_capacity(count);
-    let mut seen = HashSet::with_capacity(count);
-    let mut total_files = 0usize;
-    for _ in 0..count {
-        let mount_path =
-            std::str::from_utf8(bytes(&mut input, MAX_PATH_BYTES)?).map_err(|_| invalid())?;
-        validate_mount(mount_path)?;
-        if !seen.insert(mount_path) {
-            return Err(invalid());
-        }
-        let file_count = u32::from_be_bytes(number(&mut input)?) as usize;
-        total_files = total_files.checked_add(file_count).ok_or_else(invalid)?;
-        if file_count == 0 || file_count > MAX_FILES || total_files > MAX_TOTAL_FILES {
-            return Err(invalid());
-        }
-        let mut path_bytes = 0usize;
-        let mut content_bytes = 0usize;
-        for _ in 0..file_count {
-            let path = bytes(&mut input, MAX_PATH_BYTES)?;
-            path_bytes = path_bytes.checked_add(path.len()).ok_or_else(invalid)?;
-            if path_bytes > MAX_TOTAL_PATH_BYTES {
-                return Err(invalid());
-            }
-            // Skip 4-byte mode + 8-byte mtime.
-            let _ = number::<12>(&mut input)?;
-            let content = bytes(&mut input, MAX_FILE_BYTES)?;
-            content_bytes = content_bytes
-                .checked_add(content.len())
-                .ok_or_else(invalid)?;
-            if content_bytes > MAX_STORAGE_BYTES {
-                return Err(invalid());
-            }
-        }
-        mounts.push(mount_path);
-    }
-    if !input.is_empty() {
-        return Err(invalid());
-    }
-    Ok(mounts)
-}
-
 /// Decode and validate all groups before any Guest filesystem changes.
 ///
 /// File content borrows the complete input through application. Host cache

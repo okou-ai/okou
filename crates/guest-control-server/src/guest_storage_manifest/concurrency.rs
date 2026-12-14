@@ -93,7 +93,10 @@ fn is_pure_decoded_payload(manifest: &Manifest, payload: &[u8]) -> bool {
         return false;
     }
     let total_mounts = manifest.storages.len() + manifest.artifacts.len();
-    if total_mounts == 0 {
+    if total_mounts == 0
+        || total_mounts > storage_files::MAX_MOUNTS
+        || payload.len() > storage_files::MAX_PAYLOAD_BYTES
+    {
         return false;
     }
     if manifest
@@ -110,13 +113,65 @@ fn is_pure_decoded_payload(manifest: &Manifest, payload: &[u8]) -> bool {
     {
         return false;
     }
-    let Ok(decoded_mounts) = storage_files::decoded_mount_paths(payload) else {
-        return false;
-    };
-    if decoded_mounts.len() != total_mounts {
+    let first_url = manifest
+        .storages
+        .first()
+        .map(|entry| entry.archive_url.as_deref())
+        .or_else(|| {
+            manifest
+                .artifacts
+                .first()
+                .map(|entry| entry.archive_url.as_deref())
+        })
+        .flatten();
+    if first_url == Some(storage_files::PACKED_BATCH_START_URL)
+        && !manifest
+            .storages
+            .iter()
+            .map(|entry| entry.archive_url.as_deref())
+            .chain(
+                manifest
+                    .artifacts
+                    .iter()
+                    .map(|entry| entry.archive_url.as_deref()),
+            )
+            .all(|url| {
+                matches!(
+                    url,
+                    Some(
+                        storage_files::PACKED_BATCH_START_URL
+                            | storage_files::PACKED_BATCH_FILE_URL
+                    )
+                )
+            })
+    {
         return false;
     }
-    storage_files::validate_bindings(manifest, decoded_mounts.iter().copied()).is_ok()
+    // Check only the 4-byte mount-group count prefix instead of scanning the
+    // full multi-megabyte payload body (which would page-fault the entire
+    // mmap'd sealed memfd into guest-control-server RSS). `guest-storage-apply`
+    // decodes and runs `validate_bindings` (plus `packed_files::batch_sizes`)
+    // before any filesystem mutation, so a payload with `count == total_mounts`
+    // can only apply decoded files for 100% of manifest entries or fail closed
+    // without side effects.
+    let Some((count_bytes, _)) = payload.split_first_chunk::<4>() else {
+        return false;
+    };
+    let decoded_mount_count = u32::from_be_bytes(*count_bytes) as usize;
+    if decoded_mount_count != total_mounts {
+        return false;
+    }
+    let manifest_mounts = manifest
+        .storages
+        .iter()
+        .map(|entry| entry.mount_path.as_str())
+        .chain(
+            manifest
+                .artifacts
+                .iter()
+                .map(|entry| entry.mount_path.as_str()),
+        );
+    storage_files::validate_bindings(manifest, manifest_mounts).is_ok()
 }
 
 fn parse_strict_absolute_mount(raw: &str) -> Option<PathBuf> {
@@ -240,6 +295,16 @@ fn paths_symlink_free_from_root(root_fd: &std::os::fd::OwnedFd, targets: &[&Path
     let flags = OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC;
     let resolve = ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS;
 
+    // Walk top-down and cache verified directories plus the shallowest missing
+    // ancestor so hundreds of sibling skills under a shared directory resolve
+    // in a handful of syscalls instead of O(targets * depth). Under
+    // `RESOLVE_NO_SYMLINKS`, dangling symlinks return `ELOOP` and regular files
+    // return `ENOTDIR` (never `ENOENT`), so `ENOENT` proves the path is absent
+    // and none of its descendants exist.
+    let mut verified_dirs: HashSet<&Path> = HashSet::new();
+    let mut missing_dirs: HashSet<&Path> = HashSet::new();
+    let mut ancestors: Vec<&Path> = Vec::new();
+
     for target in targets {
         let Ok(relative) = target.strip_prefix("/") else {
             return false;
@@ -247,13 +312,27 @@ fn paths_symlink_free_from_root(root_fd: &std::os::fd::OwnedFd, targets: &[&Path
         if relative.as_os_str().is_empty() {
             return false;
         }
-        for ancestor in relative
-            .ancestors()
-            .take_while(|path| !path.as_os_str().is_empty())
-        {
+        ancestors.clear();
+        ancestors.extend(
+            relative
+                .ancestors()
+                .take_while(|path| !path.as_os_str().is_empty()),
+        );
+        for &ancestor in ancestors.iter().rev() {
+            if verified_dirs.contains(ancestor) {
+                continue;
+            }
+            if missing_dirs.contains(ancestor) {
+                break;
+            }
             match openat2(root_fd, ancestor, flags, Mode::empty(), resolve) {
-                Ok(_) => break,
-                Err(Errno::NOENT) => continue,
+                Ok(_) => {
+                    verified_dirs.insert(ancestor);
+                }
+                Err(Errno::NOENT) => {
+                    missing_dirs.insert(ancestor);
+                    break;
+                }
                 Err(_) => return false,
             }
         }
@@ -274,12 +353,22 @@ fn mountinfo_allows_concurrent(targets: &[&Path], mountinfo_bytes: &[u8]) -> boo
         return false;
     }
 
-    // Reject any mount point sitting directly at or beneath any target directory.
+    let mut parsed_mounts: Vec<(&Path, usize, u64, (u32, u32))> = Vec::with_capacity(mounts.len());
     for mount in &mounts {
         let mount_target = Path::new(OsStr::from_bytes(&mount.target));
         if !mount_target.is_absolute() {
             return false;
         }
+        parsed_mounts.push((
+            mount_target,
+            mount_target.components().count(),
+            mount.id,
+            mount.device,
+        ));
+    }
+
+    // Reject any mount point sitting directly at or beneath any target directory.
+    for &(mount_target, _, _, _) in &parsed_mounts {
         if targets
             .iter()
             .any(|target| mount_target.starts_with(target))
@@ -292,28 +381,29 @@ fn mountinfo_allows_concurrent(targets: &[&Path], mountinfo_bytes: &[u8]) -> boo
     // sharing the same mount point, the later mountinfo record is on top). Reject any
     // pair on distinct mount IDs that share the same backing major:minor device
     // (bind-mount aliases), while permitting separate devices such as / vs /home/user.
-    let mut resolved: Vec<(u64, (u32, u32))> = Vec::with_capacity(targets.len());
+    let mut device_mounts: Vec<((u32, u32), u64)> = Vec::new();
     for target in targets {
         let mut best: Option<(usize, u64, (u32, u32))> = None;
-        for mount in &mounts {
-            let mount_target = Path::new(OsStr::from_bytes(&mount.target));
-            if target.starts_with(mount_target) {
-                let depth = mount_target.components().count();
-                if best.is_none_or(|(best_depth, _, _)| depth >= best_depth) {
-                    best = Some((depth, mount.id, mount.device));
-                }
+        for &(mount_target, depth, id, device) in &parsed_mounts {
+            if target.starts_with(mount_target)
+                && best.is_none_or(|(best_depth, _, _)| depth >= best_depth)
+            {
+                best = Some((depth, id, device));
             }
         }
         let Some((_, mount_id, device)) = best else {
             return false;
         };
-        if resolved
+        if let Some(&(_, seen_id)) = device_mounts
             .iter()
-            .any(|&(other_id, other_dev)| other_id != mount_id && other_dev == device)
+            .find(|&&(seen_dev, _)| seen_dev == device)
         {
-            return false;
+            if seen_id != mount_id {
+                return false;
+            }
+        } else {
+            device_mounts.push((device, mount_id));
         }
-        resolved.push((mount_id, device));
     }
     true
 }
@@ -476,6 +566,68 @@ mod tests {
         .unwrap();
         assert!(extract_concurrency_meta(&ordered_input, false).is_none());
         assert!(extract_concurrency_meta(&ordered_input, true).is_none());
+
+        // Uncompacted pure decoded follow-up (original archiveUrl retained) also passes.
+        let uncompacted_manifest = serde_json::to_vec(&json!({
+            "storageMounts": [
+                {"mountPath": "/home/user/u1", "archiveUrl": "https://example.invalid/u1.tar.gz"},
+                {"mountPath": "/home/user/u2", "archiveUrl": "https://example.invalid/u2.tar.gz"}
+            ]
+        }))
+        .unwrap();
+        let uncompacted = storage_files::encode_input(
+            &uncompacted_manifest,
+            &[("/home/user/u1", &files), ("/home/user/u2", &files)],
+        )
+        .unwrap();
+        let uncompacted_meta = extract_concurrency_meta(&uncompacted, true).unwrap();
+        assert!(uncompacted_meta.decoded_files_only);
+
+        // Packed manifest carrying a non-packed trailing URL is rejected.
+        let bad_packed_manifest = serde_json::to_vec(&json!({
+            "storageMounts": [
+                {"mountPath": "/home/user/p1", "archiveUrl": storage_files::PACKED_BATCH_START_URL},
+                {"mountPath": "/home/user/p2", "archiveUrl": "https://example.invalid/p2.tar.gz"}
+            ]
+        }))
+        .unwrap();
+        let bad_packed = storage_files::encode_input(
+            &bad_packed_manifest,
+            &[("/home/user/p1", &files), ("/home/user/p2", &files)],
+        )
+        .unwrap();
+        let bad_packed_meta = extract_concurrency_meta(&bad_packed, true).unwrap();
+        assert!(!bad_packed_meta.decoded_files_only);
+
+        // Packed manifest with mismatched decoded payload count is rejected.
+        let count_mismatch = storage_files::encode_input(
+            &serde_json::to_vec(&json!({
+                "storageMounts": [
+                    {"mountPath": "/home/user/m1", "archiveUrl": storage_files::PACKED_BATCH_START_URL},
+                    {"mountPath": "/home/user/m2", "archiveUrl": storage_files::PACKED_BATCH_FILE_URL}
+                ]
+            }))
+            .unwrap(),
+            &[("/home/user/m1", &files)],
+        )
+        .unwrap();
+        let count_mismatch_meta = extract_concurrency_meta(&count_mismatch, true).unwrap();
+        assert!(!count_mismatch_meta.decoded_files_only);
+
+        // Artifact missing required identity fails decoded_files_only.
+        let bad_artifact_manifest = serde_json::to_vec(&json!({
+            "storageMounts": [{
+                "mountPath": "/home/user/art",
+                "archiveUrl": "https://example.invalid/art.tar.gz",
+                "writeback": true
+            }]
+        }))
+        .unwrap();
+        let bad_artifact =
+            storage_files::encode_input(&bad_artifact_manifest, &[("/home/user/art", &files)])
+                .unwrap();
+        let bad_artifact_meta = extract_concurrency_meta(&bad_artifact, true).unwrap();
+        assert!(!bad_artifact_meta.decoded_files_only);
 
         // Relative, parent-dir, cur-dir, or root mounts rejected.
         for bad in ["relative/a", "/home/../etc", "/home/./a", "/"] {
@@ -668,5 +820,57 @@ mod tests {
             &make_meta(&real_a, false),
             &make_meta(&regular_file.join("child"), true),
         ));
+
+        // Sibling caching under a shared existing parent still catches a later
+        // symlink, dangling symlink, or regular file sibling.
+        let shared = dir.path().join("shared");
+        std::fs::create_dir(&shared).unwrap();
+        let shared_ok = shared.join("ok-dir");
+        std::fs::create_dir(&shared_ok).unwrap();
+        let shared_missing_1 = shared.join("missing-tree/a");
+        let shared_missing_2 = shared.join("missing-tree/b");
+        let shared_link = shared.join("evil-link");
+        std::os::unix::fs::symlink(&real_a, &shared_link).unwrap();
+        let shared_dangling = shared.join("evil-dangling");
+        std::os::unix::fs::symlink(shared.join("nowhere"), &shared_dangling).unwrap();
+        let shared_file = shared.join("evil-file");
+        std::fs::write(&shared_file, b"x").unwrap();
+
+        let primary_ok = BatchConcurrencyMeta {
+            mounts: vec![real_a.clone()],
+            decoded_files_only: false,
+        };
+        assert!(can_execute_concurrently(
+            &primary_ok,
+            &BatchConcurrencyMeta {
+                mounts: vec![
+                    shared_ok.clone(),
+                    shared_missing_1.clone(),
+                    shared_missing_2.clone(),
+                ],
+                decoded_files_only: true,
+            },
+        ));
+        for bad_sibling in [
+            shared_link,
+            shared_dangling.join("leaf"),
+            shared_file.join("leaf"),
+        ] {
+            assert!(
+                !can_execute_concurrently(
+                    &primary_ok,
+                    &BatchConcurrencyMeta {
+                        mounts: vec![
+                            shared_ok.clone(),
+                            shared_missing_1.clone(),
+                            bad_sibling.clone(),
+                        ],
+                        decoded_files_only: true,
+                    },
+                ),
+                "bad_sibling={}",
+                bad_sibling.display()
+            );
+        }
     }
 }
