@@ -45,8 +45,10 @@ X11 uses ximagesrc and XTest. On GNOME Wayland, install
 Approve the system prompt on the host and select one monitor with keyboard
 and pointer access. A compositor without a RemoteDesktop portal cannot
 provide this session. Headless hosts still need a graphical session.
-The stream uses x264enc if available and supported by the viewer, otherwise
-jpegenc. The node only spawns the helper for an authenticated session.
+H.264 viewers use the system x264enc plugin when available. As an alternative
+to plugins-ugly, use a distribution build of `gstreamer1.0-plugins-bad` with
+`openh264enc`. The helper uses jpegenc if the viewer or host lacks H.264
+support. The node only spawns the helper for an authenticated session.
 
 ## Delegated pipe (beta)
 

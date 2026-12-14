@@ -16,6 +16,28 @@ REMOTE = "org.freedesktop.portal.RemoteDesktop"
 CAST = "org.freedesktop.portal.ScreenCast"
 
 
+# The portal request sequence follows AFK-surf/monoid's linux-portal.py.
+# MIT License
+#
+# Copyright (c) 2026 still.fail contributors
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in all
+# copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+# SOFTWARE.
 class Portal:
     def __init__(self, loop):
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
@@ -155,6 +177,10 @@ def pipeline(source, width, height, h264):
                  "key-int-max=120 bitrate=6000 aud=false bframes=0 byte-stream=true "
                  "! video/x-h264,stream-format=byte-stream,alignment=au,profile=constrained-baseline")
         encoding = 50
+    elif h264 and Gst.ElementFactory.find("openh264enc"):
+        codec = ("openh264enc usage-type=screen complexity=low bitrate=6000000 "
+                 "rate-control=bitrate multi-thread=1 num-slices=1 gop-size=120")
+        encoding = 50
     else:
         codec = "jpegenc quality=80"
         encoding = 21
@@ -186,7 +212,10 @@ def main():
     scale = min(1, 1920 / w, 1080 / h)
     width, height = max(2, int(w * scale) & ~1), max(2, int(h * scale) & ~1)
     sys.stdout.buffer.write(struct.pack(">HH", width, height))
-    mode = sys.stdin.buffer.readline()
+    # Never prefetch input past the mode line. GLib only sees bytes still
+    # in the pipe, so a buffered readline could swallow the first click.
+    commands = sys.stdin.buffer.raw
+    mode = commands.readline()
     if not mode:
         return
     pipe = pipeline(desktop.source, width, height, mode == b"H\n")
@@ -194,7 +223,7 @@ def main():
     pending = bytearray()
 
     def read_input(*_):
-        chunk = os.read(0, 4096)
+        chunk = commands.read(4096)
         if not chunk:
             loop.quit()
             return False
