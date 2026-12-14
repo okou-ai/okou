@@ -234,16 +234,20 @@ struct ConversationRowProjection {
     return !history.executionState.isActive
   }
 
-  /// The only output of a run that then failed, short and on one line, is the provider's error.
+  /// A single short output from a failed run may be the provider's own error line.
   private func isProviderMessage(
-    _ message: ChatMessage, failure: ChatMessage, in items: [ConversationItem]
+    _ message: ChatMessage, failure status: ChatMessage, in items: [ConversationItem]
   ) -> Bool {
     guard message.role == .assistant, message.failure == nil, message.attachments.isEmpty,
-      let runID = message.runID, runID == failure.runID,
+      let runID = message.runID, runID == status.runID,
       message.text.count <= 400, !message.text.contains("\n")
     else { return false }
+    // Antigravity consumes the verification notice separately. Earlier text is a partial answer.
+    if status.failure?.reason == KnownRunFailureReason.googleAccountVerificationRequired.rawValue {
+      return false
+    }
     // Billing cards supply their own explanation. Keep an actual partial answer in the transcript.
-    if failure.failure?.billingReason != nil,
+    if status.failure?.billingReason != nil,
       ChatFailure.BillingReason(diagnostic: message.text) == nil
     {
       return false
