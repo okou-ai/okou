@@ -55,15 +55,10 @@ const EXPECTED_UNAVAILABLE_MARK = Object.freeze({
 });
 
 function expectThreePointGuidance(systemPrompt: string | null): void {
+  expect(systemPrompt).toContain("`okou run mark --help` before research");
+  expect(systemPrompt).toContain("research-start immediately before research");
   expect(systemPrompt).toContain(
-    "the only AI phase marks are research-start and generation-start",
-  );
-  expect(systemPrompt).toContain("`okou run mark research-start`");
-  expect(systemPrompt).toContain(
-    "`okou run mark generation-start --kind <kind>`",
-  );
-  expect(systemPrompt).toContain(
-    "The authenticated successful Agent completion callback automatically supplies the third mark, `completion-callback`",
+    "generation-start immediately before creation",
   );
 }
 

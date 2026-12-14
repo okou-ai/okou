@@ -406,6 +406,23 @@ const useCommand = new Command()
     "Create, reuse, or resume this thread's browser, attach it to agent-browser, and extend its lease",
   )
   .option("--json", "Print machine-readable output without connection secrets")
+  .addHelpText(
+    "after",
+    `\nNotes:
+  - The browser outlives this run; the user can keep working in it from the viewer link
+  - Okou reclaims it after ${BROWSER_IDLE_LEASE_MINUTES} idle minutes
+  - \`okou browser use\` restores a reclaimed browser's login profile and reopens saved tab URLs when possible
+  - Browser Use credentials and connection URLs are never printed
+  - Shared Browser tools show this chat's tabs and keep new pages in this chat automatically
+  - Reuse a suitable tab. Close only tabs you opened that have no unsaved work and are no longer needed.
+  - Tab list shows safe origins without full URLs or titles
+  - Chats use a shared Browser profile: cookies and localStorage include login/logout changes; each chat has its own window and tabs
+  - After attachment use okou browser tab list and okou browser tab select <id>. Confirm the current page from non-sensitive evidence before any input, navigation or submission. An origin alone is insufficient.
+  - Tab IDs are valid only for the current agent-browser attachment. Safe tab metadata cannot distinguish same-origin pages; stop if the intended page is ambiguous
+  - Never use raw agent-browser tab list or tab <id> commands: they may contain full URLs, OAuth parameters, or titles
+  - Use agent-browser --session ${DEFAULT_AGENT_BROWSER_SESSION} for operations. Extend an idle session with okou browser lease.
+  - After an input callback the fields were filled, not submitted. Submit at most once if still needed and check the result. Never replay uncertain input.`,
+  )
   .action(
     withErrorHandler(async (options: OutputOptions) => {
       const loginGuidance = await getConnectedEmailLoginGuidance(
@@ -459,6 +476,10 @@ const restartCommand = new Command()
     "Restart an unresponsive shared Browser instance and reconnect this chat. This interrupts all chats using your Browser in this workspace.",
   )
   .option("--json", "Print machine-readable output without connection secrets")
+  .addHelpText(
+    "after",
+    `\nOnly restart if the shared instance remains unresponsive after a fresh okou browser use attempt. A single tab crash or expired lease is insufficient. All chats may lose unsaved changes. If reopening fails after a confirmed stop, use okou browser use. Revalidate the page before resuming.`,
+  )
   .action(
     withErrorHandler(async (options: OutputOptions) => {
       const current = await getCurrentBrowser();
@@ -520,6 +541,12 @@ const statusCommand = new Command()
 const viewCommand = new Command()
   .name("view")
   .description("Print the current thread browser's authenticated viewer link")
+  .addHelpText(
+    "after",
+    `\nNotes:
+  - Direct Browser takeover is a last resort for unsupported or unavailable input. Return the exact okou browser view URL, explain the step, ask for a chat reply when finished or blocked, and stop using the Browser in this turn
+  - An explicit user request to view the Browser is not a takeover; sharing the current view URL is fine`,
+  )
   .action(
     withErrorHandler(async () => {
       console.log((await getCurrentBrowser()).viewerUrl);
@@ -547,6 +574,30 @@ const inputRequestCommand = new Command()
     [] as string[],
   )
   .option("--json", "Print machine-readable output")
+  .addHelpText(
+    "after",
+    `\nExamples:
+  Request login credentials:  okou browser input-request --title "Sign in to download invoices" --reason "The website requires sign-in to access the requested invoices" --field '{"key":"username","label":"Email","fieldKind":"username","required":true,"target":"@e1"}' --field '{"key":"password","label":"Password","fieldKind":"password","required":true,"target":"@e2"}' --callback-prompt "Continue sign-in on the existing page after native input"
+  Request a one-time code:    okou browser input-request --title "Verify sign-in to download invoices" --reason "The website requires a verification code before I can access the requested invoices" --field '{"key":"code","label":"Verification code","fieldKind":"one_time_code","required":true,"target":"@e3"}' --callback-prompt "Continue on the existing verification page after native input"
+  Request a number:           okou browser input-request --title "Choose the order quantity" --reason "The website needs your quantity before I can prepare the order" --field '{"key":"quantity","label":"Quantity","fieldKind":"number","required":false,"target":"@e2"}' --callback-prompt "Continue after the user enters a quantity"
+  Request a native slider:    okou browser input-request --title "Choose the level" --reason "Confirm the website's level setting before I continue" --field '{"key":"level","label":"Level","fieldKind":"range","required":true,"target":"@e2"}' --callback-prompt "Continue after the user confirms the slider"
+  Request a native color:     okou browser input-request --title "Choose a brand color" --reason "The website needs your color choice to finish the design" --field '{"key":"color","label":"Color","fieldKind":"color","required":true,"target":"@e2"}' --callback-prompt "Continue after the user chooses a color"
+  Request a native select:    okou browser input-request --title "Choose a delivery region" --reason "The website needs your region to calculate delivery options" --field '{"key":"region","label":"Region","fieldKind":"select","required":true,"target":"@e3"}' --callback-prompt "Continue after the user chooses a region"
+  Request a checkbox:         okou browser input-request --title "Confirm the website terms" --reason "The website requires your confirmation before I can continue the requested task" --field '{"key":"consent","label":"Consent","fieldKind":"checkbox","required":true,"target":"@e4"}' --callback-prompt "Continue after the user confirms the checkbox"
+  Request a radio group:      okou browser input-request --title "Choose a delivery method" --reason "The website needs your delivery choice to prepare the order" --field '{"key":"delivery","label":"Delivery","fieldKind":"radio","required":true,"target":"@e5"}' --callback-prompt "Continue after the user chooses a delivery option"
+  Request a local file:       okou browser input-request --title "Provide the application document" --reason "The website needs your document to complete the application" --field '{"key":"document","label":"Document","fieldKind":"file","required":true,"target":"@e6"}' --callback-prompt "Continue after the user chooses a website file"
+
+Notes:
+  - Input selectors and refs are resolved locally and are never sent to the API
+  - Resolving an @eN ref focuses it but never types, clicks, or submits the website form
+  - input-request failures identify a safe error code, affected --field position when known, and next action
+  - input-request --json errors are one JSON object on stderr and exit nonzero
+  - Every input-request requires --title and --reason in the user's language: identify the task and explain why the website needs their input. Use field description for account, format, or code-source details you have verified; never include secret values in this metadata
+  - When native input is enabled, prefer input-request for user-held values in supported exact controls, including passwords and one-time codes; use agent-browser for ordinary form values
+  - Never place credentials or codes in chat, CLI arguments or the callback prompt. If a target goes stale, inspect and recapture it once where safe.
+  - After input-request succeeds, return its exact URL and run no later Browser command in this turn; on callback, use safe tab list/select to find the existing page before submitting at most once, then verify the website's result
+  - Filling a field does not submit the form or establish login. For unsupported controls or unavailable input see okou browser view --help.`,
+  )
   .action(
     withErrorHandler(async (options: InputRequestOptions) => {
       const fields = parseInputFields(options.field);
@@ -639,46 +690,19 @@ export const browserCommand = new Command()
   .addCommand(viewCommand)
   .addCommand(browserTabCommand)
   .addCommand(inputRequestCommand)
-  .addHelpText("after", () => {
-    return `
+  .addHelpText(
+    "after",
+    `
 Examples:
-  Open this thread's browser: okou browser use
-  Keep it alive:              okou browser lease
-  Open a named browser:       okou browser new --name booking
-  Use the browser:            agent-browser --session ${DEFAULT_AGENT_BROWSER_SESSION} open https://example.com
-  Inspect existing tabs:      okou browser tab list
+  Attach or resume:          okou browser use
+  Inspect existing tabs:     okou browser tab list
   Select an existing tab:    okou browser tab select t2
-  Request native input:       okou browser input-request --title "Sign in to download invoices" --reason "The billing website needs your account email to access the requested invoices" --field '{"key":"username","label":"Email","description":"The account that holds your invoices","fieldKind":"username","required":true,"target":"@e1"}' --callback-prompt "Continue on the existing page after email input"
-  Request login credentials:  okou browser input-request --title "Sign in to download invoices" --reason "The website requires sign-in to access the requested invoices" --field '{"key":"username","label":"Email","fieldKind":"username","required":true,"target":"@e1"}' --field '{"key":"password","label":"Password","fieldKind":"password","required":true,"target":"@e2"}' --callback-prompt "Continue sign-in on the existing page after native input"
-  Request a one-time code:    okou browser input-request --title "Verify sign-in to download invoices" --reason "The website requires a verification code before I can access the requested invoices" --field '{"key":"code","label":"Verification code","fieldKind":"one_time_code","required":true,"target":"@e3"}' --callback-prompt "Continue on the existing verification page after native input"
-  Request a number:           okou browser input-request --title "Choose the order quantity" --reason "The website needs your quantity before I can prepare the order" --field '{"key":"quantity","label":"Quantity","fieldKind":"number","required":false,"target":"@e2"}' --callback-prompt "Continue after the user enters a quantity"
-  Request a native slider:    okou browser input-request --title "Choose the level" --reason "Confirm the website's level setting before I continue" --field '{"key":"level","label":"Level","fieldKind":"range","required":true,"target":"@e2"}' --callback-prompt "Continue after the user confirms the slider"
-  Request a native color:     okou browser input-request --title "Choose a brand color" --reason "The website needs your color choice to finish the design" --field '{"key":"color","label":"Color","fieldKind":"color","required":true,"target":"@e2"}' --callback-prompt "Continue after the user chooses a color"
-  Request a native select:    okou browser input-request --title "Choose a delivery region" --reason "The website needs your region to calculate delivery options" --field '{"key":"region","label":"Region","fieldKind":"select","required":true,"target":"@e3"}' --callback-prompt "Continue after the user chooses a region"
-  Request a checkbox:         okou browser input-request --title "Confirm the website terms" --reason "The website requires your confirmation before I can continue the requested task" --field '{"key":"consent","label":"Consent","fieldKind":"checkbox","required":true,"target":"@e4"}' --callback-prompt "Continue after the user confirms the checkbox"
-  Request a radio group:      okou browser input-request --title "Choose a delivery method" --reason "The website needs your delivery choice to prepare the order" --field '{"key":"delivery","label":"Delivery","fieldKind":"radio","required":true,"target":"@e5"}' --callback-prompt "Continue after the user chooses a delivery option"
-  Request a local file:       okou browser input-request --title "Provide the application document" --reason "The website needs your document to complete the application" --field '{"key":"document","label":"Document","fieldKind":"file","required":true,"target":"@e6"}' --callback-prompt "Continue after the user chooses a website file"
-  View browser / takeover:   okou browser view
+  Operate the selected tab:  agent-browser --session ${DEFAULT_AGENT_BROWSER_SESSION} snapshot -i
 
 Notes:
-  - The browser outlives this run; the user can keep working in it from the viewer link
-  - Okou reclaims it after ${BROWSER_IDLE_LEASE_MINUTES} idle minutes
-  - \`okou browser use\` restores a reclaimed browser's login profile and reopens saved tab URLs when possible
-  - Browser Use credentials and connection URLs are never printed
-  - Shared Browser tools show this chat's tabs and keep new pages in this chat automatically
-  - Use safe tab list/select to choose an existing page and confirm the intended page before acting
-  - Tab list shows safe origins without full URLs or titles
-  - Chats use a shared Browser profile: cookies and localStorage include login/logout changes; each chat has its own window and tabs
-  - Input selectors and refs are resolved locally and are never sent to the API
-  - Resolving an @eN ref focuses it but never types, clicks, or submits the website form
-  - input-request failures identify a safe error code, affected --field position when known, and next action
-  - input-request --json errors are one JSON object on stderr and exit nonzero
-  - Every input-request requires --title and --reason in the user's language: identify the task and explain why the website needs their input. Use field description for account, format, or code-source details you have verified; never include secret values in this metadata
-  - When native input is enabled, prefer input-request for user-held values in supported exact controls, including passwords and one-time codes; use agent-browser for ordinary form values
-  - Never put user-held credentials or codes in CLI arguments, the callback prompt, or chat. Exception: OTP/MFA codes, including number-match digits, may be shared in chat with the requesting user; input-request fills controls but does not submit the website form
-  - After input-request succeeds, return its exact URL and run no later Browser command in this turn; on callback, use safe tab list/select to find the existing page before submitting at most once, then verify the website's result
-  - Tab IDs are valid only for the current agent-browser attachment. Safe tab metadata cannot distinguish same-origin pages; stop if the intended page is ambiguous
-  - Do not print raw agent-browser tab listings or tab-switch results: they may contain full URLs, OAuth parameters, or titles
-  - Direct Browser takeover is a last resort for unsupported or unavailable input. Return the exact okou browser view URL, explain the step, ask for a chat reply when finished or blocked, and stop using the Browser in this turn
-  - An explicit user request to view the Browser is not a takeover; sharing the current view URL is fine`;
-  });
+  - Chats use a shared Browser profile: cookies and localStorage span chats, but windows are separate. Prefer an existing suitable tab. Keep tabs with unsaved work.
+  - Before attaching read okou browser use --help. Tab IDs expire. Confirm the intended page from non-sensitive evidence before acting.
+  - For user-held values read okou browser input-request --help before requesting input. Keep credentials and codes out of chat and commands. Use agent-browser for ordinary values.
+  - For passkeys or unsupported controls see okou browser view --help. Viewing alone does not transfer control.
+  - For a refused loopback connection check okou browser diagnose --json before reconnecting. A prior exit may be unrelated. See okou browser restart --help before any restart.`,
+  );

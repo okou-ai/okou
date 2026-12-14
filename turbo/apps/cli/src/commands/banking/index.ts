@@ -195,6 +195,7 @@ Examples:
   Get transactions:   okou banking transactions --account-id <id> --from 2026-01-01 --to 2026-01-31 --json
 
 Notes:
+  - Preserve the requested operation in the access-request callback. Return its exact action URL and stop until the user completes it. Then list authorized accounts before requesting balances or transactions.
   - access-request only works for the current web chat
   - The user selects accounts and an expiration before access is granted
   - Banking grants never apply to automation runs

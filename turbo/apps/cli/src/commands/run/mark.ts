@@ -7,7 +7,11 @@ export function createRunMarkCommand(): Command {
     .description("Record a best-effort phase boundary for the current Run")
     .addHelpText(
       "after",
-      "\nValid marks are quiet by default and never fail the task on an API or transport error. HTTP deadline: 500 ms, no retries. Acceptance is not delivery confirmation; a timeout leaves delivery unknown. Run completion supplies the final boundary automatically.",
+      `\nFor artifact creation only, the coordinating agent marks each phase once, immediately before the action:
+  okou run mark research-start                         First source lookup, reading or analysis
+  okou run mark generation-start --kind <kind>         First creation or generation request
+Discovery, planning and help are not generation. Combine marks with their actions while isolating exit status. Use --skip-research only if no research occurred, never to repair missing telemetry. No later research mark or manual completion mark is needed.
+Valid marks are quiet by default and never fail the task on an API or transport error. HTTP deadline: 500 ms, no retries. Acceptance is not delivery confirmation; a timeout leaves delivery unknown. Run completion supplies the final boundary automatically.`,
     )
     .addCommand(
       new Command("research-start")

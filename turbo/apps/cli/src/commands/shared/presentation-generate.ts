@@ -138,6 +138,9 @@ Notes:
   - Deliver one format unless the user requests multiple formats
   - Use --format pptx --help to see the native PPTX package catalog
 
+Delivery:
+${PRESENTATION_DELIVERY_INSTRUCTION}
+
 Templates (presentation, ${format}):
 ${formatPresentationTemplateListing(templates)}`;
     })

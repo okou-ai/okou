@@ -184,8 +184,9 @@ describe("builtin MCP Run admission", () => {
       expect(mountedSkillNames).not.toContain("public-mcp");
       expect(mountedSkillNames).not.toContain("manual-mcp");
 
-      expect(execution.appendSystemPrompt).toContain("- `public-mcp`");
-      expect(execution.appendSystemPrompt).toContain("- `manual-mcp`");
+      expect(execution.appendSystemPrompt).toContain("okou mcp list --json");
+      expect(execution.appendSystemPrompt).not.toContain("- `public-mcp`");
+      expect(execution.appendSystemPrompt).not.toContain("- `manual-mcp`");
       expect(execution.networkPolicies?.["manual-mcp"]).toMatchObject({
         unknownPolicy: "allow",
       });
