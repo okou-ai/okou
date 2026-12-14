@@ -25,6 +25,7 @@ import ai.okou.android.WorkspaceToolFilterButton
 import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.rememberContentPresentationSkeleton
+import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.retainSearchResultsWhileComposing
@@ -67,7 +68,6 @@ import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -98,7 +98,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Locale
@@ -138,31 +138,15 @@ internal fun connectorReturnRowPosition(
 
 @Composable
 internal fun ConnectorVisibilityLifecycle(model: ConnectorModel?, open: Boolean) {
-    if (!open || model == null) return
+    if (!open || model == null || !LocalDestinationInteractive.current) return
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle, model) {
-        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) model.pause()
-        var leftResumed = false
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_START -> if (!model.isForeground) model.resume()
-                Lifecycle.Event.ON_PAUSE -> leftResumed = true
-                Lifecycle.Event.ON_RESUME -> {
-                    if (leftResumed) model.resume()
-                    leftResumed = false
-                }
-                Lifecycle.Event.ON_STOP -> {
-                    leftResumed = false
-                    model.pause()
-                }
-                else -> Unit
-            }
-        }
-        lifecycle.addObserver(observer)
-        onDispose {
-            lifecycle.removeObserver(observer)
-            model.pause()
-        }
+    DisposableEffect(model, lifecycle) {
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) model.pause()
+        onDispose {}
+    }
+    LifecycleResumeEffect(model) {
+        if (!model.isForeground) model.resume()
+        onPauseOrDispose { model.pause() }
     }
 }
 
@@ -184,15 +168,16 @@ internal fun DirectConnectorDetailScreen(
     val detailAnnouncements = remember(model) { PaneReadAnnouncements() }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val activated = rememberDestinationActivated(model, enabled = ownsVisibility)
 
-    if (ownsVisibility && LocalDestinationInteractive.current) {
+    if (ownsVisibility && LocalDestinationInteractive.current && activated) {
         ConnectorVisibilityLifecycle(model, open = true)
         DisposableEffect(model) {
             model?.setFilter(null)
             model?.setOpen(true, loadBrowse = false)
             onDispose { model?.setOpen(false) }
         }
-        LaunchedEffect(model, slug) { model?.select(slug) }
+        LaunchedWhenInteractive(model, slug) { model?.select(slug) }
     }
 
     fun closeDetail() {
@@ -306,7 +291,15 @@ internal fun ConnectorDetailHost(
                     restorePermissionsFocus = true
                 }
             }
-            if (interactive && showPermissions && model != null && matchingState != null) {
+            val permissionsActive =
+                rememberDestinationActivated(model, selected, enabled = showPermissions)
+            if (
+                interactive &&
+                    permissionsActive &&
+                    showPermissions &&
+                    model != null &&
+                    matchingState != null
+            ) {
                 DisposableEffect(model, selected) {
                     model.showPermissions()
                     onDispose { model.hidePermissions(selected, discardDraft = false) }

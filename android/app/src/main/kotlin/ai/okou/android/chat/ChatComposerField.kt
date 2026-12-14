@@ -114,9 +114,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -735,7 +733,7 @@ internal fun ChatComposerField(
     val workflowVisitToken =
         compactWorkflow?.token ?: workflowToken.takeUnless { suggestionDismissed }
     val workflowStart = workflowVisitToken?.range?.start
-    LaunchedEffect(target.key, workflowStart, workflowCatalog) {
+    LaunchedWhenInteractive(target.key, workflowStart, workflowCatalog) {
         if (workflowStart != null) workflowCatalog?.refresh()
     }
     LaunchedEffect(mentionOpen, mentionQuery) {
@@ -856,7 +854,6 @@ internal fun ChatComposerField(
         onFollowupInserted()
         editorFocus.requestFocus()
     }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedWhenInteractive(target.key, focusOnOpen, hasDraft) {
         if (focusOnOpen && hasDraft && editAvailable && uploadedAttachmentReturn == null) {
             withFrameNanos {}
@@ -865,17 +862,10 @@ internal fun ChatComposerField(
         }
     }
     if (interactive) {
-        DisposableEffect(model, target, lifecycle) {
-            fun open() {
-                model.open(target)
-                if (submitInPlace == null) model.observe(target)
-            }
-            val observer = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_RESUME) open()
-            }
-            lifecycle.addObserver(observer)
-            open()
-            onDispose { lifecycle.removeObserver(observer) }
+        LifecycleResumeEffect(model, target, submitInPlace == null) {
+            model.open(target)
+            if (submitInPlace == null) model.observe(target)
+            onPauseOrDispose {}
         }
     }
     val cardOutline = 1.dp

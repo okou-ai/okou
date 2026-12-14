@@ -482,16 +482,16 @@ internal class OkouLiveTransitionEffectsTest {
     }
 
     @Test
-    fun interactiveLifecycleStartEffectDefersOnStartedUnderlayAndRunsOnCommit() {
-        var starts = 0
-        var stops = 0
+    fun lifecycleResumeEffectDefersOnStartedUnderlayAndRunsOnCommit() {
+        var resumes = 0
+        var pauses = 0
         var active = false
         renderUnderlay {
-            InteractiveLifecycleStartEffect(Unit) {
-                starts++
+            LifecycleResumeEffect(Unit) {
+                resumes++
                 active = true
-                onStopOrDispose {
-                    stops++
+                onPauseOrDispose {
+                    pauses++
                     active = false
                 }
             }
@@ -499,16 +499,16 @@ internal class OkouLiveTransitionEffectsTest {
 
         drag()
         compose.runOnIdle {
-            assertEquals(0, starts)
-            assertEquals(0, stops)
+            assertEquals(0, resumes)
+            assertEquals(0, pauses)
             assertFalse(active)
         }
 
         compose.runOnIdle { input.backCancelled() }
         compose.waitForIdle()
         compose.runOnIdle {
-            assertEquals(0, starts)
-            assertEquals(0, stops)
+            assertEquals(0, resumes)
+            assertEquals(0, pauses)
             assertFalse(active)
         }
 
@@ -516,17 +516,91 @@ internal class OkouLiveTransitionEffectsTest {
         compose.runOnIdle { input.backCompleted() }
         compose.waitForIdle()
         compose.runOnIdle {
-            assertEquals(1, starts)
-            assertEquals(0, stops)
+            assertEquals(1, resumes)
+            assertEquals(0, pauses)
             assertTrue(active)
         }
 
         compose.runOnIdle { showingDetail = true }
         compose.waitForIdle()
         compose.runOnIdle {
-            assertEquals(1, starts)
-            assertEquals(1, stops)
+            assertEquals(1, resumes)
+            assertEquals(1, pauses)
             assertFalse(active)
+        }
+    }
+
+    @Test
+    fun startedLifecycleWithDefaultInteractivityDefersPrimitivesAndLatchesCompletionAcrossPause() {
+        var maxState by mutableStateOf(Lifecycle.State.STARTED)
+        var resumedNow = true
+        var activated = true
+        var oneShotRuns = 0
+        var whileStarts = 0
+        var whileActive = false
+        var backCalls = 0
+        compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
+        compose.setContent {
+            ScopedEntryLifecycleOwner(maxState) {
+                resumedNow = rememberDestinationResumed()
+                activated = rememberDestinationActivated(Unit)
+                LaunchedWhenInteractive(Unit) { oneShotRuns++ }
+                LaunchedWhileInteractive(Unit) {
+                    whileStarts++
+                    whileActive = true
+                    try {
+                        awaitCancellation()
+                    } catch (cancelled: CancellationException) {
+                        whileActive = false
+                        throw cancelled
+                    }
+                }
+                LiveDestinationBackHandler { backCalls++ }
+            }
+        }
+
+        compose.runOnIdle {
+            assertFalse(resumedNow)
+            assertFalse(activated)
+            assertEquals(0, oneShotRuns)
+            assertEquals(0, whileStarts)
+            assertFalse(whileActive)
+            input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
+            input.backCompleted()
+            assertEquals(0, backCalls)
+            maxState = Lifecycle.State.RESUMED
+        }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertTrue(resumedNow)
+            assertTrue(activated)
+            assertEquals(1, oneShotRuns)
+            assertEquals(1, whileStarts)
+            assertTrue(whileActive)
+            input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
+            input.backCompleted()
+            assertEquals(1, backCalls)
+            maxState = Lifecycle.State.STARTED
+        }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertFalse(resumedNow)
+            assertTrue(activated)
+            assertEquals(1, oneShotRuns)
+            assertEquals(1, whileStarts)
+            assertFalse(whileActive)
+            input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
+            input.backCompleted()
+            assertEquals(1, backCalls)
+            maxState = Lifecycle.State.RESUMED
+        }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertTrue(resumedNow)
+            assertTrue(activated)
+            assertEquals(1, oneShotRuns)
+            assertEquals(2, whileStarts)
+            assertTrue(whileActive)
         }
     }
 

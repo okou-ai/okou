@@ -1,7 +1,6 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.CopyFeedbackNotice
-import ai.okou.android.InteractiveLifecycleStartEffect
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LiveDestinationBackHandler
@@ -55,8 +54,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.File
 
@@ -238,9 +236,11 @@ internal fun ChatArtifactSequence(
     }
     val page = rememberArtifactPageState()
     val saveLauncher = rememberArtifactSaveLauncher(model, page)
-    InteractiveLifecycleStartEffect(model, visit) {
-        model.setActive(true, showCatalog = false)
-        onStopOrDispose { model.setActive(false) }
+    if (LocalDestinationInteractive.current) {
+        LifecycleResumeEffect(model, visit) {
+            model.setActive(true, showCatalog = false)
+            onPauseOrDispose { model.setActive(false) }
+        }
     }
     ArtifactPreviewSequence(
         model,
@@ -353,10 +353,9 @@ private fun ArtifactPreviewSequenceContent(
         }
     }
     if (LocalDestinationInteractive.current && currentMarkdown?.hasInlineMedia == true) {
-        key(model, selected) {
-            LifecycleEventEffect(Lifecycle.Event.ON_START) {
-                model.inlineImages.revisit(artifactDocumentImageScope(selected))
-            }
+        LifecycleResumeEffect(model, selected) {
+            model.inlineImages.revisit(artifactDocumentImageScope(selected))
+            onPauseOrDispose {}
         }
     }
     val currentStarted = current?.hasReadResult == true || revoked != null

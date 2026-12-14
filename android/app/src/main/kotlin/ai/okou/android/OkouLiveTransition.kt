@@ -50,18 +50,23 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
-import androidx.lifecycle.compose.LifecycleStartEffect
-import androidx.lifecycle.compose.LifecycleStartStopEffectScope
-import androidx.lifecycle.compose.LifecycleStopOrDisposeEffectResult
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import kotlinx.coroutines.CoroutineScope
 
 internal val LocalDestinationInteractive = compositionLocalOf { true }
 
+/** True while this destination is both interactive and at least [Lifecycle.State.RESUMED]. */
+@Composable
+internal fun rememberDestinationResumed(): Boolean {
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    return LocalDestinationInteractive.current && lifecycle.isAtLeast(Lifecycle.State.RESUMED)
+}
+
 /** Defer the first load during a Back preview, then keep the same resource through its exit. */
 @Composable
 internal fun rememberDestinationActivated(vararg keys: Any?, enabled: Boolean = true): Boolean {
-    val interactive = enabled && LocalDestinationInteractive.current
+    val interactive = enabled && rememberDestinationResumed()
     var activated by remember(*keys) { mutableStateOf(interactive) }
     if (interactive && !activated) SideEffect { activated = true }
     return interactive || activated
@@ -78,7 +83,7 @@ internal fun <T : Any> rememberPendingInteraction(key: Any): MutableState<T?> =
 @Composable
 internal fun LiveDestinationBackHandler(enabled: Boolean = true, onBack: () -> Unit) {
     // A disabled callback can still receive the release of a gesture it started.
-    if (enabled && LocalDestinationInteractive.current) BackHandler(onBack = onBack)
+    if (enabled && rememberDestinationResumed()) BackHandler(onBack = onBack)
 }
 
 private class InteractiveEffectCompletion {
@@ -86,13 +91,14 @@ private class InteractiveEffectCompletion {
 }
 
 /**
- * Runs [block] while this destination is interactive until it completes once per [keys]. Losing
- * interactivity cancels unfinished work and lets it retry when the destination becomes active.
+ * Runs [block] while this destination is interactive and resumed until it completes once per
+ * [keys]. Losing interactivity or leaving [Lifecycle.State.RESUMED] cancels unfinished work and
+ * lets it retry when the destination becomes resumed and interactive again.
  */
 @Composable
 internal fun LaunchedWhenInteractive(vararg keys: Any?, block: suspend () -> Unit) {
     val completion = remember(*keys) { InteractiveEffectCompletion() }
-    if (LocalDestinationInteractive.current) {
+    if (rememberDestinationResumed()) {
         LaunchedEffect(completion) {
             if (!completion.completed) {
                 block()
@@ -103,30 +109,16 @@ internal fun LaunchedWhenInteractive(vararg keys: Any?, block: suspend () -> Uni
 }
 
 /**
- * Runs [block] while this destination is interactive, cancelling immediately when it becomes
- * inactive and restarting if interactivity returns.
+ * Runs [block] while this destination is interactive and resumed, cancelling immediately when it
+ * becomes inactive or pauses and restarting when it becomes resumed and interactive again.
  */
 @Composable
 internal fun LaunchedWhileInteractive(
     vararg keys: Any?,
     block: suspend CoroutineScope.() -> Unit,
 ) {
-    if (LocalDestinationInteractive.current) {
+    if (rememberDestinationResumed()) {
         LaunchedEffect(*keys, block = block)
-    }
-}
-
-/**
- * Runs a [LifecycleStartEffect] only while this destination is interactive so
- * [Lifecycle.State.STARTED] predictive-back underlays do not claim shared model ownership.
- */
-@Composable
-internal fun InteractiveLifecycleStartEffect(
-    vararg keys: Any?,
-    effects: LifecycleStartStopEffectScope.() -> LifecycleStopOrDisposeEffectResult,
-) {
-    if (LocalDestinationInteractive.current) {
-        LifecycleStartEffect(*keys, effects = effects)
     }
 }
 

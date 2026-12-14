@@ -17,6 +17,7 @@ import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.isKeyboardFocus
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberContentPresentationSkeleton
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.settings.DefaultModelOptions
 import ai.okou.android.state.ConversationSharePosition
@@ -605,7 +606,7 @@ internal fun ConversationRoute(
                 ) {
                     if (usageStore == null || !usageAuthorized || shareVisit != null)
                         return@LaunchedWhileInteractive
-                    lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                         val viewport = Any()
                         try {
                             snapshotFlow {
@@ -856,9 +857,10 @@ internal fun ConversationRoute(
                             }
                         }
                     }
+                val destinationResumed = rememberDestinationResumed()
                 val displayedConfirmation =
                     when {
-                        !interactive || shareVisit != null -> null
+                        !destinationResumed || shareVisit != null -> null
                         !readingReady || latestConfirmed == null || !latestAtReadingEdge -> null
                         state.confirmation != null -> state.confirmation
                         else ->

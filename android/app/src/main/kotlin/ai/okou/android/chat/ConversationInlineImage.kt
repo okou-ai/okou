@@ -14,6 +14,7 @@ import ai.okou.android.artifacts.VideoPlayBadge
 import ai.okou.android.artifacts.fileArtifactKind
 import ai.okou.android.artifacts.isExternalVideoSource
 import ai.okou.android.artifacts.parseMessageArtifact
+import ai.okou.android.rememberDestinationResumed
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -89,9 +90,9 @@ internal fun InlineArtifactImages.visibleImageState(
     request: InlineImageRequest,
     fetch: Boolean = true,
 ): InlineImageState? {
-    val interactive = LocalDestinationInteractive.current
-    return remember(this, request, interactive, fetch) {
-            if (interactive && fetch) observe(request) else observeCached(request)
+    val resumed = rememberDestinationResumed()
+    return remember(this, request, resumed, fetch) {
+            if (resumed && fetch) observe(request) else observeCached(request)
         }
         .collectAsStateWithLifecycle(initialValue = get(request))
         .value

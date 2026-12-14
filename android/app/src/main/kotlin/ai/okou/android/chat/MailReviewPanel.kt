@@ -18,6 +18,7 @@ import ai.okou.android.connectors.ConnectorMark
 import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
 import ai.okou.android.rememberDestinationActivated
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.updateFocusOutline
@@ -142,7 +143,7 @@ private fun observeMailDrafts(
     ids: List<String>,
     reviewing: Boolean = false,
 ): Map<String, Entry> {
-    val interactive = LocalDestinationInteractive.current
+    val resumedNow = rememberDestinationResumed()
     val active = remember(model) { linkedSetOf<String>() }
     DisposableEffect(model) {
         onDispose {
@@ -152,8 +153,8 @@ private fun observeMailDrafts(
             }
         }
     }
-    DisposableEffect(model, ids, reviewing, interactive) {
-        if (interactive) {
+    DisposableEffect(model, ids, reviewing, resumedNow) {
+        if (resumedNow) {
             val target = ids.toSet()
             val removed = active.filter { it !in target }
             if (removed.isNotEmpty()) {
@@ -168,11 +169,13 @@ private fun observeMailDrafts(
         onDispose {}
     }
     var resumed by remember(model, ids, reviewing) { mutableStateOf(false) }
-    LifecycleResumeEffect(model, ids, reviewing) {
-        // A pause keeps mounted entries and their shared resources readable.
-        if (resumed) model.resumeDrafts(ids)
-        resumed = true
-        onPauseOrDispose {}
+    if (LocalDestinationInteractive.current) {
+        LifecycleResumeEffect(model, ids, reviewing) {
+            // A pause keeps mounted entries and their shared resources readable.
+            if (resumed) model.resumeDrafts(ids)
+            resumed = true
+            onPauseOrDispose {}
+        }
     }
     val state = model.state.collectAsStateWithLifecycle()
     if (ids.isEmpty()) return emptyMap()
@@ -199,10 +202,12 @@ private fun observeMailBatch(
         }
     }
     var resumed by remember(model, id, reviewing) { mutableStateOf(false) }
-    LifecycleResumeEffect(model, id, reviewing) {
-        if (resumed) model.resumeBatch(id)
-        resumed = true
-        onPauseOrDispose {}
+    if (LocalDestinationInteractive.current) {
+        LifecycleResumeEffect(model, id, reviewing) {
+            if (resumed) model.resumeBatch(id)
+            resumed = true
+            onPauseOrDispose {}
+        }
     }
     val batches = model.batches.collectAsStateWithLifecycle()
     val batch by
