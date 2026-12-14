@@ -12,22 +12,24 @@ import { authHeadersSchema, initContract } from "./base";
 
 const c = initContract();
 
-export const marketingEventRequestSchema = strictObject({
+export const acquisitionEventRequestSchema = strictObject({
   tag: zEnum(["onboarding-start", "checkout-start"]),
   eventId: uuidv4(),
 });
 
-export type MarketingEventRequest = zInfer<typeof marketingEventRequestSchema>;
+export type AcquisitionEventRequest = zInfer<
+  typeof acquisitionEventRequestSchema
+>;
 
 const errorSchema = object({ code: string(), error: string() });
 
-/** Marketing owns identity verification, first-touch attribution and event storage. */
-export const marketingEventsContract = c.router({
+/** The website owns identity verification, first-touch attribution and event storage. */
+export const acquisitionEventsContract = c.router({
   record: {
     method: "POST",
     path: "/api/events",
     headers: authHeadersSchema,
-    body: marketingEventRequestSchema,
+    body: acquisitionEventRequestSchema,
     responses: {
       200: object({ code: literal("EVENT_RECORDED") }),
       204: c.noBody(),
@@ -39,6 +41,7 @@ export const marketingEventsContract = c.router({
       500: errorSchema,
       503: errorSchema,
     },
-    summary: "Record a Marketing event with optional first-touch attribution",
+    summary:
+      "Record an acquisition event with optional first-touch attribution",
   },
 });

@@ -67,7 +67,7 @@ async function paywall() {
   return await findFastControl("button", "Upgrade to Pro", configuration);
 }
 test.each([false, true])(
-  "marketing-checkout-001 Ctrl-click opens Stripe while its authenticated marketing receipt is pending (review: %s)",
+  "acquisition-checkout-001 Ctrl-click opens Stripe while its authenticated acquisition receipt is pending (review: %s)",
   async (reviewRequired) => {
     const stripe = "https://checkout.example.test/stripe/harbor",
       event = context.mocks.deferred<{
@@ -137,7 +137,7 @@ test.each([false, true])(
     }
   },
 );
-test("marketing-checkout-003 confirming an expired Pro quote keeps both quoted amounts and the retry action visible", async () => {
+test("acquisition-checkout-003 confirming an expired Pro quote keeps both quoted amounts and the retry action visible", async () => {
   const expiry = context.mocks.deferred<string>();
   context.mocks.api(
     billingUsagePackCheckoutContract.create,
@@ -177,7 +177,7 @@ test("marketing-checkout-003 confirming an expired Pro quote keeps both quoted a
   expect(confirm).toBeEnabled();
 });
 
-test("marketing-checkout-004 Safari releases page work on unload while the checkout receipt keeps sending", async () => {
+test("acquisition-checkout-004 Safari releases page work on unload while the checkout receipt keeps sending", async () => {
   context.mocks.browser.userAgent(
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
   );

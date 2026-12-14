@@ -7,7 +7,7 @@ import {
 import { expect, test } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
-import { marketingEventsContract } from "@okouai/api-contracts/contracts/marketing-events";
+import { acquisitionEventsContract } from "@okouai/api-contracts/contracts/acquisition-events";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   documentInstructions,
@@ -64,7 +64,7 @@ test("onboarding-entry-skip-006 a skip link without a task completes at Home", a
   await done.promise;
   expect(location.pathname).toBe("/");
 });
-test("onboarding-entry-skip-002 the task opens in chat while the authenticated Marketing request is outstanding", async () => {
+test("onboarding-entry-skip-002 the task opens in chat while the authenticated acquisition request is outstanding", async () => {
   newcomer();
   const pending = context.mocks.deferred<Request>();
   const release = context.mocks.deferred<void>();
@@ -80,7 +80,7 @@ test("onboarding-entry-skip-002 the task opens in chat while the authenticated M
     return respond(200, { needsOnboarding: false, onboardingComplete: true });
   });
   context.mocks.api(
-    marketingEventsContract.record,
+    acquisitionEventsContract.record,
     async ({ request, body, respond }) => {
       if (body.tag === "onboarding-start") {
         if (!pending.settled()) {
