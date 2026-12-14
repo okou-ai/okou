@@ -2921,6 +2921,7 @@ describe("connectors BDD", () => {
       });
     expect(firstCallback.body).toStrictEqual({
       status: "success",
+      customConnectorId: created.id,
       username: null,
     });
     expect(firstCallback.headers.get("cache-control")).toBe("no-store");
@@ -2959,6 +2960,7 @@ describe("connectors BDD", () => {
       });
     expect(reconnectCallback.body).toStrictEqual({
       status: "success",
+      customConnectorId: created.id,
       username: null,
     });
     const accountsAfterReconnect = await connectors.listCustomConnectorAccounts(
@@ -2984,6 +2986,7 @@ describe("connectors BDD", () => {
       });
     expect(deletedCallback.body).toStrictEqual({
       status: "error",
+      customConnectorId: created.id,
       message: "Connector account not found",
     });
     await expect(
@@ -3002,6 +3005,7 @@ describe("connectors BDD", () => {
       });
     expect(freshCallback.body).toStrictEqual({
       status: "success",
+      customConnectorId: created.id,
       username: null,
     });
     await expect(
@@ -3060,6 +3064,7 @@ describe("connectors BDD", () => {
       });
     expect(succeeded.body).toStrictEqual({
       status: "success",
+      customConnectorId: custom.id,
       username: null,
     });
     await expect(
@@ -3093,6 +3098,7 @@ describe("connectors BDD", () => {
     );
     expect(denied.body).toStrictEqual({
       status: "error",
+      customConnectorId: custom.id,
       message: "Provider denied access",
     });
     const deniedReplay =
@@ -3232,6 +3238,7 @@ describe("connectors BDD", () => {
       });
     expect(callback.body).toStrictEqual({
       status: "success",
+      customConnectorId: created.id,
       username: null,
     });
     expect(provider.tokenBodies[0]?.get("client_secret")).toBe(
@@ -3287,6 +3294,7 @@ describe("connectors BDD", () => {
       });
     expect(callback.body).toStrictEqual({
       status: "success",
+      customConnectorId: connector.id,
       username: null,
     });
     expect(provider.registrationBodies).toStrictEqual([]);
@@ -3545,6 +3553,7 @@ describe("connectors BDD", () => {
       });
     expect(failingCallback.body).toStrictEqual({
       status: "error",
+      customConnectorId: dcrConnector.id,
       message: "OAuth token exchange failed - please try again",
     });
 
