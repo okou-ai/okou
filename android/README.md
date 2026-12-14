@@ -690,16 +690,22 @@ Android restore step decrypts and masks both keys before starting the cache
 client. Signing and update publication keep their own credentials.
 
 Only instrumentation shard 0 on a successful main push refreshes the Wrapper,
-Maven files and metadata. It validates the archive with the same checks as
-readers before replacing the previous seed. A conditional upload protects a
-concurrent winner. Without a trusted checksum, only the writer probes R2
-for the ETag with a one-byte range request. After a successful upload, the
-job saves just the SHA-256 in GitHub Actions cache.
+Maven files and metadata. Publication reuses the restore-time `GRADLE_INPUTS`
+fingerprint passed through `steps.gradle-r2.outputs.inputs`, so generated build
+files (such as `android/.gradle/`) cannot trigger redundant refreshes. It
+validates the archive with the same checks as readers before replacing the
+previous seed. A conditional upload protects a concurrent winner. Without a
+trusted checksum, only the writer probes R2 for the ETag with a one-byte range
+request. After a successful upload, the job saves just the SHA-256 in GitHub
+Actions cache.
 
 Readers verify that independent checksum before extracting anything from
-the shared bucket. If the checksum is missing, the archive fails validation
-or storage is unavailable, CI, screenshots and signed builds use normal
-Gradle downloads.
+the shared bucket. Restore and publish steps log numeric per-phase timing
+diagnostics (`helper_ms` on CI/screenshots, `transfer_ms`, `sha256_ms`,
+`extract_ms`, `archive_ms`, `validate_ms`, `upload_ms`, `total_ms`, `bytes`,
+and `files`) without exposing object URLs, keys or credentials. If the checksum
+is missing, the archive fails validation or storage is unavailable, CI,
+screenshots and signed builds use normal Gradle downloads.
 
 Fork and Dependabot PRs skip credentialed reads. Cache commands require the
 repository account and keys and reject any bucket without the `-dev` suffix
