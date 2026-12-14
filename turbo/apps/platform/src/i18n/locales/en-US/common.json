@@ -660,6 +660,7 @@
       "label": "Share with people",
       "noAccounts": "No workspace matches. Enter a full email to invite.",
       "owner": "Owner",
+      "pendingInvitation": "Invitation pending",
       "placeholder": "Name or email address",
       "remove": "Remove access for {{email}}",
       "removeAccess": "Remove access",

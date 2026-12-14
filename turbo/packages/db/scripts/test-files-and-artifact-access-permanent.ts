@@ -225,6 +225,40 @@ export async function validatePermanentFilesAndArtifactAccess(
       { code: "23505", constraint: "artifact_shares_pk" },
     );
 
+    const pendingEmail = `pending-${tag}@example.com`;
+    await client.query(
+      `INSERT INTO artifact_email_invitations (org_id, artifact_id, email, role)
+       VALUES ($1, $2, $3, 'editor')`,
+      [orgId, cascadeArtifactId, pendingEmail],
+    );
+    await assert.rejects(
+      client.query(
+        `INSERT INTO artifact_email_invitations (org_id, artifact_id, email)
+         VALUES ($1, $2, $3)`,
+        [orgId, cascadeArtifactId, pendingEmail],
+      ),
+      {
+        code: "23505",
+        constraint: "artifact_email_invitations_artifact_email_idx",
+      },
+    );
+    await assert.rejects(
+      client.query(
+        `INSERT INTO artifact_email_invitations (org_id, artifact_id, email)
+         VALUES ($1, $2, 'UNNORMALIZED@example.com')`,
+        [orgId, cascadeArtifactId],
+      ),
+      { code: "23514", constraint: "artifact_email_invitations_email_check" },
+    );
+    await assert.rejects(
+      client.query(
+        `INSERT INTO artifact_email_invitations (org_id, artifact_id, email, role)
+         VALUES ($1, $2, 'invalid-role@example.com', 'owner')`,
+        [orgId, cascadeArtifactId],
+      ),
+      { code: "23514", constraint: "artifact_email_invitations_role_check" },
+    );
+
     await client.query(
       `INSERT INTO artifact_shares (user_id, org_id, artifact_id, email)
        VALUES ($1, $2, $3, 'cascade@example.com')`,
@@ -238,6 +272,11 @@ export async function validatePermanentFilesAndArtifactAccess(
       [cascadeArtifactId],
     );
     assert.equal(remainingCascade.rowCount, 0);
+    const remainingInvitations = await client.query(
+      `SELECT 1 FROM artifact_email_invitations WHERE artifact_id = $1`,
+      [cascadeArtifactId],
+    );
+    assert.equal(remainingInvitations.rowCount, 0);
 
     // 4. Library soft-delete on artifacts must not soft-delete files
     await client.query(

@@ -659,6 +659,7 @@
       "label": "ユーザーに共有",
       "noAccounts": "一致するメンバーがいません。完全なメールアドレスで招待できます。",
       "owner": "オーナー",
+      "pendingInvitation": "招待は承認待ちです",
       "placeholder": "名前またはメールアドレス",
       "remove": "{{email}} のアクセス権を削除",
       "removeAccess": "アクセス権を削除",

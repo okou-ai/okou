@@ -2,7 +2,7 @@ import { computed, type Computed } from "ccstate";
 import type { ArtifactShareAccount } from "@okouai/api-contracts/contracts/artifact-access";
 import { clerk$, type ClerkUser } from "../external/clerk";
 
-function account(
+export function artifactShareAccount(
   user: ClerkUser,
   requestedEmail?: string,
 ): ArtifactShareAccount | null {
@@ -61,7 +61,7 @@ export function hostedSiteWorkspaceAccounts(
     });
     return users.data.flatMap((user) => {
       const candidate = memberIds.has(user.id)
-        ? account(user, filter.emailAddress?.[0])
+        ? artifactShareAccount(user, filter.emailAddress?.[0])
         : null;
       const query = filter.query?.toLowerCase();
       const matches =

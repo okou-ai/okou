@@ -660,6 +660,7 @@
       "label": "Mit Personen teilen",
       "noAccounts": "Keine passenden Mitglieder. Gib eine vollständige E-Mail-Adresse zum Einladen ein.",
       "owner": "Inhaber",
+      "pendingInvitation": "Einladung ausstehend",
       "placeholder": "Name oder E-Mail-Adresse",
       "remove": "Zugriff für {{email}} entfernen",
       "removeAccess": "Zugriff entfernen",

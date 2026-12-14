@@ -659,6 +659,7 @@
       "label": "사용자와 공유",
       "noAccounts": "일치하는 멤버가 없습니다. 전체 이메일 주소로 초대하세요.",
       "owner": "소유자",
+      "pendingInvitation": "초대 수락 대기 중",
       "placeholder": "이름 또는 이메일 주소",
       "remove": "{{email}}의 액세스 권한 삭제",
       "removeAccess": "액세스 권한 삭제",

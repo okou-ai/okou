@@ -9,6 +9,8 @@ import {
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
+import { hostContract } from "@okouai/api-contracts/contracts/host";
+import { hostRoutes } from "../host";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { createStore } from "ccstate";
 import { describe, expect, it } from "vitest";
@@ -206,7 +208,10 @@ function installFileStorage() {
   };
 }
 
-function registerClerkDirectory(users: readonly ApiTestUser[]): void {
+function registerClerkDirectory(
+  users: readonly ApiTestUser[],
+  unverified?: string,
+): void {
   mockClerkUsers(
     context,
     users.map((user) => {
@@ -222,7 +227,9 @@ function registerClerkDirectory(users: readonly ApiTestUser[]): void {
           {
             id: emailId,
             emailAddress: user.email,
-            verification: { status: "verified" },
+            verification: {
+              status: user.userId === unverified ? "unverified" : "verified",
+            },
           },
         ],
       };
@@ -450,7 +457,7 @@ describe("Unified artifact access API", () => {
     expect(readFinal.body.visibility).toBe("private");
   });
 
-  it("pf-160 unified artifact shares support userId primary path, email fallback, non-member rejection, and DELETE by userId", async () => {
+  it("pf-160 unified artifact shares support member and external email grants, and DELETE by userId", async () => {
     const storage = installFileStorage();
     acceptEmails();
     const owner = await seedMember();
@@ -490,15 +497,23 @@ describe("Unified artifact access API", () => {
       email: peerB.email,
     });
 
-    const rejectedOutsider = await accept(
+    await accept(
       accessClient.addShare({
         headers,
         params: { artifactId },
         body: { userId: outsider.userId },
       }),
-      [400],
+      [200],
     );
-    expect(rejectedOutsider.status).toBe(400);
+    const externalShare = await accept(
+      accessClient.addShare({
+        headers,
+        params: { artifactId },
+        body: { email: outsider.email },
+      }),
+      [200],
+    );
+    expect(externalShare.body.share.userId).toBe(outsider.userId);
 
     const listedBefore = await accept(
       accessClient.listShares({ headers, params: { artifactId } }),
@@ -510,7 +525,7 @@ describe("Unified artifact access API", () => {
           return entry.userId;
         })
         .sort(),
-    ).toStrictEqual([peerA.userId, peerB.userId].sort());
+    ).toStrictEqual([peerA.userId, peerB.userId, outsider.userId].sort());
 
     const removed = await accept(
       accessClient.removeShare({
@@ -529,7 +544,359 @@ describe("Unified artifact access API", () => {
       listedAfter.body.shares.map((entry) => {
         return entry.userId;
       }),
-    ).toStrictEqual([peerB.userId]);
+    ).toStrictEqual([peerB.userId, outsider.userId]);
+    await flushWaitUntilForTest();
+  });
+
+  it("claims a private file invitation only after verified-email sign-in and preserves the edited role", async () => {
+    const storage = installFileStorage();
+    acceptEmails();
+    const owner = await seedMember();
+    const recipient = bdd.user({ orgId: null });
+    const unrelated = await seedMember();
+    registerClerkDirectory([owner, unrelated]);
+    const { artifactId, fileId } = await uploadPrivateFileArtifact(
+      owner,
+      storage,
+    );
+    const reference = `${fileId.replace(/-/gu, "")}.pdf`;
+    const params = { artifactId };
+    const pending = await accept(
+      accessClient.addShare({
+        headers: signIn(owner),
+        params,
+        body: { email: recipient.email.toUpperCase(), role: "viewer" },
+      }),
+      [202],
+    );
+    const invitationId = pending.body.invitation.invitationId;
+    const repeated = await accept(
+      accessClient.addShare({
+        headers: signIn(owner),
+        params,
+        body: { email: recipient.email },
+      }),
+      [202],
+    );
+    expect(repeated.body.invitation.invitationId).toBe(invitationId);
+    await accept(
+      accessClient.updateInvitationRole({
+        headers: signIn(owner),
+        params: { ...params, invitationId },
+        body: { role: "editor" },
+      }),
+      [200],
+    );
+    const listed = await accept(
+      accessClient.listShares({ headers: signIn(owner), params }),
+      [200],
+    );
+    expect(listed.body.invitations).toStrictEqual([
+      { invitationId, email: recipient.email, role: "editor" },
+    ]);
+    await accept(
+      referencesClient.resolve({
+        headers: signIn(unrelated),
+        params: { reference },
+        query: {},
+      }),
+      [404],
+    );
+    await accept(referencesClient.publicUrl({ params: { reference } }), [404]);
+    await accept(
+      accessClient.removeInvitation({
+        headers: signIn(unrelated),
+        params: { ...params, invitationId },
+      }),
+      [404],
+    );
+
+    registerClerkDirectory([owner, recipient, unrelated], recipient.userId);
+    await accept(
+      referencesClient.resolve({
+        headers: signIn(recipient),
+        params: { reference },
+        query: {},
+      }),
+      [404],
+    );
+    registerClerkDirectory([owner, recipient, unrelated]);
+    await accept(
+      referencesClient.resolve({
+        headers: signIn(recipient),
+        params: { reference },
+        query: {},
+      }),
+      [200],
+    );
+    const claimed = await accept(
+      accessClient.listShares({ headers: signIn(owner), params }),
+      [200],
+    );
+    expect(claimed.body.invitations).toStrictEqual([]);
+    expect(claimed.body.shares).toMatchObject([
+      { userId: recipient.userId, email: recipient.email, role: "editor" },
+    ]);
+    const visibility = await accept(
+      accessClient.getVisibility({ headers: signIn(owner), params }),
+      [200],
+    );
+    expect(visibility.body.visibility).toBe("private");
+    await accept(
+      accessClient.getEditableContent({
+        headers: signIn(recipient),
+        params: { artifactId: visibility.body.artifactId },
+        query: {},
+      }),
+      [200],
+    );
+    await accept(
+      accessClient.removeShare({
+        headers: signIn(owner),
+        params: { ...params, userId: recipient.userId },
+      }),
+      [200],
+    );
+    await accept(
+      referencesClient.resolve({
+        headers: signIn(recipient),
+        params: { reference },
+        query: {},
+      }),
+      [404],
+    );
+    await flushWaitUntilForTest();
+    expect(context.mocks.resend.send).toHaveBeenCalledWith(
+      expect.objectContaining({ to: recipient.email }),
+    );
+  });
+
+  it("preserves a pending editor invitation when the recipient registers before opening the link", async () => {
+    const storage = installFileStorage();
+    acceptEmails();
+    const owner = await seedMember();
+    const recipient = await seedMember();
+    registerClerkDirectory([owner]);
+    const { artifactId, fileId } = await uploadPrivateFileArtifact(
+      owner,
+      storage,
+    );
+    await accept(
+      accessClient.addShare({
+        headers: signIn(owner),
+        params: { artifactId },
+        body: { email: recipient.email, role: "editor" },
+      }),
+      [202],
+    );
+    registerClerkDirectory([owner, recipient]);
+    const granted = await accept(
+      accessClient.addShare({
+        headers: signIn(owner),
+        params: { artifactId },
+        body: { email: recipient.email },
+      }),
+      [200],
+    );
+    expect(granted.body.share.role).toBe("editor");
+    const listed = await accept(
+      accessClient.listShares({
+        headers: signIn(owner),
+        params: { artifactId },
+      }),
+      [200],
+    );
+    expect(listed.body.invitations).toStrictEqual([]);
+    await accept(
+      accessClient.removeShare({
+        headers: signIn(owner),
+        params: { artifactId, userId: recipient.userId },
+      }),
+      [200],
+    );
+    await accept(
+      referencesClient.resolve({
+        headers: signIn(recipient),
+        params: { reference: `${fileId.replace(/-/gu, "")}.pdf` },
+        query: {},
+      }),
+      [404],
+    );
+    await flushWaitUntilForTest();
+  });
+
+  it("does not give an external viewer the workspace's inherited editor role", async () => {
+    const storage = installFileStorage();
+    acceptEmails();
+    const owner = await seedMember();
+    const colleague = await seedMember(owner.orgId ?? undefined);
+    const external = await seedMember();
+    registerClerkDirectory([owner, colleague, external]);
+    const { artifactId } = await uploadPrivateFileArtifact(owner, storage);
+    const visible = await accept(
+      accessClient.updateVisibility({
+        headers: signIn(owner),
+        params: { artifactId },
+        body: { visibility: "organization", audienceRole: "editor" },
+      }),
+      [200],
+    );
+    for (const recipient of [colleague, external]) {
+      await accept(
+        accessClient.addShare({
+          headers: signIn(owner),
+          params: { artifactId },
+          body: { email: recipient.email, role: "viewer" },
+        }),
+        [200],
+      );
+    }
+    const listed = await accept(
+      accessClient.listShares({
+        headers: signIn(owner),
+        params: { artifactId },
+      }),
+      [200],
+    );
+    expect(listed.body.shares).toStrictEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          userId: colleague.userId,
+          hasWorkspaceEditorAccess: true,
+        }),
+        expect.objectContaining({
+          userId: external.userId,
+          hasWorkspaceEditorAccess: false,
+        }),
+      ]),
+    );
+    const params = { artifactId: visible.body.artifactId };
+    await accept(
+      accessClient.getEditableContent({
+        headers: signIn(colleague),
+        params,
+        query: {},
+      }),
+      [200],
+    );
+    await accept(
+      accessClient.getEditableContent({
+        headers: signIn(external),
+        params,
+        query: {},
+      }),
+      [404],
+    );
+    await flushWaitUntilForTest();
+  });
+
+  it("revokes pending invitations before registration without granting access later", async () => {
+    const storage = installFileStorage();
+    acceptEmails();
+    const owner = await seedMember();
+    const recipient = await seedMember();
+    registerClerkDirectory([owner]);
+    const { artifactId, fileId } = await uploadPrivateFileArtifact(
+      owner,
+      storage,
+    );
+    const pending = await accept(
+      accessClient.addShare({
+        headers: signIn(owner),
+        params: { artifactId },
+        body: { email: recipient.email },
+      }),
+      [202],
+    );
+    await accept(
+      accessClient.removeInvitation({
+        headers: signIn(owner),
+        params: {
+          artifactId,
+          invitationId: pending.body.invitation.invitationId,
+        },
+      }),
+      [200],
+    );
+    registerClerkDirectory([owner, recipient]);
+    await accept(
+      referencesClient.resolve({
+        headers: signIn(recipient),
+        params: { reference: `${fileId.replace(/-/gu, "")}.pdf` },
+        query: {},
+      }),
+      [404],
+    );
+    const list = await accept(
+      accessClient.listShares({
+        headers: signIn(owner),
+        params: { artifactId },
+      }),
+      [200],
+    );
+    expect(list.body).toMatchObject({ shares: [], invitations: [] });
+    await flushWaitUntilForTest();
+  });
+
+  it("allows an external recipient to claim and view a private hosted site, then honors revocation", async () => {
+    acceptEmails();
+    const owner = await seedMember();
+    const recipient = bdd.user({ orgId: null });
+    registerClerkDirectory([owner]);
+    const { artifactId } = await publishPrivateSiteArtifact(owner);
+    const visibility = await accept(
+      accessClient.getVisibility({
+        headers: signIn(owner),
+        params: { artifactId },
+      }),
+      [200],
+    );
+    const hostname = new URL(visibility.body.ownerUrl).hostname;
+    const publicSlug = hostname.slice(0, hostname.indexOf("."));
+    const site = setupApp({ context, routes: hostRoutes })(hostContract);
+    await accept(
+      accessClient.addShare({
+        headers: signIn(owner),
+        params: { artifactId },
+        body: { email: recipient.email },
+      }),
+      [202],
+    );
+    registerClerkDirectory([owner, recipient]);
+    await accept(
+      site.sitePreview({
+        headers: signIn(recipient),
+        params: { publicSlug },
+        query: { hostname },
+      }),
+      [200],
+    );
+    const claimed = await accept(
+      accessClient.listShares({
+        headers: signIn(owner),
+        params: { artifactId },
+      }),
+      [200],
+    );
+    expect(claimed.body.shares).toMatchObject([
+      { userId: recipient.userId, role: "viewer" },
+    ]);
+    expect(claimed.body.invitations).toStrictEqual([]);
+    await accept(
+      accessClient.removeShare({
+        headers: signIn(owner),
+        params: { artifactId, userId: recipient.userId },
+      }),
+      [200],
+    );
+    await accept(
+      site.sitePreview({
+        headers: signIn(recipient),
+        params: { publicSlug },
+        query: { hostname },
+      }),
+      [404],
+    );
     await flushWaitUntilForTest();
   });
 

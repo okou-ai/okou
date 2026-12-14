@@ -232,6 +232,33 @@ describe("hosted website email visibility", () => {
     );
   });
 
+  it("keeps the site private and accepts a pending invitation for an unregistered external email", async () => {
+    mockPublication();
+    mockSettings();
+    const invitation = {
+      invitationId: randomUUID(),
+      email: "external@example.com",
+      role: "viewer",
+    };
+    server.use(
+      http.post(
+        `${base}/artifacts/${artifactId}/shares`,
+        async ({ request }) => {
+          expect(await request.json()).toEqual({ email: invitation.email });
+          return HttpResponse.json({ invitation }, { status: 202 });
+        },
+      ),
+    );
+    await createHostCommand().parseAsync([
+      ...publishArgs(),
+      "--email",
+      invitation.email,
+    ]);
+    const output = JSON.parse(logs.mock.calls.at(-1)?.[0] ?? "{}");
+    expect(output).toMatchObject({ visibility: "email", shares: [invitation] });
+    expect(events).toContain("visibility:private");
+  });
+
   it.each([
     { visibility: "email", emails: [], message: "at least one --email" },
     {

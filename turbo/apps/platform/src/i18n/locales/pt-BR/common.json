@@ -676,6 +676,7 @@
       "label": "Compartilhar com pessoas",
       "noAccounts": "Nenhum membro correspondente. Digite um e-mail completo para convidar.",
       "owner": "Proprietário",
+      "pendingInvitation": "Convite pendente",
       "placeholder": "Nome ou endereço de e-mail",
       "remove": "Remover acesso de {{email}}",
       "removeAccess": "Remover acesso",

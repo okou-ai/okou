@@ -659,6 +659,7 @@
       "label": "分享给指定用户",
       "noAccounts": "未找到匹配的工作区成员。请输入完整邮箱邀请。",
       "owner": "所有者",
+      "pendingInvitation": "待领取邀请",
       "placeholder": "姓名或邮箱地址",
       "remove": "移除 {{email}} 的访问权限",
       "removeAccess": "移除权限",

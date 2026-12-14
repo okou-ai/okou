@@ -7,6 +7,7 @@ import {
   index,
   pgTable,
   primaryKey,
+  uniqueIndex,
   text,
   timestamp,
   uuid,
@@ -47,6 +48,45 @@ export const artifactShares = pgTable(
         columns: [table.userId, table.orgId, table.artifactId],
       }),
       index("artifact_shares_artifact_idx").on(table.artifactId),
+    ];
+  },
+);
+
+/** Email invitations remain pending until the recipient verifies that address. */
+export const artifactEmailInvitations = pgTable(
+  "artifact_email_invitations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: text("org_id").notNull(),
+    artifactId: uuid("artifact_id")
+      .notNull()
+      .references(
+        () => {
+          return artifacts.id;
+        },
+        { onDelete: "cascade" },
+      ),
+    email: text("email").notNull(),
+    role: varchar("role", { length: 8 })
+      .$type<ArtifactShareRole>()
+      .notNull()
+      .default("viewer"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => {
+    return [
+      uniqueIndex("artifact_email_invitations_artifact_email_idx").on(
+        table.artifactId,
+        table.email,
+      ),
+      check(
+        "artifact_email_invitations_role_check",
+        sql`${table.role} IN ('viewer', 'editor')`,
+      ),
+      check(
+        "artifact_email_invitations_email_check",
+        sql`${table.email} = lower(btrim(${table.email})) AND length(${table.email}) > 0`,
+      ),
     ];
   },
 );
