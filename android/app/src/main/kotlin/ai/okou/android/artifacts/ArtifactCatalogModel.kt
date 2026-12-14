@@ -948,7 +948,11 @@ internal constructor(
         previewJobs.values.forEach { it.cancel() }
         previewJobs.clear()
         previewPageJob?.cancel()
-        val deactivatedIds = activePreviews.keys.toList()
+        val syncedIds =
+            linkedSetOf<String>().apply {
+                addAll(activePreviews.keys)
+                addAll(revokedPreviews.keys)
+            }
         for ((activeId, record) in activePreviews) {
             retainDeactivatedPreview(activeId, record)
         }
@@ -961,8 +965,8 @@ internal constructor(
         selectedPreviewId = null
         selectedPreviewSourceChatId = null
         previewVisit = visit
-        for (deactivatedId in deactivatedIds) {
-            previewObservers.sync(deactivatedId)
+        for (syncedId in syncedIds) {
+            previewObservers.sync(syncedId)
         }
         syncLegacyState()
     }
@@ -1221,6 +1225,7 @@ internal constructor(
     }
 
     private fun releasePdfContent(id: String, file: ArtifactPdfFile) {
+        if (cleared) return
         var changed = false
         activePreviews[id]?.let { record ->
             val pdf = record.state.content as? ArtifactContent.Pdf
@@ -2406,7 +2411,18 @@ internal constructor(
                                                     )
                                                 }
                                                 if (attachRelease) {
-                                                    file.onRelease { releasePdfContent(id, file) }
+                                                    val ownerThread = Thread.currentThread()
+                                                    file.onRelease {
+                                                        if (
+                                                            Thread.currentThread() === ownerThread
+                                                        ) {
+                                                            releasePdfContent(id, file)
+                                                        } else {
+                                                            viewModelScope.launch {
+                                                                releasePdfContent(id, file)
+                                                            }
+                                                        }
+                                                    }
                                                 }
                                                 kotlinx.coroutines.awaitCancellation()
                                             }

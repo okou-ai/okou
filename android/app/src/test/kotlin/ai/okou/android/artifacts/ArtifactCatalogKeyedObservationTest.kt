@@ -32,6 +32,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
@@ -2123,6 +2124,191 @@ class ArtifactCatalogKeyedObservationTest {
                         (recoveredFile?.content as? ArtifactContent.Text)?.rendered?.text,
                     )
                     assertEquals(listOf("/artifact-bytes/art-hidden-file"), bytesRequests)
+                    model.setActive(false)
+                }
+            } finally {
+                owners.clear()
+                Dispatchers.resetMain()
+            }
+        }
+
+    @Test
+    fun offMainPdfReleaseDispatchesToMainAndClearedModelIgnoresLateRelease() =
+        runTest(timeout = 15.seconds) {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val owners = ViewModelStore()
+            try {
+                ChatListApiFixture().use { api ->
+                    val pdfId = "10000000-1000-4000-8000-000000000109"
+                    api.commandResponse = { request ->
+                        when (request.requestUrl?.encodedPath) {
+                            "/api/artifacts/catalog/$pdfId" ->
+                                jsonResponse(
+                                    """{"id":"$pdfId","title":"Off-main PDF","kind":"file","createdAt":"2026-12-10T10:00:00.000Z","updatedAt":"2026-12-10T10:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-off-main-1","filename":"off-main.pdf","contentType":"application/pdf","size":64,"url":"${api.server.url("/artifact-bytes/off-main.pdf")}","previewImageUrl":null}}""",
+                                )
+                            "/artifact-bytes/off-main.pdf" ->
+                                MockResponse().setBody("%PDF-1.7 off-main")
+                            else -> null
+                        }
+                    }
+
+                    val model =
+                        ArtifactCatalogModel(api.service.artifacts) {
+                            throw AssertionError("Unexpected session failure", it)
+                        }
+                    owners.put("catalog", model)
+                    model.setActive(true, showCatalog = false)
+
+                    val mainThread = Thread.currentThread()
+                    var sawPdf = false
+                    var clearThread: Thread? = null
+                    val previewFlow = model.observePreview(pdfId)
+                    val previewObserver =
+                        launch(Dispatchers.Unconfined) {
+                            previewFlow.collect { state ->
+                                if (state?.content is ArtifactContent.Pdf) {
+                                    sawPdf = true
+                                } else if (
+                                    sawPdf && state?.content == null && clearThread == null
+                                ) {
+                                    clearThread = Thread.currentThread()
+                                }
+                            }
+                        }
+                    model.select(
+                        pdfId,
+                        ArtifactItem(pdfId, "Off-main PDF", ArtifactKind.Pdf, null),
+                    )
+                    val loaded = previewFlow.first { it?.content is ArtifactContent.Pdf }
+                    val firstSource = (loaded?.content as ArtifactContent.Pdf).source
+
+                    val offMainPin = checkNotNull(firstSource.pin())
+                    model.pause()
+                    runCurrent()
+                    assertSame(
+                        firstSource,
+                        (previewFlow.value?.content as? ArtifactContent.Pdf)?.source,
+                    )
+
+                    // Closing the last pin on Dispatchers.IO must hop onto Main rather than
+                    // mutating model state directly on the IO worker thread.
+                    var closeThread: Thread? = null
+                    withContext(Dispatchers.IO) {
+                        closeThread = Thread.currentThread()
+                        offMainPin.close()
+                    }
+                    runCurrent()
+                    assertNotSame(mainThread, closeThread)
+                    assertSame(mainThread, clearThread)
+                    assertNull(previewFlow.value?.content)
+                    assertNull(previewFlow.value?.readStartedAt)
+                    assertNull(model.state.value.preview?.content)
+                    assertNull(model.state.value.preview?.readStartedAt)
+
+                    // Reopen, clear the model while a pin is held, then release off-Main.
+                    model.resume()
+                    val reopened = previewFlow.first { it?.content is ArtifactContent.Pdf }
+                    val secondSource = (reopened?.content as ArtifactContent.Pdf).source
+                    val latePin = checkNotNull(secondSource.pin())
+                    owners.clear()
+                    withContext(Dispatchers.IO) { latePin.close() }
+                    runCurrent()
+                    assertNull(previewFlow.value)
+                    assertNull(model.state.value.preview)
+                    previewObserver.cancel()
+                }
+            } finally {
+                owners.clear()
+                Dispatchers.resetMain()
+            }
+        }
+
+    @Test
+    fun showArtifactVisitClearsRevokedPreviewOutsideActiveWindow() =
+        runTest(timeout = 15.seconds) {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val owners = ViewModelStore()
+            try {
+                ChatListApiFixture().use { api ->
+                    api.commandResponse = { request ->
+                        val url = checkNotNull(request.requestUrl)
+                        when (val path = url.encodedPath) {
+                            "/api/artifacts/catalog/art-revoked-0" ->
+                                MockResponse().setResponseCode(403)
+                            "/api/artifacts/catalog/art-revoked-1",
+                            "/api/artifacts/catalog/art-revoked-2" -> {
+                                val id = path.removePrefix("/api/artifacts/catalog/")
+                                jsonResponse(
+                                    fileDetail(
+                                        id = id,
+                                        title = "Doc $id",
+                                        sourceChatId = CHAT_PERSONAL,
+                                        fileUrl = api.server.url("/artifact-bytes/$id").toString(),
+                                    ),
+                                )
+                            }
+                            "/artifact-bytes/art-revoked-1",
+                            "/artifact-bytes/art-revoked-2" -> MockResponse().setBody("Body")
+                            else -> null
+                        }
+                    }
+
+                    val model =
+                        ArtifactCatalogModel(api.service.artifacts) {
+                            throw AssertionError("Unexpected session failure", it)
+                        }
+                    owners.put("catalog", model)
+                    model.setActive(true, showCatalog = false)
+
+                    val items =
+                        listOf("art-revoked-0", "art-revoked-1", "art-revoked-2").map { id ->
+                            ArtifactItem(id, "Doc $id", ArtifactKind.File, null)
+                        }
+                    val visit =
+                        ArtifactPreviewVisit(
+                            threadId = CHAT_PERSONAL,
+                            entries =
+                                items.map { item ->
+                                    ArtifactPreviewEntry(
+                                        source = item.id,
+                                        description = item.title,
+                                        item = item,
+                                    )
+                                },
+                            start = 0,
+                        )
+                    model.showArtifactVisit(visit)
+
+                    // Select entry 0 and let its 403 populate revokedPreviews, then unsubscribe
+                    // so leaving the neighbor window does not retain a mounted snapshot.
+                    model.select(items[0].id, items[0], CHAT_PERSONAL)
+                    val denied =
+                        model.observePreview(items[0].id).first {
+                            it?.problem == ArtifactProblem.Denied
+                        }
+                    assertEquals(ArtifactProblem.Denied, denied?.problem)
+
+                    // Advance to entry 2 so entry 0 leaves activePreviews while staying in
+                    // revokedPreviews for the active visit.
+                    model.select(items[1].id, items[1], CHAT_PERSONAL)
+                    model.prepareNeighbors(visit, index = 1, ready = true)
+                    model.observePreview(items[1].id).first { it?.content is ArtifactContent.Text }
+
+                    model.select(items[2].id, items[2], CHAT_PERSONAL)
+                    model.prepareNeighbors(visit, index = 2, ready = true)
+                    model.observePreview(items[2].id).first { it?.content is ArtifactContent.Text }
+
+                    // Mount an observer on entry 0 while it is only represented by revokedPreviews.
+                    val observed = model.observePreview(items[0].id)
+                    val collector = launch { observed.collect {} }
+                    runCurrent()
+                    assertEquals(ArtifactProblem.Denied, observed.value?.problem)
+
+                    // Ending the visit clears revokedPreviews and must sync that mounted observer.
+                    model.showArtifactVisit(null)
+                    runCurrent()
+                    assertNull(observed.value)
+                    collector.cancel()
                     model.setActive(false)
                 }
             } finally {
