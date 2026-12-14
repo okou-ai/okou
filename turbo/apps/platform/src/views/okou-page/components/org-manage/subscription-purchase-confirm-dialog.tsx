@@ -1,7 +1,7 @@
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { UsagePackPurchasePreviewResponse } from "@okouai/api-contracts/contracts/billing";
-import { Button, Input } from "@okouai/ui";
-import { Tag } from "lucide-react";
+import { Button, IconButton, Input } from "@okouai/ui";
+import { Tag, X } from "lucide-react";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
 import { useGet, useSet } from "ccstate-react";
@@ -81,6 +81,36 @@ export function SubscriptionPurchaseSummary({
   );
 }
 
+function RemovePromotionButton({
+  editing,
+  checking,
+  onRemove,
+}: {
+  readonly editing: boolean;
+  readonly checking: boolean;
+  readonly onRemove: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <IconButton
+      type="button"
+      showTooltip
+      aria-label={t(($) => {
+        return $.billing.plans.usagePacks.promotion.remove;
+      })}
+      className={
+        editing
+          ? "shrink-0 text-muted-foreground hover:text-foreground"
+          : "size-7 shrink-0 hover:bg-primary-700/10 dark:hover:bg-primary-100/15"
+      }
+      disabled={checking}
+      onClick={onRemove}
+    >
+      <X className={editing ? "size-4" : "size-3.5"} />
+    </IconButton>
+  );
+}
+
 function PromotionControl({
   preview,
 }: {
@@ -100,22 +130,16 @@ function PromotionControl({
     return $.billing.plans.usagePacks.promotion.code;
   });
   const remove = (
-    <Button
-      variant="ghost"
-      size="sm"
-      disabled={checking}
-      onClick={() => {
+    <RemovePromotionButton
+      editing={!!editor}
+      checking={checking}
+      onRemove={() => {
         detach(refresh(true, signal), Reason.DomCallback);
       }}
-    >
-      {t(($) => {
-        return $.billing.plans.usagePacks.promotion.remove;
-      })}
-    </Button>
+    />
   );
   return (
     <>
-      {" "}
       {editor ? (
         <div className="border-t border-border py-2">
           <form
@@ -184,10 +208,12 @@ function PromotionControl({
             </span>
             <span>{format(promotion.subtotalCents)}</span>
           </div>
-          <div className="flex items-center gap-1 border-t border-border py-2 text-emerald-700 dark:text-emerald-400">
-            <Tag className="size-4 shrink-0" />
-            <span className="min-w-0 break-all">{promotion.code}</span>
-            {remove}
+          <div className="flex items-center gap-3 border-t border-border py-2">
+            <span className="inline-flex min-w-0 items-center gap-1.5 rounded-lg bg-primary-50 py-0.5 pl-2 text-xs text-primary-700 dark:bg-primary-900 dark:text-primary-100">
+              <Tag className="size-3.5 shrink-0" />
+              <span className="min-w-0 break-all">{promotion.code}</span>
+              {remove}
+            </span>
             <span className="ml-auto shrink-0">
               −{format(promotion.discountCents)}
             </span>
@@ -296,25 +322,19 @@ function SubscriptionPurchaseConfirmDialogContent({
       confirmDisabled={editing}
       description={
         promotion?.duration === "once"
-          ? t(
-              ($) => {
-                return $.billing.plans.usagePacks.promotion.once;
-              },
-              { code: promotion.code },
-            )
+          ? t(($) => {
+              return $.billing.plans.usagePacks.promotion.once;
+            })
           : promotion?.duration === "forever"
-            ? t(
-                ($) => {
-                  return $.billing.plans.usagePacks.promotion.forever;
-                },
-                { code: promotion.code },
-              )
+            ? t(($) => {
+                return $.billing.plans.usagePacks.promotion.forever;
+              })
             : promotion?.duration === "repeating"
               ? t(
                   ($) => {
                     return $.billing.plans.usagePacks.promotion.repeating;
                   },
-                  { code: promotion.code, months: promotion.months },
+                  { months: promotion.months },
                 )
               : t(($) => {
                   return $.billing.concurrency.reviewDescription;

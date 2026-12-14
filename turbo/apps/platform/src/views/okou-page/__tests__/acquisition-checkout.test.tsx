@@ -282,18 +282,28 @@ test("acquisition-checkout-005 confirms only the refreshed saved-card quote and 
   await expect(button("Confirm")).resolves.toBeDisabled();
   expect(input).toBeDisabled();
   gate.resolve();
-  const pay = await button("Confirm $16.00");
+  await expect(button("Confirm $16.00")).resolves.toBeEnabled();
   expect(screen.getByText("−$4.00")).toBeInTheDocument();
   expect(
-    screen.getByText("SAVE applies to your first payment only."),
+    screen.getByText("Your discount applies to your first payment only."),
   ).toBeInTheDocument();
-  click(pay);
+  expect(screen.getByText("SAVE")).toBeInTheDocument();
+  click(await button("Remove promotion code"));
+  await expect(button("Confirm $20.00")).resolves.toBeEnabled();
+  expect(screen.queryByText("SAVE")).not.toBeInTheDocument();
+  click(await button("Add promotion code"));
+  fireEvent.change(
+    await screen.findByRole("textbox", { name: "Promotion code" }),
+    { target: { value: "SAVE" } },
+  );
+  click(await button("Apply"));
+  click(await button("Confirm $16.00"));
   await expect(confirmed.promise).resolves.toBe("discounted");
   await screen.findByText(
     "Your quote changed or expired. Apply the code again or remove it.",
   );
   await expect(button("Confirm")).resolves.toBeDisabled();
-  click(await button("Remove"));
+  click(await button("Remove promotion code"));
   await expect(button("Confirm $20.00")).resolves.toBeEnabled();
   expect(screen.queryByText("−$4.00")).not.toBeInTheDocument();
 });
