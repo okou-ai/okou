@@ -153,7 +153,12 @@ async function listTerminals(stream: TestStream, peer: TerminalPeer) {
     }
   }
 }
-function arrangeDesktop(terminal?: TerminalPeer) {
+function arrangeDesktop(
+  terminal?: TerminalPeer,
+  open: (
+    stream: TestStream,
+  ) => Promise<(() => Promise<void>) | undefined> = openScreen,
+) {
   const nodeId = crypto.randomUUID();
   const ticketExp = Math.floor(now() / 1000) + 300;
   const ready = context.mocks.deferred<() => Promise<void>>();
@@ -213,8 +218,8 @@ function arrangeDesktop(terminal?: TerminalPeer) {
                     await listTerminals(stream, terminal);
                     return;
                   }
-                  const draw = await openScreen(stream);
-                  if (!ready.settled()) {
+                  const draw = await open(stream);
+                  if (draw && !ready.settled()) {
                     ready.resolve(draw);
                   }
                 },
@@ -229,6 +234,33 @@ function arrangeDesktop(terminal?: TerminalPeer) {
   );
   return { ready: ready.promise, sockets };
 }
+
+test("an unreachable desktop links to VNC setup and offers reconnection", async () => {
+  context.mocks.browser.secureContext();
+  context.mocks.browser.canvasRendering();
+  arrangeDesktop(undefined, async (stream) => {
+    await pairStream(stream, "okou-vnc-v1");
+    stream.reset();
+    return undefined;
+  });
+  await setupPage({
+    context,
+    path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
+  });
+
+  const desktop = await screen.findByRole("region", { name: "Remote desktop" });
+  const guide = await findFastControl(
+    "link",
+    "Set up VNC on macOS or Linux",
+    desktop,
+  );
+  expect(guide).toHaveAttribute(
+    "href",
+    "https://www.okou.ai/en/docs/connectors/remote-access#vnc",
+  );
+  expect(guide).toHaveAttribute("target", "_blank");
+  expect(queryFastControl("button", "Reconnect", desktop)).toBeInTheDocument();
+});
 
 test("an authorized desktop starts with input enabled and measures only fresh screen updates", async () => {
   let elapsed = 0;

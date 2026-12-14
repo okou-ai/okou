@@ -5215,6 +5215,7 @@
     "release": "停止控制",
     "retry": "重新连接",
     "sent": "已发送",
+    "setupGuide": "如何在 macOS 或 Linux 上开启 VNC",
     "signInTo": "登录 {{name}}",
     "stats": "连接统计",
     "title": "远程桌面",

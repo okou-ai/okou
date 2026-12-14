@@ -5243,6 +5243,7 @@
     "release": "Stop control",
     "retry": "Reconnect",
     "sent": "Sent",
+    "setupGuide": "Set up VNC on macOS or Linux",
     "signInTo": "Sign in to {{name}}",
     "stats": "Connection stats",
     "title": "Remote desktop",
