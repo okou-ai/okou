@@ -174,6 +174,12 @@ const CLASSIFICATION_SYSTEM_PROMPT = [
   "Return only the JSON object.",
 ].join("\n");
 
+const CONTINUATION_SYSTEM_PROMPT = [
+  CLASSIFICATION_SYSTEM_PROMPT,
+  "Classify currentRequest. Use incompleteRequests (oldest first) only if the current request continues or retries an unfinished task.",
+  "For a continuation, classify the full requested deliverable with the latest changes. Do not carry earlier details into a new task. Questions about the interruption are classified as none.",
+].join("\n");
+
 /** A stated count inside [min, max], otherwise undefined. */
 function boundedCount(
   count: number | undefined,
@@ -230,16 +236,39 @@ function parseRunEstimateClassification(
 
 async function classifyPrompt(
   prompt: string,
+  history: readonly string[],
   record: RecordAuxiliaryGenerationDetail,
   signal: AbortSignal,
 ): Promise<RunEstimateClassification | null> {
+  // Reserve the current request first, then fit the most recent unfinished inputs.
+  const currentRequest = prompt.slice(0, ESTIMATE_PROMPT_CHAR_CAP);
+  let remaining = ESTIMATE_PROMPT_CHAR_CAP - currentRequest.length;
+  const incompleteRequests: string[] = [];
+  for (const request of [...history].reverse()) {
+    if (remaining <= 0) {
+      break;
+    }
+    incompleteRequests.unshift(request.slice(0, remaining));
+    remaining -= request.length;
+  }
+  const hasHistory = incompleteRequests.length > 0;
   const generation = await generateVertexTextWithUsage(
     VERTEX_TEXT_MODEL,
     [
-      { role: "system", content: CLASSIFICATION_SYSTEM_PROMPT },
+      {
+        role: "system",
+        content: hasHistory
+          ? CONTINUATION_SYSTEM_PROMPT
+          : CLASSIFICATION_SYSTEM_PROMPT,
+      },
       {
         role: "user",
-        content: prompt.slice(0, ESTIMATE_PROMPT_CHAR_CAP),
+        content: hasHistory
+          ? JSON.stringify({
+              incompleteRequests,
+              currentRequest,
+            })
+          : currentRequest,
       },
     ],
     VERTEX_AUXILIARY_MAX_TOKENS,
@@ -266,6 +295,7 @@ export const estimateLaunchedRun$ = command(
       readonly userId: string;
       readonly orgId: string;
       readonly prompt: string;
+      readonly incompleteRequests: readonly string[];
     },
     signal: AbortSignal,
   ): Promise<void> => {
@@ -299,7 +329,12 @@ export const estimateLaunchedRun$ = command(
           {
             feature: "run_estimate",
             generate: (record) => {
-              return classifyPrompt(args.prompt, record, signal);
+              return classifyPrompt(
+                args.prompt,
+                args.incompleteRequests,
+                record,
+                signal,
+              );
             },
             usable: (value) => {
               return value !== null;

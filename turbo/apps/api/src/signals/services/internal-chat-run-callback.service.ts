@@ -956,6 +956,7 @@ export interface QueuedPromptLaunchContext {
   readonly orgId: string;
   readonly threadId: string;
   readonly prompt: string;
+  readonly incompleteRequests: readonly string[];
   readonly voiceClipFileIds?: readonly string[];
   readonly triggerSource: QueuedUserMessageTriggerSource;
   readonly channel?: QueuedAdmissionFailureChannel;
@@ -999,6 +1000,7 @@ export const recordQueuedPromptRunLaunch$ = command(
           userId,
           orgId: args.orgId,
           prompt: args.prompt,
+          incompleteRequests: args.incompleteRequests,
         },
         signal,
       ),
