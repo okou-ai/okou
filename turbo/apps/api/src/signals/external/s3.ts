@@ -310,7 +310,7 @@ const privateArtifactsPublicS3Client$ = computed((get): S3Client => {
     : get(privateArtifactsS3Client$);
 });
 
-// Dedicated read-only credentials for immutable drafts. Do not share legacy handoff write credentials.
+// Dedicated read-only credentials for immutable drafts.
 const prefillReader = createS3ClientGetter(() => {
   const accessKeyId = env("R2_PREFILL_ACCESS_KEY_ID");
   const secretAccessKey = env("R2_PREFILL_SECRET_ACCESS_KEY");
@@ -323,27 +323,12 @@ const prefillReader$ = computed(() => {
   return prefillReader();
 });
 
-const marketingHandoffS3Client = createS3ClientGetter(() => {
-  const accessKeyId = env("R2_MARKETING_HANDOFF_ACCESS_KEY_ID");
-  const secretAccessKey = env("R2_MARKETING_HANDOFF_SECRET_ACCESS_KEY");
-  if (!accessKeyId || !secretAccessKey) {
-    throw new Error("Marketing handoff storage credentials are not configured");
-  }
-  return { accessKeyId, secretAccessKey };
-});
-const marketingHandoffS3Client$ = computed(() => {
-  return marketingHandoffS3Client();
-});
-
 function s3ClientForBucket(
   bucket: string,
   usePublicEndpoint = false,
 ): Computed<S3Client> {
   if (bucket === env("R2_STATIC_BUCKET_NAME")) {
     return staticS3Client$;
-  }
-  if (bucket === env("R2_MARKETING_HANDOFF_BUCKET_NAME")) {
-    return marketingHandoffS3Client$;
   }
   if (bucket === env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME")) {
     return usePublicEndpoint

@@ -1,7 +1,6 @@
 import { deleteFeishuOwnerAccounts$ } from "./feishu-account-cleanup.service";
 import { eraseOnboardingDrafts$ } from "./onboarding-draft.service";
 import { deletePersonalInstructions$ } from "./personal-instructions.service";
-import { deleteMarketingContentGrants$ } from "./marketing-handoff.service";
 import { deleteTeamsOwnerAccounts$ } from "./teams-workspace-identity.service";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
@@ -268,7 +267,6 @@ export const cleanupClerkDeletedUser$ = command(
   async ({ set }, userId: string, signal: AbortSignal): Promise<void> => {
     const owner = { kind: "user", userId } as const;
     await set(deleteFeatureGuideReceipts$, userId, signal);
-    await set(deleteMarketingContentGrants$, userId, signal);
     await set(deleteTeamsOwnerAccounts$, owner, signal);
     await set(deleteFeishuOwnerAccounts$, owner, signal);
     await set(deleteWechatOwnerData$, owner, signal);

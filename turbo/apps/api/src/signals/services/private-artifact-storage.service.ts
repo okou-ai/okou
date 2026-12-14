@@ -26,7 +26,7 @@ import {
 import { upsertFileArtifact$ } from "./artifact-catalog.service";
 
 export type PrivateArtifactPurpose =
-  "artifact" | "hosted-preview" | "browser-screenshot" | "marketing-handoff";
+  "artifact" | "hosted-preview" | "browser-screenshot" | "prefill";
 
 export type PrivateArtifactUploadProtocol =
   | { readonly kind: "fixed-size-put-v1"; readonly size: number }
@@ -39,7 +39,7 @@ export function fileOriginForPrivateArtifact(
   if (
     purpose === "hosted-preview" ||
     purpose === "browser-screenshot" ||
-    purpose === "marketing-handoff"
+    purpose === "prefill"
   ) {
     return "system";
   }

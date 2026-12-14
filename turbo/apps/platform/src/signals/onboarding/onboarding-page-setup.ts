@@ -1,4 +1,3 @@
-import { loadMarketingHandoff$ } from "../prompt-page/marketing-handoff.ts";
 import { command } from "ccstate";
 import { createElement } from "react";
 import { i18n } from "../../i18n/index.ts";
@@ -8,8 +7,7 @@ import { brandName$ } from "../branding.ts";
 import { updateDocumentTitle$ } from "../document-title.ts";
 import { subscribeBuiltinConnectorChanges$ } from "../external/connectors.ts";
 import { updatePage$ } from "../react-router.ts";
-import { detachedNavigateTo$, searchParams$ } from "../route.ts";
-import { ROUTES } from "../route-paths.ts";
+import { searchParams$ } from "../route.ts";
 import {
   continueToPromptOrHome$,
   sendOnboardingPrefillRequest$,
@@ -82,7 +80,7 @@ export const setupOnboardingPrefillPage$ = command(
   },
 );
 
-/** Legacy prompt and hash links retain their existing entry behavior. */
+/** Inline prompts are available to workspace administrators. */
 export const setupOnboardingPromptPage$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
     const params = get(searchParams$);
@@ -95,19 +93,10 @@ export const setupOnboardingPromptPage$ = command(
     if (await set(trySkipOnboarding$, signal)) {
       return;
     }
-    if (!status.isAdmin && !params.get("handoff")) {
+    if (!status.isAdmin) {
       set(continueToPromptOrHome$, params);
       return;
     }
-    const handoff = await set(loadMarketingHandoff$, signal);
-    signal.throwIfAborted();
-    if (params.get("handoff") && !handoff) {
-      set(detachedNavigateTo$, ROUTES.onboarding, {
-        searchParams: get(searchParams$),
-        replace: true,
-      });
-      return;
-    }
-    await set(showOnboardingPromptPage$, params, handoff?.manifest, signal);
+    await set(showOnboardingPromptPage$, params, undefined, signal);
   },
 );
