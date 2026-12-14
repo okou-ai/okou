@@ -106,7 +106,7 @@ class ConversationFindTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun openFindVisitUpdatesWhenABatchChangesBetweenACardAndALink() = runTest {
+    fun standaloneMailActionUrlsAreOmittedFromFindWhileInlineLinksKeepBlockIndices() = runTest {
         val row = HistoryEvent.decode(historyEventWire())
         val body =
             """
@@ -114,7 +114,7 @@ class ConversationFindTest {
 
             /mail/drafts/batch?batch=$mailBatchId
 
-            Read the [inline draft](/mail/drafts/$firstMailId).
+            Read the [inline draft](/mail/drafts/$firstMailId) and [inline batch](/mail/drafts/batch?batch=$mailBatchId).
         """
                 .trimIndent()
         val message =
@@ -135,29 +135,17 @@ class ConversationFindTest {
                 artifactCards = false,
                 restoreActionsFocus = false,
             )
-        val linkPresentation = MutableStateFlow(MailLinkPresentation(batchEnabled = null))
         val dispatcher = StandardTestDispatcher(testScheduler)
         visit.commitQuery("mail/drafts")
-        backgroundScope.launch(dispatcher) {
-            visit.search(dispatcher = dispatcher, mailLinks = linkPresentation)
-        }
+        backgroundScope.launch(dispatcher) { visit.search(dispatcher = dispatcher) }
         runCurrent()
         assertEquals(emptyList<FindResult>(), visit.results)
-
-        linkPresentation.value = MailLinkPresentation(batchEnabled = false)
-        runCurrent()
-        assertEquals(1, visit.results?.single()?.passage?.index)
-        assertTrue(checkNotNull(visit.results?.single()?.text).contains(mailBatchId))
-
-        linkPresentation.value = MailLinkPresentation(batchEnabled = true)
-        runCurrent()
-        assertEquals(emptyList<FindResult>(), visit.results)
-
-        linkPresentation.value = MailLinkPresentation(true, setOf(mailBatchId))
-        runCurrent()
-        assertEquals(1, visit.results?.single()?.passage?.index)
 
         Snapshot.withMutableSnapshot { visit.commitQuery("inline draft") }
+        runCurrent()
+        assertEquals(2, visit.results?.single()?.passage?.index)
+
+        Snapshot.withMutableSnapshot { visit.commitQuery("inline batch") }
         runCurrent()
         assertEquals(2, visit.results?.single()?.passage?.index)
     }

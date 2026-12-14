@@ -59,29 +59,35 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
         }
     val notice =
         when {
-            entry.busy -> R.string.chat_remote_checking
+            entry.busy -> ActionStatusNote(R.string.conversation_action_checking)
             entry.failed && request is ConversationHandoff.Plan ->
-                R.string.handoff_plan_check_failed
+                ActionStatusNote(R.string.handoff_plan_check_failed)
             (entry.failed && !entry.isSettled) || canOpenProviderWithoutStatus ->
-                R.string.handoff_wallet_check_failed
-            settledFollowup == FollowupState.Sent -> R.string.chat_remote_followup_sent
-            settledFollowup == FollowupState.Refused || settledFollowup == FollowupState.Rejected ->
-                R.string.chat_followup_rejected
-            settledFollowup == FollowupState.Revoked -> R.string.chat_followup_revoked
-            showUnconfirmed -> R.string.chat_remote_followup_unconfirmed
+                ActionStatusNote(R.string.handoff_wallet_check_failed)
+            settledFollowup != null -> followupStatusCopy(settledFollowup)
+            showUnconfirmed ->
+                followupStatusCopy(
+                    FollowupState.Unconfirmed,
+                    unconfirmedRes = R.string.conversation_action_access_followup_unconfirmed,
+                )
             status == HandoffStatus.Pending && request is ConversationHandoff.Spend ->
-                R.string.handoff_wallet_spend_pending
-            status == HandoffStatus.Pending -> R.string.handoff_wallet_connect_pending
-            status == HandoffStatus.Authorized -> R.string.handoff_wallet_authorized
-            status == HandoffStatus.Approved -> R.string.handoff_wallet_approved
-            status == HandoffStatus.Continued -> R.string.handoff_wallet_spend_continued
-            status == HandoffStatus.Expired -> R.string.handoff_wallet_expired
-            status == HandoffStatus.Failed -> R.string.handoff_wallet_failed
-            status == HandoffStatus.Stopped -> R.string.handoff_wallet_stopped
-            status == HandoffStatus.Unavailable -> R.string.conversation_action_unavailable_title
+                ActionStatusNote(R.string.handoff_wallet_spend_pending)
+            status == HandoffStatus.Pending ->
+                ActionStatusNote(R.string.handoff_wallet_connect_pending)
+            status == HandoffStatus.Authorized ->
+                ActionStatusNote(R.string.handoff_wallet_authorized)
+            status == HandoffStatus.Approved -> ActionStatusNote(R.string.handoff_wallet_approved)
+            status == HandoffStatus.Continued ->
+                ActionStatusNote(R.string.handoff_wallet_spend_continued)
+            status == HandoffStatus.Expired -> ActionStatusNote(R.string.handoff_wallet_expired)
+            status == HandoffStatus.Failed ->
+                ActionStatusNote(R.string.handoff_wallet_failed, error = true)
+            status == HandoffStatus.Stopped -> ActionStatusNote(R.string.handoff_wallet_stopped)
+            status == HandoffStatus.Unavailable ->
+                ActionStatusNote(R.string.conversation_action_unavailable_title)
             else -> null
         }
-    FailureFeedbackCard(title, modifier, testTag = "conversation_handoff") {
+    ConversationActionCard(title, modifier, testTag = "conversation_handoff") {
         val planLabel =
             when (entry.result?.tier) {
                 "free",
@@ -98,19 +104,12 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
         if (entry.busy && entry.result == null) {
             ConversationActionSkeleton(request, "conversation_handoff_skeleton")
         } else if (notice != null) {
-            RecoveryNote(
-                stringResource(notice),
-                error =
-                    notice == R.string.handoff_wallet_failed ||
-                        notice == R.string.chat_followup_rejected ||
-                        notice == R.string.chat_followup_revoked,
-                announced = true,
-            )
+            ConversationActionNote(notice)
         }
         val buttonLabel =
             when {
                 settledFollowup != null -> null
-                status == HandoffStatus.Authorized -> R.string.recovery_continue
+                status == HandoffStatus.Authorized -> R.string.conversation_action_continue
                 canOpenProviderWithoutStatus -> R.string.handoff_wallet_open_link
                 status != HandoffStatus.Open && status != HandoffStatus.Pending -> null
                 request is ConversationHandoff.Plan -> R.string.handoff_plan_compare

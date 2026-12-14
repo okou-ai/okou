@@ -1314,8 +1314,9 @@ applies once the Mail owner attaches.
 
 ### Conversation action cards
 
-Use the [failure feedback card](#failed-replies-and-recovery) container
-(`FailureFeedbackCard`) for inline action cards. Use `Surface`, a 1dp
+Use the shared `ConversationActionCard` container (which
+[failure feedback cards](#failed-replies-and-recovery) also wrap via
+`FailureFeedbackCard`) for inline action cards. Use `Surface`, a 1dp
 `OutlineVariant` border, 12dp corners, and 16dp horizontal and 12dp vertical
 padding. Use `titleMedium` for the title and wrapping `bodyMedium` for
 descriptions and status. Follow the [shared color roles](../shared/components.md#theme-and-color)
@@ -1441,8 +1442,9 @@ failure and check again on renewed review or foreground demand. A batch
 card with a failed capability read retries when tapped. A batch already
 confirmed unavailable opens its ordinary link on later activations without
 another batch read while the confirmed result is retained.
-Find searches the text visible in the transcript, including ordinary links,
-and omits the hidden URLs of promoted mail cards.
+Find searches the text visible in the transcript, including inline mail links,
+and omits standalone mail action URLs (consistent with other standalone action
+blocks).
 
 Use the [conversation resource card](#conversation-resource-cards) with a
 mail symbol or provider mark and the draft subject or batch title. Show

@@ -196,7 +196,7 @@ class CustomConnectorConversationCardTest {
             renderUi(service, send = { error("No prompt") }) {
                 ConnectorConversationCard(block, "assistant-message", Modifier)
             }
-            val failedText = compose.activity.getString(R.string.chat_remote_check_failed)
+            val failedText = compose.activity.getString(R.string.conversation_action_check_failed)
             compose.waitUntilAtLeastOneExists(hasText(failedText), 10_000)
             assertTrue(
                 compose

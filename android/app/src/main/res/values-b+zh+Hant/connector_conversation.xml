@@ -5,7 +5,6 @@
     <string name="chat_connector_review_permissions">審查連接器權限</string>
     <string name="chat_connector_permission_count">權限請求數：%1$d</string>
     <string name="chat_connector_review">審查</string>
-    <string name="chat_connector_continue">繼續</string>
     <string name="chat_connector_allow">允許</string>
     <string name="chat_connector_deny">拒絕</string>
     <string name="chat_connector_currently_allowed">目前允許</string>

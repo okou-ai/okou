@@ -21,6 +21,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -799,9 +800,9 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
         try {
             content(fixture, inlineBatch = true)
             val link = compose.onNodeWithText("Read the inline batch here.")
-            compose.waitUntil(10_000) { fixture.model.switches.value.batchEnabled == true }
+            compose.runOnIdle { assertEquals(0, fixture.switchReads) }
             link.performFirstLinkClick()
-            compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
+            compose.waitUntilExactlyOneExists(hasTestTag("mail-review-panel"), 10_000)
             compose.runOnIdle { batchRead.complete(Unit) }
             compose.waitUntil(10_000) { fixture.model.isBatchUnavailable(mailBatchId) }
             compose.onNodeWithTag("mail-review-panel").assertDoesNotExist()
@@ -1590,10 +1591,7 @@ abstract class MailReviewPanelFixture {
     ) {
         compose.setContent {
             OkouTheme(dark = dark) {
-                val capability by fixture.model.switches.collectAsStateWithLifecycle()
-                var open by remember {
-                    mutableStateOf<Triple<MailReviewLink, String, String>?>(null)
-                }
+                var open by remember { mutableStateOf<TestMailVisit?>(null) }
                 var restoreKey by remember { mutableStateOf<String?>(null) }
                 val providers =
                     if (keyboard)
@@ -1628,31 +1626,65 @@ abstract class MailReviewPanelFixture {
                                         open = { link, focusKey ->
                                             val url = (link as ConversationLink.Web).url.toString()
                                             val review = fixture.model.reviewLink(url)
-                                            if (review != null) open = Triple(review, focusKey, url)
-                                            else fixture.externalLinks += url
+                                            if (review != null) {
+                                                open =
+                                                    TestMailVisit(
+                                                        review,
+                                                        focusKey,
+                                                        url,
+                                                        awaitBatchSwitch =
+                                                            review is MailReviewLink.Batch &&
+                                                                fixture.model.switches.value
+                                                                    .batchEnabled == null,
+                                                    )
+                                            } else fixture.externalLinks += url
                                         },
                                         restoreKey = restoreKey,
                                         restored = { restoreKey = null },
                                     ),
-                                actionContext =
-                                    ConversationActionContext(
-                                        "thread",
-                                        mail = MailLinkPresentation(capability.batchEnabled),
-                                    ),
+                                actionContext = ConversationActionContext("thread"),
                             )
-                        open?.let { (review, focusKey, url) ->
-                            if (fixture.showReview)
-                                MailReviewPanel(
-                                    fixture.model,
-                                    review,
-                                    onUnavailable = {
-                                        fixture.externalLinks += url
-                                        open = null
-                                    },
-                                ) {
+                        open?.let { visit ->
+                            if (fixture.showReview) {
+                                val dismiss = {
                                     open = null
-                                    restoreKey = focusKey
+                                    restoreKey = visit.focusKey
                                 }
+                                val switches by
+                                    fixture.model.switches.collectAsStateWithLifecycle()
+                                val enabled = switches.batchEnabled
+                                if (visit.review is MailReviewLink.Batch && enabled == false) {
+                                    LaunchedEffect(visit) {
+                                        dismiss()
+                                        if (visit.awaitBatchSwitch) {
+                                            fixture.externalLinks += visit.url
+                                        }
+                                    }
+                                } else if (
+                                    visit.review is MailReviewLink.Batch && enabled == null
+                                ) {
+                                    MailBatchCapabilityPanel(
+                                        fixture.model,
+                                        visit.review.id,
+                                        dismiss,
+                                    )
+                                } else {
+                                    if (visit.awaitBatchSwitch) {
+                                        LaunchedEffect(visit) {
+                                            open = visit.copy(awaitBatchSwitch = false)
+                                        }
+                                    }
+                                    MailReviewPanel(
+                                        fixture.model,
+                                        visit.review,
+                                        onUnavailable = {
+                                            fixture.externalLinks += visit.url
+                                            open = null
+                                        },
+                                        dismiss = dismiss,
+                                    )
+                                }
+                            }
                         }
                     }
                     MailReconnectAuthorizationHost(fixture.model)
@@ -1660,6 +1692,13 @@ abstract class MailReviewPanelFixture {
             }
         }
     }
+
+    private data class TestMailVisit(
+        val review: MailReviewLink,
+        val focusKey: String,
+        val url: String,
+        val awaitBatchSwitch: Boolean,
+    )
 
     private object KeyboardInput : InputModeManager {
         override val inputMode = InputMode.Keyboard
