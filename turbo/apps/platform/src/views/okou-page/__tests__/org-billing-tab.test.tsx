@@ -266,7 +266,7 @@ test("org-billing-tab-053 Adding and removing a slot promotion refreshes both am
   await within(review).findByText("$42.00/month");
   expect(review).toHaveTextContent("Due today$21.00");
 });
-test("org-billing-tab-054 The upcoming payment reconciles a free Team plan, 90 slots and 11 packages", async () => {
+test("org-billing-tab-054 The original plan header shows the discounted total without a separate invoice", async () => {
   setBilling(context, () => {
     return billing("team");
   });
@@ -302,18 +302,16 @@ test("org-billing-tab-054 The upcoming payment reconciles a free Team plan, 90 s
     });
   });
   await openWorkspace(context, "/?settings=billing", true);
-  const summary = (await screen.findByText("Upcoming payment")).closest(
+  const summary = (await screen.findByText("100% Free Forever")).closest(
     "section",
   );
-  expect(summary).toHaveTextContent("90 × $100.00");
-  expect(summary).toHaveTextContent("11 × $200.00");
-  expect(summary).toHaveTextContent("Subtotal$11,360.00");
-  expect(summary).toHaveTextContent("100% Free Forever");
-  expect(summary).toHaveTextContent("100% off");
+  expect(screen.queryByText("Upcoming payment")).not.toBeInTheDocument();
+  expect(summary).toHaveTextContent("Subtotal $11,360.00");
+  expect(summary).toHaveTextContent("100% off · Forever");
   expect(summary).toHaveTextContent("−$11,360.00");
-  expect(summary).toHaveTextContent("Total$0.00");
+  expect(summary).toHaveTextContent("Total $0.00");
 });
-test("org-billing-tab-052 Managed packages show the discounted renewal instead of the catalog total", async () => {
+test("org-billing-tab-052 Keep the original price range and show the discounted renewal next to it", async () => {
   packages(context);
   setBilling(context, () => {
     return billing("pro");
@@ -336,7 +334,8 @@ test("org-billing-tab-052 Managed packages show the discounted renewal instead o
   const dialog = await compare();
   const card = await within(dialog).findByRole("article", { name: "Pro plan" });
   expect(card).toHaveTextContent("Team benefit");
-  expect(card).toHaveTextContent("$0/month");
+  expect(card).toHaveTextContent("from $20/month");
+  expect(card).toHaveTextContent("Monthly total $0.00/month");
   click(await action("Manage", card));
   const config = await screen.findByRole("dialog", {
     name: "Configure member packages",

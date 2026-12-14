@@ -2,10 +2,7 @@
 // oxlint-disable max-lines-per-function
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../../../../signals/external/feature-switch.ts";
-import {
-  AppliedDiscountRows,
-  UpcomingPayment,
-} from "./billing-discount-rows.tsx";
+import { AppliedDiscountRows, DiscountNote } from "./billing-discount-rows.tsx";
 import { PromotionControl } from "./subscription-purchase-confirm-dialog.tsx";
 import {
   useGet,
@@ -2112,23 +2109,18 @@ function CurrentRenewal({
 }
 function BillingRenewalSummary() {
   const management = useLastLoadable(usagePackManagementAsync$);
-  const dateFormat = useGet(monthDayYearFormat$);
-  const data = management.state === "hasData" ? management.data : null;
-  const renewal = data?.currentPricing?.renewal;
-  if (!data || !renewal) {
-    return null;
-  }
-  return (
-    <UpcomingPayment
-      renewal={renewal}
-      planName={planName(data.tier)}
-      date={
-        data.currentPeriodEnd
-          ? dateFormat.format(new Date(data.currentPeriodEnd))
-          : undefined
-      }
+  const renewal =
+    management.state === "hasData"
+      ? management.data?.currentPricing?.renewal
+      : undefined;
+  return renewal ? (
+    <DiscountNote
+      discounts={renewal.appliedDiscounts}
+      subtotalCents={renewal.subtotalCents}
+      totalCents={renewal.totalCents}
+      amountDueCents={renewal.amountDueCents}
     />
-  );
+  ) : null;
 }
 
 export function OrgBillingTab({
@@ -2299,6 +2291,7 @@ export function OrgBillingTab({
                   <p className="text-[13px] text-muted-foreground mt-0.5">
                     {currentPlanDescription}
                   </p>
+                  <CurrentRenewal paid={isPaid} cancelling={isCancelling} />
                 </div>
                 <PlanActionButtons
                   isPaid={isPaid}
@@ -2317,7 +2310,6 @@ export function OrgBillingTab({
                   onRestore={handleRestore}
                 />
               </div>
-              <CurrentRenewal paid={isPaid} cancelling={isCancelling} />
               {isCancelling && changeDate && (
                 <>
                   <div className="h-0 border-t border-t-gray-400 mx-5" />

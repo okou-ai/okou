@@ -1020,14 +1020,12 @@
           "invalid": "Ce code est invalide ou ne s’applique pas à cet achat.",
           "listPrice": "Prix mensuel avant réductions",
           "once": "La réduction s’applique au premier paiement uniquement.",
-          "other": "Autres éléments",
           "percent": "Remise de {{percent}} %",
           "permanent": "Sans limite de durée",
           "remove": "Retirer le code promo",
           "repeating": "La réduction s’applique pendant {{months}} mois.",
           "subtotal": "Sous-total",
-          "total": "Total",
-          "upcoming": "Prochain paiement"
+          "total": "Total"
         },
         "purchasedCredits": "Crédits achetés",
         "selectPlan": "Commencer avec {{plan}}",

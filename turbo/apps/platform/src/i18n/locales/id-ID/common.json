@@ -1005,14 +1005,12 @@
           "invalid": "Kode tidak valid atau tidak berlaku untuk pembelian ini.",
           "listPrice": "Harga bulanan sebelum diskon",
           "once": "Diskon hanya berlaku untuk pembayaran pertama.",
-          "other": "Item lain",
           "percent": "Diskon {{percent}}%",
           "permanent": "Selamanya",
           "remove": "Hapus kode promo",
           "repeating": "Diskon berlaku selama {{months}} bulan.",
           "subtotal": "Subtotal",
-          "total": "Total",
-          "upcoming": "Pembayaran berikutnya"
+          "total": "Total"
         },
         "purchasedCredits": "Kredit yang dibeli",
         "selectPlan": "Mulai dengan {{plan}}",

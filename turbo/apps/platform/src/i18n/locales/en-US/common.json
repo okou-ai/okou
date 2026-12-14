@@ -1009,14 +1009,12 @@
           "invalid": "This code is invalid or unavailable for this purchase.",
           "listPrice": "Monthly price before discounts",
           "once": "Your discount applies to your first payment only.",
-          "other": "Other items",
           "percent": "{{percent}}% off",
           "permanent": "Forever",
           "remove": "Remove promotion code",
           "repeating": "Your discount applies for {{months}} months.",
           "subtotal": "Subtotal",
-          "total": "Total",
-          "upcoming": "Upcoming payment"
+          "total": "Total"
         },
         "purchasedCredits": "Purchased credits",
         "selectPlan": "Start with {{plan}}",

@@ -1,13 +1,12 @@
-import type {
-  AppliedDiscount,
-  BillingRenewal,
-} from "@okouai/api-contracts/contracts/billing";
+import type { AppliedDiscount } from "@okouai/api-contracts/contracts/billing";
 import { useTranslation } from "react-i18next";
 import { formatPurchaseAmount } from "./purchase-confirm-dialog-shell.tsx";
 
 export function DiscountDuration({
   discount,
+  inline = false,
 }: {
+  readonly inline?: boolean;
   readonly discount: Pick<AppliedDiscount, "duration" | "percentOff"> & {
     readonly months?: number | null;
   };
@@ -17,7 +16,11 @@ export function DiscountDuration({
     return null;
   }
   return (
-    <p className="mt-1 text-xs text-muted-foreground">
+    <span
+      className={
+        inline ? undefined : "mt-1 block text-xs text-muted-foreground"
+      }
+    >
       {discount.percentOff
         ? t(
             ($) => {
@@ -45,7 +48,7 @@ export function DiscountDuration({
                 },
                 { months: discount.months },
               )}
-    </p>
+    </span>
   );
 }
 
@@ -53,17 +56,13 @@ function AmountRow({
   label,
   amount,
   currency = "usd",
-  strong = false,
 }: {
   readonly label: string;
   readonly amount: number;
   readonly currency?: string;
-  readonly strong?: boolean;
 }) {
   return (
-    <div
-      className={`flex items-center justify-between gap-4 border-t border-border py-2.5 ${strong ? "font-semibold text-foreground" : "text-muted-foreground"}`}
-    >
+    <div className="flex items-center justify-between gap-4 border-t border-border py-2.5 text-muted-foreground">
       <span>{label}</span>
       <span className="shrink-0 tabular-nums">
         {formatPurchaseAmount(amount, currency)}
@@ -139,88 +138,83 @@ export function AppliedDiscountRows({
   );
 }
 
-export function UpcomingPayment({
-  renewal,
-  planName,
-  date,
+export function DiscountNote({
+  discounts,
+  subtotalCents,
+  totalCents,
+  amountDueCents,
+  monthly = false,
 }: {
-  readonly renewal: BillingRenewal;
-  readonly planName: string;
-  readonly date?: string;
+  readonly discounts: readonly AppliedDiscount[];
+  readonly subtotalCents?: number;
+  readonly totalCents: number;
+  readonly amountDueCents?: number;
+  readonly monthly?: boolean;
 }) {
   const { t } = useTranslation();
-  const labels = {
-    plan: t(
-      ($) => {
-        return $.billing.plans.namedPlan;
-      },
-      { plan: planName },
-    ),
-    slots: t(($) => {
-      return $.billing.plans.usagePacks.concurrentSlots;
-    }),
-    packages: t(($) => {
-      return $.billing.plans.usagePacks.memberPackages;
-    }),
-    other: t(($) => {
-      return $.billing.plans.usagePacks.promotion.other;
-    }),
+  if (!discounts.length) {
+    return null;
+  }
+  const amount = (cents: number) => {
+    return formatPurchaseAmount(cents, "usd");
   };
+  const total = monthly
+    ? t(
+        ($) => {
+          return $.billing.plans.pricePerMonth;
+        },
+        { price: amount(totalCents) },
+      )
+    : amount(totalCents);
   return (
-    <section className="mx-5 border-t border-border py-3 text-sm">
-      <div className="flex flex-wrap items-baseline justify-between gap-1 pb-2">
-        <h4 className="font-medium text-foreground">
-          {t(($) => {
-            return $.billing.plans.usagePacks.promotion.upcoming;
-          })}
-        </h4>
-        {date && <span className="text-xs text-muted-foreground">{date}</span>}
-      </div>
-      {renewal.lines.map((line) => {
-        const units =
-          line.quantity &&
-          line.quantity > 0 &&
-          line.amountCents % line.quantity === 0
-            ? `${line.quantity} × ${formatPurchaseAmount(line.amountCents / line.quantity, "usd")}`
-            : null;
+    <div className="mt-1 text-xs leading-relaxed text-muted-foreground tabular-nums break-words">
+      {discounts.map((discount) => {
         return (
           <div
-            key={`${line.kind}-${line.quantity}-${line.amountCents}`}
-            className="flex items-center justify-between gap-4 border-t border-border py-2.5"
+            key={`${discount.name}-${discount.amountCents}-${discount.duration}`}
           >
-            <div>
-              <p className="text-foreground">{labels[line.kind]}</p>
-              {units && (
-                <p className="mt-0.5 text-xs text-muted-foreground">{units}</p>
-              )}
-            </div>
-            <span className="shrink-0 tabular-nums text-muted-foreground">
-              {formatPurchaseAmount(line.amountCents, "usd")}
+            <span>
+              {discount.name ??
+                t(($) => {
+                  return $.billing.plans.usagePacks.promotion.discount;
+                })}
             </span>
+            {(discount.percentOff || discount.duration) && (
+              <>
+                {" "}
+                · <DiscountDuration inline discount={discount} />
+              </>
+            )}{" "}
+            · −{amount(discount.amountCents)}
           </div>
         );
       })}
-      <AppliedDiscountRows
-        discounts={renewal.appliedDiscounts}
-        subtotalCents={renewal.subtotalCents}
-        totalCents={renewal.totalCents}
-      />
-      <AmountRow
-        label={t(($) => {
-          return $.billing.plans.usagePacks.promotion.total;
-        })}
-        amount={renewal.totalCents}
-        strong
-      />
-      {renewal.amountDueCents !== renewal.totalCents && (
-        <AmountRow
-          label={t(($) => {
-            return $.billing.plans.usagePacks.promotion.amountDue;
-          })}
-          amount={renewal.amountDueCents}
-          strong
-        />
+      {subtotalCents !== undefined && (
+        <>
+          {t(($) => {
+            return $.billing.plans.usagePacks.promotion.subtotal;
+          })}{" "}
+          {amount(subtotalCents)} ·{" "}
+        </>
       )}
-    </section>
+      <span className="text-foreground">
+        {t(($) => {
+          return monthly
+            ? $.billing.plans.usagePacks.monthlyTotal
+            : $.billing.plans.usagePacks.promotion.total;
+        })}{" "}
+        {total}
+      </span>
+      {amountDueCents !== undefined && amountDueCents !== totalCents && (
+        <>
+          {" "}
+          ·{" "}
+          {t(($) => {
+            return $.billing.plans.usagePacks.promotion.amountDue;
+          })}{" "}
+          {amount(amountDueCents)}
+        </>
+      )}
+    </div>
   );
 }

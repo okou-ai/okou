@@ -1,4 +1,4 @@
-import { AppliedDiscountRows } from "./billing-discount-rows.tsx";
+import { AppliedDiscountRows, DiscountNote } from "./billing-discount-rows.tsx";
 import { ArrowLeft, CalendarDays, Check, X } from "lucide-react";
 import {
   Button,
@@ -882,10 +882,12 @@ const ESTIMATED_CREDITS_PER_RESEARCH_TASK = 250;
    paid package, and paid packages run from $20 to $200. The figure carries the
    credits the lowest package buys; the line under it shows the package range. */
 function PlanPrice({
+  pricing,
   tier,
   basePriceUsd,
   catalog,
 }: {
+  readonly pricing?: UsagePackManagementResponse["currentPricing"];
   readonly tier: UsagePackPlanTier;
   readonly basePriceUsd: number;
   readonly catalog: readonly MemberUsagePackOption[];
@@ -971,6 +973,13 @@ function PlanPrice({
           },
         )}
       </p>
+      {pricing && (
+        <DiscountNote
+          monthly
+          discounts={pricing.appliedDiscounts}
+          totalCents={pricing.monthlyAmountCents}
+        />
+      )}
     </div>
   );
 }
@@ -1183,27 +1192,12 @@ function PlanSelectionCard({
         {planDescription(plan.tier)}
       </p>
 
-      {pricing?.appliedDiscounts.length ? (
-        <div className="-mx-6 mt-4 border-y border-border px-6 py-4">
-          <p className="mb-1 text-sm text-muted-foreground">
-            {i18n.t(($) => {
-              return $.billing.plans.usagePacks.monthlyTotal;
-            })}
-          </p>
-          <LedgerPrice
-            strong
-            value={pricing.monthlyAmountCents / 100}
-            fractionDigits={pricing.monthlyAmountCents % 100 === 0 ? 0 : 2}
-          />
-          <AppliedDiscountRows discounts={pricing.appliedDiscounts} />
-        </div>
-      ) : (
-        <PlanPrice
-          tier={plan.tier}
-          basePriceUsd={plan.basePriceUsd}
-          catalog={catalog}
-        />
-      )}
+      <PlanPrice
+        tier={plan.tier}
+        basePriceUsd={plan.basePriceUsd}
+        catalog={catalog}
+        pricing={pricing}
+      />
 
       <PlanHighlights tier={plan.tier} />
 

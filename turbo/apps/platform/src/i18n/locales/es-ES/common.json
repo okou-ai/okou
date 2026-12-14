@@ -1020,14 +1020,12 @@
           "invalid": "Este código no es válido o no se aplica a esta compra.",
           "listPrice": "Precio mensual sin descuentos",
           "once": "El descuento solo se aplica al primer pago.",
-          "other": "Otros conceptos",
           "percent": "{{percent}} % de descuento",
           "permanent": "Para siempre",
           "remove": "Quitar código promocional",
           "repeating": "El descuento se aplica durante {{months}} meses.",
           "subtotal": "Subtotal",
-          "total": "Total",
-          "upcoming": "Próximo pago"
+          "total": "Total"
         },
         "purchasedCredits": "Créditos comprados",
         "selectPlan": "Empezar con {{plan}}",

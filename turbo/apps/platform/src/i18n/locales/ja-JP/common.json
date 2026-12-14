@@ -1005,14 +1005,12 @@
           "invalid": "コードが無効か、この購入に適用できません。",
           "listPrice": "割引前の月額",
           "once": "割引は初回のお支払いにのみ適用されます。",
-          "other": "その他の項目",
           "percent": "{{percent}}% 割引",
           "permanent": "無期限",
           "remove": "プロモーションコードを削除",
           "repeating": "割引は {{months}} か月間適用されます。",
           "subtotal": "小計",
-          "total": "合計",
-          "upcoming": "次回のお支払い"
+          "total": "合計"
         },
         "purchasedCredits": "購入クレジット",
         "selectPlan": "{{plan}} で始める",

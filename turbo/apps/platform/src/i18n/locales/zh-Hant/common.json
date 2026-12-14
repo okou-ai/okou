@@ -1005,14 +1005,12 @@
           "invalid": "優惠碼無效或不適用於本次購買。",
           "listPrice": "優惠前月費",
           "once": "優惠僅適用於首筆付款。",
-          "other": "其他項目",
           "percent": "減免 {{percent}}%",
           "permanent": "永久有效",
           "remove": "移除優惠碼",
           "repeating": "優惠持續 {{months}} 個月。",
           "subtotal": "小計",
-          "total": "合計",
-          "upcoming": "即將付款"
+          "total": "合計"
         },
         "purchasedCredits": "已購積分",
         "selectPlan": "從{{plan}}開始",

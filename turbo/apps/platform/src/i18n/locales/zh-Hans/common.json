@@ -1005,14 +1005,12 @@
           "invalid": "优惠码无效或不适用于本次购买。",
           "listPrice": "优惠前月费",
           "once": "优惠仅适用于首笔付款。",
-          "other": "其他项目",
           "percent": "减免 {{percent}}%",
           "permanent": "永久有效",
           "remove": "移除优惠码",
           "repeating": "优惠持续 {{months}} 个月。",
           "subtotal": "小计",
-          "total": "合计",
-          "upcoming": "即将付款"
+          "total": "合计"
         },
         "purchasedCredits": "已购积分",
         "selectPlan": "从{{plan}}开始",

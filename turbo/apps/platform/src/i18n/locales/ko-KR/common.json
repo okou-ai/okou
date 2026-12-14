@@ -1005,14 +1005,12 @@
           "invalid": "코드가 유효하지 않거나 이 구매에 적용할 수 없습니다.",
           "listPrice": "할인 전 월 요금",
           "once": "할인은 첫 결제에만 적용됩니다.",
-          "other": "기타 항목",
           "percent": "{{percent}}% 할인",
           "permanent": "영구 적용",
           "remove": "프로모션 코드 삭제",
           "repeating": "할인은 {{months}}개월 동안 적용됩니다.",
           "subtotal": "소계",
-          "total": "합계",
-          "upcoming": "다음 결제"
+          "total": "합계"
         },
         "purchasedCredits": "구매 크레딧",
         "selectPlan": "{{plan}} 시작하기",
