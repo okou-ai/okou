@@ -958,7 +958,7 @@ class ArtifactPresentationAndAvatarTest {
             val back = compose.onNodeWithContentDescription("Back to artifacts")
             back.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             back.assertIsFocused()
-            viewport.assertIsNotFocused()
+            viewport.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Focused))
         } finally {
             instrumentation.resetInTouchMode()
         }
