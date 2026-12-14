@@ -18,12 +18,14 @@ use serde::Deserialize;
 use std::{collections::HashSet, path::Path};
 
 mod publication;
+mod skills;
 
 #[derive(Deserialize)]
 struct ContentBundles {
     #[serde(rename = "format")]
     _format: BundleFormat,
     instructions: BundleReference,
+    #[serde(deserialize_with = "skills::deserialize")]
     skills: Vec<NamedSkillBundle>,
     #[serde(default)]
     templates: Vec<TemplateBundle>,

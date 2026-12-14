@@ -1,5 +1,6 @@
 use super::*;
 
+mod compact_skills;
 mod raw_json;
 
 #[test]

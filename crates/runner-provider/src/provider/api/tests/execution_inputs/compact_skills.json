@@ -1,0 +1,37 @@
+{
+  "literal": [
+    {
+      "name": "alpha",
+      "bundle": {
+        "sha256": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "archiveBytes": 1,
+        "downloadUrl": "https://storage.fixture.invalid/fixture/bundles/v1/000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f.tar.gz?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Content-Sha256=UNSIGNED-PAYLOAD&X-Amz-Credential=FIXTURE%2F20261213%2Fauto%2Fs3%2Faws4_request&X-Amz-Date=20261213T000000Z&X-Amz-Expires=172800&X-Amz-Signature=9062cb6452ef35fcd8092138ed4e5c587166d20e428f0f81fe760501438248cb&X-Amz-SignedHeaders=host&response-cache-control=private%2C%20no-cache&x-amz-checksum-mode=ENABLED&x-id=GetObject"
+      }
+    },
+    {
+      "name": "beta",
+      "bundle": {
+        "sha256": "50d858e0985ecc7f60418aaf0cc5ab587f42c2570a884095a9e8ccacd0f6545c",
+        "archiveBytes": 33554432,
+        "downloadUrl": "https://storage.fixture.invalid/fixture/bundles/v1/50d858e0985ecc7f60418aaf0cc5ab587f42c2570a884095a9e8ccacd0f6545c.tar.gz?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Content-Sha256=UNSIGNED-PAYLOAD&X-Amz-Credential=FIXTURE%2F20261213%2Fauto%2Fs3%2Faws4_request&X-Amz-Date=20261213T000000Z&X-Amz-Expires=172800&X-Amz-Signature=bf73278981d7f484f13fe65074b5b48e655da4b44231cb2d8e58ccd16c26d154&X-Amz-SignedHeaders=host&response-cache-control=private%2C%20no-cache&x-amz-checksum-mode=ENABLED&x-id=GetObject"
+      }
+    }
+  ],
+  "compact": {
+    "prefix": "https://storage.fixture.invalid/fixture/bundles/v1/",
+    "between": ".tar.gz?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Content-Sha256=UNSIGNED-PAYLOAD&X-Amz-Credential=FIXTURE%2F20261213%2Fauto%2Fs3%2Faws4_request&X-Amz-Date=20261213T000000Z&X-Amz-Expires=172800&X-Amz-Signature=",
+    "suffix": "&X-Amz-SignedHeaders=host&response-cache-control=private%2C%20no-cache&x-amz-checksum-mode=ENABLED&x-id=GetObject",
+    "entries": [
+      [
+        "alpha",
+        1,
+        "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh+QYstkUu81/NgJITjtTlxYcWbSDkKPD4H+dgUBQ4JIyw=="
+      ],
+      [
+        "beta",
+        33554432,
+        "UNhY4JhezH9gQYqvDMWrWH9CwlcKiECVqejMrND2VFy/cyeJgdf0hPE/5lB0tbSOZV2ktEIxyy2OWMzRbCbRVA=="
+      ]
+    ]
+  }
+}
