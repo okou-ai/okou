@@ -189,6 +189,71 @@ fn final_memory_symlink_is_replaced_without_touching_its_referent() {
 }
 
 #[test]
+fn wide_cleanup_keeps_ordered_isolation_and_stops_at_an_unsafe_parent() {
+    for fail in [false, true] {
+        let fixture = fixture().unwrap();
+        let home = fixture.dir.path();
+        let skills = home.join("skills");
+        let keep = skills.join("keep");
+        fs::create_dir_all(&keep).unwrap();
+        fs::write(keep.join("data"), b"keep").unwrap();
+        let mut paths = vec![keep.clone()];
+        let mut old = Vec::new();
+        for i in 0..80 {
+            let path = skills.join(i.to_string());
+            fs::create_dir(&path).unwrap();
+            fs::write(path.join("data"), i.to_string()).unwrap();
+            old.push((fs::metadata(&path).unwrap().ino(), i.to_string()));
+            paths.push(path);
+        }
+        let later = skills.join("later");
+        fs::create_dir(&later).unwrap();
+        fs::write(later.join("data"), b"later").unwrap();
+        if fail {
+            symlink(&skills, home.join("alias")).unwrap();
+            paths.push(home.join("alias/later"));
+        } else {
+            old.push((fs::metadata(&later).unwrap().ino(), "later".into()));
+        }
+        paths.push(later.clone());
+
+        let mut input = manifest(&fixture).unwrap();
+        input["cleanupPaths"] = json!(paths);
+        input["storageMounts"][0]["mountPath"] = json!(skills.join("0"));
+        input["storageMounts"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"mountPath": keep, "cached": true}));
+        let output = fixture
+            .run_manifest_stdin(&serde_json::to_vec(&input).unwrap())
+            .unwrap();
+        assert_eq!(output.status.success(), !fail);
+        assert_eq!(fs::read(keep.join("data")).unwrap(), b"keep");
+        if fail {
+            assert_eq!(fs::read(later.join("data")).unwrap(), b"later");
+            assert!(!skills.join("0").exists());
+        } else {
+            assert!(!later.exists());
+            assert_eq!(fs::read(skills.join("0/new.md")).unwrap(), b"new memory");
+        }
+        assert_eq!(fs::read_dir(&skills).unwrap().count(), 2);
+        let mut isolated = discarded(&fixture)
+            .unwrap()
+            .into_iter()
+            .map(|path| {
+                (
+                    fs::metadata(&path).unwrap().ino(),
+                    fs::read_to_string(path.join("data")).unwrap(),
+                )
+            })
+            .collect::<Vec<_>>();
+        isolated.sort_unstable();
+        old.sort_unstable();
+        assert_eq!(isolated, old);
+    }
+}
+
+#[test]
 fn wide_manifest_retains_siblings_and_isolates_the_changed_artifact() {
     let fixture = fixture().unwrap();
     let memory = target(&fixture);
