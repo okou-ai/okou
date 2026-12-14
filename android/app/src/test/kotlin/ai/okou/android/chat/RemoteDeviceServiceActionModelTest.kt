@@ -399,88 +399,87 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
     }
 
     @Test
-    fun service404DirectoryReconciliationNeverPersistsApprovalUnconfirmed() = runTest {
-        // Case 1: directory read suspended after 404 (definitive non-execution) must not recover
-        // as ApprovalUnconfirmed if session reauthorization interrupts mid-read.
-        withFixture { fixture ->
-            val execReq = serviceRequest(callbackPrompt = null)
-            fixture.servicePolicies =
-                listOf(
-                    policy(
-                        RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC,
-                        RemoteDeviceDirectoryDevicesItemServicesItemAction.ASK,
-                    ),
-                )
-            val readGate = CompletableDeferred<Unit>()
-            fixture.beforeServiceGrant = {
-                fixture.readDirectory = {
-                    readGate.await()
-                    fixture.directory(
-                        "Desktop",
-                        granted = false,
-                        services =
-                            listOf(
-                                policy(
-                                    RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC,
-                                    RemoteDeviceDirectoryDevicesItemServicesItemAction.DENY,
-                                ),
-                            ),
+    fun service404DirectoryReconciliationUsesPreflightAndSetsFailedBeforeSessionFailure() =
+        runTest {
+            // Case 1: directory read suspended after 404 stays in Preflight and settles
+            // Unavailable.
+            withFixture { fixture ->
+                val execReq = serviceRequest(callbackPrompt = null)
+                fixture.servicePolicies =
+                    listOf(
+                        policy(
+                            RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC,
+                            RemoteDeviceDirectoryDevicesItemServicesItemAction.ASK,
+                        ),
                     )
+                val readGate = CompletableDeferred<Unit>()
+                fixture.beforeServiceGrant = {
+                    fixture.readDirectory = {
+                        readGate.await()
+                        fixture.directory(
+                            "Desktop",
+                            granted = false,
+                            services =
+                                listOf(
+                                    policy(
+                                        RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC,
+                                        RemoteDeviceDirectoryDevicesItemServicesItemAction.DENY,
+                                    ),
+                                ),
+                        )
+                    }
+                    throw ApiFailure.Http(404, null, "Not found", null)
                 }
-                throw ApiFailure.Http(404, null, "Not found", null)
-            }
-            fixture.model.activate(execReq)
-            runCurrent()
-            fixture.model.allow(execReq)
-            runCurrent()
+                fixture.model.activate(execReq)
+                runCurrent()
+                fixture.model.allow(execReq)
+                runCurrent()
 
-            assertEquals(Status.Approving, fixture.status(execReq))
-            assertEquals(
-                ApprovalState.Preflight,
-                fixture.model.state.value.entries[execReq.key]?.approval,
-            )
-            assertTrue(fixture.model.recoveryEntries().isEmpty())
-
-            readGate.complete(Unit)
-            runCurrent()
-            assertEquals(Status.Unavailable, fixture.status(execReq))
-        }
-
-        // Case 2: 401 session failure during 404 reconciliation must set ApprovalState.Failed
-        // before
-        // notifying onSessionFailure so synchronous recoveryEntries() stays empty.
-        withFixture { fixture ->
-            val execReq = serviceRequest(callbackPrompt = null)
-            fixture.servicePolicies =
-                listOf(
-                    policy(
-                        RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC,
-                        RemoteDeviceDirectoryDevicesItemServicesItemAction.ASK,
-                    ),
+                assertEquals(Status.Approving, fixture.status(execReq))
+                assertEquals(
+                    ApprovalState.Preflight,
+                    fixture.model.state.value.entries[execReq.key]?.approval,
                 )
-            val observedDuringFailure = mutableListOf<Pair<ApprovalState?, Int>>()
-            fixture.onSessionFailure = {
-                observedDuringFailure +=
-                    fixture.model.state.value.entries[execReq.key]?.approval to
-                        fixture.model.recoveryEntries().size
-            }
-            fixture.beforeServiceGrant = {
-                fixture.readDirectory = { throw ApiFailure.Http(401, null, "Unauthorized", null) }
-                throw ApiFailure.Http(404, null, "Not found", null)
-            }
-            fixture.model.activate(execReq)
-            runCurrent()
-            fixture.model.allow(execReq)
-            runCurrent()
 
-            assertEquals(listOf(ApprovalState.Failed to 0), observedDuringFailure)
-            assertEquals(Status.ApprovalFailed, fixture.status(execReq))
-            assertTrue(fixture.model.recoveryEntries().isEmpty())
+                readGate.complete(Unit)
+                runCurrent()
+                assertEquals(Status.Unavailable, fixture.status(execReq))
+            }
+
+            // Case 2: 401 session failure during 404 reconciliation sets ApprovalState.Failed
+            // before notifying onSessionFailure.
+            withFixture { fixture ->
+                val execReq = serviceRequest(callbackPrompt = null)
+                fixture.servicePolicies =
+                    listOf(
+                        policy(
+                            RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC,
+                            RemoteDeviceDirectoryDevicesItemServicesItemAction.ASK,
+                        ),
+                    )
+                val observedDuringFailure = mutableListOf<ApprovalState?>()
+                fixture.onSessionFailure = {
+                    observedDuringFailure +=
+                        fixture.model.state.value.entries[execReq.key]?.approval
+                }
+                fixture.beforeServiceGrant = {
+                    fixture.readDirectory = {
+                        throw ApiFailure.Http(401, null, "Unauthorized", null)
+                    }
+                    throw ApiFailure.Http(404, null, "Not found", null)
+                }
+                fixture.model.activate(execReq)
+                runCurrent()
+                fixture.model.allow(execReq)
+                runCurrent()
+
+                assertEquals(listOf(ApprovalState.Failed), observedDuringFailure)
+                assertEquals(Status.ApprovalFailed, fixture.status(execReq))
+            }
         }
-    }
 
     @Test
-    fun serviceUncertainApprovalRecoversOnlyWhenTargetServiceIsConfirmed() = runTest {
+    fun serviceAmbiguousApprovalReconcilesOnlyWhenTargetServiceIsConfirmed() = runTest {
         withFixture { fixture ->
             val execReq = serviceRequest()
             fixture.servicePolicies =
@@ -495,29 +494,26 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
                     ),
                 )
             fixture.beforeServiceGrant = {
+                // Sibling FS became ALLOW while target EXEC stayed ASK on the server.
+                fixture.servicePolicies =
+                    listOf(
+                        policy(
+                            RemoteDeviceDirectoryDevicesItemServicesItemService.FS,
+                            RemoteDeviceDirectoryDevicesItemServicesItemAction.ALLOW,
+                        ),
+                        policy(
+                            RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC,
+                            RemoteDeviceDirectoryDevicesItemServicesItemAction.ASK,
+                        ),
+                    )
                 throw ApiFailure.Network(IOException("service grant lost"))
             }
             fixture.model.activate(execReq)
             runCurrent()
             fixture.model.allow(execReq)
             runCurrent()
-            assertEquals(Status.ApprovalUnconfirmed, fixture.status(execReq))
-
-            // Sibling FS becoming ALLOW does not resolve EXEC.
-            fixture.servicePolicies =
-                listOf(
-                    policy(
-                        RemoteDeviceDirectoryDevicesItemServicesItemService.FS,
-                        RemoteDeviceDirectoryDevicesItemServicesItemAction.ALLOW,
-                    ),
-                    policy(
-                        RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC,
-                        RemoteDeviceDirectoryDevicesItemServicesItemAction.ASK,
-                    ),
-                )
-            fixture.directoryChanges.emit(Unit)
-            runCurrent()
-            assertEquals(Status.ApprovalUnconfirmed, fixture.status(execReq))
+            assertEquals(Status.ApprovalFailed, fixture.status(execReq))
+            assertTrue(fixture.sends.isEmpty())
 
             // Target EXEC becoming ALLOW resolves to Allowed without auto-sending.
             fixture.servicePolicies =
@@ -535,6 +531,34 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             runCurrent()
             assertEquals(Status.Allowed, fixture.status(execReq))
             assertTrue(fixture.sends.isEmpty())
+        }
+
+        withFixture { fixture ->
+            val execReq = serviceRequest()
+            fixture.servicePolicies =
+                listOf(
+                    policy(
+                        RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC,
+                        RemoteDeviceDirectoryDevicesItemServicesItemAction.ASK,
+                    ),
+                )
+            fixture.beforeServiceGrant = {
+                fixture.servicePolicies =
+                    listOf(
+                        policy(
+                            RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC,
+                            RemoteDeviceDirectoryDevicesItemServicesItemAction.ALLOW,
+                        ),
+                    )
+                throw ApiFailure.Network(IOException("service grant lost"))
+            }
+            fixture.model.activate(execReq)
+            runCurrent()
+            fixture.model.allow(execReq)
+            runCurrent()
+            assertEquals(Status.Continued, fixture.status(execReq))
+            assertEquals(1, fixture.serviceGrants.size)
+            assertEquals(listOf(execReq.actionId), fixture.sends.map { it.clientEventId })
         }
     }
 

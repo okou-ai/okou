@@ -48,7 +48,6 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
             Status.CheckFailed -> R.string.chat_remote_check_failed
             Status.ApprovalFailed -> R.string.chat_remote_approval_failed
             Status.Approving -> R.string.chat_remote_approving
-            Status.ApprovalUnconfirmed -> R.string.chat_remote_approval_unconfirmed
             Status.Allowed ->
                 if (cardState.directoryFailed) R.string.chat_remote_check_failed
                 else R.string.chat_remote_allowed

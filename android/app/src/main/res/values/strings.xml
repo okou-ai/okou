@@ -163,7 +163,6 @@
     <string name="chat_remote_check_failed">Couldn’t check this request.</string>
     <string name="chat_remote_approving">Allowing access…</string>
     <string name="chat_remote_approval_failed">Couldn’t reach Okou.</string>
-    <string name="chat_remote_approval_unconfirmed">Couldn’t confirm access. Ask for a new request.</string>
     <string name="chat_remote_allowed">Access allowed</string>
     <string name="chat_remote_sending_followup">Access allowed. Sending follow-up…</string>
     <string name="chat_remote_followup_unconfirmed">Access allowed. Couldn’t confirm the follow-up.</string>
@@ -183,7 +182,6 @@
     <string name="banking_connect">Connect bank</string>
     <string name="banking_review">Select accounts</string>
     <string name="banking_manage">Manage</string>
-    <string name="banking_unconfirmed">Couldn’t confirm the change. Check status before trying again.</string>
     <string name="banking_followup_unconfirmed">Couldn’t confirm the follow-up. Check status before continuing.</string>
     <string name="banking_write_failed">Couldn’t update access. Your selection is kept.</string>
     <string name="banking_read_failed">Couldn’t load banking access.</string>
@@ -213,7 +211,6 @@
     <string name="browser_input_write_failed">Couldn’t update this request. Try again.</string>
     <string name="browser_input_applying">Applying input…</string>
     <string name="browser_input_cancelling">Cancelling request…</string>
-    <string name="browser_input_write_unconfirmed">Couldn’t confirm the change. Check status before trying again.</string>
     <string name="browser_input_followup_unconfirmed">Couldn’t confirm the follow-up. Check status before continuing.</string>
     <string name="browser_input_succeeded">Input applied</string>
     <string name="browser_input_stale">The website changed. Ask for a new input request.</string>

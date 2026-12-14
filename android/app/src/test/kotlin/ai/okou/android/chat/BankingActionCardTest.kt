@@ -338,7 +338,6 @@ abstract class BankingActionCardFixture {
         changes: kotlinx.coroutines.flow.Flow<Unit> = emptyFlow(),
         clock: Clock = Clock.System,
         lifecycleOwner: LifecycleOwner = compose.activity,
-        recovered: Map<String, BankingRecovery> = emptyMap(),
         history: StateFlow<ConversationUiState>? = null,
         unavailable: () -> Unit = {},
     ) {
@@ -356,7 +355,6 @@ abstract class BankingActionCardFixture {
                         {},
                         { throw it },
                         clock,
-                        recovered,
                         history = history,
                     )
                 }
@@ -977,21 +975,23 @@ class BankingActionCardTest : BankingActionCardFixture() {
     }
 
     @Test
-    fun recoveredUnconfirmedFollowupOffersCheckStatusWhenInitialReadFails() {
+    fun unconfirmedFollowupOffersCheckStatusWhenSubsequentReadFails() {
         BankingApiFixture().use { api ->
-            api.readStatus = 400
-            val key = BankingCardKey.forCard(bankingRequest, "message", bankingBlock.originalUrl)
+            api.status = bankingStatusFixture(granted = true)
+            api.failFollowupWithUnavailable()
+            val changes = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
             val store = ViewModelStore()
             try {
-                render(
-                    api,
-                    store,
-                    recovered = mapOf(key.clientEventId to BankingRecovery(followup = true)),
-                )
+                render(api, store, changes)
+                compose.waitUntilAtLeastOneExists(hasText("Continue"), 5_000)
+                compose.onNodeWithText("Continue").performClick()
                 compose.waitUntilAtLeastOneExists(
                     hasText("Couldn’t confirm the follow-up. Check status before continuing."),
                     5_000,
                 )
+                api.readStatus = 400
+                compose.runOnIdle { assertTrue(changes.tryEmit(Unit)) }
+                compose.waitForIdle()
                 val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
                 compose
                     .onNode(
@@ -1003,7 +1003,6 @@ class BankingActionCardTest : BankingActionCardFixture() {
                     .assertTextColor(colors.onSurfaceVariant)
                 compose.onNodeWithText("Check status").assertIsDisplayed().assertIsEnabled()
                 api.readStatus = 200
-                api.status = bankingStatusFixture(granted = true)
                 compose.onNodeWithText("Check status").performClick()
                 compose.waitUntilAtLeastOneExists(hasText("Continue"), 5_000)
                 compose.onNodeWithText("Continue").assertIsEnabled()
@@ -1060,29 +1059,15 @@ class BankingActionCardTest : BankingActionCardFixture() {
                 compose.onNodeWithText("Second checking").performClick()
                 compose.onNodeWithText("Second checking").assertIsOff()
                 api.mutationStatus = 502
+                api.applyBeforeFailure = true
                 compose.onNodeWithText("Allow access").performClick()
-                compose.waitUntilAtLeastOneExists(
-                    hasText("Couldn’t confirm the change. Check status before trying again."),
-                    5_000,
-                )
-                compose.waitUntil(5_000) {
-                    compose.onAllNodesWithText("Check status").fetchSemanticsNodes().size == 2
-                }
-                compose.onAllNodesWithText("Check status").onLast().assertIsEnabled()
-                api.status =
-                    api.status.copy(
-                        grant =
-                            api.status.grant!!.copy(
-                                accountIds = listOf(BANK_ACCOUNT),
-                            ),
-                    )
-                compose.onAllNodesWithText("Check status").onLast().performClick()
                 compose.waitUntil(5_000) {
                     compose.onAllNodesWithText("Continue").fetchSemanticsNodes().size == 2
                 }
                 compose.onAllNodesWithText("Accounts with access: 1").onLast().assertIsDisplayed()
                 compose.onNodeWithText("Allow access").assertDoesNotExist()
                 compose.onNodeWithText("Change").assertIsDisplayed()
+                compose.onNodeWithText("Check status").assertDoesNotExist()
             } finally {
                 compose.runOnIdle { store.clear() }
             }

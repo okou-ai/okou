@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.BrowserAuthorizationRequest
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.chat.BrowserAuthorizationModel.ApprovalState
@@ -29,7 +30,6 @@ import kotlinx.coroutines.test.setMain
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -38,30 +38,12 @@ internal class BrowserAuthorizationModelTest {
     private val browserId = "11111111-1111-4111-8111-111111111111"
 
     @Test
-    fun keepsUncertainWritesAndPrunesAnOffscreenReadWhenItSettles() = runTest {
-        val settled =
-            (1..65).map { ConversationWorkspaceRequest.Browser("settled-$it", thread, null) }
-        val uncertain = ConversationWorkspaceRequest.Browser("uncertain", thread, "Continue")
+    fun prunesAnOffscreenReadWhenItSettlesAndReconcilesRetryApplyBeforeWriting() = runTest {
         val loading = ConversationWorkspaceRequest.Browser("visible-request", thread, null)
-        val recovered =
-            settled.associateWith { Entry(ApprovalState.Canceled) } +
-                (uncertain to Entry(ApprovalState.ApprovalUnconfirmed, browserId))
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setResponseCode(400))
             ApiClient(server.url("/"), { "fixture-token" }).use { api ->
-                withModel(
-                    service = WorkspaceConversationActionService(api),
-                    recovered = recovered,
-                ) { model ->
-                    assertNull(model.state.value[settled.first()])
-                    assertEquals(
-                        64,
-                        model.state.value.values.count { it.approval == ApprovalState.Canceled },
-                    )
-                    assertEquals(
-                        ApprovalState.ApprovalUnconfirmed,
-                        model.recoveryEntries()[uncertain]?.approval,
-                    )
+                withModel(service = WorkspaceConversationActionService(api)) { model ->
                     model.activate(loading)
                     model.deactivate(loading)
                     assertEquals(ApprovalState.Reading, model.state.value[loading]?.approval)
@@ -70,55 +52,57 @@ internal class BrowserAuthorizationModelTest {
                 }
             }
         }
-    }
 
-    @Test
-    fun recoveryEntriesPreservePendingApprovalsAndDropUnsubmittedExternalApproval() = runTest {
-        val applying = ConversationWorkspaceRequest.Browser("applying", thread, "Continue")
-        val checking = ConversationWorkspaceRequest.Browser("checking", thread, "Continue")
-        val sending = ConversationWorkspaceRequest.Browser("sending", thread, "Continue")
-        val externalReady = ConversationWorkspaceRequest.Browser("external", thread, "Continue")
-        val authorizedNoPrompt = ConversationWorkspaceRequest.Browser("no-prompt", thread, null)
-        val canceled = ConversationWorkspaceRequest.Browser("canceled", thread, null)
-        val ready = ConversationWorkspaceRequest.Browser("ready", thread, null)
-        val unavailable = ConversationWorkspaceRequest.Browser("unavailable", thread, null)
+        val uncertain = ConversationWorkspaceRequest.Browser("uncertain", thread, "Continue")
+        var reads = 0
+        var allowWrites = 0
+        var authorized = false
+        val sent = mutableListOf<String?>()
+        val service =
+            fakeService(
+                read = {
+                    reads++
+                    if (allowWrites > 0 && !authorized) throw ApiFailure.Http(400, null, null, null)
+                    BrowserAuthorizationRequest(
+                        id = browserId,
+                        chatThreadId = thread,
+                        expiresAt = "2026-12-08T01:00:00Z",
+                        completedAt = if (authorized) "2026-12-08T00:00:00Z" else null,
+                        cloudBrowserEnabled = authorized,
+                    )
+                },
+                allow = {
+                    allowWrites++
+                    throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0)
+                },
+            )
+        val composer =
+            object : ChatComposerService by TestChatComposerService() {
+                override suspend fun observeInput(threadId: String, eventId: String) =
+                    InputObservation(threadId, eventId, null)
 
-        val initial =
-            mapOf(
-                applying to Entry(ApprovalState.Applying, browserId),
-                checking to Entry(ApprovalState.CheckingApproval, browserId),
-                sending to Entry(ApprovalState.Authorized, browserId, FollowupState.Sending),
-                externalReady to Entry(ApprovalState.Authorized, browserId, FollowupState.Ready),
-                authorizedNoPrompt to Entry(ApprovalState.Authorized, browserId),
-                canceled to Entry(ApprovalState.Canceled, browserId),
-                ready to Entry(ApprovalState.Ready, browserId),
-                unavailable to Entry(ApprovalState.Unavailable, browserId),
-            )
-        withModel(service = fakeService(), recovered = initial) { model ->
-            val recovered = model.recoveryEntries()
-            assertEquals(
-                Entry(ApprovalState.ApprovalUnconfirmed, browserId, FollowupState.Idle),
-                recovered[applying],
-            )
-            assertEquals(
-                Entry(ApprovalState.ApprovalUnconfirmed, browserId, FollowupState.Idle),
-                recovered[checking],
-            )
-            assertEquals(
-                Entry(ApprovalState.Authorized, browserId, FollowupState.Unconfirmed),
-                recovered[sending],
-            )
-            assertNull(recovered[externalReady])
-            assertEquals(
-                Entry(ApprovalState.Authorized, browserId, FollowupState.Idle),
-                recovered[authorizedNoPrompt],
-            )
-            assertEquals(
-                Entry(ApprovalState.Canceled, browserId, FollowupState.Idle),
-                recovered[canceled],
-            )
-            assertNull(recovered[ready])
-            assertNull(recovered[unavailable])
+                override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
+                    sent += request.clientEventId
+                    return AcceptedInput(thread)
+                }
+            }
+        withModel(service = service, composer = composer) { model ->
+            model.activate(uncertain)
+            runCurrent()
+            model.allow(uncertain)
+            advanceUntilIdle()
+            assertEquals(ApprovalState.RetryApply, model.state.value[uncertain]?.approval)
+            model.deactivate(uncertain)
+            assertEquals(ApprovalState.RetryApply, model.state.value[uncertain]?.approval)
+
+            authorized = true
+            model.allow(uncertain)
+            advanceUntilIdle()
+            assertEquals(1, allowWrites)
+            assertEquals(ApprovalState.Authorized, model.state.value[uncertain]?.approval)
+            assertEquals(FollowupState.Sent, model.state.value[uncertain]?.followup)
+            assertEquals(listOf(browserId), sent)
+            assertEquals(4, reads)
         }
     }
 
@@ -295,14 +279,30 @@ internal class BrowserAuthorizationModelTest {
         val unapproved = ConversationWorkspaceRequest.Browser("unapproved", thread, "Continue")
         val noPrompt = ConversationWorkspaceRequest.Browser("no-prompt", thread, null)
         val history = MutableStateFlow(ConversationUiState())
-        val recovered =
-            mapOf(
-                authorizedWithPrompt to
-                    Entry(ApprovalState.Authorized, browserId, FollowupState.Ready),
-                unapproved to Entry(ApprovalState.Ready, browserId, FollowupState.Idle),
-                noPrompt to Entry(ApprovalState.Authorized, browserId, FollowupState.Idle),
+        val service =
+            fakeService(
+                read = { token ->
+                    val approved = token != "unapproved"
+                    BrowserAuthorizationRequest(
+                        id = browserId,
+                        chatThreadId = thread,
+                        expiresAt = "2026-12-08T01:00:00Z",
+                        completedAt = if (approved) "2026-12-08T00:00:00Z" else null,
+                        cloudBrowserEnabled = approved,
+                    )
+                },
             )
-        withModel(service = fakeService(), recovered = recovered, history = history) { model ->
+        val emptyComposer =
+            object : ChatComposerService by TestChatComposerService() {
+                override suspend fun observeInput(threadId: String, eventId: String) =
+                    InputObservation(threadId, eventId, null)
+            }
+        withModel(service = service, composer = emptyComposer, history = history) { model ->
+            model.activate(authorizedWithPrompt)
+            model.activate(unapproved)
+            model.activate(noPrompt)
+            runCurrent()
+
             history.value = historyWithInput(thread, browserId, FollowupDelivery.Sent)
             assertEquals(FollowupState.Sent, model.observe(authorizedWithPrompt).first().followup)
             assertEquals(ApprovalState.Ready, model.observe(unapproved).first().approval)
@@ -316,16 +316,20 @@ internal class BrowserAuthorizationModelTest {
             )
         }
 
-        history.value = historyWithInput(thread, browserId, FollowupDelivery.Sent)
-        withModel(
-            service = fakeService(),
-            recovered =
-                mapOf(
-                    authorizedWithPrompt to
-                        Entry(ApprovalState.Authorized, browserId, FollowupState.Rejected),
-                ),
-            history = history,
-        ) { model ->
+        history.value = ConversationUiState()
+        val rejectedComposer =
+            object : ChatComposerService by TestChatComposerService() {
+                override suspend fun observeInput(threadId: String, eventId: String) =
+                    InputObservation(threadId, eventId, TextDisposition.Rejected)
+            }
+        withModel(service = service, composer = rejectedComposer, history = history) { model ->
+            model.activate(authorizedWithPrompt)
+            runCurrent()
+            assertEquals(
+                FollowupState.Rejected,
+                model.observe(authorizedWithPrompt).first().followup,
+            )
+            history.value = historyWithInput(thread, browserId, FollowupDelivery.Sent)
             assertEquals(
                 FollowupState.Rejected,
                 model.observe(authorizedWithPrompt).first().followup,
@@ -390,7 +394,6 @@ internal class BrowserAuthorizationModelTest {
         composer: ChatComposerService = TestChatComposerService(),
         onAccepted: (String) -> Unit = {},
         onFailure: (ApiFailure) -> Unit = { throw it },
-        recovered: Map<ConversationWorkspaceRequest.Browser, Entry> = emptyMap(),
         invalidations: Flow<ChatChanges> = emptyFlow(),
         history: StateFlow<ConversationUiState>? = null,
         block: suspend (BrowserAuthorizationModel) -> Unit,
@@ -403,7 +406,6 @@ internal class BrowserAuthorizationModelTest {
                 composer = composer,
                 onAccepted = onAccepted,
                 onFailure = onFailure,
-                recovered = recovered,
                 invalidations = invalidations,
                 history = history,
             )

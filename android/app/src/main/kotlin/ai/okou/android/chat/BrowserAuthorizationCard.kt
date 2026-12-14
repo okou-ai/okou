@@ -41,7 +41,6 @@ internal fun BrowserAuthorizationCard(
     val readyToAllow = entry.approval == ApprovalState.Ready
     val readyToContinue =
         entry.approval == ApprovalState.Authorized && entry.followup == FollowupState.Ready
-    val checkingApproval = entry.approval == ApprovalState.CheckingApproval
     val status =
         when (entry.approval) {
             ApprovalState.Authorized ->
@@ -57,10 +56,8 @@ internal fun BrowserAuthorizationCard(
                     else -> null
                 }
             ApprovalState.ReadFailed -> R.string.conversation_browser_read_failed
-            ApprovalState.Applying,
-            ApprovalState.CheckingApproval -> R.string.conversation_browser_approving
-            ApprovalState.RetryApply,
-            ApprovalState.ApprovalUnconfirmed -> R.string.conversation_browser_unconfirmed
+            ApprovalState.Applying -> R.string.conversation_browser_approving
+            ApprovalState.RetryApply -> R.string.conversation_browser_unconfirmed
             ApprovalState.Canceled -> R.string.chat_remote_cancelled
             else -> null
         }
@@ -83,13 +80,7 @@ internal fun BrowserAuthorizationCard(
                 announced = true,
             )
         }
-        if (checkingApproval || entry.approval == ApprovalState.ApprovalUnconfirmed) {
-            ConversationActionButtons {
-                Button(onClick = { model.checkApproval(request) }, enabled = !checkingApproval) {
-                    Text(stringResource(R.string.conversation_browser_check_status))
-                }
-            }
-        } else if (readyToAllow || readyToContinue || entry.approval == ApprovalState.RetryApply) {
+        if (readyToAllow || readyToContinue || entry.approval == ApprovalState.RetryApply) {
             ConversationActionButtons {
                 Button(onClick = { model.allow(request) }) {
                     val label =

@@ -30,7 +30,6 @@ internal constructor(
     composer: ChatComposerService,
     private val onAccepted: (String) -> Unit,
     private val onFailure: (ApiFailure) -> Unit,
-    recovered: Map<BrowserRequest, Entry> = emptyMap(),
     invalidations: Flow<ChatChanges> = emptyFlow(),
     private val history: StateFlow<ConversationUiState>? = null,
 ) : ViewModel() {
@@ -39,8 +38,6 @@ internal constructor(
         Ready,
         ReadFailed,
         Applying,
-        CheckingApproval,
-        ApprovalUnconfirmed,
         RetryApply,
         Authorized,
         Canceled,
@@ -55,14 +52,13 @@ internal constructor(
 
     private val continuation = ChatActionContinuation(composer, history)
     private val inFlight = mutableMapOf<String, BrowserRequest>()
-    private val mutable = MutableStateFlow(recovered)
+    private val mutable = MutableStateFlow<Map<BrowserRequest, Entry>>(emptyMap())
     private val visible = VisibleConversationCards<BrowserRequest>()
     private val refreshAgain = mutableSetOf<BrowserRequest>()
     private val recent = RecentConversationEntries<BrowserRequest>()
     internal val state = mutable.asStateFlow()
 
     init {
-        for (request in recovered.keys) pruneInactive(request)
         viewModelScope.launch {
             invalidations.collect { if (it.resync) for (request in visible.keys) refresh(request) }
         }
@@ -75,28 +71,6 @@ internal constructor(
         mutable.observeEntry(request, Entry(), history) { entry, ui ->
             reconcile(request, entry, ui)
         }
-
-    internal fun recoveryEntries(): Map<BrowserRequest, Entry> = buildMap {
-        for ((request, entry) in mutable.value) {
-            val approval =
-                when (entry.approval) {
-                    ApprovalState.Applying,
-                    ApprovalState.CheckingApproval -> ApprovalState.ApprovalUnconfirmed
-                    ApprovalState.ApprovalUnconfirmed,
-                    ApprovalState.RetryApply,
-                    ApprovalState.Authorized,
-                    ApprovalState.Canceled -> entry.approval
-                    else -> continue
-                }
-            val followup =
-                when {
-                    entry.followup.needsRecovery -> entry.followup.toRecovery()
-                    approval == ApprovalState.Authorized && request.prompt != null -> continue
-                    else -> FollowupState.Idle
-                }
-            put(request, entry.copy(approval = approval, followup = followup))
-        }
-    }
 
     internal fun activate(request: BrowserRequest) {
         if (!visible.enter(request)) return
@@ -114,10 +88,6 @@ internal constructor(
         if (entry.approval != ApprovalState.Ready) return
         put(request, entry.copy(approval = ApprovalState.Canceled))
         pruneInactive(request)
-    }
-
-    internal fun checkApproval(request: BrowserRequest) {
-        if (mutable.value[request]?.approval == ApprovalState.ApprovalUnconfirmed) read(request)
     }
 
     internal fun allow(request: BrowserRequest) {
@@ -160,7 +130,7 @@ internal constructor(
                             try {
                                 readBrowser(request, id)
                             } catch (readError: ApiFailure) {
-                                fail(request, entry, readError, ApprovalState.ApprovalUnconfirmed)
+                                fail(request, entry, readError, ApprovalState.RetryApply)
                                 return@launch
                             }
                         if (
@@ -192,7 +162,6 @@ internal constructor(
         when {
             entry?.approval == ApprovalState.Reading ||
                 entry?.approval == ApprovalState.Applying ||
-                entry?.approval == ApprovalState.CheckingApproval ||
                 entry?.followup == FollowupState.Sending -> refreshAgain.add(request)
             entry?.followup == FollowupState.Unconfirmed -> resumeFollowup(request, entry)
             else -> read(request)
@@ -201,19 +170,18 @@ internal constructor(
 
     private fun read(request: BrowserRequest) {
         val previous = mutable.value[request]
-        val checkingApproval = previous?.approval == ApprovalState.ApprovalUnconfirmed
         val canRead =
             previous == null ||
-                checkingApproval ||
                 previous.approval == ApprovalState.Ready ||
                 previous.approval == ApprovalState.ReadFailed ||
                 previous.approval == ApprovalState.RetryApply ||
                 previous.approval == ApprovalState.Authorized &&
                     previous.followup == FollowupState.Ready
         if (!canRead) return
-        val reading =
-            if (checkingApproval) ApprovalState.CheckingApproval else ApprovalState.Reading
-        put(request, (previous ?: Entry(reading)).copy(approval = reading))
+        put(
+            request,
+            (previous ?: Entry(ApprovalState.Reading)).copy(approval = ApprovalState.Reading),
+        )
         viewModelScope.launch {
             try {
                 val entry =
@@ -227,10 +195,9 @@ internal constructor(
             } catch (error: ApiFailure) {
                 fail(
                     request,
-                    previous ?: Entry(reading),
+                    previous ?: Entry(ApprovalState.Reading),
                     error,
-                    if (checkingApproval) ApprovalState.ApprovalUnconfirmed
-                    else ApprovalState.ReadFailed,
+                    ApprovalState.ReadFailed,
                 )
             } finally {
                 drainRefresh(request)
@@ -308,12 +275,7 @@ internal constructor(
             return Entry(ApprovalState.Authorized, current.id, receipt.toFollowupState())
         }
         if (!current.cloudBrowserEnabled) return null
-        val followup =
-            when {
-                request.prompt == null -> FollowupState.Idle
-                previous?.approval == ApprovalState.ApprovalUnconfirmed -> FollowupState.Unconfirmed
-                else -> FollowupState.Ready
-            }
+        val followup = if (request.prompt == null) FollowupState.Idle else FollowupState.Ready
         return Entry(ApprovalState.Authorized, current.id, followup)
     }
 

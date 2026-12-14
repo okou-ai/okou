@@ -515,9 +515,25 @@ class BrowserUserActionCardTest {
 
             api.cancel = { MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST) }
             compose.onNodeWithText("Cancel").performClick()
+            compose.waitUntilAtLeastOneExists(
+                hasText("Couldn’t update this request. Try again."),
+                5_000,
+            )
+            compose.onNodeWithText("Check status").assertDoesNotExist()
+            compose.onNodeWithText("Enter input").assertIsDisplayed().assertIsEnabled()
+            compose.onNodeWithText("Cancel").assertIsDisplayed().assertIsEnabled()
+
+            api.readFailure = null
+            api.response = api.response.copy(state = ActionState.APPLYING)
+            assertTrue(
+                changes.tryEmit(
+                    ChatChanges(browserUserActionThreads = setOf(browserInputRequest.threadId)),
+                ),
+            )
             val checkStatus = hasText("Check status") and isEnabled()
             compose.waitUntilAtLeastOneExists(checkStatus, 5_000)
             compose.onNodeWithText("Enter input").assertDoesNotExist()
+            api.readFailure = MockResponse().setResponseCode(422)
             compose.onNode(checkStatus).performClick()
             compose.waitUntilAtLeastOneExists(hasText("Couldn’t check this request."), 5_000)
             compose.onNodeWithText("Check status").assertIsDisplayed().assertIsEnabled()
@@ -525,7 +541,7 @@ class BrowserUserActionCardTest {
     }
 
     @Test
-    fun inputStatusColorsDistinguishRejectionFromReadFailureUnconfirmedWriteAndExpiry() {
+    fun inputStatusColorsDistinguishRejectionFromReadFailureAndExpiry() {
         val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
         BrowserUserActionFixture().use { api ->
             fun verify(label: String, role: (ColorScheme) -> Color) {
@@ -557,13 +573,9 @@ class BrowserUserActionCardTest {
             compose.onNodeWithText("Cancel").performClick()
             verify("Couldn’t update this request. Try again.") { it.error }
 
+            api.readFailure = MockResponse().setResponseCode(410)
             api.cancel = { MockResponse().setResponseCode(503) }
             compose.onNodeWithText("Cancel").performClick()
-            verify("Couldn’t confirm the change. Check status before trying again.") {
-                it.onSurfaceVariant
-            }
-            api.readFailure = MockResponse().setResponseCode(410)
-            compose.onNodeWithText("Check status").assertIsEnabled().performClick()
             verify("This browser input request expired.") { it.onSurfaceVariant }
             compose.onNodeWithText("Check status").assertDoesNotExist()
         }

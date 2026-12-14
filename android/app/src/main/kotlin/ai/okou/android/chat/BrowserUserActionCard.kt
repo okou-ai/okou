@@ -114,7 +114,6 @@ private fun BrowserActionStatus(entry: BrowserActionEntry) {
             entry.problem == BrowserActionProblem.ReadFailed -> R.string.chat_remote_check_failed
             entry.problem == BrowserActionProblem.WriteFailed -> R.string.browser_input_write_failed
             entry.action?.state == ActionState.APPLYING -> R.string.browser_input_applying
-            entry.pendingWrite != null -> R.string.browser_input_write_unconfirmed
             entry.followup == FollowupState.Unconfirmed ->
                 R.string.browser_input_followup_unconfirmed
             entry.followup == FollowupState.Refused || entry.followup == FollowupState.Rejected ->

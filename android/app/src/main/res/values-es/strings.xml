@@ -163,7 +163,6 @@
     <string name="chat_remote_check_failed">No se pudo comprobar esta solicitud.</string>
     <string name="chat_remote_approving">Permitiendo el acceso…</string>
     <string name="chat_remote_approval_failed">No se pudo conectar con Okou.</string>
-    <string name="chat_remote_approval_unconfirmed">No se pudo confirmar el acceso. Pide una nueva solicitud.</string>
     <string name="chat_remote_allowed">Acceso permitido</string>
     <string name="chat_remote_sending_followup">Acceso permitido. Enviando el mensaje de seguimiento…</string>
     <string name="chat_remote_followup_unconfirmed">Acceso permitido. No se pudo confirmar el mensaje de seguimiento.</string>
@@ -183,7 +182,6 @@
     <string name="banking_connect">Conectar banco</string>
     <string name="banking_review">Seleccionar cuentas</string>
     <string name="banking_manage">Gestionar</string>
-    <string name="banking_unconfirmed">No se pudo confirmar el cambio. Comprueba el estado antes de reintentar.</string>
     <string name="banking_followup_unconfirmed">No se pudo confirmar el mensaje. Comprueba el estado antes de continuar.</string>
     <string name="banking_write_failed">No se pudo actualizar el acceso. Tu selección se conserva.</string>
     <string name="banking_read_failed">No se pudo cargar el acceso bancario.</string>
@@ -213,7 +211,6 @@
     <string name="browser_input_write_failed">No se pudo actualizar la solicitud. Vuelve a intentarlo.</string>
     <string name="browser_input_applying">Aplicando los datos…</string>
     <string name="browser_input_cancelling">Cancelando la solicitud…</string>
-    <string name="browser_input_write_unconfirmed">No se pudo confirmar el cambio. Comprueba el estado antes de volver a intentarlo.</string>
     <string name="browser_input_followup_unconfirmed">No se pudo confirmar el mensaje de seguimiento. Comprueba el estado antes de continuar.</string>
     <string name="browser_input_succeeded">Datos aplicados</string>
     <string name="browser_input_stale">El sitio web ha cambiado. Pide una nueva solicitud de datos.</string>

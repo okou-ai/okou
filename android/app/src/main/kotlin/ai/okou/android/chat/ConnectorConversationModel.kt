@@ -67,7 +67,6 @@ internal constructor(
     private val overlayAuthorization: ConversationConnectorAuthorization,
     private val onAccepted: (String) -> Unit,
     private val onSessionFailure: (ApiFailure) -> Unit,
-    recoveredEntries: Map<String, Entry> = emptyMap(),
     private val onConnectorChanged: (String, String?) -> Unit = { _, _ -> },
     invalidations: Flow<ChatChanges> = emptyFlow(),
     private val history: StateFlow<ConversationUiState>? = null,
@@ -160,7 +159,7 @@ internal constructor(
         fun canReopen(id: String): Boolean = !presented && entryId == id
     }
 
-    private val mutable = MutableStateFlow(Snapshot(entries = recoveredEntries))
+    private val mutable = MutableStateFlow(Snapshot())
     internal val state = mutable.asStateFlow()
     private val actions: ConnectorConversationService = service.conversation
     private val continuation = ChatActionContinuation(composer, history)
@@ -218,22 +217,7 @@ internal constructor(
         return CardState(entry = entry, canOpenAuthorization = available)
     }
 
-    internal fun recoveryEntries(): Map<String, Entry> = buildMap {
-        for ((id, entry) in mutable.value.entries) {
-            when {
-                entry.followup.needsRecovery ->
-                    put(id, entry.copy(followup = entry.followup.toRecovery()))
-                entry.phase == Phase.Applying -> put(id, entry.copy(phase = Phase.ApplyFailed))
-                entry.phase == Phase.ApplyFailed || entry.phase == Phase.Applied -> put(id, entry)
-                entry.phase in
-                    setOf(Phase.Reading, Phase.Ready, Phase.CheckingPolicy, Phase.ReadFailed) &&
-                    entry.selectedDuration != null -> put(id, entry.copy(phase = Phase.Initial))
-            }
-        }
-    }
-
     init {
-        for (id in recoveredEntries.keys) pruneInactive(id)
         viewModelScope.launch {
             invalidations.collect { change ->
                 for (id in visible.keys) {

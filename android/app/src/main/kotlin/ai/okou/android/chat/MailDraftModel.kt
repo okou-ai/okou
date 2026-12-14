@@ -41,7 +41,6 @@ internal constructor(
     private val overlayAuthorization: ConversationConnectorAuthorization? = null,
     private val providerMark: suspend (MailDraftProvider) -> ConnectorBrandIcon? = { null },
     changes: Flow<ChatChanges> = emptyFlow(),
-    recoveredWrites: Map<String, PendingWrite> = emptyMap(),
 ) : ViewModel() {
     internal val authorization: ConnectorModel?
         get() = overlayAuthorization?.connector
@@ -189,7 +188,7 @@ internal constructor(
     private val reads = mutableMapOf<String, Job>()
     private val pending = mutableSetOf<String>()
     private val batchReads = mutableMapOf<String, BatchRead>()
-    private val unconfirmedWrites = recoveredWrites.toMutableMap()
+    private val unconfirmedWrites = mutableMapOf<String, PendingWrite>()
     private var mountedSwitchObservers = 0
     private var resumedSwitchObservers = 0
     private var switchRead: Job? = null
@@ -306,8 +305,6 @@ internal constructor(
         if (draftId != null && draftId != current.draftId) return
         if (!closeReconnect(current.draftId)) reconnecting.value = current.copy(presented = false)
     }
-
-    internal fun recoverWrites(): Map<String, PendingWrite> = unconfirmedWrites.toMap()
 
     internal suspend fun part(id: String, partId: String, maxBytes: Long): ByteArray =
         partPermits.withPermit {

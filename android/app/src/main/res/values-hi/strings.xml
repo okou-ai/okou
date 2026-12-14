@@ -162,7 +162,6 @@
     <string name="chat_remote_check_failed">इस अनुरोध की जाँच नहीं हो सकी।</string>
     <string name="chat_remote_approving">ऐक्सेस की अनुमति दी जा रही है…</string>
     <string name="chat_remote_approval_failed">Okou से कनेक्ट नहीं हो सका।</string>
-    <string name="chat_remote_approval_unconfirmed">ऐक्सेस की पुष्टि नहीं हो सकी। नया अनुरोध करने को कहें।</string>
     <string name="chat_remote_allowed">ऐक्सेस की अनुमति दी गई</string>
     <string name="chat_remote_sending_followup">ऐक्सेस की अनुमति दी गई। फ़ॉलो-अप संदेश भेजा जा रहा है…</string>
     <string name="chat_remote_followup_unconfirmed">ऐक्सेस की अनुमति दी गई। फ़ॉलो-अप संदेश की पुष्टि नहीं हो सकी।</string>
@@ -182,7 +181,6 @@
     <string name="banking_connect">बैंक कनेक्ट करें</string>
     <string name="banking_review">खाते चुनें</string>
     <string name="banking_manage">प्रबंधित करें</string>
-    <string name="banking_unconfirmed">बदलाव की पुष्टि नहीं हुई। फिर कोशिश करने से पहले स्थिति जाँचें।</string>
     <string name="banking_followup_unconfirmed">अगले संदेश की पुष्टि नहीं हुई। जारी रखने से पहले स्थिति जाँचें।</string>
     <string name="banking_write_failed">ऐक्सेस अपडेट नहीं हुआ। आपका चयन सुरक्षित है।</string>
     <string name="banking_read_failed">बैंकिंग ऐक्सेस लोड नहीं हुआ।</string>
@@ -212,7 +210,6 @@
     <string name="browser_input_write_failed">अनुरोध अपडेट नहीं हो सका। फिर कोशिश करें।</string>
     <string name="browser_input_applying">जानकारी लागू हो रही है…</string>
     <string name="browser_input_cancelling">अनुरोध रद्द हो रहा है…</string>
-    <string name="browser_input_write_unconfirmed">बदलाव की पुष्टि नहीं हो सकी। दोबारा कोशिश करने से पहले स्थिति देखें।</string>
     <string name="browser_input_followup_unconfirmed">आगे के संदेश की पुष्टि नहीं हो सकी। आगे बढ़ने से पहले स्थिति देखें।</string>
     <string name="browser_input_succeeded">जानकारी लागू हो गई</string>
     <string name="browser_input_stale">वेबसाइट बदल गई है। जानकारी भरने का नया अनुरोध माँगें।</string>

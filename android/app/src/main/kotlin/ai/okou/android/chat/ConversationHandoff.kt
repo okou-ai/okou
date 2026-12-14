@@ -115,7 +115,6 @@ internal constructor(
     private val onAccepted: (String) -> Unit,
     private val onFailure: (ApiFailure) -> Unit,
     private val onPlanChanged: () -> Unit = {},
-    recovered: Map<ConversationHandoff, Entry> = emptyMap(),
     invalidations: Flow<ChatChanges> = emptyFlow(),
     private val history: StateFlow<ConversationUiState>? = null,
 ) : ViewModel() {
@@ -136,14 +135,13 @@ internal constructor(
     }
 
     private val continuation = ChatActionContinuation(composer, history)
-    private val mutable = MutableStateFlow(recovered)
+    private val mutable = MutableStateFlow<Map<ConversationHandoff, Entry>>(emptyMap())
     internal val state = mutable.asStateFlow()
     private val refreshAgain = mutableSetOf<ConversationHandoff>()
     private val visible = VisibleConversationCards<ConversationHandoff>()
     private val recent = RecentConversationEntries<ConversationHandoff>()
 
     init {
-        for (request in recovered.keys) pruneInactive(request)
         viewModelScope.launch {
             invalidations.collect { change ->
                 if (change.resync || change.wallet) refreshWallet()
@@ -159,14 +157,6 @@ internal constructor(
         mutable.observeEntry(request, Entry(busy = true), history) { entry, ui ->
             reconcile(request, entry, ui)
         }
-
-    internal fun recoveryEntries(): Map<ConversationHandoff, Entry> = buildMap {
-        for ((request, entry) in mutable.value) {
-            if (request is ConversationHandoff.Consent && entry.consentId != null) {
-                put(request, entry.copy(busy = false, failed = false))
-            }
-        }
-    }
 
     internal fun activate(request: ConversationHandoff) {
         if (!visible.enter(request)) return

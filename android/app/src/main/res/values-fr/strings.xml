@@ -163,7 +163,6 @@
     <string name="chat_remote_check_failed">Impossible de vérifier cette demande.</string>
     <string name="chat_remote_approving">Autorisation en cours…</string>
     <string name="chat_remote_approval_failed">Impossible de joindre Okou.</string>
-    <string name="chat_remote_approval_unconfirmed">Impossible de confirmer l’accès. Demandez une nouvelle demande.</string>
     <string name="chat_remote_allowed">Accès autorisé</string>
     <string name="chat_remote_sending_followup">Accès autorisé. Envoi du message de suivi…</string>
     <string name="chat_remote_followup_unconfirmed">Accès autorisé. Impossible de confirmer le message de suivi.</string>
@@ -183,7 +182,6 @@
     <string name="banking_connect">Connecter une banque</string>
     <string name="banking_review">Choisir les comptes</string>
     <string name="banking_manage">Gérer</string>
-    <string name="banking_unconfirmed">Modification non confirmée. Vérifiez le statut avant de réessayer.</string>
     <string name="banking_followup_unconfirmed">Message de suivi non confirmé. Vérifiez le statut avant de continuer.</string>
     <string name="banking_write_failed">Impossible de modifier l’accès. Votre sélection est conservée.</string>
     <string name="banking_read_failed">Impossible de charger l’accès bancaire.</string>
@@ -213,7 +211,6 @@
     <string name="browser_input_write_failed">Impossible de mettre à jour la demande. Réessayez.</string>
     <string name="browser_input_applying">Application des données…</string>
     <string name="browser_input_cancelling">Annulation de la demande…</string>
-    <string name="browser_input_write_unconfirmed">Impossible de confirmer la modification. Vérifiez son état avant de réessayer.</string>
     <string name="browser_input_followup_unconfirmed">Impossible de confirmer le message de suivi. Vérifiez son état avant de continuer.</string>
     <string name="browser_input_succeeded">Données appliquées</string>
     <string name="browser_input_stale">Le site a changé. Demandez une nouvelle demande de saisie.</string>

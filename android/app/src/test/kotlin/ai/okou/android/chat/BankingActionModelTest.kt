@@ -5,9 +5,6 @@ import ai.okou.android.api.generated.*
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.time.Clock
-import kotlin.time.Duration.Companion.days
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -30,99 +27,6 @@ class BankingActionModelTest {
     }
 
     private val key = BankingCardKey.forCard(bankingRequest, "message", bankingBlock.originalUrl)
-
-    @Test
-    fun recoveredSaveKeepsItsComparisonProofWithoutRetainingAccountData() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val store = ViewModelStore()
-        try {
-            BankingApiFixture().use { api ->
-                val initial = bankingStatusFixture(granted = true)
-                api.status =
-                    initial.copy(
-                        connection =
-                            initial.connection!!.copy(
-                                accounts =
-                                    initial.connection.accounts +
-                                        initial.connection.accounts
-                                            .first()
-                                            .copy(
-                                                id = BANK_REPAIR_ACCOUNT,
-                                                name = "Second checking",
-                                            ),
-                            ),
-                        grant =
-                            initial.grant!!.copy(
-                                accountIds = listOf(BANK_ACCOUNT, BANK_REPAIR_ACCOUNT),
-                            ),
-                    )
-                api.mutationStatus = 502
-                val model =
-                    BankingActionModel(
-                        api.service,
-                        api.composer.service,
-                        MutableSharedFlow(),
-                        {},
-                        { throw it },
-                    )
-                track(store, model)
-                model.activate(key, bankingRequest)
-                model.state.first { !it.reading }
-                model.saveGrant(
-                    key,
-                    bankingRequest,
-                    setOf(
-                        model.state.value.choices.getValue(BANK_ACCOUNT),
-                        model.state.value.choices.getValue(BANK_REPAIR_ACCOUNT),
-                    ),
-                    SaveBankingGrantRequestDuration.VALUE_1H,
-                )
-                model.state.first { !it.busy }
-                val recovered = model.recoverEntries()
-                assertFalse(recovered.toString().contains(BANK_ACCOUNT))
-                assertFalse(recovered.toString().contains(BANK_REASON))
-                store.clear()
-                jobs.forEach { it.join() }
-                api.status =
-                    api.status.copy(
-                        grant =
-                            api.status.grant!!.copy(
-                                accountIds = listOf(BANK_REPAIR_ACCOUNT, BANK_ACCOUNT),
-                            ),
-                    )
-                val replacement =
-                    BankingActionModel(
-                        api.service,
-                        api.composer.service,
-                        MutableSharedFlow(),
-                        {},
-                        { throw it },
-                        recovered = recovered,
-                    )
-                track(store, replacement)
-                replacement.activate(key, bankingRequest)
-                replacement.state.first { !it.reading }
-                assertEquals(BankingWrite.Save, replacement.state.value.unconfirmed)
-                val renewed = (Clock.System.now() + 7.days).toString()
-                api.status =
-                    api.status.copy(
-                        grant = api.status.grant!!.copy(expiresAt = renewed),
-                    )
-                replacement.refresh()
-                replacement.state.first {
-                    it.status?.grant?.expiresAt == renewed && !it.reading
-                }
-                assertNull(replacement.state.value.unconfirmed)
-                assertTrue(replacement.recoverEntries().isEmpty())
-                assertEquals(1, api.requests.count { it.method == "POST" })
-                store.clear()
-            }
-        } finally {
-            store.clear()
-            jobs.forEach { it.join() }
-            Dispatchers.resetMain()
-        }
-    }
 
     @Test
     fun continueRejectsAnActiveResponseWhoseDeadlineHasPassed() = runTest {
@@ -226,7 +130,6 @@ class BankingActionModelTest {
                     )
                     model.state.first { !it.busy }
                     assertTrue(model.state.value.writeFailed)
-                    assertNull(model.state.value.unconfirmed)
                 }
                 api.mutationStatus = 200
                 model.saveGrant(
@@ -238,41 +141,6 @@ class BankingActionModelTest {
                 model.state.first { !it.busy }
                 assertTrue(model.state.value.matches(bankingRequest))
                 assertEquals(3, api.requests.count { it.method == "POST" })
-                store.clear()
-            }
-        } finally {
-            store.clear()
-            jobs.forEach { it.join() }
-            Dispatchers.resetMain()
-        }
-    }
-
-    @Test
-    fun reauthorizationReconcilesRevocationUsingOnlyTheRecoveredOpaqueFlag() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val store = ViewModelStore()
-        try {
-            BankingApiFixture().use { api ->
-                val recovered =
-                    mapOf(
-                        key.clientEventId to
-                            BankingRecovery(write = BankingPendingWrite(BankingWrite.Revoke)),
-                    )
-                val model =
-                    BankingActionModel(
-                        api.service,
-                        api.composer.service,
-                        MutableSharedFlow(),
-                        {},
-                        { throw it },
-                        recovered = recovered,
-                    )
-                track(store, model)
-                model.activate(key, bankingRequest)
-                model.state.first { !it.reading }
-                assertNull(model.state.value.unconfirmed)
-                assertTrue(model.recoverEntries().isEmpty())
-                assertTrue(api.requests.none { it.method == "POST" })
                 store.clear()
             }
         } finally {
@@ -335,7 +203,7 @@ class BankingActionModelTest {
                 assertEquals(1, accepted.get())
                 recreated.revokeGrant(key, checkNotNull(recreated.state.value.activeGrant))
                 recreated.state.first { !it.busy && it.activeGrant == null }
-                assertNull(recreated.state.value.unconfirmed)
+                assertFalse(recreated.state.value.writeFailed)
                 store.clear()
             }
         } finally {
@@ -372,7 +240,8 @@ class BankingActionModelTest {
                 )
                 model.state.first { !it.busy }
                 assertTrue(model.state.value.matches(bankingRequest))
-                assertNull(model.state.value.unconfirmed)
+                assertFalse(model.state.value.writeFailed)
+                assertEquals(1, model.state.value.saveRevision)
                 assertEquals(1, api.requests.count { it.method == "POST" })
                 store.clear()
             }
@@ -384,7 +253,7 @@ class BankingActionModelTest {
     }
 
     @Test
-    fun ambiguousSaveUnlocksOnlyAfterSuccessfullyCheckingTheUnchangedGrant() = runTest {
+    fun ambiguousSaveReconcilesUnchangedGrantAndRemainsRetryable() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = ViewModelStore()
         try {
@@ -409,44 +278,23 @@ class BankingActionModelTest {
                     SaveBankingGrantRequestDuration.VALUE_1H,
                 )
                 model.state.first { !it.busy }
-                assertEquals(BankingWrite.Save, model.state.value.unconfirmed)
+                assertTrue(model.state.value.writeFailed)
+                assertEquals(api.status.grant, model.state.value.activeGrant)
+                assertEquals(0, model.state.value.saveRevision)
+                assertEquals(1, api.requests.count { it.method == "POST" })
+
+                api.readStatus = 400
                 model.saveGrant(
                     key,
                     bankingRequest,
                     setOf(model.state.value.choices.getValue(BANK_ACCOUNT)),
                     SaveBankingGrantRequestDuration.VALUE_1H,
                 )
-                model.revokeGrant(key, checkNotNull(model.state.value.activeGrant))
-                model.continueRequest(key, bankingRequest)
-
-                model.deactivate(key)
-                model.activate(key, bankingRequest)
-                model.state.first { !it.reading }
-                assertEquals(BankingWrite.Save, model.state.value.unconfirmed)
-                assertEquals(1, api.requests.count { it.method == "POST" })
-                assertTrue(api.composer.inputs.isEmpty())
-                val recovered = model.recoverEntries()
-                assertEquals(setOf(key.clientEventId), recovered.keys)
-                assertEquals(
-                    BankingWrite.Save,
-                    recovered.getValue(key.clientEventId).write?.kind,
-                )
-                assertFalse(recovered.toString().contains(BANK_ACCOUNT))
-                assertFalse(recovered.toString().contains(BANK_REASON))
-
-                api.readStatus = 400
-                model.refresh()
-                model.state.first { it.failed && !it.reading }
-                assertEquals(BankingWrite.Save, model.state.value.unconfirmed)
+                model.state.first { !it.busy }
+                assertTrue(model.state.value.failed)
+                assertFalse(model.state.value.writeFailed)
 
                 api.readStatus = 200
-                model.refresh()
-                model.state.first { it.unconfirmed == null && !it.reading }
-                assertEquals(api.status.grant, model.state.value.activeGrant)
-                assertEquals(0, model.state.value.saveRevision)
-                assertTrue(model.recoverEntries().isEmpty())
-                assertEquals(1, api.requests.count { it.method == "POST" })
-
                 api.mutationStatus = 200
                 model.saveGrant(
                     key,
@@ -456,7 +304,8 @@ class BankingActionModelTest {
                 )
                 model.state.first { !it.busy }
                 assertEquals(1, model.state.value.saveRevision)
-                assertEquals(2, api.requests.count { it.method == "POST" })
+                assertFalse(model.state.value.writeFailed)
+                assertEquals(3, api.requests.count { it.method == "POST" })
                 store.clear()
             }
         } finally {
@@ -467,16 +316,22 @@ class BankingActionModelTest {
     }
 
     @Test
-    fun uncertainRevokeBlocksWritesUntilCanonicalRevocationArrives() = runTest {
+    fun ambiguousRevokeReconcilesAppliedRevocationAndRetiresPriorChoices() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = ViewModelStore()
         try {
             BankingApiFixture().use { api ->
                 api.status = bankingStatusFixture(granted = true)
                 api.mutationStatus = 502
-                val changes = MutableSharedFlow<Unit>()
+                api.applyBeforeFailure = true
                 val model =
-                    BankingActionModel(api.service, api.composer.service, changes, {}, { throw it })
+                    BankingActionModel(
+                        api.service,
+                        api.composer.service,
+                        MutableSharedFlow(),
+                        {},
+                        { throw it },
+                    )
                 track(store, model)
                 model.activate(key, bankingRequest)
                 val before = model.state.first { !it.reading }
@@ -484,14 +339,9 @@ class BankingActionModelTest {
                 val grant = checkNotNull(before.activeGrant)
                 model.revokeGrant(key, grant)
                 model.state.first { !it.busy }
-                assertEquals(BankingWrite.Revoke, model.state.value.unconfirmed)
-                model.revokeGrant(key, grant)
-                model.continueRequest(key, bankingRequest)
-                assertEquals(1, api.requests.count { it.method == "POST" })
-                api.status = api.status.copy(grant = null)
-                changes.emit(Unit)
-                model.state.first { it.unconfirmed == null && !it.reading }
                 assertNull(model.state.value.activeGrant)
+                assertFalse(model.state.value.writeFailed)
+                assertEquals(1, api.requests.count { it.method == "POST" })
                 // A delayed confirmation from the previous editor cannot regrant access.
                 model.saveGrant(
                     key,
@@ -511,39 +361,35 @@ class BankingActionModelTest {
     }
 
     @Test
-    fun ambiguousRevokeCanBeRetriedAfterCheckingTheUnchangedGrant() = runTest {
+    fun ambiguousRevokeWithActiveGrantReportsWriteFailedAndRemainsRetryable() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = ViewModelStore()
         try {
             BankingApiFixture().use { api ->
                 api.status = bankingStatusFixture(granted = true)
                 api.mutationStatus = 502
-                val changes = MutableSharedFlow<Unit>()
                 val model =
-                    BankingActionModel(api.service, api.composer.service, changes, {}, { throw it })
+                    BankingActionModel(
+                        api.service,
+                        api.composer.service,
+                        MutableSharedFlow(),
+                        {},
+                        { throw it },
+                    )
                 track(store, model)
                 model.activate(key, bankingRequest)
                 val grant = checkNotNull(model.state.first { !it.reading }.activeGrant)
                 model.revokeGrant(key, grant)
                 model.state.first { !it.busy }
-
-                val passiveRead = CompletableDeferred<Unit>()
-                api.beforeRead = { passiveRead.complete(Unit) }
-                changes.emit(Unit)
-                passiveRead.await()
-                model.state.first { !it.reading }
-                assertEquals(BankingWrite.Revoke, model.state.value.unconfirmed)
-
-                model.refresh()
-                model.state.first { it.unconfirmed == null && !it.reading }
+                assertTrue(model.state.value.writeFailed)
                 assertEquals(api.status.grant, model.state.value.activeGrant)
                 assertEquals(1, api.requests.count { it.method == "POST" })
-                assertTrue(model.recoverEntries().isEmpty())
 
                 api.mutationStatus = 200
                 model.revokeGrant(key, checkNotNull(model.state.value.activeGrant))
                 model.state.first { !it.busy }
                 assertNull(model.state.value.activeGrant)
+                assertFalse(model.state.value.writeFailed)
                 assertEquals(2, api.requests.count { it.method == "POST" })
                 store.clear()
             }
@@ -748,7 +594,6 @@ class BankingActionModelTest {
                     SaveBankingGrantRequestDuration.VALUE_7D,
                 )
                 model.state.first { !it.busy }
-                assertNull(model.state.value.unconfirmed)
                 assertTrue(model.state.value.writeFailed)
 
                 api.mutationStatus = 403
@@ -1031,19 +876,18 @@ class BankingActionModelTest {
     }
 
     @Test
-    fun ambiguousConnectStaysUnconfirmedUntilExplicitCheckEstablishesMissingSession() = runTest {
+    fun ambiguousConnectReconcilesPendingSessionAndAllowsRetryWhenMissing() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = ViewModelStore()
         try {
             BankingApiFixture().use { api ->
                 api.status = bankingStatusFixture(connected = false)
                 api.mutationStatus = 503
-                val changes = MutableSharedFlow<Unit>()
                 val model =
                     BankingActionModel(
                         api.service,
                         api.composer.service,
-                        changes,
+                        MutableSharedFlow(),
                         {},
                         { throw it },
                     )
@@ -1052,27 +896,9 @@ class BankingActionModelTest {
                 model.state.first { !it.reading }
                 model.startConnect(key)
                 model.state.first { !it.busy }
-                assertEquals(BankingWrite.Connect, model.state.value.unconfirmed)
-                model.startConnect(key)
+                assertTrue(model.state.value.writeFailed)
+                assertFalse(model.state.value.pendingConnection)
                 assertEquals(1, api.requests.count { it.method == "POST" })
-
-                val passiveRead = kotlinx.coroutines.CompletableDeferred<Unit>()
-                api.beforeRead = { passiveRead.complete(Unit) }
-                changes.emit(Unit)
-                passiveRead.await()
-                api.beforeRead = {}
-                model.state.first { !it.reading }
-                assertEquals(BankingWrite.Connect, model.state.value.unconfirmed)
-
-                api.readStatus = 400
-                model.refresh()
-                model.state.first { it.failed && !it.reading }
-                assertEquals(BankingWrite.Connect, model.state.value.unconfirmed)
-
-                api.readStatus = 200
-                model.refresh()
-                model.state.first { it.unconfirmed == null && !it.reading }
-                assertTrue(model.recoverEntries().isEmpty())
 
                 api.mutationStatus = 200
                 model.startConnect(key)
@@ -1083,6 +909,28 @@ class BankingActionModelTest {
                 )
                 model.state.first { !it.busy }
                 assertEquals(2, api.requests.count { it.method == "POST" })
+                store.clear()
+            }
+            BankingApiFixture().use { api ->
+                api.status = bankingStatusFixture(connected = false)
+                api.mutationStatus = 503
+                api.applyBeforeFailure = true
+                val model =
+                    BankingActionModel(
+                        api.service,
+                        api.composer.service,
+                        MutableSharedFlow(),
+                        {},
+                        { throw it },
+                    )
+                track(store, model)
+                model.activate(key, bankingRequest)
+                model.state.first { !it.reading }
+                model.startConnect(key)
+                model.state.first { !it.busy }
+                assertTrue(model.state.value.pendingConnection)
+                assertFalse(model.state.value.writeFailed)
+                assertEquals(1, api.requests.count { it.method == "POST" })
                 store.clear()
             }
         } finally {

@@ -24,7 +24,7 @@ class HistoryProjectionTest {
             )
         assertEquals(
             setOf("current", "replaced", "rejected", "revoked"),
-            projected.answeredInputIds,
+            projected.inputReceipts.keys,
         )
         assertEquals(FollowupDelivery.Rejected, projected.inputReceipts["rejected"])
         assertEquals(FollowupDelivery.Revoked, projected.inputReceipts["revoked"])

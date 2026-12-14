@@ -216,7 +216,7 @@ class BankingActionConcurrencyTest {
     }
 
     @Test
-    fun overlappingCardsCannotWriteTwiceAndReauthorizationExportsOnlyOpaqueFlags() = runTest {
+    fun overlappingCardsCannotWriteTwice() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = ViewModelStore()
         try {
@@ -252,13 +252,6 @@ class BankingActionConcurrencyTest {
                     model.revokeGrant(other, grant)
                     model.startConnect(other)
                     model.continueRequest(other, bankingRequest)
-                    val recovered = model.recoverEntries()
-                    assertEquals(setOf(key.clientEventId), recovered.keys)
-                    assertEquals(
-                        BankingWrite.Save,
-                        recovered.getValue(key.clientEventId).write?.kind,
-                    )
-                    assertFalse(recovered.toString().contains(BANK_ACCOUNT))
                     assertEquals(1, api.requests.count { it.method == "POST" })
                     model.deactivate(key)
                     model.deactivate(other)

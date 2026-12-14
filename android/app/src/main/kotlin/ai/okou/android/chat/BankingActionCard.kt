@@ -108,13 +108,12 @@ internal fun BankingActionCard(
             ConversationActionSkeleton(key, "banking-skeleton")
         else {
             BankingStatusNote(state, followup, block.request)
-            val ready = !state.busy && state.unconfirmed == null
-            val needsCheck = state.unconfirmed != null || followup == FollowupState.Unconfirmed
+            val ready = !state.busy
+            val needsCheck = followup == FollowupState.Unconfirmed
             val settled = followup.isSettled
             val hasPrimary = needsCheck || state.status != null
             val matchesRequest = state.matches(block.request)
-            val showManage =
-                state.hasManageableAccounts && (matchesRequest || state.unconfirmed != null)
+            val showManage = state.hasManageableAccounts && matchesRequest
             if (hasPrimary || showManage) {
                 ConversationActionButtons {
                     when {
@@ -202,7 +201,6 @@ internal fun BankingStatusNote(
 ) {
     val note =
         when {
-            state.unconfirmed != null -> R.string.banking_unconfirmed to false
             followup == FollowupState.Unconfirmed -> R.string.banking_followup_unconfirmed to false
             state.writeFailed -> R.string.banking_write_failed to true
             followup == FollowupState.Rejected || followup == FollowupState.Refused ->

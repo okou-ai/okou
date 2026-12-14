@@ -20,7 +20,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -32,8 +31,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.Flow
@@ -142,20 +139,15 @@ class BrowserAuthorizationCardTest {
     }
 
     @Test
-    fun unresolvedBrowserApprovalOffersStatusCheckAndContinuesOnResync() {
+    fun unresolvedBrowserApprovalOffersRetryAndReconcilesWithoutRepeatingWrite() {
         ChatListApiFixture().use { fixture ->
             val writes = AtomicInteger()
-            val failedReads = AtomicInteger()
             val authorizedReadAvailable = AtomicBoolean(false)
-            val releaseFailedRefresh = CountDownLatch(1)
-            val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
             val sent = CopyOnWriteArrayList<String?>()
             fixture.commandResponse = { request ->
                 when (request.path) {
                     "/api/browser/authorization-requests/$browserToken" ->
                         if (writes.get() > 0 && !authorizedReadAvailable.get()) {
-                            if (failedReads.incrementAndGet() > 1)
-                                check(releaseFailedRefresh.await(10, TimeUnit.SECONDS))
                             MockResponse().setResponseCode(400)
                         } else browserRequest(threadId, writes.get() > 0)
                     "/api/browser/authorization-requests/$browserToken/apply" -> {
@@ -177,29 +169,20 @@ class BrowserAuthorizationCardTest {
                 }
             val link =
                 "/browser/authorize/$browserToken?threadId=$threadId&callbackPrompt=Continue+the+task"
-            try {
-                render(fixture, "[Enable browser]($link)", composer, invalidations = changes)
-                tap("Allow Cloud Browser")
-                waitFor("Cloud Browser access is unconfirmed.")
-                val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
-                assertStatusColor("Cloud Browser access is unconfirmed.", colors.onSurfaceVariant)
-                compose.onNodeWithText("Allow Cloud Browser").assertDoesNotExist()
+            render(fixture, "[Enable browser]($link)", composer)
+            tap("Allow Cloud Browser")
+            waitFor("Cloud Browser access is unconfirmed.")
+            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+            assertStatusColor("Cloud Browser access is unconfirmed.", colors.error)
+            compose.onNodeWithText("Check status").assertDoesNotExist()
+            compose.onNodeWithText("Cancel").assertDoesNotExist()
+            compose.onNodeWithText("Allow Cloud Browser").assertIsEnabled()
 
-                tap("Check status")
-                waitFor("Checking Cloud Browser access…")
-                compose.onNodeWithText("Check status").assertIsNotEnabled()
-                releaseFailedRefresh.countDown()
-                waitFor("Cloud Browser access is unconfirmed.")
-                compose.onNodeWithText("Allow Cloud Browser").assertDoesNotExist()
-
-                authorizedReadAvailable.set(true)
-                compose.runOnIdle { check(changes.tryEmit(ChatChanges(resync = true))) }
-                waitFor("Follow-up sent")
-                assertEquals(1, writes.get())
-                assertEquals(listOf(authorizationId), sent.toList())
-            } finally {
-                releaseFailedRefresh.countDown()
-            }
+            authorizedReadAvailable.set(true)
+            tap("Allow Cloud Browser")
+            waitFor("Follow-up sent")
+            assertEquals(1, writes.get())
+            assertEquals(listOf(authorizationId), sent.toList())
         }
     }
 
