@@ -31,6 +31,7 @@ import type {
   cronRenewGoogleFormsWatchesContract as OriginalCronRenewGoogleFormsWatchesContract,
   cronRenewGoogleWorkspaceEventSubscriptionsContract as OriginalCronRenewGoogleWorkspaceEventSubscriptionsContract,
   cronRetainChatEventsContract as OriginalCronRetainChatEventsContract,
+  cronRunEstimatesContract as OriginalCronRunEstimatesContract,
   cronSnapshotChatEventsContract as OriginalCronSnapshotChatEventsContract,
   cronSteerRunTimeBudgetContract as OriginalCronSteerRunTimeBudgetContract,
   cronSyncSkillsContract as OriginalCronSyncSkillsContract,
@@ -423,6 +424,27 @@ export const cronRetainChatEventsContract: ClientDescriptor<
       200: true,
       401: true,
       500: true,
+    },
+  },
+};
+
+export const cronRunEstimatesContract: ClientDescriptor<
+  typeof OriginalCronRunEstimatesContract
+> = {
+  reconcile: {
+    method: "GET",
+    path: "/api/cron/reconcile-run-estimates",
+    statuses: {
+      200: true,
+      401: true,
+    },
+  },
+  calibrate: {
+    method: "GET",
+    path: "/api/cron/calibrate-run-estimates",
+    statuses: {
+      200: true,
+      401: true,
     },
   },
 };

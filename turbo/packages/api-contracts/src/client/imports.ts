@@ -645,6 +645,7 @@ export const clientContractImportManifest = [
       "cronRenewGoogleFormsWatchesContract",
       "cronRenewGoogleWorkspaceEventSubscriptionsContract",
       "cronRetainChatEventsContract",
+      "cronRunEstimatesContract",
       "cronSnapshotChatEventsContract",
       "cronSteerRunTimeBudgetContract",
       "cronSyncSkillsContract",

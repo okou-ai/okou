@@ -75,6 +75,7 @@ import { cronBrowserReconcileRoutes } from "./routes/cron-browser-reconcile";
 import { cronCleanupSandboxesRoutes } from "./routes/cron-cleanup-sandboxes";
 import { cronCleanupXResourceReadsRoutes } from "./routes/cron-cleanup-x-resource-reads";
 import { cronCompactChatThreadSnapshotsRoutes } from "./routes/cron-compact-chat-thread-snapshots";
+import { cronRunEstimatesRoutes } from "./routes/cron-run-estimates";
 import { cronCompactUsageEventsRoutes } from "./routes/cron-compact-usage-events";
 import { cronPhoneUseCleanupRoutes } from "./routes/cron-phone-use-cleanup";
 import { cronConnectorCatalogRoutes } from "./routes/cron-connector-catalog";
@@ -311,6 +312,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...cronSnapshotChatEventsRoutes,
   ...cronRetainChatEventsRoutes,
   ...cronCompactUsageEventsRoutes,
+  ...cronRunEstimatesRoutes,
   ...cronCleanupSandboxesRoutes,
   ...cronCleanupXResourceReadsRoutes,
   ...cronConnectorCatalogRoutes,

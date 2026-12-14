@@ -1,15 +1,29 @@
+import {
+  DEFAULT_IMAGE_MODEL,
+  isImageModelId,
+} from "@okouai/api-contracts/contracts/image-models";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import {
+  INITIAL_RUN_ESTIMATE_RATES,
+  predictRunEstimate,
+  RUN_ESTIMATE_BASELINE,
+  type RunEstimateWorkload,
+} from "@okouai/core/run-estimate";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { runEstimates } from "@okouai/db/schema/run-estimate";
+import {
+  runEstimateParameters,
+  runEstimates,
+} from "@okouai/db/schema/run-estimate";
 import { command } from "ccstate";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import {
   discriminatedUnion,
   literal,
   number,
   object,
+  string,
   enum as zEnum,
   type infer as zInfer,
 } from "zod";
@@ -26,36 +40,18 @@ import {
   type RecordAuxiliaryGenerationDetail,
 } from "./auxiliary-generation.service";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
+import {
+  estimateImageUnitCredits,
+  imagePricing$,
+} from "./image-generation.service";
 
 const log = logger("api:run-estimate");
-
-/** Version of the estimate parameters below; reconciliation groups by it. */
-const RUN_ESTIMATE_PARAMS_VERSION = "2026-12-14-v3";
 
 const DEFAULT_PRESENTATION_PAGES = 8;
 const DEFAULT_IMAGE_COUNT = 1;
 const MAX_ESTIMATE_PAGES = 200;
 const MAX_ESTIMATE_IMAGES = 50;
 const ESTIMATE_PROMPT_CHAR_CAP = 4000;
-
-/**
- * Initial parameters from settled external Okou Auto runs (2026-12-08 to
- * 2026-12-11). Presentation, website and image-only durations are product
- * decisions. Images use a flat credit allowance until the selected model
- * is priced.
- */
-const PRESENTATION_SECONDS_PER_PAGE = 40;
-const PRESENTATION_BASE_CREDITS = 20;
-const PRESENTATION_CREDITS_PER_PAGE = 7;
-const CREDITS_PER_IMAGE = 100;
-const SECONDS_PER_IMAGE = 150;
-const EMBEDDED_IMAGE_BATCH_SECONDS = 60;
-const IMAGE_BASE_CREDITS = 15;
-const FIXED_ESTIMATES = {
-  document: { seconds: 300, credits: 100 },
-  report: { seconds: 420, credits: 110 },
-  website: { seconds: 480, credits: 120 },
-} as const;
 
 /** Kinds that produce an estimate; also the stored and returned values. */
 const estimateKindSchema = zEnum([
@@ -67,6 +63,11 @@ const estimateKindSchema = zEnum([
 ]);
 
 const looseCount = number().int().optional();
+const IMAGE_QUALITIES = ["low", "medium", "high"] as const;
+const imageSpec = {
+  imageQuality: zEnum(IMAGE_QUALITIES).optional(),
+  imageSize: string().optional(),
+} as const;
 
 /**
  * Each kind carries only the counts that drive its estimate, and every count
@@ -76,15 +77,17 @@ const looseCount = number().int().optional();
 const classificationSchema = discriminatedUnion("kind", [
   object({
     kind: literal("presentation"),
+    ...imageSpec,
     slidesMin: looseCount,
     slidesMax: looseCount,
     images: looseCount,
   }),
   object({
     kind: zEnum(["document", "report", "website"]),
+    ...imageSpec,
     images: looseCount,
   }),
-  object({ kind: literal("image"), count: looseCount }),
+  object({ kind: literal("image"), count: looseCount, ...imageSpec }),
   object({ kind: literal("none") }),
 ]);
 
@@ -96,6 +99,19 @@ const IMAGES_PROPERTY = {
     "Number of new images the user explicitly asks to generate. Omit when none are requested.",
 } as const;
 
+const IMAGE_SPEC_PROPERTIES = {
+  imageQuality: {
+    type: "string",
+    enum: IMAGE_QUALITIES,
+    description: "Only the explicitly requested image generation quality.",
+  },
+  imageSize: {
+    type: "string",
+    description:
+      "Only explicit image dimensions in pixels, e.g. 1536x1024. Omit for aspect ratios or slide dimensions.",
+  },
+} as const;
+
 const CLASSIFICATION_JSON_SCHEMA = Object.freeze({
   anyOf: [
     {
@@ -104,6 +120,7 @@ const CLASSIFICATION_JSON_SCHEMA = Object.freeze({
       required: ["kind"],
       properties: {
         kind: { type: "string", enum: ["presentation"] },
+        ...IMAGE_SPEC_PROPERTIES,
         slidesMin: {
           type: "integer",
           description:
@@ -123,6 +140,7 @@ const CLASSIFICATION_JSON_SCHEMA = Object.freeze({
       required: ["kind"],
       properties: {
         kind: { type: "string", enum: ["document", "report", "website"] },
+        ...IMAGE_SPEC_PROPERTIES,
         images: IMAGES_PROPERTY,
       },
     },
@@ -132,6 +150,7 @@ const CLASSIFICATION_JSON_SCHEMA = Object.freeze({
       required: ["kind"],
       properties: {
         kind: { type: "string", enum: ["image"] },
+        ...IMAGE_SPEC_PROPERTIES,
         count: {
           type: "integer",
           description:
@@ -155,14 +174,6 @@ const CLASSIFICATION_SYSTEM_PROMPT = [
   "Return only the JSON object.",
 ].join("\n");
 
-interface RunEstimateValues {
-  readonly kind: zInfer<typeof estimateKindSchema>;
-  readonly pages: number | null;
-  readonly images: number;
-  readonly estimatedSeconds: number;
-  readonly estimatedCredits: number;
-}
-
 /** A stated count inside [min, max], otherwise undefined. */
 function boundedCount(
   count: number | undefined,
@@ -172,16 +183,6 @@ function boundedCount(
   return count !== undefined && count >= min && count <= max
     ? count
     : undefined;
-}
-
-/** Images within another deliverable add time once and credits per image. */
-function estimateEmbeddedImages(count: number | undefined) {
-  const images = boundedCount(count, 0, MAX_ESTIMATE_IMAGES) ?? 0;
-  return {
-    images,
-    seconds: images > 0 ? EMBEDDED_IMAGE_BATCH_SECONDS : 0,
-    credits: images * CREDITS_PER_IMAGE,
-  };
 }
 
 /** A slide range uses its midpoint, rounded up; unstated uses the default. */
@@ -198,55 +199,26 @@ function presentationPages(
     : Math.ceil((Math.min(low, high) + Math.max(low, high)) / 2);
 }
 
-function computeRunEstimate(
-  classification: RunEstimateClassification,
-): RunEstimateValues | null {
-  switch (classification.kind) {
-    case "none": {
-      return null;
-    }
-    case "image": {
-      const images =
+function estimateWorkload(
+  classification: Exclude<RunEstimateClassification, { kind: "none" }>,
+): RunEstimateWorkload {
+  if (classification.kind === "image") {
+    return {
+      kind: classification.kind,
+      pages: null,
+      images:
         boundedCount(classification.count, 1, MAX_ESTIMATE_IMAGES) ??
-        DEFAULT_IMAGE_COUNT;
-      return {
-        kind: "image",
-        pages: null,
-        images,
-        estimatedSeconds: images * SECONDS_PER_IMAGE,
-        estimatedCredits: IMAGE_BASE_CREDITS + images * CREDITS_PER_IMAGE,
-      };
-    }
-    case "presentation": {
-      const pages = presentationPages(
-        classification.slidesMin,
-        classification.slidesMax,
-      );
-      const embedded = estimateEmbeddedImages(classification.images);
-      return {
-        kind: "presentation",
-        pages,
-        images: embedded.images,
-        estimatedSeconds:
-          pages * PRESENTATION_SECONDS_PER_PAGE + embedded.seconds,
-        estimatedCredits:
-          PRESENTATION_BASE_CREDITS +
-          pages * PRESENTATION_CREDITS_PER_PAGE +
-          embedded.credits,
-      };
-    }
-    default: {
-      const fixed = FIXED_ESTIMATES[classification.kind];
-      const embedded = estimateEmbeddedImages(classification.images);
-      return {
-        kind: classification.kind,
-        pages: null,
-        images: embedded.images,
-        estimatedSeconds: fixed.seconds + embedded.seconds,
-        estimatedCredits: fixed.credits + embedded.credits,
-      };
-    }
+        DEFAULT_IMAGE_COUNT,
+    };
   }
+  return {
+    kind: classification.kind,
+    pages:
+      classification.kind === "presentation"
+        ? presentationPages(classification.slidesMin, classification.slidesMax)
+        : null,
+    images: boundedCount(classification.images, 0, MAX_ESTIMATE_IMAGES) ?? 0,
+  };
 }
 
 function parseRunEstimateClassification(
@@ -312,7 +284,10 @@ export const estimateLaunchedRun$ = command(
           return;
         }
         const [run] = await get(db$)
-          .select({ modelProvider: activeAgentRuns.modelProvider })
+          .select({
+            modelProvider: activeAgentRuns.modelProvider,
+            selectedImageModel: activeAgentRuns.selectedImageModel,
+          })
           .from(activeAgentRuns)
           .where(eq(activeAgentRuns.runId, args.runId))
           .limit(1);
@@ -334,21 +309,47 @@ export const estimateLaunchedRun$ = command(
           signal,
         );
         signal.throwIfAborted();
-        const estimate = classification
-          ? computeRunEstimate(classification)
-          : null;
-        if (!estimate) {
+        if (!classification || classification.kind === "none") {
           return;
         }
-        await set(writeDb$)
+        const workload = estimateWorkload(classification);
+        const creditsPerImage =
+          workload.images > 0
+            ? estimateImageUnitCredits(
+                await get(imagePricing$),
+                isImageModelId(run.selectedImageModel)
+                  ? run.selectedImageModel
+                  : DEFAULT_IMAGE_MODEL,
+                classification,
+              )
+            : 0;
+        signal.throwIfAborted();
+        const db = set(writeDb$);
+        const [published] = await db
+          .select()
+          .from(runEstimateParameters)
+          .where(
+            and(
+              eq(runEstimateParameters.baseline, RUN_ESTIMATE_BASELINE),
+              eq(runEstimateParameters.kind, workload.kind),
+            ),
+          )
+          .orderBy(desc(runEstimateParameters.asOf))
+          .limit(1);
+        signal.throwIfAborted();
+        const rates = published ?? INITIAL_RUN_ESTIMATE_RATES[workload.kind];
+        await db
           .insert(runEstimates)
           .values({
             runId: args.runId,
             orgId: args.orgId,
             userId: args.userId,
             chatThreadId: args.threadId,
-            paramsVersion: RUN_ESTIMATE_PARAMS_VERSION,
-            ...estimate,
+            paramsVersion: published
+              ? `${RUN_ESTIMATE_BASELINE}/${published.asOf}`
+              : RUN_ESTIMATE_BASELINE,
+            ...workload,
+            ...predictRunEstimate(workload, rates, creditsPerImage),
           })
           .onConflictDoNothing({ target: runEstimates.runId });
       })(),

@@ -1,4 +1,5 @@
 import type { ChatThreadRunEstimate } from "@okouai/api-contracts/contracts/chat-threads";
+import { runEstimateMinuteRange } from "@okouai/core/run-estimate";
 import {
   Button,
   ElapsedTime,
@@ -28,12 +29,11 @@ export function RunEstimateChip({
   const { t } = useTranslation();
   // Keep half minutes for images. The display band does not change the stored
   // prediction or the threshold for a long-running task.
-  const minutes = estimate.estimatedSeconds / 60;
-  const center = estimate.kind === "image" ? minutes : Math.ceil(minutes);
+  const { low, high } = runEstimateMinuteRange(estimate);
   const range =
-    center === 1
-      ? `≤${numberFormat.format(2)}`
-      : `${numberFormat.format(center - 1)}–${numberFormat.format(center + 1)}`;
+    low === 0
+      ? `≤${numberFormat.format(high)}`
+      : `${numberFormat.format(low)}–${numberFormat.format(high)}`;
   const duration = t(
     ($) => {
       return $.chat.run.estimate.minutes;

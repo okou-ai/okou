@@ -1,4 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { chatThreadEstimatesContract } from "@okouai/api-contracts/contracts/chat-threads";
+import { cronRunEstimatesContract } from "@okouai/api-contracts/contracts/cron";
+import { imageModelContextPart } from "@okouai/api-contracts/contracts/image-model-context";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http } from "msw";
 import { describe, expect, it } from "vitest";
@@ -6,8 +9,11 @@ import { describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
-import { mockOptionalEnv } from "../../../lib/env";
+import { env, mockOptionalEnv } from "../../../lib/env";
+import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
+import { flushWaitUntilForTest } from "../../context/wait-until";
+import { cronRunEstimatesRoutes } from "../cron-run-estimates";
 import { chatThreadEstimatesRoutes } from "../chat-threads-estimates";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
@@ -123,7 +129,7 @@ describe("chat thread run estimates", () => {
             pages: 12,
             images: 1,
             estimatedSeconds: 540,
-            estimatedCredits: 204,
+            estimatedCredits: 157,
           },
         ],
       });
@@ -136,20 +142,59 @@ describe("chat thread run estimates", () => {
   it.each([
     {
       classification: { kind: "image", count: 3 },
+      imageModel: "google/nano-banana-2-lite",
       prompt: "Draw three watercolor foxes",
       images: 3,
       estimatedSeconds: 450,
-      estimatedCredits: 315,
+      estimatedCredits: 141,
+    },
+    {
+      classification: { kind: "image", count: 3 },
+      imageModel: "fal-ai/nano-banana-2",
+      prompt: "Draw three watercolor foxes",
+      images: 3,
+      estimatedSeconds: 450,
+      estimatedCredits: 255,
     },
     {
       classification: { kind: "image" },
+      imageModel: "gpt-image-2",
       prompt: "Draw a watercolor fox",
       images: 1,
       estimatedSeconds: 150,
-      estimatedCredits: 115,
+      estimatedCredits: 68,
+    },
+    {
+      classification: {
+        kind: "image",
+        imageSize: "1536x1024",
+        imageQuality: "high",
+      },
+      imageModel: "gpt-image-2",
+      prompt: "Draw a watercolor fox in high quality at 1536x1024",
+      images: 1,
+      estimatedSeconds: 150,
+      estimatedCredits: 416,
+    },
+    {
+      classification: { kind: "image" },
+      imageModel: "gpt-image-2.5-flare",
+      prompt: "Draw a lighthouse",
+      images: 1,
+      estimatedSeconds: 150,
+      estimatedCredits: 22,
+    },
+    {
+      classification: { kind: "image", imageSize: "1536x1024" },
+      imageModel: "fal-ai/flux-2-pro",
+      prompt: "Draw a lighthouse at 1536x1024",
+      images: 1,
+      estimatedSeconds: 150,
+      estimatedCredits: 60,
     },
     {
       classification: { kind: "website" },
+      imageModel: "gpt-image-2",
       prompt: "Create a portfolio website",
       images: 0,
       estimatedSeconds: 480,
@@ -157,31 +202,35 @@ describe("chat thread run estimates", () => {
     },
     {
       classification: { kind: "website", images: 3 },
+      imageModel: "google/gemini-nano-banana-3",
       prompt: "Create a portfolio website and generate three images",
       images: 3,
       estimatedSeconds: 540,
-      estimatedCredits: 420,
+      estimatedCredits: 246,
     },
     {
       classification: { kind: "document", images: 1 },
+      imageModel: "google/nano-banana-2-lite",
       prompt: "Write a handbook and generate one cover image",
       images: 1,
       estimatedSeconds: 360,
-      estimatedCredits: 200,
+      estimatedCredits: 142,
     },
     {
       classification: { kind: "report", images: 2 },
+      imageModel: "ideogram/v4",
       prompt:
         "Research solar panels and generate two illustrations for the report",
       images: 2,
       estimatedSeconds: 480,
-      estimatedCredits: 310,
+      estimatedCredits: 140,
     },
-  ])(
-    "chat-threads-estimates-003 estimates time and credits for $prompt",
+  ] as const)(
+    "chat-threads-estimates-003 estimates time and credits with $imageModel for $prompt",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async ({
       classification,
+      imageModel,
       prompt,
       images,
       estimatedSeconds,
@@ -201,6 +250,13 @@ describe("chat thread run estimates", () => {
       const run = await fixture.sendChatRun(actor, {
         prompt,
         model: null,
+        userMessage: {
+          version: 1,
+          parts: [
+            { type: "text", text: prompt },
+            imageModelContextPart(imageModel),
+          ],
+        },
       });
 
       const read = await accept(
@@ -279,6 +335,147 @@ describe("chat thread run estimates", () => {
         [200],
       );
       expect(read.body).toStrictEqual({ runs: [] });
+    },
+  );
+
+  it.each([
+    { scenario: "uses an unmodified run", steer: false, samples: 1 },
+    { scenario: "excludes a steered run", steer: true, samples: 0 },
+  ])(
+    "chat-threads-estimates-005 pairs completed usage once and $scenario for calibration",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async ({ steer, samples }) => {
+      // Both scheduled operators scan eligible estimates across workspaces.
+      const cron = (
+        await setupApp({
+          context,
+          routes: cronRunEstimatesRoutes,
+          isolatePg: true,
+        })
+      )(cronRunEstimatesContract);
+      const headers = { authorization: `Bearer ${env("CRON_SECRET")}` };
+      const invalid = { headers: { authorization: "Bearer wrong" } };
+      await accept(cron.reconcile(invalid), [401]);
+      await accept(cron.calibrate(invalid), [401]);
+
+      const day = 24 * 60 * 60 * 1000;
+      const midnight = (Math.floor(now() / day) + 1) * day;
+      mockNow(midnight - 60_000);
+      mockClassifier({ kind: "website", images: 3 });
+      const actor = await autoActor();
+      if (!actor.orgId) {
+        throw new Error("Expected the actor's workspace");
+      }
+      await updateFeatureSwitchesForUser(
+        context,
+        { userId: actor.userId, orgId: actor.orgId, orgRole: actor.orgRole },
+        { [FeatureSwitchKey.RunEstimate]: true },
+      );
+      const run = await fixture.sendChatRun(actor, {
+        prompt: "Build a portfolio site and generate three images",
+        model: null,
+      });
+      const initial = await accept(
+        readEstimates(actor, run.threadId, [run.runId]),
+        [200],
+      );
+      expect(initial.body.runs).toMatchObject([
+        { estimatedSeconds: 540, estimatedCredits: 279 },
+      ]);
+      const { execution, sandboxHeaders } = await fixture.runExecution(
+        run.runId,
+      );
+      if (steer) {
+        const eventId = randomUUID();
+        await fixture.chat.requestSendEvent(
+          actor,
+          {
+            threadId: run.threadId,
+            prompt: "Also add a blog",
+            clientEventId: eventId,
+          },
+          [201],
+        );
+        await flushWaitUntilForTest();
+        const next = await fixture.api.nextSteerableInput(
+          execution.sandboxToken,
+          run.runId,
+        );
+        expect(next.input?.eventId).toBe(eventId);
+        await fixture.api.declareSteeredInput(
+          execution.sandboxToken,
+          run.runId,
+          eventId,
+        );
+      }
+      await fixture.webhooks.requestAgentUsageEvent(
+        {
+          runId: run.runId,
+          events: [
+            {
+              idempotencyKey: randomUUID(),
+              kind: "model",
+              provider: "gpt-6-astra",
+              category: "tokens.output",
+              quantity: 10_000,
+            },
+            {
+              idempotencyKey: randomUUID(),
+              kind: "image",
+              provider: "google/nano-banana-2-lite",
+              category: "output_image",
+              quantity: 2,
+            },
+          ],
+        },
+        sandboxHeaders,
+        [200],
+      );
+      expect(
+        (await accept(cron.reconcile({ headers }), [200])).body.reconciled,
+      ).toBe(0);
+      mockNow(midnight);
+      await fixture.completeChatRunOk(run.runId, sandboxHeaders, {
+        cliAgentType: "pi",
+        cliAgentSessionId: execution.piSessionId,
+      });
+      await flushWaitUntilForTest();
+      expect(
+        (await accept(cron.reconcile({ headers }), [200])).body.reconciled,
+      ).toBe(1);
+      expect(
+        (await accept(cron.reconcile({ headers }), [200])).body.reconciled,
+      ).toBe(0);
+
+      // The first instant of the oldest complete UTC day is still in scope.
+      mockNow(midnight + 28 * day + 17 * 60_000);
+      expect(
+        (await accept(cron.calibrate({ headers }), [200])).body,
+      ).toStrictEqual({
+        success: true,
+        samples,
+        updatedKinds: [],
+        deletedOutcomes: 0,
+      });
+
+      // Even excluded runs expire, and a retry must not delete a second time.
+      mockNow(now() + day);
+      expect(
+        (await accept(cron.calibrate({ headers }), [200])).body,
+      ).toStrictEqual({
+        success: true,
+        samples: 0,
+        updatedKinds: [],
+        deletedOutcomes: 1,
+      });
+      expect(
+        (await accept(cron.calibrate({ headers }), [200])).body.deletedOutcomes,
+      ).toBe(0);
+      const after = await accept(
+        readEstimates(actor, run.threadId, [run.runId]),
+        [200],
+      );
+      expect(after.body).toStrictEqual(initial.body);
     },
   );
 });
