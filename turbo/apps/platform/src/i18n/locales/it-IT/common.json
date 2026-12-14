@@ -2116,6 +2116,7 @@
       "file": "[File: {{filename}}]",
       "pauseVoice": "Metti in pausa il messaggio vocale",
       "playVoice": "Riproduci messaggio vocale",
+      "retrySend": "Riprova a inviare il messaggio",
       "retryVoice": "Riprova la riproduzione",
       "template": "[Modello: {{title}}]",
       "voice": "Messaggio vocale"

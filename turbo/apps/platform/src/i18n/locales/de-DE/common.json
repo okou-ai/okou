@@ -2083,6 +2083,7 @@
       "file": "[Datei: {{filename}}]",
       "pauseVoice": "Sprachnachricht pausieren",
       "playVoice": "Sprachnachricht abspielen",
+      "retrySend": "Nachricht erneut senden",
       "retryVoice": "Wiedergabe erneut versuchen",
       "template": "[Vorlage: {{title}}]",
       "voice": "Sprachnachricht"

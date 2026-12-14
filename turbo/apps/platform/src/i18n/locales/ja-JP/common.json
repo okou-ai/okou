@@ -2064,6 +2064,7 @@
       "file": "[ファイル: {{filename}}]",
       "pauseVoice": "音声メッセージを一時停止",
       "playVoice": "音声メッセージを再生",
+      "retrySend": "メッセージの送信を再試行",
       "retryVoice": "音声の再生を再試行",
       "template": "[テンプレート: {{title}}]",
       "voice": "音声メッセージ"

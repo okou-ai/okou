@@ -2064,6 +2064,7 @@
       "file": "[文件：{{filename}}]",
       "pauseVoice": "暂停语音消息",
       "playVoice": "播放语音消息",
+      "retrySend": "重新发送消息",
       "retryVoice": "重试语音播放",
       "template": "[模板：{{title}}]",
       "voice": "语音消息"

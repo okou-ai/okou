@@ -2064,6 +2064,7 @@
       "file": "[File: {{filename}}]",
       "pauseVoice": "Jeda pesan suara",
       "playVoice": "Putar pesan suara",
+      "retrySend": "Coba kirim ulang pesan",
       "retryVoice": "Coba putar kembali",
       "template": "[Template: {{title}}]",
       "voice": "Pesan suara"
