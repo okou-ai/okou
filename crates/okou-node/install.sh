@@ -99,6 +99,11 @@ case "$OS_RAW" in
     ;;
 esac
 
+AUTO_UPDATE=0
+if [ -z "$VERSION" ] && [ -z "$BASE_URL" ] && [ -z "${OKOU_NODE_MANIFEST_URL:-}" ]; then
+  AUTO_UPDATE=1
+fi
+
 if [ -z "$VERSION" ]; then
   manifest_body=$(curl -fsSL --retry 3 "$MANIFEST_URL") || {
     echo "install.sh: failed to fetch release manifest from ${MANIFEST_URL}" >&2
@@ -181,6 +186,11 @@ fi
 mkdir -p "$INSTALL_DIR"
 chmod 755 "${TMP_DIR}/${ASSET}"
 mv -f "${TMP_DIR}/${ASSET}" "${INSTALL_DIR}/okou-node"
+if [ "$AUTO_UPDATE" = 1 ]; then
+  touch "${INSTALL_DIR}/.okou-node-auto-update"
+else
+  rm -f "${INSTALL_DIR}/.okou-node-auto-update"
+fi
 
 # Existing services and scripts may still start the previous executable path.
 if [ -f "${INSTALL_DIR}/okou-gateway" ]; then

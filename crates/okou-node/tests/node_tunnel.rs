@@ -1950,3 +1950,96 @@ async fn upgrade_endpoints_reject_invalid_requests_and_support_chunked_exec() {
     assert_eq!(tunnel_stdout, b"tunnel-ok");
     assert_eq!(tunnel_exit.code, Some(0));
 }
+
+/// Exercise a real worker process per generation, reusing one authenticated
+/// connection for every new command while other streams are backpressured.
+#[tokio::test]
+async fn live_updates_preserve_exec_download_and_forward() {
+    use okou_node::node::worker::Worker;
+    let exe = std::path::Path::new(env!("CARGO_BIN_EXE_okou-node"));
+    let version = env!("CARGO_PKG_VERSION");
+    let node = start_node().await;
+    let auth = ticket(&["svc:exec", "svc:fs", "tcp"]);
+    let mut commands = Client::connect(node.port).await;
+    commands.hello(&auth, "cli").await;
+    let mut file = Client::connect(node.port).await;
+    file.hello(&auth, "cli").await;
+    let mut forward = Client::connect(node.port).await;
+    forward.hello(&auth, "cli").await;
+    let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    assert_eq!(
+        forward
+            .open(&format!("tcp://{}", target.local_addr().unwrap()))
+            .await,
+        Control::Opened
+    );
+    let (mut socket, _) = target.accept().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("large");
+    let data = vec![0xab; 4 * 1024 * 1024];
+    std::fs::write(&path, &data).unwrap();
+    node.ctx
+        .set_worker(Some(Worker::start(exe, version).await.unwrap()));
+    let mut long = Client::connect(node.port).await;
+    long.hello(&auth, "cli").await;
+    let pending = start_exec(
+        &mut long,
+        &auth,
+        json!({"script":"read line; echo done:$line"}),
+    )
+    .await;
+    assert_eq!(file.open("svc:fs").await, Control::Opened);
+    file.stream()
+        .write_all(
+            format!(
+                "GET /v1/fs/read?path={} HTTP/1.1\r\nAuthorization: Bearer {auth}\r\n\r\n",
+                path.display()
+            )
+            .as_bytes(),
+        )
+        .await
+        .unwrap();
+    let mut bytes = file.read().await;
+    let mut parents = std::collections::HashSet::new();
+    for n in 1..=3 {
+        node.ctx
+            .set_worker(Some(Worker::start(exe, version).await.unwrap()));
+        let rest = start_exec(&mut commands, &auth, json!({"script":"echo $PPID"})).await;
+        let messages = read_exec_messages(&mut commands, rest).await;
+        let stdout: Vec<_> = messages
+            .into_iter()
+            .filter(|(tag, _)| *tag == exec_codec::STDOUT)
+            .flat_map(|(_, data)| data)
+            .collect();
+        let pid = String::from_utf8(stdout)
+            .unwrap()
+            .trim()
+            .parse::<u32>()
+            .unwrap();
+        assert_ne!(pid, std::process::id());
+        assert!(parents.insert(pid));
+        socket.write_all(&[n]).await.unwrap();
+        assert_eq!(forward.read().await, [n]);
+    }
+    assert!(Worker::start(exe, "0.0.0").await.is_err());
+    long.stream()
+        .write_all(&exec_codec::encode(exec_codec::STDIN, b"ok\n"))
+        .await
+        .unwrap();
+    let result = read_exec_messages(&mut long, pending).await;
+    assert!(
+        result
+            .iter()
+            .any(|(t, p)| *t == exec_codec::STDOUT && p == b"done:ok\n")
+    );
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        file.stream().read_to_end(&mut bytes),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let (_, body) = bytes.split_at(bytes.windows(4).position(|b| b == b"\r\n\r\n").unwrap() + 4);
+    assert_eq!(body.len(), data.len());
+    assert!(body == data);
+}

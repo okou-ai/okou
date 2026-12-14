@@ -39,6 +39,10 @@ final class FakeNodeProcess: NodeProcessHandle, @unchecked Sendable {
     onOutputLine(Data(#"{"type":"ready","port":\#(port),"protocol":{"min":2,"max":2}}"#.utf8))
   }
 
+  func updateReady() {
+    onOutputLine(Data(#"{"type":"updateReady"}"#.utf8))
+  }
+
   func crash() {
     onExit()
   }
@@ -90,6 +94,23 @@ final class NodeProcessManagerTests: XCTestCase {
       try? await Task.sleep(for: .milliseconds(10))
       waited += .milliseconds(10)
     }
+  }
+
+  func testBackgroundUpdateWaitsForNodeBeforeStopping() async throws {
+    let recorder = NodeLaunchRecorder()
+    let manager = makeManager(recorder)
+    _ = await manager.start()
+    let node = try XCTUnwrap(recorder.processes.first)
+    let update = Task {
+      await manager.waitForUpdateWindow()
+      await manager.stop()
+    }
+    await waitUntil { node.messageTypes.contains("prepareUpdate") }
+    XCTAssertEqual(node.messageTypes.last, "prepareUpdate")
+    XCTAssertFalse(node.didCloseInput)
+    node.updateReady()
+    await update.value
+    XCTAssertTrue(node.didCloseInput)
   }
 
   func testControlMessageEncodingMatchesNodeContract() throws {

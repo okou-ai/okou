@@ -18,6 +18,7 @@ public enum NodeControlMessage: Sendable, Equatable {
   case configure(
     hostId: String?, workspaces: [String: String], permissions: JSONValue)
   case pipeWake(JSONValue)
+  case prepareUpdate
   case agentAccessRevoked
   case accessRevoked
   case goaway(reason: String)
@@ -40,6 +41,8 @@ public enum NodeControlMessage: Sendable, Equatable {
       ])
     case .pipeWake(let payload):
       value = .object(["type": .string("pipeWake"), "payload": payload])
+    case .prepareUpdate:
+      value = .object(["type": .string("prepareUpdate")])
     case .agentAccessRevoked:
       value = .object(["type": .string("agentAccessRevoked")])
     case .accessRevoked:
@@ -121,6 +124,7 @@ public actor NodeProcessManager {
   public let isAvailable: Bool
   private let launcher: NodeLauncher?
   private let restartPolicy: NodeRestartPolicy
+  private var updateWaiter: CheckedContinuation<Void, Never>?
   private var wanted = false
   private var process: (any NodeProcessHandle)?
   private var processGeneration = 0
@@ -185,8 +189,20 @@ public actor NodeProcessManager {
     return endpoint
   }
 
+  /// The bundled node keeps serving until it can atomically close admission.
+  public func waitForUpdateWindow() async {
+    guard wanted, process != nil, updateWaiter == nil, send(.prepareUpdate) else { return }
+    await withCheckedContinuation { updateWaiter = $0 }
+  }
+
+  private func finishUpdateWait() {
+    updateWaiter?.resume()
+    updateWaiter = nil
+  }
+
   /// Sends GOAWAY, closes stdin, and waits for the node to drain and exit.
   public func stop() async {
+    finishUpdateWait()
     wanted = false
     restartTask?.cancel()
     restartTask = nil
@@ -270,7 +286,14 @@ public actor NodeProcessManager {
   }
 
   private func handleOutput(_ line: Data, generation: Int) {
-    guard generation == processGeneration, wanted, endpoint == nil,
+    guard generation == processGeneration, wanted else { return }
+    if updateWaiter != nil, let value = try? JSONDecoder().decode(JSONValue.self, from: line),
+      value["type"].string == "updateReady"
+    {
+      finishUpdateWait()
+      return
+    }
+    guard endpoint == nil,
       let port = NodeControlMessage.readyPort(line)
     else { return }
     endpoint = NodeEndpoint(port: port)
@@ -279,6 +302,7 @@ public actor NodeProcessManager {
 
   private func handleExit(generation: Int) {
     guard generation == processGeneration, process != nil else { return }
+    finishUpdateWait()
     process = nil
     let hadEndpoint = endpoint != nil
     endpoint = nil

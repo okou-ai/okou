@@ -10,3 +10,4 @@ pub mod pipe_host;
 
 pub mod runtime;
 pub mod service;
+pub mod update;

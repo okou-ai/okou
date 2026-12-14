@@ -151,7 +151,7 @@ fn meta(ctx: &NodeContext) -> Response {
         "kind": ctx.kind.as_str(),
         "os": std::env::consts::OS,
         "arch": std::env::consts::ARCH,
-        "versions": { "node": ctx.node_version, "desktop": ctx.desktop_version },
+        "versions": { "node": ctx.node_version(), "desktop": ctx.desktop_version },
         "services": ctx.services(),
         "permissions": state.permissions,
         "workspaces": state.workspaces,

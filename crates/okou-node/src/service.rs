@@ -29,6 +29,7 @@ pub fn render_systemd_unit(opts: &InstallOptions) -> io::Result<String> {
         exec_parts.push("--name".to_string());
         exec_parts.push(systemd_quote(name));
     }
+    exec_parts.push("--service".to_owned());
     let exec_start = exec_parts.join(" ");
     Ok(format!(
         "[Unit]\n\
@@ -60,6 +61,7 @@ pub fn render_launchd_plist(
         args.push("--name".to_string());
         args.push(name.clone());
     }
+    args.push("--service".to_owned());
     let arg_xml: String = args
         .iter()
         .map(|arg| format!("    <string>{}</string>\n", xml_escape(arg)))

@@ -629,11 +629,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   }
   private func installPendingUpdateWhenIdle() {
     guard !terminating, !updateInstalling, !model.busy,
-      model.compatibility.required || !model.runtime.shouldDeferUpdate, let install = pendingUpdate
+      let install = pendingUpdate
     else { return }
     pendingUpdate = nil
-    updateInstalling = true
     Task {
+      if !model.compatibility.required { await model.waitForUpdateWindow() }
+      guard !terminating else { return }
+      updateInstalling = true
       if model.compatibility.required {
         await model.drainForUpgrade()
         model.upgradePhase = .installing
