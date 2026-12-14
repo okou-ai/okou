@@ -36,8 +36,9 @@ import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import { settle } from "../utils";
 import {
-  activeConcurrencySubscriptionPredicate,
+  findActiveConcurrencySubscriptionRow,
   type ActiveConcurrencySubscription,
+  findConcurrencySubscriptionItem,
   isConcurrencyPriceId,
 } from "./org-concurrency-entitlements.service";
 import { completeBillingOperationInvoice } from "./billing-operation-invoice.service";
@@ -175,29 +176,14 @@ const findActiveConcurrencySubscription$ = command(
     args: ConcurrencySubscriptionArgs,
     signal: AbortSignal,
   ): Promise<ActiveConcurrencySubscription | null> => {
-    const db = set(writeDb$);
-    const [subscription] = await db
-      .select({
-        id: orgConcurrencySubscriptions.stripeSubscriptionId,
-        quantity: orgConcurrencySubscriptions.slots,
-        currentPeriodEnd: orgConcurrencySubscriptions.currentPeriodEnd,
-        cancelAtPeriodEnd: orgConcurrencySubscriptions.cancelAtPeriodEnd,
-        scheduledQuantity: orgConcurrencySubscriptions.scheduledSlots,
-        scheduledChangeAt: orgConcurrencySubscriptions.scheduledChangeAt,
-      })
-      .from(orgConcurrencySubscriptions)
-      .where(
-        and(
-          activeConcurrencySubscriptionPredicate(args.orgId, nowDate()),
-          eq(
-            orgConcurrencySubscriptions.stripeSubscriptionId,
-            args.subscriptionId,
-          ),
-        ),
-      )
-      .limit(1);
+    const subscription = await findActiveConcurrencySubscriptionRow(
+      set(writeDb$),
+      args.orgId,
+      args.subscriptionId,
+      nowDate(),
+    );
     signal.throwIfAborted();
-    return subscription && subscription.quantity > 0 ? subscription : null;
+    return subscription;
   },
 );
 
@@ -215,14 +201,19 @@ function concurrencySubscriptionItem(
   return { id: item.id, priceId: item.price.id, quantity: item.quantity };
 }
 
-function requiredConcurrencySubscriptionItem(
-  items: readonly StripeSubscriptionItem[],
-): NonNullable<ReturnType<typeof concurrencySubscriptionItem>> {
-  const item = concurrencySubscriptionItem(items);
-  if (!item) {
+function requiredConcurrencyItems(items: readonly StripeSubscriptionItem[]) {
+  const stripeItem = concurrencyPriceItem(items);
+  if (!stripeItem || !stripeItem.quantity) {
     throw new Error("Concurrency subscription has no active concurrency item");
   }
-  return item;
+  return {
+    stripeItem,
+    item: {
+      id: stripeItem.id,
+      priceId: stripeItem.price.id,
+      quantity: stripeItem.quantity,
+    },
+  };
 }
 
 function subscriptionHasUnrelatedConcurrencyItems(
@@ -233,13 +224,7 @@ function subscriptionHasUnrelatedConcurrencyItems(
   });
 }
 
-function concurrencyPriceItem(
-  items: readonly StripeSubscriptionItem[],
-): StripeSubscriptionItem | undefined {
-  return items.find((candidate) => {
-    return isConcurrencyPriceId(candidate.price.id);
-  });
-}
+const concurrencyPriceItem = findConcurrencySubscriptionItem;
 
 type ConcurrencyScheduleOwner = "plan" | "shared" | null;
 
@@ -483,6 +468,55 @@ function concurrencyScheduleMergeParams(args: {
   };
 }
 
+function splitConcurrencyScheduleMergeParams(args: {
+  readonly schedule: StripeSubscriptionSchedule;
+  readonly boundaryAt: number;
+  readonly allowBoundaryAtFinalEnd: boolean;
+  readonly prorationBehavior: "always_invoice" | "none";
+  readonly beforeItems: (
+    phase: StripeSchedulePhase,
+  ) => StripeSchedulePhaseItemParam[];
+  readonly afterItems: (
+    phase: StripeSchedulePhase,
+  ) => StripeSchedulePhaseItemParam[];
+}): NonNullable<StripeInvoiceCreatePreviewParams["schedule_details"]> {
+  const phases = currentAndFutureSchedulePhases(args.schedule);
+  const firstPhase = phases[0];
+  const finalPhase = phases[phases.length - 1];
+  if (
+    !firstPhase ||
+    !finalPhase ||
+    args.boundaryAt <= firstPhase.start_date ||
+    (args.allowBoundaryAtFinalEnd
+      ? args.boundaryAt > finalPhase.end_date
+      : args.boundaryAt >= finalPhase.end_date)
+  ) {
+    throw new Error("Stripe subscription schedule cannot be safely updated");
+  }
+  return {
+    end_behavior: scheduleEndBehavior(args.schedule),
+    proration_behavior: args.prorationBehavior,
+    phases: phases.flatMap((phase) => {
+      if (phase.end_date <= args.boundaryAt) {
+        return [schedulePhaseParams(phase, { items: args.beforeItems(phase) })];
+      }
+      if (phase.start_date >= args.boundaryAt) {
+        return [schedulePhaseParams(phase, { items: args.afterItems(phase) })];
+      }
+      return [
+        schedulePhaseParams(phase, {
+          items: args.beforeItems(phase),
+          period: { start: phase.start_date, end: args.boundaryAt },
+        }),
+        schedulePhaseParams(phase, {
+          items: args.afterItems(phase),
+          period: { start: args.boundaryAt, end: phase.end_date },
+        }),
+      ];
+    }),
+  };
+}
+
 function planEndingConcurrencyScheduleMergeParams(args: {
   readonly subscription: StripeSubscription;
   readonly schedule: StripeSubscriptionSchedule;
@@ -491,53 +525,22 @@ function planEndingConcurrencyScheduleMergeParams(args: {
   readonly endsAt: number;
   readonly prorationBehavior: "always_invoice" | "none";
 }): NonNullable<StripeInvoiceCreatePreviewParams["schedule_details"]> {
-  const phases = currentAndFutureSchedulePhases(args.schedule);
-  const firstPhase = phases[0];
-  const finalPhase = phases[phases.length - 1];
-  if (
-    !firstPhase ||
-    !finalPhase ||
-    args.endsAt <= firstPhase.start_date ||
-    args.endsAt > finalPhase.end_date
-  ) {
-    throw new Error("Stripe subscription schedule cannot be safely updated");
-  }
-  return {
-    end_behavior: scheduleEndBehavior(args.schedule),
-    proration_behavior: args.prorationBehavior,
-    phases: phases.flatMap((phase) => {
-      const activeItems = concurrencySchedulePhaseItems(
+  return splitConcurrencyScheduleMergeParams({
+    schedule: args.schedule,
+    boundaryAt: args.endsAt,
+    allowBoundaryAtFinalEnd: true,
+    prorationBehavior: args.prorationBehavior,
+    beforeItems: (phase) => {
+      return concurrencySchedulePhaseItems(
         phase,
         args.priceId,
         args.targetQuantity,
       );
-      if (phase.end_date <= args.endsAt) {
-        return [
-          schedulePhaseParams(phase, {
-            items: activeItems,
-          }),
-        ];
-      }
-      const endedItems = concurrencySchedulePhaseItems(phase, args.priceId, 0);
-      if (phase.start_date >= args.endsAt) {
-        return [
-          schedulePhaseParams(phase, {
-            items: endedItems,
-          }),
-        ];
-      }
-      return [
-        schedulePhaseParams(phase, {
-          items: activeItems,
-          period: { start: phase.start_date, end: args.endsAt },
-        }),
-        schedulePhaseParams(phase, {
-          items: endedItems,
-          period: { start: args.endsAt, end: phase.end_date },
-        }),
-      ];
-    }),
-  };
+    },
+    afterItems: (phase) => {
+      return concurrencySchedulePhaseItems(phase, args.priceId, 0);
+    },
+  });
 }
 
 function deferredConcurrencyScheduleMergeParams(args: {
@@ -547,58 +550,20 @@ function deferredConcurrencyScheduleMergeParams(args: {
   readonly targetQuantity: number;
   readonly effectiveAt: number;
 }): NonNullable<StripeInvoiceCreatePreviewParams["schedule_details"]> {
-  const phases = currentAndFutureSchedulePhases(args.schedule);
-  const firstPhase = phases[0];
-  const finalPhase = phases[phases.length - 1];
-  if (
-    !firstPhase ||
-    !finalPhase ||
-    args.effectiveAt <= firstPhase.start_date ||
-    args.effectiveAt >= finalPhase.end_date
-  ) {
-    throw new Error("Stripe subscription schedule cannot be safely updated");
-  }
-  return {
-    end_behavior: scheduleEndBehavior(args.schedule),
-    proration_behavior: "none",
-    phases: phases.flatMap((phase) => {
-      if (phase.end_date <= args.effectiveAt) {
-        return [
-          schedulePhaseParams(phase, {
-            items: schedulePhaseItems(phase),
-          }),
-        ];
-      }
-      const updatedItems = concurrencySchedulePhaseItems(
+  return splitConcurrencyScheduleMergeParams({
+    schedule: args.schedule,
+    boundaryAt: args.effectiveAt,
+    allowBoundaryAtFinalEnd: false,
+    prorationBehavior: "none",
+    beforeItems: schedulePhaseItems,
+    afterItems: (phase) => {
+      return concurrencySchedulePhaseItems(
         phase,
         args.priceId,
         args.targetQuantity,
       );
-      if (phase.start_date >= args.effectiveAt) {
-        return [
-          schedulePhaseParams(phase, {
-            items: updatedItems,
-          }),
-        ];
-      }
-      return [
-        schedulePhaseParams(phase, {
-          items: schedulePhaseItems(phase),
-          period: {
-            start: phase.start_date,
-            end: args.effectiveAt,
-          },
-        }),
-        schedulePhaseParams(phase, {
-          items: updatedItems,
-          period: {
-            start: args.effectiveAt,
-            end: phase.end_date,
-          },
-        }),
-      ];
-    }),
-  };
+    },
+  });
 }
 
 function concurrencyItemPeriod(item: StripeSubscriptionItem): {
@@ -1036,40 +1001,98 @@ export const addStripeConcurrencySubscriptionItem$ = command(
       signal.throwIfAborted();
     }
 
-    if (args.paymentMethod) {
-      await setStripeSubscriptionPaymentMethod(
-        stripe,
-        subscription.id,
-        args.paymentMethod,
-        signal,
-      );
-    }
-
-    const updatedSubscription = await stripe.subscriptions.update(
-      subscription.id,
+    return await updateStripeConcurrencySubscriptionWithInvoice(
+      stripe,
       {
-        ...concurrencyPurchaseDetails(
+        subscriptionId: subscription.id,
+        targetQuantity: args.quantity,
+        paymentMethod: args.paymentMethod,
+        updateParams: concurrencyPurchaseDetails(
           currentItem,
           args.priceId,
           args.quantity,
           args.quote,
         ),
-        payment_behavior: "pending_if_incomplete",
-        proration_behavior: "always_invoice",
-        expand: ["latest_invoice"],
       },
+      signal,
     );
+  },
+);
+
+async function updateStripeConcurrencySubscriptionWithInvoice(
+  stripe: StripeClient,
+  args: {
+    readonly subscriptionId: string;
+    readonly targetQuantity: number;
+    readonly paymentMethod?: BillingPurchasePaymentMethod;
+    readonly updateParams: Parameters<
+      StripeClient["subscriptions"]["update"]
+    >[1];
+  },
+  signal: AbortSignal,
+): Promise<{
+  readonly ok: true;
+  readonly response: ConcurrencySubscriptionChangeResponse;
+  readonly subscription: StripeSubscription;
+}> {
+  if (args.paymentMethod) {
+    await setStripeSubscriptionPaymentMethod(
+      stripe,
+      args.subscriptionId,
+      args.paymentMethod,
+      signal,
+    );
+  }
+  const updatedSubscription = await stripe.subscriptions.update(
+    args.subscriptionId,
+    {
+      ...args.updateParams,
+      payment_behavior: "pending_if_incomplete",
+      proration_behavior: "always_invoice",
+      expand: ["latest_invoice"],
+    },
+  );
+  signal.throwIfAborted();
+  return {
+    ok: true,
+    response: await appliedConcurrencyChangeResponse(
+      stripe,
+      updatedSubscription,
+      args.targetQuantity,
+      signal,
+    ),
+    subscription: updatedSubscription,
+  };
+}
+
+const writeLocalConcurrencySchedule$ = command(
+  async (
+    { set },
+    args: ConcurrencySubscriptionArgs & {
+      readonly fields: {
+        readonly cancelAtPeriodEnd?: boolean;
+        readonly scheduledSlots: number | null;
+        readonly scheduledChangeAt: Date | null;
+      };
+    },
+    signal: AbortSignal,
+  ): Promise<void> => {
+    await set(writeDb$)
+      .update(orgConcurrencySubscriptions)
+      .set({
+        ...args.fields,
+        updatedAt: concurrencySubscriptionUpdatedAt(nowDate()),
+      })
+      .where(
+        and(
+          eq(orgConcurrencySubscriptions.orgId, args.orgId),
+          eq(
+            orgConcurrencySubscriptions.stripeSubscriptionId,
+            args.subscriptionId,
+          ),
+        ),
+      );
     signal.throwIfAborted();
-    return {
-      ok: true,
-      response: await appliedConcurrencyChangeResponse(
-        stripe,
-        updatedSubscription,
-        args.quantity,
-        signal,
-      ),
-      subscription: updatedSubscription,
-    };
   },
 );
 
@@ -1575,33 +1598,14 @@ async function previewConcurrencyIncrease(
   } else {
     recurringPreview = recurringPreviewResult.value;
   }
-  if (!recurringPreview) {
-    const immediateLines = await listCompleteInvoiceLines(
-      stripe,
-      immediatePreview,
-      signal,
-    );
-    return {
-      ok: true,
-      preview: {
-        currentQuantity: args.currentQuantity,
-        targetQuantity: args.targetQuantity,
-        immediateAmountCents: immediateProrationAmount(
-          immediateLines,
-          args.prorationTimestamp,
-        ),
-        nextRecurringAmountCents: 0,
-        currency: immediatePreview.currency,
-      },
-    };
-  }
-
-  const [immediateLines, recurringLines] = await concurrencyPreviewLines(
-    stripe,
-    immediatePreview,
-    recurringPreview,
-    signal,
-  );
+  const [immediateLines, recurringLines] = recurringPreview
+    ? await concurrencyPreviewLines(
+        stripe,
+        immediatePreview,
+        recurringPreview,
+        signal,
+      )
+    : [await listCompleteInvoiceLines(stripe, immediatePreview, signal), null];
   return {
     ok: true,
     preview: {
@@ -1611,16 +1615,23 @@ async function previewConcurrencyIncrease(
         immediateLines,
         args.prorationTimestamp,
       ),
-      ...discountSummary(
-        recurringPreview,
-        concurrencyLinesOnly(recurringLines),
-      ),
-      nextRecurringAmountCents: recurringConcurrencyAmount(
-        recurringPreview,
-        recurringLines,
-        preparedScheduleEndsConcurrency(args.schedulePreparation),
-      ),
-      currency: recurringPreview.currency,
+      ...(recurringPreview && recurringLines
+        ? {
+            ...discountSummary(
+              recurringPreview,
+              concurrencyLinesOnly(recurringLines),
+            ),
+            nextRecurringAmountCents: recurringConcurrencyAmount(
+              recurringPreview,
+              recurringLines,
+              preparedScheduleEndsConcurrency(args.schedulePreparation),
+            ),
+            currency: recurringPreview.currency,
+          }
+        : {
+            nextRecurringAmountCents: 0,
+            currency: immediatePreview.currency,
+          }),
     },
   };
 }
@@ -1800,36 +1811,19 @@ async function applyImmediateConcurrencySubscriptionChange(
     };
   }
 
-  if (args.paymentMethod) {
-    await setStripeSubscriptionPaymentMethod(
-      stripe,
-      args.subscription.id,
-      args.paymentMethod,
-      signal,
-    );
-  }
-
-  const updatedSubscription = await stripe.subscriptions.update(
-    args.subscription.id,
+  return await updateStripeConcurrencySubscriptionWithInvoice(
+    stripe,
     {
-      items: [{ id: args.item.id, quantity: args.targetQuantity }],
-      payment_behavior: "pending_if_incomplete",
-      proration_behavior: "always_invoice",
-      proration_date: Math.floor(nowDate().getTime() / 1000),
-      expand: ["latest_invoice"],
+      subscriptionId: args.subscription.id,
+      targetQuantity: args.targetQuantity,
+      paymentMethod: args.paymentMethod,
+      updateParams: {
+        items: [{ id: args.item.id, quantity: args.targetQuantity }],
+        proration_date: Math.floor(nowDate().getTime() / 1000),
+      },
     },
+    signal,
   );
-  signal.throwIfAborted();
-  return {
-    ok: true,
-    response: await appliedConcurrencyChangeResponse(
-      stripe,
-      updatedSubscription,
-      args.targetQuantity,
-      signal,
-    ),
-    subscription: updatedSubscription,
-  };
 }
 
 async function appliedPendingConcurrencyChange(
@@ -1909,13 +1903,9 @@ const applyStripeConcurrencySubscriptionChange$ = command(
       { expand: ["latest_invoice"] },
     );
     signal.throwIfAborted();
-    const item = requiredConcurrencySubscriptionItem(subscription.items.data);
-    const stripeItem = concurrencyPriceItem(subscription.items.data);
-    if (!stripeItem) {
-      throw new Error(
-        "Concurrency subscription has no active concurrency item",
-      );
-    }
+    const { item, stripeItem } = requiredConcurrencyItems(
+      subscription.items.data,
+    );
     const targetQuantity = concurrencyChangeTargetQuantity(args, item.quantity);
     if (targetQuantity === null) {
       return { ok: false, reason: "invalid_quantity" };
@@ -2019,12 +2009,18 @@ const applyStripeConcurrencySubscriptionChange$ = command(
   },
 );
 
-export const previewConcurrencySubscriptionChange$ = command(
+const loadModifiableConcurrencySubscription$ = command(
   async (
     { set },
-    args: ConcurrencySubscriptionChangeArgs,
+    args: ConcurrencySubscriptionArgs,
     signal: AbortSignal,
-  ): Promise<PreviewConcurrencySubscriptionChangeResult> => {
+  ): Promise<
+    | {
+        readonly ok: true;
+        readonly subscription: ActiveConcurrencySubscription;
+      }
+    | { readonly ok: false; readonly reason: "not_found" | "canceling" }
+  > => {
     const subscription = await set(
       findActiveConcurrencySubscription$,
       args,
@@ -2037,12 +2033,31 @@ export const previewConcurrencySubscriptionChange$ = command(
     if (subscription.cancelAtPeriodEnd) {
       return { ok: false, reason: "canceling" };
     }
+    return { ok: true, subscription };
+  },
+);
+
+export const previewConcurrencySubscriptionChange$ = command(
+  async (
+    { set },
+    args: ConcurrencySubscriptionChangeArgs,
+    signal: AbortSignal,
+  ): Promise<PreviewConcurrencySubscriptionChangeResult> => {
+    const loaded = await set(
+      loadModifiableConcurrencySubscription$,
+      args,
+      signal,
+    );
+    if (!loaded.ok) {
+      return loaded;
+    }
     return await set(
       previewStripeConcurrencySubscriptionChange$,
       {
         ...args,
         mode: "absolute",
-        hasScheduledConcurrencyChange: subscription.scheduledQuantity !== null,
+        hasScheduledConcurrencyChange:
+          loaded.subscription.scheduledQuantity !== null,
       },
       signal,
     );
@@ -2055,18 +2070,15 @@ export const changeConcurrencySubscription$ = command(
     args: ConfirmedConcurrencySubscriptionChangeArgs,
     signal: AbortSignal,
   ): Promise<ChangeConcurrencySubscriptionResult> => {
-    const subscription = await set(
-      findActiveConcurrencySubscription$,
+    const loaded = await set(
+      loadModifiableConcurrencySubscription$,
       args,
       signal,
     );
-    signal.throwIfAborted();
-    if (!subscription) {
-      return { ok: false, reason: "not_found" };
+    if (!loaded.ok) {
+      return loaded;
     }
-    if (subscription.cancelAtPeriodEnd) {
-      return { ok: false, reason: "canceling" };
-    }
+    const { subscription } = loaded;
     const result = await set(
       applyStripeConcurrencySubscriptionChange$,
       {
@@ -2091,28 +2103,54 @@ export const changeConcurrencySubscription$ = command(
       // Stripe has already applied the change, so the local schedule is
       // written unconditionally: a concurrent subscription.updated webhook
       // rewriting this row must not turn an applied change into a 409.
-      await set(writeDb$)
-        .update(orgConcurrencySubscriptions)
-        .set({
-          scheduledSlots: scheduled ? args.quantity : null,
-          scheduledChangeAt:
-            scheduled && result.response.effectiveAt
-              ? new Date(result.response.effectiveAt)
-              : null,
-          updatedAt: concurrencySubscriptionUpdatedAt(nowDate()),
-        })
-        .where(
-          and(
-            eq(orgConcurrencySubscriptions.orgId, args.orgId),
-            eq(
-              orgConcurrencySubscriptions.stripeSubscriptionId,
-              args.subscriptionId,
-            ),
-          ),
-        );
-      signal.throwIfAborted();
+      await set(
+        writeLocalConcurrencySchedule$,
+        {
+          ...args,
+          fields: {
+            scheduledSlots: scheduled ? args.quantity : null,
+            scheduledChangeAt:
+              scheduled && result.response.effectiveAt
+                ? new Date(result.response.effectiveAt)
+                : null,
+          },
+        },
+        signal,
+      );
     }
     return result;
+  },
+);
+
+const publishConcurrencyCancelState$ = command(
+  async (
+    { set },
+    args: ConcurrencySubscriptionArgs & {
+      readonly subscription: ActiveConcurrencySubscription;
+      readonly cancelAtPeriodEnd: boolean;
+    },
+    signal: AbortSignal,
+  ): Promise<CancelConcurrencySubscriptionResult> => {
+    // Stripe has already applied the transition; publish it locally without
+    // a row-version guard so a concurrent webhook rewrite cannot turn it into a 409.
+    await set(
+      writeLocalConcurrencySchedule$,
+      {
+        orgId: args.orgId,
+        subscriptionId: args.subscriptionId,
+        fields: {
+          cancelAtPeriodEnd: args.cancelAtPeriodEnd,
+          scheduledSlots: null,
+          scheduledChangeAt: null,
+        },
+      },
+      signal,
+    );
+    return {
+      ok: true,
+      currentPeriodEnd:
+        args.subscription.currentPeriodEnd?.toISOString() ?? null,
+    };
   },
 );
 
@@ -2150,18 +2188,9 @@ export const cancelConcurrencySubscription$ = command(
       if (!schedulePreparation.ok) {
         return { ok: false, reason: "pending_update" };
       }
-      const item = concurrencySubscriptionItem(stripeSubscription.items.data);
-      if (!item) {
-        throw new Error(
-          "Concurrency subscription has no active concurrency item",
-        );
-      }
-      const stripeItem = concurrencyPriceItem(stripeSubscription.items.data);
-      if (!stripeItem) {
-        throw new Error(
-          "Concurrency subscription has no active concurrency item",
-        );
-      }
+      const { item, stripeItem } = requiredConcurrencyItems(
+        stripeSubscription.items.data,
+      );
       if (
         planEndsBeforeDeferredConcurrencyChange(
           stripeSubscription,
@@ -2193,32 +2222,11 @@ export const cancelConcurrencySubscription$ = command(
     }
     signal.throwIfAborted();
 
-    // Stripe has already scheduled the cancellation; publish it locally
-    // without a row-version guard so a concurrent webhook rewrite cannot turn
-    // an applied cancellation into a 409.
-    await set(writeDb$)
-      .update(orgConcurrencySubscriptions)
-      .set({
-        cancelAtPeriodEnd: true,
-        scheduledSlots: null,
-        scheduledChangeAt: null,
-        updatedAt: concurrencySubscriptionUpdatedAt(nowDate()),
-      })
-      .where(
-        and(
-          eq(orgConcurrencySubscriptions.orgId, args.orgId),
-          eq(
-            orgConcurrencySubscriptions.stripeSubscriptionId,
-            args.subscriptionId,
-          ),
-        ),
-      );
-    signal.throwIfAborted();
-
-    return {
-      ok: true,
-      currentPeriodEnd: subscription.currentPeriodEnd?.toISOString() ?? null,
-    };
+    return await set(
+      publishConcurrencyCancelState$,
+      { ...args, subscription, cancelAtPeriodEnd: true },
+      signal,
+    );
   },
 );
 
@@ -2269,15 +2277,19 @@ const restoreScheduledConcurrencyChange$ = command(
       signal,
     );
     signal.throwIfAborted();
-    if (owner === "plan") {
-      const planEndsAt = await set(
-        planConcurrencyEnd$,
-        { orgId: args.orgId, schedule },
-        signal,
-      );
-      signal.throwIfAborted();
-      if (planEndsAt === null) {
-        return "plan_ending";
+    if (owner === "plan" || owner === "shared") {
+      let planEndsAt: number | undefined;
+      if (owner === "plan") {
+        const resolvedEnd = await set(
+          planConcurrencyEnd$,
+          { orgId: args.orgId, schedule },
+          signal,
+        );
+        signal.throwIfAborted();
+        if (resolvedEnd === null) {
+          return "plan_ending";
+        }
+        planEndsAt = resolvedEnd;
       }
       await applyConcurrencyToAttachedSchedule(
         stripe,
@@ -2288,22 +2300,7 @@ const restoreScheduledConcurrencyChange$ = command(
           priceId: item.priceId,
           targetQuantity: args.quantity,
           prorationBehavior: "none",
-          planEndsAt,
-        },
-        signal,
-      );
-      return "restored";
-    }
-    if (owner === "shared") {
-      await applyConcurrencyToAttachedSchedule(
-        stripe,
-        {
-          subscription: stripeSubscription,
-          scheduleId,
-          schedule,
-          priceId: item.priceId,
-          targetQuantity: args.quantity,
-          prorationBehavior: "none",
+          ...(planEndsAt !== undefined ? { planEndsAt } : {}),
         },
         signal,
       );
@@ -2363,31 +2360,10 @@ export const restoreConcurrencySubscription$ = command(
     }
     signal.throwIfAborted();
 
-    // Stripe has applied the restore; record it as main did, without a
-    // row-version guard that a concurrent webhook rewrite would trip.
-    const db = set(writeDb$);
-    await db
-      .update(orgConcurrencySubscriptions)
-      .set({
-        cancelAtPeriodEnd: false,
-        scheduledSlots: null,
-        scheduledChangeAt: null,
-        updatedAt: concurrencySubscriptionUpdatedAt(nowDate()),
-      })
-      .where(
-        and(
-          eq(orgConcurrencySubscriptions.orgId, args.orgId),
-          eq(
-            orgConcurrencySubscriptions.stripeSubscriptionId,
-            args.subscriptionId,
-          ),
-        ),
-      );
-    signal.throwIfAborted();
-
-    return {
-      ok: true,
-      currentPeriodEnd: subscription.currentPeriodEnd?.toISOString() ?? null,
-    };
+    return await set(
+      publishConcurrencyCancelState$,
+      { ...args, subscription, cancelAtPeriodEnd: false },
+      signal,
+    );
   },
 );

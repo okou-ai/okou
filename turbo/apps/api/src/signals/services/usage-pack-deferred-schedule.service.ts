@@ -10,11 +10,7 @@ import type {
   StripeSubscriptionSchedule,
 } from "../external/stripe-client";
 
-function referenceId(
-  value: string | { readonly id: string } | null,
-): string | null {
-  return typeof value === "string" ? value : (value?.id ?? null);
-}
+import { stripeObjectId } from "./stripe-billing-helpers";
 
 function metadataMatches(
   actual: Readonly<Record<string, string>> | null | undefined,
@@ -40,14 +36,13 @@ function discountsMatch(
           return false;
         }
         if ("discount" in discount) {
-          return referenceId(current.discount ?? null) === discount.discount;
+          return stripeObjectId(current.discount) === discount.discount;
         }
         if ("coupon" in discount) {
-          return referenceId(current.coupon ?? null) === discount.coupon;
+          return stripeObjectId(current.coupon) === discount.coupon;
         }
         return (
-          referenceId(current.promotion_code ?? null) ===
-          discount.promotion_code
+          stripeObjectId(current.promotion_code) === discount.promotion_code
         );
       }))
   );
@@ -61,7 +56,7 @@ function itemsMatch(
     actual?.length === expected.length &&
     expected.every((item) => {
       const matches = actual.filter((candidate) => {
-        return referenceId(candidate.price) === item.price;
+        return stripeObjectId(candidate.price) === item.price;
       });
       const current = matches[0];
       return (
@@ -74,7 +69,7 @@ function itemsMatch(
           (current.tax_rates?.length === item.tax_rates.length &&
             item.tax_rates.every((rate) => {
               return current.tax_rates?.some((value) => {
-                return referenceId(value) === rate;
+                return stripeObjectId(value) === rate;
               });
             })))
       );

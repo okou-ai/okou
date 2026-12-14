@@ -1,7 +1,7 @@
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
-import { command, type Command } from "ccstate";
+import { command } from "ccstate";
 import {
   billingCheckoutCompletionContract,
   billingUsagePackCatalogContract,
@@ -18,7 +18,6 @@ import {
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { eq } from "drizzle-orm";
 
-import { optionalEnv } from "../../lib/env";
 import { billingRedirectAllowed } from "../../lib/billing-redirect";
 import {
   badRequestMessage,
@@ -27,8 +26,7 @@ import {
   providerUnavailable,
 } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
-import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
+import { pathParamsOf, queryOf } from "../context/request";
 import {
   clerk$,
   createClerkReadContext,
@@ -66,8 +64,6 @@ import {
 import {
   confirmUsagePackSubscriptionChange$,
   previewUsagePackSubscriptionChange$,
-  type UsagePackSubscriptionChangePreviewResult,
-  type UsagePackSubscriptionChangeConfirmResult,
 } from "../services/usage-pack-plan-change.service";
 import {
   confirmUsagePackSubscriptionMigration$,
@@ -83,39 +79,29 @@ import {
 } from "../services/billing-clerk-directory.service";
 import { reconcilePaidStripeInvoice$ } from "../services/webhooks-stripe.service";
 import type { RouteEntry } from "../route-entry";
-import { withBillingClerkRateLimit } from "./billing-clerk-rate-limit";
-
-const adminRequired = Object.freeze({
-  status: 403 as const,
-  body: Object.freeze({
-    error: Object.freeze({
-      message: "Only org admins can manage billing",
-      code: "FORBIDDEN",
-    }),
-  }),
-});
+import {
+  billingPreviewReturnUrlError,
+  statusErrorResponse,
+  stripeBillingAdminJsonRoute,
+  stripeBillingAdminRoute,
+} from "./billing-clerk-rate-limit";
 
 const USAGE_PACK_PLAN_ENDING_MESSAGE =
   "Your Plan is scheduled to end before this usage pack change can take effect. Restore your Plan first, then try again.";
+const MEMBERS_CHANGED_MESSAGE =
+  "Organization members changed; refresh billing and try again";
+const MIGRATION_MEMBERS_CHANGED_MESSAGE =
+  "Organization members changed; create a new migration preview";
+const USAGE_PACK_NOT_FOUND_MESSAGE = "Usage pack subscription not found";
+const USAGE_PACK_CONFLICT_MESSAGE =
+  "Another usage pack billing change is in progress";
 
-type UsagePackSubscriptionChangeResult =
-  | UsagePackSubscriptionChangePreviewResult
-  | UsagePackSubscriptionChangeConfirmResult;
-type UsagePackSubscriptionChangeConflictResult = Extract<
-  UsagePackSubscriptionChangeResult,
-  { readonly status: "plan_ending" | "conflict" }
->;
-const USAGE_PACK_SUBSCRIPTION_CHANGE_CONFLICT_MESSAGES = {
-  plan_ending: USAGE_PACK_PLAN_ENDING_MESSAGE,
-  conflict: "Another usage pack billing change is in progress",
-} satisfies Readonly<
-  Record<UsagePackSubscriptionChangeConflictResult["status"], string>
->;
-
-function isUsagePackSubscriptionChangeConflict(
-  result: UsagePackSubscriptionChangeResult,
-): result is UsagePackSubscriptionChangeConflictResult {
-  return result.status === "plan_ending" || result.status === "conflict";
+function requireMembershipUserId(membership: UsagePackMembership): string {
+  const userId = membership.publicUserData?.userId;
+  if (!userId) {
+    throw new Error("Clerk organization membership is missing its user ID");
+  }
+  return userId;
 }
 
 function memberUsagePackIdsMatch(
@@ -145,16 +131,6 @@ function checkoutRedirectsAllowed(
   );
 }
 
-function billingPreviewReturnUrlAllowed(
-  previewEnabled: boolean,
-  returnUrl: string | undefined,
-): boolean {
-  return (
-    !previewEnabled ||
-    (returnUrl !== undefined && billingRedirectAllowed(returnUrl))
-  );
-}
-
 async function validateUsagePackSubscriptionMembers(
   args: {
     readonly clerk: ClerkClient;
@@ -178,31 +154,10 @@ async function validateUsagePackSubscriptionMembers(
     signal,
   );
   signal.throwIfAborted();
-  const activeMemberIds = memberships.map((membership) => {
-    const memberId = membership.publicUserData?.userId;
-    if (!memberId) {
-      throw new Error("Clerk organization membership is missing its user ID");
-    }
-    return memberId;
-  });
+  const activeMemberIds = memberships.map(requireMembershipUserId);
   return memberUsagePackIdsMatch(args.memberUsagePacks, activeMemberIds)
     ? "valid"
     : "members_changed";
-}
-
-function stripeBillingRoute(
-  handler: Command<Promise<unknown>, [AbortSignal]>,
-): Command<Promise<unknown>, [AbortSignal]> {
-  const authed = authRoute(
-    { requireOrganization: true, missingOrganizationStatus: 401 },
-    handler,
-  );
-  return command(async ({ set }, signal: AbortSignal) => {
-    if (!optionalEnv("STRIPE_SECRET_KEY")) {
-      return providerUnavailable("Billing not configured");
-    }
-    return await set(authed, signal);
-  });
 }
 
 interface UsagePackMembership {
@@ -225,11 +180,7 @@ function usagePackMigrationOwners(
 ): readonly UsagePackMigrationOwner[] {
   return [
     ...memberships.map((membership): UsagePackMigrationOwner => {
-      const userId = membership.publicUserData?.userId;
-      if (!userId) {
-        throw new Error("Clerk organization membership is missing its user ID");
-      }
-      return { userId };
+      return { userId: requireMembershipUserId(membership) };
     }),
     ...invitations.map((invitation): UsagePackMigrationOwner => {
       return {
@@ -266,13 +217,7 @@ function usagePackCheckoutAllocations(
   invitations: readonly UsagePackInvitation[],
   catalog: readonly UsagePackCatalogItem[],
 ): readonly UsagePackCheckoutAllocation[] | null {
-  const memberIds = memberships.map((membership) => {
-    const memberId = membership.publicUserData?.userId;
-    if (!memberId) {
-      throw new Error("Clerk organization membership is missing its user ID");
-    }
-    return memberId;
-  });
+  const memberIds = memberships.map(requireMembershipUserId);
   const invitationIds = invitations.map((invitation) => {
     return invitation.id;
   });
@@ -368,6 +313,28 @@ function hasActiveLegacyPlanSubscription(
   );
 }
 
+const reconcilePaidInvoiceForOrg$ = command(
+  async (
+    { set },
+    orgId: string,
+    invoice: Parameters<(typeof reconcilePaidStripeInvoice$)["write"]>[1],
+    label: string,
+    signal: AbortSignal,
+  ) => {
+    const reconciledOrgId = await set(
+      reconcilePaidStripeInvoice$,
+      invoice,
+      signal,
+    );
+    signal.throwIfAborted();
+    if (reconciledOrgId !== orgId) {
+      throw new Error(
+        `Paid ${label} invoice ${invoice.id} did not reconcile to org ${orgId}`,
+      );
+    }
+  },
+);
+
 const confirmUsagePackPurchaseForOrg$ = command(
   async (
     { set },
@@ -389,17 +356,13 @@ const confirmUsagePackPurchaseForOrg$ = command(
       return conflict("Usage pack purchase preview is no longer valid");
     }
     if (result.paidInvoice) {
-      const reconciledOrgId = await set(
-        reconcilePaidStripeInvoice$,
+      await set(
+        reconcilePaidInvoiceForOrg$,
+        orgId,
         result.paidInvoice,
+        "usage pack purchase",
         signal,
       );
-      signal.throwIfAborted();
-      if (reconciledOrgId !== orgId) {
-        throw new Error(
-          `Paid usage pack purchase invoice ${result.paidInvoice.id} did not reconcile to org ${orgId}`,
-        );
-      }
     }
     return {
       status: 200 as const,
@@ -428,21 +391,11 @@ const subscriptionPromotionsEnabled$ = command(
   },
 );
 
-const usagePackCheckoutAuthed$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const auth = get(organizationAuthContext$);
-    if (auth.orgRole !== "admin") {
-      return adminRequired;
-    }
+const rateLimitedBillingRoute = { rateLimitClerk: true } as const;
 
-    const bodyResult = await get(
-      bodyResultOf(billingUsagePackCheckoutContract.create),
-    );
-    signal.throwIfAborted();
-    if (!bodyResult.ok) {
-      return bodyResult.response;
-    }
-    const body = bodyResult.data;
+const usagePackCheckoutRoute = stripeBillingAdminJsonRoute(
+  billingUsagePackCheckoutContract.create,
+  command(async ({ get, set }, { auth, body }, signal) => {
     if (!hasPaidMemberUsagePack(body.memberUsagePacks)) {
       return badRequestMessage(PAID_USAGE_PACK_REQUIRED_MESSAGE);
     }
@@ -463,7 +416,6 @@ const usagePackCheckoutAuthed$ = command(
 
     const db = get(db$);
     signal.throwIfAborted();
-
     const previewEnabled = body.supportsInAppPreview === true;
     const clerk = get(clerk$);
 
@@ -472,7 +424,6 @@ const usagePackCheckoutAuthed$ = command(
         "successUrl and cancelUrl must match the platform origin",
       );
     }
-
     const planPriceId = activeUsagePackPlanPriceId(body.tier);
     if (!planPriceId) {
       return badRequestMessage(
@@ -497,20 +448,13 @@ const usagePackCheckoutAuthed$ = command(
     }
 
     const allocations = await loadUsagePackCheckoutAllocations(
-      {
-        clerk,
-        orgId: auth.orgId,
-        selections: body.memberUsagePacks,
-      },
+      { clerk, orgId: auth.orgId, selections: body.memberUsagePacks },
       signal,
     );
     signal.throwIfAborted();
     if (!allocations) {
-      return badRequestMessage(
-        "Organization members changed; refresh billing and try again",
-      );
+      return badRequestMessage(MEMBERS_CHANGED_MESSAGE);
     }
-
     if (
       !isSameTierPlanGrant(metadata, body.tier) &&
       checkoutWouldReplaceWithSameOrLowerTier({
@@ -551,50 +495,26 @@ const usagePackCheckoutAuthed$ = command(
       signal,
     );
     signal.throwIfAborted();
-    if (result.status === "invalid_promotion") {
-      return badRequestMessage("This promotion code cannot be applied");
-    }
-    if (result.status === "conflict") {
-      return conflict(
-        "Another usage pack purchase changed concurrently; refresh billing and try again",
-      );
+    if (result.status !== "preview" && result.status !== "checkout") {
+      return statusErrorResponse(result.status, {
+        invalid_promotion: [400, "This promotion code cannot be applied"],
+        conflict: [
+          409,
+          "Another usage pack purchase changed concurrently; refresh billing and try again",
+        ],
+      });
     }
     return {
       status: 200 as const,
       body: result.status === "preview" ? result.preview : { url: result.url },
     };
-  },
-);
-
-const usagePackCheckoutConfirmAuthed$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const auth = get(organizationAuthContext$);
-    if (auth.orgRole !== "admin") {
-      return adminRequired;
-    }
-    const bodyResult = await get(
-      bodyResultOf(billingUsagePackCheckoutContract.confirm),
-    );
-    signal.throwIfAborted();
-    if (!bodyResult.ok) {
-      return bodyResult.response;
-    }
-    return await set(
-      confirmUsagePackPurchaseForOrg$,
-      auth.orgId,
-      auth.userId,
-      bodyResult.data.previewToken,
-      signal,
-    );
-  },
+  }),
+  rateLimitedBillingRoute,
 );
 
 const usagePackCatalogAuthed$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
-    if (auth.orgRole !== "admin") {
-      return adminRequired;
-    }
     const [usagePacks, teamBasePriceUsd] = await Promise.all([
       loadUsagePackCatalog(),
       set(teamBasePriceUsd$, auth.orgId),
@@ -611,32 +531,98 @@ const usagePackCatalogAuthed$ = command(
   },
 );
 
-const usagePackCatalog$ = stripeBillingRoute(usagePackCatalogAuthed$);
-const usagePackCheckout$ = stripeBillingRoute(
-  withBillingClerkRateLimit(usagePackCheckoutAuthed$),
-);
-const usagePackCheckoutConfirm$ = stripeBillingRoute(
-  usagePackCheckoutConfirmAuthed$,
+const usagePackPaymentPreviewToken$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly operation: "usage_pack_allocation" | "usage_pack_subscription";
+      readonly operationId: string;
+      readonly immediateAmountCents: number;
+      readonly previewEnabled: boolean;
+      readonly returnUrl: string | undefined;
+    },
+    signal: AbortSignal,
+  ): Promise<
+    | { readonly kind: "not_found" }
+    | {
+        readonly kind: "ok";
+        readonly paymentMethodPreviewToken: string | undefined;
+      }
+  > => {
+    if (
+      args.immediateAmountCents > 0 &&
+      args.previewEnabled &&
+      args.returnUrl
+    ) {
+      const route = await set(
+        routeUsagePackPaymentPreview$,
+        {
+          orgId: args.orgId,
+          operation: args.operation,
+          operationId: args.operationId,
+          returnUrl: args.returnUrl,
+          useWriteDb: true,
+        },
+        signal,
+      );
+      if (route.kind === "not_found") {
+        return { kind: "not_found" };
+      }
+      return {
+        kind: "ok",
+        paymentMethodPreviewToken: route.paymentMethodPreviewToken,
+      };
+    }
+    return { kind: "ok", paymentMethodPreviewToken: undefined };
+  },
 );
 
-const usagePackManagementAccess$ = command(({ get }, signal: AbortSignal) => {
-  const auth = get(organizationAuthContext$);
-  if (auth.orgRole !== "admin") {
-    return { allowed: false as const, response: adminRequired };
-  }
-  signal.throwIfAborted();
-  return { allowed: true as const, auth };
-});
+const usagePackRevalidatedPaymentMethod$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly operation: "usage_pack_allocation" | "usage_pack_subscription";
+      readonly operationId: string;
+      readonly token: string | undefined;
+      readonly invalidMessage: string;
+    },
+    signal: AbortSignal,
+  ): Promise<
+    | {
+        readonly ok: true;
+        readonly paymentMethod: BillingPurchasePaymentMethod | undefined;
+      }
+    | { readonly ok: false; readonly response: ReturnType<typeof conflict> }
+  > => {
+    if (!args.token) {
+      return { ok: true, paymentMethod: undefined };
+    }
+    const revalidated = await set(
+      revalidateUsagePackPaymentPreview$,
+      {
+        orgId: args.orgId,
+        operation: args.operation,
+        operationId: args.operationId,
+        token: args.token,
+        useWriteDb: true,
+      },
+      signal,
+    );
+    if (revalidated.kind === "invalid_preview") {
+      return { ok: false, response: conflict(args.invalidMessage) };
+    }
+    return { ok: true, paymentMethod: revalidated.paymentMethod };
+  },
+);
 
 const usagePackManagementGetAuthed$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    const access = set(usagePackManagementAccess$, signal);
-    if (!access.allowed) {
-      return access.response;
-    }
+    const auth = get(organizationAuthContext$);
     const management = await set(
       usagePackManagement$,
-      access.auth.orgId,
+      auth.orgId,
       get(queryOf(billingUsagePackManagementContract.get)).pricing ===
         "renewal" && (await set(subscriptionPromotionsEnabled$, true)),
       signal,
@@ -646,725 +632,481 @@ const usagePackManagementGetAuthed$ = command(
       return providerUnavailable("Stripe renewal preview unavailable");
     }
     if (!management) {
-      return notFound("Usage pack subscription not found");
+      return notFound(USAGE_PACK_NOT_FOUND_MESSAGE);
     }
     return { status: 200 as const, body: management };
   },
 );
 
-const usagePackChangePreviewAuthed$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const access = set(usagePackManagementAccess$, signal);
-    if (!access.allowed) {
-      return access.response;
-    }
-    const bodyResult = await get(
-      bodyResultOf(billingUsagePackManagementContract.previewChange),
-    );
-    signal.throwIfAborted();
-    if (!bodyResult.ok) {
-      return bodyResult.response;
-    }
-    const previewEnabled = bodyResult.data.supportsInAppPreview === true;
-    if (
-      !billingPreviewReturnUrlAllowed(previewEnabled, bodyResult.data.returnUrl)
-    ) {
-      return badRequestMessage(
-        "returnUrl must match the platform origin for in-app billing",
-      );
-    }
-    const result = await set(
-      previewUsagePackAllocationChange$,
-      {
-        orgId: access.auth.orgId,
-        userId: bodyResult.data.memberId,
-        targetUsagePackUsd: bodyResult.data.targetUsagePackUsd,
-      },
-      signal,
-    );
-    if (result.status === "not_found") {
-      return notFound("Usage pack allocation not found");
-    }
-    if (result.status === "same_package") {
-      return badRequestMessage("Member already has this usage pack");
-    }
-    if (result.status === "plan_ending") {
-      return conflict(USAGE_PACK_PLAN_ENDING_MESSAGE);
-    }
-    if (result.status === "conflict") {
-      return conflict("Another usage pack billing change is in progress");
-    }
-    if (
-      result.preview.immediateAmountCents > 0 &&
-      previewEnabled &&
-      bodyResult.data.returnUrl
-    ) {
-      const route = await set(
-        routeUsagePackPaymentPreview$,
-        {
-          orgId: access.auth.orgId,
-          operation: "usage_pack_allocation",
-          operationId: result.preview.changeId,
-          returnUrl: bodyResult.data.returnUrl,
-          useWriteDb: true,
-        },
-        signal,
-      );
-      if (route.kind === "not_found") {
-        return notFound("Usage pack subscription not found");
-      }
-      return {
-        status: 200 as const,
-        body: {
-          ...result.preview,
-          ...(route.paymentMethodPreviewToken
-            ? { paymentMethodPreviewToken: route.paymentMethodPreviewToken }
-            : {}),
-        },
-      };
-    }
-    return { status: 200 as const, body: result.preview };
-  },
-);
-
-const usagePackChangeConfirmAuthed$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const access = set(usagePackManagementAccess$, signal);
-    if (!access.allowed) {
-      return access.response;
-    }
-    const bodyResult = await get(
-      bodyResultOf(billingUsagePackManagementContract.confirmChange),
-    );
-    signal.throwIfAborted();
-    if (!bodyResult.ok) {
-      return bodyResult.response;
-    }
-    const { changeId } = get(
-      pathParamsOf(billingUsagePackManagementContract.confirmChange),
-    );
-    let paymentMethod: BillingPurchasePaymentMethod | undefined;
-    if (bodyResult.data.paymentMethodPreviewToken) {
-      const revalidated = await set(
-        revalidateUsagePackPaymentPreview$,
-        {
-          orgId: access.auth.orgId,
-          operation: "usage_pack_allocation",
-          operationId: changeId,
-          token: bodyResult.data.paymentMethodPreviewToken,
-          useWriteDb: true,
-        },
-        signal,
-      );
-      if (revalidated.kind === "invalid_preview") {
-        return conflict("Usage pack change preview is no longer valid");
-      }
-      paymentMethod = revalidated.paymentMethod;
-    }
-    await set(
-      repairUsagePackConfigurationBeforeConfirmation$,
-      { orgId: access.auth.orgId, changeId },
-      signal,
-    );
-    const prepared = await set(
-      prepareUsagePackChangeConfirmation$,
-      { orgId: access.auth.orgId, changeId },
-      signal,
-    );
-    const result = await set(
-      confirmUsagePackAllocationChange$,
-      {
-        orgId: access.auth.orgId,
-        changeId,
-        paymentMethod,
-        prepared,
-      },
-      signal,
-    );
-    if (result.status === "not_found") {
-      return notFound("Usage pack change not found");
-    }
-    if (result.status === "expired") {
-      return badRequestMessage("Usage pack change preview expired");
-    }
-    if (result.status === "plan_ending") {
-      return conflict(USAGE_PACK_PLAN_ENDING_MESSAGE);
-    }
-    if (result.status === "conflict") {
-      return conflict("Usage pack allocation changed; create a new preview");
-    }
-    return { status: 200 as const, body: result.response };
-  },
-);
-
 const usagePackMigrationGetAuthed$ = command(
-  async ({ set }, signal: AbortSignal) => {
-    const access = set(usagePackManagementAccess$, signal);
-    if (!access.allowed) {
-      return access.response;
-    }
-    signal.throwIfAborted();
-    const result = await set(
-      getUsagePackMigrationState$,
-      access.auth.orgId,
-      signal,
-    );
-    signal.throwIfAborted();
-    if (result.status === "not_found") {
-      return notFound("Legacy subscription migration is not available");
-    }
-    if (result.status === "conflict") {
-      return conflict("Another subscription update is in progress");
-    }
-    return {
-      status: 200 as const,
-      body: result.state,
-    };
-  },
-);
-
-const usagePackMigrationPreviewAuthed$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const access = set(usagePackManagementAccess$, signal);
-    if (!access.allowed) {
-      return access.response;
-    }
-    const bodyResult = await get(
-      bodyResultOf(billingUsagePackMigrationContract.preview),
-    );
-    signal.throwIfAborted();
-    if (!bodyResult.ok) {
-      return bodyResult.response;
-    }
-    const owners = await loadUsagePackMigrationOwners(
-      get(clerk$),
-      access.auth.orgId,
-      access.auth.userId,
-      signal,
-    );
-    const result = await set(
-      previewUsagePackSubscriptionMigration$,
-      {
-        orgId: access.auth.orgId,
-        targetTier: bodyResult.data.targetTier,
-        memberUsagePacks: bodyResult.data.memberUsagePacks,
-        owners,
-      },
-      signal,
-    );
-    if (result.status === "not_found") {
-      return notFound("Eligible legacy subscription not found");
-    }
-    if (result.status === "owners_changed") {
-      return badRequestMessage(
-        "Organization members changed; refresh billing and try again",
-      );
-    }
-    if (result.status === "conflict") {
-      return conflict("Another subscription update is in progress");
-    }
-    return { status: 200 as const, body: result.preview };
-  },
-);
-
-const usagePackMigrationConfirmAuthed$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const access = set(usagePackManagementAccess$, signal);
-    if (!access.allowed) {
-      return access.response;
-    }
-    const bodyResult = await get(
-      bodyResultOf(billingUsagePackMigrationContract.confirm),
-    );
-    signal.throwIfAborted();
-    if (!bodyResult.ok) {
-      return bodyResult.response;
-    }
-    const { migrationId } = get(
-      pathParamsOf(billingUsagePackMigrationContract.confirm),
-    );
-    const ownerIds = (
-      await loadUsagePackMigrationOwners(
-        get(clerk$),
-        access.auth.orgId,
-        access.auth.userId,
-        signal,
-      )
-    ).map((owner) => {
-      return "userId" in owner ? owner.userId : owner.invitationId;
-    });
-    const result = await set(
-      confirmUsagePackSubscriptionMigration$,
-      {
-        orgId: access.auth.orgId,
-        migrationId,
-        ownerIds,
-      },
-      signal,
-    );
-    if (result.status === "not_found") {
-      return notFound("Usage pack migration not found");
-    }
-    if (result.status === "paid_pack_required") {
-      return badRequestMessage(PAID_USAGE_PACK_REQUIRED_MESSAGE);
-    }
-    if (result.status === "expired") {
-      return badRequestMessage("Usage pack migration preview expired");
-    }
-    if (result.status === "owners_changed") {
-      return conflict(
-        "Organization members changed; create a new migration preview",
-      );
-    }
-    if (result.status === "conflict") {
-      return conflict("Usage pack migration is no longer available");
-    }
-    return { status: 200 as const, body: result.response };
-  },
-);
-
-const usagePackMigrationRevisionPreviewAuthed$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const access = set(usagePackManagementAccess$, signal);
-    if (!access.allowed) {
-      return access.response;
-    }
-    const bodyResult = await get(
-      bodyResultOf(billingUsagePackMigrationContract.previewRevision),
-    );
-    signal.throwIfAborted();
-    if (!bodyResult.ok) {
-      return bodyResult.response;
-    }
-    const { migrationId } = get(
-      pathParamsOf(billingUsagePackMigrationContract.previewRevision),
-    );
-    const owners = await loadUsagePackMigrationOwners(
-      get(clerk$),
-      access.auth.orgId,
-      access.auth.userId,
-      signal,
-    );
-    const result = await set(
-      previewUsagePackSubscriptionMigrationRevision$,
-      {
-        orgId: access.auth.orgId,
-        migrationId,
-        targetTier: bodyResult.data.targetTier,
-        memberUsagePacks: bodyResult.data.memberUsagePacks,
-        owners,
-      },
-      signal,
-    );
-    if (result.status === "not_found") {
-      return notFound("Scheduled usage pack migration not found");
-    }
-    if (result.status === "owners_changed") {
-      return badRequestMessage(
-        "Organization members changed; refresh billing and try again",
-      );
-    }
-    if (result.status === "same_configuration") {
-      return badRequestMessage("The migration configuration is unchanged");
-    }
-    if (result.status === "conflict") {
-      return conflict("Usage pack migration cannot be revised");
-    }
-    return { status: 200 as const, body: result.preview };
-  },
-);
-
-const usagePackMigrationRevisionConfirmAuthed$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const access = set(usagePackManagementAccess$, signal);
-    if (!access.allowed) {
-      return access.response;
-    }
-    const bodyResult = await get(
-      bodyResultOf(billingUsagePackMigrationContract.confirmRevision),
-    );
-    signal.throwIfAborted();
-    if (!bodyResult.ok) {
-      return bodyResult.response;
-    }
-    const { migrationId } = get(
-      pathParamsOf(billingUsagePackMigrationContract.confirmRevision),
-    );
-    const owners = await loadUsagePackMigrationOwners(
-      get(clerk$),
-      access.auth.orgId,
-      access.auth.userId,
-      signal,
-    );
-    const result = await set(
-      confirmUsagePackSubscriptionMigrationRevision$,
-      {
-        orgId: access.auth.orgId,
-        migrationId,
-        targetTier: bodyResult.data.targetTier,
-        memberUsagePacks: bodyResult.data.memberUsagePacks,
-        owners,
-        previewToken: bodyResult.data.previewToken,
-      },
-      signal,
-    );
-    if (result.status === "not_found") {
-      return notFound("Scheduled usage pack migration not found");
-    }
-    if (result.status === "invalid_preview") {
-      return badRequestMessage(
-        "Usage pack migration preview is invalid or expired",
-      );
-    }
-    if (result.status === "owners_changed") {
-      return conflict(
-        "Organization members changed; create a new migration preview",
-      );
-    }
-    if (result.status === "conflict") {
-      return conflict("Usage pack migration configuration changed");
-    }
-    return { status: 200 as const, body: result.response };
-  },
-);
-
-const usagePackManagementGet$ = stripeBillingRoute(
-  usagePackManagementGetAuthed$,
-);
-const usagePackChangePreview$ = stripeBillingRoute(
-  usagePackChangePreviewAuthed$,
-);
-const usagePackChangeConfirm$ = stripeBillingRoute(
-  usagePackChangeConfirmAuthed$,
-);
-
-const usagePackSubscriptionChangePreviewAuthed$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const access = set(usagePackManagementAccess$, signal);
-    if (!access.allowed) {
-      return access.response;
-    }
-    const bodyResult = await get(
-      bodyResultOf(
-        billingUsagePackManagementContract.previewSubscriptionChange,
-      ),
-    );
-    signal.throwIfAborted();
-    if (!bodyResult.ok) {
-      return bodyResult.response;
-    }
-    if (!hasPaidMemberUsagePack(bodyResult.data.memberUsagePacks)) {
-      return badRequestMessage(PAID_USAGE_PACK_REQUIRED_MESSAGE);
-    }
-    const previewEnabled = bodyResult.data.supportsInAppPreview === true;
-    if (
-      !billingPreviewReturnUrlAllowed(previewEnabled, bodyResult.data.returnUrl)
-    ) {
-      return badRequestMessage(
-        "returnUrl must match the platform origin for in-app billing",
-      );
-    }
-    const management = await set(getUsagePackManagement$, access.auth.orgId);
-    signal.throwIfAborted();
-    if (!management) {
-      return notFound("Usage pack subscription not found");
-    }
-    const memberValidation = await validateUsagePackSubscriptionMembers(
-      {
-        clerk: get(clerk$),
-        orgId: access.auth.orgId,
-        memberUsagePacks: bodyResult.data.memberUsagePacks,
-        allocatedMemberIds: management.allocations.map((allocation) => {
-          return allocation.memberId;
-        }),
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (memberValidation === "members_changed") {
-      return badRequestMessage(
-        "Organization members changed; refresh billing and try again",
-      );
-    }
-    const promotionCodesEnabled = await set(
-      subscriptionPromotionsEnabled$,
-      previewEnabled,
-    );
-    signal.throwIfAborted();
-    const promotionCode = bodyResult.data.promotionCode;
-    if (invalidPromotion(promotionCode, promotionCodesEnabled)) {
-      return badRequestMessage("Promotion codes are unavailable");
-    }
-    const result = await set(
-      previewUsagePackSubscriptionChange$,
-      {
-        orgId: access.auth.orgId,
-        promotionCodesEnabled,
-        promotionCode,
-        targetTier: bodyResult.data.targetTier,
-        memberUsagePacks: bodyResult.data.memberUsagePacks,
-      },
-      signal,
-    );
-    if (result.status === "invalid_promotion") {
-      return badRequestMessage("Promotion code does not apply to this change");
-    }
-    if (result.status === "not_found") {
-      return notFound("Usage pack subscription not found");
-    }
-    if (result.status === "same_configuration") {
-      return badRequestMessage("The subscription configuration is unchanged");
-    }
-    if (result.status === "invalid_members") {
-      return badRequestMessage(
-        "Organization members changed; refresh billing and try again",
-      );
-    }
-    if (isUsagePackSubscriptionChangeConflict(result)) {
-      return conflict(
-        USAGE_PACK_SUBSCRIPTION_CHANGE_CONFLICT_MESSAGES[result.status],
-      );
-    }
-    if (
-      result.preview.immediateAmountCents > 0 &&
-      previewEnabled &&
-      bodyResult.data.returnUrl
-    ) {
-      const route = await set(
-        routeUsagePackPaymentPreview$,
-        {
-          orgId: access.auth.orgId,
-          operation: "usage_pack_subscription",
-          operationId: result.preview.changeId,
-          returnUrl: bodyResult.data.returnUrl,
-          useWriteDb: true,
-        },
-        signal,
-      );
-      if (route.kind === "not_found") {
-        return notFound("Usage pack subscription not found");
-      }
-      return {
-        status: 200 as const,
-        body: {
-          ...result.preview,
-          ...(route.paymentMethodPreviewToken
-            ? { paymentMethodPreviewToken: route.paymentMethodPreviewToken }
-            : {}),
-        },
-      };
-    }
-    return { status: 200 as const, body: result.preview };
-  },
-);
-
-const usagePackSubscriptionChangeConfirmAuthed$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const access = set(usagePackManagementAccess$, signal);
-    if (!access.allowed) {
-      return access.response;
-    }
-    const bodyResult = await get(
-      bodyResultOf(
-        billingUsagePackManagementContract.confirmSubscriptionChange,
-      ),
-    );
-    signal.throwIfAborted();
-    if (!bodyResult.ok) {
-      return bodyResult.response;
-    }
-    let paymentMethod: BillingPurchasePaymentMethod | undefined;
-    if (bodyResult.data.paymentMethodPreviewToken) {
-      const revalidated = await set(
-        revalidateUsagePackPaymentPreview$,
-        {
-          orgId: access.auth.orgId,
-          operation: "usage_pack_subscription",
-          operationId: bodyResult.data.changeId,
-          token: bodyResult.data.paymentMethodPreviewToken,
-          useWriteDb: true,
-        },
-        signal,
-      );
-      if (revalidated.kind === "invalid_preview") {
-        return conflict("Usage pack subscription preview is no longer valid");
-      }
-      paymentMethod = revalidated.paymentMethod;
-    }
-    const result = await set(
-      confirmUsagePackSubscriptionChange$,
-      {
-        orgId: access.auth.orgId,
-        changeId: bodyResult.data.changeId,
-        paymentMethod,
-        promotionsEnabled: await set(subscriptionPromotionsEnabled$, true),
-      },
-      signal,
-    );
-    if (result.status === "not_found") {
-      return notFound("Usage pack subscription not found");
-    }
-    if (result.status === "payment_failed") {
-      return badRequestMessage(
-        "Payment failed. Check your payment method and review the subscription change again.",
-      );
-    }
-    if (result.status === "expired") {
-      return badRequestMessage("Usage pack subscription preview expired");
-    }
-    if (isUsagePackSubscriptionChangeConflict(result)) {
-      return conflict(
-        USAGE_PACK_SUBSCRIPTION_CHANGE_CONFLICT_MESSAGES[result.status],
-      );
-    }
-    return { status: 200 as const, body: result.response };
-  },
-);
-
-const usagePackSubscriptionChangePreview$ = stripeBillingRoute(
-  withBillingClerkRateLimit(usagePackSubscriptionChangePreviewAuthed$),
-);
-const usagePackMigrationGet$ = stripeBillingRoute(usagePackMigrationGetAuthed$);
-const usagePackMigrationPreview$ = stripeBillingRoute(
-  withBillingClerkRateLimit(usagePackMigrationPreviewAuthed$),
-);
-const usagePackMigrationConfirm$ = stripeBillingRoute(
-  withBillingClerkRateLimit(usagePackMigrationConfirmAuthed$),
-);
-const usagePackMigrationRevisionPreview$ = stripeBillingRoute(
-  withBillingClerkRateLimit(usagePackMigrationRevisionPreviewAuthed$),
-);
-const usagePackMigrationRevisionConfirm$ = stripeBillingRoute(
-  withBillingClerkRateLimit(usagePackMigrationRevisionConfirmAuthed$),
-);
-const usagePackSubscriptionChangeConfirm$ = stripeBillingRoute(
-  usagePackSubscriptionChangeConfirmAuthed$,
-);
-
-const checkoutCompleteAuthed$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
-    if (auth.orgRole !== "admin") {
-      return adminRequired;
-    }
+    const result = await set(getUsagePackMigrationState$, auth.orgId, signal);
     signal.throwIfAborted();
-
-    const bodyResult = await get(
-      bodyResultOf(billingCheckoutCompletionContract.complete),
-    );
-    signal.throwIfAborted();
-    if (!bodyResult.ok) {
-      return bodyResult.response;
+    if (result.status !== "ready") {
+      return statusErrorResponse(result.status, {
+        not_found: [404, "Legacy subscription migration is not available"],
+        conflict: [409, "Another subscription update is in progress"],
+      });
     }
+    return { status: 200 as const, body: result.state };
+  },
+);
 
-    const result = await set(
-      completeCheckoutSession$,
-      { orgId: auth.orgId, sessionId: bodyResult.data.sessionId },
-      signal,
-    );
-    signal.throwIfAborted();
-
-    if (result.status === "customer_mismatch") {
-      return badRequestMessage(
-        "Checkout session does not belong to current organization",
-      );
-    }
-    if (result.status === "expired") {
-      return badRequestMessage("Checkout session expired");
-    }
-    if (result.status === "tier_conflict") {
-      return badRequestMessage(
-        checkoutTierConflictMessage({
-          currentTier: result.currentTier,
-          targetTier: result.targetTier,
-        }),
-      );
-    }
-
-    if (result.status === "pending") {
-      return { status: 200 as const, body: { completed: false } };
-    }
-
-    if (result.status === "paid_invoice_ready") {
-      const reconciledOrgId = await set(
-        reconcilePaidStripeInvoice$,
-        result.paidInvoice,
+export const billingCheckoutRoutes: readonly RouteEntry[] = [
+  stripeBillingAdminJsonRoute(
+    billingCheckoutCompletionContract.complete,
+    command(async ({ set }, { auth, body }, signal) => {
+      const result = await set(
+        completeCheckoutSession$,
+        { orgId: auth.orgId, sessionId: body.sessionId },
         signal,
       );
       signal.throwIfAborted();
-      if (reconciledOrgId !== auth.orgId) {
-        throw new Error(
-          `Paid Checkout invoice ${result.paidInvoice.id} did not reconcile to org ${auth.orgId}`,
+      if (result.status === "customer_mismatch") {
+        return badRequestMessage(
+          "Checkout session does not belong to current organization",
         );
       }
-    }
-
-    return {
-      status: 200 as const,
-      body: {
-        completed: true,
-      },
-    };
-  },
-);
-
-const checkoutComplete$ = stripeBillingRoute(checkoutCompleteAuthed$);
-
-export const billingCheckoutRoutes: readonly RouteEntry[] = [
-  {
-    route: billingCheckoutCompletionContract.complete,
-    handler: checkoutComplete$,
-  },
-  {
-    route: billingUsagePackCheckoutContract.create,
-    handler: usagePackCheckout$,
-  },
-  {
-    route: billingUsagePackCheckoutContract.confirm,
-    handler: usagePackCheckoutConfirm$,
-  },
+      if (result.status === "expired") {
+        return badRequestMessage("Checkout session expired");
+      }
+      if (result.status === "tier_conflict") {
+        return badRequestMessage(
+          checkoutTierConflictMessage({
+            currentTier: result.currentTier,
+            targetTier: result.targetTier,
+          }),
+        );
+      }
+      if (result.status === "pending") {
+        return { status: 200 as const, body: { completed: false } };
+      }
+      if (result.status === "paid_invoice_ready") {
+        await set(
+          reconcilePaidInvoiceForOrg$,
+          auth.orgId,
+          result.paidInvoice,
+          "Checkout",
+          signal,
+        );
+      }
+      return { status: 200 as const, body: { completed: true } };
+    }),
+  ),
+  usagePackCheckoutRoute,
+  stripeBillingAdminJsonRoute(
+    billingUsagePackCheckoutContract.confirm,
+    command(async ({ set }, { auth, body }, signal) => {
+      return await set(
+        confirmUsagePackPurchaseForOrg$,
+        auth.orgId,
+        auth.userId,
+        body.previewToken,
+        signal,
+      );
+    }),
+  ),
   {
     route: billingUsagePackCatalogContract.get,
-    handler: usagePackCatalog$,
+    handler: stripeBillingAdminRoute(usagePackCatalogAuthed$),
   },
   {
     route: billingUsagePackManagementContract.get,
-    handler: usagePackManagementGet$,
+    handler: stripeBillingAdminRoute(usagePackManagementGetAuthed$),
   },
-  {
-    route: billingUsagePackManagementContract.previewChange,
-    handler: usagePackChangePreview$,
-  },
-  {
-    route: billingUsagePackManagementContract.confirmChange,
-    handler: usagePackChangeConfirm$,
-  },
-  {
-    route: billingUsagePackManagementContract.previewSubscriptionChange,
-    handler: usagePackSubscriptionChangePreview$,
-  },
-  {
-    route: billingUsagePackManagementContract.confirmSubscriptionChange,
-    handler: usagePackSubscriptionChangeConfirm$,
-  },
+  stripeBillingAdminJsonRoute(
+    billingUsagePackManagementContract.previewChange,
+    command(async ({ set }, { auth, body }, signal) => {
+      const previewEnabled = body.supportsInAppPreview === true;
+      const returnUrlError = billingPreviewReturnUrlError(
+        previewEnabled,
+        body.returnUrl,
+      );
+      if (returnUrlError) {
+        return returnUrlError;
+      }
+      const result = await set(
+        previewUsagePackAllocationChange$,
+        {
+          orgId: auth.orgId,
+          userId: body.memberId,
+          targetUsagePackUsd: body.targetUsagePackUsd,
+        },
+        signal,
+      );
+      if (result.status !== "ready") {
+        return statusErrorResponse(result.status, {
+          not_found: [404, "Usage pack allocation not found"],
+          same_package: [400, "Member already has this usage pack"],
+          plan_ending: [409, USAGE_PACK_PLAN_ENDING_MESSAGE],
+          conflict: [409, USAGE_PACK_CONFLICT_MESSAGE],
+        });
+      }
+      const previewToken = await set(
+        usagePackPaymentPreviewToken$,
+        {
+          orgId: auth.orgId,
+          operation: "usage_pack_allocation",
+          operationId: result.preview.changeId,
+          immediateAmountCents: result.preview.immediateAmountCents,
+          previewEnabled,
+          returnUrl: body.returnUrl,
+        },
+        signal,
+      );
+      if (previewToken.kind === "not_found") {
+        return notFound(USAGE_PACK_NOT_FOUND_MESSAGE);
+      }
+      return {
+        status: 200 as const,
+        body: {
+          ...result.preview,
+          ...(previewToken.paymentMethodPreviewToken
+            ? {
+                paymentMethodPreviewToken:
+                  previewToken.paymentMethodPreviewToken,
+              }
+            : {}),
+        },
+      };
+    }),
+  ),
+  stripeBillingAdminJsonRoute(
+    billingUsagePackManagementContract.confirmChange,
+    command(async ({ get, set }, { auth, body }, signal) => {
+      const { changeId } = get(
+        pathParamsOf(billingUsagePackManagementContract.confirmChange),
+      );
+      const revalidated = await set(
+        usagePackRevalidatedPaymentMethod$,
+        {
+          orgId: auth.orgId,
+          operation: "usage_pack_allocation",
+          operationId: changeId,
+          token: body.paymentMethodPreviewToken,
+          invalidMessage: "Usage pack change preview is no longer valid",
+        },
+        signal,
+      );
+      if (!revalidated.ok) {
+        return revalidated.response;
+      }
+      await set(
+        repairUsagePackConfigurationBeforeConfirmation$,
+        { orgId: auth.orgId, changeId },
+        signal,
+      );
+      const prepared = await set(
+        prepareUsagePackChangeConfirmation$,
+        { orgId: auth.orgId, changeId },
+        signal,
+      );
+      const result = await set(
+        confirmUsagePackAllocationChange$,
+        {
+          orgId: auth.orgId,
+          changeId,
+          paymentMethod: revalidated.paymentMethod,
+          prepared,
+        },
+        signal,
+      );
+      if (result.status !== "confirmed") {
+        return statusErrorResponse(result.status, {
+          not_found: [404, "Usage pack change not found"],
+          expired: [400, "Usage pack change preview expired"],
+          plan_ending: [409, USAGE_PACK_PLAN_ENDING_MESSAGE],
+          conflict: [
+            409,
+            "Usage pack allocation changed; create a new preview",
+          ],
+        });
+      }
+      return { status: 200 as const, body: result.response };
+    }),
+  ),
+  stripeBillingAdminJsonRoute(
+    billingUsagePackManagementContract.previewSubscriptionChange,
+    command(async ({ get, set }, { auth, body }, signal) => {
+      if (!hasPaidMemberUsagePack(body.memberUsagePacks)) {
+        return badRequestMessage(PAID_USAGE_PACK_REQUIRED_MESSAGE);
+      }
+      const previewEnabled = body.supportsInAppPreview === true;
+      const returnUrlError = billingPreviewReturnUrlError(
+        previewEnabled,
+        body.returnUrl,
+      );
+      if (returnUrlError) {
+        return returnUrlError;
+      }
+      const management = await set(getUsagePackManagement$, auth.orgId);
+      signal.throwIfAborted();
+      if (!management) {
+        return notFound(USAGE_PACK_NOT_FOUND_MESSAGE);
+      }
+      const memberValidation = await validateUsagePackSubscriptionMembers(
+        {
+          clerk: get(clerk$),
+          orgId: auth.orgId,
+          memberUsagePacks: body.memberUsagePacks,
+          allocatedMemberIds: management.allocations.map((allocation) => {
+            return allocation.memberId;
+          }),
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+      if (memberValidation === "members_changed") {
+        return badRequestMessage(MEMBERS_CHANGED_MESSAGE);
+      }
+      const promotionCodesEnabled = await set(
+        subscriptionPromotionsEnabled$,
+        previewEnabled,
+      );
+      signal.throwIfAborted();
+      if (invalidPromotion(body.promotionCode, promotionCodesEnabled)) {
+        return badRequestMessage("Promotion codes are unavailable");
+      }
+      const result = await set(
+        previewUsagePackSubscriptionChange$,
+        {
+          orgId: auth.orgId,
+          promotionCodesEnabled,
+          promotionCode: body.promotionCode,
+          targetTier: body.targetTier,
+          memberUsagePacks: body.memberUsagePacks,
+        },
+        signal,
+      );
+      if (result.status !== "ready") {
+        return statusErrorResponse(result.status, {
+          invalid_promotion: [
+            400,
+            "Promotion code does not apply to this change",
+          ],
+          not_found: [404, USAGE_PACK_NOT_FOUND_MESSAGE],
+          same_configuration: [
+            400,
+            "The subscription configuration is unchanged",
+          ],
+          invalid_members: [400, MEMBERS_CHANGED_MESSAGE],
+          plan_ending: [409, USAGE_PACK_PLAN_ENDING_MESSAGE],
+          conflict: [409, USAGE_PACK_CONFLICT_MESSAGE],
+        });
+      }
+      const previewToken = await set(
+        usagePackPaymentPreviewToken$,
+        {
+          orgId: auth.orgId,
+          operation: "usage_pack_subscription",
+          operationId: result.preview.changeId,
+          immediateAmountCents: result.preview.immediateAmountCents,
+          previewEnabled,
+          returnUrl: body.returnUrl,
+        },
+        signal,
+      );
+      if (previewToken.kind === "not_found") {
+        return notFound(USAGE_PACK_NOT_FOUND_MESSAGE);
+      }
+      return {
+        status: 200 as const,
+        body: {
+          ...result.preview,
+          ...(previewToken.paymentMethodPreviewToken
+            ? {
+                paymentMethodPreviewToken:
+                  previewToken.paymentMethodPreviewToken,
+              }
+            : {}),
+        },
+      };
+    }),
+    rateLimitedBillingRoute,
+  ),
+  stripeBillingAdminJsonRoute(
+    billingUsagePackManagementContract.confirmSubscriptionChange,
+    command(async ({ set }, { auth, body }, signal) => {
+      const revalidated = await set(
+        usagePackRevalidatedPaymentMethod$,
+        {
+          orgId: auth.orgId,
+          operation: "usage_pack_subscription",
+          operationId: body.changeId,
+          token: body.paymentMethodPreviewToken,
+          invalidMessage: "Usage pack subscription preview is no longer valid",
+        },
+        signal,
+      );
+      if (!revalidated.ok) {
+        return revalidated.response;
+      }
+      const result = await set(
+        confirmUsagePackSubscriptionChange$,
+        {
+          orgId: auth.orgId,
+          changeId: body.changeId,
+          paymentMethod: revalidated.paymentMethod,
+          promotionsEnabled: await set(subscriptionPromotionsEnabled$, true),
+        },
+        signal,
+      );
+      if (result.status !== "confirmed") {
+        return statusErrorResponse(result.status, {
+          not_found: [404, USAGE_PACK_NOT_FOUND_MESSAGE],
+          payment_failed: [
+            400,
+            "Payment failed. Check your payment method and review the subscription change again.",
+          ],
+          expired: [400, "Usage pack subscription preview expired"],
+          plan_ending: [409, USAGE_PACK_PLAN_ENDING_MESSAGE],
+          conflict: [409, USAGE_PACK_CONFLICT_MESSAGE],
+        });
+      }
+      return { status: 200 as const, body: result.response };
+    }),
+  ),
   {
     route: billingUsagePackMigrationContract.get,
-    handler: usagePackMigrationGet$,
+    handler: stripeBillingAdminRoute(usagePackMigrationGetAuthed$),
   },
-  {
-    route: billingUsagePackMigrationContract.preview,
-    handler: usagePackMigrationPreview$,
-  },
-  {
-    route: billingUsagePackMigrationContract.confirm,
-    handler: usagePackMigrationConfirm$,
-  },
-  {
-    route: billingUsagePackMigrationContract.previewRevision,
-    handler: usagePackMigrationRevisionPreview$,
-  },
-  {
-    route: billingUsagePackMigrationContract.confirmRevision,
-    handler: usagePackMigrationRevisionConfirm$,
-  },
+  stripeBillingAdminJsonRoute(
+    billingUsagePackMigrationContract.preview,
+    command(async ({ get, set }, { auth, body }, signal) => {
+      const owners = await loadUsagePackMigrationOwners(
+        get(clerk$),
+        auth.orgId,
+        auth.userId,
+        signal,
+      );
+      const result = await set(
+        previewUsagePackSubscriptionMigration$,
+        {
+          orgId: auth.orgId,
+          targetTier: body.targetTier,
+          memberUsagePacks: body.memberUsagePacks,
+          owners,
+        },
+        signal,
+      );
+      if (result.status !== "ready") {
+        return statusErrorResponse(result.status, {
+          not_found: [404, "Eligible legacy subscription not found"],
+          owners_changed: [400, MEMBERS_CHANGED_MESSAGE],
+          conflict: [409, "Another subscription update is in progress"],
+        });
+      }
+      return { status: 200 as const, body: result.preview };
+    }),
+    rateLimitedBillingRoute,
+  ),
+  stripeBillingAdminJsonRoute(
+    billingUsagePackMigrationContract.confirm,
+    command(async ({ get, set }, { auth }, signal) => {
+      const { migrationId } = get(
+        pathParamsOf(billingUsagePackMigrationContract.confirm),
+      );
+      const ownerIds = (
+        await loadUsagePackMigrationOwners(
+          get(clerk$),
+          auth.orgId,
+          auth.userId,
+          signal,
+        )
+      ).map((owner) => {
+        return "userId" in owner ? owner.userId : owner.invitationId;
+      });
+      const result = await set(
+        confirmUsagePackSubscriptionMigration$,
+        { orgId: auth.orgId, migrationId, ownerIds },
+        signal,
+      );
+      if (result.status !== "confirmed") {
+        return statusErrorResponse(result.status, {
+          not_found: [404, "Usage pack migration not found"],
+          paid_pack_required: [400, PAID_USAGE_PACK_REQUIRED_MESSAGE],
+          expired: [400, "Usage pack migration preview expired"],
+          owners_changed: [409, MIGRATION_MEMBERS_CHANGED_MESSAGE],
+          conflict: [409, "Usage pack migration is no longer available"],
+        });
+      }
+      return { status: 200 as const, body: result.response };
+    }),
+    rateLimitedBillingRoute,
+  ),
+  stripeBillingAdminJsonRoute(
+    billingUsagePackMigrationContract.previewRevision,
+    command(async ({ get, set }, { auth, body }, signal) => {
+      const { migrationId } = get(
+        pathParamsOf(billingUsagePackMigrationContract.previewRevision),
+      );
+      const owners = await loadUsagePackMigrationOwners(
+        get(clerk$),
+        auth.orgId,
+        auth.userId,
+        signal,
+      );
+      const result = await set(
+        previewUsagePackSubscriptionMigrationRevision$,
+        {
+          orgId: auth.orgId,
+          migrationId,
+          targetTier: body.targetTier,
+          memberUsagePacks: body.memberUsagePacks,
+          owners,
+        },
+        signal,
+      );
+      if (result.status !== "ready") {
+        return statusErrorResponse(result.status, {
+          not_found: [404, "Scheduled usage pack migration not found"],
+          owners_changed: [400, MEMBERS_CHANGED_MESSAGE],
+          same_configuration: [400, "The migration configuration is unchanged"],
+          conflict: [409, "Usage pack migration cannot be revised"],
+        });
+      }
+      return { status: 200 as const, body: result.preview };
+    }),
+    rateLimitedBillingRoute,
+  ),
+  stripeBillingAdminJsonRoute(
+    billingUsagePackMigrationContract.confirmRevision,
+    command(async ({ get, set }, { auth, body }, signal) => {
+      const { migrationId } = get(
+        pathParamsOf(billingUsagePackMigrationContract.confirmRevision),
+      );
+      const owners = await loadUsagePackMigrationOwners(
+        get(clerk$),
+        auth.orgId,
+        auth.userId,
+        signal,
+      );
+      const result = await set(
+        confirmUsagePackSubscriptionMigrationRevision$,
+        {
+          orgId: auth.orgId,
+          migrationId,
+          targetTier: body.targetTier,
+          memberUsagePacks: body.memberUsagePacks,
+          owners,
+          previewToken: body.previewToken,
+        },
+        signal,
+      );
+      if (result.status !== "confirmed") {
+        return statusErrorResponse(result.status, {
+          not_found: [404, "Scheduled usage pack migration not found"],
+          invalid_preview: [
+            400,
+            "Usage pack migration preview is invalid or expired",
+          ],
+          owners_changed: [409, MIGRATION_MEMBERS_CHANGED_MESSAGE],
+          conflict: [409, "Usage pack migration configuration changed"],
+        });
+      }
+      return { status: 200 as const, body: result.response };
+    }),
+    rateLimitedBillingRoute,
+  ),
 ];

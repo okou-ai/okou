@@ -10,26 +10,24 @@ import {
   eq,
   getTableColumns,
   inArray,
-  isNotNull,
   lte,
-  notInArray,
   or,
   sql,
 } from "drizzle-orm";
-import { PgDialect, QueryBuilder, type PgColumn } from "drizzle-orm/pg-core";
+import { PgDialect, QueryBuilder } from "drizzle-orm/pg-core";
 import { literal, uuid } from "zod";
 import { zodDriverValueDecoder } from "../../lib/db-structured-result";
+import {
+  activeOrgUsagePackSubscriptionWhere,
+  OPEN_USAGE_PACK_ALLOCATION_CHANGE_STATUSES,
+  pgReturning,
+} from "./usage-pack-shared";
 
 interface ReservationInput {
   readonly orgId: string;
   readonly userId: string;
   readonly at: Date;
   readonly expiresAt: Date;
-}
-function returned(columns: Readonly<Record<string, PgColumn>>) {
-  return Object.entries(columns).map(([name, field]) => {
-    return { path: [name], field };
-  });
 }
 function expirePreviews(input: ReservationInput) {
   return new PgDialect().buildUpdateQuery({
@@ -46,7 +44,7 @@ function expirePreviews(input: ReservationInput) {
       lte(changes.previewExpiresAt, input.at),
     ),
     joins: [],
-    returning: returned({ id: changes.id }),
+    returning: pgReturning({ id: changes.id }),
   });
 }
 function adjustPreviews(input: ReservationInput) {
@@ -70,7 +68,7 @@ function adjustPreviews(input: ReservationInput) {
       ),
     ),
     joins: [],
-    returning: returned({
+    returning: pgReturning({
       id: changes.id,
       kind: changes.kind,
       status: changes.status,
@@ -85,7 +83,7 @@ function insertReservation(input: ReservationInput) {
     select: true,
     values: sql`SELECT gen_random_uuid(), subscription.id, NULL, ${sql.param(input.orgId, changes.orgId)}, ${sql.param(input.userId, changes.userId)}, allocation.id, NULL, 'removal', 'previewed', allocation.usage_pack_usd, allocation.stripe_price_id, NULL, NULL, NULL, 0, 0, NULL, NULL, ${sql.param(input.expiresAt, changes.previewExpiresAt)}::timestamp, NULL, NULL, NULL, NULL, NULL, ${sql.param(input.at, changes.createdAt)}::timestamp, ${sql.param(input.at, changes.updatedAt)}::timestamp FROM allocation CROSS JOIN subscription WHERE EXISTS (SELECT 1 FROM eligible) AND NOT EXISTS (SELECT 1 FROM existing_removal) AND (SELECT ${count()} FROM adjusted) >= 0`,
     onConflict: sql`do nothing`,
-    returning: returned({ id: changes.id }),
+    returning: pgReturning({ id: changes.id }),
   });
 }
 /** One statement owns preview cleanup, the existing allocation lock and reservation. */
@@ -116,13 +114,7 @@ export function memberRemovalReservationPlan(input: ReservationInput) {
           .from(subscriptions)
           .where(
             and(
-              eq(subscriptions.orgId, input.orgId),
-              isNotNull(subscriptions.stripeSubscriptionId),
-              notInArray(subscriptions.subscriptionStatus, [
-                "canceled",
-                "incomplete_expired",
-                "invalid",
-              ]),
+              activeOrgUsagePackSubscriptionWhere(input.orgId),
               sql`EXISTS (SELECT 1 FROM allocation)`,
             ),
           )
@@ -141,11 +133,7 @@ export function memberRemovalReservationPlan(input: ReservationInput) {
                 sql`(SELECT id FROM subscription)`,
               ),
               inArray(changes.status, [
-                "previewed",
-                "applying",
-                "pending_payment",
-                "scheduled",
-                "applied",
+                ...OPEN_USAGE_PACK_ALLOCATION_CHANGE_STATUSES,
               ]),
               sql`NOT EXISTS (SELECT 1 FROM expired WHERE expired.id = ${changes.id})`,
             ),

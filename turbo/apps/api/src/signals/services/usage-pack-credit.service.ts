@@ -60,6 +60,30 @@ export function usagePackCreditGrantValues(args: UsagePackCreditGrantArgs) {
   };
 }
 
+const USAGE_PACK_CREDIT_BALANCE_COLUMNS = {
+  id: usagePackCreditGrants.id,
+  grantType: usagePackCreditGrants.grantType,
+  amount: usagePackCreditGrants.originalAmount,
+  remaining: usagePackCreditGrants.remainingAmount,
+  createdAt: usagePackCreditGrants.createdAt,
+  expiresAt: usagePackCreditGrants.expiresAt,
+} as const;
+
+function spendableUsagePackGrantWhere(args: {
+  readonly orgId: string;
+  readonly userId?: string;
+  readonly at: Date;
+}) {
+  return and(
+    eq(usagePackCreditGrants.orgId, args.orgId),
+    args.userId === undefined
+      ? undefined
+      : eq(usagePackCreditGrants.userId, args.userId),
+    gt(usagePackCreditGrants.remainingAmount, 0),
+    gt(usagePackCreditGrants.expiresAt, args.at),
+  );
+}
+
 /** Callers check cancellation after the complete unsignalled admission phase. */
 export const getSpendableUsagePackCredits$ = command(
   async (
@@ -71,7 +95,6 @@ export const getSpendableUsagePackCredits$ = command(
     },
   ): Promise<number> => {
     const db = get(db$);
-    const at = args.at;
     const [row] = await db
       .select({
         total:
@@ -80,14 +103,7 @@ export const getSpendableUsagePackCredits$ = command(
             .as("total"),
       })
       .from(usagePackCreditGrants)
-      .where(
-        and(
-          eq(usagePackCreditGrants.orgId, args.orgId),
-          eq(usagePackCreditGrants.userId, args.userId),
-          gt(usagePackCreditGrants.remainingAmount, 0),
-          gt(usagePackCreditGrants.expiresAt, at),
-        ),
-      );
+      .where(spendableUsagePackGrantWhere(args));
     return row?.total ?? 0;
   },
 );
@@ -141,20 +157,8 @@ export function usagePackCreditBalanceReadPlan(args: {
   readonly at: Date;
 }) {
   return {
-    columns: {
-      id: usagePackCreditGrants.id,
-      grantType: usagePackCreditGrants.grantType,
-      amount: usagePackCreditGrants.originalAmount,
-      remaining: usagePackCreditGrants.remainingAmount,
-      createdAt: usagePackCreditGrants.createdAt,
-      expiresAt: usagePackCreditGrants.expiresAt,
-    },
-    condition: and(
-      eq(usagePackCreditGrants.orgId, args.orgId),
-      eq(usagePackCreditGrants.userId, args.userId),
-      gt(usagePackCreditGrants.remainingAmount, 0),
-      gt(usagePackCreditGrants.expiresAt, args.at),
-    ),
+    columns: USAGE_PACK_CREDIT_BALANCE_COLUMNS,
+    condition: spendableUsagePackGrantWhere(args),
   };
 }
 
@@ -165,18 +169,9 @@ export function organizationUsagePackCreditBalancesReadPlan(args: {
   return {
     columns: {
       memberId: usagePackCreditGrants.userId,
-      id: usagePackCreditGrants.id,
-      grantType: usagePackCreditGrants.grantType,
-      amount: usagePackCreditGrants.originalAmount,
-      remaining: usagePackCreditGrants.remainingAmount,
-      createdAt: usagePackCreditGrants.createdAt,
-      expiresAt: usagePackCreditGrants.expiresAt,
+      ...USAGE_PACK_CREDIT_BALANCE_COLUMNS,
     },
-    condition: and(
-      eq(usagePackCreditGrants.orgId, args.orgId),
-      gt(usagePackCreditGrants.remainingAmount, 0),
-      gt(usagePackCreditGrants.expiresAt, args.at),
-    ),
+    condition: spendableUsagePackGrantWhere(args),
   };
 }
 

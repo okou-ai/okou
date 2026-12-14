@@ -33,13 +33,12 @@ import {
 } from "drizzle-orm";
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
-import { db$, type ReadonlyDb, writeDb$ } from "../external/db";
+import { db$, type Db, type ReadonlyDb, writeDb$ } from "../external/db";
 import {
   getStripeClient,
   stripeErrorInfo,
   type StripeInvoice,
   type StripeInvoiceCreatePreviewParams,
-  type StripeInvoiceLine,
   type StripeSchedulePhase,
   type StripeSchedulePhaseItemParam,
   type StripeSubscription,
@@ -96,11 +95,11 @@ import {
 import {
   activeMemberAllocations,
   activeOrgUsagePackSubscriptionWhere,
-  isProjectedUsagePackAllocation as isProjectedAllocation,
   OPEN_USAGE_PACK_ALLOCATION_CHANGE_STATUSES as OPEN_ALLOCATION_CHANGE_STATUSES,
   packageQuantitiesFromAllocations,
   packageQuantitiesFromSubscription,
   packageQuantitiesMatch as quantitiesMatch,
+  projectedUsagePackMemberQuantities,
   subscriptionUsagePackRecurringDuration as subscriptionRecurringDuration,
   tableJsonRowsExpression,
   usagePackItemPeriod as usagePackPeriod,
@@ -221,6 +220,57 @@ type UsagePackSubscriptionChangeInvoiceOutcome =
       readonly subscription: StripeSubscription;
     };
 
+function subscriptionAllocationsJson(db: ReadonlyDb) {
+  return tableJsonRowsExpression(
+    db,
+    usagePackAllocations,
+    eq(usagePackAllocations.usagePackSubscriptionId, usagePackSubscriptions.id),
+  );
+}
+
+function openAllocationChangesJson(
+  db: ReadonlyDb,
+  excludeSubscriptionPreviews: boolean,
+) {
+  return tableJsonRowsExpression(
+    db,
+    usagePackAllocationChanges,
+    and(
+      eq(
+        usagePackAllocationChanges.usagePackSubscriptionId,
+        usagePackSubscriptions.id,
+      ),
+      inArray(usagePackAllocationChanges.status, [
+        ...OPEN_ALLOCATION_CHANGE_STATUSES,
+      ]),
+      ...(excludeSubscriptionPreviews
+        ? [
+            or(
+              isNull(usagePackAllocationChanges.subscriptionChangeId),
+              ne(usagePackAllocationChanges.status, "previewed"),
+            ),
+          ]
+        : []),
+    ),
+  );
+}
+
+function openSubscriptionChangesJson(
+  db: ReadonlyDb,
+  ownerFilter: ReturnType<typeof eq>,
+) {
+  return tableJsonRowsExpression(
+    db,
+    usagePackSubscriptionChanges,
+    and(
+      ownerFilter,
+      inArray(usagePackSubscriptionChanges.status, [
+        ...OPEN_SUBSCRIPTION_CHANGE_STATUSES,
+      ]),
+    ),
+  );
+}
+
 const usagePackSubscriptionPreviewContext$ = command(
   async (
     { set },
@@ -234,42 +284,13 @@ const usagePackSubscriptionPreviewContext$ = command(
         orgId: orgMetadata.orgId,
         pendingPlanScheduleId: orgMetadata.pendingSubscriptionScheduleId,
         pendingPlanTargetTier: orgMetadata.pendingSubscriptionTargetTier,
-        allocations: tableJsonRowsExpression(
+        allocations: subscriptionAllocationsJson(db),
+        openAllocationChanges: openAllocationChangesJson(db, true),
+        openSubscriptionChanges: openSubscriptionChangesJson(
           db,
-          usagePackAllocations,
           eq(
-            usagePackAllocations.usagePackSubscriptionId,
+            usagePackSubscriptionChanges.usagePackSubscriptionId,
             usagePackSubscriptions.id,
-          ),
-        ),
-        openAllocationChanges: tableJsonRowsExpression(
-          db,
-          usagePackAllocationChanges,
-          and(
-            eq(
-              usagePackAllocationChanges.usagePackSubscriptionId,
-              usagePackSubscriptions.id,
-            ),
-            inArray(usagePackAllocationChanges.status, [
-              ...OPEN_ALLOCATION_CHANGE_STATUSES,
-            ]),
-            or(
-              isNull(usagePackAllocationChanges.subscriptionChangeId),
-              ne(usagePackAllocationChanges.status, "previewed"),
-            ),
-          ),
-        ),
-        openSubscriptionChanges: tableJsonRowsExpression(
-          db,
-          usagePackSubscriptionChanges,
-          and(
-            eq(
-              usagePackSubscriptionChanges.usagePackSubscriptionId,
-              usagePackSubscriptions.id,
-            ),
-            inArray(usagePackSubscriptionChanges.status, [
-              ...OPEN_SUBSCRIPTION_CHANGE_STATUSES,
-            ]),
           ),
         ),
       })
@@ -501,13 +522,6 @@ function subscriptionUpdateItems(
   );
 }
 
-function invoiceLineAmountWithTax(line: StripeInvoiceLine): number {
-  return sharedInvoiceLineAmountWithTax(line, {
-    subtractDiscounts: true,
-    errorMessage: `Stripe invoice line ${line.id} has an invalid amount`,
-  });
-}
-
 function immediateProrationAmount(
   invoice: StripeInvoice,
   prorationTimestamp: number,
@@ -523,19 +537,18 @@ function immediateProrationAmount(
     );
   });
   const amount = lines.reduce((total, line) => {
-    return total + invoiceLineAmountWithTax(line);
+    return (
+      total +
+      sharedInvoiceLineAmountWithTax(line, {
+        subtractDiscounts: true,
+        errorMessage: `Stripe invoice line ${line.id} has an invalid amount`,
+      })
+    );
   }, 0);
   if (lines.length === 0 || !Number.isSafeInteger(amount) || amount < 0) {
     throw new Error("Stripe immediate preview has an invalid amount");
   }
   return amount;
-}
-
-function recurringAmount(invoice: StripeInvoice): number {
-  return safeInvoiceAmount(
-    invoice,
-    "Stripe recurring preview has an invalid amount",
-  );
 }
 
 function scheduledSubscriptionRecurringPreviewParams(
@@ -592,10 +605,10 @@ function subscriptionChangeRecurringPreviewParams(args: {
   if (attachedSchedule) {
     return scheduledSubscriptionRecurringPreviewParams(
       args.prepared.subscription,
-      finalScheduleItems(
+      usagePackScheduleTargetItems(
         args.prepared.subscription,
-        args.prepared.targetPlanPriceId,
         args.finalPackageQuantities,
+        { targetPlanPriceId: args.prepared.targetPlanPriceId },
       ),
     );
   }
@@ -1276,39 +1289,11 @@ const persistSubscriptionChangePreview$ = command(
       .select({
         subscription: usagePackSubscriptions,
         org: orgMetadata,
-        allocations: tableJsonRowsExpression(
+        allocations: subscriptionAllocationsJson(db),
+        openAllocation: openAllocationChangesJson(db, false),
+        openSubscription: openSubscriptionChangesJson(
           db,
-          usagePackAllocations,
-          eq(
-            usagePackAllocations.usagePackSubscriptionId,
-            usagePackSubscriptions.id,
-          ),
-        ),
-        openAllocation: tableJsonRowsExpression(
-          db,
-          usagePackAllocationChanges,
-          and(
-            eq(
-              usagePackAllocationChanges.usagePackSubscriptionId,
-              usagePackSubscriptions.id,
-            ),
-            inArray(usagePackAllocationChanges.status, [
-              ...OPEN_ALLOCATION_CHANGE_STATUSES,
-            ]),
-          ),
-        ),
-        openSubscription: tableJsonRowsExpression(
-          db,
-          usagePackSubscriptionChanges,
-          and(
-            eq(
-              usagePackSubscriptionChanges.orgId,
-              usagePackSubscriptions.orgId,
-            ),
-            inArray(usagePackSubscriptionChanges.status, [
-              ...OPEN_SUBSCRIPTION_CHANGE_STATUSES,
-            ]),
-          ),
+          eq(usagePackSubscriptionChanges.orgId, usagePackSubscriptions.orgId),
         ),
       })
       .from(usagePackSubscriptions)
@@ -1614,7 +1599,10 @@ function changeInvoiceAmounts(
       : immediateProrationAmount(immediatePreview, prorationTimestamp)
     : 0;
   const nextRecurringAmountCents = recurringPreview
-    ? recurringAmount(recurringPreview)
+    ? safeInvoiceAmount(
+        recurringPreview,
+        "Stripe recurring preview has an invalid amount",
+      )
     : 0;
 
   return { immediateAmountCents, nextRecurringAmountCents, currency };
@@ -1858,10 +1846,12 @@ function newUsagePackChangeScheduleParams(args: {
     subscription: args.subscription,
     period: args.period,
     nextDuration: subscriptionRecurringDuration(args.subscription),
-    nextItems: finalScheduleItems(
+    nextItems: usagePackScheduleTargetItems(
       args.subscription,
-      args.targetPlanPriceId,
       args.quantities,
+      {
+        targetPlanPriceId: args.targetPlanPriceId,
+      },
     ),
   });
 }
@@ -1871,48 +1861,16 @@ function projectedPackageQuantities(
   changes: readonly UsagePackAllocationChangeRow[],
   include: (change: UsagePackAllocationChangeRow) => boolean,
 ): ReadonlyMap<string, number> {
-  const priceByMember = new Map<string, string>();
-  for (const allocation of allocations) {
-    if (allocation.userId && isProjectedAllocation(allocation)) {
-      priceByMember.set(allocation.userId, allocation.stripePriceId);
-    }
-  }
-  for (const change of changes) {
-    if (!include(change)) {
-      continue;
-    }
-    if (change.kind === "removal") {
-      priceByMember.delete(change.userId);
-      continue;
-    }
-    if (!change.targetStripePriceId) {
-      throw new Error(`Subscription change ${change.id} has no target Price`);
-    }
-    priceByMember.set(change.userId, change.targetStripePriceId);
-  }
-  const quantities = new Map<string, number>();
-  for (const priceId of priceByMember.values()) {
-    quantities.set(priceId, (quantities.get(priceId) ?? 0) + 1);
-  }
-  for (const allocation of allocations) {
-    if (allocation.invitationId && isProjectedAllocation(allocation)) {
-      quantities.set(
-        allocation.stripePriceId,
-        (quantities.get(allocation.stripePriceId) ?? 0) + 1,
-      );
-    }
-  }
-  return quantities;
-}
-
-function finalScheduleItems(
-  subscription: StripeSubscription,
-  targetPlanPriceId: string,
-  quantities: ReadonlyMap<string, number>,
-): StripeSchedulePhaseItemParam[] {
-  return usagePackScheduleTargetItems(subscription, quantities, {
-    targetPlanPriceId,
-  });
+  return projectedUsagePackMemberQuantities(
+    allocations,
+    changes.filter(include),
+    {
+      requireTargetPrice: true,
+      missingTargetMessage: (changeId) => {
+        return `Subscription change ${changeId} has no target Price`;
+      },
+    },
+  );
 }
 
 async function loadStoredSubscriptionChange(
@@ -2634,31 +2592,12 @@ const markPreparedChangeApplying$ = command(
       );
 
       if (root.previewExpiresAt <= at) {
-        const expired = db.$with("expired_plan_change").as(
-          db
-            .update(usagePackSubscriptionChanges)
-            .set({
-              status: "failed",
-              failureReason: "preview_expired",
-              completedAt: at,
-              updatedAt: at,
-            })
-            .where(previewedRoot)
-            .returning({ id: usagePackSubscriptionChanges.id }),
-        );
-        await db
-          .with(expired)
-          .update(usagePackAllocationChanges)
-          .set({
-            status: "failed",
-            failureReason: "preview_expired",
-            completedAt: at,
-            updatedAt: at,
-          })
-          .from(expired)
-          .where(
-            eq(usagePackAllocationChanges.subscriptionChangeId, expired.id),
-          );
+        await failSubscriptionChangeWithChildren(db, {
+          cteName: "expired_plan_change",
+          failureReason: "preview_expired",
+          completedAt: at,
+          rootWhere: previewedRoot,
+        });
         return null;
       }
       const applying = db.$with("applying_plan_change").as(
@@ -2706,49 +2645,90 @@ const markPreparedChangeApplying$ = command(
   },
 );
 
+async function failSubscriptionChangeWithChildren(
+  db: Db,
+  args: {
+    readonly cteName: string;
+    readonly failureReason: string;
+    readonly completedAt: Date;
+    readonly rootWhere: ReturnType<typeof eq> | ReturnType<typeof and>;
+    readonly childStatus?: "applying";
+    readonly unconditionalRootId?: string;
+    readonly returnRootCount?: boolean;
+  },
+): Promise<number> {
+  const failedValues = {
+    status: "failed" as const,
+    failureReason: args.failureReason,
+    completedAt: args.completedAt,
+    updatedAt: args.completedAt,
+  };
+  const failed = db
+    .$with(args.cteName)
+    .as(
+      db
+        .update(usagePackSubscriptionChanges)
+        .set(failedValues)
+        .where(args.rootWhere)
+        .returning({ id: usagePackSubscriptionChanges.id }),
+    );
+  const childWhere = args.unconditionalRootId
+    ? and(
+        eq(
+          usagePackAllocationChanges.subscriptionChangeId,
+          args.unconditionalRootId,
+        ),
+        sql`(${db.select({ count: count() }).from(failed)}) >= 0`,
+      )
+    : and(
+        inArray(
+          usagePackAllocationChanges.subscriptionChangeId,
+          db.select({ id: failed.id }).from(failed),
+        ),
+        ...(args.childStatus
+          ? [eq(usagePackAllocationChanges.status, args.childStatus)]
+          : []),
+      );
+  if (args.returnRootCount) {
+    const failedChildren = db
+      .$with(`${args.cteName}_children`)
+      .as(
+        db
+          .update(usagePackAllocationChanges)
+          .set(failedValues)
+          .where(childWhere)
+          .returning({ id: usagePackAllocationChanges.id }),
+      );
+    const rows = await db
+      .with(failed, failedChildren)
+      .select({ id: failed.id })
+      .from(failed);
+    return rows.length;
+  }
+  await db
+    .with(failed)
+    .update(usagePackAllocationChanges)
+    .set(failedValues)
+    .where(childWhere);
+  return 0;
+}
+
 const failApplyingSubscriptionChange$ = command(
   async (
     { set },
     root: UsagePackSubscriptionChangeRow,
     failureReason: string,
   ): Promise<void> => {
-    const db = set(writeDb$);
-    const completedAt = nowDate();
-    const failed = db.$with("failed_subscription_change").as(
-      db
-        .update(usagePackSubscriptionChanges)
-        .set({
-          status: "failed",
-          failureReason,
-          completedAt,
-          updatedAt: completedAt,
-        })
-        .where(
-          and(
-            subscriptionChangeIdentity(root),
-            eq(usagePackSubscriptionChanges.status, "applying"),
-          ),
-        )
-        .returning({ id: usagePackSubscriptionChanges.id }),
-    );
-    await db
-      .with(failed)
-      .update(usagePackAllocationChanges)
-      .set({
-        status: "failed",
-        failureReason,
-        completedAt,
-        updatedAt: completedAt,
-      })
-      .where(
-        and(
-          inArray(
-            usagePackAllocationChanges.subscriptionChangeId,
-            db.select({ id: failed.id }).from(failed),
-          ),
-          eq(usagePackAllocationChanges.status, "applying"),
-        ),
-      );
+    await failSubscriptionChangeWithChildren(set(writeDb$), {
+      cteName: "failed_subscription_change",
+      failureReason,
+      completedAt: nowDate(),
+      rootWhere: and(
+        subscriptionChangeIdentity(root),
+        eq(usagePackSubscriptionChanges.status, "applying"),
+      ),
+      childStatus: "applying",
+    });
   },
 );
 
@@ -3254,15 +3234,6 @@ function schedulePhaseParamWithItems(
   });
 }
 
-function copiedSchedulePhaseItems(
-  phase: StripeSchedulePhase,
-): readonly StripeSchedulePhaseItemParam[] {
-  if (!phase.items) {
-    throw new Error("Stripe subscription schedule phase has no items");
-  }
-  return phase.items.map(schedulePhaseItem);
-}
-
 function usagePackScheduleItems(
   phase: StripeSchedulePhase,
   targetPlanPriceId: string,
@@ -3318,7 +3289,12 @@ function currentUsagePackScheduleItems(
     }),
   ]);
   return actual && expected && usagePackQuantityEntriesMatch(actual, expected)
-    ? copiedSchedulePhaseItems(phase)
+    ? (() => {
+        if (!phase.items) {
+          throw new Error("Stripe subscription schedule phase has no items");
+        }
+        return phase.items.map(schedulePhaseItem);
+      })()
     : usagePackScheduleItems(phase, planPriceId, quantities);
 }
 
@@ -3519,6 +3495,24 @@ const completeScheduledSubscriptionRestore$ = command(
   },
 );
 
+function loadScheduledAllocationChanges(
+  db: ReadonlyDb,
+  usagePackSubscriptionId: string,
+) {
+  return db
+    .select()
+    .from(usagePackAllocationChanges)
+    .where(
+      and(
+        eq(
+          usagePackAllocationChanges.usagePackSubscriptionId,
+          usagePackSubscriptionId,
+        ),
+        eq(usagePackAllocationChanges.status, "scheduled"),
+      ),
+    );
+}
+
 const restoreScheduledSubscriptionChange$ = command(
   async (
     { set },
@@ -3526,19 +3520,10 @@ const restoreScheduledSubscriptionChange$ = command(
     subscription: StripeSubscription,
     providerSignal: AbortSignal,
   ): Promise<UsagePackSubscriptionChangeConfirmResult> => {
-    const db = set(writeDb$);
-    const scheduledChanges = await db
-      .select()
-      .from(usagePackAllocationChanges)
-      .where(
-        and(
-          eq(
-            usagePackAllocationChanges.usagePackSubscriptionId,
-            stored.subscription.id,
-          ),
-          eq(usagePackAllocationChanges.status, "scheduled"),
-        ),
-      );
+    const scheduledChanges = await loadScheduledAllocationChanges(
+      set(writeDb$),
+      stored.subscription.id,
+    );
     providerSignal.throwIfAborted();
     const scheduleId = restorableScheduleId(scheduledChanges);
     const stripeScheduleId = stripeObjectId(subscription.schedule);
@@ -3688,18 +3673,10 @@ const resolveReplacementSchedule$ = command(
       );
       return { status: "conflict" };
     }
-    const scheduledChanges = await db
-      .select()
-      .from(usagePackAllocationChanges)
-      .where(
-        and(
-          eq(
-            usagePackAllocationChanges.usagePackSubscriptionId,
-            stored.subscription.id,
-          ),
-          eq(usagePackAllocationChanges.status, "scheduled"),
-        ),
-      );
+    const scheduledChanges = await loadScheduledAllocationChanges(
+      db,
+      stored.subscription.id,
+    );
     providerSignal.throwIfAborted();
     const scheduledPackageScheduleId = restorableScheduleId(scheduledChanges);
     // A plan-only upgrade has no allocation-change row to carry the schedule ID.
@@ -4078,38 +4055,16 @@ const failExpiredPendingSubscriptionChange$ = command(
     { set },
     root: UsagePackSubscriptionChangeRow,
   ): Promise<void> {
-    const db = set(writeDb$);
-    const completedAt = nowDate();
-    const failed = db.$with("failed_subscription_change").as(
-      db
-        .update(usagePackSubscriptionChanges)
-        .set({
-          status: "failed",
-          failureReason: "pending_update_expired",
-          completedAt,
-          updatedAt: completedAt,
-        })
-        .where(eq(usagePackSubscriptionChanges.id, root.id))
-        .returning({ id: usagePackSubscriptionChanges.id }),
-    );
     // Preview publication creates the root and every child atomically; their
     // membership never changes. Consume the root update before child locks,
     // including when it returns no row, without gating the original child write.
-    await db
-      .with(failed)
-      .update(usagePackAllocationChanges)
-      .set({
-        status: "failed",
-        failureReason: "pending_update_expired",
-        completedAt,
-        updatedAt: completedAt,
-      })
-      .where(
-        and(
-          eq(usagePackAllocationChanges.subscriptionChangeId, root.id),
-          sql`(${db.select({ count: count() }).from(failed)}) >= 0`,
-        ),
-      );
+    await failSubscriptionChangeWithChildren(set(writeDb$), {
+      cteName: "failed_subscription_change",
+      failureReason: "pending_update_expired",
+      completedAt: nowDate(),
+      rootWhere: eq(usagePackSubscriptionChanges.id, root.id),
+      unconditionalRootId: root.id,
+    });
   },
 );
 
@@ -4157,48 +4112,16 @@ const rollbackUnpaidSubscriptionChange$ = command(
 
 const expireSubscriptionChangePreviews$ = command(
   async ({ set }, at: Date): Promise<number> => {
-    const db = set(writeDb$);
-    const expired = db.$with("expired_subscription_previews").as(
-      db
-        .update(usagePackSubscriptionChanges)
-        .set({
-          status: "failed",
-          failureReason: "preview_expired",
-          completedAt: at,
-          updatedAt: at,
-        })
-        .where(
-          and(
-            eq(usagePackSubscriptionChanges.status, "previewed"),
-            lte(usagePackSubscriptionChanges.previewExpiresAt, at),
-          ),
-        )
-        .returning({ id: usagePackSubscriptionChanges.id }),
-    );
-    const expiredChildren = db
-      .$with("expired_subscription_preview_children")
-      .as(
-        db
-          .update(usagePackAllocationChanges)
-          .set({
-            status: "failed",
-            failureReason: "preview_expired",
-            completedAt: at,
-            updatedAt: at,
-          })
-          .where(
-            inArray(
-              usagePackAllocationChanges.subscriptionChangeId,
-              db.select({ id: expired.id }).from(expired),
-            ),
-          )
-          .returning({ id: usagePackAllocationChanges.id }),
-      );
-    const rows = await db
-      .with(expired, expiredChildren)
-      .select({ id: expired.id })
-      .from(expired);
-    return rows.length;
+    return await failSubscriptionChangeWithChildren(set(writeDb$), {
+      cteName: "expired_subscription_previews",
+      failureReason: "preview_expired",
+      completedAt: at,
+      rootWhere: and(
+        eq(usagePackSubscriptionChanges.status, "previewed"),
+        lte(usagePackSubscriptionChanges.previewExpiresAt, at),
+      ),
+      returnRootCount: true,
+    });
   },
 );
 

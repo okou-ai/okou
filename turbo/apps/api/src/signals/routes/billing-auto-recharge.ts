@@ -11,16 +11,11 @@ import {
 } from "../services/billing.service";
 import { triggerAutoRecharge$ } from "../services/credit-recharge.service";
 import type { RouteEntry } from "../route-entry";
+import { billingAdminRequired } from "./billing-clerk-rate-limit";
 
-const adminRequired = Object.freeze({
-  status: 403 as const,
-  body: Object.freeze({
-    error: Object.freeze({
-      message: "Only org admins can update auto-recharge settings",
-      code: "FORBIDDEN",
-    }),
-  }),
-});
+const adminRequired = billingAdminRequired(
+  "Only org admins can update auto-recharge settings",
+);
 
 const getAutoRechargeInner$ = computed(async (get): Promise<unknown> => {
   const auth = get(organizationAuthContext$);
