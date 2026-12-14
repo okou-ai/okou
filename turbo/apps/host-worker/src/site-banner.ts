@@ -26,6 +26,18 @@ export function standaloneSiteDocument(request: Request) {
   );
 }
 
+// Only frame a confirmed top-level navigation. Without Fetch Metadata the
+// iframe request would also look standalone and could recursively wrap itself.
+export function usesSiteViewport(
+  request: Request,
+  presentation: Presentation | undefined,
+) {
+  return (
+    presentation?.showBanner &&
+    request.headers.get("Sec-Fetch-Dest") === "document"
+  );
+}
+
 /** The favorite action names its Site; the API checks it against the session. */
 function favoriteSiteAttribute(presentation: Presentation, siteId: string) {
   return presentation.favorite ? ` data-site-id="${escapeUTF8(siteId)}"` : "";
@@ -96,14 +108,28 @@ export async function withSiteBanner(
   const chrome = await new Response(markup).text();
   const siteUrl = escapeUTF8(presentation.siteUrl);
   const favoriteSite = favoriteSiteAttribute(presentation, siteId);
-  const banner = `<style nonce="${nonce}">#okou-site-banner{all:initial;position:fixed;inset:0 0 auto;z-index:2147483646;display:block;height:56px;font:14px/1.5 system-ui,sans-serif}#okou-site-banner-space{all:initial;display:block;height:56px}:fullscreen #okou-site-banner,:fullscreen #okou-site-banner-space{display:none}</style><div id="okou-site-banner-space" aria-hidden="true"></div><div id="okou-site-banner" data-site-url="${siteUrl}"${favoriteSite} data-theme="light"><template shadowrootmode="open"><style nonce="${nonce}">${assets.css}</style>${chrome}</template></div><script nonce="${nonce}">${assets.script}</script>`;
-  let body = response.body;
-  if (body && (encoding === "gzip" || encoding === "deflate")) {
-    body = body.pipeThrough(new DecompressionStream(encoding));
-  }
-  const original = await new Response(body).text();
+  const script = `<script nonce="${nonce}">${assets.script}</script>`;
+  const banner = `<div id="okou-site-banner" data-site-url="${siteUrl}"${favoriteSite} data-theme="light"><template shadowrootmode="open"><style nonce="${nonce}">${assets.css}</style>${chrome}</template></div>`;
   const siteOrigin = new URL(request.url).origin;
-  const html = injectHostedSiteBanner(original, banner, nonce, siteOrigin);
+  let html: string;
+  if (usesSiteViewport(request, presentation)) {
+    await response.body?.cancel();
+    const title = escapeUTF8(presentation.title);
+    html = `<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${title}</title>
+<style nonce="${nonce}">
+body{margin:0;height:100dvh;display:flex;flex-direction:column}
+#okou-site-banner{flex:none;font:14px/1.5 system-ui,sans-serif}
+:fullscreen #okou-site-banner{display:none}
+iframe{flex:1;min-height:0;width:100%;border:0}
+</style></head>
+<body>${banner}<iframe id="okou-site-content" title="${title}" allowfullscreen></iframe>${script}</body></html>`;
+  } else {
+    const inline = `<style nonce="${nonce}">#okou-site-banner{all:initial;position:fixed;inset:0 0 auto;z-index:2147483646;display:block;height:56px;font:14px/1.5 system-ui,sans-serif}#okou-site-banner-space{all:initial;display:block;height:56px}:fullscreen #okou-site-banner,:fullscreen #okou-site-banner-space{display:none}</style><div id="okou-site-banner-space" aria-hidden="true"></div>${banner}${script}`;
+    const original = await readSiteHtml(response, encoding);
+    html = injectHostedSiteBanner(original, inline, nonce, siteOrigin);
+  }
   const headers = new Headers(response.headers);
   for (const key of ["Content-Length", "ETag", "Content-Encoding"])
     headers.delete(key);
@@ -117,4 +143,12 @@ export async function withSiteBanner(
   headers.set("CDN-Cache-Control", "no-store");
   headers.set("Cloudflare-CDN-Cache-Control", "no-store");
   return new Response(html, { status: response.status, headers });
+}
+
+async function readSiteHtml(response: Response, encoding: string | undefined) {
+  let body = response.body;
+  if (body && (encoding === "gzip" || encoding === "deflate")) {
+    body = body.pipeThrough(new DecompressionStream(encoding));
+  }
+  return new Response(body).text();
 }

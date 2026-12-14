@@ -204,7 +204,7 @@ it("decorates authorized standalone HTML with a shared banner and a credential-f
   };
   const response = await fetchWorker(
     new Request("https://demo.okou.app/?private_parameter=secret", {
-      headers: { "Sec-Fetch-Dest": "document" },
+      headers: { Accept: "text/html" },
     }),
     env,
   );
@@ -227,6 +227,48 @@ it("decorates authorized standalone HTML with a shared banner and a credential-f
   expect(response.headers.get("Content-Length")).toBeNull();
   expect(response.headers.get("ETag")).toBeNull();
   expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+});
+
+it("serves the banner above a separate viewport and the original page inside it", async () => {
+  const source = '<h1 style="position:fixed;top:0">Connectors</h1>';
+  const env = {
+    ...environment(true, undefined, "okou", true, source),
+    HOSTED_SITE_AUTH_URL: "https://app.okou.ai/hosted-site-authorize",
+  };
+  server.use(
+    http.get(endpoint, ({ request }) => {
+      const standalone = new URL(request.url).searchParams.has("presentation");
+      return HttpResponse.json({
+        allowed: true,
+        decision: "allow",
+        presentation: standalone
+          ? {
+              showBanner: true,
+              title: "Remote <node>",
+              siteUrl: "https://demo.okou.app/",
+              downloadAllowed: true,
+            }
+          : undefined,
+      });
+    }),
+  );
+  const url = "https://demo.okou.app/?private_parameter=secret";
+  const load = async (destination: string) => {
+    const response = await fetchWorker(
+      new Request(url, { headers: { "Sec-Fetch-Dest": destination } }),
+      env,
+    );
+    expect(response.status).toBe(200);
+    return response.text();
+  };
+  const shell = await load("document");
+  expect(shell).toContain('id="okou-site-banner"');
+  expect(shell).toContain(
+    '<iframe id="okou-site-content" title="Remote &lt;node&gt;" allowfullscreen>',
+  );
+  expect(shell).not.toContain("private_parameter");
+  expect(shell).not.toContain(source);
+  expect(await load("iframe")).toBe(source);
 });
 
 it("withholds Site downloads when the owner's plan does not include them", async () => {

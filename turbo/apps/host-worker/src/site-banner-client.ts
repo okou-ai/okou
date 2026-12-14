@@ -11,6 +11,35 @@ import {
 } from "@okouai/api-contracts/contracts/hosted-site-favorite";
 
 const banner = document.getElementById("okou-site-banner");
+// Use the browser URL so deep links retain their query and fragment without
+// serializing private parameters into the banner or its share link.
+const site = banner?.nextElementSibling;
+if (site instanceof HTMLIFrameElement && site.id === "okou-site-content") {
+  site.addEventListener("load", () => {
+    const page = site.contentDocument;
+    if (!page || page.URL === "about:blank") return;
+    // Keep keyboard-driven sites usable without taking focus from banner actions.
+    if (document.activeElement === document.body) site.focus();
+    const syncUrl = () => {
+      const url = site.contentDocument?.URL;
+      if (
+        url &&
+        new URL(url).origin === location.origin &&
+        url !== location.href
+      )
+        history.replaceState(null, "", url);
+    };
+    syncUrl();
+    page.defaultView?.addEventListener("hashchange", syncUrl);
+    page.defaultView?.addEventListener("popstate", syncUrl);
+    page.defaultView?.navigation?.addEventListener(
+      "currententrychange",
+      syncUrl,
+    );
+  });
+  site.src = location.href;
+}
+
 const root = banner?.shadowRoot;
 const share = root?.querySelector<HTMLButtonElement>(
   "[data-okou-banner-share]",
