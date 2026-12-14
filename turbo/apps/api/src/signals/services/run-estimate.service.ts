@@ -30,7 +30,7 @@ import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 const log = logger("api:run-estimate");
 
 /** Version of the estimate parameters below; reconciliation groups by it. */
-const RUN_ESTIMATE_PARAMS_VERSION = "2026-12-14-v2";
+const RUN_ESTIMATE_PARAMS_VERSION = "2026-12-14-v3";
 
 const DEFAULT_PRESENTATION_PAGES = 8;
 const DEFAULT_IMAGE_COUNT = 1;
@@ -49,6 +49,7 @@ const PRESENTATION_BASE_CREDITS = 20;
 const PRESENTATION_CREDITS_PER_PAGE = 7;
 const CREDITS_PER_IMAGE = 100;
 const SECONDS_PER_IMAGE = 150;
+const EMBEDDED_IMAGE_BATCH_SECONDS = 60;
 const IMAGE_BASE_CREDITS = 15;
 const FIXED_ESTIMATES = {
   document: { seconds: 300, credits: 100 },
@@ -173,8 +174,14 @@ function boundedCount(
     : undefined;
 }
 
-function requestedImages(count: number | undefined): number {
-  return boundedCount(count, 0, MAX_ESTIMATE_IMAGES) ?? 0;
+/** Images within another deliverable add time once and credits per image. */
+function estimateEmbeddedImages(count: number | undefined) {
+  const images = boundedCount(count, 0, MAX_ESTIMATE_IMAGES) ?? 0;
+  return {
+    images,
+    seconds: images > 0 ? EMBEDDED_IMAGE_BATCH_SECONDS : 0,
+    credits: images * CREDITS_PER_IMAGE,
+  };
 }
 
 /** A slide range uses its midpoint, rounded up; unstated uses the default. */
@@ -215,27 +222,28 @@ function computeRunEstimate(
         classification.slidesMin,
         classification.slidesMax,
       );
-      const images = requestedImages(classification.images);
+      const embedded = estimateEmbeddedImages(classification.images);
       return {
         kind: "presentation",
         pages,
-        images,
-        estimatedSeconds: pages * PRESENTATION_SECONDS_PER_PAGE,
+        images: embedded.images,
+        estimatedSeconds:
+          pages * PRESENTATION_SECONDS_PER_PAGE + embedded.seconds,
         estimatedCredits:
           PRESENTATION_BASE_CREDITS +
           pages * PRESENTATION_CREDITS_PER_PAGE +
-          images * CREDITS_PER_IMAGE,
+          embedded.credits,
       };
     }
     default: {
       const fixed = FIXED_ESTIMATES[classification.kind];
-      const images = requestedImages(classification.images);
+      const embedded = estimateEmbeddedImages(classification.images);
       return {
         kind: classification.kind,
         pages: null,
-        images,
-        estimatedSeconds: fixed.seconds,
-        estimatedCredits: fixed.credits + images * CREDITS_PER_IMAGE,
+        images: embedded.images,
+        estimatedSeconds: fixed.seconds + embedded.seconds,
+        estimatedCredits: fixed.credits + embedded.credits,
       };
     }
   }
@@ -400,9 +408,8 @@ export const readChatThreadRunEstimates$ = command(
       );
     signal.throwIfAborted();
     return {
-      runs: runs.flatMap((run) => {
-        const kind = estimateKindSchema.safeParse(run.kind);
-        return kind.success ? [{ ...run, kind: kind.data }] : [];
+      runs: runs.map((run) => {
+        return { ...run, kind: estimateKindSchema.parse(run.kind) };
       }),
     };
   },

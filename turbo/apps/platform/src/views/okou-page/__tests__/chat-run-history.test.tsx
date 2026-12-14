@@ -212,7 +212,7 @@ test("Free shows one estimate in the latest message actions with time and credit
     });
   });
   await showEstimate("presentation", 400, 90);
-  const trigger = await screen.findByText("Est. 6–8 min · 90 credits");
+  const trigger = await findEnabledButton("Est. 6–8 min · 90 credits");
   expect(
     trigger.closest('[data-testid="chat-event-actions"]'),
   ).toBeInTheDocument();
@@ -220,12 +220,18 @@ test("Free shows one estimate in the latest message actions with time and credit
   click(await findEnabledButton("Expand work history"));
   await screen.findByText("Choosing a palette");
   expect(screen.getAllByText(/Est. 6–8 min/u)).toHaveLength(1);
-  click(trigger);
+  const keyboard = userEvent.setup({ delay: null });
+  trigger.focus();
+  await keyboard.keyboard("{Enter}");
   await screen.findByText("Estimated total time");
   expect(screen.getByText("6–8 min")).toBeInTheDocument();
   expect(screen.getByText("Estimated credits")).toBeInTheDocument();
   expect(screen.getByText("90")).toBeInTheDocument();
   expect(screen.getByText(/^00:\d{2}$/u)).toBeInTheDocument();
+  await keyboard.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(trigger).toHaveFocus();
+  });
 });
 test.each([
   { kind: "image", seconds: 150, credits: 115, range: "1.5–3.5 min" },

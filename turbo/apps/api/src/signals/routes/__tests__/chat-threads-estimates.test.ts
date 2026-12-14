@@ -106,14 +106,11 @@ describe("chat thread run estimates", () => {
         { [FeatureSwitchKey.RunEstimate]: true },
       );
 
-      const run = await fixture.sendChatRun(actor, {
-        prompt: "Make a 10-13 slide deck about rooftop solar",
-        model: null,
-      });
+      const prompt =
+        "Make a 10-13 slide deck about rooftop solar and generate one illustration";
+      const run = await fixture.sendChatRun(actor, { prompt, model: null });
 
-      expect(prompts).toStrictEqual([
-        "Make a 10-13 slide deck about rooftop solar",
-      ]);
+      expect(prompts).toStrictEqual([prompt]);
       const owned = await accept(
         readEstimates(actor, run.threadId, [run.runId]),
         [200],
@@ -125,13 +122,13 @@ describe("chat thread run estimates", () => {
             kind: "presentation",
             pages: 12,
             images: 1,
-            estimatedSeconds: 480,
+            estimatedSeconds: 540,
             estimatedCredits: 204,
           },
         ],
       });
 
-      const outsider = await autoActor();
+      const outsider = fixture.bdd.user({ orgId: actor.orgId });
       await accept(readEstimates(outsider, run.threadId, [run.runId]), [404]);
     },
   );
@@ -157,6 +154,28 @@ describe("chat thread run estimates", () => {
       images: 0,
       estimatedSeconds: 480,
       estimatedCredits: 120,
+    },
+    {
+      classification: { kind: "website", images: 3 },
+      prompt: "Create a portfolio website and generate three images",
+      images: 3,
+      estimatedSeconds: 540,
+      estimatedCredits: 420,
+    },
+    {
+      classification: { kind: "document", images: 1 },
+      prompt: "Write a handbook and generate one cover image",
+      images: 1,
+      estimatedSeconds: 360,
+      estimatedCredits: 200,
+    },
+    {
+      classification: { kind: "report", images: 2 },
+      prompt:
+        "Research solar panels and generate two illustrations for the report",
+      images: 2,
+      estimatedSeconds: 480,
+      estimatedCredits: 310,
     },
   ])(
     "chat-threads-estimates-003 estimates time and credits for $prompt",

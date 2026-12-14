@@ -1,5 +1,6 @@
 import type { ChatThreadRunEstimate } from "@okouai/api-contracts/contracts/chat-threads";
 import {
+  Button,
   ElapsedTime,
   Popover,
   PopoverContent,
@@ -60,7 +61,17 @@ export function RunEstimateChip({
   const overrunMs = estimate.estimatedSeconds * 2 * 1000;
   return (
     <Popover>
-      <PopoverTrigger className="inline-flex min-h-7 items-center rounded-lg bg-gray-50 px-2 py-1 text-xs font-medium text-muted-foreground/80 transition-colors hover:bg-state-hover hover:text-foreground aria-expanded:bg-state-hover aria-expanded:text-foreground">
+      <PopoverTrigger
+        render={
+          <Button
+            type="button"
+            variant="quiet"
+            size="xs"
+            highlightWhenOpen
+            className="h-auto min-h-7 whitespace-normal bg-gray-50 px-2 py-1 text-xs text-muted-foreground/80"
+          />
+        }
+      >
         <ElapsedTime startTime={startTime}>
           {(elapsed) => {
             return elapsed > overrunMs ? details : label;
