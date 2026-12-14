@@ -36,6 +36,7 @@ import ai.okou.android.updates.FileUpdateStore
 import android.app.Application
 import android.content.Context
 import android.os.Build
+import android.os.Process
 import androidx.core.app.LocaleManagerCompat
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -48,6 +49,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.svg.SvgDecoder
 import coil3.video.VideoFrameDecoder
 import java.io.File
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -58,7 +60,11 @@ import okhttp3.OkHttpClient
 import okio.Path.Companion.toOkioPath
 
 open class OkouApplication : Application(), SingletonImageLoader.Factory {
-    private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    protected open fun applicationDispatcher(): CoroutineDispatcher = Dispatchers.IO
+
+    private val applicationScope by lazy {
+        CoroutineScope(SupervisorJob() + applicationDispatcher())
+    }
     private val imageHttp by lazy { OkHttpClient.Builder().cookieJar(CookieJar.NO_COOKIES).build() }
     // The first image transfer clears working files left by a previous process.
     private val imageReadDirectory by lazy {
@@ -247,8 +253,11 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
             onUpdateRequired = updates::requireUpdate,
         )
 
+    protected open fun isIsolatedProcess(): Boolean = Process.isIsolated()
+
     override fun onCreate() {
         super.onCreate()
+        if (isIsolatedProcess()) return
         applicationScope.launch {
             cacheDir.resolve("chat-thumbnails-v1").deleteRecursively()
             cacheDir.resolve("artifact-image-reads").deleteRecursively()
