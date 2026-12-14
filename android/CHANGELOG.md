@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.143.0](https://github.com/okou-ai/okou/compare/android-v0.142.0...android-v0.143.0) (2026-12-14)
+
+
+### Features
+
+* **android:** add filtering and bulk actions to mail batch review ([#56246](https://github.com/okou-ai/okou/issues/56246)) ([de4adbc](https://github.com/okou-ai/okou/commit/de4adbc4956107583a9bdc6da054cf53e5936780))
+* clarify mcp form responses and streamline choice cards ([#56240](https://github.com/okou-ai/okou/issues/56240)) ([4bc0475](https://github.com/okou-ai/okou/commit/4bc04758bf6a5a61a66140a5ef98aaca6d5ac3ed))
+
+
+### CI
+
+* **android:** retire the legacy gradle dependency archive restore ([#56288](https://github.com/okou-ai/okou/issues/56288)) ([f9f831e](https://github.com/okou-ai/okou/commit/f9f831e5dbd840f8f83ecdab546659820b1b4188))
+
+
+### Documentation
+
+* **android:** skip local android sdk checks when sdk is absent ([#56287](https://github.com/okou-ai/okou/issues/56287)) ([a5952c4](https://github.com/okou-ai/okou/commit/a5952c4c5a2114a9c6bba4e9be54f0096616be57))
+
 ## [0.142.0](https://github.com/okou-ai/okou/compare/android-v0.141.0...android-v0.142.0) (2026-12-14)
 
 

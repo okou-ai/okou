@@ -14,6 +14,33 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1288.0](https://github.com/okou-ai/okou/compare/app-v0.1287.0...app-v0.1288.0) (2026-12-14)
+
+
+### Features
+
+* clarify mcp form responses and streamline choice cards ([#56240](https://github.com/okou-ai/okou/issues/56240)) ([4bc0475](https://github.com/okou-ai/okou/commit/4bc04758bf6a5a61a66140a5ef98aaca6d5ac3ed))
+
+
+### Bug Fixes
+
+* **app:** load live run diagnostics only when the thinking popover opens ([#56277](https://github.com/okou-ai/okou/issues/56277)) ([5e64d40](https://github.com/okou-ai/okou/commit/5e64d40547c7f9398ce9401fb2ed888ebcbb37b0))
+
+
+### Refactoring
+
+* **app,api-contracts:** remove offline /activities/inspect log inspector ([#56292](https://github.com/okou-ai/okou/issues/56292)) ([6c0ad4d](https://github.com/okou-ai/okou/commit/6c0ad4d69d3ebc6a9d043d5241e440929ac1b4b5))
+* **app:** name onboarding and checkout events by acquisition purpose ([#56274](https://github.com/okou-ai/okou/issues/56274)) ([a7f0144](https://github.com/okou-ai/okou/commit/a7f014462d1485faff3dd66dd852525296a2d0f1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.39.0
+    * @okouai/core bumped to 8.962.1
+    * @okouai/ui bumped to 1.29.22
+
 ## [0.1287.0](https://github.com/okou-ai/okou/compare/app-v0.1286.0...app-v0.1287.0) (2026-12-14)
 
 

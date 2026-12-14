@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.42.1](https://github.com/okou-ai/okou/compare/api-v3.42.0...api-v3.42.1) (2026-12-14)
+
+
+### Refactoring
+
+* **api:** use task and attribution names for scheduled work and billing ([#56276](https://github.com/okou-ai/okou/issues/56276)) ([09342f2](https://github.com/okou-ai/okou/commit/09342f2d43f4732686697ee11bab331b2dacb459))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.39.0
+    * @okouai/core bumped to 8.962.1
+    * @okouai/db bumped to 3.21.1
+    * @okouai/pi-agent-runtime bumped to 1.55.22
+
 ## [3.42.0](https://github.com/okou-ai/okou/compare/api-v3.41.0...api-v3.42.0) (2026-12-14)
 
 
