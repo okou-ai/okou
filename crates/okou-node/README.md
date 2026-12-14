@@ -60,7 +60,9 @@ curl -fsSL https://raw.githubusercontent.com/okou-ai/okou/main/crates/okou-node/
 
 For upgrades, use the same install directory to preserve existing scripts and service definitions. Restart the service after installing. New installations use `~/.config/okou/node.json`. Existing installations reuse the previous configuration file and service name.
 
-To pin a version or change the install directory, pass `--version` or `--dir` to the installer. Release tags use `okou-node-v<version>` and assets use `okou-node-<os>-<arch>`.
+To pin a version or change the install directory, pass `--version` or `--dir` to the installer (or set `OKOU_NODE_VERSION` / `OKOU_NODE_INSTALL_DIR`). Release tags use `okou-node-v<version>` and assets use `okou-node-<os>-<arch>`.
+
+Unpinned default installs resolve the latest version from `.release-please-manifest.json` and, if that release's assets are still publishing (HTTP 404 or missing platform asset), fall back to the newest published stable `okou-node-v*` release via the GitHub tag refs API. Pinned installs (`--version` / `OKOU_NODE_VERSION`), explicit `OKOU_NODE_BASE_URL`, non-404 errors, and checksum mismatches always fail closed. Override URLs (`OKOU_NODE_MANIFEST_URL`, `OKOU_NODE_RELEASE_URL_PREFIX`, `OKOU_NODE_REFS_URL`, `OKOU_NODE_BASE_URL`) are documented in `install.sh --help`.
 
 Or build from source:
 
