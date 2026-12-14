@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.146.0](https://github.com/okou-ai/okou/compare/android-v0.145.0...android-v0.146.0) (2026-12-14)
+
+
+### Features
+
+* **android:** support native custom connector conversation cards ([#56346](https://github.com/okou-ai/okou/issues/56346)) ([5cb1b7e](https://github.com/okou-ai/okou/commit/5cb1b7e16412be81d07aab65f470ec1da35d6d5a))
+
+
+### Bug Fixes
+
+* **android:** store gradle r2 dependency cache archives by content hash ([#56339](https://github.com/okou-ai/okou/issues/56339)) ([8268255](https://github.com/okou-ai/okou/commit/82682554f7ae67744398dfeae066194722d7b26b))
+
+
+### CI
+
+* **android:** reuse the debug apk from device shard 2 ([#56353](https://github.com/okou-ai/okou/issues/56353)) ([ae7e644](https://github.com/okou-ai/okou/commit/ae7e644948750f147bb1c149becc0250f31aa696))
+
 ## [0.145.0](https://github.com/okou-ai/okou/compare/android-v0.144.0...android-v0.145.0) (2026-12-14)
 
 

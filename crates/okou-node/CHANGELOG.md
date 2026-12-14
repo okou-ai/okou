@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.19.0](https://github.com/okou-ai/okou/compare/okou-node-v1.18.0...okou-node-v1.19.0) (2026-12-14)
+
+
+### Features
+
+* use native remote desktop for owners and shared users without vnc fallback ([#56352](https://github.com/okou-ai/okou/issues/56352)) ([448cf03](https://github.com/okou-ai/okou/commit/448cf034a644116b449869c4ea0074b4369cc76a))
+
 ## [1.18.0](https://github.com/okou-ai/okou/compare/okou-node-v1.17.2...okou-node-v1.18.0) (2026-12-14)
 
 

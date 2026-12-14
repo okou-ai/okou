@@ -11,6 +11,34 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.45.0](https://github.com/okou-ai/okou/compare/api-v3.44.0...api-v3.45.0) (2026-12-14)
+
+
+### Features
+
+* bring active tasks and shared devices together behind the computers beta ([#56349](https://github.com/okou-ai/okou/issues/56349)) ([9fda1d3](https://github.com/okou-ai/okou/commit/9fda1d33c5f3765d739eb0f35998324187cd3c2f))
+* use native remote desktop for owners and shared users without vnc fallback ([#56352](https://github.com/okou-ai/okou/issues/56352)) ([448cf03](https://github.com/okou-ai/okou/commit/448cf034a644116b449869c4ea0074b4369cc76a))
+
+
+### Refactoring
+
+* move run instructions into decision-specific cli help ([#56356](https://github.com/okou-ai/okou/issues/56356)) ([6eba6ef](https://github.com/okou-ai/okou/commit/6eba6ef9361ade8b8082a936d7da6cc8bb5b5487))
+
+
+### Performance Improvements
+
+* **api:** skip catalog probes for verified snapshot misses ([#56354](https://github.com/okou-ai/okou/issues/56354)) ([7bb5d8f](https://github.com/okou-ai/okou/commit/7bb5d8f1c19bfdc0340cbe51382781686280d4ec))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.42.0
+    * @okouai/core bumped to 8.965.0
+    * @okouai/db bumped to 3.22.1
+    * @okouai/pi-agent-runtime bumped to 1.55.25
+
 ## [3.44.0](https://github.com/okou-ai/okou/compare/api-v3.43.0...api-v3.44.0) (2026-12-14)
 
 
