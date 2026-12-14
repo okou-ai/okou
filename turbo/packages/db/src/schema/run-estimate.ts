@@ -88,7 +88,7 @@ export const runEstimateParameters = pgTable(
     baseline: text("baseline").notNull(),
     asOf: date("as_of").notNull(),
     secondsPerUnit: integer("seconds_per_unit").notNull(),
-    // Excludes generation charges. Standalone images only publish timing changes.
+    // Excludes image generation charges. Per slide for decks, per run otherwise.
     creditsPerUnit: integer("credits_per_unit").notNull(),
     trainingRuns: integer("training_runs").notNull(),
     validationRuns: integer("validation_runs").notNull(),

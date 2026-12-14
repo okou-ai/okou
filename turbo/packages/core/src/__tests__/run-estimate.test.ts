@@ -194,7 +194,7 @@ describe("run estimate calibration", () => {
     ).toMatchObject({ creditsPerUnit: 80 });
   });
 
-  it("only calibrates standalone image timing and quotes the selected model separately", () => {
+  it("keeps the per-run base when only image timing improves", () => {
     const image = {
       kind: "image" as const,
       pages: null,
@@ -217,7 +217,7 @@ describe("run estimate calibration", () => {
       ],
       end,
     );
-    expect(rates).toMatchObject({ secondsPerUnit: 210, creditsPerUnit: 0 });
+    expect(rates).toMatchObject({ secondsPerUnit: 210, creditsPerUnit: 15 });
     if (rates) {
       expect(predictRunEstimate(image, rates, 42)).toEqual({
         estimatedSeconds: 420,
@@ -228,19 +228,53 @@ describe("run estimate calibration", () => {
     expect(runEstimateMinuteRange(210)).toEqual({ low: 3, high: 5 });
   });
 
-  it("does not publish a new image rate for credit changes alone", () => {
+  it("calibrates the Okou base once per run independently of image count and price", () => {
     const image = {
       ...sample,
       kind: "image" as const,
+      images: 2,
+      actualSeconds: 300,
+      actualCredits: 199,
+      imageCredits: 160,
+    };
+    const validation = {
+      ...image,
       images: 1,
       actualSeconds: 150,
       actualCredits: 440,
       imageCredits: 401,
     };
+    const rates = calibrateRunEstimate(
+      INITIAL_RUN_ESTIMATE_RATES.image,
+      [...runs(30, 2, image), ...runs(10, 1, validation)],
+      end,
+    );
+    expect(rates).toMatchObject({ secondsPerUnit: 150, creditsPerUnit: 39 });
+    if (rates) {
+      expect(predictRunEstimate({ ...image, images: 3 }, rates, 42)).toEqual({
+        estimatedSeconds: 450,
+        estimatedCredits: 165,
+      });
+    }
+  });
+
+  it("rejects an image base that only looks better against the full bill", () => {
+    const image = {
+      ...sample,
+      kind: "image" as const,
+      images: 1,
+      actualSeconds: 150,
+      actualCredits: 81,
+      imageCredits: 42,
+    };
+    // The held-out base is still 15 despite a much higher image price.
     expect(
       calibrateRunEstimate(
         INITIAL_RUN_ESTIMATE_RATES.image,
-        [...runs(30, 2, image), ...runs(10, 1, image)],
+        [
+          ...runs(30, 2, image),
+          ...runs(10, 1, { ...image, actualCredits: 416, imageCredits: 401 }),
+        ],
         end,
       ),
     ).toBeNull();
