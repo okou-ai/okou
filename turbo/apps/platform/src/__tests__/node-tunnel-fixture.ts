@@ -9,9 +9,6 @@ import { now } from "../lib/time.ts";
 import type { TestContext } from "../signals/__tests__/test-helpers.ts";
 import type { BrowserWebSocketPeer } from "../signals/__tests__/test-mocks.ts";
 
-/** The loopback port a node prefers (docs/node-tunnel-protocol.md, L1). */
-const NODE_PORT = 43_127;
-const NODE_URL = `ws://127.0.0.1:${NODE_PORT}/v2/tunnel`;
 const RELAY_URL = "wss://pipe.okou.test";
 const RELAY_PIPE_PREFIX = `${RELAY_URL}/v1/pipes/`;
 const TICKET_TTL_SECONDS = 300;
@@ -54,66 +51,17 @@ interface NodeOptions {
   readonly onUnansweredRequest?: () => void;
   /** Lifetime of the tickets the API issues; five minutes by default. */
   readonly ticketTtlSeconds?: number;
+  /** Whether the node joins the pipe of wake n (from 1). */
+  readonly answersWake?: (wake: number) => boolean;
+  readonly onMissedWake?: () => void;
 }
-
-/** How the client reaches the node. */
-type NodeLink =
-  | { readonly kind: "loopback" }
-  | {
-      readonly kind: "relay";
-      /** Whether the node joins the pipe of wake `n` (from 1). */
-      readonly answersWake: (wake: number) => boolean;
-      /** The client dialed the pipe of a wake the node did not answer. */
-      readonly onMissedWake: () => void;
-    };
 
 interface NodeConnection {
   /** The session's ticket: the hello ticket, then the newest `reauth` one. */
   ticket: string;
 }
 
-/**
- * A test-owned node on the loopback link. The API issues tickets for it and
- * the Platform tunnel client runs normally against its WebSocket: `hello` and
- * `welcome`, `reauth` and `reauthOk`, then one HTTP/1.1 GET per `svc:fs`
- * stream, answered by `fs` when it carries the session's current, unexpired
- * ticket. Anything else a client sends that this node does not model fails
- * the run.
- */
-export function mockLoopbackNode(context: TestContext, options: NodeOptions) {
-  return mockNode(context, options, { kind: "loopback" });
-}
-
-/**
- * The same node behind the pipe relay, for a computer the browser does not
- * run on. The API grants a pipe for every wake and the relay pairs the
- * client with the node on the pipes of the wakes in `answersWake`; on any
- * other pipe the client waits for a node that never comes, as it does after a
- * wake the node missed, and `onMissedWake` runs.
- */
-export function mockRelayNode(
-  context: TestContext,
-  options: NodeOptions & {
-    readonly answersWake?: (wake: number) => boolean;
-    readonly onMissedWake?: () => void;
-  },
-) {
-  return mockNode(context, options, {
-    kind: "relay",
-    answersWake:
-      options.answersWake ??
-      (() => {
-        return true;
-      }),
-    onMissedWake:
-      options.onMissedWake ??
-      (() => {
-        // Nothing to note.
-      }),
-  });
-}
-
-function mockNode(context: TestContext, options: NodeOptions, link: NodeLink) {
+export function mockRelayNode(context: TestContext, options: NodeOptions) {
   const tickets = new Map<string, number>();
   const nodes = new Map<number, TestNode>();
   const encoder = new TextEncoder();
@@ -144,42 +92,40 @@ function mockNode(context: TestContext, options: NodeOptions, link: NodeLink) {
       ticket,
       ticketExp,
       nodeId: options.nodeId,
-      localPort: link.kind === "loopback" ? NODE_PORT : null,
+      localPort: null,
     });
   });
 
-  if (link.kind === "relay") {
-    function grant() {
-      wakes += 1;
-      return {
-        mode: "tunnel" as const,
-        pipeId: pipeIdOf(wakes),
-        sub: "org_test:user_test",
-        port: 1,
-        exp: Math.floor(now() / 1000) + TICKET_TTL_SECONDS,
-        clientSig: "C".repeat(43),
-        relayUrl: RELAY_URL,
-      };
-    }
-    context.mocks.api(nodeTunnelContract.createPipe, ({ respond }) => {
-      return respond(200, grant());
-    });
-    if (options.diagnostics) {
-      context.mocks.api(nodeTunnelContract.openAgentContext, ({ respond }) => {
-        const pipe = grant();
-        const ticket = "agent-" + pipe.pipeId;
-        tickets.set(ticket, pipe.exp);
-        return respond(200, {
-          authorization: {
-            ticket,
-            ticketExp: pipe.exp,
-            nodeId: options.nodeId,
-            localPort: null,
-          },
-          grant: pipe,
-        });
+  function grant() {
+    wakes += 1;
+    return {
+      mode: "tunnel" as const,
+      pipeId: pipeIdOf(wakes),
+      sub: "org_test:user_test",
+      port: 1,
+      exp: Math.floor(now() / 1000) + TICKET_TTL_SECONDS,
+      clientSig: "C".repeat(43),
+      relayUrl: RELAY_URL,
+    };
+  }
+  context.mocks.api(nodeTunnelContract.createPipe, ({ respond }) => {
+    return respond(200, grant());
+  });
+  if (options.diagnostics) {
+    context.mocks.api(nodeTunnelContract.openAgentContext, ({ respond }) => {
+      const pipe = grant();
+      const ticket = "agent-" + pipe.pipeId;
+      tickets.set(ticket, pipe.exp);
+      return respond(200, {
+        authorization: {
+          ticket,
+          ticketExp: pipe.exp,
+          nodeId: options.nodeId,
+          localPort: null,
+        },
+        grant: pipe,
       });
-    }
+    });
   }
 
   function createNode(peer: BrowserWebSocketPeer) {
@@ -335,6 +281,7 @@ function mockNode(context: TestContext, options: NodeOptions, link: NodeLink) {
     return new Blob([head, body]).stream();
   }
 
+  const urls = new Set<string>();
   const sockets = context.mocks.browser.webSocket(
     () => {
       // A node ignores text messages.
@@ -342,12 +289,13 @@ function mockNode(context: TestContext, options: NodeOptions, link: NodeLink) {
     },
     {
       onConnecting: (url, socket) => {
-        if (link.kind !== "relay" || !url.startsWith(RELAY_PIPE_PREFIX)) {
+        if (!url.startsWith(RELAY_PIPE_PREFIX)) {
           return;
         }
+        urls.add(url);
         const wake = wakeOfPipeUrl(url);
-        if (!link.answersWake(wake)) {
-          link.onMissedWake();
+        if (options.answersWake && !options.answersWake(wake)) {
+          options.onMissedWake?.();
           return;
         }
         queueMicrotask(() => {
@@ -358,11 +306,7 @@ function mockNode(context: TestContext, options: NodeOptions, link: NodeLink) {
       onBinary: (bytes, url, peer) => {
         // A real socket never answers inside the caller's own send.
         queueMicrotask(() => {
-          const expected =
-            link.kind === "loopback"
-              ? url === NODE_URL
-              : url.startsWith(RELAY_PIPE_PREFIX);
-          if (!expected) {
+          if (!url.startsWith(RELAY_PIPE_PREFIX)) {
             throw new Error(`Unexpected node tunnel endpoint ${url}`);
           }
           const node = nodes.get(peer.id) ?? createNode(peer);
@@ -376,7 +320,10 @@ function mockNode(context: TestContext, options: NodeOptions, link: NodeLink) {
   return {
     /** Closes every open session without a close handshake, as a crashed node does. */
     crash(): void {
-      sockets.disconnect(NODE_URL, { code: 1006, wasClean: false });
+      for (const url of urls) {
+        sockets.disconnect(url, { code: 1006, wasClean: false });
+      }
+      urls.clear();
     },
     /** Tickets the client re-authenticated its sessions with, in order. */
     reauthTickets(): readonly string[] {

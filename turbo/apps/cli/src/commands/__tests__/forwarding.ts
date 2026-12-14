@@ -118,3 +118,17 @@ export async function forward(
   expect(finished.code, finished.stderr).toBe(0);
   return { port, ...finished };
 }
+
+export function relayGrant(relayUrl: string) {
+  return http.post("https://api.okou.ai/api/node-tunnel/pipes", () => {
+    return HttpResponse.json({
+      mode: "tunnel",
+      pipeId: "A".repeat(43),
+      sub: "org_test:user_test",
+      port: 1,
+      exp: Math.floor(Date.now() / 1000) + 300,
+      clientSig: "C".repeat(43),
+      relayUrl,
+    });
+  });
+}

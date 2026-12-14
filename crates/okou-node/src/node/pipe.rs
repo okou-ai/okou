@@ -112,7 +112,7 @@ pub async fn run(id: uuid::Uuid, port: u16, target: String, api_url: &str) -> Re
             .await;
         }
     };
-    let relay = link_ws::pump(ws, true, |io| async {
+    let relay = link_ws::pump(ws, |io| async {
         pipe.serve(io, Carrier::Relay(&mut preferred))
             .await
             .err()

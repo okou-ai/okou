@@ -1,7 +1,7 @@
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { orgMembersContract } from "@okouai/api-contracts/contracts/org-member-routes";
-import { mockLoopbackNode } from "../../../__tests__/node-tunnel-fixture.ts";
+import { mockRelayNode } from "../../../__tests__/node-tunnel-fixture.ts";
 import {
   computerUseHostsContract,
   computerUseHostSchema,
@@ -1249,7 +1249,7 @@ function mockResourceDevice() {
     nodeCpu: 1,
     nodeMemory: 1000,
   };
-  mockLoopbackNode(context, {
+  mockRelayNode(context, {
     nodeId: deviceId,
     resources: [
       // The initial spike should be outside both 30-second peaks by the final frame.

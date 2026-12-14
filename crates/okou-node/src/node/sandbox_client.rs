@@ -31,7 +31,7 @@ pub(super) async fn dial(mut control: UnixStream, relay: &str) -> Result<(), Str
     write_json(&mut control, &serde_json::json!({"path":path}))
         .await
         .map_err(|_| "Client closed")?;
-    link_ws::pump(ws, true, |io| multiplex(io, control, listener)).await;
+    link_ws::pump(ws, |io| multiplex(io, control, listener)).await;
     Ok(())
 }
 

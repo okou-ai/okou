@@ -77,6 +77,7 @@ const computerUseRuntimeBodySchema = object({
   osVersion: hostOsVersionSchema,
   supportedCapabilities: supportedCapabilitiesSchema.default([]),
   permissions: computerUsePermissionsSchema,
+  /** Accepted for older hosts. Tunnel clients connect with a pipe grant. */
   localPort: number().int().min(1).max(65535).nullable().optional(),
 });
 

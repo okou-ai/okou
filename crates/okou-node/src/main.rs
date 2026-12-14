@@ -98,9 +98,6 @@ enum Command {
         /// Okou Desktop version reported by `/v1/meta`
         #[arg(long)]
         app_version: String,
-        /// Preferred loopback port; an ephemeral port is used when it is taken
-        #[arg(long, default_value_t = okou_node::node::server::PREFERRED_PORT)]
-        port: u16,
         /// Development and interop tests only: fixed node ID
         #[arg(long, hide = true)]
         dev_node_id: Option<String>,
@@ -223,7 +220,6 @@ async fn dispatch(command: Command) -> Result<(), String> {
         Command::Desktop {
             api_url,
             app_version,
-            port,
             dev_node_id,
             dev_ticket_keys,
         } => {
@@ -231,7 +227,6 @@ async fn dispatch(command: Command) -> Result<(), String> {
                 okou_node::node::control::NodeCommandOptions {
                     api_url,
                     app_version,
-                    port,
                     home: home_dir().unwrap_or_else(|_| PathBuf::from("/")),
                     dev_node_id,
                     dev_ticket_keys,
@@ -328,7 +323,6 @@ async fn run_login(
                         accessibility: false,
                         screen_recording: false,
                     },
-                    local_port: None,
                 };
                 let enrolled = api
                     .enroll_host(&issued.access_token, &enroll_body)
@@ -393,7 +387,6 @@ async fn run_foreground(
             home_dir: home,
             ably_host: None,
             ably_rest_host: None,
-            node_port: okou_node::node::server::PREFERRED_PORT,
         },
         shutdown,
         service.then_some(exe),

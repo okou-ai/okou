@@ -1,12 +1,12 @@
 /**
  * Client for the Okou node tunnel (docs/node-tunnel-protocol.md). Works in
- * browsers and Node over Yamux and WebSocket.
+ * browsers and Node over Yamux on WebRTC or Pipe.
  * Session types and errors live in `./session`, HTTP requests in `./http`,
  * and commands in `./exec`.
  */
 import { raceTunnels } from "./direct";
 import { openWebRtcLink, nativePeer, type PeerFactory } from "./webrtc";
-import { LoopbackLink, RelayLink, type RelayLinkOptions } from "./links";
+import { RelayLink, type RelayLinkOptions } from "./links";
 import {
   startTunnelSession,
   type NodeTunnelClientInfo,
@@ -21,25 +21,6 @@ export interface NodeTunnelPipeGrant {
   readonly exp: number;
   readonly clientSig: string;
   readonly webRtcToken?: string;
-}
-
-const DEFAULT_LOOPBACK_CONNECT_TIMEOUT_MS = 150;
-
-/** Opens a session over `ws://127.0.0.1:<port>/v2/tunnel` and checks the node ID. */
-export async function openLoopbackTunnel(options: {
-  readonly port: number;
-  readonly ticket: string;
-  readonly expectedNodeId: string;
-  readonly client: NodeTunnelClientInfo;
-  readonly signal: AbortSignal;
-  readonly connectTimeoutMs?: number;
-}): Promise<NodeTunnelSession> {
-  const link = await LoopbackLink.open(
-    options.port,
-    options.signal,
-    options.connectTimeoutMs ?? DEFAULT_LOOPBACK_CONNECT_TIMEOUT_MS,
-  );
-  return startTunnelSession(link, options);
 }
 
 function isAllowedRelayUrl(url: URL): boolean {

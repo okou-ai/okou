@@ -1,6 +1,5 @@
 //! Shared node state used by the HTTP services, tunnel sessions, and control.
 
-use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use serde::{Deserialize, Serialize};
@@ -57,12 +56,10 @@ pub struct NodeContext {
     pub keys: Arc<TicketKeys>,
     pub directories: Arc<DirectoryBrowser>,
     pub fs_index: Arc<WorkspaceFileIndex>,
-    pub(super) loopback: Arc<tokio::sync::RwLock<()>>,
     pub(super) terminals: super::terminal::Hub,
     pub(crate) desktops: super::desktop::Pairings,
     shell_env: tokio::sync::OnceCell<Arc<ShellEnv>>,
     state: RwLock<NodeState>,
-    port: AtomicU16,
     revoke: Mutex<CancellationToken>,
     pub(super) agent_revocations: watch::Sender<()>,
     pub(super) resources: super::resources::Resources,
@@ -89,7 +86,6 @@ impl NodeContext {
             keys: options.keys,
             directories: options.directories,
             fs_index: Arc::new(WorkspaceFileIndex::default()),
-            loopback: Default::default(),
             terminals: Default::default(),
             desktops: Default::default(),
             shell_env: tokio::sync::OnceCell::new(),
@@ -97,7 +93,6 @@ impl NodeContext {
                 node_id: options.node_id,
                 ..NodeState::default()
             }),
-            port: AtomicU16::new(0),
             agent_revocations: watch::channel(()).0,
             resources: Default::default(),
             revoke: Mutex::new(shutdown.child_token()),
@@ -136,10 +131,6 @@ impl NodeContext {
         self.state().node_id
     }
 
-    pub fn set_port(&self, port: u16) {
-        self.port.store(port, Ordering::Release);
-    }
-
     pub fn set_worker(&self, worker: Option<Arc<super::worker::Worker>>) {
         *self.worker.write().unwrap_or_else(|e| e.into_inner()) = worker;
     }
@@ -154,10 +145,6 @@ impl NodeContext {
             || crate::config::NODE_VERSION.into(),
             |worker| worker.version.clone(),
         )
-    }
-
-    pub fn port(&self) -> u16 {
-        self.port.load(Ordering::Acquire)
     }
 
     pub async fn verify_ticket(&self, ticket: &str) -> Result<TicketClaims, TicketError> {

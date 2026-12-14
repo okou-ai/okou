@@ -2,10 +2,7 @@ import { uuid } from "zod";
 import { decodeSandboxTokenPayload } from "../api/config";
 import { dialGuestRelay } from "@okouai/core/node-tunnel/guest-relay";
 import { RTCPeerConnection } from "werift";
-import {
-  openLoopbackTunnel,
-  openWokenRelayTunnel,
-} from "@okouai/core/node-tunnel/index";
+import { openWokenRelayTunnel } from "@okouai/core/node-tunnel/index";
 import type { NodeTunnelSession } from "@okouai/core/node-tunnel/session";
 import type {
   NodeTunnelService,
@@ -18,7 +15,6 @@ import {
 
 declare const __CLI_VERSION__: string;
 
-const LOOPBACK_TIMEOUT_MS = 150;
 // Each relay attempt asks for a fresh pipe, which wakes the node again, and
 // waits one window for it to pair (`openWokenRelayTunnel`). Wakes go out at
 // 0/5/15/35 s, close to the legacy pipe's re-wakes at 3/8/18/35 s, and the
@@ -44,10 +40,6 @@ export interface CliTunnel {
   close(reason: string): void;
 }
 
-/**
- * Opens a node tunnel to a Desktop/Node connection: the local node first
- * when the device reports a loopback port, otherwise through the relay.
- */
 export async function openCliTunnel(options: {
   readonly connectionId: string;
   readonly services: NodeTunnelService[];
@@ -65,23 +57,8 @@ export async function openCliTunnel(options: {
     client: CLIENT,
   };
 
-  let session: NodeTunnelSession | null = null;
   const runId = uuid().safeParse(decodeSandboxTokenPayload()?.runId).data;
-  if (!runId && !issued.managed && issued.localPort !== null) {
-    try {
-      session = await openLoopbackTunnel({
-        ...base,
-        port: issued.localPort,
-        ticket,
-        signal: AbortSignal.timeout(5000),
-        connectTimeoutMs: LOOPBACK_TIMEOUT_MS,
-      });
-    } catch {
-      // Not on the same machine, or another process owns the port.
-      session = null;
-    }
-  }
-  session ??= await openWokenRelayTunnel({
+  const session = await openWokenRelayTunnel({
     createPeer(stun, label) {
       const peer = new RTCPeerConnection({
         iceServers: [{ urls: stun }],

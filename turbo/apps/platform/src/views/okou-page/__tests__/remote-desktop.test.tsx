@@ -165,7 +165,7 @@ function arrangeDesktop(terminal?: TerminalPeer) {
           ticket: "test-ticket",
           ticketExp,
           nodeId,
-          localPort: 43_127,
+          localPort: null,
         },
         pairingKey,
         grant: {
@@ -181,11 +181,19 @@ function arrangeDesktop(terminal?: TerminalPeer) {
     },
   );
   const nodes = new Map<number, TestNode>();
+  let pipeUrl = "";
   const sockets = context.mocks.browser.webSocket(
     () => {
       return null;
     },
     {
+      onConnecting(url, socket) {
+        pipeUrl = url;
+        queueMicrotask(() => {
+          socket.open();
+          socket.receive(JSON.stringify({ type: "paired" }));
+        });
+      },
       onBinary(bytes, _url, peer) {
         queueMicrotask(() => {
           let node = nodes.get(peer.id);
@@ -227,7 +235,12 @@ function arrangeDesktop(terminal?: TerminalPeer) {
       },
     },
   );
-  return { ready: ready.promise, sockets };
+  return {
+    ready: ready.promise,
+    disconnect: () => {
+      sockets.disconnect(pipeUrl, { code: 1006, wasClean: false });
+    },
+  };
 }
 
 test("an authorized desktop starts with input enabled and measures only fresh screen updates", async () => {
@@ -238,7 +251,7 @@ test("an authorized desktop starts with input enabled and measures only fresh sc
   context.mocks.browser.secureContext();
   const visibility = context.mocks.browser.visibilityState("visible");
   const canvas = context.mocks.browser.canvasRendering();
-  const { ready, sockets } = arrangeDesktop();
+  const { ready, disconnect } = arrangeDesktop();
   await setupPage({
     context,
     path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
@@ -281,10 +294,7 @@ test("an authorized desktop starts with input enabled and measures only fresh sc
   await panel.findByText("0 FPS");
   click(panel.getByLabelText("Close"));
   expect(control).toHaveAttribute("aria-pressed", "false");
-  sockets.disconnect("ws://127.0.0.1:43127/v2/tunnel", {
-    code: 1006,
-    wasClean: false,
-  });
+  disconnect();
   click(await screen.findByText("Reconnect"));
   const reconnected = await screen.findByLabelText("Remote input");
   expect(reconnected).toHaveAttribute("aria-pressed", "true");

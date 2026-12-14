@@ -54,7 +54,6 @@ describe("node tunnel routes", () => {
         "node.delegate.v1",
         "node.webrtc.v1",
       ],
-      localPort: 43_127,
     });
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
     const params = { deviceId: connectionId };
@@ -230,7 +229,6 @@ describe("node tunnel routes", () => {
     const legacyHost = await desktops.startComputerUseHost(owner, {
       hostName: "Legacy Mac",
       supportedCapabilities: [],
-      localPort: 43_128,
     });
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
     const ticketBody: {
@@ -282,7 +280,7 @@ describe("node tunnel routes", () => {
     );
     expect(issued.body).toMatchObject({
       nodeId: nodeHost.hostId,
-      localPort: 43_127,
+      localPort: null,
     });
 
     const keys = await accept(nodeTunnelApi.keys({}), [200]);
@@ -424,12 +422,10 @@ describe("node tunnel routes", () => {
     const host = await desktops.startComputerUseHost(owner, {
       hostName: "Node Mac",
       supportedCapabilities: ["node.tunnel.v2"],
-      localPort: 43_127,
     });
     const teammateHost = await desktops.startComputerUseHost(teammate, {
       hostName: "Teammate Mac",
       supportedCapabilities: ["node.tunnel.v2"],
-      localPort: 43_127,
     });
     const requestBoth = async <Status extends 200 | 404 | 409>(
       connectionId: string,
@@ -470,9 +466,8 @@ describe("node tunnel routes", () => {
 
   it("keeps independent Mac deadlines after a batch grant", async () => {
     const owner = member();
-    const { hostId: connectionId } = await createComputerUseBddApi(
-      context,
-    ).startComputerUseHost(owner, { localPort: 43_127 });
+    const { hostId: connectionId } =
+      await createComputerUseBddApi(context).startComputerUseHost(owner);
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
     const params = { deviceId: connectionId };
     const policies = async () => {

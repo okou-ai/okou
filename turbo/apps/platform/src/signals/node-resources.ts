@@ -97,7 +97,7 @@ const readResources$ = command(
       openTunnel$,
       id,
       ticket,
-      { localPort: ticket.localPort, services: ["svc:resources"] },
+      ["svc:resources"],
       signal,
     );
     signal.throwIfAborted();
