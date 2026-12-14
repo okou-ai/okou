@@ -59,7 +59,7 @@ export function ElicitationActionCard({
       <ChatCard
         data-testid="elicitation-action-card"
         className={cn(
-          "grid w-full items-start",
+          "grid w-full items-start @max-3xs:px-2",
           variant === "standalone" ? "p-5 sm:p-6" : "p-4",
         )}
       >
@@ -133,7 +133,7 @@ function ElicitationCardHeader({
 
   return (
     <div className="flex items-start gap-3">
-      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-muted/40 text-muted-foreground">
+      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-muted/40 text-muted-foreground @max-3xs:hidden">
         <ClipboardList className="h-4 w-4" aria-hidden="true" />
       </div>
       <div className="min-w-0 flex-1 space-y-1">
@@ -741,7 +741,7 @@ function ElicitationSingleSelectControl({
             <label
               key={option.value}
               className={cn(
-                "flex min-h-10 cursor-default items-center gap-2.5 rounded-lg border px-3 py-2 text-sm text-foreground has-data-disabled:cursor-not-allowed",
+                "flex min-h-10 cursor-default items-center gap-2.5 rounded-lg border px-3 py-2 text-sm text-foreground has-data-disabled:cursor-not-allowed @max-3xs:gap-1.5 @max-3xs:px-1.5",
                 currentValue === option.value
                   ? "border-primary bg-muted"
                   : "border-border",
