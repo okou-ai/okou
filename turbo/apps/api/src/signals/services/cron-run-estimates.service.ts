@@ -3,6 +3,7 @@ import {
   calibrateRunEstimate,
   INITIAL_RUN_ESTIMATE_RATES,
   RUN_ESTIMATE_BASELINE,
+  RUN_ESTIMATE_HISTORY_DAYS,
   type RunEstimateSample,
 } from "@okouai/core/run-estimate";
 import { isStaffOrg } from "@okouai/core/staff-org";
@@ -169,7 +170,6 @@ export const calibrateRunEstimates$ = command(
     const db = set(writeDb$);
     const end = Math.floor(now() / DAY_MS) * DAY_MS;
     const asOf = new Date(end).toISOString().slice(0, 10);
-    const split = new Date(end - 7 * DAY_MS);
     const rows = await db
       .select({
         orgId: runEstimates.orgId,
@@ -187,7 +187,10 @@ export const calibrateRunEstimates$ = command(
       )
       .where(
         and(
-          gte(runEstimateOutcomes.completedAt, new Date(end - 28 * DAY_MS)),
+          gte(
+            runEstimateOutcomes.completedAt,
+            new Date(end - RUN_ESTIMATE_HISTORY_DAYS * DAY_MS),
+          ),
           lt(runEstimateOutcomes.completedAt, new Date(end)),
           eq(runEstimateOutcomes.steered, false),
           or(
@@ -215,28 +218,23 @@ export const calibrateRunEstimates$ = command(
       if (current?.asOf === asOf) {
         continue;
       }
-      const training: RunEstimateSample[] = [];
-      const validation: RunEstimateSample[] = [];
+      const kindSamples: RunEstimateSample[] = [];
       for (const row of samples) {
-        if (row.kind !== kind) {
-          continue;
+        if (row.kind === kind) {
+          kindSamples.push({ ...row, kind });
         }
-        const cohort = row.completedAt < split ? training : validation;
-        cohort.push({ ...row, kind });
       }
-      const rates = calibrateRunEstimate(
+      const update = calibrateRunEstimate(
         current ?? INITIAL_RUN_ESTIMATE_RATES[kind],
-        training,
-        validation,
+        kindSamples,
+        end,
       );
-      if (rates) {
+      if (update) {
         updates.push({
           kind,
           asOf,
           baseline: RUN_ESTIMATE_BASELINE,
-          ...rates,
-          trainingRuns: training.length,
-          validationRuns: validation.length,
+          ...update,
         });
       }
     }

@@ -385,7 +385,7 @@ describe("chat thread run estimates", () => {
         (await accept(cron.reconcile({ headers }), [200])).body.reconciled,
       ).toBe(0);
 
-      // This run is outside the hot ledger but still in the 21-day fit window.
+      // This run is outside the hot ledger but still in the 28-day calibration history.
       mockNow(now() + 10 * 24 * 60 * 60 * 1000);
       expect(
         (await accept(cron.calibrate({ headers }), [200])).body,

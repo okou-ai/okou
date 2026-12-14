@@ -62,6 +62,7 @@ export function runEstimateMinuteRange({
 }
 
 export interface RunEstimateSample extends RunEstimateWorkload {
+  readonly completedAt: Date;
   readonly actualSeconds: number;
   readonly actualCredits: number;
 }
@@ -101,17 +102,52 @@ function score(samples: readonly RunEstimateSample[], rates: RunEstimateRates) {
   return { secondsError, creditsError, hits };
 }
 
-/** Fit a single kind. The same validation set makes comparing sums equivalent
- * to comparing mean absolute errors and hit rates. */
+const DAY_MS = 24 * 60 * 60 * 1000;
+export const RUN_ESTIMATE_HISTORY_DAYS = 28;
+const CALIBRATION_WINDOWS = [
+  { days: 7, validationDays: 1 },
+  { days: 14, validationDays: 3 },
+  { days: RUN_ESTIMATE_HISTORY_DAYS, validationDays: 7 },
+] as const;
+
+/** Pick by sample counts alone. A rejected fit must never trigger a wider backtest. */
+function selectCalibrationWindow(
+  samples: readonly RunEstimateSample[],
+  endMs: number,
+) {
+  for (const { days, validationDays } of CALIBRATION_WINDOWS) {
+    const start = endMs - days * DAY_MS;
+    const split = endMs - validationDays * DAY_MS;
+    const training: RunEstimateSample[] = [];
+    const validation: RunEstimateSample[] = [];
+    for (const sample of samples) {
+      const completed = sample.completedAt.getTime();
+      if (completed < start || completed >= endMs) {
+        continue;
+      }
+      const cohort = completed < split ? training : validation;
+      cohort.push(sample);
+    }
+    if (training.length >= 30 && validation.length >= 10) {
+      return { training, validation };
+    }
+  }
+  return null;
+}
+
+/** Fit one kind through the last complete UTC day. Both models are scored on
+ * the same holdout, so error sums and hit counts compare like means and rates. */
 export function calibrateRunEstimate(
   current: RunEstimateRates,
-  training: readonly RunEstimateSample[],
-  validation: readonly RunEstimateSample[],
-): RunEstimateRates | null {
-  const first = training[0];
-  if (!first || training.length < 30 || !validation.length) {
+  samples: readonly RunEstimateSample[],
+  endMs: number,
+) {
+  const window = selectCalibrationWindow(samples, endMs);
+  if (!window) {
     return null;
   }
+  const { training, validation } = window;
+  const isImage = training[0]?.kind === "image";
 
   const seconds: number[] = [];
   const credits: number[] = [];
@@ -121,12 +157,12 @@ export function calibrateRunEstimate(
     credits.push((sample.actualCredits - fixedCredits) / units);
   }
   // Preserve half-minute image labels and avoid a negative display bound.
-  const step = first.kind === "image" ? 30 : 1;
+  const step = isImage ? 30 : 1;
   const secondsPerUnit = Math.round(median(seconds) / step) * step;
   const creditsPerUnit = Math.round(median(credits));
   const candidate = {
     secondsPerUnit:
-      secondsPerUnit >= (first.kind === "image" ? 60 : 1)
+      secondsPerUnit >= (isImage ? 60 : 1)
         ? secondsPerUnit
         : current.secondsPerUnit,
     creditsPerUnit:
@@ -142,6 +178,8 @@ export function calibrateRunEstimate(
     return null;
   }
   return {
+    trainingRuns: training.length,
+    validationRuns: validation.length,
     secondsPerUnit: acceptTime
       ? candidate.secondsPerUnit
       : current.secondsPerUnit,

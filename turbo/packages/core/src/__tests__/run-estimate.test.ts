@@ -4,8 +4,10 @@ import {
   INITIAL_RUN_ESTIMATE_RATES,
   predictRunEstimate,
   runEstimateMinuteRange,
+  type RunEstimateSample,
 } from "../run-estimate";
 
+const end = Date.UTC(2026, 11, 14);
 const website = INITIAL_RUN_ESTIMATE_RATES.website;
 const sample = {
   kind: "website" as const,
@@ -15,58 +17,126 @@ const sample = {
   actualCredits: 140,
 };
 
-function repeat<T>(value: T, count = 30) {
+function runs(
+  count: number,
+  daysAgo: number,
+  values: Omit<RunEstimateSample, "completedAt"> = sample,
+) {
+  const completedAt = new Date(end - daysAgo * 86_400_000);
   return Array.from({ length: count }, () => {
-    return value;
+    return { ...values, completedAt };
   });
 }
 
 describe("run estimate calibration", () => {
-  it("requires 30 training runs and an independent holdout", () => {
+  it("prefers six training days and yesterday even when a wider window qualifies", () => {
+    const result = calibrateRunEstimate(
+      website,
+      [
+        ...runs(40, 14, { ...sample, actualSeconds: 900 }),
+        ...runs(30, 7),
+        ...runs(10, 1),
+        ...runs(20, 0),
+      ],
+      end,
+    );
+    expect(result).toEqual({
+      trainingRuns: 30,
+      validationRuns: 10,
+      secondsPerUnit: 540,
+      creditsPerUnit: 140,
+    });
+  });
+
+  it("repartitions 11 + 3 days when only 29 runs trained the weekly model", () => {
+    const result = calibrateRunEstimate(
+      website,
+      [...runs(2, 14), ...runs(28, 5), ...runs(1, 3), ...runs(10, 1)],
+      end,
+    );
+    expect(result).toMatchObject({ trainingRuns: 30, validationRuns: 11 });
+  });
+
+  it("repartitions 21 + 7 days when the last three days have only nine validation runs", () => {
+    const result = calibrateRunEstimate(
+      website,
+      [...runs(30, 28), ...runs(30, 7), ...runs(9, 1)],
+      end,
+    );
+    expect(result).toMatchObject({ trainingRuns: 30, validationRuns: 39 });
+  });
+
+  it("keeps current rates if even 28 days lack 30 training or 10 validation runs", () => {
     expect(
-      calibrateRunEstimate(website, repeat(sample, 29), [sample]),
+      calibrateRunEstimate(
+        website,
+        [...runs(1, 29), ...runs(29, 28), ...runs(10, 1)],
+        end,
+      ),
     ).toBeNull();
-    expect(calibrateRunEstimate(website, repeat(sample), [])).toBeNull();
+    expect(
+      calibrateRunEstimate(
+        website,
+        [...runs(30, 28), ...runs(9, 1), ...runs(1, 0)],
+        end,
+      ),
+    ).toBeNull();
+  });
+
+  it("does not retry a wider fit after the first eligible window fails to improve", () => {
+    const history = [
+      ...runs(40, 12),
+      ...runs(30, 5, { ...sample, actualSeconds: 480, actualCredits: 120 }),
+      ...runs(10, 1),
+    ];
+    expect(calibrateRunEstimate(website, history, end)).toBeNull();
   });
 
   it("fits medians on the training set alone and compares against the live rates", () => {
-    const training = [
-      ...repeat(sample, 29),
-      { ...sample, actualSeconds: 7200, actualCredits: 9000 },
+    const history = [
+      ...runs(29, 2),
+      ...runs(1, 2, { ...sample, actualSeconds: 7200, actualCredits: 9000 }),
+      ...runs(40, 1, { ...sample, actualSeconds: 580, actualCredits: 150 }),
     ];
-    const validation = repeat(
-      { ...sample, actualSeconds: 580, actualCredits: 150 },
-      40,
-    );
     const rates = { secondsPerUnit: 540, creditsPerUnit: 140 };
-    expect(calibrateRunEstimate(website, training, validation)).toEqual(rates);
-    expect(calibrateRunEstimate(rates, training, validation)).toBeNull();
+    expect(calibrateRunEstimate(website, history, end)).toMatchObject(rates);
+    expect(calibrateRunEstimate(rates, history, end)).toBeNull();
   });
 
   it("keeps the live time when fewer runs hit the displayed band despite lower absolute error", () => {
     // 7 minutes is on the old 7–9 minute boundary. It misses 8–10 minutes.
-    const validation = [420, 540, 990].map((actualSeconds) => {
-      return { ...sample, actualSeconds };
+    const validation = [420, 540, 990].flatMap((actualSeconds) => {
+      return runs(4, 1, { ...sample, actualSeconds });
     });
-    expect(calibrateRunEstimate(website, repeat(sample), validation)).toEqual({
+    expect(
+      calibrateRunEstimate(website, [...runs(30, 2), ...validation], end),
+    ).toMatchObject({
       secondsPerUnit: 480,
       creditsPerUnit: 140,
     });
   });
 
   it("can improve time alone and rejects ties for each metric", () => {
+    const training = runs(30, 2);
     expect(
-      calibrateRunEstimate(website, repeat(sample), [
-        { ...sample, actualCredits: 120 },
-      ]),
-    ).toEqual({
+      calibrateRunEstimate(
+        website,
+        [...training, ...runs(10, 1, { ...sample, actualCredits: 120 })],
+        end,
+      ),
+    ).toMatchObject({
       secondsPerUnit: 540,
       creditsPerUnit: 120,
     });
     expect(
-      calibrateRunEstimate(website, repeat(sample), [
-        { ...sample, actualSeconds: 510, actualCredits: 130 },
-      ]),
+      calibrateRunEstimate(
+        website,
+        [
+          ...training,
+          ...runs(10, 1, { ...sample, actualSeconds: 510, actualCredits: 130 }),
+        ],
+        end,
+      ),
     ).toBeNull();
   });
 
@@ -80,10 +150,19 @@ describe("run estimate calibration", () => {
     };
     const rates = calibrateRunEstimate(
       INITIAL_RUN_ESTIMATE_RATES.presentation,
-      repeat(deck),
-      [{ ...deck, pages: 6, images: 0, actualSeconds: 300, actualCredits: 74 }],
+      [
+        ...runs(30, 2, deck),
+        ...runs(10, 1, {
+          ...deck,
+          pages: 6,
+          images: 0,
+          actualSeconds: 300,
+          actualCredits: 74,
+        }),
+      ],
+      end,
     );
-    expect(rates).toEqual({ secondsPerUnit: 50, creditsPerUnit: 9 });
+    expect(rates).toMatchObject({ secondsPerUnit: 50, creditsPerUnit: 9 });
     if (rates) {
       expect(
         predictRunEstimate({ ...deck, pages: 6, images: 4 }, rates),
@@ -103,10 +182,20 @@ describe("run estimate calibration", () => {
       actualCredits: 175,
     };
     expect(
-      calibrateRunEstimate(INITIAL_RUN_ESTIMATE_RATES.image, repeat(image), [
-        { ...image, images: 1, actualSeconds: 210, actualCredits: 95 },
-      ]),
-    ).toEqual({ secondsPerUnit: 210, creditsPerUnit: 80 });
+      calibrateRunEstimate(
+        INITIAL_RUN_ESTIMATE_RATES.image,
+        [
+          ...runs(30, 2, image),
+          ...runs(10, 1, {
+            ...image,
+            images: 1,
+            actualSeconds: 210,
+            actualCredits: 95,
+          }),
+        ],
+        end,
+      ),
+    ).toMatchObject({ secondsPerUnit: 210, creditsPerUnit: 80 });
     expect(
       runEstimateMinuteRange({ kind: "image", estimatedSeconds: 210 }),
     ).toEqual({ low: 2.5, high: 4.5 });
