@@ -1307,7 +1307,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         compose.onNodeWithText(error).assertDoesNotExist()
         val use = compose.onNodeWithTag("workflow_use").assertIsEnabled()
         use.pressEnter()
-        waitFor(error)
+        compose.waitForRetryError(error)
         val notice = compose.onNodeWithText(error).assertIsDisplayed().getUnclippedBoundsInRoot()
         val action = use.assertIsEnabled().assertIsFocused().getUnclippedBoundsInRoot()
         assertTrue(notice.bottom <= action.top)
@@ -1353,12 +1353,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         } finally {
             releaseDraft.countDown()
         }
-        compose.waitUntil(10_000) {
-            compose
-                .onAllNodesWithText("Couldn’t open the new chat draft", substring = true)
-                .fetchSemanticsNodes()
-                .isNotEmpty()
-        }
+        compose.waitForRetryError(app.getString(R.string.workflow_draft_unavailable))
         use.assertIsEnabled()
         automations.assertIsFocused()
     }
@@ -3150,7 +3145,7 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
 
         val error = app.getString(R.string.workflow_draft_unavailable)
         compose.onNodeWithTag("workflow_create").performClick()
-        waitFor(error)
+        compose.waitForRetryError(error)
 
         compose.onNodeWithTag("chat_search_query").performTextReplacement("unmatched-item")
         waitFor("No matching workflows")

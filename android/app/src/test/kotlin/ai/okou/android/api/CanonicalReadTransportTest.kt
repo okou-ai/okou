@@ -32,21 +32,20 @@ class CanonicalReadTransportTest {
                 type = "run.failed",
                 payload = """{"content":"${"x".repeat(1_600)}","error":"retained diagnostic"}""",
             )
+        // The content alone spans at least 24 intervals (1.2 s), exceeding the one-second budget.
+        fun progressingBody(body: String) =
+            MockResponse().setBody(body).throttleBody(64, 50, TimeUnit.MILLISECONDS)
+
         MockWebServer().use { server ->
             server.dispatcher =
                 object : Dispatcher() {
                     override fun dispatch(request: RecordedRequest): MockResponse =
                         when (request.requestUrl!!.encodedPath) {
                             "/api/chat/events/catch-up" ->
-                                MockResponse()
-                                    .setBody(
-                                        """{"events":{"$CHAT_PERSONAL":[$wire]},"notFoundThreads":[]}""",
-                                    )
-                                    .throttleBody(32, 50, TimeUnit.MILLISECONDS)
-                            "/archive" ->
-                                MockResponse()
-                                    .setBody("$wire\n")
-                                    .throttleBody(32, 50, TimeUnit.MILLISECONDS)
+                                progressingBody(
+                                    """{"events":{"$CHAT_PERSONAL":[$wire]},"notFoundThreads":[]}""",
+                                )
+                            "/archive" -> progressingBody("$wire\n")
                             else -> MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
                         }
                 }
@@ -67,9 +66,6 @@ class CanonicalReadTransportTest {
                             val archive = async {
                                 transfers.download(server.url("/archive"), ::readHistoryNdjson)
                             }
-                            // The wire deliberately progresses beyond the ordinary call budget;
-                            // synchronization awaits real outcomes, never an elapsed-time
-                            // assertion.
                             val control = failure<ApiFailure.Network> { api.markAllRead() }
                             assertTrue(control.cause is InterruptedIOException)
                             val returned = history.await().events.getValue(CHAT_PERSONAL).single()

@@ -842,13 +842,13 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
 
             val scenario = compose.activityRule.scenario
             scenario.moveToState(Lifecycle.State.STARTED)
-            compose.runOnIdle { fixture.switchFailure = null }
+            compose.runOnUiThread { fixture.switchFailure = null }
             scenario.moveToState(Lifecycle.State.RESUMED)
             openBatch()
             compose.onNodeWithText("Quarterly follow-up").performClick()
 
             scenario.moveToState(Lifecycle.State.STARTED)
-            compose.runOnIdle {
+            compose.runOnUiThread {
                 fixture.setSecondDraft(mailDraft("Refreshed subject").copy(body = "Refreshed body"))
                 assertEquals(
                     "Review this email before sending.",
@@ -1241,7 +1241,7 @@ class MailReviewBounceTest : MailReviewPanelFixture() {
             compose.waitUntilAtLeastOneExists(card and hasText("Bounced"), 5_000)
             val scenario = compose.activityRule.scenario
             scenario.moveToState(Lifecycle.State.STARTED)
-            val beforeResume = compose.runOnIdle {
+            val beforeResume = compose.runOnUiThread {
                 fixture.switchGate = release
                 fixture.switchReads
             }

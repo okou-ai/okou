@@ -1446,6 +1446,7 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
             try {
                 model.rename(CONNECTOR_CALENDAR_PRIMARY, "Meeting calendar")
                 fixture.failAccountReads = true
+                fixture.accountRetryAfterSeconds = 0
                 model.select("slack")
                 model.select(CONNECTOR_CALENDAR)
                 model.await { it.accounts.failure != null }

@@ -1027,7 +1027,6 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
         app.responseGate.countDown()
         awaitText(fixture.sourceTitle)
         val failureText = "Couldn’t load"
-        val mainLooper = shadowOf(Looper.getMainLooper())
         val skeletons = compose.onAllNodes(hasTestTag("artifact_row_skeleton"))
         try {
             openArtifactsHub()
@@ -1036,8 +1035,7 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
             }
             compose.onNodeWithText(failureText).assertDoesNotExist()
             release.countDown()
-            compose.waitUntil(10_000) {
-                mainLooper.idleFor(250, TimeUnit.MILLISECONDS)
+            compose.waitThroughRetries {
                 assertTrue(skeletons.fetchSemanticsNodes().isNotEmpty())
                 attempts.size == 2
             }
@@ -1045,10 +1043,7 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
             release.countDown()
             releaseRetry.countDown()
         }
-        compose.waitUntil(10_000) {
-            mainLooper.idleFor(250, TimeUnit.MILLISECONDS)
-            compose.onAllNodesWithText(failureText).fetchSemanticsNodes().isNotEmpty()
-        }
+        compose.waitForRetryError(failureText)
         compose.onNodeWithContentDescription("Search artifacts").assertIsDisplayed()
         assertTrue(
             compose.onAllNodes(hasTestTag("artifact_row_skeleton")).fetchSemanticsNodes().isEmpty(),
@@ -1071,7 +1066,7 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
                 .getUnclippedBoundsInRoot()
         assertTrue(abs(((label.left - bounds.left) - (bounds.right - label.right)).value) <= 1f)
         assertTrue(label.top > bounds.top)
-        mainLooper.idleFor(12, TimeUnit.SECONDS)
+        shadowOf(Looper.getMainLooper()).idleFor(12, TimeUnit.SECONDS)
         assertEquals(3, attempts.size)
         app.fixture.commandResponse = respond
         resumeArtifactRoute()
@@ -2673,7 +2668,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
                     "/api/artifact-references/checklist1.md/download" &&
                     grantAttempts.incrementAndGet() <= 2
             ) {
-                MockResponse().setResponseCode(503)
+                MockResponse().setResponseCode(503).setHeader("Retry-After", "0")
             } else respond(request)
         }
         app.responseGate.countDown()
@@ -3530,7 +3525,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals(frame, surface.getUnclippedBoundsInRoot())
 
         compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
-        assertTrue(compose.runOnIdle { !player.isPlaying })
+        assertTrue(compose.runOnUiThread { !player.isPlaying })
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         assertTrue(compose.runOnIdle { !player.isPlaying })
 
@@ -3584,8 +3579,11 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
             assertNull(players.current)
             scenario.moveToState(Lifecycle.State.STARTED)
             compose.mainClock.advanceTimeByFrame()
-            val player = checkNotNull(compose.runOnIdle { players.current })
-            compose.runOnIdle { assertTrue(!player.isPlaying && !player.playWhenReady) }
+            val player = compose.runOnUiThread {
+                checkNotNull(players.current).also {
+                    assertTrue(!it.isPlaying && !it.playWhenReady)
+                }
+            }
             scenario.moveToState(Lifecycle.State.RESUMED)
             compose.runOnIdle { assertTrue(!player.isPlaying && !player.playWhenReady) }
         } finally {
@@ -3832,7 +3830,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
             } else respond(request)
         }
         resumeArtifactRoute()
-        awaitText("Couldn’t load preview")
+        compose.waitForRetryError("Couldn’t load preview")
 
         compose.onNodeWithText(body, substring = true).assertIsDisplayed()
         compose.onNodeWithTag("artifact_source_conversation").assertIsEnabled()
@@ -4015,7 +4013,7 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
                 request.requestUrl?.encodedPath == "/api/host/sites/fixture/preview" &&
                     grantAttempts.incrementAndGet() == 1
             ) {
-                MockResponse().setResponseCode(503)
+                MockResponse().setResponseCode(503).setHeader("Retry-After", "0")
             } else respond(request)
         }
         openPresentation(fixture)
