@@ -2345,6 +2345,7 @@
       "file": "[檔案：{{filename}}]",
       "pauseVoice": "暫停語音訊息",
       "playVoice": "播放語音訊息",
+      "retrySend": "重新傳送訊息",
       "retryVoice": "重試語音播放",
       "template": "[模板：{{title}}]",
       "voice": "語音訊息"

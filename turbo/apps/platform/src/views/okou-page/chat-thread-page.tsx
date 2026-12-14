@@ -69,6 +69,7 @@ import {
 } from "../../signals/chat-page/run-usage-popover.ts";
 import {
   AlertCircle,
+  RotateCw,
   Coffee,
   Flag,
   Hand,
@@ -296,7 +297,8 @@ import {
   type UserMessageRenderPart,
 } from "../../signals/chat-page/chat-event.ts";
 import type { ChatInputEvent } from "../../signals/chat-page/chat-event-types.ts";
-import { optimisticEventIds$ } from "../../signals/chat-page/optimistic-chat-events.ts";
+import { retryUserMessage$ } from "../../signals/chat-page/send-user-message.ts";
+import { userMessageDelivery$ } from "../../signals/chat-page/optimistic-chat-events.ts";
 import {
   AUTO_SELECTED_MODEL,
   sameSelectedModel,
@@ -6392,27 +6394,36 @@ function UserMessageContent({
   const hasBody =
     bodyParts.length > 0 || document.visualizationPreferences !== undefined;
 
+  const attachments = (
+    <UserMessageAttachments
+      media={media}
+      files={files}
+      voicePlayer={document.voicePlayer}
+      hasBody={hasBody}
+    />
+  );
+  // Attachment-only messages need the same delivery action as text.
+  if (!hasBody) {
+    return leading ? (
+      <div className="flex w-full items-start justify-end gap-2">
+        {leading}
+        {attachments}
+      </div>
+    ) : (
+      attachments
+    );
+  }
   return (
     <>
-      <UserMessageAttachments
-        media={media}
-        files={files}
-        voicePlayer={document.voicePlayer}
-        hasBody={hasBody}
-      />
-      {hasBody ? (
-        // The bubble gets its own full-width row so `leading` can sit against
-        // its left edge while the bubble's `max-w-[85%]` still resolves against
-        // the whole message width.
-        <div className="flex w-full items-start justify-end gap-2">
-          {leading}
-          <ChatUserMessageBubble>
-            <div className="px-4 py-3">
-              <UserMessageView document={document} bodyParts={bodyParts} />
-            </div>
-          </ChatUserMessageBubble>
-        </div>
-      ) : null}
+      {attachments}
+      <div className="flex w-full items-start justify-end gap-2">
+        {leading}
+        <ChatUserMessageBubble>
+          <div className="px-4 py-3">
+            <UserMessageView document={document} bodyParts={bodyParts} />
+          </div>
+        </ChatUserMessageBubble>
+      </div>
     </>
   );
 }
@@ -6520,25 +6531,46 @@ function inputPromptRunAnchor(inputEvent: ChatInputEvent | undefined) {
     : undefined;
 }
 
-/**
- * The message is still page-local until a persistent event with the same id
- * replaces it, so the spinner subscribes on its own instead of making the whole
- * message row re-render on every optimistic change.
- */
-function OptimisticSpinner({ eventId }: { eventId: string }) {
-  const optimisticEventIds = useGet(optimisticEventIds$);
-  // The slot repeats the bubble's own padding and line metrics so the spinner
-  // centers on the first line of text however many lines the message wraps to.
-  // It stays reserved when the message is confirmed, so the bubble never
-  // reflows.
+function RetryUserMessage({ eventId }: { eventId: string }) {
+  const { t } = useTranslation();
+  const retry = useSet(retryUserMessage$);
+  const rootSignal = useGet(rootSignal$);
+  const label = t(($) => {
+    return $.chat.messageDocument.retrySend;
+  });
   return (
-    <div
-      aria-hidden
-      className="flex shrink-0 py-3 text-[0.9375rem] leading-[1.7]"
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      className="group/retry -mx-1.5 flex size-6.5 shrink-0 items-center justify-center rounded-full text-destructive hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+      onClick={() => {
+        detach(retry(eventId, rootSignal), Reason.DomCallback);
+      }}
     >
+      <AlertCircle
+        aria-hidden
+        className="size-4 group-hover/retry:hidden group-focus-visible/retry:hidden"
+      />
+      <RotateCw
+        aria-hidden
+        className="hidden size-4 group-hover/retry:block group-focus-visible/retry:block"
+      />
+    </button>
+  );
+}
+
+// Keep the same first-line slot across sends, failures and confirmations.
+function UserMessageDelivery({ eventId }: { eventId: string }) {
+  const delivery = useGet(userMessageDelivery$).get(eventId);
+  return (
+    <div className="flex shrink-0 py-3 text-[0.9375rem] leading-[1.7]">
       <span className="flex h-[1.7em] w-3.5 items-center">
-        {optimisticEventIds.has(eventId) ? (
+        {delivery === "failed" ? (
+          <RetryUserMessage eventId={eventId} />
+        ) : delivery === "sending" ? (
           <LazySpinner
+            aria-hidden
             size={14}
             data-optimistic-user-message
             className="text-muted-foreground"
@@ -6636,7 +6668,7 @@ function PagedUserMessage({
                     pageSignal,
                   );
                 }}
-                leading={<OptimisticSpinner eventId={event.id} />}
+                leading={<UserMessageDelivery eventId={event.id} />}
               />
               {/* The row belongs to the bubble, not to the button inside it.
                   Sharing hides the button and a message nobody can copy has

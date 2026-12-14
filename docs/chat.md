@@ -71,11 +71,12 @@ otherwise takes an exceptional path. Do not add error-handler cleanup,
 `finally` cleanup, fallback timers, or heuristics that guess whether an
 optimistic event should be deleted.
 
-These exceptional inconsistencies are rare. Maintaining a second rollback
-lifecycle for them adds defensive complexity and can remove an event that was
-persisted but has not reached the client yet. A stale optimistic projection is
-recoverable: refreshing the page discards page-local optimistic state and
-reloads the authoritative persistent state, restoring eventual consistency.
+For a user prompt whose send fails, the page keeps the local message in
+place and retains its original request in memory for manual retry. A failed
+prompt no longer implies an active run. Retry reuses the same client event ID
+and payload. A matching persistent event settles either a sending or a failed
+prompt, even if the HTTP response arrives later. Refreshing the page discards
+both kinds of local state and reloads the authoritative history.
 
 ### Session Output Streaming
 
