@@ -13,12 +13,12 @@ sandbox reuse.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import math
 import re
 import threading
 import time
-import urllib.parse
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -29,6 +29,7 @@ import body_decoding
 import content_encoding
 import flow_metadata
 import flow_metadata_keys as metadata_keys
+import runtime_url_parsing
 
 MAX_RUNS = 256
 MAX_OBSERVATIONS_PER_RUN = 16
@@ -233,6 +234,24 @@ def reconcile(sandboxes: dict, registry_identity: object) -> None:
             )
 
 
+def _is_expected_request_host(raw_host: str) -> bool:
+    normalized = raw_host.strip()
+    if not normalized:
+        return False
+    if normalized.rstrip(".").lower() == _EXPECTED_HOST:
+        return True
+    candidate = (
+        normalized[1:-1] if normalized.startswith("[") and normalized.endswith("]") else normalized
+    )
+    if "%" in candidate:
+        return False
+    try:
+        ipaddress.ip_address(candidate)
+    except ValueError:
+        return False
+    return True
+
+
 def _matches_exact_codex_usage_request(flow: http.HTTPFlow) -> bool:
     if flow.request.method.upper() != "GET":
         return False
@@ -240,30 +259,34 @@ def _matches_exact_codex_usage_request(flow: http.HTTPFlow) -> bool:
         return False
     if flow.request.port != _HTTPS_PORT:
         return False
-    host = (flow.request.host or "").lower()
-    if host != _EXPECTED_HOST:
-        return False
-    pretty_host = (flow.request.pretty_host or "").lower()
-    if pretty_host and pretty_host != _EXPECTED_HOST:
-        return False
     trusted_host = flow_metadata.trusted_authority_host(flow.metadata)
-    if trusted_host and trusted_host.lower() != _EXPECTED_HOST:
+    if not trusted_host or trusted_host.lower() != _EXPECTED_HOST:
+        return False
+    if not _is_expected_request_host(flow.request.host or ""):
+        return False
+    pretty_host = (flow.request.pretty_host or "").strip().rstrip(".").lower()
+    if pretty_host != _EXPECTED_HOST:
         return False
     if flow.request.path != _EXPECTED_PATH or bool(flow.request.query):
         return False
-    original_url = flow.metadata.get(metadata_keys.ORIGINAL_URL)
-    if isinstance(original_url, str) and original_url:
-        parsed = urllib.parse.urlsplit(original_url)
-        if (
-            parsed.scheme.lower() != "https"
-            or (parsed.hostname or "").lower() != _EXPECTED_HOST
-            or parsed.port not in (None, _HTTPS_PORT)
-            or parsed.path != _EXPECTED_PATH
-            or parsed.query != ""
-            or parsed.fragment != ""
-        ):
-            return False
-    return True
+    original_url = flow_metadata.original_url(flow.metadata)
+    if not original_url:
+        return False
+    try:
+        parsed = runtime_url_parsing.split_runtime_url(original_url)
+        parsed_port = parsed.port
+    except ValueError:
+        return False
+    return not (
+        parsed.scheme.lower() != "https"
+        or (parsed.hostname or "").lower() != _EXPECTED_HOST
+        or parsed_port not in (None, _HTTPS_PORT)
+        or parsed.path != _EXPECTED_PATH
+        or parsed.query != ""
+        or parsed.fragment != ""
+        or parsed.username is not None
+        or parsed.password is not None
+    )
 
 
 def prepare_flow(flow: http.HTTPFlow, firewall_name: str, sandbox_info: dict) -> None:
@@ -304,7 +327,8 @@ def confirm_auth_injected(flow: http.HTTPFlow) -> None:
     if not isinstance(state, _FlowState):
         return
     if (
-        flow.metadata.get(metadata_keys.FIREWALL_NAME) != _CODEX_FIREWALL_NAME
+        not _matches_exact_codex_usage_request(flow)
+        or flow.metadata.get(metadata_keys.FIREWALL_NAME) != _CODEX_FIREWALL_NAME
         or flow.metadata.get(metadata_keys.FIREWALL_ACTION) in ("DENY", "BLOCK")
         or bool(flow.metadata.get(metadata_keys.FIREWALL_ERROR))
         or flow.metadata.get(metadata_keys.AUTH_URL_REWRITE) is True
@@ -568,6 +592,7 @@ def finalize_response(flow: http.HTTPFlow) -> None:
     try:
         if (
             not state.auth_injected
+            or not _matches_exact_codex_usage_request(flow)
             or flow.response is None
             or bool(flow.metadata.get(metadata_keys.FIREWALL_ERROR))
             or bool(flow.metadata.get(metadata_keys.CONNECTOR_DIAGNOSTIC_SLUG))

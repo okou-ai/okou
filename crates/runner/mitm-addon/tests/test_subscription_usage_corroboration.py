@@ -9,9 +9,18 @@ import urllib.parse
 import zlib
 from collections.abc import Iterator
 from pathlib import Path
+from unittest.mock import AsyncMock, patch
 
 import brotli
 import pytest
+from h2.config import H2Configuration
+from h2.connection import H2Connection
+from mitmproxy import http
+from mitmproxy.addons.proxyserver import Proxyserver
+from mitmproxy.proxy import events
+from mitmproxy.proxy.layers.http import HTTPMode
+from mitmproxy.proxy.layers.http._hooks import HttpRequestHeadersHook, HttpRequestHook
+from mitmproxy.test import taddons
 
 import auth
 import flow_metadata_keys as metadata_keys
@@ -21,7 +30,12 @@ import response_streaming
 import runner_control
 import subscription_usage_corroboration
 from tests.control_helpers import exchange, running_control_server
+from tests.firewall_auth_helpers import firewall_auth_response
 from tests.flow_helpers import response_stream
+from tests.mitmproxy_http_framing_helpers import CLIENT_IP, start_http_layer
+from tests.request_handler_helpers import _write_registry
+
+_UNSET = object()
 
 
 def _available_observations(result: dict[str, object]) -> list[dict[str, object]]:
@@ -97,6 +111,10 @@ def _make_usage_flow(
     method: str = "GET",
     url: str = "https://chatgpt.com/backend-api/wham/usage",
     port: int = 443,
+    request_host: str | None = None,
+    host_header: str | None = None,
+    trusted_authority_host: object = _UNSET,
+    original_url: object = _UNSET,
     firewall_name: str = "model-provider:codex-oauth-token",
     sandbox: dict | None = None,
     resolved_secrets: list[str] | None = None,
@@ -105,20 +123,33 @@ def _make_usage_flow(
 ):
     sandbox_data = sandbox if sandbox is not None else _sandbox_entry(run_id=run_id)
     parsed = urllib.parse.urlsplit(url)
+    url_host = parsed.hostname or "chatgpt.com"
     path = parsed.path or "/"
     if parsed.query:
         path = f"{path}?{parsed.query}"
+    effective_request_host = request_host if request_host is not None else url_host
+    effective_host_header = host_header if host_header is not None else url_host
     flow = real_flow(
         scheme=parsed.scheme or "https",
         method=method,
-        host=parsed.hostname or "chatgpt.com",
+        host=effective_request_host,
         port=port,
         path=path,
+        sni=url_host,
+        request_headers=http.Headers([(b"Host", effective_host_header.encode())]),
         response_status=status_code,
         response_encoding=content_encoding,
     )
     flow.metadata[metadata_keys.SANDBOX_RUN_ID] = run_id
     flow.metadata[metadata_keys.FIREWALL_NAME] = firewall_name
+    effective_trusted_host = (
+        url_host if trusted_authority_host is _UNSET else trusted_authority_host
+    )
+    if isinstance(effective_trusted_host, str):
+        flow.metadata[metadata_keys.TRUSTED_AUTHORITY_HOST] = effective_trusted_host
+    effective_original_url = url if original_url is _UNSET else original_url
+    if isinstance(effective_original_url, str):
+        flow.metadata[metadata_keys.ORIGINAL_URL] = effective_original_url
     subscription_usage_corroboration.prepare_flow(flow, firewall_name, sandbox_data)
     if resolved_secrets is not None:
         flow.metadata[metadata_keys.AUTH_RESOLVED_SECRETS] = list(resolved_secrets)
@@ -231,6 +262,37 @@ def test_corroborates_exact_usage_response_across_content_encodings(real_flow, e
 
 
 @pytest.mark.parametrize(
+    "request_host",
+    [
+        pytest.param("203.0.113.10", id="transparent-ipv4"),
+        pytest.param("2001:db8::1", id="transparent-ipv6"),
+        pytest.param("[2001:db8::1]", id="transparent-ipv6-bracketed"),
+    ],
+)
+def test_corroborates_transparent_proxy_ip_request_hosts(real_flow, request_host: str):
+    sandbox = _sandbox_entry(run_id="run-transparent")
+    _register_sandboxes({"10.0.0.1": sandbox})
+    flow = _make_usage_flow(
+        real_flow,
+        run_id="run-transparent",
+        request_host=request_host,
+        host_header="chatgpt.com",
+        sandbox=sandbox,
+        resolved_secrets=["CHATGPT_ACCESS_TOKEN", "CHATGPT_ACCOUNT_ID"],
+    )
+    assert flow.request.host == request_host
+    assert flow.request.pretty_host == "chatgpt.com"
+    _deliver_response(flow, [json.dumps(_valid_usage_payload()).encode("utf-8")])
+
+    result = subscription_usage_corroboration.observations("run-transparent", after_seq=0)
+    assert result["latestSeq"] == 1
+    [obs] = _available_observations(result)
+    assert obs["httpStatus"] == 200
+    assert obs["bodyVerified"] is True
+    assert _as_dict(obs["body"])["planType"] == "pro"
+
+
+@pytest.mark.parametrize(
     "overrides",
     [
         {"method": "POST"},
@@ -238,6 +300,13 @@ def test_corroborates_exact_usage_response_across_content_encodings(real_flow, e
         {"url": "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits"},
         {"url": "https://evil.example.com/backend-api/wham/usage"},
         {"port": 8443},
+        {"trusted_authority_host": None},
+        {"trusted_authority_host": "evil.example.com"},
+        {"original_url": None},
+        {"original_url": "https://chatgpt.com/backend-api/wham/usage?extra=1"},
+        {"request_host": "evil.example.com"},
+        {"request_host": "fe80::1%eth0"},
+        {"host_header": "evil.example.com"},
         {"firewall_name": "model-provider:other"},
         {"resolved_secrets": ["CHATGPT_ACCESS_TOKEN"]},
         {"resolved_secrets": ["CHATGPT_ACCOUNT_ID"]},
@@ -506,3 +575,144 @@ def test_mitm_addon_hooks_wire_corroboration_end_to_end(real_flow):
     # Confirm registry & auth modules expose our wired hooks without errors.
     assert callable(auth._finalize_firewall_auth_success)
     assert callable(registry.reset_cache_for_tests)
+
+
+@pytest.mark.parametrize("alpn", [b"http/1.1", b"h2"])
+async def test_transparent_mitmproxy_http_pipeline_corroborates_codex_usage(
+    tmp_path: Path,
+    alpn: bytes,
+) -> None:
+    sandbox = _sandbox_entry(run_id="run-fc-transparent")
+    sandbox.update(
+        {
+            "cliAgentType": "codex",
+            "billableFirewalls": [],
+            "sandboxToken": "tok-codex",
+            "firewallToken": "host-firewall-token",
+            "networkLogPath": str(tmp_path / "net.jsonl"),
+            "proxyLogPath": str(tmp_path / "proxy.jsonl"),
+            "firewalls": [
+                {
+                    "kind": "inline",
+                    "firewall": {
+                        "name": "model-provider:codex-oauth-token",
+                        "apis": [
+                            {
+                                "id": "codex-oauth-api",
+                                "base": "https://chatgpt.com/backend-api",
+                                "auth": {
+                                    "headers": {
+                                        "Authorization": (
+                                            "Bearer ${{ secrets.CHATGPT_ACCESS_TOKEN }}"
+                                        ),
+                                        "ChatGPT-Account-ID": "${{ secrets.CHATGPT_ACCOUNT_ID }}",
+                                    }
+                                },
+                                "permissions": [
+                                    {
+                                        "name": "codex-usage-read",
+                                        "rules": ["GET /wham/usage"],
+                                    }
+                                ],
+                            }
+                        ],
+                    },
+                }
+            ],
+            "networkPolicies": {
+                "model-provider:codex-oauth-token": {
+                    "defaultAction": "deny",
+                    "rules": [{"permission": "codex-usage-read", "action": "allow"}],
+                }
+            },
+        }
+    )
+    registry_path = _write_registry(tmp_path, client_ip=CLIENT_IP, sandbox_info=sandbox)
+    fake_auth = AsyncMock(
+        return_value=firewall_auth_response(
+            headers={
+                "Authorization": "Bearer managed-codex-token",
+                "ChatGPT-Account-ID": "acct-1",
+            },
+            resolved_secrets=["CHATGPT_ACCESS_TOKEN", "CHATGPT_ACCOUNT_ID"],
+        )
+    )
+
+    with (
+        patch.object(mitm_addon, "__file__", str(tmp_path / "mitm_addon.py")),
+        patch.object(auth, "get_firewall_headers", fake_auth),
+        taddons.context(Proxyserver(), mitm_addon) as addon_context,
+    ):
+        addon_context.options.update(
+            okou_api_url="https://api.okou.ai",
+            okou_proxy_registry_path=str(registry_path),
+        )
+        client, http_layer = start_http_layer(
+            addon_context,
+            alpn=alpn,
+            host="chatgpt.com",
+            server_host="203.0.113.10",
+            mode=HTTPMode.transparent,
+        )
+        if alpn == b"http/1.1":
+            wire_bytes = b"GET /backend-api/wham/usage HTTP/1.1\r\nHost: chatgpt.com\r\n\r\n"
+        else:
+            h2_conn = H2Connection(H2Configuration(client_side=True, header_encoding=None))
+            h2_conn.initiate_connection()
+            h2_conn.send_headers(
+                1,
+                [
+                    (b":method", b"GET"),
+                    (b":scheme", b"https"),
+                    (b":authority", b"chatgpt.com"),
+                    (b":path", b"/backend-api/wham/usage"),
+                ],
+                end_stream=True,
+            )
+            wire_bytes = h2_conn.data_to_send()
+
+        initial_commands = list(http_layer.handle_event(events.DataReceived(client, wire_bytes)))
+        request_headers_hook = next(
+            command for command in initial_commands if isinstance(command, HttpRequestHeadersHook)
+        )
+        flow = request_headers_hook.flow
+        assert flow.request.host == "203.0.113.10"
+        assert flow.client_conn.sni == "chatgpt.com"
+
+        await addon_context.master.addons.invoke_addon(mitm_addon, request_headers_hook)
+        header_commands = list(
+            http_layer.handle_event(events.HookCompleted(request_headers_hook, None))
+        )
+        request_hook = next(
+            command for command in header_commands if isinstance(command, HttpRequestHook)
+        )
+        await addon_context.master.addons.invoke_addon(mitm_addon, request_hook)
+        assert flow.response is None
+        assert flow.metadata[metadata_keys.TRUSTED_AUTHORITY_HOST] == "chatgpt.com"
+        assert flow.request.headers["Authorization"] == "Bearer managed-codex-token"
+        assert flow.request.headers["ChatGPT-Account-ID"] == "acct-1"
+
+        encoded_payload = gzip.compress(json.dumps(_valid_usage_payload()).encode("utf-8"))
+        flow.response = http.Response.make(
+            200,
+            b"",
+            {"Content-Type": "application/json", "Content-Encoding": "gzip"},
+        )
+        mitm_addon.responseheaders(flow)
+        stream = response_stream(flow)
+        assert stream(encoded_payload) == encoded_payload
+        assert stream(b"") == b""
+        if response_streaming.has_pending_response_inspection(flow):
+            await response_streaming.drain_response_inspection(flow)
+        terminal = mitm_addon.response(flow)
+        if terminal is not None:
+            await terminal
+
+    result = subscription_usage_corroboration.observations("run-fc-transparent", after_seq=0)
+    assert result["state"] == "available"
+    assert result["latestSeq"] == 1
+    [obs] = _available_observations(result)
+    assert obs["httpStatus"] == 200
+    assert obs["bodyVerified"] is True
+    assert _as_dict(obs["body"])["planType"] == "pro"
+    assert _as_dict(_as_dict(obs["body"])["primaryWindow"])["usedPercent"] == 37.5

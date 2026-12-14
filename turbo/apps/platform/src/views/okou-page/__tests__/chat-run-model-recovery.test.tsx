@@ -645,6 +645,104 @@ test("retries targeted GET /api/me/subscriptions/:id after a transient 500 witho
   expect(detailCalls).toBe(2);
 });
 
+test("deduplicates concurrent in-flight targeted GET /api/me/subscriptions/:id calls for the same failure event", async () => {
+  const thread = crypto.randomUUID();
+  const { codex } = accountModels(context, [sol, luna], sol);
+  const healthyCached = connectedPersonalCodexProvider({
+    id: codex.id,
+    isActive: true,
+    accountEmail: "inflight-dedupe@example.com",
+    subscriptionResetCredits: 0,
+    subscriptionUsage: {
+      fiveHour: {
+        usedPercent: 10,
+        remainingPercent: 90,
+        windowSeconds: 18_000,
+        resetAt: "2026-08-01T12:00:00.000Z",
+      },
+      weekly: null,
+    },
+  });
+  const refreshedExhausted = connectedPersonalCodexProvider({
+    id: codex.id,
+    isActive: true,
+    accountEmail: "inflight-dedupe@example.com",
+    subscriptionResetCredits: 3,
+    subscriptionUsage: {
+      fiveHour: {
+        usedPercent: 100,
+        remainingPercent: 0,
+        windowSeconds: 18_000,
+        resetAt: "2026-08-01T14:00:00.000Z",
+      },
+      weekly: null,
+    },
+  });
+
+  const detailStarted = context.mocks.deferred<void>();
+  const releaseDetail = context.mocks.deferred<void>();
+  let listCalls = 0;
+  let detailCalls = 0;
+  context.mocks.data.personalModelProviders([healthyCached]);
+  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+    listCalls += 1;
+    return respond(200, { subscriptions: [healthyCached] });
+  });
+  context.mocks.api(
+    personalSubscriptionsContract.get,
+    async ({ params, respond }) => {
+      detailCalls += 1;
+      expect(params.id).toBe(codex.id);
+      detailStarted.resolve();
+      await releaseDetail.promise;
+      return respond(200, refreshedExhausted);
+    },
+  );
+
+  const lifecycle = mockChatLifecycle(context, {
+    threadId: thread,
+    selectedModel: sol,
+    chatEvents: [],
+  });
+  await setupPage({ context, path: "/chats/" + thread });
+
+  await sendText("Trigger concurrent limit");
+  await screen.findByText("Trigger concurrent limit");
+  lifecycle.failRun("Current subscription limit reached", "usage_limit");
+  await detailStarted.promise;
+  expect(detailCalls).toBe(1);
+
+  // Trigger a subscription reload while the targeted GET is still in-flight:
+  // list() re-runs, personalSubscriptionRecovery$ recomputes, and it must join
+  // the active promise instead of issuing a second GET /api/me/subscriptions/:id.
+  const listCallsBeforeReload = listCalls;
+  const subscriptionUsageButton = await findFastControl(
+    "button",
+    /^Subscription usage/,
+  );
+  click(subscriptionUsageButton);
+  const usagePanel = await screen.findByRole("dialog", {
+    name: /^Subscription usage/,
+  });
+  await waitFor(() => {
+    return expect(listCalls).toBeGreaterThan(listCallsBeforeReload);
+  });
+  click(subscriptionUsageButton);
+  await waitFor(() => {
+    return expect(usagePanel).not.toBeInTheDocument();
+  });
+  expect(detailCalls).toBe(1);
+
+  releaseDetail.resolve();
+  const recovery = await card();
+  expect(recovery).toHaveTextContent("inflight-dedupe@example.com");
+  expect(recovery).toHaveTextContent(/Aug(?:ust)? 1,? 2026/i);
+  await expect(
+    findFastControl("button", /Reset.*3 left/, recovery),
+  ).resolves.toBeEnabled();
+  expect(detailCalls).toBe(1);
+});
+
 test("already-exhausted cached snapshot issues zero targeted GET /api/me/subscriptions/:id calls", async () => {
   let detailCalls = 0;
   context.mocks.api(personalSubscriptionsContract.get, ({ respond }) => {

@@ -494,12 +494,18 @@ function createPersonalSubscriptionRecoveryComputed(
   >,
   failureAccounts$: Computed<Promise<readonly ModelProviderResponse[]>>,
 ): Computed<Promise<PersonalSubscriptionRecovery>> {
-  // Memoize settled targeted detail refreshes for the active
+  // Deduplicate in-flight and settled targeted detail refreshes per active
   // (failure event, account) inside this thread's recovery closure so revision
-  // bumps never loop GET /subscriptions/:id, while transient failures can retry.
+  // bumps never issue duplicate or looping GET /subscriptions/:id calls, while
+  // transient failures remain retryable once settled.
   let cachedRefresh: {
     readonly key: string;
     readonly value: PersonalSubscriptionRecovery;
+  } | null = null;
+  let inFlightRefresh: {
+    readonly key: string;
+    readonly token: object;
+    readonly promise: Promise<PersonalSubscriptionRecovery>;
   } | null = null;
 
   return computed(async (get): Promise<PersonalSubscriptionRecovery> => {
@@ -533,23 +539,44 @@ function createPersonalSubscriptionRecoveryComputed(
     if (cachedRefresh?.key === refreshKey) {
       return cachedRefresh.value;
     }
+    if (inFlightRefresh?.key === refreshKey) {
+      return await inFlightRefresh.promise;
+    }
 
     const client = get(apiClient$)(personalSubscriptionsContract);
-    const response = await accept(
-      client.get({ params: { id: provider.id } }),
-      [200, 404, 500],
-      undefined,
-      { showErrorToast: false },
-    );
-    if (response.status === 500) {
-      return { personalSubscription: "connected", provider };
+    const token = {};
+    const request = (async (): Promise<PersonalSubscriptionRecovery> => {
+      const response = await accept(
+        client.get({ params: { id: provider.id } }),
+        [200, 404, 500],
+        undefined,
+        { showErrorToast: false },
+      );
+      if (response.status === 500) {
+        if (inFlightRefresh?.token === token) {
+          inFlightRefresh = null;
+        }
+        return { personalSubscription: "connected", provider };
+      }
+      const refreshed: PersonalSubscriptionRecovery =
+        response.status === 404 || response.body.needsReconnect
+          ? { personalSubscription: "disconnected", provider: undefined }
+          : { personalSubscription: "connected", provider: response.body };
+      if (inFlightRefresh?.token === token) {
+        cachedRefresh = { key: refreshKey, value: refreshed };
+        inFlightRefresh = null;
+      }
+      return refreshed;
+    })();
+    inFlightRefresh = { key: refreshKey, token, promise: request };
+    const [settled] = await Promise.allSettled([request]);
+    if (inFlightRefresh?.token === token) {
+      inFlightRefresh = null;
     }
-    const refreshed: PersonalSubscriptionRecovery =
-      response.status === 404 || response.body.needsReconnect
-        ? { personalSubscription: "disconnected", provider: undefined }
-        : { personalSubscription: "connected", provider: response.body };
-    cachedRefresh = { key: refreshKey, value: refreshed };
-    return refreshed;
+    if (settled.status === "rejected") {
+      throw settled.reason;
+    }
+    return settled.value;
   });
 }
 
