@@ -260,9 +260,12 @@ class NativeUpdateTest {
                 }
             fun revealSettingsUpdate(label: String): SettingsRowMeasurement {
                 val target = By.pkg(app.packageName).text(label)
+                var lastSnapshot: SettingsRowSnapshot? = null
                 val ready =
                     Condition<UiDevice, SettingsRowMeasurement?> {
-                        readSettingsUpdateRow(target)
+                        val snapshot = readSettingsUpdateRow(target)
+                        lastSnapshot = snapshot
+                        snapshot
                             ?.takeIf {
                                 it.enabled &&
                                     it.labelVisible &&
@@ -273,7 +276,8 @@ class NativeUpdateTest {
                 fun settleMeasurement(): SettingsRowMeasurement {
                     device.waitForIdle()
                     return checkNotNull(device.wait(ready, 10_000)) {
-                        "Expected settled unclipped Settings update control $label"
+                        "Expected settled unclipped Settings update control $label " +
+                            "(lastSnapshot=$lastSnapshot)"
                     }
                 }
                 assertTrue(
@@ -291,67 +295,60 @@ class NativeUpdateTest {
                 var lastCanScrollBackward = false
                 repeat(12) {
                     val current = readSettingsUpdateRow()
-                    if (current != null) {
-                        lastBounds = current.bounds
-                        lastViewport = current.viewport
-                        if (current.viewport.strictlyContains(current.bounds)) {
-                            // Row is already unclipped; wait for status/enabled state without
-                            // scrolling away.
-                            return settleMeasurement()
-                        }
-                        val nudge =
+                    val nudge =
+                        if (current != null) {
+                            lastBounds = current.bounds
+                            lastViewport = current.viewport
+                            if (current.viewport.strictlyContains(current.bounds)) {
+                                // Row is already unclipped; wait for status/enabled state without
+                                // scrolling away.
+                                return settleMeasurement()
+                            }
                             when {
                                 current.bounds.top <= current.viewport.top -> Direction.UP
                                 current.bounds.bottom >= current.viewport.bottom -> Direction.DOWN
-                                else -> null
+                                else -> {
+                                    // Horizontally clipped while Settings finishes its entrance
+                                    // motion.
+                                    if (device.wait(ready, 600) != null) return settleMeasurement()
+                                    return@repeat
+                                }
                             }
-                        if (nudge == null) {
-                            // Horizontally clipped while Settings finishes its entrance motion.
-                            if (device.wait(ready, 600) != null) return settleMeasurement()
-                            return@repeat
+                        } else {
+                            null
                         }
-                        var scrolled = false
-                        try {
-                            check(automation.clearCache())
-                            val settings = device.findObject(settingsSelector) ?: return@repeat
-                            lastCanScrollForward = canScroll(settings, Direction.DOWN)
-                            lastCanScrollBackward = canScroll(settings, Direction.UP)
-                            val canMove =
-                                if (nudge == Direction.DOWN) lastCanScrollForward
-                                else lastCanScrollBackward
-                            if (canMove) {
-                                settings.scroll(nudge, 0.4f)
-                                scrolled = true
-                            }
-                        } catch (_: StaleObjectException) {
-                            // Retry with a fresh Settings container snapshot.
-                        }
-                        val found = if (scrolled) ready.apply(device) else device.wait(ready, 600)
-                        if (found != null) return settleMeasurement()
-                        return@repeat
-                    }
                     var scrolled = false
                     try {
                         check(automation.clearCache())
-                        val settings = device.findObject(settingsSelector) ?: return@repeat
-                        lastViewport = settings.visibleBounds
-                        lastCanScrollForward = canScroll(settings, Direction.DOWN)
-                        lastCanScrollBackward = canScroll(settings, Direction.UP)
-                        val direction =
-                            when {
-                                searchDirection == Direction.DOWN && lastCanScrollForward ->
-                                    Direction.DOWN
-                                searchDirection == Direction.DOWN && lastCanScrollBackward -> {
-                                    searchDirection = Direction.UP
-                                    Direction.UP
+                        val settings = device.findObject(settingsSelector)
+                        if (settings != null) {
+                            if (current == null) lastViewport = settings.visibleBounds
+                            lastCanScrollForward = canScroll(settings, Direction.DOWN)
+                            lastCanScrollBackward = canScroll(settings, Direction.UP)
+                            val direction =
+                                if (nudge != null) {
+                                    nudge.takeIf {
+                                        if (it == Direction.DOWN) lastCanScrollForward
+                                        else lastCanScrollBackward
+                                    }
+                                } else {
+                                    when {
+                                        searchDirection == Direction.DOWN && lastCanScrollForward ->
+                                            Direction.DOWN
+                                        searchDirection == Direction.DOWN &&
+                                            lastCanScrollBackward -> {
+                                            searchDirection = Direction.UP
+                                            Direction.UP
+                                        }
+                                        searchDirection == Direction.UP && lastCanScrollBackward ->
+                                            Direction.UP
+                                        else -> null
+                                    }
                                 }
-                                searchDirection == Direction.UP && lastCanScrollBackward ->
-                                    Direction.UP
-                                else -> null
+                            if (direction != null) {
+                                settings.scroll(direction, if (nudge != null) 0.4f else 0.75f)
+                                scrolled = true
                             }
-                        if (direction != null) {
-                            settings.scroll(direction, 0.75f)
-                            scrolled = true
                         }
                     } catch (_: StaleObjectException) {
                         // Retry with a fresh Settings container snapshot.
