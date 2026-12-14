@@ -1,9 +1,6 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { command } from "ccstate";
-import {
-  MARKETING_HANDOFF_MAX_FILE_BYTES,
-  marketingHandoffsContract,
-} from "@okouai/api-contracts/contracts/marketing-handoffs";
+import { marketingHandoffsContract } from "@okouai/api-contracts/contracts/marketing-handoffs";
 import {
   badRequestMessage,
   notConfigured,
@@ -12,20 +9,15 @@ import {
 } from "../../lib/error";
 import { env } from "../../lib/env";
 import { now } from "../../lib/time";
-import { normalizeWebUploadContentType } from "../../lib/uploads-constants";
 import { requiredAuthContext$ } from "../auth/auth-context";
 import { request$, setResHeader$, authorization$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
-import { putImmutableS3Object, s3ObjectHead } from "../external/s3";
 import {
   canReadMarketingContent$,
   claimMarketingManifest$,
-  grantMarketingContent$,
   importMarketingFiles$,
-  marketingContentHash,
   marketingHandoffBucket,
   readMarketingManifest$,
-  storeMarketingManifest$,
 } from "../services/marketing-handoff.service";
 import type { RouteEntry } from "../route-entry";
 import { rejectSuspendedOrg$ } from "../services/org-suspension.service";
@@ -92,12 +84,7 @@ function trustedOrigin(origin: string | undefined): boolean {
   if (origin === new URL(env("APP_URL")).origin) {
     return true;
   }
-  if (env("ENV") === "production") {
-    // Old Marketing tabs still submit GA hash handoffs. Remove the previous
-    // origin only after those clients and retained rollback builds have drained.
-    return origin === "https://www.okou.ai" || origin === "https://www.vm0.ai";
-  }
-  if (!URL.canParse(origin)) {
+  if (env("ENV") === "production" || !URL.canParse(origin)) {
     return false;
   }
   const url = new URL(origin);
@@ -143,7 +130,6 @@ const handoffContext$ = command(async ({ get, set }, signal: AbortSignal) => {
     bucket,
     userId,
     orgId,
-    subject,
     sessionSubject,
     subjects: [
       ...new Set(
@@ -153,132 +139,6 @@ const handoffContext$ = command(async ({ get, set }, signal: AbortSignal) => {
       ),
     ],
   };
-});
-
-const config$ = command(async ({ set }, signal: AbortSignal) => {
-  const context = await set(handoffContext$, signal);
-  if ("status" in context) {
-    return context.status === 403
-      ? { status: 200 as const, body: { enabled: false } }
-      : context;
-  }
-  return {
-    status: 200 as const,
-    body: { enabled: true },
-  };
-});
-
-const session$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const context = await set(handoffContext$, signal);
-  if ("status" in context) {
-    return context;
-  }
-  const body = await get(bodyResultOf(marketingHandoffsContract.session));
-  signal.throwIfAborted();
-  if (!body.ok) {
-    return body.response;
-  }
-  const id =
-    context.sessionSubject?.slice("session:".length) ??
-    randomBytes(32).toString("hex");
-  // Keep the signed v1 layout so existing cookies retain their content grants.
-  const payload = `${id}.${now() + SESSION_TTL_SECONDS * 1000}..`;
-  set(
-    setResHeader$,
-    "Set-Cookie",
-    `${SESSION_COOKIE}=${payload}.${signSession(payload)}; Path=/; Max-Age=${SESSION_TTL_SECONDS}; HttpOnly; Secure; SameSite=None`,
-  );
-  return { status: 200 as const, body: { ready: true as const } };
-});
-
-const upload$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const context = await set(handoffContext$, signal);
-  if ("status" in context) {
-    return context;
-  }
-  if (!context.subject) {
-    return resourceUnavailable("Start a handoff session first");
-  }
-  const body = await get(bodyResultOf(marketingHandoffsContract.upload));
-  signal.throwIfAborted();
-  if (!body.ok) {
-    return body.response;
-  }
-  const { filename, data } = body.data;
-  const content = Buffer.from(data, "base64");
-  if (
-    content.length > MARKETING_HANDOFF_MAX_FILE_BYTES ||
-    content.toString("base64") !== data
-  ) {
-    return badRequestMessage("Invalid file encoding or size");
-  }
-  const hash = marketingContentHash(content);
-  const contentType = normalizeWebUploadContentType(body.data.contentType);
-  await get(
-    putImmutableS3Object(
-      context.bucket,
-      `files/${hash}`,
-      content,
-      "application/octet-stream",
-      signal,
-    ),
-  );
-  signal.throwIfAborted();
-  await set(
-    grantMarketingContent$,
-    { resourceType: "file", resourceHash: hash, subjects: context.subjects },
-    signal,
-  );
-  return {
-    status: 200 as const,
-    body: { hash, filename, contentType, size: content.length },
-  };
-});
-
-const create$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const context = await set(handoffContext$, signal);
-  if ("status" in context) {
-    return context;
-  }
-  if (!context.subject) {
-    return resourceUnavailable("Start a handoff session first");
-  }
-  const body = await get(bodyResultOf(marketingHandoffsContract.create));
-  signal.throwIfAborted();
-  if (!body.ok) {
-    return body.response;
-  }
-  for (const file of body.data.files) {
-    if (
-      !(await set(
-        canReadMarketingContent$,
-        {
-          resourceType: "file",
-          resourceHash: file.hash,
-          subjects: context.subjects,
-        },
-        signal,
-      ))
-    ) {
-      return notFound("File not found");
-    }
-    const stored = await get(
-      s3ObjectHead(context.bucket, `files/${file.hash}`),
-    );
-    signal.throwIfAborted();
-    if (stored.kind === "missing") {
-      return notFound("File not found");
-    }
-    if (stored.contentLength !== file.size) {
-      return badRequestMessage("File size does not match uploaded content");
-    }
-  }
-  const result = await set(
-    storeMarketingManifest$,
-    { bucket: context.bucket, manifest: body.data, subjects: context.subjects },
-    signal,
-  );
-  return "status" in result ? result : { status: 200 as const, body: result };
 });
 
 const authorizedManifest$ = command(
@@ -390,25 +250,6 @@ const manifestPolicy: Readonly<{ maxBytes: number; tooLargeMessage: string }> =
     tooLargeMessage: "Handoff manifest is too large",
   };
 export const marketingHandoffsRoutes: readonly RouteEntry[] = [
-  { route: marketingHandoffsContract.config, handler: config$ },
-  {
-    route: marketingHandoffsContract.session,
-    handler: session$,
-    requestBodyPolicy: manifestPolicy,
-  },
-  {
-    route: marketingHandoffsContract.upload,
-    handler: upload$,
-    requestBodyPolicy: {
-      maxBytes: Math.ceil(MARKETING_HANDOFF_MAX_FILE_BYTES / 3) * 4 + 2048,
-      tooLargeMessage: "File is too large",
-    },
-  },
-  {
-    route: marketingHandoffsContract.create,
-    handler: create$,
-    requestBodyPolicy: manifestPolicy,
-  },
   {
     route: marketingHandoffsContract.resolve,
     handler: resolve$,
