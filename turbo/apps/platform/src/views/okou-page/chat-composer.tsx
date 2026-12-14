@@ -360,7 +360,8 @@ function PendingItemsStrip({
   const pageSignal = useGet(pageSignal$);
   const active = useGet(signals.activeProject$);
   const { home } = signals.taskChips;
-  const trayOpen = useGet(signals.project ? home.task$ : home.menuTask$) !== null;
+  const trayOpen =
+    useGet(signals.project ? home.task$ : home.menuTask$) !== null;
   const hasProjectRow = picker && (signals.project || active);
   if (pendingEvents.length === 0 && !hasProjectRow) {
     return null;
