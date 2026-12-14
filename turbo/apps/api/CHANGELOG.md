@@ -11,6 +11,30 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.43.0](https://github.com/okou-ai/okou/compare/api-v3.42.1...api-v3.43.0) (2026-12-14)
+
+
+### Features
+
+* **billing:** price team from stripe and preserve existing subscription fees ([#56314](https://github.com/okou-ai/okou/issues/56314)) ([1e59f6d](https://github.com/okou-ai/okou/commit/1e59f6d989d50d45f4950d847efcb4f6d138700e))
+* parse and display claude model-scoped weekly subscription usage ([#56286](https://github.com/okou-ai/okou/issues/56286)) ([3101410](https://github.com/okou-ai/okou/commit/31014100a8e8974885de46bb94495c190e2034de))
+* stream native mac and linux desktops over paired node sessions ([#56283](https://github.com/okou-ai/okou/issues/56283)) ([1ac527c](https://github.com/okou-ai/okou/commit/1ac527c7961a08ca243c030cf1a30800d9ecc47e))
+
+
+### Bug Fixes
+
+* **billing:** settle same-tier grant checkouts before the stripe webhook arrives ([#56312](https://github.com/okou-ai/okou/issues/56312)) ([10876ce](https://github.com/okou-ai/okou/commit/10876ce2363682c71d6fd37ea6306a16160d4b6c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.40.0
+    * @okouai/core bumped to 8.963.0
+    * @okouai/db bumped to 3.21.2
+    * @okouai/pi-agent-runtime bumped to 1.55.23
+
 ## [3.42.1](https://github.com/okou-ai/okou/compare/api-v3.42.0...api-v3.42.1) (2026-12-14)
 
 
