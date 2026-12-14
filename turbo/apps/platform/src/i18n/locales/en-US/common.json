@@ -372,13 +372,13 @@
       },
       "navigation": {
         "artifacts": "Artifacts",
-        "audit": "Audit",
         "connectors": "Connectors",
         "settings": "Settings",
         "workflows": "Workflows",
         "works": "Where {{assistantName}} works"
       },
       "rail": {
+        "audit": "Audit",
         "workflows": "Workflows",
         "works": "Channels"
       },
@@ -880,7 +880,6 @@
       "eventId": "Event ID",
       "exitCode": "Exit code",
       "expiresAt": "Until {{date}}",
-      "filterByRun": "Filter activity by this run",
       "occurredAt": "Occurred at",
       "operation": "Operation",
       "permission": "Permission",
@@ -915,21 +914,6 @@
       "conversation": "Conversation {{id}}",
       "remoteDevice": "Remote device"
     },
-    "filters": {
-      "allActors": "All actors",
-      "allEvents": "All events",
-      "allResources": "All resources",
-      "allResults": "All results",
-      "anyTime": "Any time",
-      "clearRunFilter": "Clear run filter",
-      "clearThreadFilter": "Clear conversation filter",
-      "deletedResourceOption": "{{name}} (Deleted)",
-      "refresh": "Refresh history",
-      "runChip": "Run {{id}}",
-      "showFilters": "Filters",
-      "threadChip": "Conversation {{id}}",
-      "typeAriaLabel": "Audit type"
-    },
     "inspectEventAriaLabel": "{{event}} on {{resource}}",
     "outcomes": {
       "denied": "Denied",
@@ -937,7 +921,7 @@
       "success": "Succeeded"
     },
     "pagination": {
-      "loading": "Loading matching activity",
+      "loading": "Loading events…",
       "next": "Next",
       "previous": "Previous",
       "rows": "Rows",
@@ -950,31 +934,19 @@
       "deny": "deny"
     },
     "states": {
-      "clearFilters": "Clear filters",
-      "emptyDescription": "Your connector and remote device activity will appear here.",
+      "emptyDescription": "Account changes and access permissions for connectors and remote devices will appear here.",
       "emptyFooter": "No results",
-      "emptyTitle": "No activity yet",
-      "errorDescription": "Try again to load your activity. Your filters are saved.",
-      "errorFooter": "Activity unavailable",
-      "errorTitle": "Couldn’t load activity",
-      "loadingFooter": "Loading activity…",
-      "loadingHeader": "Your activity",
-      "noResultsTitle": "No matching activity",
+      "emptyTitle": "No security events yet",
+      "errorDescription": "Try again to load the log.",
+      "errorFooter": "Log unavailable",
+      "errorTitle": "Couldn’t load security audit log",
+      "loadingFooter": "Loading events…",
+      "noResultsTitle": "No matching events",
+      "showAll": "Show all security events",
       "tryAgain": "Try again",
       "viewConnectors": "View connectors"
     },
-    "tabs": {
-      "all": "All activity",
-      "connectors": "Connectors",
-      "remoteDevices": "Remote devices"
-    },
-    "timeRanges": {
-      "any": "Any time",
-      "last24Hours": "Last 24 hours",
-      "last30Days": "Last 30 days",
-      "last7Days": "Last 7 days"
-    },
-    "title": "Activity history"
+    "title": "Security audit log"
   },
   "auth": {
     "documentTitles": {

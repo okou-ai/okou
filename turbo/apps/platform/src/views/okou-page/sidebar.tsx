@@ -128,7 +128,7 @@ function useManageNavItems() {
       }
       case "audit": {
         return t(($) => {
-          return $.appShell.sidebar.navigation.audit;
+          return $.auditHistory.title;
         });
       }
       case "connectors": {
@@ -208,6 +208,11 @@ function LabeledRailLink({
   const { t } = useTranslation();
   const caption = (() => {
     switch (id) {
+      case "audit": {
+        return t(($) => {
+          return $.appShell.sidebar.rail.audit;
+        });
+      }
       case "workflows": {
         return t(($) => {
           return $.appShell.sidebar.rail.workflows;

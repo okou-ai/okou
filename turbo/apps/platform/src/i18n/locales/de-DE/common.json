@@ -372,13 +372,13 @@
       },
       "navigation": {
         "artifacts": "Artefakte",
-        "audit": "Audit",
         "connectors": "Integrationen",
         "settings": "Einstellungen",
         "workflows": "Workflows",
         "works": "Einsatzorte von {{assistantName}}"
       },
       "rail": {
+        "audit": "Audit",
         "workflows": "Workflows",
         "works": "Kanäle"
       },
@@ -880,7 +880,6 @@
       "eventId": "Ereignis-ID",
       "exitCode": "Exit-Code",
       "expiresAt": "Bis {{date}}",
-      "filterByRun": "Aktivität nach dieser Ausführung filtern",
       "occurredAt": "Zeitpunkt",
       "operation": "Vorgang",
       "permission": "Berechtigung",
@@ -915,21 +914,6 @@
       "conversation": "Unterhaltung {{id}}",
       "remoteDevice": "Remote-Gerät"
     },
-    "filters": {
-      "allActors": "Alle Akteure",
-      "allEvents": "Alle Ereignisse",
-      "allResources": "Alle Ressourcen",
-      "allResults": "Alle Ergebnisse",
-      "anyTime": "Beliebiger Zeitraum",
-      "clearRunFilter": "Ausführungsfilter entfernen",
-      "clearThreadFilter": "Unterhaltungsfilter entfernen",
-      "deletedResourceOption": "{{name}} (Gelöscht)",
-      "refresh": "Verlauf aktualisieren",
-      "runChip": "Ausführung {{id}}",
-      "showFilters": "Filter",
-      "threadChip": "Unterhaltung {{id}}",
-      "typeAriaLabel": "Audit-Typ"
-    },
     "inspectEventAriaLabel": "{{event}} auf {{resource}}",
     "outcomes": {
       "denied": "Abgelehnt",
@@ -937,7 +921,7 @@
       "success": "Erfolgreich"
     },
     "pagination": {
-      "loading": "Passende Aktivität wird geladen",
+      "loading": "Ereignisse werden geladen…",
       "next": "Weiter",
       "previous": "Zurück",
       "rows": "Zeilen",
@@ -950,31 +934,19 @@
       "deny": "ablehnen"
     },
     "states": {
-      "clearFilters": "Filter zurücksetzen",
-      "emptyDescription": "Ihre Aktivitäten für Konnektoren und Remote-Geräte erscheinen hier.",
+      "emptyDescription": "Hier erscheinen Kontoänderungen und Zugriffsberechtigungen für Konnektoren und Remotegeräte.",
       "emptyFooter": "Keine Ergebnisse",
-      "emptyTitle": "Noch keine Aktivität",
-      "errorDescription": "Versuchen Sie es erneut. Ihre Filter bleiben gespeichert.",
-      "errorFooter": "Aktivität nicht verfügbar",
-      "errorTitle": "Aktivität konnte nicht geladen werden",
-      "loadingFooter": "Aktivität wird geladen…",
-      "loadingHeader": "Ihre Aktivität",
-      "noResultsTitle": "Keine passende Aktivität",
+      "emptyTitle": "Noch keine Sicherheitsereignisse",
+      "errorDescription": "Versuche erneut, das Protokoll zu laden.",
+      "errorFooter": "Protokoll nicht verfügbar",
+      "errorTitle": "Sicherheitsauditprotokoll konnte nicht geladen werden",
+      "loadingFooter": "Ereignisse werden geladen…",
+      "noResultsTitle": "Keine passenden Ereignisse",
+      "showAll": "Alle Sicherheitsereignisse anzeigen",
       "tryAgain": "Erneut versuchen",
       "viewConnectors": "Konnektoren ansehen"
     },
-    "tabs": {
-      "all": "Alle Aktivitäten",
-      "connectors": "Konnektoren",
-      "remoteDevices": "Remote-Geräte"
-    },
-    "timeRanges": {
-      "any": "Beliebiger Zeitraum",
-      "last24Hours": "Letzte 24 Stunden",
-      "last30Days": "Letzte 30 Tage",
-      "last7Days": "Letzte 7 Tage"
-    },
-    "title": "Aktivitätsverlauf"
+    "title": "Sicherheitsauditprotokoll"
   },
   "auth": {
     "documentTitles": {

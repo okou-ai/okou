@@ -51,45 +51,6 @@ function CopyableIdValue({
   );
 }
 
-function RunIdDetailRow({
-  runId,
-  onFilterByRun,
-}: {
-  readonly runId: string;
-  readonly onFilterByRun: (runId: string) => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <DetailRow
-      label={t(($) => {
-        return $.auditHistory.detail.run;
-      })}
-    >
-      <div className="flex flex-wrap items-center gap-1">
-        <button
-          type="button"
-          onClick={() => {
-            onFilterByRun(runId);
-          }}
-          aria-label={t(($) => {
-            return $.auditHistory.detail.filterByRun;
-          })}
-          className="-ml-1 rounded px-1 py-0.5 font-mono text-foreground transition-colors hover:bg-state-hover hover:underline"
-        >
-          {formatShortId(runId, 4, 4)}
-        </button>
-        <CopyButton
-          text={runId}
-          aria-label={t(($) => {
-            return $.auditHistory.detail.copyRunId;
-          })}
-          className="size-6 p-1 [&>svg]:size-3"
-        />
-      </div>
-    </DetailRow>
-  );
-}
-
 function GrantedPermissions({
   grants,
   formatters,
@@ -315,13 +276,7 @@ function AuditEventDetailExtras({ event }: { readonly event: AuditEvent }) {
   );
 }
 
-function AuditEventTraceRows({
-  event,
-  onFilterByRun,
-}: {
-  readonly event: AuditEvent;
-  readonly onFilterByRun: (runId: string) => void;
-}) {
+function AuditEventTraceRows({ event }: { readonly event: AuditEvent }) {
   const { t } = useTranslation();
   return (
     <>
@@ -340,7 +295,19 @@ function AuditEventTraceRows({
         </DetailRow>
       )}
       {event.runId && (
-        <RunIdDetailRow runId={event.runId} onFilterByRun={onFilterByRun} />
+        <DetailRow
+          label={t(($) => {
+            return $.auditHistory.detail.run;
+          })}
+        >
+          <CopyableIdValue
+            value={event.runId}
+            head={4}
+            copyLabel={t(($) => {
+              return $.auditHistory.detail.copyRunId;
+            })}
+          />
+        </DetailRow>
       )}
       {event.requestId && (
         <DetailRow
@@ -420,12 +387,10 @@ export function AuditEventDetailPanel({
   event,
   formatters,
   onClose,
-  onFilterByRun,
 }: {
   readonly event: AuditEvent;
   readonly formatters: AuditFormatters;
   readonly onClose: () => void;
-  readonly onFilterByRun: (runId: string) => void;
 }) {
   const { t } = useTranslation();
   const detailRef = useSet(auditEventDetailRef$);
@@ -517,7 +482,7 @@ export function AuditEventDetailPanel({
               <span className="font-mono">{operationText}</span>
             </DetailRow>
             <AuditEventDetailExtras event={event} />
-            <AuditEventTraceRows event={event} onFilterByRun={onFilterByRun} />
+            <AuditEventTraceRows event={event} />
           </dl>
         </details>
       </DialogBody>

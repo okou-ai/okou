@@ -372,13 +372,13 @@
       },
       "navigation": {
         "artifacts": "アーティファクト",
-        "audit": "監査",
         "connectors": "コネクター",
         "settings": "設定",
         "workflows": "ワークフロー",
         "works": "{{assistantName}}の連携先"
       },
       "rail": {
+        "audit": "監査",
         "workflows": "ワークフロー",
         "works": "連携先"
       },
@@ -879,7 +879,6 @@
       "eventId": "イベント ID",
       "exitCode": "終了コード",
       "expiresAt": "期限: {{date}}",
-      "filterByRun": "この実行でアクティビティを絞り込む",
       "occurredAt": "発生日時",
       "operation": "操作",
       "permission": "権限",
@@ -914,21 +913,6 @@
       "conversation": "会話 {{id}}",
       "remoteDevice": "リモートデバイス"
     },
-    "filters": {
-      "allActors": "すべての実行者",
-      "allEvents": "すべてのイベント",
-      "allResources": "すべてのリソース",
-      "allResults": "すべての結果",
-      "anyTime": "すべての期間",
-      "clearRunFilter": "実行フィルターをクリア",
-      "clearThreadFilter": "会話フィルターをクリア",
-      "deletedResourceOption": "{{name}}（削除済み）",
-      "refresh": "履歴を更新",
-      "runChip": "実行 {{id}}",
-      "showFilters": "フィルター",
-      "threadChip": "会話 {{id}}",
-      "typeAriaLabel": "監査タイプ"
-    },
     "inspectEventAriaLabel": "{{resource}} の {{event}}",
     "outcomes": {
       "denied": "拒否",
@@ -936,7 +920,7 @@
       "success": "成功"
     },
     "pagination": {
-      "loading": "該当するアクティビティを読み込み中",
+      "loading": "イベントを読み込み中…",
       "next": "次へ",
       "previous": "前へ",
       "rows": "表示件数",
@@ -949,31 +933,19 @@
       "deny": "拒否"
     },
     "states": {
-      "clearFilters": "フィルターをクリア",
-      "emptyDescription": "コネクターとリモートデバイスのアクティビティがここに表示されます。",
+      "emptyDescription": "アカウントの変更や、コネクタとリモートデバイスのアクセス権限の記録がここに表示されます。",
       "emptyFooter": "結果なし",
-      "emptyTitle": "アクティビティはまだありません",
-      "errorDescription": "もう一度お試しください。現在のフィルターは保持されています。",
-      "errorFooter": "アクティビティを利用できません",
-      "errorTitle": "アクティビティを読み込めませんでした",
-      "loadingFooter": "アクティビティを読み込み中…",
-      "loadingHeader": "あなたのアクティビティ",
-      "noResultsTitle": "一致するアクティビティがありません",
+      "emptyTitle": "セキュリティイベントはまだありません",
+      "errorDescription": "もう一度お試しください。",
+      "errorFooter": "ログを利用できません",
+      "errorTitle": "セキュリティ監査ログを読み込めませんでした",
+      "loadingFooter": "イベントを読み込み中…",
+      "noResultsTitle": "一致するイベントはありません",
+      "showAll": "すべてのセキュリティイベントを表示",
       "tryAgain": "再試行",
       "viewConnectors": "コネクターを表示"
     },
-    "tabs": {
-      "all": "すべてのアクティビティ",
-      "connectors": "コネクター",
-      "remoteDevices": "リモートデバイス"
-    },
-    "timeRanges": {
-      "any": "すべての期間",
-      "last24Hours": "過去 24 時間",
-      "last30Days": "過去 30 日間",
-      "last7Days": "過去 7 日間"
-    },
-    "title": "アクティビティ履歴"
+    "title": "セキュリティ監査ログ"
   },
   "auth": {
     "documentTitles": {

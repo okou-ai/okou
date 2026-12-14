@@ -1532,7 +1532,7 @@ test("an offline node opens last seen information and its history stays scoped t
   click(await findFastControl("button", "Close", dialog));
   click(await screen.findByLabelText("More options for Build Mac"));
   await expect(
-    findFastControl("menuitem", "Activity history"),
+    findFastControl("menuitem", "Security audit log"),
   ).resolves.toHaveAttribute(
     "href",
     "/audit?type=remote_device&resource=remote_device%3A" + deviceId,
