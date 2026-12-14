@@ -397,3 +397,91 @@ test("a standalone bare ftp URL still links without syntax-rich markers", async 
   const link = await findAction("link", ftpUrl);
   expect(link).toHaveAttribute("href", ftpUrl);
 });
+
+test("bare URLs roll back unclosed brackets and stop before backslashes, emojis, symbols, and entities", async () => {
+  const prUrl = "https://github.com/okou-ai/okou/pull/56082";
+  const zhParenWikiUrl = "https://zh.wikipedia.org/wiki/Python_(编程语言)";
+  const enDashWikiUrl = "https://en.wikipedia.org/wiki/2025–26_NBA_season";
+  const jaMiddleDotWikiUrl =
+    "https://ja.wikipedia.org/wiki/レオナルド・ダ・ヴィンチ";
+
+  await read(
+    [
+      `${prUrl}(\`MERGED\`) and ${prUrl}(已合并，详情) and ${prUrl}[已合并，详情]`,
+      "",
+      `https://example.com(详情) and https://example.com[1] and www.example.com(官网)`,
+      "",
+      `${zhParenWikiUrl}（词条）、${enDashWikiUrl}（赛季）、${jaMiddleDotWikiUrl}（人物）`,
+      "",
+      "https://example.com/break\\\n第二行",
+      "",
+      String.raw`https://example.com/formula\(x+1\) and https://example.com/escaped\*literal\*`,
+      "",
+      "https://example.com/pr/1🎉已合并 and https://example.com/pr/2→查看 and https://example.com/page～欢迎 and https://example.com/entity&#39;说明",
+    ].join("\n"),
+  );
+
+  const prLinks = queryAllByRoleFast("link").filter((link) => {
+    return link.getAttribute("href") === prUrl;
+  });
+  expect(prLinks).toHaveLength(3);
+  const prParagraph = prLinks[0]?.closest("p");
+  expect(prParagraph).toBeInTheDocument();
+  expect(prParagraph?.textContent).toBe(
+    `${prUrl}(MERGED) and ${prUrl}(已合并，详情) and ${prUrl}[已合并，详情]`,
+  );
+  expect(prParagraph?.querySelector("code")?.textContent).toBe("MERGED");
+
+  for (const [label, href] of [
+    ["https://example.com", "https://example.com"],
+    ["www.example.com", "http://www.example.com"],
+    [
+      zhParenWikiUrl,
+      "https://zh.wikipedia.org/wiki/Python_(%E7%BC%96%E7%A8%8B%E8%AF%AD%E8%A8%80)",
+    ],
+    [enDashWikiUrl, "https://en.wikipedia.org/wiki/2025%E2%80%9326_NBA_season"],
+    [
+      jaMiddleDotWikiUrl,
+      "https://ja.wikipedia.org/wiki/%E3%83%AC%E3%82%AA%E3%83%8A%E3%83%AB%E3%83%89%E3%83%BB%E3%83%80%E3%83%BB%E3%83%B4%E3%82%A3%E3%83%B3%E3%83%81",
+    ],
+    ["https://example.com/break", "https://example.com/break"],
+    ["https://example.com/formula", "https://example.com/formula"],
+    ["https://example.com/escaped", "https://example.com/escaped"],
+    ["https://example.com/pr/1", "https://example.com/pr/1"],
+    ["https://example.com/pr/2", "https://example.com/pr/2"],
+    ["https://example.com/page", "https://example.com/page"],
+    ["https://example.com/entity", "https://example.com/entity"],
+  ]) {
+    const link = queryAllByRoleFast("link").find((candidate) => {
+      return (
+        candidate.textContent?.trim() === label &&
+        candidate.getAttribute("href") === href
+      );
+    });
+    expect(link).toBeInTheDocument();
+  }
+
+  expect(
+    queryAllByRoleFast("link").filter((link) => {
+      return link.getAttribute("href") === "https://example.com";
+    }),
+  ).toHaveLength(2);
+
+  const breakLink = await findAction("link", "https://example.com/break");
+  const breakParagraph = breakLink.closest("p");
+  expect(breakParagraph?.querySelector("br")).toBeInTheDocument();
+  expect(breakParagraph?.textContent).toBe("https://example.com/break第二行");
+
+  const formulaLink = await findAction("link", "https://example.com/formula");
+  const formulaParagraph = formulaLink.closest("p");
+  expect(formulaParagraph?.querySelector("annotation")?.textContent).toBe(
+    "x+1",
+  );
+  expect(formulaParagraph?.querySelector("em")).toBeNull();
+  expect(formulaParagraph?.textContent).toContain("*literal*");
+
+  const symbolLink = await findAction("link", "https://example.com/pr/1");
+  expect(symbolLink.closest("p")?.textContent).toBe(
+    "https://example.com/pr/1🎉已合并 and https://example.com/pr/2→查看 and https://example.com/page～欢迎 and https://example.com/entity'说明",
+  );
+});

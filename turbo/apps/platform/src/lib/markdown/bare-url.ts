@@ -23,10 +23,16 @@ const COMBINING_OR_MODIFIER = /^[\p{M}\p{Sk}]$/u;
 const TRAILING_EMOJI_SEQUENCE =
   /(?:[#*0-9]\uFE0F?\u20E3|\u{1F3F4}[\u{E0061}-\u{E007A}]+\u{E007F})$/u;
 const EXCLUDED_BODY_DELIMITERS: ReadonlySet<string> = new Set(
-  "<>\"'`（）【】《》「」『』〈〉〔〕［］｛｝“”‘’，。；：！？、…—",
+  "<>\"'`\\【】《》「」『』〈〉〔〕“”‘’。、…—",
 );
-const TRAILING_HTML_ENTITY = /^&[A-Za-z0-9]+;$/u;
+// Exclude Unicode symbols/emoji, arrows, zero-width separators, and fullwidth
+// or halfwidth CJK punctuation (including `（）［］｛｝，；：！？～`).
+const EXCLUDED_BODY_SYMBOL =
+  /[\p{So}\u200B\u2060\u2190-\u21FF\uFEFF\uFF01-\uFF0F\uFF1A-\uFF20\uFF3B-\uFF40\uFF5B-\uFF64]/u;
+const TRAILING_HTML_ENTITY =
+  /^&(?:#(?:\d{1,7}|[xX][0-9a-fA-F]{1,6})|[A-Za-z0-9]+);$/u;
 const TRAILING_PUNCTUATION = /[?!.,:;*_~]$/u;
+const MAX_BRACKET_DEPTH = 32;
 const WWW_DOMAIN_LABEL = /^[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?$/u;
 const HOSTNAME_LABEL = /^[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?$/u;
 const HOSTNAME_FINAL_LABEL = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u;
@@ -117,6 +123,7 @@ function isExcludedBodyCharacter(
     codePoint === 0x7f ||
     /\s/u.test(character) ||
     EXCLUDED_BODY_DELIMITERS.has(character) ||
+    (codePoint > 0x7f && EXCLUDED_BODY_SYMBOL.test(character)) ||
     // Stop before Markdown footnote references like `https://example.com/doc[^1]`.
     (character === "[" && nextCharacter === "^")
   );
@@ -135,18 +142,63 @@ function shouldStopBeforeCjkLetter(
   );
 }
 
+interface OpenBracket {
+  readonly opener: string;
+  readonly offset: number;
+}
+
+const OPEN_BRACKETS: ReadonlySet<string> = new Set(["(", "[", "{"]);
 const MATCHING_OPEN_BRACKET: ReadonlyMap<string, string> = new Map([
   [")", "("],
   ["]", "["],
   ["}", "{"],
 ]);
 
-function scanBareUrlBody(source: string, prefixLength: number): string {
-  const bracketDepth = new Map<string, number>([
-    ["(", 0],
-    ["[", 0],
-    ["{", 0],
-  ]);
+function isDisallowedAuthorityBracket(
+  character: string,
+  isWww: boolean,
+  end: number,
+  prefixLength: number,
+  previous: string,
+): boolean {
+  if (character === "(" || character === "{") {
+    return true;
+  }
+  return (
+    character === "[" && (isWww || (end !== prefixLength && previous !== "@"))
+  );
+}
+
+function updateOpenBrackets(
+  character: string,
+  offset: number,
+  openBrackets: OpenBracket[],
+): "continue" | "handled" | "stop" {
+  if (OPEN_BRACKETS.has(character)) {
+    if (openBrackets.length >= MAX_BRACKET_DEPTH) {
+      return "stop";
+    }
+    openBrackets.push({ opener: character, offset });
+    return "handled";
+  }
+  const expectedOpener = MATCHING_OPEN_BRACKET.get(character);
+  if (expectedOpener === undefined) {
+    return "continue";
+  }
+  if (openBrackets.at(-1)?.opener !== expectedOpener) {
+    return "stop";
+  }
+  openBrackets.pop();
+  return "handled";
+}
+
+function scanBareUrlBody(
+  source: string,
+  prefixLength: number,
+  isWww: boolean,
+): string {
+  const openBrackets: OpenBracket[] = [];
+  let inAuthority = true;
   let sawNonAscii = false;
   let previous = source[prefixLength - 1] ?? "";
   let end = prefixLength;
@@ -156,33 +208,49 @@ function scanBareUrlBody(source: string, prefixLength: number): string {
     if (isExcludedBodyCharacter(character, codePoint, source[end + 1])) {
       break;
     }
-    const openDepth = bracketDepth.get(character);
-    if (openDepth !== undefined) {
-      bracketDepth.set(character, openDepth + 1);
-    } else {
-      const opener = MATCHING_OPEN_BRACKET.get(character);
-      if (opener !== undefined) {
-        const depth = bracketDepth.get(opener) ?? 0;
-        if (depth === 0) {
-          break;
-        }
-        bracketDepth.set(opener, depth - 1);
-      } else if (codePoint > 0x7f) {
-        if (
-          CJK_LETTER.test(character) &&
-          shouldStopBeforeCjkLetter(previous, sawNonAscii)
-        ) {
-          break;
-        }
-        sawNonAscii = true;
+    if (
+      inAuthority &&
+      (character === "/" || character === "?" || character === "#")
+    ) {
+      inAuthority = false;
+      if (
+        openBrackets.length > 0 ||
+        !hasValidAuthority(source.slice(0, end), prefixLength, isWww)
+      ) {
+        break;
       }
+    }
+    if (
+      inAuthority &&
+      isDisallowedAuthorityBracket(
+        character,
+        isWww,
+        end,
+        prefixLength,
+        previous,
+      )
+    ) {
+      break;
+    }
+    const bracketState = updateOpenBrackets(character, end, openBrackets);
+    if (bracketState === "stop") {
+      break;
+    }
+    if (bracketState === "continue" && codePoint > 0x7f) {
+      if (
+        CJK_LETTER.test(character) &&
+        shouldStopBeforeCjkLetter(previous, sawNonAscii)
+      ) {
+        break;
+      }
+      sawNonAscii = true;
     }
 
     previous = character;
     end += character.length;
   }
 
-  return source.slice(0, end);
+  return source.slice(0, openBrackets[0]?.offset ?? end);
 }
 
 function trimTrailingPunctuation(
@@ -276,10 +344,21 @@ function hasValidSchemeAuthority(
   return isValidUrlHostname(new URL(candidate).hostname);
 }
 
+function hasValidAuthority(
+  candidate: string,
+  prefixLength: number,
+  isWww: boolean,
+): boolean {
+  return isWww
+    ? hasValidWwwAuthority(candidate)
+    : hasValidSchemeAuthority(candidate, prefixLength);
+}
+
 /**
  * Matches a bare `http://`, `https://`, `ftp://`, or `www.` URL at the start
- * of `source`, stopping before CJK/fullwidth delimiters, backticks, quotes,
- * unmatched brackets, trailing punctuation, and glued CJK prose tails.
+ * of `source`, stopping before CJK/fullwidth delimiters, symbols, backslashes,
+ * backticks, quotes, unmatched brackets, trailing punctuation, and glued CJK
+ * prose tails.
  */
 export function matchBareUrl(
   source: string,
@@ -290,16 +369,13 @@ export function matchBareUrl(
   if (!prefixMatch || !hasBareUrlLeadingBoundary(prefix)) {
     return undefined;
   }
-  const scanned = scanBareUrlBody(source, prefixMatch[0].length);
-  const text = trimTrailingPunctuation(scanned, options);
-  if (text.length <= prefixMatch[0].length) {
-    return undefined;
-  }
   const isWww = prefixMatch[0] === "www.";
-  const valid = isWww
-    ? hasValidWwwAuthority(text)
-    : hasValidSchemeAuthority(text, prefixMatch[0].length);
-  if (!valid) {
+  const scanned = scanBareUrlBody(source, prefixMatch[0].length, isWww);
+  const text = trimTrailingPunctuation(scanned, options);
+  if (
+    text.length <= prefixMatch[0].length ||
+    !hasValidAuthority(text, prefixMatch[0].length, isWww)
+  ) {
     return undefined;
   }
   return {
