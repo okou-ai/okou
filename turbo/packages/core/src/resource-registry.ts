@@ -3620,7 +3620,6 @@ export function buildPresentationRunbookInstructionLines(args: {
     `- Pull the selected package once: okou resource pull ${pkg.resourceId} --dir ${resourceDir}`,
     "- If the selected package is unavailable, stop and report it; do not substitute another format, an HTML conversion, or a different source.",
     `- Before preparing sources, planning slides, or authoring, read ${packageDir}/SKILL.md fully and follow its template, authoring, and verification instructions.`,
-    "- Read any workflow SKILL.md it references before starting that workflow. Use the documented entry command and bundled parallel workflow when specified, reusing the local package and saved task state.",
     ...presentationImageInstructions(args.imageGenerationEnabled),
     ...(pkg.outputFormat === "html"
       ? [PRESENTATION_STATIC_HTML_INSTRUCTION]
