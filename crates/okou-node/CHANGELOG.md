@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.17.0](https://github.com/okou-ai/okou/compare/okou-node-v1.16.0...okou-node-v1.17.0) (2026-12-14)
+
+
+### Features
+
+* **okou-node:** verify updates and switch service workers without dropping active streams ([#56171](https://github.com/okou-ai/okou/issues/56171)) ([1c87356](https://github.com/okou-ai/okou/commit/1c873569ac0354c5ae2de14c813645a0c338205b))
+
+
+### Refactoring
+
+* **okou-node:** unify process group lifecycle across exec, shell, and terminal ([#56142](https://github.com/okou-ai/okou/issues/56142)) ([1fb0ef5](https://github.com/okou-ai/okou/commit/1fb0ef5a2e85b8797c63166e6c62cbae5e9e1434))
+
 ## [1.16.0](https://github.com/okou-ai/okou/compare/okou-node-v1.15.1...okou-node-v1.16.0) (2026-12-14)
 
 
