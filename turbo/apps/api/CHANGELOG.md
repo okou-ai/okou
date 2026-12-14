@@ -11,6 +11,28 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.38.0](https://github.com/okou-ai/okou/compare/api-v3.37.2...api-v3.38.0) (2026-12-14)
+
+
+### Features
+
+* open remote terminals and desktops in sidebars ([#56152](https://github.com/okou-ai/okou/issues/56152)) ([aff001a](https://github.com/okou-ai/okou/commit/aff001a376087cd7da56138b48c3c5e56d5ec00a))
+
+
+### Refactoring
+
+* **api:** retire task migration tools and prepare native workflow readers ([#55720](https://github.com/okou-ai/okou/issues/55720)) ([11590d9](https://github.com/okou-ai/okou/commit/11590d9419b7ed3dcbe51eed542d6d86b48f5a57))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.34.0
+    * @okouai/core bumped to 8.958.0
+    * @okouai/db bumped to 3.17.4
+    * @okouai/pi-agent-runtime bumped to 1.55.15
+
 ## [3.37.2](https://github.com/okou-ai/okou/compare/api-v3.37.1...api-v3.37.2) (2026-12-14)
 
 
