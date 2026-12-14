@@ -2088,7 +2088,9 @@ internal constructor(
         val previous = (preview.content as? ArtifactContent.Text)?.markdown
         val replacement = (next.content as? ArtifactContent.Text)?.markdown
         val hasContent = next.content != null
-        val unavailable = next.content == null && next.problem.isImageUnavailable
+        val unavailable =
+            next.content == null &&
+                (next.problem.isImageUnavailable || next.problem == ArtifactProblem.Unsupported)
         if ((previous != null && previous.revision != replacement?.revision) || unavailable) {
             inlineImages.invalidate(setOf(artifactDocumentImageScope(id)))
         }

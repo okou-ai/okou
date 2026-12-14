@@ -369,6 +369,26 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         assertLinkFocused("Checklist")
     }
 
+    @Test
+    fun oversizedAncestorReplacementRetiresNestedDocument() {
+        openDocument(markdown = "[Checklist](/artifacts/checklist1.md)")
+        val respond = app.fixture.commandResponse
+        val oversized = AtomicBoolean()
+        app.fixture.commandResponse = { request ->
+            if (oversized.get() && request.requestUrl?.encodedPath == "/artifact-bytes/summary") {
+                MockResponse().setBody("a".repeat(256 * 1024 + 1))
+            } else respond(request)
+        }
+        awaitText("Checklist")
+        compose.onNodeWithText("Checklist").performFirstLinkClick()
+        awaitText("Check the release notes")
+
+        oversized.set(true)
+        resumeArtifactRoute()
+        awaitText(app.getString(R.string.artifact_preview_unsupported))
+        compose.onNodeWithText("Check the release notes").assertDoesNotExist()
+    }
+
     private fun awaitUnavailableImage() {
         compose.waitUntilExactlyOneExists(
             hasContentDescription("Launch measurement") and

@@ -23,11 +23,14 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performFirstLinkClick
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
+import okhttp3.mockwebserver.MockResponse
 import okio.ByteString.Companion.encodeUtf8
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -162,6 +165,81 @@ class ArtifactPreviewVisitTest {
             assertPage(second)
             compose.waitUntil(5_000) { clipboard.cancelled.isCompleted }
             compose.onNodeWithText("Couldn’t copy link.").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun standaloneNestedDocumentCancelsRootOverflowCopyAndRefreshesLinksOnReturn() {
+        ChatListApiFixture().use { api ->
+            val fixture = ArtifactApiFixture(api).apply { install() }
+            val url = "https://app.okou.ai/artifacts/ownerlink1"
+            val visibilityReads = AtomicInteger()
+            val previous = api.commandResponse
+            api.commandResponse = { request ->
+                when (request.requestUrl?.encodedPath) {
+                    "/artifact-bytes/summary" ->
+                        MockResponse().setBody("[Checklist](/artifacts/checklist1.md)")
+                    "/api/artifacts/${fixture.summary.id}/visibility" -> {
+                        visibilityReads.incrementAndGet()
+                        jsonResponse(
+                            """{"artifactId":"${fixture.summary.id}","kind":"file","visibility":"private","ownerUrl":"$url","shareUrl":null,"shortUrl":null,"organization":{"id":"org","name":"Launch team"}}""",
+                        )
+                    }
+                    else -> previous(request)
+                }
+            }
+            val model = compose.runOnIdle {
+                ViewModelProvider(
+                    compose.activity,
+                    viewModelFactory {
+                        initializer {
+                            ArtifactCatalogModel(api.service.artifacts, sessionFailure = {})
+                        }
+                    },
+                )[ArtifactCatalogModel::class.java]
+            }
+            val clipboard = PendingClipboard()
+            compose.setContent {
+                CompositionLocalProvider(LocalClipboard provides clipboard) {
+                    OkouTheme(dark = false) {
+                        ChatArtifactLinkPreview(
+                            model = model,
+                            link = fixture.summary.id,
+                            wide = false,
+                            onClose = {},
+                        )
+                    }
+                }
+            }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                visibilityReads.get() == 1 &&
+                    compose.onAllNodes(hasText("Checklist")).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithContentDescription("More actions").performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(hasText("Copy link")).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Copy link").performClick()
+            compose.waitUntil(5_000) { clipboard.started.isCompleted }
+
+            compose.onNodeWithText("Checklist").performFirstLinkClick()
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                compose
+                    .onAllNodes(hasText("Check the release notes"))
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            compose.waitUntil(5_000) { clipboard.cancelled.isCompleted }
+            compose.onNodeWithText("Couldn’t copy link.").assertDoesNotExist()
+
+            compose.onNodeWithContentDescription("Back to artifact preview").performClick()
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                visibilityReads.get() == 2 &&
+                    compose.onAllNodes(hasText("Checklist")).fetchSemanticsNodes().isNotEmpty()
+            }
         }
     }
 

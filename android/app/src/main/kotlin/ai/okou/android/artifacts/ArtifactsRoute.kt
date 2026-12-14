@@ -284,116 +284,118 @@ internal fun ArtifactSelectionPreview(
     }
     key(selectedId) {
         val id = selectedId
-        val pendingSourceReturn =
-            model.documentStack.pendingReturn?.takeIf {
-                it.fromSourceButton && it.depth == 0 && it.artifactId == id
-            }
-        val restoreSourceFocus = page.restoreSourceArtifactId == id || pendingSourceReturn != null
-        val preview =
-            retainLivePageContent(
-                    interactive || state.preview(id) != null,
-                    state.preview(id),
-                )
-                ?.takeIf { it.id == id }
-        val original = preview?.access?.save.takeUnless { preview?.problem.isImageUnavailable }
-        val imagePreview = preview ?: ArtifactPreviewState(id, null)
-        val export =
-            rememberArtifactExportControls(
-                model,
-                state,
-                page,
-                id,
-                saveLauncher,
-                original,
-            )
-        val unavailableChat =
-            model.documentStack.unavailableChat?.takeIf { it.depth == 0 && it.artifactId == id }
-        LaunchedWhenInteractive(unavailableChat) {
-            if (unavailableChat != null) {
-                export.onLinkCopyFeedback(
-                    CopyFeedbackNotice(R.string.conversation_link_unavailable, isError = true),
-                )
-                model.documentStack.consumeChatUnavailable(0, id)
-            }
-        }
-        val source =
-            preview
-                ?.info
-                ?.sourceChatId
-                ?.takeIf { onSource != null && !preview.problem.isImageUnavailable }
-                ?.let { sourceId ->
-                    threads.firstOrNull { it.id == sourceId && it.hidden != true }
+        ArtifactDocumentHost(model, wide, threads, onSource) {
+            val contentInteractive = LocalDestinationInteractive.current
+            val pendingSourceReturn =
+                model.documentStack.pendingReturn?.takeIf {
+                    it.fromSourceButton && it.depth == 0 && it.artifactId == id
                 }
-        val openSource: (ConfirmedChat) -> Unit = {
-            export.leavePreview()
-            page.restoreSourceArtifactId = id
-            model.openDocumentSourceChat(0, id)
-            onSource?.invoke(ConversationLink.Chat(it.id, null))
-        }
-        val finishSourceReturn: () -> Unit = {
-            if (page.restoreSourceArtifactId == id) page.restoreSourceArtifactId = null
-            model.documentStack.finishReturn(pendingSourceReturn)
-        }
-        ArtifactLinkControls(
-            id,
-            preview?.linkSource.takeUnless { preview?.problem.isImageUnavailable },
-            preview?.item?.title.orEmpty(),
-            model,
-            export.onLinkCopyFeedback,
-        ) { links ->
-            if (
-                imagePreview.isImage ||
-                    isChatAttachmentImage(id) ||
-                    (preview?.item == null && openingIsImage)
-            ) {
-                ArtifactImageViewer(
-                    preview = imagePreview,
-                    model = model,
-                    wide = wide,
-                    backLabel = backLabel,
-                    onBack = onBack,
-                    saveEnabled = export.enabled,
-                    onSave = original?.let { { export.save(it) } },
-                    saveResult = export.result,
-                    onShare = export.share,
-                    sharing = export.sharing,
-                    shareSnackbar = export.snackbar,
-                    links = links,
-                    onSource = source?.let { { openSource(it) } },
-                    restoreSourceFocus = restoreSourceFocus,
-                    onSourceFocusRestored = finishSourceReturn,
-                    scopeTitle = scopeTitle,
-                    startupLoading = startupLoading,
-                    startupBackFocus = startupBackFocus,
+            val restoreSourceFocus =
+                page.restoreSourceArtifactId == id || pendingSourceReturn != null
+            val preview =
+                retainLivePageContent(
+                        contentInteractive || state.preview(id) != null,
+                        state.preview(id),
+                    )
+                    ?.takeIf { it.id == id }
+            val original = preview?.access?.save.takeUnless { preview?.problem.isImageUnavailable }
+            val imagePreview = preview ?: ArtifactPreviewState(id, null)
+            val export =
+                rememberArtifactExportControls(
+                    model,
+                    state,
+                    page,
+                    id,
+                    saveLauncher,
+                    original,
                 )
-            } else if (
-                imagePreview.isVideo ||
-                    isChatAttachmentVideo(id) ||
-                    (preview?.item == null && openingIsVideo)
-            ) {
-                ArtifactVideoViewer(
-                    preview = imagePreview,
-                    model = model,
-                    wide = wide,
-                    backLabel = backLabel,
-                    onBack = onBack,
-                    saveEnabled = export.enabled,
-                    onSave = original?.let { { export.save(it) } },
-                    saveResult = export.result,
-                    onShare = export.share,
-                    sharing = export.sharing,
-                    shareSnackbar = export.snackbar,
-                    links = links,
-                    onSource = source?.let { { openSource(it) } },
-                    restoreSourceFocus = restoreSourceFocus,
-                    onSourceFocusRestored = finishSourceReturn,
-                    scopeTitle = scopeTitle,
-                    startupLoading = startupLoading,
-                    startupBackFocus = startupBackFocus,
-                    onRenewMediaAccess = { model.renewMediaAccess(id) },
-                )
-            } else {
-                ArtifactDocumentHost(model, wide, threads, onSource) {
+            val unavailableChat =
+                model.documentStack.unavailableChat?.takeIf { it.depth == 0 && it.artifactId == id }
+            LaunchedWhenInteractive(unavailableChat) {
+                if (unavailableChat != null) {
+                    export.onLinkCopyFeedback(
+                        CopyFeedbackNotice(R.string.conversation_link_unavailable, isError = true),
+                    )
+                    model.documentStack.consumeChatUnavailable(0, id)
+                }
+            }
+            val source =
+                preview
+                    ?.info
+                    ?.sourceChatId
+                    ?.takeIf { onSource != null && !preview.problem.isImageUnavailable }
+                    ?.let { sourceId ->
+                        threads.firstOrNull { it.id == sourceId && it.hidden != true }
+                    }
+            val openSource: (ConfirmedChat) -> Unit = {
+                export.leavePreview()
+                page.restoreSourceArtifactId = id
+                model.openDocumentSourceChat(0, id)
+                onSource?.invoke(ConversationLink.Chat(it.id, null))
+            }
+            val finishSourceReturn: () -> Unit = {
+                if (page.restoreSourceArtifactId == id) page.restoreSourceArtifactId = null
+                model.documentStack.finishReturn(pendingSourceReturn)
+            }
+            ArtifactLinkControls(
+                id,
+                preview?.linkSource.takeUnless { preview?.problem.isImageUnavailable },
+                preview?.item?.title.orEmpty(),
+                model,
+                export.onLinkCopyFeedback,
+            ) { links ->
+                if (
+                    imagePreview.isImage ||
+                        isChatAttachmentImage(id) ||
+                        (preview?.item == null && openingIsImage)
+                ) {
+                    ArtifactImageViewer(
+                        preview = imagePreview,
+                        model = model,
+                        wide = wide,
+                        backLabel = backLabel,
+                        onBack = onBack,
+                        saveEnabled = export.enabled,
+                        onSave = original?.let { { export.save(it) } },
+                        saveResult = export.result,
+                        onShare = export.share,
+                        sharing = export.sharing,
+                        shareSnackbar = export.snackbar,
+                        links = links,
+                        onSource = source?.let { { openSource(it) } },
+                        restoreSourceFocus = restoreSourceFocus,
+                        onSourceFocusRestored = finishSourceReturn,
+                        scopeTitle = scopeTitle,
+                        startupLoading = startupLoading,
+                        startupBackFocus = startupBackFocus,
+                    )
+                } else if (
+                    imagePreview.isVideo ||
+                        isChatAttachmentVideo(id) ||
+                        (preview?.item == null && openingIsVideo)
+                ) {
+                    ArtifactVideoViewer(
+                        preview = imagePreview,
+                        model = model,
+                        wide = wide,
+                        backLabel = backLabel,
+                        onBack = onBack,
+                        saveEnabled = export.enabled,
+                        onSave = original?.let { { export.save(it) } },
+                        saveResult = export.result,
+                        onShare = export.share,
+                        sharing = export.sharing,
+                        shareSnackbar = export.snackbar,
+                        links = links,
+                        onSource = source?.let { { openSource(it) } },
+                        restoreSourceFocus = restoreSourceFocus,
+                        onSourceFocusRestored = finishSourceReturn,
+                        scopeTitle = scopeTitle,
+                        startupLoading = startupLoading,
+                        startupBackFocus = startupBackFocus,
+                        onRenewMediaAccess = { model.renewMediaAccess(id) },
+                    )
+                } else {
                     var expanded by rememberImageViewerExpanded()
                     val position = rememberScrollState()
                     val mediaOpened = rememberArtifactMediaOpened()
@@ -403,7 +405,7 @@ internal fun ArtifactSelectionPreview(
                             ArtifactPreviewMediaState(mediaOpened, mediaPosition)
                         }
                     val markdown = (preview?.content as? ArtifactContent.Text)?.markdown
-                    if (LocalDestinationInteractive.current && markdown?.hasInlineMedia == true) {
+                    if (contentInteractive && markdown?.hasInlineMedia == true) {
                         key(model, id) {
                             LifecycleEventEffect(Lifecycle.Event.ON_START) {
                                 model.inlineImages.revisit(artifactDocumentImageScope(id))
