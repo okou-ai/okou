@@ -17,6 +17,27 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.964.0](https://github.com/okou-ai/okou/compare/core-v8.963.0...core-v8.964.0) (2026-12-14)
+
+
+### Features
+
+* add the culture stickerbomb website template to the picker ([#56237](https://github.com/okou-ai/okou/issues/56237)) ([6281c32](https://github.com/okou-ai/okou/commit/6281c3267425b886debcdcde1fc8c8aedc32ed18))
+* show stripe discounts and accept promotion codes for plans and cloud computers ([#56320](https://github.com/okou-ai/okou/issues/56320)) ([c6f7070](https://github.com/okou-ai/okou/commit/c6f7070610f7e701e1017056369c6d61723f6335))
+
+
+### Bug Fixes
+
+* **api:** estimate image credits by model and calibrate the per-run base ([#56341](https://github.com/okou-ai/okou/issues/56341)) ([9e11165](https://github.com/okou-ai/okou/commit/9e11165d5d4153552ad5af2f22bfe5e2c96aaca8))
+* **platform:** skip folders pasted or dropped into the chat composer ([#56342](https://github.com/okou-ai/okou/issues/56342)) ([2088f34](https://github.com/okou-ai/okou/commit/2088f342cde0a562c91590a7dd2babe025f631f2))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.41.0
+
 ## [8.963.0](https://github.com/okou-ai/okou/compare/core-v8.962.1...core-v8.963.0) (2026-12-14)
 
 

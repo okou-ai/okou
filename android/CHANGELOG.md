@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.145.0](https://github.com/okou-ai/okou/compare/android-v0.144.0...android-v0.145.0) (2026-12-14)
+
+
+### Features
+
+* **android:** display model-scoped weekly subscription usage windows ([#56325](https://github.com/okou-ai/okou/issues/56325)) ([2f8079c](https://github.com/okou-ai/okou/commit/2f8079cc5493e5243b3358ffc43a210591e61557))
+
+
+### Bug Fixes
+
+* **android:** harden pdf preview isolated process, theme, and saved state ([#56338](https://github.com/okou-ai/okou/issues/56338)) ([ada9690](https://github.com/okou-ai/okou/commit/ada9690fd66516bd981f61abf5f26f3fa8e40dd9))
+* **android:** preserve gradle cache inputs fingerprint and log phase timings ([#56316](https://github.com/okou-ai/okou/issues/56316)) ([cd122bc](https://github.com/okou-ai/okou/commit/cd122bc63ecaef01c457fc017414ec5a7f2d2a09))
+* **android:** preserve sent attachment images across local-to-remote handoff ([#56279](https://github.com/okou-ai/okou/issues/56279)) ([aca2f81](https://github.com/okou-ai/okou/commit/aca2f8100f0f5d8a65a2f797067fa29a22be0501))
+
+
+### CI
+
+* **android:** install the release emulator image during apk assembly ([#56335](https://github.com/okou-ai/okou/issues/56335)) ([f0fe6d1](https://github.com/okou-ai/okou/commit/f0fe6d122e046f86ee5c4670853920e2868a4b65))
+
+
+### Refactoring
+
+* **android:** extract :core:database module to isolate room and ksp from :app ([#56332](https://github.com/okou-ai/okou/issues/56332)) ([6539f0d](https://github.com/okou-ai/okou/commit/6539f0d97e0dfde734a9a27ea81e823ad5f53956))
+* **android:** migrate settings sheet to live transitions and delete snapshot engine ([#56344](https://github.com/okou-ai/okou/issues/56344)) ([8ddf2ce](https://github.com/okou-ai/okou/commit/8ddf2cefc0189f426e70273667e112f511111200))
+
 ## [0.144.0](https://github.com/okou-ai/okou/compare/android-v0.143.0...android-v0.144.0) (2026-12-14)
 
 

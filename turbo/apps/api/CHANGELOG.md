@@ -11,6 +11,41 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.44.0](https://github.com/okou-ai/okou/compare/api-v3.43.0...api-v3.44.0) (2026-12-14)
+
+
+### Features
+
+* add the culture stickerbomb website template to the picker ([#56237](https://github.com/okou-ai/okou/issues/56237)) ([6281c32](https://github.com/okou-ai/okou/commit/6281c3267425b886debcdcde1fc8c8aedc32ed18))
+* show stripe discounts and accept promotion codes for plans and cloud computers ([#56320](https://github.com/okou-ai/okou/issues/56320)) ([c6f7070](https://github.com/okou-ai/okou/commit/c6f7070610f7e701e1017056369c6d61723f6335))
+
+
+### Bug Fixes
+
+* **api:** acknowledge failed gmail pushes without requesting redelivery ([#56336](https://github.com/okou-ai/okou/issues/56336)) ([92e6902](https://github.com/okou-ai/okou/commit/92e6902fa1371491180393a7dfb4e33a621c067e))
+* **api:** estimate image credits by model and calibrate the per-run base ([#56341](https://github.com/okou-ai/okou/issues/56341)) ([9e11165](https://github.com/okou-ai/okou/commit/9e11165d5d4153552ad5af2f22bfe5e2c96aaca8))
+* **api:** restore run estimates for resumed artifact requests ([#56333](https://github.com/okou-ai/okou/issues/56333)) ([f906ebb](https://github.com/okou-ai/okou/commit/f906ebb89bd8d124b43582100b30d8b778f75616))
+
+
+### Refactoring
+
+* **api:** unify connector OAuth callbacks, auth sessions, and SQL credential publication ([#56328](https://github.com/okou-ai/okou/issues/56328)) ([c1e01f6](https://github.com/okou-ai/okou/commit/c1e01f611a359c4b8fe09e6831256107baed5116))
+
+
+### Performance Improvements
+
+* **api:** sign content bundle urls without an sdk seed request ([#56285](https://github.com/okou-ai/okou/issues/56285)) ([f44e4ff](https://github.com/okou-ai/okou/commit/f44e4ff45e4a0fadd5bb1919bbeea6f6d8ce48dd))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.41.0
+    * @okouai/core bumped to 8.964.0
+    * @okouai/db bumped to 3.22.0
+    * @okouai/pi-agent-runtime bumped to 1.55.24
+
 ## [3.43.0](https://github.com/okou-ai/okou/compare/api-v3.42.1...api-v3.43.0) (2026-12-14)
 
 

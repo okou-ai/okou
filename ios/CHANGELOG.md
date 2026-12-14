@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.96.0](https://github.com/okou-ai/okou/compare/ios-v0.95.1...ios-v0.96.0) (2026-12-14)
+
+
+### Features
+
+* **ios:** display model-scoped weekly subscription usage windows ([#56345](https://github.com/okou-ai/okou/issues/56345)) ([a9bfe3d](https://github.com/okou-ai/okou/commit/a9bfe3d161aa3d63e528820e4e87649e33efeed4))
+
 ## [0.95.1](https://github.com/okou-ai/okou/compare/ios-v0.95.0...ios-v0.95.1) (2026-12-14)
 
 
