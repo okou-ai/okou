@@ -193,38 +193,35 @@ export function ResourcePreview({
         }
         openOnHover
         delay={0}
-        className="-mx-1 -my-1 inline-flex items-center gap-3 rounded-md p-1 tabular-nums hover:bg-state-hover hover:text-foreground focus-visible:bg-state-hover aria-expanded:bg-state-hover aria-expanded:text-foreground"
+        className="-mx-1 -my-1 inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md p-1 tabular-nums hover:bg-state-hover hover:text-foreground focus-visible:bg-state-hover aria-expanded:bg-state-hover aria-expanded:text-foreground"
       >
         <span className="sr-only">
           {name} · {label}
         </span>
-        {online ? (
-          <>
-            <span className="inline-flex items-center gap-1">
-              <Cpu size={14} aria-hidden />
-              <span className="sr-only">
-                {t(($) => {
-                  return $.remoteDevices.usage.cpuUsage;
-                })}
-              </span>
-              {data ? `${100 - data.cpuIdle}%` : "—"}
+        {children}
+        {online && data && (
+          <span className="inline-flex items-center gap-1">
+            <Cpu size={14} aria-hidden />
+            <span className="sr-only">
+              {t(($) => {
+                return $.remoteDevices.usage.cpuUsage;
+              })}
             </span>
-            <span className="inline-flex items-center gap-1">
-              <MemoryStick size={14} aria-hidden />
-              <span className="sr-only">
-                {t(($) => {
-                  return $.remoteDevices.usage.memoryUsage;
-                })}
-              </span>
-              {data && data.memoryTotal > 0
-                ? `${usedPercent(data.memoryAvailable, data.memoryTotal)}%`
-                : "—"}
-            </span>
-            {children}
-          </>
-        ) : (
-          label
+            {100 - data.cpuIdle}%
+          </span>
         )}
+        {online && data && data.memoryTotal > 0 && (
+          <span className="inline-flex items-center gap-1">
+            <MemoryStick size={14} aria-hidden />
+            <span className="sr-only">
+              {t(($) => {
+                return $.remoteDevices.usage.memoryUsage;
+              })}
+            </span>
+            {usedPercent(data.memoryAvailable, data.memoryTotal)}%
+          </span>
+        )}
+        {!children && (!online || !data) && label}
       </PopoverTrigger>
       <PopoverContent
         aria-label={`${name} · ${label}`}
