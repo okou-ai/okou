@@ -616,11 +616,11 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                     }));
                     assert!(debug_payloads.iter().all(|payload| {
                         let text = String::from_utf8_lossy(payload);
-                        !text.contains("provider-private-marker")
+                        !text.contains("NOT_FOUND (code 404)")
                             && !text.contains("Requested entity was not found")
                     }));
                     assert!(server.requests()?.iter().all(|request| {
-                        !request.body.contains("provider-private-marker")
+                        !request.body.contains("NOT_FOUND (code 404)")
                             && !request.body.contains("Requested entity was not found")
                     }));
                 }
