@@ -785,8 +785,7 @@ internal constructor(
                     val statusChanged =
                         if (connector.integrationManaged) {
                             reviewedConnector?.integrationManaged != true ||
-                                reviewedConnector.managedStatus?.connected !=
-                                    managedStatus?.connected
+                                reviewedConnector.managedStatus != managedStatus
                         } else {
                             reviewedConnector?.integrationManaged == true ||
                                 reviewedAccount != account

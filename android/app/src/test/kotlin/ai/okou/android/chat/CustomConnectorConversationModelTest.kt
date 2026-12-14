@@ -447,6 +447,45 @@ class CustomConnectorConversationModelTest {
         }
 
     @Test
+    fun integrationManagedManualRespectsManagedMissingRequiredFields() =
+        runTest(timeout = 10.seconds) {
+            val api =
+                CustomApi(
+                    authMode = "manual",
+                    fieldsJson =
+                        """[{"key":"api_token","label":"API Token","kind":"secret","required":true},{"key":"base_url","label":"Base URL","kind":"variable","required":true}]""",
+                    providerAdapter = "feishu",
+                    managedConnected = false,
+                    managedMissingRequiredFields = listOf("api_token"),
+                    managedConfiguredFieldKeys = listOf("base_url"),
+                )
+            withCustomModel(api) { model, _ ->
+                val id = "feishu-manual-partial"
+                val request =
+                    ConnectorConversationRequest(
+                        threadId,
+                        null,
+                        ConnectorConversationAction.CustomConnect("_crm"),
+                    )
+                model.activate(id, request)
+                val ready = model.state.first { it.entries[id]?.phase == Phase.Ready }
+                val entry = ready.entries.getValue(id)
+                model.openCustomAuthorization(id, entry.customConnector, entry.customAccount)
+                val opened = model.customAuthorization.state.first { it != null }
+                assertNull(opened?.connectionId)
+                assertEquals(listOf("api_token"), opened?.missingRequiredFields)
+                assertEquals(listOf("base_url"), opened?.configuredFieldKeys)
+
+                model.customAuthorization.submitValues(mapOf("api_token" to "managed-secret"))
+                model.state.first { it.entries[id]?.phase == Phase.Applied }
+
+                assertEquals(0, api.connectionsReadCount.get())
+                val writeBody = Json.parseToJsonElement(api.valuesWriteBodies.single()).jsonObject
+                assertEquals(1, writeBody.getValue("values").jsonArray.size)
+            }
+        }
+
+    @Test
     fun uncertainValuesWritePreventsDuplicateSubmitAndTransientReadbackBlocksDismiss() =
         runTest(timeout = 10.seconds) {
             val api = CustomApi(authMode = "manual", failValuesWriteStatus = 500)
@@ -768,6 +807,8 @@ class CustomConnectorConversationModelTest {
         private val iconDataUrl: String? = null,
         private val providerAdapter: String? = null,
         @Volatile var managedConnected: Boolean = false,
+        private val managedMissingRequiredFields: List<String> = emptyList(),
+        private val managedConfiguredFieldKeys: List<String> = emptyList(),
         private val oauthStartResult: String = "authorization",
         private val oauthCompletion404Count: Int = 0,
         private val initialAccounts: MutableList<CustomAccountFixture> = mutableListOf(),
@@ -794,7 +835,11 @@ class CustomConnectorConversationModelTest {
             val managedFields =
                 if (providerAdapter != null) {
                     val accId = if (managedConnected) """"$connectionId"""" else "null"
-                    ""","connected":$managedConnected,"connectedAccountId":$accId,"missingRequiredFields":[],"configuredFieldKeys":[]"""
+                    val missing =
+                        if (managedConnected) ""
+                        else managedMissingRequiredFields.joinToString(",") { """"$it"""" }
+                    val configured = managedConfiguredFieldKeys.joinToString(",") { """"$it"""" }
+                    ""","connected":$managedConnected,"connectedAccountId":$accId,"missingRequiredFields":[$missing],"configuredFieldKeys":[$configured]"""
                 } else ""
             return """{"id":"$customId","slug":"_crm","displayName":"$displayName","iconDataUrl":$icon,"authMode":"$authMode","oauthConfig":$oauthConfig,"fields":$fieldsJson$managedFields$extraFields}"""
         }
@@ -857,7 +902,11 @@ class CustomConnectorConversationModelTest {
                     val targetId =
                         parsed["account"]?.jsonObject?.get("connectionId")?.jsonPrimitive?.content
                             ?: connectionId
-                    upsertConnectedAccount(targetId)
+                    if (providerAdapter != null) {
+                        managedConnected = true
+                    } else {
+                        upsertConnectedAccount(targetId)
+                    }
                     valuesWritten = true
                     json(connectorObjectJson(""","connectionId":"$targetId""""))
                 }

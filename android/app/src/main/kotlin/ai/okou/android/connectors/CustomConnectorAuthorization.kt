@@ -55,13 +55,10 @@ internal fun normalizedCustomConnectorValues(
 internal fun canSubmitCustomConnectorValues(
     connector: CustomConnectorDefinition,
     values: List<CustomConnectorValuesRequestValuesItem>,
-    isAdd: Boolean,
     missingRequiredFields: List<String>,
 ): Boolean {
     val submittedKeys = values.mapTo(mutableSetOf()) { it.key }
-    val requiredKeys =
-        if (isAdd) connector.fields.filter { it.required }.map { it.key } else missingRequiredFields
-    val hasRequired = requiredKeys.all { it in submittedKeys }
+    val hasRequired = missingRequiredFields.all { it in submittedKeys }
     return hasRequired &&
         (connector.authMode == CustomConnectorAuthMode.NONE || values.isNotEmpty())
 }
@@ -228,8 +225,7 @@ internal class CustomConnectorAuthorization(
             !canSubmitCustomConnectorValues(
                 current.connector,
                 values,
-                isAdd = current.connectionId == null,
-                missingRequiredFields = current.missingRequiredFields,
+                current.missingRequiredFields,
             )
         ) {
             return

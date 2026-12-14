@@ -113,8 +113,7 @@ internal fun CustomConnectorAuthorizationSheet(
             canSubmitCustomConnectorValues(
                 connector,
                 normalizedValues,
-                isAdd = !isReconnect,
-                missingRequiredFields = state.missingRequiredFields,
+                state.missingRequiredFields,
             )
     val directSubmission = !isOAuth || connector.authMode == CustomConnectorAuthMode.AUTOMATIC
     val checkingAuthorization =
@@ -259,9 +258,7 @@ internal fun CustomConnectorAuthorizationSheet(
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     for (field in connector.fields) {
                         key(field.key) {
-                            val requiredNow =
-                                if (!isReconnect) field.required
-                                else field.key in missingRequiredSet
+                            val requiredNow = field.key in missingRequiredSet
                             val fieldLabel =
                                 if (requiredNow)
                                     stringResource(
