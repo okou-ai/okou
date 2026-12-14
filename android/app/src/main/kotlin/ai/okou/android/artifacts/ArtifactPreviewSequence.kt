@@ -109,6 +109,7 @@ internal class ArtifactPreviewVisit(
     val query: ArtifactQuery? = null,
     cursor: String? = null,
     autoPlayInitial: Boolean = false,
+    @param:StringRes val scopeTitleRes: Int? = null,
 ) {
     private val initialIndex = start
     private var pendingAutoPlay = autoPlayInitial
@@ -277,7 +278,7 @@ internal fun ArtifactPreviewSequence(
             saveLauncher = saveLauncher,
             threads = threads,
             onSource = onSource,
-            scopeTitle = scopeTitle,
+            scopeTitle = scopeTitle ?: visit.scopeTitleRes?.let { stringResource(it) },
             initiallyExpanded = initiallyExpanded,
             allowDocumentOverlay = allowDocumentOverlay,
             onReplaceDocumentVisit = onReplaceDocumentVisit,

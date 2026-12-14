@@ -125,6 +125,7 @@ internal fun ChatMessageAttachments(
                     },
                     start,
                     autoPlayInitial = tappedKind == ArtifactKind.Video,
+                    scopeTitleRes = R.string.artifact_scope_message_attachments,
                 ),
                 key,
             )

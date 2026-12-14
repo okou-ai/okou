@@ -14,6 +14,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -54,7 +55,8 @@ internal class ChatSentImageViewerRootTest : ArtifactCatalogRootTestFixture() {
         val fixture = openConversation()
         compose.onNodeWithContentDescription(fixture.second).performClick()
         awaitImage(fixture.second)
-        compose.onNodeWithTag("artifact_preview_scope_title").assertDoesNotExist()
+        val scope = compose.onNodeWithTag("artifact_preview_scope_title")
+        scope.assertTextEquals("Message attachments")
         waitUntilMainIdle(10_000) { fixture.originalReads.contains(fixture.second) }
         assertEquals(listOf(fixture.second), fixture.originalReads.toList())
 
@@ -64,6 +66,7 @@ internal class ChatSentImageViewerRootTest : ArtifactCatalogRootTestFixture() {
             pressKey(Key.DirectionLeft)
         }
         awaitImage(fixture.first)
+        scope.assertTextEquals("Message attachments")
         try {
             compose.waitUntil(10_000) {
                 val preview = compose.runOnIdle { ready.chatArtifacts.state.value.preview }
@@ -350,6 +353,7 @@ internal class ChatPendingImageViewerRootTest : ArtifactCatalogRootTestFixture()
                 hasTestTag("artifact_image_transform") and hasContentDescription(gallery.first),
                 10_000,
             )
+            compose.onNodeWithTag("artifact_preview_scope_title").assertTextEquals("Unsent images")
         } finally {
             pendingApp.accept.countDown()
             compose.runOnIdle { compose.activity.viewModelStore.clear() }

@@ -4,6 +4,10 @@
     <string name="chat_resources">대화 자료</string>
     <string name="chat_resources_back">대화 자료로 돌아가기</string>
     <string name="artifact_title">결과물</string>
+    <string name="artifact_scope_reply_content">답변 내용</string>
+    <string name="artifact_scope_message_attachments">메시지 첨부파일</string>
+    <string name="artifact_scope_unsent_images">전송 전 이미지</string>
+    <string name="artifact_scope_document_media">문서 내 미디어</string>
     <string name="artifact_search">결과물 검색</string>
     <string name="artifact_type_filter">결과물 유형으로 필터링</string>
     <string name="artifact_return_list">결과물 목록으로 돌아가기</string>
