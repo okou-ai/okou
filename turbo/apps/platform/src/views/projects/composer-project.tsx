@@ -43,10 +43,21 @@ interface ResolvedLocalFolderDevice {
   readonly status: LocalFolderAccessStatus;
 }
 
-function folderBasename(rawPath: string): string {
+export function folderBasename(rawPath: string): string {
   const trimmed = rawPath.trim().replace(/\/+$/, "");
   const parts = trimmed.split("/").filter(Boolean);
   return parts.length > 0 ? parts[parts.length - 1]! : trimmed;
+}
+
+export function projectDevice(
+  devices: readonly RemoteDeviceDirectoryItem[] | undefined,
+  connectionId: string | null | undefined,
+) {
+  return devices?.find((device) => {
+    return device.connections.some((connection) => {
+      return connection.kind === "desktop" && connection.id === connectionId;
+    });
+  });
 }
 
 function resolveLocalFolderDevice(
@@ -54,11 +65,7 @@ function resolveLocalFolderDevice(
   connectionId: string,
   time: number,
 ): ResolvedLocalFolderDevice {
-  const matched = (devices ?? []).find((device) => {
-    return device.connections.some((connection) => {
-      return connection.kind === "desktop" && connection.id === connectionId;
-    });
-  });
+  const matched = projectDevice(devices, connectionId);
   if (!matched) {
     return { status: "unavailable" };
   }

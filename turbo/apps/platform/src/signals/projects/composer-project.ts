@@ -1,4 +1,4 @@
-import { command, computed, type Command, type Computed } from "ccstate";
+import { command, computed, state, type Command, type Computed } from "ccstate";
 
 import { detachedNavigateTo$ } from "../route.ts";
 import { ROUTES } from "../route-paths.ts";
@@ -14,6 +14,8 @@ import { unconfirmedProjectIds$ } from "./projects.ts";
  * and the left column marks the destination the way it marks any page.
  */
 export interface ComposerProjectSignals {
+  readonly search$: Computed<string>;
+  readonly setSearch$: Command<void, [string]>;
   /** The Project a message sent from here starts its chat in. */
   readonly projectId: string | null;
   /** Whether this composer can pick a Project. */
@@ -30,7 +32,14 @@ export interface ComposerProjectSignals {
 export function createComposerProjectSignals(
   projectId: string | null,
 ): ComposerProjectSignals {
+  const search$ = state("");
   return {
+    search$: computed((get) => {
+      return get(search$);
+    }),
+    setSearch$: command(({ set }, value: string) => {
+      set(search$, value);
+    }),
     projectId,
     available$: computed(() => {
       return Promise.resolve(true);

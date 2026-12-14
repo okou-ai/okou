@@ -34,6 +34,11 @@ import {
 import { ComposerTaskControls } from "./composer-create.tsx";
 import { ComposerTools } from "./composer-tools.tsx";
 import { useComposerCapabilities } from "./composer-capabilities.ts";
+import { Collapsible } from "@base-ui/react/collapsible";
+import {
+  ComposerProjectRow,
+  useProjectPicker,
+} from "../projects/composer-project-picker.tsx";
 import {
   ComposerProjectControl,
   useComposerProjectMenuItem,
@@ -91,6 +96,8 @@ import {
   ArrowUp,
   AudioLines,
   Bolt,
+  ChevronDown,
+  ListClock,
   Download,
   Image as ImageIcon,
   Loader2,
@@ -338,14 +345,22 @@ function ComposerStripRow({
   );
 }
 
-function PendingItemsStrip({ signals }: { signals: ComposerSignals }) {
+function PendingItemsStrip({
+  signals,
+  picker,
+}: {
+  signals: ComposerSignals;
+  picker: boolean;
+}) {
   const { t } = useTranslation();
   const pendingEvents =
     useLastResolved(signals.queue.pendingEvents$) ??
     ([] satisfies readonly ComposerPendingEvent[]);
   const removeAutomationEvent = useSet(signals.queue.removeAutomationEvent$);
   const pageSignal = useGet(pageSignal$);
-  if (pendingEvents.length === 0) {
+  const active = useGet(signals.activeProject$);
+  const hasProjectRow = picker && (signals.project || active);
+  if (pendingEvents.length === 0 && !hasProjectRow) {
     return null;
   }
   const eventLabel = t(
@@ -362,33 +377,69 @@ function PendingItemsStrip({ signals }: { signals: ComposerSignals }) {
     },
     { items: eventLabel },
   );
-  return (
-    <div className="relative z-0 mx-5 -mb-6 overflow-hidden rounded-xl bg-gray-50 dark:bg-gray-100">
-      <div className="px-5 pt-3 pb-2">
-        <p className="text-sm text-muted-foreground">{label}</p>
-      </div>
-      <div className="max-h-[200px] overflow-y-auto px-2 pb-7 pt-1" role="list">
-        {pendingEvents.map((item) => {
-          return (
-            <ComposerStripRow
-              key={item.id}
-              text={
-                item.text ||
-                t(($) => {
-                  return $.chat.queue.automationEvent;
-                })
-              }
-              onRemove={() => {
-                detach(
-                  removeAutomationEvent(item.id, pageSignal),
-                  Reason.DomCallback,
-                );
-              }}
-            />
-          );
-        })}
-      </div>
+  const list = (
+    <div className="max-h-[200px] overflow-y-auto px-2 pt-1" role="list">
+      {pendingEvents.map((item) => {
+        return (
+          <ComposerStripRow
+            key={item.id}
+            text={
+              item.text ||
+              t(($) => {
+                return $.chat.queue.automationEvent;
+              })
+            }
+            onRemove={() => {
+              detach(
+                removeAutomationEvent(item.id, pageSignal),
+                Reason.DomCallback,
+              );
+            }}
+          />
+        );
+      })}
     </div>
+  );
+  if (!picker) {
+    return (
+      <div className="relative z-0 mx-5 -mb-6 overflow-hidden rounded-xl bg-gray-50 pb-7 dark:bg-gray-100">
+        <div className="px-5 pt-3 pb-2">
+          <p className="text-sm text-muted-foreground">{label}</p>
+        </div>
+        {list}
+      </div>
+    );
+  }
+  const queued = pendingEvents.length > 0;
+  return (
+    <Collapsible.Root
+      key={queued ? "queued" : "empty"}
+      className="relative mx-3 -mb-6 min-w-0 rounded-2xl bg-gray-50 pb-6 dark:bg-gray-100"
+    >
+      {queued && (
+        <Collapsible.Panel className="border-b border-divider pb-1">
+          {list}
+        </Collapsible.Panel>
+      )}
+      <div className="flex min-w-0 items-center gap-1 px-2 py-1">
+        <ComposerProjectRow project={active} picker={signals.project} />
+        {queued && (
+          <Collapsible.Trigger
+            render={<Button variant="quiet" size="sm" />}
+            aria-label={label}
+            className="group ml-auto shrink-0 gap-1 text-muted-foreground"
+          >
+            <ListClock aria-hidden />
+            <span className="hidden composer-wide:inline">{label}</span>
+            <span className="composer-wide:hidden">{pendingEvents.length}</span>
+            <ChevronDown
+              aria-hidden
+              className="size-3 group-data-[panel-open]:rotate-180"
+            />
+          </Collapsible.Trigger>
+        )}
+      </div>
+    </Collapsible.Root>
   );
 }
 
@@ -2530,6 +2581,7 @@ function useComposerAddMenuGroups(
   const openSkillImportDialog = useSet(openSkillImportDialog$);
   const drivePicker = useGoogleDrivePickerMenuItem(signals);
   const project = useComposerProjectMenuItem(signals);
+  const picker = useProjectPicker();
   const capabilities = useComposerCapabilities(signals);
   const capabilityItem = (capability: (typeof capabilities)[number]) => {
     return {
@@ -2554,7 +2606,7 @@ function useComposerAddMenuGroups(
         },
       },
       drivePicker,
-      ...(project ? [project] : []),
+      ...(!picker && project ? [project] : []),
     ],
     [
       capabilityItem(capabilities[0]),
@@ -3736,6 +3788,7 @@ function ComposerIdleControls({
   actions: ComposerActions;
   connectorActions: ComposerConnectorActions;
 }) {
+  const picker = useProjectPicker();
   const imageModelPicker = useLoadable(signals.imageModelPicker.visible$);
   const showImageModel =
     imageModelPicker.state === "hasData" && imageModelPicker.data;
@@ -3747,8 +3800,12 @@ function ComposerIdleControls({
         <ComposerAddMenuSlot signals={signals} />
         <ComposerTemplatePreviewSlot signals={signals} />
         <ComposerConnectorsSlot signals={signals} actions={connectorActions} />
-        <ComposerProjectControl signals={signals} />
-        <ComposerTaskControls signals={signals} showImageModel={showImageModel}>
+        {!picker && <ComposerProjectControl signals={signals} />}
+        <ComposerTaskControls
+          projectPicker={picker}
+          signals={signals}
+          showImageModel={showImageModel}
+        >
           <ComposerTools signals={signals} />
         </ComposerTaskControls>
       </div>
@@ -3927,6 +3984,7 @@ export function ChatComposer({
   layout = "default",
   discovery,
 }: ChatComposerProps) {
+  const picker = useProjectPicker();
   const setLifecycleRef = useSet(signals.setLifecycleRef$);
   return (
     <>
@@ -3939,8 +3997,11 @@ export function ChatComposer({
         className="@container/composer relative flex w-full min-w-0 flex-col"
       >
         <ComposerNoticeSlot signals={signals} />
-        {showPendingItems ? <PendingItemsStrip signals={signals} /> : null}
-        {discovery}
+        {picker && discovery}
+        {showPendingItems && (
+          <PendingItemsStrip signals={signals} picker={picker} />
+        )}
+        {!picker && discovery}
         <ComposerCard signals={signals} layout={layout} />
         <ImageAnnotationEditor signals={signals.imageAnnotation} />
       </div>
