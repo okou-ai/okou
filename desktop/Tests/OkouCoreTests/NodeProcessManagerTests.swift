@@ -43,7 +43,11 @@ final class FakeNodeProcess: NodeProcessHandle, @unchecked Sendable {
     onExit()
   }
 
-  func ready() {
+  func ready(trickle: Bool = false) {
+    if trickle {
+      onOutputLine(Data(#"{"type":"ready","protocol":{"min":2,"max":2},"trickle":true}"#.utf8))
+      return
+    }
     onOutputLine(Data(#"{"type":"ready","protocol":{"min":2,"max":2}}"#.utf8))
   }
 
@@ -258,6 +262,25 @@ final class NodeProcessManagerTests: XCTestCase {
     await waitUntil { changes.value >= 3 }
     XCTAssertGreaterThanOrEqual(changes.value, 3)
 
+    await manager.stop()
+  }
+
+  func testTrickleSignalsAreForwardedOnlyToACapableNode() async throws {
+    let recorder = NodeLaunchRecorder(automaticallyReady: false)
+    let manager = makeManager(recorder)
+    let executor = CommandExecutor(node: manager)
+    let starting = Task { await manager.start() }
+    await waitUntil { !recorder.processes.isEmpty }
+    let node = try XCTUnwrap(recorder.processes.first)
+    node.ready(trickle: true)
+    _ = await starting.value
+    let capabilities = await executor.supportedCapabilities()
+    XCTAssertTrue(capabilities.contains("node.webrtc.trickle.v1"))
+    let offer = JSONValue.object(["kind": .string("offer")])
+    await manager.forwardRtcSignal(pipeId: "pipe", data: offer)
+    XCTAssertEqual(
+      node.messages.last,
+      .object(["type": .string("rtcSignal"), "pipeId": .string("pipe"), "data": offer]))
     await manager.stop()
   }
 

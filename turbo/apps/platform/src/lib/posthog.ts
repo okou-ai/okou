@@ -487,6 +487,7 @@ export function captureNodeResourceStartup({
     posthog.capture("node_resource_startup", {
       bundled,
       transport: stages.relay === undefined ? "webrtc" : "relay",
+      trickle: stages.trickle !== undefined,
       grant_ms: stages.grant,
       offer_ms: stages.offer,
       answer_ms: stages.answer,

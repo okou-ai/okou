@@ -1,3 +1,4 @@
+import { STUN, LABEL, type RtcChannels, type PreparedRtc } from "./trickle";
 import { createTunnelMux, SocketTransport, type TunnelLink } from "./links";
 
 // The CLI supplies a Node implementation without installing browser globals.
@@ -63,7 +64,7 @@ export function nativePeer(): PeerFactory | undefined {
   };
 }
 
-export type WebRtcStage = "offer" | "answer" | "ice" | "channel";
+export type WebRtcStage = "trickle" | "offer" | "answer" | "ice" | "channel";
 
 async function signalPeer(
   peer: Peer,
@@ -131,14 +132,22 @@ export function openWebRtcLink(
   pipeId: string,
   token: string,
   signal: AbortSignal,
-  onStage?: (stage: WebRtcStage) => void,
+  {
+    onStage,
+    channels,
+    rtc,
+  }: {
+    onStage?: (stage: WebRtcStage) => void;
+    channels?: RtcChannels;
+    rtc?: PreparedRtc;
+  },
 ): Promise<TunnelLink> {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
-    const { peer, channel, send } = createPeer(
-      "stun:stun.cloudflare.com:3478",
-      "okou-node-v2",
-    );
+    const direct = channels ? rtc?.take() : undefined;
+    if (channels && !direct) throw new Error("Missing WebRTC session");
+    const { peer, channel, send } = direct ?? createPeer(STUN, LABEL);
+    const exchange = new AbortController();
     channel.binaryType = "arraybuffer";
     let finish!: (reason: string) => void;
     const closed = new Promise<string>((done) => {
@@ -153,6 +162,7 @@ export function openWebRtcLink(
       if (ended) return;
       ended = true;
       signal.removeEventListener("abort", abort);
+      exchange.abort();
       const error = new Error(reason);
       reject(error);
       finish(reason);
@@ -204,13 +214,24 @@ export function openWebRtcLink(
     channel.addEventListener("open", () => {
       if (ended) return;
       signal.removeEventListener("abort", abort);
+      exchange.abort();
       onStage?.("channel");
       mux = createTunnelMux(transport);
       resolve({ mux, closed, close });
     });
     signal.addEventListener("abort", abort, { once: true });
-    void signalPeer(peer, pipeId, token, signal, onStage).catch(() => {
-      return close("WebRTC signaling failed");
-    });
+    const failed = () => {
+      if (!exchange.signal.aborted) close("WebRTC signaling failed");
+    };
+    if (direct && channels) {
+      onStage?.("trickle");
+      void direct
+        .start({ channels, token, signal: exchange.signal, onStage, failed })
+        .catch(failed);
+    } else {
+      void signalPeer(peer, pipeId, token, exchange.signal, onStage).catch(
+        failed,
+      );
+    }
   });
 }

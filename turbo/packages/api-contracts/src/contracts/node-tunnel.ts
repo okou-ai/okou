@@ -20,6 +20,7 @@ export const NODE_DELEGATE_CAPABILITY = "node.delegate.v1";
 export const NODE_SCREEN_CAPABILITY = "node.screen.v1";
 export const NODE_TERMINAL_CAPABILITY = "node.terminal.v1";
 export const NODE_MANAGED_RTC_CAPABILITY = "node.webrtc.managed.v1";
+export const NODE_TRICKLE_CAPABILITY = "node.webrtc.trickle.v1";
 export const NODE_WEBRTC_CAPABILITY = "node.webrtc.v1";
 
 export const NODE_RESOURCES_CAPABILITY = "node.resources.v1";
@@ -63,6 +64,10 @@ const nodeTunnelPipeGrantSchema = object({
   exp: number().int().positive(),
   clientSig: pipeTokenSchema,
   webRtcToken: string().min(1).optional(),
+  rtcChannels: object({
+    offer: string().min(1),
+    answer: string().min(1),
+  }).optional(),
   relayUrl: string().min(1),
 });
 
@@ -166,7 +171,10 @@ export const nodeTunnelContract = initContract().router({
   createTicket: {
     method: "POST",
     path: "/api/node-tunnel/tickets",
-    query: object({ wake: literal("resources").optional() }),
+    query: object({
+      wake: literal("resources").optional(),
+      rtcSession: uuid().optional(),
+    }),
     headers: authHeadersSchema,
     body: object({
       connectionId: uuid(),
@@ -189,6 +197,7 @@ export const nodeTunnelContract = initContract().router({
   openTerminal: {
     method: "POST",
     path: "/api/node-tunnel/terminal",
+    query: object({ rtcSession: uuid().optional() }),
     headers: authHeadersSchema,
     body: object({ connectionId: uuid() }).strict(),
     responses: {
@@ -205,7 +214,7 @@ export const nodeTunnelContract = initContract().router({
   openDesktop: {
     method: "POST",
     path: "/api/node-tunnel/desktop",
-    query: object({ screen: literal("native") }),
+    query: object({ screen: literal("native"), rtcSession: uuid().optional() }),
     headers: authHeadersSchema,
     body: object({ connectionId: uuid() }).strict(),
     responses: {
@@ -223,6 +232,7 @@ export const nodeTunnelContract = initContract().router({
   createPipe: {
     method: "POST",
     path: "/api/node-tunnel/pipes",
+    query: object({ rtcSession: uuid().optional() }),
     headers: authHeadersSchema,
     body: object({
       services: nodeTunnelServicesSchema.optional(),

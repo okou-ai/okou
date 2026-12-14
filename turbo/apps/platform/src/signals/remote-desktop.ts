@@ -1,3 +1,5 @@
+import { prepareTrickle } from "@okouai/core/node-tunnel/trickle";
+import { rtcSignaling$ } from "./realtime.ts";
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
 import { command, computed, state } from "ccstate";
 import { uuid } from "zod";
@@ -86,10 +88,11 @@ export function createDesktopSignals() {
         if (!connectionId) {
           return;
         }
+        using rtc = prepareTrickle(get(rtcSignaling$), signal);
         const [response] = await Promise.allSettled([
           accept(
             get(apiClient$)(nodeTunnelContract).openDesktop({
-              query: { screen: "native" },
+              query: { screen: "native", rtcSession: rtc?.session },
               body: { connectionId },
               fetchOptions: { signal },
             }),
@@ -116,7 +119,7 @@ export function createDesktopSignals() {
         }
         const expiresAt = issued.body.authorization.ticketExp * 1000;
         await runDesktopClient(
-          issued.body,
+          { ...issued.body, rtc },
           __OKOU_APP_VERSION__,
           element,
           signal,

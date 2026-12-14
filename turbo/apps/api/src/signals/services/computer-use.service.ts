@@ -7,6 +7,7 @@ import {
   NODE_DELEGATE_CAPABILITY,
   NODE_RESOURCES_CAPABILITY,
   NODE_WEBRTC_CAPABILITY,
+  NODE_TRICKLE_CAPABILITY,
   NODE_MANAGED_RTC_CAPABILITY,
   NODE_TERMINAL_CAPABILITY,
   NODE_SCREEN_CAPABILITY,
@@ -894,6 +895,7 @@ function hostTransport(host: ComputerUseHostRow, delegatedOwner = false) {
   return {
     ownerId: host.userId,
     managed,
+    trickle: host.supportedCapabilities.includes(NODE_TRICKLE_CAPABILITY),
     webRtc:
       (!managed ||
         delegatedOwner ||
@@ -979,6 +981,7 @@ export const resolveGrantedNodeAccess$ = command(
         readonly ownerId: string;
         readonly managed: boolean;
         readonly webRtc: boolean;
+        readonly trickle: boolean;
         readonly maxTtlSeconds?: number;
         readonly accessDeadline?: number;
       }
@@ -1086,6 +1089,7 @@ export const resolveBrowserNodeAccess$ = command(
         readonly managed: boolean;
         readonly ownerSession: boolean;
         readonly webRtc: boolean;
+        readonly trickle: boolean;
       }
     | { readonly status: "not_found" }
     | { readonly status: "host_offline" }

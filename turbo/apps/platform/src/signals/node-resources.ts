@@ -1,3 +1,5 @@
+import { prepareTrickle } from "@okouai/core/node-tunnel/trickle";
+import { rtcSignaling$ } from "./realtime.ts";
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
 import type { TunnelStage } from "@okouai/core/node-tunnel/index";
 import { nodeTunnelFetch } from "@okouai/core/node-tunnel/http";
@@ -85,9 +87,10 @@ const readResources$ = command(
     // when the browser subsequently reports both connected and completed.
     const started = monotonicNow();
     const stages: Partial<Record<TunnelStage, number>> = {};
+    using rtc = prepareTrickle(get(rtcSignaling$), signal);
     const issued = await accept(
       get(apiClient$)(nodeTunnelContract).createTicket({
-        query: { wake: "resources" },
+        query: { wake: "resources", rtcSession: rtc?.session },
         body: { connectionId: id, services: ["svc:resources"] },
         fetchOptions: { signal },
       }),
@@ -106,6 +109,7 @@ const readResources$ = command(
       ticket,
       {
         services: ["svc:resources"],
+        rtc,
         onStage(stage) {
           stages[stage] ??= Math.round(monotonicNow() - started);
         },

@@ -9,6 +9,7 @@ public enum NodeControlMessage: Sendable, Equatable {
   case configure(
     hostId: String?, workspaces: [String: String], permissions: JSONValue, nativeScreen: Bool = false)
   case pipeWake(JSONValue)
+  case rtcSignal(String, JSONValue)
   case prepareUpdate
   case agentAccessRevoked
   case accessRevoked
@@ -31,6 +32,8 @@ public enum NodeControlMessage: Sendable, Equatable {
           "screenRecording": .bool(permissions["screenRecording"].bool ?? false),
         ]),
       ])
+    case .rtcSignal(let pipeId, let data):
+      value = .object(["type": .string("rtcSignal"), "pipeId": .string(pipeId), "data": data])
     case .pipeWake(let payload):
       value = .object(["type": .string("pipeWake"), "payload": payload])
     case .prepareUpdate:
@@ -121,11 +124,13 @@ public actor NodeProcessManager {
   private var restartAttempt = 0
   private var restartTask: Task<Void, Never>?
   public private(set) var isReady = false
+  public private(set) var supportsTrickle = false
   private var hostId: String?
   private var workspaces: [String: String] = [:]
   private var permissions: JSONValue = .object([
     "accessibility": .bool(false), "screenRecording": .bool(false),
   ])
+  private var offerRelease: (@Sendable (String) async -> Void)?
   private var readinessObserver: (@Sendable () async -> Void)?
 
   public init(
@@ -213,6 +218,10 @@ public actor NodeProcessManager {
     }
   }
 
+  public func setOfferRelease(_ release: @escaping @Sendable (String) async -> Void) {
+    offerRelease = release
+  }
+
   public func setReadinessObserver(_ observer: @escaping @Sendable () async -> Void) {
     readinessObserver = observer
   }
@@ -238,6 +247,11 @@ public actor NodeProcessManager {
     guard permissions != value else { return }
     permissions = value
     sendConfiguration()
+  }
+
+  public func forwardRtcSignal(pipeId: String, data: JSONValue) {
+    guard isReady, supportsTrickle else { return }
+    _ = send(.rtcSignal(pipeId, data))
   }
 
   /// Forwards an Ably `pipeWake` payload; the node validates it and runs the pipe.
@@ -278,13 +292,17 @@ public actor NodeProcessManager {
 
   private func handleOutput(_ line: Data, generation: Int) {
     guard generation == processGeneration, wanted else { return }
-    if updateWaiter != nil, let value = try? JSONDecoder().decode(JSONValue.self, from: line),
-      value["type"].string == "updateReady"
-    {
+    guard let value = try? JSONDecoder().decode(JSONValue.self, from: line) else { return }
+    if value["type"].string == "rtcDone", let channel = value["channel"].string, let offerRelease {
+      Task { await offerRelease(channel) }
+      return
+    }
+    if updateWaiter != nil, value["type"].string == "updateReady" {
       finishUpdateWait(ready: true)
       return
     }
     guard !isReady, NodeControlMessage.isReady(line) else { return }
+    supportsTrickle = value["trickle"].bool == true
     isReady = true
     notifyReadinessObserver()
   }

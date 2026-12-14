@@ -4,6 +4,7 @@
  * Session types and errors live in `./session`, HTTP requests in `./http`,
  * and commands in `./exec`.
  */
+import type { PreparedRtc, RtcChannels } from "./trickle";
 import {
   openWebRtcLink,
   nativePeer,
@@ -25,6 +26,7 @@ export interface NodeTunnelPipeGrant {
   readonly exp: number;
   readonly clientSig: string;
   readonly webRtcToken?: string;
+  readonly rtcChannels?: RtcChannels;
 }
 
 function isAllowedRelayUrl(url: URL): boolean {
@@ -63,6 +65,7 @@ interface RelayTunnelOptions {
   readonly client: NodeTunnelClientInfo;
   readonly signal: AbortSignal;
   readonly relay?: RelayLinkOptions;
+  readonly rtc?: PreparedRtc;
   readonly createPeer?: PeerFactory;
   readonly onStage?: (stage: TunnelStage) => void;
 }
@@ -81,6 +84,7 @@ type TunnelOptions = RelayTunnelOptions & { readonly dial?: RelayDial };
 async function tryDirect(options: RelayTunnelOptions) {
   options.onStage?.("grant");
   const { pipeId, webRtcToken, port } = options.grant;
+  if (!options.grant.rtcChannels) options.rtc?.[Symbol.dispose]();
   const createPeer = options.createPeer ?? nativePeer();
   if (!webRtcToken || !createPeer || port === DELEGATED_PORT) return;
 
@@ -89,13 +93,11 @@ async function tryDirect(options: RelayTunnelOptions) {
     AbortSignal.timeout(DIRECT_SETUP_MS),
   ]);
   try {
-    const link = await openWebRtcLink(
-      createPeer,
-      pipeId,
-      webRtcToken,
-      signal,
-      options.onStage,
-    );
+    const link = await openWebRtcLink(createPeer, pipeId, webRtcToken, signal, {
+      onStage: options.onStage,
+      channels: options.grant.rtcChannels,
+      rtc: options.rtc,
+    });
     return await startTunnelSession(link, { ...options, signal });
   } catch {
     // Only setup may fall back. Both carriers verify the same signed ticket.
@@ -180,6 +182,7 @@ export async function openWokenRelayTunnel(options: {
   readonly client: NodeTunnelClientInfo;
   readonly signal: AbortSignal;
   readonly relay?: RelayLinkOptions;
+  readonly rtc?: PreparedRtc;
   readonly createPeer?: PeerFactory;
   readonly onStage?: (stage: TunnelStage) => void;
   /** Called before attempt `attempt` (from 2) of `total` wakes the node again. */

@@ -267,7 +267,9 @@ pub async fn run_node_service(
                                     node.revoke_all();
                                 }
                             } else if msg.name.as_deref() == Some(PIPE_WAKE_EVENT) {
-                                wakes.dispatch(&msg.data);
+                                wakes.dispatch(&msg.data, |_, name, sender| {
+                                    sub.subscribe_transient(name, sender);
+                                });
                             }
                         }
                         Some(AblyEvent::Disconnected { reason }) => {
@@ -335,6 +337,7 @@ pub fn supported_capabilities() -> Vec<String> {
     vec![
         NODE_TUNNEL_CAPABILITY.to_string(),
         "node.webrtc.v1".to_string(),
+        "node.webrtc.trickle.v1".to_string(),
         "node.delegate.v1".to_string(),
         "node.terminal.v1".to_string(),
         "node.resources.v1".to_string(),
