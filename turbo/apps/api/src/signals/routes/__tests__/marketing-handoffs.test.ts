@@ -217,18 +217,6 @@ async function importFiles(
 }
 
 describe("Marketing content handoff", () => {
-  it("advertises selective file import to compatible clients", async () => {
-    objectStorage();
-    const response = await accept(
-      handoffs().config(request(browser(), account(), false)),
-      [200],
-    );
-    expect(response.body).toStrictEqual({
-      enabled: true,
-      supportsFileSelection: true,
-    });
-  });
-
   it("imports retained files after a removed source disappears, preserving their original identities", async () => {
     const objects = objectStorage();
     const page = browser();

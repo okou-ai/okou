@@ -130,7 +130,6 @@ export const marketingHandoffsContract = c.router({
     responses: {
       200: object({
         enabled: boolean(),
-        supportsFileSelection: literal(true).optional(),
       }),
       ...errors,
     },
