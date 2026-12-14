@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
-import { openThreadDesktop$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
+import { openThreadRemote$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
 import { deviceAccessAllowed } from "../../signals/remote-devices.ts";
 import { remoteResourceSearchParams } from "../../signals/remote-resource-detail.ts";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
@@ -35,7 +35,6 @@ import {
   connectionIcons,
   connectionKindLabel,
   deviceLink,
-  directoryParams,
   matchesRemoteDevice,
   RemoteDeviceLoadError,
   RemoteDevicePolicyControl,
@@ -51,7 +50,7 @@ function DeviceDetails({
   readonly threadId: string;
 }) {
   const { t } = useTranslation();
-  const openDesktop = useSet(openThreadDesktop$);
+  const openDesktop = useSet(openThreadRemote$);
   return (
     <>
       <Link
@@ -105,7 +104,12 @@ function DeviceDetails({
                   size="sm"
                   variant="quiet"
                   onClick={() => {
-                    openDesktop(threadId, connection.id, device.displayName);
+                    openDesktop(
+                      threadId,
+                      connection.id,
+                      device.displayName,
+                      "desktop",
+                    );
                   }}
                 >
                   {t(($) => {
@@ -220,14 +224,11 @@ function DeviceList({
   const panel = thread.composer.connector.chatAccess.panel;
   const id = useGet(panel.deviceId$);
   const toggle = useSet(panel.toggleDevice$);
-  const all = useGet(panel.showAll$);
-  const expand = useSet(panel.expandDevices$);
   const term = search.trim().toLocaleLowerCase();
   const matches =
     devices?.filter((device) => {
       return matchesRemoteDevice(device, term);
     }) ?? [];
-  const visible = term || all ? matches : matches.slice(0, 2);
   return (
     <section ref={mount}>
       {expiry}
@@ -252,32 +253,16 @@ function DeviceList({
       {load.state === "loading" && !devices && (
         <Skeleton className="h-20 w-full" />
       )}
-      {load.state === "hasData" &&
-        !matches.length &&
-        (term ? (
-          <p className="p-2 text-sm text-muted-foreground">
-            {t(($) => {
-              return $.remoteDevices.noMatches;
-            })}
-          </p>
-        ) : (
-          <Link
-            pathname="/connectors"
-            options={{
-              searchParams: new URLSearchParams({
-                ...directoryParams,
-              }),
-            }}
-            className={buttonVariants({ variant: "quiet", size: "sm" })}
-          >
-            {t(($) => {
-              return $.remoteDevices.manage;
-            })}
-          </Link>
-        ))}
-      {visible.length > 0 && (
+      {load.state === "hasData" && !matches.length && (
+        <p className="p-2 text-sm text-muted-foreground">
+          {t(($) => {
+            return term ? $.remoteDevices.noMatches : $.remoteDevices.empty;
+          })}
+        </p>
+      )}
+      {matches.length > 0 && (
         <div className="min-w-0 divide-y divide-divider rounded-xl border border-divider bg-card">
-          {visible.map((device) => {
+          {matches.map((device) => {
             return (
               <DeviceRow
                 key={device.id}
@@ -291,33 +276,29 @@ function DeviceList({
           })}
         </div>
       )}
-      {visible.length < matches.length && (
-        <Button variant="quiet" size="sm" onClick={expand}>
-          {t(($) => {
-            return $.chat.resources.showMore;
-          })}
-        </Button>
-      )}
     </section>
   );
 }
 
 export function ConnectionsPanel({
   thread,
+  remote,
 }: {
+  readonly remote: boolean;
   readonly thread: ChatPanelSignals;
 }) {
   const { t } = useTranslation();
   const signals = thread.composer;
   const panel = signals.connector.chatAccess.panel;
   const mount = useSet(panel.mount$);
+  const connectorsRef = useSet(panel.connectorsRef$);
   const search = useGet(panel.search$);
   const change = useSet(panel.searchConnections$);
   const add = useSet(signals.connector.openAddConnectorsDialog$);
   const connect = useSet(signals.computer.setComputerUseDownloadDialogOpen$);
   const trigger = useSet(signals.connector.setTriggerRef$);
   const label = t(($) => {
-    return $.chat.connectors.findConnections;
+    return remote ? $.remoteDevices.find : $.connectors.catalog.search;
   });
   return (
     <div ref={mount} className="flex min-h-0 flex-1 flex-col">
@@ -333,33 +314,36 @@ export function ConnectionsPanel({
         />
       </div>
       <PageScrollArea className="overscroll-contain px-4 pb-3">
-        <DeviceList thread={thread} search={search} />
-        <h3 className="mt-4 border-t border-divider pt-4 text-sm font-medium">
-          {t(($) => {
-            return $.chat.connectors.title;
-          })}
-        </h3>
-        <SidebarConnectors signals={signals} search={search} />
+        {remote ? (
+          <DeviceList thread={thread} search={search} />
+        ) : (
+          <div ref={connectorsRef}>
+            <SidebarConnectors signals={signals} search={search} />
+          </div>
+        )}
       </PageScrollArea>
       <footer className="flex shrink-0 flex-wrap gap-1 border-t border-divider p-2">
-        <Button ref={trigger} variant="quiet" size="sm" onClick={add}>
-          <Plus size={16} />
-          {t(($) => {
-            return $.chat.connectors.addConnectors;
-          })}
-        </Button>
-        <Button
-          variant="quiet"
-          size="sm"
-          onClick={() => {
-            connect(true);
-          }}
-        >
-          <Monitor size={16} />
-          {t(($) => {
-            return $.chat.computerUse.connectMyComputer;
-          })}
-        </Button>
+        {!remote ? (
+          <Button ref={trigger} variant="quiet" size="sm" onClick={add}>
+            <Plus size={16} />
+            {t(($) => {
+              return $.chat.connectors.addConnectors;
+            })}
+          </Button>
+        ) : (
+          <Button
+            variant="quiet"
+            size="sm"
+            onClick={() => {
+              connect(true);
+            }}
+          >
+            <Monitor size={16} />
+            {t(($) => {
+              return $.chat.computerUse.connectMyComputer;
+            })}
+          </Button>
+        )}
       </footer>
     </div>
   );

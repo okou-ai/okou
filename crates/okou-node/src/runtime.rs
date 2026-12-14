@@ -39,6 +39,14 @@ pub async fn run_node(
     options: NodeRuntimeOptions,
     shutdown: CancellationToken,
 ) -> Result<(), String> {
+    run_node_service(options, shutdown, None).await
+}
+
+pub async fn run_node_service(
+    options: NodeRuntimeOptions,
+    shutdown: CancellationToken,
+    service: Option<PathBuf>,
+) -> Result<(), String> {
     let api = ApiClient::with_token_manager(&options.api_url, options.token_manager.clone())
         .map_err(|err| err.to_string())?;
 
@@ -94,7 +102,8 @@ pub async fn run_node(
         local_port,
     };
 
-    let registration = register_with_retry(&api, &register_body, &shutdown).await;
+    let registration =
+        register_with_retry(&api, &register_body, &shutdown, service.as_deref()).await;
     let registration = match registration {
         Ok(registration) => registration,
         Err(err) => {
@@ -169,6 +178,19 @@ pub async fn run_node(
         let _ = api.stop_host(&host_id, generation).await;
         return Ok(());
     }
+
+    let updates = service.map(|exe| {
+        let host = node.clone();
+        let stop = runtime_cancel.clone();
+        tokio::spawn(async move {
+            tokio::select! {
+                _ = stop.cancelled() => {}
+                result = crate::update::supervise(exe, host) => if let Err(error) = result {
+                    tracing::warn!(%error, "Node updates unavailable");
+                }
+            }
+        })
+    });
 
     // Optional heartbeat fallback when server is not in presence mode, or when
     // Ably failed to connect initially.
@@ -271,6 +293,10 @@ pub async fn run_node(
         runtime_cancel.cancelled().await;
     }
 
+    runtime_cancel.cancel();
+    if let Some(updates) = updates {
+        let _ = updates.await;
+    }
     // Graceful shutdown: drain active sessions, stop active pipes, and report host stop.
     node.send_goaway("shutdown");
     if node.has_active_sessions() {
@@ -282,7 +308,6 @@ pub async fn run_node(
     node.shutdown();
     wakes.drain_and_abort(EXEC_TERMINATION_GRACE).await;
     node_server.abort();
-    runtime_cancel.cancel();
     if let Some(handle) = heartbeat_handle {
         let _ = handle.await;
     }
@@ -311,6 +336,7 @@ async fn register_with_retry(
     api: &ApiClient,
     body: &HostRegisterBody,
     shutdown: &CancellationToken,
+    service: Option<&std::path::Path>,
 ) -> Result<Option<HostRegisterResponse>, String> {
     let mut attempt: u32 = 0;
     loop {
@@ -319,7 +345,20 @@ async fn register_with_retry(
         }
         match api.register_host(body).await {
             Ok(resp) => return Ok(Some(resp)),
-            Err(err) if is_fatal_authority(&err) => return Err(err.to_string()),
+            Err(err) if is_fatal_authority(&err) => {
+                if let (
+                    Some(exe),
+                    ApiError::UpgradeRequired {
+                        minimum_supported_version,
+                    },
+                ) = (service, &err)
+                    && let Err(error) =
+                        crate::update::required(exe, minimum_supported_version).await
+                {
+                    tracing::warn!(%error, "Required node update failed");
+                }
+                return Err(err.to_string());
+            }
             Err(err) => {
                 attempt = attempt.saturating_add(1);
                 let delay_secs = (2u64.saturating_pow(attempt.saturating_sub(1).min(5))).min(60);

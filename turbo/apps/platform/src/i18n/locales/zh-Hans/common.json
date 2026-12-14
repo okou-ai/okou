@@ -659,6 +659,7 @@
       "label": "分享给指定用户",
       "noAccounts": "未找到匹配的工作区成员。请输入完整邮箱邀请。",
       "owner": "所有者",
+      "pendingInvitation": "待领取邀请",
       "placeholder": "姓名或邮箱地址",
       "remove": "移除 {{email}} 的访问权限",
       "removeAccess": "移除权限",
@@ -837,6 +838,9 @@
       "deviceCreated": "已添加设备",
       "deviceDeleted": "已删除设备",
       "deviceRenamed": "已重命名设备",
+      "nodeAdded": "已添加节点",
+      "nodeRemoved": "已删除节点",
+      "nodeShared": "已分享节点",
       "operationCompleted": "远程操作已完成",
       "permissionChanged": "已更新操作权限",
       "requestCompleted": "连接器请求已完成",
@@ -854,12 +858,10 @@
       "vnc": "VNC"
     },
     "dates": {
-      "dayWithZone": "{{day}} · {{zone}}",
       "today": "今天，{{date}}",
       "yesterday": "昨天，{{date}}"
     },
     "deletedMarker": "已删除",
-    "description": "查看你的连接器和远程设备活动。",
     "detail": {
       "access": "访问状态",
       "accessAllowed": "已允许",
@@ -869,9 +871,9 @@
       "authMethod": "认证方式",
       "changedFields": "变更字段",
       "close": "关闭事件详情",
-      "connectionSubtitle": "{{kind}} 连接",
       "conversation": "对话",
       "copyEventId": "复制事件 ID",
+      "copyRequestId": "复制请求 ID",
       "copyRunId": "复制 Run ID",
       "copySessionId": "复制会话 ID",
       "eventId": "事件 ID",
@@ -885,11 +887,13 @@
       "permissions": "权限变更",
       "reason": "原因",
       "request": "请求",
+      "requestId": "请求 ID",
       "resource": "资源",
       "run": "Run",
       "scopeNotice": "仅显示你在当前工作区中的活动。",
       "sessionId": "会话 ID",
-      "status": "状态码"
+      "status": "状态码",
+      "technicalDetails": "技术详情"
     },
     "eventTitles": {
       "accountAccessAllowed": "已允许账号访问",
@@ -900,6 +904,8 @@
       "deviceAccessRevoked": "已撤销设备访问",
       "operationBlocked": "远程操作被拒绝",
       "operationFailed": "远程操作失败",
+      "permissionGranted": "已授予权限",
+      "permissionsGranted": "已授予 {{total}} 项权限",
       "requestBlocked": "连接器请求被拒绝",
       "requestFailed": "连接器请求失败"
     },
@@ -915,23 +921,15 @@
       "allResults": "全部结果",
       "anyTime": "全部时间",
       "clearRunFilter": "清除 Run 筛选",
-      "clearSearch": "清除搜索",
       "clearThreadFilter": "清除对话筛选",
       "deletedResourceOption": "{{name}}（已删除）",
       "refresh": "刷新记录",
       "runChip": "Run {{id}}",
-      "searchAriaLabel": "搜索审计记录",
-      "searchPlaceholder": "搜索资源、事件或 ID",
+      "showFilters": "筛选",
       "threadChip": "对话 {{id}}",
       "typeAriaLabel": "审计类型"
     },
     "inspectEventAriaLabel": "{{resource}} 上的{{event}}",
-    "journey": {
-      "backgroundRun": "Run {{id}}",
-      "otherChanges": "其他变更",
-      "recordsOnPage_one": "本页 {{count}} 条记录",
-      "recordsOnPage_other": "本页 {{count}} 条记录"
-    },
     "outcomes": {
       "denied": "已拒绝",
       "failure": "失败",
@@ -950,15 +948,6 @@
       "default": "默认",
       "deny": "拒绝"
     },
-    "scope": {
-      "currentWorkspace": "你在当前工作区的活动",
-      "inWorkspace": "你在 {{workspace}} 的活动"
-    },
-    "scopeBadges": {
-      "connector": "连接器",
-      "mixed": "连接器 + 远程设备",
-      "remoteDevice": "远程设备"
-    },
     "states": {
       "clearFilters": "清除筛选",
       "emptyDescription": "你的连接器和远程设备活动将显示在这里。",
@@ -969,15 +958,9 @@
       "errorTitle": "无法加载活动",
       "loadingFooter": "正在加载活动…",
       "loadingHeader": "你的活动",
-      "noResultsDescription": "尝试调整搜索词或清除筛选条件。",
       "noResultsTitle": "没有匹配的活动",
       "tryAgain": "重试",
       "viewConnectors": "查看连接器"
-    },
-    "summary": {
-      "permissionAllowed": "权限已允许",
-      "permissionDefault": "已恢复默认权限",
-      "permissionDenied": "权限已拒绝"
     },
     "tabs": {
       "all": "全部活动",
@@ -990,7 +973,7 @@
       "last30Days": "过去 30 天",
       "last7Days": "过去 7 天"
     },
-    "title": "审计记录"
+    "title": "活动记录"
   },
   "auth": {
     "documentTitles": {
@@ -2042,7 +2025,6 @@
         "tabDiscover": "发现"
       },
       "find": "查找连接器…",
-      "findConnections": "搜索连接器或设备",
       "title": "连接器"
     },
     "documentTitle": "聊天",
@@ -2445,7 +2427,7 @@
       "animation": "添加动画",
       "notes": "添加演讲者备注",
       "video": "转成视频",
-      "videoPrompt": "请将这份 PPTX 制作为带语音讲解的 presentation video。讲解语言遵循我明确指定的语言，未指定时使用当前对话语言。先检查对应的演讲稿，包括 PPTX 的 speaker notes 和对话中提供的稿件。有可用稿件时，以其为旁白并同步逐页画面；没有时，先问我是否要生成逐页讲解稿，等我确认稿件后再制作视频。"
+      "videoPrompt": "请将这份 PPTX 制作为带语音讲解的 presentation video。除非我明确要求，否则不要生成字幕。讲解语言遵循我明确指定的语言，未指定时使用当前对话语言。先检查对应的演讲稿，包括 PPTX 的 speaker notes 和对话中提供的稿件。有可用稿件时，以其为旁白并同步逐页画面；没有时，先问我是否要生成逐页讲解稿，等我确认稿件后再制作视频。"
     },
     "promptDocumentTitle": "提示词",
     "queue": {
@@ -2525,6 +2507,17 @@
         "minutesShort_other": "{{count}} 分钟",
         "secondsShort_one": "{{count}} 秒",
         "secondsShort_other": "{{count}} 秒"
+      },
+      "estimate": {
+        "credits": "{{credits}} 积分",
+        "details": "任务详情",
+        "duration": "预计 {{duration}}",
+        "elapsed": "已用时间",
+        "minutes": "{{range}} 分钟",
+        "takingLonger": "这次内容比较多，正在认真打磨，请再稍等一下",
+        "title": "任务预估",
+        "totalCredits": "预计积分",
+        "totalTime": "预计总耗时"
       },
       "expandWorkHistory": "展开工作记录",
       "fastModelName": "{{model}}快速模式",
@@ -2995,9 +2988,6 @@
       "open": "打开工作流 {{title}}"
     },
     "workspace": {
-      "allowAccessPrompt": "批准 1 小时设备访问权限即可浏览文件夹。",
-      "allowForOneHour": "允许 1 小时",
-      "allowingAccess": "批准中…",
       "back": "返回",
       "browseFailed": "无法加载文件夹。",
       "browseTimeout": "读取文件夹超时。",
@@ -3012,6 +3002,7 @@
       "pathPlaceholder": "~/Downloads/project",
       "permissionDenied": "没有权限访问此文件夹。",
       "retry": "重试",
+      "searchComputers": "搜索电脑…",
       "updateDesktopToBrowse": "请更新 Okou Desktop 以浏览文件夹。",
       "upOneLevel": "上一级文件夹"
     }
@@ -3023,6 +3014,7 @@
     "memberSettingsDescription": "选择 Okou 可在你的所有聊天中使用的 {{connector}} 账号。",
     "permissions": "权限",
     "permissionsDescription": "这些规则适用于你所有聊天和账号中的此连接器。",
+    "sidebarAccounts_other": "{{count}} 个账号",
     "totalAccounts": "{{value}} 个账号"
   },
   "connectors": {
@@ -5117,8 +5109,9 @@
     "moveTitle": "移动聊天",
     "moveTo": "移至 {{name}}",
     "name": "Project 名称",
-    "new": "新建 Project",
-    "noMatches": "No projects found",
+    "new": "新建项目",
+    "noMatches": "未找到匹配的项目",
+    "noProject": "不关联项目",
     "openExistingProject": "打开项目",
     "openHome": "在 {{name}} 中新建聊天",
     "options": "Options for {{name}}",
@@ -5132,7 +5125,10 @@
     "saveError": "无法保存 Project",
     "saving": "正在保存…",
     "search": "Search projects…",
+    "searchLocation": "搜索项目、设备或目录",
     "selectFolder": "选择文件夹",
+    "selectNamedFolder": "选择“{{name}}”",
+    "selectProject": "选择项目",
     "showPath": "显示完整路径",
     "threadsChanged": "此 Project 中的聊天已发生变化，请检查更新后的列表并再次确认。",
     "toggle": "Show or hide chats in {{name}}",
@@ -5235,7 +5231,9 @@
     "accessScope": "撤权后，所有聊天都无法新建连接。已有 WebRTC 直连可能继续保持。",
     "accessUntil": "至 {{time}}",
     "agentAccess": "Agent 访问权限",
+    "allowDuration": "允许 {{duration}}",
     "allowOneHour": "允许 1 小时",
+    "allServices": "全部服务",
     "alwaysAllowed": "始终允许",
     "approval": "远程设备访问",
     "approvalTitle": "允许访问 {{device}} 吗？",
@@ -5254,6 +5252,7 @@
     "empty": "暂无远程设备。",
     "fair": "一般",
     "fast": "流畅",
+    "fileAccessWarning": "即使关闭文件访问，执行命令仍可读写文件。",
     "find": "搜索设备",
     "ios": "iOS",
     "lastSeen": "上次在线 {{time}}",
@@ -5263,6 +5262,7 @@
     "macAccessScope": "授权对你的所有聊天生效。Agent 可以执行命令、访问文件和网络、控制这台 Mac 并查看资源用量。",
     "manage": "管理设备",
     "managedHelp": "授权仅适用于你在各个对话中的 Agent。文件传输需要同时允许命令和文件。命令本身也能访问本机数据和网络。",
+    "minutesLeft": "剩余 {{minutes}} 分钟",
     "moreOptions": "{{name}} 的更多选项",
     "name": "设备名称",
     "noConnections": "暂无连接",
@@ -5273,10 +5273,12 @@
     "online": "在线",
     "onlyMe": "仅自己",
     "policy": "{{device}} 的访问权限，{{status}}",
+    "quickAccess": "Agent 访问权限",
     "rename": "重命名",
     "renameDevice": "重命名设备",
     "retry": "重试",
     "revocationPending": "撤销待确认。请重试以确认连接已断开。",
+    "revoke": "撤销访问权限",
     "save": "保存",
     "saveFailed": "无法保存设备更改。",
     "serviceCount": "{{allowed}}/{{total}} 已允许",
@@ -5291,7 +5293,7 @@
     "shared": "已分享",
     "shareDevice": "分享电脑",
     "sharedWithMe": "分享给我的",
-    "sharingHelp": "成员可自行授权自己的 Agent 在这台电脑上执行命令、访问文件和转发这台电脑能访问的任意 TCP 端口。只有你能管理分享。 成员可以打开本地 Shell，查看、接管或结束现有终端。 撤权后，所有聊天都无法新建连接。已有 WebRTC 直连可能继续保持。",
+    "sharingHelp": "成员可通过 VNC 查看并控制桌面。成员可自行授权自己的 Agent 在这台电脑上执行命令、访问文件和转发这台电脑能访问的任意 TCP 端口。只有你能管理分享。 成员可以打开本地 Shell，查看、接管或结束现有终端。 撤权后，所有聊天都无法新建连接。已有 WebRTC 直连可能继续保持。",
     "slow": "延迟高",
     "specificMembers": "指定成员",
     "title": "远程设备",
@@ -5308,6 +5310,7 @@
       "unavailable": "暂时无法获取资源信息",
       "upload": "↑ 上行"
     },
+    "vnc": "VNC",
     "wholeOrganization": "整个组织"
   },
   "runErrors": {
@@ -6203,19 +6206,18 @@
     }
   },
   "webTerminal": {
+    "choose": "选择终端",
     "connecting": "正在连接…",
-    "control": "你正在控制",
     "create": "新建终端",
     "denied": "无权访问。",
     "disconnected": "连接已断开。请先重连并检查执行结果，再决定是否重复命令。",
     "end": "为所有人结束",
-    "hint": "请选择或新建终端。离开后 Shell 仍会运行。",
-    "leave": "离开",
-    "refresh": "刷新",
+    "numbered": "终端 {{number}}",
+    "options": "终端选项",
     "retry": "重新连接",
     "take": "接管",
     "title": "终端",
-    "unavailable": "无法打开终端，请刷新列表或结束闲置会话。",
+    "unavailable": "无法打开此终端。请选择其他终端或结束闲置会话。",
     "watching": "正在观看"
   },
   "workflows": {

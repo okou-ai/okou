@@ -1,6 +1,7 @@
 import {
   int,
   object,
+  record,
   literal,
   boolean,
   array,
@@ -13,7 +14,11 @@ import type { NodeTunnelStream } from "./session";
 
 const size = { cols: int().min(2).max(400), rows: int().min(2).max(160) };
 const event = discriminatedUnion("type", [
-  object({ type: literal("list"), ids: array(uuid()) }),
+  object({
+    type: literal("list"),
+    ids: array(uuid()),
+    titles: record(uuid(), string()).optional(),
+  }),
   object({ type: literal("snapshot"), id: uuid(), ...size }),
   object({ type: literal("size"), ...size }),
   object({ type: literal("output"), data: string() }),

@@ -296,6 +296,7 @@ export const clientContractImportManifest = [
       "chatThreadComputerUseHostContract",
       "chatThreadConnectorSelectionContract",
       "chatThreadDraftContract",
+      "chatThreadEstimatesContract",
       "chatThreadEventsContract",
       "chatThreadMarkAllReadContract",
       "chatThreadMarkReadContract",
@@ -1173,16 +1174,6 @@ export const clientContractImportManifest = [
         imported: "MARKETING_HANDOFF_PROMPT_MAX_CHARS",
       },
     ],
-  },
-  {
-    module: "marketing-reward-notification",
-    contracts: ["marketingRewardNotificationContract"],
-    bindings: [],
-  },
-  {
-    module: "marketing-reward-settlement",
-    contracts: ["marketingRewardSettlementContract"],
-    bindings: [],
   },
   {
     module: "mcp-chat-search",

@@ -20,8 +20,8 @@
 //!
 //! ## Message Types
 //!
-//! Active non-error message types occupy `0x00..=0x21` and `0x26..=0x2A`. The retired compressed
-//! file-stream assignments `0x22..=0x25` must not be reused; `0x2B` is the next
+//! Active non-error message types occupy `0x00..=0x21` and `0x26..=0x2B`. The retired compressed
+//! file-stream assignments `0x22..=0x25` must not be reused; `0x2C` is the next
 //! available non-error assignment.
 //! Existing values are stable wire assignments: do not renumber or reuse them.
 //! Allocate new non-error messages at the next unused value below `0xFF`, even
@@ -70,12 +70,14 @@
 //! | 0x28 | H→G       | run_activity_snapshot | `[2B run_id_len][run_id][2B runtime_dir_len][runtime_dir]`; read-only, available while quiescing |
 //! | 0x29 | G→H       | run_activity_snapshot_result | `[4B json_len][snapshot_json]`; bounded UTF-8 JSON `{ "revision", "entries" }` |
 //! | 0x2A | H→G       | guest_storage_manifest_next | `[4B positive after_seq][guest_storage_manifest payload]`; replies with `guest_storage_manifest_result` (`0x19`) or `error` (`0xFF`) |
+//! | 0x2B | H→G       | guest_storage_manifest_concurrent | `[4B positive after_seq][guest_storage_manifest payload]`; runs concurrently with `after_seq` when Guest verifies disjointness, otherwise queues serially; replies with `guest_storage_manifest_result` (`0x19`) or `error` (`0xFF`) |
 //! | 0xFF | G→H       | error             | `[2B error_len][error]` |
 //!
 //! Request-scoped operation messages must use non-zero sequence numbers. This
 //! covers `write_file`, `write_files`, `write_private_files`, `exec_start`, `exec_cancel`,
 //! `exec_control`, `guest_dns_readiness`, `guest_storage_manifest`, `guest_storage_manifest_next`,
-//! `guest_state_restore`, `home_drive_mount`, `guest_agent_instructions`, and `file_write_status`;
+//! `guest_storage_manifest_concurrent`, `guest_state_restore`, `home_drive_mount`,
+//! `guest_agent_instructions`, and `file_write_status`;
 //! replies reuse the original non-zero request sequence. `exec_output.output_seq` is per exec
 //! operation and starts at 0, incrementing by 1 for each output frame across stdout
 //! and stderr.
@@ -272,8 +274,12 @@ pub use payloads::guest_storage_manifest::{
     DecodedGuestStorageManifestResult, GUEST_STORAGE_MANIFEST_MAX_RUN_ID_BYTES,
     GUEST_STORAGE_MANIFEST_MAX_RUNTIME_DIR_BYTES, GUEST_STORAGE_MANIFEST_OUTPUT_LIMIT_BYTES,
     GUEST_STORAGE_RESOURCE_SUMMARY_LIMIT_BYTES, StorageManifestFrame,
-    decode_guest_storage_manifest_next_request, decode_guest_storage_manifest_request,
-    decode_guest_storage_manifest_result, encode_guest_storage_manifest_next_request,
+    decode_guest_storage_manifest_concurrent_request, decode_guest_storage_manifest_next_request,
+    decode_guest_storage_manifest_request, decode_guest_storage_manifest_result,
+    encode_guest_storage_manifest_concurrent_request,
+    encode_guest_storage_manifest_concurrent_request_frame_into,
+    encode_guest_storage_manifest_concurrent_request_frame_parts,
+    encode_guest_storage_manifest_next_request,
     encode_guest_storage_manifest_next_request_frame_into,
     encode_guest_storage_manifest_next_request_frame_parts, encode_guest_storage_manifest_request,
     encode_guest_storage_manifest_request_frame_into,
@@ -312,11 +318,12 @@ pub use wire::{
     MSG_EXEC_STARTED, MSG_FILE_WRITE_STATUS, MSG_FILE_WRITE_STATUS_RESULT,
     MSG_GUEST_AGENT_INSTRUCTIONS, MSG_GUEST_AGENT_INSTRUCTIONS_RESULT, MSG_GUEST_DNS_READINESS,
     MSG_GUEST_DNS_READINESS_RESULT, MSG_GUEST_STATE_RESTORE, MSG_GUEST_STATE_RESTORE_RESULT,
-    MSG_GUEST_STORAGE_MANIFEST, MSG_GUEST_STORAGE_MANIFEST_NEXT, MSG_GUEST_STORAGE_MANIFEST_RESULT,
-    MSG_HOME_DRIVE_MOUNT, MSG_HOME_DRIVE_MOUNT_RESULT, MSG_MEMORY_SNAPSHOT,
-    MSG_MEMORY_SNAPSHOT_RESULT, MSG_OPERATIONS_QUIESCED, MSG_OPERATIONS_RESUMED, MSG_PING,
-    MSG_PONG, MSG_QUIESCE_OPERATIONS, MSG_READY, MSG_RESUME_OPERATIONS, MSG_RUN_ACTIVITY_SNAPSHOT,
-    MSG_RUN_ACTIVITY_SNAPSHOT_RESULT, MSG_SHUTDOWN, MSG_SHUTDOWN_ACK, MSG_WRITE_FILE,
-    MSG_WRITE_FILE_RESULT, MSG_WRITE_FILES, MSG_WRITE_FILES_RESULT, MSG_WRITE_PRIVATE_FILES,
-    VSOCK_PORT, WRITE_FILE_FLAG_APPEND, WRITE_FILE_FLAG_PRIVATE, WRITE_FILE_FLAG_SUDO,
+    MSG_GUEST_STORAGE_MANIFEST, MSG_GUEST_STORAGE_MANIFEST_CONCURRENT,
+    MSG_GUEST_STORAGE_MANIFEST_NEXT, MSG_GUEST_STORAGE_MANIFEST_RESULT, MSG_HOME_DRIVE_MOUNT,
+    MSG_HOME_DRIVE_MOUNT_RESULT, MSG_MEMORY_SNAPSHOT, MSG_MEMORY_SNAPSHOT_RESULT,
+    MSG_OPERATIONS_QUIESCED, MSG_OPERATIONS_RESUMED, MSG_PING, MSG_PONG, MSG_QUIESCE_OPERATIONS,
+    MSG_READY, MSG_RESUME_OPERATIONS, MSG_RUN_ACTIVITY_SNAPSHOT, MSG_RUN_ACTIVITY_SNAPSHOT_RESULT,
+    MSG_SHUTDOWN, MSG_SHUTDOWN_ACK, MSG_WRITE_FILE, MSG_WRITE_FILE_RESULT, MSG_WRITE_FILES,
+    MSG_WRITE_FILES_RESULT, MSG_WRITE_PRIVATE_FILES, VSOCK_PORT, WRITE_FILE_FLAG_APPEND,
+    WRITE_FILE_FLAG_PRIVATE, WRITE_FILE_FLAG_SUDO,
 };

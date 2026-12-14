@@ -1,4 +1,3 @@
-import { createDesktopSignals } from "../remote-desktop.ts";
 import { command, computed } from "ccstate";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../external/feature-switch.ts";
@@ -290,8 +289,12 @@ export const chatConnectionsSidebarEnabled$ = computed(async (get) => {
 });
 
 export const openThreadConnections$ = command(
-  ({ get, set }, thread: ChatPanelSignals) => {
-    set(openOnThread$, thread, { type: "connections" }, get(pageSignal$));
+  (
+    { get, set },
+    thread: ChatPanelSignals,
+    type: "connectors" | "remote-access",
+  ) => {
+    set(openOnThread$, thread, { type }, get(pageSignal$));
   },
 );
 
@@ -482,8 +485,14 @@ export const openThreadMailDraft$ = command(
   },
 );
 
-export const openThreadDesktop$ = command(
-  ({ get, set }, threadId: string, connectionId: string, name: string) => {
+export const openThreadRemote$ = command(
+  (
+    { get, set },
+    threadId: string,
+    connectionId: string,
+    name: string,
+    kind: "desktop" | "terminal",
+  ) => {
     const thread = [get(currentLeftThread$), get(currentRightThread$)].find(
       (candidate) => {
         return candidate?.threadId === threadId;
@@ -493,12 +502,7 @@ export const openThreadDesktop$ = command(
       set(
         openOnThread$,
         thread,
-        {
-          type: "desktop",
-          connectionId,
-          name,
-          signals: createDesktopSignals(),
-        },
+        { type: kind, connectionId, name },
         get(pageSignal$),
       );
     }

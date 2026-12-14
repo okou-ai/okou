@@ -64,6 +64,25 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
     private val imageReadDirectory by lazy {
         cacheDir.resolve("image_reads").apply { deleteRecursively() }
     }
+    // The first PDF transfer clears working files left by a previous process.
+    private val pdfReadDirectory by lazy {
+        cacheDir.resolve("pdf_reads").apply { deleteRecursively() }
+    }
+    private val pdfDiskCacheLazy = lazy {
+        DiskCache.Builder()
+            .directory(pdfCacheDirectory().toOkioPath())
+            .maxSizeBytes(128L * 1024 * 1024)
+            .build()
+    }
+    internal val pdfDiskCache: DiskCache
+        get() = pdfDiskCacheLazy.value
+
+    protected open fun pdfCacheDirectory(): File = cacheDir.resolve("pdf_cache")
+
+    internal fun shutdownPdfDiskCacheIfInitialized() {
+        if (pdfDiskCacheLazy.isInitialized()) pdfDiskCacheLazy.value.shutdown()
+    }
+
     private val imageLoader by lazy {
         configureImageLoader(
                 ImageLoader.Builder(this)
@@ -103,6 +122,12 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
         // Android can reclaim the directory between transfers in the same process.
         imageReadDirectory.mkdirs()
         return File.createTempFile("read-", ".image", imageReadDirectory)
+    }
+
+    internal fun createPdfReadFile(): File {
+        // Android can reclaim the directory between transfers in the same process.
+        pdfReadDirectory.mkdirs()
+        return File.createTempFile("read-", ".pdf", pdfReadDirectory)
     }
 
     open val updates by lazy {

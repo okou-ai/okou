@@ -1,6 +1,6 @@
 [package]
 name = "guest-control-server"
-version = "0.25.41"
+version = "0.25.42"
 edition.workspace = true
 
 [dependencies]
@@ -19,6 +19,7 @@ shell-quote.workspace = true
 guest-control-proto.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+linux-mountinfo.workspace = true
 rustix = { workspace = true, features = ["fs"] }
 
 [features]

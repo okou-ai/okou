@@ -1,5 +1,4 @@
 import { paidToolsContract } from "@okouai/api-contracts/contracts/paid-tools";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { test, expect } from "vitest";
@@ -33,7 +32,6 @@ test("paid-media-creation-004 the disabled image category leaves Website templat
   await setupPage({
     context,
     path: "/",
-    featureSwitches: { [FeatureSwitchKey.ComposerImageModelPicker]: true },
   });
   click(await findFastControl("button", "Image"));
   await screen.findByText("Image generation is off for you");
@@ -71,7 +69,6 @@ test("An image prompt reaches the new conversation after the disabled tool is en
   await setupPage({
     context,
     path: "/",
-    featureSwitches: { [FeatureSwitchKey.ComposerImageModelPicker]: true },
   });
   click(await findFastControl("button", "Image"));
   await screen.findByText("Image generation is off for you");

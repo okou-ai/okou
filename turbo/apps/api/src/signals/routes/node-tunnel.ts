@@ -151,9 +151,6 @@ const resolveNodeAccess$ = command(
             response: notFound("Remote Device connection not found"),
           };
         }
-        case "device_access_required": {
-          return { status: "denied", response: deviceAccessRequired };
-        }
         case "host_offline": {
           return { status: "denied", response: hostOffline };
         }
@@ -170,8 +167,8 @@ const resolveNodeAccess$ = command(
             services: services.length ? services : ["fs"],
             webRtc: access.webRtc,
             localPort: access.localPort,
-            maxTtlSeconds: access.maxTtlSeconds,
-            accessDeadline: access.accessDeadline,
+            maxTtlSeconds: undefined,
+            accessDeadline: undefined,
             browser: true,
             terminal,
             ownerSession: access.ownerSession,
@@ -525,7 +522,7 @@ const wakePipe$ = command(
           pipeId: grant.pipeId,
           // Owner pipes are still tracked for unbinding and membership changes.
           // Agent service revocations only match pipes carrying grant names.
-          services: access.ownerSession ? [] : [...new Set(access.services)],
+          services: access.browser ? [] : [...new Set(access.services)],
           expiresAt: new Date(grant.exp * 1000),
         },
         signal,

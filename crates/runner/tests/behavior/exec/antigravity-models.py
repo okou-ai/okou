@@ -399,6 +399,13 @@ async def check_executor_failures(server, endpoint):
             "message": "The input token count (1234) exceeds the maximum number of tokens allowed (1024).",
         }
     }
+    not_found_error = {
+        "error": {
+            "code": 404,
+            "status": "NOT_FOUND",
+            "message": "Requested entity was not found.",
+        }
+    }
     overloaded_error = {
         "error": {
             "code": 529,
@@ -423,6 +430,11 @@ async def check_executor_failures(server, endpoint):
             "A response attempt was discarded due to an unspecified provider stop reason",
         ),
         (400, context_error, "Error 400, Message: The input token count"),
+        (
+            404,
+            not_found_error,
+            "Error 404, Message: Requested entity was not found., Status: NOT_FOUND",
+        ),
         (529, overloaded_error, "Error 529, Message: The service is overloaded."),
     ):
         server.prompt_failure = (status, failure)

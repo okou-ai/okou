@@ -1,3 +1,5 @@
+import type { MockChatEventInput } from "./chat-event-test-helpers.ts";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   projectsContract,
   type Project,
@@ -33,6 +35,8 @@ export async function projectEditor(
   projects: Project[],
   options: {
     path?: string;
+    projectPicker?: boolean;
+    chat?: { threadId: string; chatEvents: MockChatEventInput[] };
     threads?: readonly ChatThreadSnapshotProjection[];
     createGate?: Promise<void>;
     renameGate?: Promise<void>;
@@ -73,6 +77,7 @@ export async function projectEditor(
   const creating = context.mocks.deferred<string>();
   mockChatLifecycle(context, {
     threadId: ordinary.id,
+    ...options.chat,
     onSendRequest: (body) => {
       return sent.resolve(body.prompt);
     },
@@ -168,6 +173,9 @@ export async function projectEditor(
   await setupPage({
     context,
     ...pageOptions,
+    ...(options.projectPicker
+      ? { featureSwitches: { [FeatureSwitchKey.ComposerProjectPicker]: true } }
+      : {}),
     path:
       options.path === "chat" ? "/chats/" + ordinary.id : (options.path ?? "/"),
   });

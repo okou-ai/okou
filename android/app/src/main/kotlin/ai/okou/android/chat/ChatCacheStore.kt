@@ -85,7 +85,14 @@ internal data class PreparedChatList(
 
 internal class HistoryCacheRevision(val threadId: String, val databaseEpoch: Long)
 
-internal class HistoryReadRequest(val order: Long, val detailOnly: Boolean)
+internal class HistoryReadRequest(
+    val order: Long,
+    val detailOnly: Boolean,
+    internal val detailThreadId: String? = null,
+) {
+    // Guarded by ChatCacheStore.Lease.leaseGuard.
+    internal var detailAccessConfirmed = false
+}
 
 // Even a chat with no stored rows belongs to a request. Local read failures and database
 // recovery can invalidate an incremental cursor, but cannot reconfirm access.
@@ -330,6 +337,11 @@ internal constructor(
         var failed = false
     }
 
+    private class HistoryReadState(
+        val cacheIds: MutableSet<String>,
+        val deletionOverlapIds: MutableSet<String>? = null,
+    )
+
     inner class Lease
     internal constructor(
         private val key: String,
@@ -339,10 +351,11 @@ internal constructor(
         @Volatile internal var retired = false
         private val leaseGuard = Any()
         private val reads = mutableMapOf<Dataset, SnapshotReads>()
+
         // Each request owns its registration. Invalidating a chat touches one set per
         // live batch, without scanning the other chats or retaining past requests.
         private var historyRequestOrder = 0L
-        private val historyReads = WeakHashMap<HistoryReadRequest, MutableSet<String>>()
+        private val historyReads = WeakHashMap<HistoryReadRequest, HistoryReadState>()
         // Receipts own their tokens; the lease must not retain every history it has visited.
         // A changed tail or a replaced prefix invalidates only that chat's live tokens.
         private val historyRevisions =
@@ -700,18 +713,27 @@ internal constructor(
         private fun registerHistoryRead(
             threadIds: List<String>,
             detailOnly: Boolean,
+            detailThreadId: String? = null,
         ): HistoryReadRequest {
             val activeIds = threadIds.toMutableSet()
             return synchronized(leaseGuard) {
-                activeIds.removeAll { removals.running(key, it) }
-                HistoryReadRequest(++historyRequestOrder, detailOnly).also {
-                    historyReads[it] = activeIds
+                var overlapIds: MutableSet<String>? = null
+                val iterator = activeIds.iterator()
+                while (iterator.hasNext()) {
+                    val id = iterator.next()
+                    if (removals.running(key, id)) {
+                        iterator.remove()
+                        (overlapIds ?: mutableSetOf<String>().also { overlapIds = it }).add(id)
+                    }
+                }
+                HistoryReadRequest(++historyRequestOrder, detailOnly, detailThreadId).also {
+                    historyReads[it] = HistoryReadState(activeIds, overlapIds)
                 }
             }
         }
 
         internal fun beginDetailRead(threadId: String) =
-            registerHistoryRead(listOf(threadId), detailOnly = true)
+            registerHistoryRead(listOf(threadId), detailOnly = true, detailThreadId = threadId)
 
         internal fun beginHistoryRead(threadId: String) =
             registerHistoryRead(listOf(threadId), detailOnly = false)
@@ -736,23 +758,41 @@ internal constructor(
 
         internal fun acceptsHistoryRead(threadId: String, request: HistoryReadRequest): Boolean =
             synchronized(leaseGuard) {
-                threadId in historyReads[request].orEmpty()
+                threadId in historyReads[request]?.cacheIds.orEmpty()
             }
+
+        internal fun isDetailAccessSuperseded(request: HistoryReadRequest): Boolean =
+            synchronized(leaseGuard) { request.detailAccessConfirmed }
 
         // A successful detail check supersedes older detail checks only. It cannot
         // establish that the history endpoint still grants access.
         internal fun confirmAccess(threadId: String, request: HistoryReadRequest) =
-            retireHistoryReads(threadId, request)
+            retireHistoryReads(threadId, request, confirmedAccess = true)
 
         // Decide at network confirmation, before SQLite writes. Foreground history
         // confirmation and accepted removal retire all outstanding reads for this chat.
-        private fun retireHistoryReads(threadId: String, before: HistoryReadRequest? = null) =
+        private fun retireHistoryReads(
+            threadId: String,
+            before: HistoryReadRequest? = null,
+            confirmedAccess: Boolean = false,
+        ) =
             synchronized(leaseGuard) {
-                if (before != null && !acceptsHistoryRead(threadId, before)) return@synchronized
-                for ((request, ids) in historyReads) {
+                val caller = before?.let(historyReads::get)
+                val accepted = before == null || caller != null && threadId in caller.cacheIds
+                val confirmsAccess =
+                    confirmedAccess &&
+                        (accepted || caller?.deletionOverlapIds?.contains(threadId) == true)
+                if (!accepted && !confirmsAccess) return@synchronized
+                for ((request, state) in historyReads) {
                     if (before != null && request.order >= before.order) continue
                     if (before?.detailOnly == true && !request.detailOnly) continue
-                    ids.remove(threadId)
+                    if (accepted) state.cacheIds.remove(threadId)
+                    state.deletionOverlapIds?.remove(threadId)
+                    if (
+                        confirmsAccess && request.detailOnly && request.detailThreadId == threadId
+                    ) {
+                        request.detailAccessConfirmed = true
+                    }
                 }
             }
 
@@ -813,7 +853,7 @@ internal constructor(
             baseline: CachedHistory? = null,
         ): CachedHistory? {
             // The server has confirmed access even if the disk write later fails.
-            retireHistoryReads(checkpoint.threadId)
+            retireHistoryReads(checkpoint.threadId, confirmedAccess = true)
             return writeHistory(checkpoint, confirmedAt, baseline) { true }
         }
 

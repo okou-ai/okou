@@ -16,10 +16,13 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -49,8 +52,11 @@ internal enum class FollowupState {
     val isFinalReceipt: Boolean
         get() = this == Rejected || this == Revoked
 
+    val isReceipt: Boolean
+        get() = this == Sent || isFinalReceipt
+
     val isSettled: Boolean
-        get() = this == Sent || this == Refused || isFinalReceipt
+        get() = isReceipt || this == Refused
 
     val isInFlight: Boolean
         get() = this == Checking || this == Sending
@@ -91,6 +97,16 @@ internal fun FollowupDelivery.toFollowupState(): FollowupState =
 /** A final disposition survives older queued evidence. A local refusal is not a receipt. */
 internal fun <T> T.reconcileFollowup(recorded: T?, rejected: T, revoked: T): T =
     if (this == rejected || this == revoked) this else recorded ?: this
+
+internal fun <K, E> StateFlow<Map<K, E>>.observeEntry(
+    key: K,
+    default: E,
+    history: StateFlow<ConversationUiState>? = null,
+    reconcile: (E, ConversationUiState?) -> E = { entry, _ -> entry },
+): Flow<E> {
+    val base = map { it[key] ?: default }.distinctUntilChanged()
+    return history?.let { combine(base, it, reconcile).distinctUntilChanged() } ?: base
+}
 
 internal class ChatActionContinuation(
     private val composer: ChatComposerService,

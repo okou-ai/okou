@@ -659,6 +659,7 @@
       "label": "Bagikan dengan orang",
       "noAccounts": "Tidak ada anggota yang cocok. Masukkan email lengkap untuk mengundang.",
       "owner": "Pemilik",
+      "pendingInvitation": "Undangan tertunda",
       "placeholder": "Nama atau alamat email",
       "remove": "Hapus akses {{email}}",
       "removeAccess": "Hapus akses",
@@ -837,6 +838,9 @@
       "deviceCreated": "Perangkat ditambahkan",
       "deviceDeleted": "Perangkat dihapus",
       "deviceRenamed": "Nama perangkat diubah",
+      "nodeAdded": "Node ditambahkan",
+      "nodeRemoved": "Node dihapus",
+      "nodeShared": "Node dibagikan",
       "operationCompleted": "Operasi jarak jauh selesai",
       "permissionChanged": "Izin diperbarui",
       "requestCompleted": "Permintaan konektor selesai",
@@ -854,12 +858,10 @@
       "vnc": "VNC"
     },
     "dates": {
-      "dayWithZone": "{{day}} · {{zone}}",
       "today": "Hari ini, {{date}}",
       "yesterday": "Kemarin, {{date}}"
     },
     "deletedMarker": "Dihapus",
-    "description": "Tinjau aktivitas konektor dan perangkat jarak jauh Anda.",
     "detail": {
       "access": "Akses",
       "accessAllowed": "Diizinkan",
@@ -869,9 +871,9 @@
       "authMethod": "Metode autentikasi",
       "changedFields": "Bidang yang diubah",
       "close": "Tutup detail peristiwa",
-      "connectionSubtitle": "Koneksi {{kind}}",
       "conversation": "Percakapan",
       "copyEventId": "Salin ID peristiwa",
+      "copyRequestId": "Salin ID permintaan",
       "copyRunId": "Salin ID run",
       "copySessionId": "Salin ID sesi",
       "eventId": "ID peristiwa",
@@ -885,11 +887,13 @@
       "permissions": "Izin",
       "reason": "Alasan",
       "request": "Permintaan",
+      "requestId": "ID permintaan",
       "resource": "Sumber daya",
       "run": "Run",
       "scopeNotice": "Hanya aktivitas Anda di ruang kerja ini yang ditampilkan.",
       "sessionId": "ID sesi",
-      "status": "Status"
+      "status": "Status",
+      "technicalDetails": "Detail teknis"
     },
     "eventTitles": {
       "accountAccessAllowed": "Akses akun diizinkan",
@@ -900,6 +904,8 @@
       "deviceAccessRevoked": "Akses perangkat dicabut",
       "operationBlocked": "Operasi jarak jauh diblokir",
       "operationFailed": "Operasi jarak jauh gagal",
+      "permissionGranted": "Izin diberikan",
+      "permissionsGranted": "{{total}} izin diberikan",
       "requestBlocked": "Permintaan konektor diblokir",
       "requestFailed": "Permintaan konektor gagal"
     },
@@ -915,23 +921,15 @@
       "allResults": "Semua hasil",
       "anyTime": "Kapan saja",
       "clearRunFilter": "Hapus filter run",
-      "clearSearch": "Hapus pencarian",
       "clearThreadFilter": "Hapus filter percakapan",
       "deletedResourceOption": "{{name}} (Dihapus)",
       "refresh": "Segarkan riwayat",
       "runChip": "Run {{id}}",
-      "searchAriaLabel": "Cari riwayat audit",
-      "searchPlaceholder": "Cari sumber daya, peristiwa, atau ID",
+      "showFilters": "Filter",
       "threadChip": "Percakapan {{id}}",
       "typeAriaLabel": "Jenis audit"
     },
     "inspectEventAriaLabel": "{{event}} pada {{resource}}",
-    "journey": {
-      "backgroundRun": "Run {{id}}",
-      "otherChanges": "Perubahan lainnya",
-      "recordsOnPage_one": "{{count}} catatan di halaman ini",
-      "recordsOnPage_other": "{{count}} catatan di halaman ini"
-    },
     "outcomes": {
       "denied": "Ditolak",
       "failure": "Gagal",
@@ -950,15 +948,6 @@
       "default": "default",
       "deny": "tolak"
     },
-    "scope": {
-      "currentWorkspace": "Aktivitas Anda di ruang kerja ini",
-      "inWorkspace": "Aktivitas Anda di {{workspace}}"
-    },
-    "scopeBadges": {
-      "connector": "Konektor",
-      "mixed": "Konektor + perangkat jarak jauh",
-      "remoteDevice": "Perangkat jarak jauh"
-    },
     "states": {
       "clearFilters": "Hapus filter",
       "emptyDescription": "Aktivitas konektor dan perangkat jarak jauh Anda akan muncul di sini.",
@@ -969,15 +958,9 @@
       "errorTitle": "Tidak dapat memuat aktivitas",
       "loadingFooter": "Memuat aktivitas…",
       "loadingHeader": "Aktivitas Anda",
-      "noResultsDescription": "Coba pencarian lain atau hapus filter Anda.",
       "noResultsTitle": "Tidak ada aktivitas yang cocok",
       "tryAgain": "Coba lagi",
       "viewConnectors": "Lihat konektor"
-    },
-    "summary": {
-      "permissionAllowed": "Izin diberikan",
-      "permissionDefault": "Akses default dipulihkan",
-      "permissionDenied": "Izin ditolak"
     },
     "tabs": {
       "all": "Semua aktivitas",
@@ -990,7 +973,7 @@
       "last30Days": "30 hari terakhir",
       "last7Days": "7 hari terakhir"
     },
-    "title": "Riwayat audit"
+    "title": "Riwayat aktivitas"
   },
   "auth": {
     "documentTitles": {
@@ -2042,7 +2025,6 @@
         "tabDiscover": "Temukan"
       },
       "find": "Cari konektor...",
-      "findConnections": "Cari konektor atau perangkat",
       "title": "Konektor"
     },
     "documentTitle": "Chat",
@@ -2445,7 +2427,7 @@
       "animation": "Tambahkan animasi",
       "notes": "Tambahkan catatan pembicara",
       "video": "Konversi ke video",
-      "videoPrompt": "Ubah PPTX ini menjadi video presentasi dengan narasi suara. Gunakan bahasa yang saya tentukan untuk narasi. Jika saya belum menentukannya, gunakan bahasa percakapan kita sejauh ini. Cari naskah yang sesuai di catatan pembicara dan percakapan ini. Jika ada, gunakan naskah itu untuk narasi dan sesuaikan waktu tampil setiap slide dengan narasi. Jika tidak ada, tanyakan apakah saya ingin Anda menulis naskah untuk tiap slide dan tunggu persetujuan saya atas naskah tersebut sebelum membuat video."
+      "videoPrompt": "Ubah PPTX ini menjadi video presentasi dengan narasi suara. Jangan buat subtitel kecuali saya memintanya secara khusus. Gunakan bahasa yang saya tentukan untuk narasi. Jika saya belum menentukannya, gunakan bahasa percakapan kita sejauh ini. Cari naskah yang sesuai di catatan pembicara dan percakapan ini. Jika ada, gunakan naskah itu untuk narasi dan sesuaikan waktu tampil setiap slide dengan narasi. Jika tidak ada, tanyakan apakah saya ingin Anda menulis naskah untuk tiap slide dan tunggu persetujuan saya atas naskah tersebut sebelum membuat video."
     },
     "promptDocumentTitle": "Prompt",
     "queue": {
@@ -2525,6 +2507,17 @@
         "minutesShort_other": "{{count}} menit",
         "secondsShort_one": "{{count}} detik",
         "secondsShort_other": "{{count}} detik"
+      },
+      "estimate": {
+        "credits": "{{credits}} kredit",
+        "details": "Detail tugas",
+        "duration": "Sekitar {{duration}}",
+        "elapsed": "Waktu berlalu",
+        "minutes": "{{range}} menit",
+        "takingLonger": "Kali ini isinya cukup banyak, kami sedang menyempurnakannya dengan teliti. Mohon tunggu sebentar lagi.",
+        "title": "Perkiraan tugas",
+        "totalCredits": "Perkiraan kredit",
+        "totalTime": "Perkiraan total waktu"
       },
       "expandWorkHistory": "Kembangkan riwayat kerja",
       "fastModelName": "{{model}} Fast",
@@ -2995,9 +2988,6 @@
       "open": "Buka alur kerja {{title}}"
     },
     "workspace": {
-      "allowAccessPrompt": "Izinkan akses selama 1 jam untuk menelusuri folder.",
-      "allowForOneHour": "Izinkan selama 1 jam",
-      "allowingAccess": "Mengizinkan…",
       "back": "Kembali",
       "browseFailed": "Gagal memuat folder.",
       "browseTimeout": "Waktu membaca folder habis.",
@@ -3012,6 +3002,7 @@
       "pathPlaceholder": "~/Downloads/project",
       "permissionDenied": "Izin ditolak untuk folder ini.",
       "retry": "Coba lagi",
+      "searchComputers": "Cari komputer…",
       "updateDesktopToBrowse": "Perbarui Okou Desktop untuk menelusuri folder.",
       "upOneLevel": "Folder induk"
     }
@@ -3023,6 +3014,7 @@
     "memberSettingsDescription": "Pilih akun {{connector}} yang dapat digunakan Okou di semua chat Anda.",
     "permissions": "Izin",
     "permissionsDescription": "Aturan ini berlaku untuk konektor ini di semua chat dan akun Anda.",
+    "sidebarAccounts_other": "{{count}} akun",
     "totalAccounts": "{{value}} akun"
   },
   "connectors": {
@@ -5117,8 +5109,9 @@
     "moveTitle": "Move chat",
     "moveTo": "Pindahkan ke {{name}}",
     "name": "Project name",
-    "new": "New Project",
-    "noMatches": "No projects found",
+    "new": "Proyek baru",
+    "noMatches": "Tidak ada proyek yang ditemukan",
+    "noProject": "Tanpa proyek",
     "openExistingProject": "Buka proyek",
     "openHome": "Chat baru di {{name}}",
     "options": "Options for {{name}}",
@@ -5132,7 +5125,10 @@
     "saveError": "Could not save Project",
     "saving": "Saving…",
     "search": "Search projects…",
+    "searchLocation": "Cari proyek, perangkat, atau folder",
     "selectFolder": "Pilih folder",
+    "selectNamedFolder": "Pilih “{{name}}”",
+    "selectProject": "Pilih proyek",
     "showPath": "Tampilkan jalur lengkap",
     "threadsChanged": "The threads in this Project have changed. Review the updated list and confirm again.",
     "toggle": "Show or hide chats in {{name}}",
@@ -5235,7 +5231,9 @@
     "accessScope": "Pencabutan memblokir akses baru di semua obrolan. Koneksi WebRTC yang aktif mungkin tetap terbuka.",
     "accessUntil": "hingga {{time}}",
     "agentAccess": "Izin agen",
+    "allowDuration": "Izinkan {{duration}}",
     "allowOneHour": "Izinkan selama 1 jam",
+    "allServices": "Semua layanan",
     "alwaysAllowed": "Selalu diizinkan",
     "approval": "Akses perangkat jarak jauh",
     "approvalTitle": "Izinkan akses ke {{device}}?",
@@ -5254,6 +5252,7 @@
     "empty": "Belum ada perangkat jarak jauh.",
     "fair": "Sedang",
     "fast": "Lancar",
+    "fileAccessWarning": "Perintah tetap dapat membaca dan menulis file meski akses file dinonaktifkan.",
     "find": "Cari perangkat",
     "ios": "iOS",
     "lastSeen": "Terakhir aktif {{time}}",
@@ -5263,6 +5262,7 @@
     "macAccessScope": "Di semua obrolan Anda, agen dapat menjalankan perintah, mengakses file dan jaringan, mengontrol Mac ini, serta melihat penggunaan sumber daya.",
     "manage": "Kelola perangkat",
     "managedHelp": "Izin berlaku untuk agen Anda di semua obrolan. Transfer memerlukan perintah dan file. Perintah dapat mengakses data lokal dan jaringan.",
+    "minutesLeft": "Sisa {{minutes}} mnt",
     "moreOptions": "Opsi lainnya untuk {{name}}",
     "name": "Nama perangkat",
     "noConnections": "Tidak ada koneksi",
@@ -5273,10 +5273,12 @@
     "online": "Online",
     "onlyMe": "Hanya saya",
     "policy": "Akses untuk {{device}}, {{status}}",
+    "quickAccess": "Akses agen",
     "rename": "Ganti nama",
     "renameDevice": "Ubah nama perangkat",
     "retry": "Coba lagi",
     "revocationPending": "Pencabutan tertunda. Coba lagi untuk memastikan koneksi ditutup.",
+    "revoke": "Cabut akses",
     "save": "Simpan",
     "saveFailed": "Perubahan perangkat tidak dapat disimpan.",
     "serviceCount": "{{allowed}}/{{total}} diizinkan",
@@ -5291,7 +5293,7 @@
     "shared": "Dibagikan",
     "shareDevice": "Bagikan komputer",
     "sharedWithMe": "Dibagikan kepada saya",
-    "sharingHelp": "Anggota dapat mengizinkan agen mereka menjalankan perintah, mengakses file, dan meneruskan port TCP apa pun yang dapat dijangkau komputer ini. Hanya Anda yang dapat mengelola berbagi. Anggota dapat membuka shell lokal serta melihat, mengambil alih, atau mengakhiri terminal yang ada. Pencabutan memblokir akses baru di semua obrolan. Koneksi WebRTC yang aktif mungkin tetap terbuka.",
+    "sharingHelp": "Anggota dapat melihat dan mengontrol desktop melalui VNC. Anggota dapat mengizinkan agen mereka menjalankan perintah, mengakses file, dan meneruskan port TCP apa pun yang dapat dijangkau komputer ini. Hanya Anda yang dapat mengelola berbagi. Anggota dapat membuka shell lokal serta melihat, mengambil alih, atau mengakhiri terminal yang ada. Pencabutan memblokir akses baru di semua obrolan. Koneksi WebRTC yang aktif mungkin tetap terbuka.",
     "slow": "Latensi tinggi",
     "specificMembers": "Anggota tertentu",
     "title": "Perangkat jarak jauh",
@@ -5308,6 +5310,7 @@
       "unavailable": "Sumber daya tidak tersedia",
       "upload": "↑ Unggah"
     },
+    "vnc": "VNC",
     "wholeOrganization": "Seluruh organisasi"
   },
   "runErrors": {
@@ -6203,19 +6206,18 @@
     }
   },
   "webTerminal": {
+    "choose": "Pilih terminal",
     "connecting": "Menghubungkan…",
-    "control": "Anda memegang kendali",
     "create": "Terminal baru",
     "denied": "Akses ditolak.",
     "disconnected": "Terputus. Periksa hasil sebelum mengulangi perintah.",
     "end": "Akhiri untuk semua",
-    "hint": "Pilih atau buat terminal. Shell tetap berjalan setelah Anda keluar.",
-    "leave": "Keluar",
-    "refresh": "Muat ulang",
+    "numbered": "Terminal {{number}}",
+    "options": "Opsi terminal",
     "retry": "Hubungkan lagi",
     "take": "Ambil alih",
     "title": "Terminal",
-    "unavailable": "Gagal membuka. Muat ulang atau tutup sesi yang tidak digunakan.",
+    "unavailable": "Pilih terminal lain atau akhiri sesi yang tidak digunakan.",
     "watching": "Menonton"
   },
   "workflows": {

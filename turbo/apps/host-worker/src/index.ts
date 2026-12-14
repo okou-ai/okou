@@ -48,7 +48,11 @@ import {
 } from "@okouai/api-contracts/contracts/host";
 import type { ArtifactOgTarget } from "@okouai/api-contracts/contracts/artifact-og";
 import { withArtifactOg } from "./artifact-og";
-import { standaloneSiteDocument, withSiteBanner } from "./site-banner";
+import {
+  standaloneSiteDocument,
+  usesSiteViewport,
+  withSiteBanner,
+} from "./site-banner";
 import { isSiteDownloadPath, siteDownloadResponse } from "./site-download";
 import { hostedSiteFavorite } from "./site-favorite";
 
@@ -1033,10 +1037,18 @@ async function serveLegacyHostedSite(
     response = withSiteAuthHeaders(
       await withSiteBanner(
         request,
-        await withArtifactOg(request, original, env.ARTIFACT_OG_API_ORIGIN, {
-          kind: "host",
-          id: manifest.deploymentId,
-        }),
+        // Only the inner page needs the publisher HTML and its social metadata.
+        usesSiteViewport(request, presentation)
+          ? original
+          : await withArtifactOg(
+              request,
+              original,
+              env.ARTIFACT_OG_API_ORIGIN,
+              {
+                kind: "host",
+                id: manifest.deploymentId,
+              },
+            ),
         presentation,
         env.HOSTED_SITE_AUTH_URL,
         pointer.siteId,

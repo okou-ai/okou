@@ -44,6 +44,7 @@ internal fun ImageViewerGroup(
     overlayStart: Dp? = null,
     mixedTypes: Boolean = false,
     keepNeighbors: Boolean = false,
+    lockPaging: Boolean = false,
     expandedState: MutableState<Boolean> = rememberImageViewerExpanded(),
     toolbar: @Composable (Boolean, () -> Unit) -> Unit,
     content:
@@ -89,6 +90,7 @@ internal fun ImageViewerGroup(
     fun pageKey(event: KeyEvent): Boolean =
         when {
             event.type != KeyEventType.KeyDown -> false
+            lockPaging -> false
             !activeUnavailable && zoom.zoomable.isZoomed -> false
             event.key == Key.DirectionLeft -> move(if (rtl) 1 else -1)
             event.key == Key.DirectionRight -> move(if (rtl) -1 else 1)
@@ -112,7 +114,7 @@ internal fun ImageViewerGroup(
             HorizontalPager(
                 state = pager,
                 beyondViewportPageCount = if (keepNeighbors) 1 else 0,
-                userScrollEnabled = activeUnavailable || !zoom.zoomable.isZoomed,
+                userScrollEnabled = !lockPaging && (activeUnavailable || !zoom.zoomable.isZoomed),
                 modifier =
                     modifier
                         .fillMaxSize()

@@ -1,7 +1,20 @@
+import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
+import {
+  workflows,
+  workflowUserAutomationThreads,
+} from "@okouai/db/schema/workflow";
+import { command } from "ccstate";
+import { and, eq, type SQL } from "drizzle-orm";
 import { OAuth2Client } from "google-auth-library";
 
 import { optionalEnv } from "../../lib/env";
+import { db$, writeDb$ } from "../external/db";
 import { tapError } from "../utils";
+import { workflowAutomationColumns } from "./autonomy-budget-schema.service";
+import { workflowAutomationCanFire$ } from "./workflow-automation-access.service";
+import type { AutomationRow } from "./workflow-automation-enqueue.service";
+import { ensureWorkflowUserAutomationThread$ } from "./workflow-user-automation-thread.service";
+import { automationWorkflowJoinCondition } from "./workflow-visibility";
 
 export type GooglePubSubResult =
   | {
@@ -71,3 +84,124 @@ export async function verifyGooglePubSubPush(
   signal.throwIfAborted();
   return email === expectedEmail ? { kind: "ok" } : { kind: "unauthorized" };
 }
+
+export interface RawGoogleEventAutomationRow {
+  readonly automation: AutomationRow;
+  readonly workflowName: string;
+  readonly workflowDisplayName: string | null;
+  readonly chatThreadId: string | null;
+}
+
+export function workflowAutomationThreadJoinCondition() {
+  return and(
+    eq(workflowUserAutomationThreads.orgId, workflowAutomations.orgId),
+    eq(workflowUserAutomationThreads.userId, workflowAutomations.ownerUserId),
+    eq(
+      workflowUserAutomationThreads.workflowId,
+      workflowAutomations.workflowId,
+    ),
+  );
+}
+
+export const loadGoogleEventAutomationRows$ = command(
+  async (
+    { get, set },
+    args: {
+      readonly where: SQL | undefined;
+      readonly useReadDb?: boolean;
+    },
+    signal: AbortSignal,
+  ): Promise<readonly RawGoogleEventAutomationRow[]> => {
+    const db = args.useReadDb ? get(db$) : set(writeDb$);
+    const rows = await db
+      .select({
+        automation: workflowAutomationColumns(),
+        workflowName: workflows.name,
+        workflowDisplayName: workflows.displayName,
+        chatThreadId: workflowUserAutomationThreads.chatThreadId,
+      })
+      .from(workflowAutomations)
+      .innerJoin(workflows, automationWorkflowJoinCondition())
+      .leftJoin(
+        workflowUserAutomationThreads,
+        workflowAutomationThreadJoinCondition(),
+      )
+      .where(args.where);
+    signal.throwIfAborted();
+    return rows;
+  },
+);
+
+export const resolveEventAutomationThread$ = command(
+  async (
+    { set },
+    args: {
+      readonly row: RawGoogleEventAutomationRow;
+      readonly currentTime: Date;
+      readonly checkCanFire?: boolean;
+    },
+    signal: AbortSignal,
+  ): Promise<string | null> => {
+    if (args.checkCanFire !== false) {
+      const canFire = await set(
+        workflowAutomationCanFire$,
+        { automation: args.row.automation },
+        signal,
+      );
+      signal.throwIfAborted();
+      if (!canFire) {
+        return null;
+      }
+    }
+    const chatThreadId =
+      args.row.chatThreadId ??
+      (await set(
+        ensureWorkflowUserAutomationThread$,
+        {
+          orgId: args.row.automation.orgId,
+          userId: args.row.automation.ownerUserId,
+          workflowId: args.row.automation.workflowId,
+          workflowTitle: args.row.workflowDisplayName ?? args.row.workflowName,
+          currentTime: args.currentTime,
+        },
+        signal,
+      ));
+    signal.throwIfAborted();
+    return chatThreadId;
+  },
+);
+
+export interface WatchOwnerScope {
+  readonly orgId: string;
+  readonly userId: string;
+}
+
+export const loadDistinctWatchOwners$ = command(
+  async (
+    { get, set },
+    args: {
+      readonly automationWhere: SQL | undefined;
+      readonly useReadDb?: boolean;
+      readonly loadStateOwners: () => Promise<readonly WatchOwnerScope[]>;
+    },
+    signal: AbortSignal,
+  ): Promise<readonly WatchOwnerScope[]> => {
+    const db = args.useReadDb ? get(db$) : set(writeDb$);
+    const [automationOwners, stateOwners] = await Promise.all([
+      db
+        .selectDistinct({
+          orgId: workflowAutomations.orgId,
+          userId: workflowAutomations.ownerUserId,
+        })
+        .from(workflowAutomations)
+        .where(args.automationWhere),
+      args.loadStateOwners(),
+    ]);
+    signal.throwIfAborted();
+    const owners = new Map<string, WatchOwnerScope>();
+    for (const owner of [...automationOwners, ...stateOwners]) {
+      owners.set(`${owner.orgId}\n${owner.userId}`, owner);
+    }
+    return [...owners.values()];
+  },
+);

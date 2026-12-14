@@ -1,4 +1,11 @@
-import type { DesktopSignals } from "../remote-desktop.ts";
+import {
+  createTerminalSignals,
+  type TerminalSignals,
+} from "../remote-terminal.ts";
+import {
+  createDesktopSignals,
+  type DesktopSignals,
+} from "../remote-desktop.ts";
 import type { ChatThreadWorkflowAutomation } from "@okouai/api-contracts/contracts/workflows";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../external/feature-switch.ts";
@@ -252,10 +259,9 @@ export type ThreadSidebarArtifactSource =
 
 export type ThreadSidebarTarget =
   | {
-      readonly type: "desktop";
+      readonly type: "terminal" | "desktop";
       readonly connectionId: string;
       readonly name: string;
-      readonly signals: DesktopSignals;
     }
   | { readonly type: "artifacts" }
   | { readonly type: "artifact"; readonly source: ThreadSidebarArtifactSource }
@@ -266,7 +272,8 @@ export type ThreadSidebarTarget =
       readonly fromMailBatch?: MailDraftBatchDescriptor;
     }
   | { readonly type: "email-batch"; readonly signals: MailDraftBatchSignals }
-  | { readonly type: "connections" }
+  | { readonly type: "connectors" }
+  | { readonly type: "remote-access" }
   | { readonly type: "browser" }
   | { readonly type: "automations" };
 
@@ -285,6 +292,8 @@ interface ThreadAutomationEditor {
 }
 
 export interface ThreadSidebarSignals {
+  readonly terminal: TerminalSignals;
+  readonly desktop: DesktopSignals;
   readonly readArtifactOwner$: Command<AbortSignal | undefined, []>;
   readonly artifactDetails: ReturnType<typeof createMessageArtifactDetails>;
   readonly target$: Computed<ThreadSidebarTarget | null>;
@@ -683,6 +692,8 @@ export function createThreadSidebarSignals(
 
   return {
     ...targets,
+    terminal: createTerminalSignals(),
+    desktop: createDesktopSignals(),
     artifactDetails,
     open$,
     openCatalogArtifact$,

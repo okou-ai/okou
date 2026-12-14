@@ -1,8 +1,6 @@
 import { readImageModelContext } from "@okouai/api-contracts/contracts/image-model-context";
 import { isImageModelId } from "@okouai/api-contracts/contracts/image-models";
 import { isImageModelRestrictedForPlan } from "@okouai/api-contracts/contracts/image-model-price-tiers";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   DEFAULT_IMAGE_MODEL,
   type ImageModel,
@@ -52,7 +50,7 @@ export function createRuntimePrompt(
     readonly disabledPaidTools$: Computed<Promise<readonly string[]>>;
     readonly framework$: Computed<Promise<LaunchFramework>>;
   },
-  workspace: Pick<AgentRunContextSignals, "plan$" | "featureSwitches$">,
+  workspace: Pick<AgentRunContextSignals, "plan$">,
   pickedEvent$: Computed<Promise<PickedThreadInputEvent | null>>,
 ): Computed<
   Promise<{
@@ -69,14 +67,7 @@ export function createRuntimePrompt(
     ) {
       return undefined;
     }
-    const model = readImageModelContext(event.userMessage);
-    return model &&
-      isFeatureEnabled(
-        FeatureSwitchKey.ComposerImageModelPicker,
-        await get(workspace.featureSwitches$),
-      )
-      ? model
-      : undefined;
+    return readImageModelContext(event.userMessage);
   });
   return computed(async (get) => {
     const [disabledPaidTools, framework] = await Promise.all([

@@ -417,3 +417,44 @@ export const updateRemoteDeviceAccess$ = command(
     set(invalidateRemoteDeviceDirectory$);
   },
 );
+
+type AccessPane =
+  "actions" | "services" | "device" | RemoteServiceChange["service"];
+export function createFolderAccess() {
+  const pane$ = state<AccessPane>("actions");
+  const clock$ = state(0);
+  return {
+    pane$: computed((get) => {
+      return get(pane$);
+    }),
+    time$: computed((get) => {
+      get(composerRemoteDeviceClock$);
+      get(clock$);
+      return now();
+    }),
+    show$: command(({ set }, pane: AccessPane) => {
+      set(pane$, pane);
+    }),
+    mount$: onRef(
+      command(({ set }, _element: HTMLElement, signal: AbortSignal) => {
+        setLoop(
+          () => {
+            set(clock$, now());
+            return false;
+          },
+          30_000,
+          signal,
+          { testIntervalMs: 30_000 },
+        );
+        signal.addEventListener(
+          "abort",
+          () => {
+            set(pane$, "actions");
+            set(clock$, 0);
+          },
+          { once: true },
+        );
+      }),
+    ),
+  };
+}

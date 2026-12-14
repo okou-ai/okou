@@ -659,6 +659,7 @@
       "label": "分享給指定使用者",
       "noAccounts": "找不到符合的工作區成員。請輸入完整電子郵件地址邀請。",
       "owner": "擁有者",
+      "pendingInvitation": "待領取邀請",
       "placeholder": "姓名或電子郵件地址",
       "remove": "移除 {{email}} 的存取權限",
       "removeAccess": "移除權限",
@@ -837,6 +838,9 @@
       "deviceCreated": "已新增裝置",
       "deviceDeleted": "已刪除裝置",
       "deviceRenamed": "已重新命名裝置",
+      "nodeAdded": "已新增節點",
+      "nodeRemoved": "已刪除節點",
+      "nodeShared": "已分享節點",
       "operationCompleted": "遠端操作已完成",
       "permissionChanged": "已更新操作權限",
       "requestCompleted": "連接器請求已完成",
@@ -854,12 +858,10 @@
       "vnc": "VNC"
     },
     "dates": {
-      "dayWithZone": "{{day}} · {{zone}}",
       "today": "今天，{{date}}",
       "yesterday": "昨天，{{date}}"
     },
     "deletedMarker": "已刪除",
-    "description": "檢視你的連接器與遠端裝置活動。",
     "detail": {
       "access": "存取狀態",
       "accessAllowed": "已允許",
@@ -869,9 +871,9 @@
       "authMethod": "驗證方式",
       "changedFields": "變更欄位",
       "close": "關閉事件詳情",
-      "connectionSubtitle": "{{kind}} 連線",
       "conversation": "對話",
       "copyEventId": "複製事件 ID",
+      "copyRequestId": "複製請求 ID",
       "copyRunId": "複製 Run ID",
       "copySessionId": "複製工作階段 ID",
       "eventId": "事件 ID",
@@ -885,11 +887,13 @@
       "permissions": "權限變更",
       "reason": "原因",
       "request": "請求",
+      "requestId": "請求 ID",
       "resource": "資源",
       "run": "Run",
       "scopeNotice": "僅顯示你在目前工作區中的活動。",
       "sessionId": "工作階段 ID",
-      "status": "狀態碼"
+      "status": "狀態碼",
+      "technicalDetails": "技術詳情"
     },
     "eventTitles": {
       "accountAccessAllowed": "已允許帳號存取",
@@ -900,6 +904,8 @@
       "deviceAccessRevoked": "已撤銷裝置存取",
       "operationBlocked": "遠端操作遭拒",
       "operationFailed": "遠端操作失敗",
+      "permissionGranted": "已授予權限",
+      "permissionsGranted": "已授予 {{total}} 項權限",
       "requestBlocked": "連接器請求遭拒",
       "requestFailed": "連接器請求失敗"
     },
@@ -915,23 +921,15 @@
       "allResults": "全部結果",
       "anyTime": "全部時間",
       "clearRunFilter": "清除 Run 篩選",
-      "clearSearch": "清除搜尋",
       "clearThreadFilter": "清除對話篩選",
       "deletedResourceOption": "{{name}}（已刪除）",
       "refresh": "重新整理紀錄",
       "runChip": "Run {{id}}",
-      "searchAriaLabel": "搜尋稽核紀錄",
-      "searchPlaceholder": "搜尋資源、事件或 ID",
+      "showFilters": "篩選",
       "threadChip": "對話 {{id}}",
       "typeAriaLabel": "稽核類型"
     },
     "inspectEventAriaLabel": "{{resource}} 上的{{event}}",
-    "journey": {
-      "backgroundRun": "Run {{id}}",
-      "otherChanges": "其他變更",
-      "recordsOnPage_one": "本頁 {{count}} 筆記錄",
-      "recordsOnPage_other": "本頁 {{count}} 筆記錄"
-    },
     "outcomes": {
       "denied": "已拒絕",
       "failure": "失敗",
@@ -950,15 +948,6 @@
       "default": "預設",
       "deny": "拒絕"
     },
-    "scope": {
-      "currentWorkspace": "你在目前工作區的活動",
-      "inWorkspace": "你在 {{workspace}} 的活動"
-    },
-    "scopeBadges": {
-      "connector": "連接器",
-      "mixed": "連接器 + 遠端裝置",
-      "remoteDevice": "遠端裝置"
-    },
     "states": {
       "clearFilters": "清除篩選",
       "emptyDescription": "你的連接器與遠端裝置活動將顯示於此。",
@@ -969,15 +958,9 @@
       "errorTitle": "無法載入活動",
       "loadingFooter": "正在載入活動…",
       "loadingHeader": "你的活動",
-      "noResultsDescription": "請嘗試其他搜尋字詞或清除篩選條件。",
       "noResultsTitle": "沒有符合的活動",
       "tryAgain": "重試",
       "viewConnectors": "檢視連接器"
-    },
-    "summary": {
-      "permissionAllowed": "權限已允許",
-      "permissionDefault": "已恢復預設權限",
-      "permissionDenied": "權限已拒絕"
     },
     "tabs": {
       "all": "全部活動",
@@ -990,7 +973,7 @@
       "last30Days": "過去 30 天",
       "last7Days": "過去 7 天"
     },
-    "title": "稽核紀錄"
+    "title": "活動紀錄"
   },
   "auth": {
     "documentTitles": {
@@ -2042,7 +2025,6 @@
         "tabDiscover": "發現"
       },
       "find": "查詢連接器…",
-      "findConnections": "搜尋連接器或裝置",
       "title": "連接器"
     },
     "documentTitle": "聊天",
@@ -2445,7 +2427,7 @@
       "animation": "新增動畫",
       "notes": "新增演講者備忘稿",
       "video": "轉成影片",
-      "videoPrompt": "請將這份 PPTX 製作成有旁白解說的簡報影片。請用我指定的語言解說，若未指定，請沿用目前的對話語言。先查看 PPTX 的演講者備忘稿和對話中提供的講稿。若有合適的講稿，請用它作為旁白，讓解說與每頁畫面同步。若沒有，請先問我是否要撰寫逐頁講稿，等我確認講稿後再製作影片。"
+      "videoPrompt": "請將這份 PPTX 製作成有旁白解說的簡報影片。除非我明確要求，否則請不要產生字幕。請用我指定的語言解說，若未指定，請沿用目前的對話語言。先查看 PPTX 的演講者備忘稿和對話中提供的講稿。若有合適的講稿，請用它作為旁白，讓解說與每頁畫面同步。若沒有，請先問我是否要撰寫逐頁講稿，等我確認講稿後再製作影片。"
     },
     "promptDocumentTitle": "提示詞",
     "queue": {
@@ -2525,6 +2507,17 @@
         "minutesShort_other": "{{count}} 分鐘",
         "secondsShort_one": "{{count}} 秒",
         "secondsShort_other": "{{count}} 秒"
+      },
+      "estimate": {
+        "credits": "{{credits}} 積分",
+        "details": "任務詳情",
+        "duration": "預計 {{duration}}",
+        "elapsed": "已用時間",
+        "minutes": "{{range}} 分鐘",
+        "takingLonger": "這次內容比較多，正在認真打磨，請再稍等一下",
+        "title": "任務預估",
+        "totalCredits": "預計積分",
+        "totalTime": "預計總耗時"
       },
       "expandWorkHistory": "展開工作記錄",
       "fastModelName": "{{model}}快速模式",
@@ -2995,9 +2988,6 @@
       "open": "開啟工作流 {{title}}"
     },
     "workspace": {
-      "allowAccessPrompt": "核准 1 小時裝置存取權限即可瀏覽資料夾。",
-      "allowForOneHour": "允許 1 小時",
-      "allowingAccess": "核准中…",
       "back": "返回",
       "browseFailed": "無法載入資料夾。",
       "browseTimeout": "讀取資料夾逾時。",
@@ -3012,6 +3002,7 @@
       "pathPlaceholder": "~/Downloads/project",
       "permissionDenied": "沒有權限存取此資料夾。",
       "retry": "重試",
+      "searchComputers": "搜尋電腦…",
       "updateDesktopToBrowse": "請更新 Okou Desktop 以瀏覽資料夾。",
       "upOneLevel": "上一層資料夾"
     }
@@ -3023,6 +3014,7 @@
     "memberSettingsDescription": "選擇 Okou 可在你的所有聊天中使用的 {{connector}} 帳號。",
     "permissions": "權限",
     "permissionsDescription": "這些規則適用於你所有聊天和帳號中的此連接器。",
+    "sidebarAccounts_other": "{{count}} 個帳號",
     "totalAccounts": "{{value}} 個帳號"
   },
   "connectors": {
@@ -5117,8 +5109,9 @@
     "moveTitle": "移动聊天",
     "moveTo": "移至 {{name}}",
     "name": "Project 名称",
-    "new": "新建 Project",
-    "noMatches": "No projects found",
+    "new": "新增專案",
+    "noMatches": "找不到相符的專案",
+    "noProject": "不關聯專案",
     "openExistingProject": "開啟專案",
     "openHome": "在 {{name}} 中新增聊天",
     "options": "Options for {{name}}",
@@ -5132,7 +5125,10 @@
     "saveError": "无法保存 Project",
     "saving": "正在保存…",
     "search": "Search projects…",
+    "searchLocation": "搜尋專案、裝置或資料夾",
     "selectFolder": "選擇資料夾",
+    "selectNamedFolder": "選擇「{{name}}」",
+    "selectProject": "選擇專案",
     "showPath": "顯示完整路徑",
     "threadsChanged": "此 Project 中的聊天已發生變化，請檢查更新後的清單並再次確認。",
     "toggle": "Show or hide chats in {{name}}",
@@ -5235,7 +5231,9 @@
     "accessScope": "撤銷後，所有聊天都無法建立新連線。現有 WebRTC 直連可能持續。",
     "accessUntil": "至 {{time}}",
     "agentAccess": "Agent 存取權限",
+    "allowDuration": "允許 {{duration}}",
     "allowOneHour": "允許 1 小時",
+    "allServices": "所有服務",
     "alwaysAllowed": "一律允許",
     "approval": "遠端裝置存取",
     "approvalTitle": "允許存取 {{device}} 嗎？",
@@ -5254,6 +5252,7 @@
     "empty": "目前沒有遠端裝置。",
     "fair": "普通",
     "fast": "順暢",
+    "fileAccessWarning": "即使關閉檔案存取，執行指令仍可讀寫檔案。",
     "find": "搜尋裝置",
     "ios": "iOS",
     "lastSeen": "上次上線 {{time}}",
@@ -5263,6 +5262,7 @@
     "macAccessScope": "授權適用於你的所有聊天。Agent 可以執行指令、存取檔案和網路、控制這部 Mac 並查看資源用量。",
     "manage": "管理裝置",
     "managedHelp": "授權僅適用於你在各個對話中的 Agent。檔案傳輸需要同時允許命令和檔案。命令本身也能存取本機資料和網路。",
+    "minutesLeft": "剩餘 {{minutes}} 分鐘",
     "moreOptions": "{{name}} 的更多選項",
     "name": "裝置名稱",
     "noConnections": "沒有連線",
@@ -5273,10 +5273,12 @@
     "online": "在線",
     "onlyMe": "僅自己",
     "policy": "{{device}} 的存取權限，{{status}}",
+    "quickAccess": "Agent 存取權",
     "rename": "重新命名",
     "renameDevice": "重新命名裝置",
     "retry": "重試",
     "revocationPending": "撤銷待確認。請重試以確認連線已中斷。",
+    "revoke": "撤銷存取權",
     "save": "儲存",
     "saveFailed": "無法儲存裝置變更。",
     "serviceCount": "已允許 {{allowed}}/{{total}}",
@@ -5291,7 +5293,7 @@
     "shared": "已分享",
     "shareDevice": "分享電腦",
     "sharedWithMe": "分享給我的",
-    "sharingHelp": "成員可自行授權自己的 Agent 在這台電腦上執行命令、存取檔案及轉送這台電腦可連線的任意 TCP 連接埠。只有你能管理分享。 成員可開啟本機 Shell，查看、接管或結束現有終端機。 撤銷後，所有聊天都無法建立新連線。現有 WebRTC 直連可能持續。",
+    "sharingHelp": "成員可透過 VNC 查看並控制桌面。成員可自行授權自己的 Agent 在這台電腦上執行命令、存取檔案及轉送這台電腦可連線的任意 TCP 連接埠。只有你能管理分享。 成員可開啟本機 Shell，查看、接管或結束現有終端機。 撤銷後，所有聊天都無法建立新連線。現有 WebRTC 直連可能持續。",
     "slow": "延遲高",
     "specificMembers": "指定成員",
     "title": "遠端裝置",
@@ -5308,6 +5310,7 @@
       "unavailable": "暫時無法取得資源資訊",
       "upload": "↑ 上傳"
     },
+    "vnc": "VNC",
     "wholeOrganization": "整個組織"
   },
   "runErrors": {
@@ -6203,19 +6206,18 @@
     }
   },
   "webTerminal": {
+    "choose": "選擇終端機",
     "connecting": "連線中…",
-    "control": "你正在控制",
     "create": "新增終端機",
     "denied": "拒絕存取。",
     "disconnected": "已中斷。請先重新連線確認結果，再決定是否重複指令。",
     "end": "為所有人結束",
-    "hint": "請選擇或新增終端機。離開後 Shell 仍會執行。",
-    "leave": "離開",
-    "refresh": "重新整理",
+    "numbered": "終端機 {{number}}",
+    "options": "終端機選項",
     "retry": "重新連線",
     "take": "接管",
     "title": "終端機",
-    "unavailable": "無法開啟終端機，請重新整理或結束閒置工作階段。",
+    "unavailable": "無法開啟此終端機。請選擇其他終端機或結束閒置工作階段。",
     "watching": "正在觀看"
   },
   "workflows": {

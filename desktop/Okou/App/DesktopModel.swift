@@ -315,6 +315,7 @@ final class DesktopModel: ObservableObject {
     await drainTask?.value
     await host.stop()
   }
+  func waitForUpdateWindow() async -> Bool { await host.waitForUpdateWindow() }
   func stopForUpdate() async { await host.stop() }
   func downloadLatest() {
     let route = ApiRoutes.desktopProductDmgDownload(

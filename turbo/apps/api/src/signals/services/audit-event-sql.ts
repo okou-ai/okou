@@ -118,7 +118,11 @@ export function auditEventSql(
     );
   }
   if (
+    args.action === "connection.node_added" ||
+    args.action === "connection.node_removed" ||
+    args.action === "connection.node_shared" ||
     args.action === "account.connected" ||
+    args.action === "account.default_changed" ||
     args.action === "account.disconnected"
   ) {
     return append.mapWith(nullableDriverValueDecoder(pgTextDecoder));
@@ -191,8 +195,9 @@ export function remoteConnectionAuditSql(
   },
   kind: "ssh" | "vnc" | "desktop" | "ios",
   action: AuditAction | SQLWrapper,
+  when?: SQLWrapper,
 ) {
-  return auditEventSql({
+  const event = auditEventSql({
     orgId: table.orgId,
     userId: table.userId,
     type: "remote_device",
@@ -206,4 +211,9 @@ export function remoteConnectionAuditSql(
       credentialId: table.credentialId,
     }),
   });
+  return when
+    ? sql`CASE WHEN ${when} THEN ${event} END`.mapWith(
+        nullableDriverValueDecoder(pgTextDecoder),
+      )
+    : event;
 }

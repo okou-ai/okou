@@ -255,22 +255,19 @@ export async function postTaskInvoicePaid(
   getApiTestMocks().stripe.customers.retrieve.mockResolvedValue(
     stripeCustomer(customer, args.orgId),
   );
-  mockEnv("ATOM_GRANT_PRICE", "price_task_grant");
+  mockEnv("OKOU_PRICE_CREDIT_SINGLE", "price_task_grant");
   const operationId = args.operationId ?? randomUUID();
+  const rewardKey =
+    args.rewardKey ??
+    `checkin:${args.userId}:${new Date(start * 1000).toISOString().slice(0, 10)}`;
   const metadata = {
-    type: "atom_grant",
-    purpose: "atom_grant",
-    issuedBy: "marketing",
-    operationId,
-    grantType: orgReward ? "credits" : "usage_pack_credits",
-    source: orgReward ? "atom_workspace_reward" : "atom_usage_pack_credits",
+    type: "credit_purchase",
     orgId: args.orgId,
-    userId: args.userId,
-    creditsAmount: String(args.credits ?? 100),
+    ...(orgReward ? {} : { userId: args.userId }),
     creditsExpiresAt: new Date(end * 1000).toISOString(),
-    taskRewardKey:
-      args.rewardKey ??
-      `checkin:${args.userId}:${new Date(start * 1000).toISOString().slice(0, 10)}`,
+    taskKey: rewardKey.split(":")[0],
+    taskInstance: rewardKey,
+    taskCompletionKey: rewardKey,
     ...(args.sourceEventId ? { taskSourceEventId: args.sourceEventId } : {}),
   };
   await postStripeEvent(signal, {
@@ -282,6 +279,8 @@ export async function postTaskInvoicePaid(
         status: "paid",
         subtotal: 0,
         amount_paid: 0,
+        total: 0,
+        amount_due: 0,
         metadata,
         parent: null,
         lines: {
@@ -293,7 +292,7 @@ export async function postTaskInvoicePaid(
                 id: "price_task_grant",
                 product: { id: "prod_task_grant", metadata: {} },
               },
-              quantity: 1,
+              quantity: args.credits ?? 100,
               amount: 0,
               metadata,
               period: { start, end },

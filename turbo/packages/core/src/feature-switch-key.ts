@@ -7,7 +7,7 @@ export enum FeatureSwitchKey {
   ChannelAppDownloads = "channelAppDownloads",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
   ComposerPlaceholder = "composerPlaceholder",
-  ComposerImageModelPicker = "composerImageModelPicker",
+  ComposerProjectPicker = "composerProjectPicker",
   ComposerTrayCategories = "composerTrayCategories",
   PhoneUse = "_phoneUse",
   ChatConnectionsSidebar = "chatConnectionsSidebar",
@@ -39,6 +39,7 @@ export enum FeatureSwitchKey {
   WechatIntegration = "wechatIntegration",
   WhatsappIntegration = "whatsappIntegration",
   GeminiAntigravity = "_geminiAntigravity",
+  EphemeralSubscriptionUsage = "_ephemeralSubscriptionUsage",
   SubscriptionLinkingEntry = "subscriptionLinkingEntry",
   SlashActions = "slashActions",
   ChatReplyNameLine = "chatReplyNameLine",
@@ -46,4 +47,5 @@ export enum FeatureSwitchKey {
   ToolsSettingsCards = "toolsSettingsCards",
   UsageSubscriptionTokens = "usageSubscriptionTokens",
   WebTerminal = "webTerminal",
+  RunEstimate = "runEstimate",
 }

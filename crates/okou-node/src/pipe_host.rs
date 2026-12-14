@@ -108,11 +108,12 @@ pub fn parse_pipe_wake_payload(data: &serde_json::Value) -> Result<PipeWakeReque
         pairs.append_pair("exp", &raw.exp.to_string());
         pairs.append_pair("sig", &raw.host_sig);
     }
-    let managed = (17..=127).contains(&raw.port);
+    let direct_link = crate::node::policy::managed_link(&raw.sub, raw.port);
+    let managed = direct_link.is_some();
     Ok(PipeWakeRequest {
         pipe_id: raw.pipe_id,
         host_url: url.to_string(),
-        direct_link: managed.then(|| format!("relay:{}:{}", raw.sub, raw.port)),
+        direct_link,
         exp: raw.exp,
         managed: managed || raw.port == DELEGATED_PORT,
         delegated: raw.port == DELEGATED_PORT,

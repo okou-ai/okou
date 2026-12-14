@@ -668,7 +668,12 @@ export const enrollNodeComputerUseHost$ = command(
           },
         })
         .returning({
-          auditEventId: desktopRegistrationAudit(),
+          auditEventId: remoteConnectionAuditSql(
+            computerUseHosts,
+            "desktop",
+            "connection.node_added",
+            sql`${computerUseHosts.id} = ${candidateHostId}::uuid`,
+          ).as("audit_event_id"),
           id: computerUseHosts.id,
           orgId: computerUseHosts.orgId,
           userId: computerUseHosts.userId,
@@ -857,7 +862,8 @@ export const revokeNodeComputerUseHost$ = command(
         auditEventId: remoteConnectionAuditSql(
           computerUseHosts,
           "desktop",
-          "connection.deleted",
+          "connection.node_removed",
+          sql`${computerUseHosts.sessionId} LIKE ${NODE_HOST_SESSION_PREFIX + "%"}`,
         ).as("audit_event_id"),
         id: computerUseHosts.id,
         userId: computerUseHosts.userId,
@@ -1108,11 +1114,8 @@ export const resolveBrowserNodeAccess$ = command(
         readonly ownerSession: boolean;
         readonly webRtc: boolean;
         readonly localPort: number | null;
-        readonly maxTtlSeconds?: number;
-        readonly accessDeadline?: number;
       }
     | { readonly status: "not_found" }
-    | { readonly status: "device_access_required" }
     | { readonly status: "host_offline" }
     | { readonly status: "host_unsupported" }
   > => {
@@ -1159,49 +1162,25 @@ export const resolveBrowserNodeAccess$ = command(
     if (!supportsBrowserService(host, params)) {
       return { status: "host_unsupported" };
     }
-    // Terminal is a dedicated member action. Never extend this exception to
-    // general browser services, even when they use the same permission.
     if (
-      params.terminal &&
       host.userId !== params.userId &&
       !(await verifyClerkComputerUseMembership(params, signal))
     ) {
       return { status: "not_found" };
     }
-    const ownerSession =
-      params.terminal === true ||
-      (host.userId === params.userId &&
-        (!hostTransport(host).managed ||
-          host.supportedCapabilities.includes(NODE_RESOURCES_CAPABILITY)));
-    const device = ownerSession
-      ? { accessExpiresAt: null }
-      : await set(serviceDeadline$, params, host.connectionGeneration, signal);
     signal.throwIfAborted();
-    if (!device) {
-      return { status: "device_access_required" };
-    }
-    if (device.accessExpiresAt !== null) {
-      const remainingSeconds = Math.floor(
-        (device.accessExpiresAt.getTime() - nowDate().getTime()) / 1000,
-      );
-      if (remainingSeconds <= 0) {
-        return { status: "device_access_required" };
-      }
-      return {
-        status: "allowed",
-        hostId: host.id,
-        connectionGeneration: host.connectionGeneration,
-        ...hostTransport(host),
-        ownerSession,
-        accessDeadline: Math.floor(device.accessExpiresAt.getTime() / 1000),
-        maxTtlSeconds: remainingSeconds,
-      };
-    }
+    const transport = hostTransport(host);
+    // Older managed nodes reject the user-session mask. This only affects
+    // wire encoding, never whether an interactive request needs an agent grant.
+    const ownerSession =
+      !transport.managed ||
+      host.supportedCapabilities.includes(NODE_RESOURCES_CAPABILITY) ||
+      params.terminal === true;
     return {
       status: "allowed",
       hostId: host.id,
       connectionGeneration: host.connectionGeneration,
-      ...hostTransport(host),
+      ...transport,
       ownerSession,
     };
   },

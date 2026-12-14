@@ -559,6 +559,7 @@ internal fun ArtifactFilter.label(): Int =
 internal fun ArtifactKind.label(): Int =
     when (this) {
         ArtifactKind.File -> R.string.artifact_file
+        ArtifactKind.Pdf -> R.string.artifact_pdf
         ArtifactKind.Website -> R.string.artifact_site
         ArtifactKind.Image -> R.string.artifact_image
         ArtifactKind.Presentation -> R.string.artifact_presentation
@@ -570,7 +571,8 @@ internal fun ArtifactKind.label(): Int =
 
 internal fun ArtifactKind.icon(): Int =
     when (this) {
-        ArtifactKind.File -> R.drawable.ic_description
+        ArtifactKind.File,
+        ArtifactKind.Pdf -> R.drawable.ic_description
         ArtifactKind.Website -> R.drawable.ic_language
         ArtifactKind.Image -> R.drawable.ic_image
         ArtifactKind.Presentation -> R.drawable.ic_slideshow

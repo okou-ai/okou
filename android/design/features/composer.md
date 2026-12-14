@@ -480,6 +480,11 @@ Locally selected videos show an extracted frame in a 40dp leading thumbnail
 with 8dp corners in the existing file card. Use a video type icon if decoding
 fails or the local file is unavailable. Keep status, remove, upload progress
 and the existing explicit system playback action unchanged.
+Locally staged PDFs keep the file card with a document icon and `PDF` type
+label and open the full-screen native [PDF viewer](artifacts-and-sharing.md#pdf-viewer)
+directly from the staged file (with Save and Share actions and return focus or
+keyboard restoration on dismiss). Restored server-only draft PDFs open through
+the uploaded artifact PDF preview.
 Other cards show file type, name and size and open appropriate preview or
 system video playback.
 

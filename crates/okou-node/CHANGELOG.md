@@ -1,5 +1,37 @@
 # Changelog
 
+## [1.17.1](https://github.com/okou-ai/okou/compare/okou-node-v1.17.0...okou-node-v1.17.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* separate shared device web access from agent permissions ([#56184](https://github.com/okou-ai/okou/issues/56184)) ([593e68e](https://github.com/okou-ai/okou/commit/593e68e3dbe47f6705cbb4c5cdbfc18346cb275e))
+
+## [1.17.0](https://github.com/okou-ai/okou/compare/okou-node-v1.16.0...okou-node-v1.17.0) (2026-12-14)
+
+
+### Features
+
+* **okou-node:** verify updates and switch service workers without dropping active streams ([#56171](https://github.com/okou-ai/okou/issues/56171)) ([1c87356](https://github.com/okou-ai/okou/commit/1c873569ac0354c5ae2de14c813645a0c338205b))
+
+
+### Refactoring
+
+* **okou-node:** unify process group lifecycle across exec, shell, and terminal ([#56142](https://github.com/okou-ai/okou/issues/56142)) ([1fb0ef5](https://github.com/okou-ai/okou/commit/1fb0ef5a2e85b8797c63166e6c62cbae5e9e1434))
+
+## [1.16.0](https://github.com/okou-ai/okou/compare/okou-node-v1.15.1...okou-node-v1.16.0) (2026-12-14)
+
+
+### Features
+
+* open remote terminals and desktops in sidebars ([#56152](https://github.com/okou-ai/okou/issues/56152)) ([aff001a](https://github.com/okou-ai/okou/commit/aff001a376087cd7da56138b48c3c5e56d5ec00a))
+
+
+### Refactoring
+
+* **okou-node:** centralize yamux client driver and pipe wake dispatch ([#56140](https://github.com/okou-ai/okou/issues/56140)) ([607dfd8](https://github.com/okou-ai/okou/commit/607dfd817557349d298713596267e233dd3e4f57))
+* **okou-node:** replace hand-written http/1.1 parser with hyper ([#56145](https://github.com/okou-ai/okou/issues/56145)) ([bb9dcb6](https://github.com/okou-ai/okou/commit/bb9dcb6f7653be935aeffca73f0ea14c9d43d087))
+
 ## [1.15.1](https://github.com/okou-ai/okou/compare/okou-node-v1.15.0...okou-node-v1.15.1) (2026-12-13)
 
 

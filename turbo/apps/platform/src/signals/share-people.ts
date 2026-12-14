@@ -1,9 +1,10 @@
-import { command, computed, state, type Computed } from "ccstate";
+import { command, computed, state, type Computed, type State } from "ccstate";
 import type {
   ArtifactShareAccount,
   ArtifactShareRole,
   ArtifactVisibilityValue,
   ArtifactUserShareEntry,
+  ArtifactEmailInvitation,
 } from "@okouai/api-contracts/contracts/artifact-access";
 import { artifactAccessContract } from "@okouai/api-contracts/client/artifact-access";
 import { artifactShareEmailSchema } from "@okouai/api-contracts/validators/artifact-access";
@@ -29,8 +30,12 @@ export interface SharePeopleResource {
 }
 
 export type ShareRecipientInput = (
-  { readonly userId: string } | { readonly email: string }
+  | { readonly userId: string }
+  | { readonly email: string }
+  | { readonly invitationId: string }
 ) & { readonly role?: ArtifactShareRole };
+export type ShareRecipientKey = string | { readonly invitationId: string };
+type SharePerson = ArtifactUserShareEntry | ArtifactEmailInvitation;
 
 function createPeopleSearch(
   resource$: Computed<Promise<SharePeopleResource | null>>,
@@ -109,7 +114,7 @@ function createPeopleList(
     | ((
         client: ApiClientFactory,
         resource: SharePeopleResource,
-      ) => Promise<ArtifactUserShareEntry[]>)
+      ) => Promise<SharePerson[]>)
     | null
   >(null);
   const shares$ = computed(async (get) => {
@@ -139,11 +144,108 @@ function createPeopleList(
           [200],
           signal,
         );
-        return response.body.shares;
+        // New App -> old API during deployment/rollback. Remove with #55732
+        // once no serving or retained rollback API omits invitations.
+        return [...response.body.shares, ...(response.body.invitations ?? [])];
       };
     });
   });
   return { shares$, reload$, open$ };
+}
+
+function createRoleChange(
+  resource$: Computed<Promise<SharePeopleResource | null>>,
+  reload$: State<number>,
+) {
+  return command(
+    async (
+      { get, set },
+      recipient: (
+        { readonly userId: string } | { readonly invitationId: string }
+      ) & { readonly role: ArtifactShareRole },
+      signal: AbortSignal,
+    ) => {
+      const resource = await get(resource$);
+      signal.throwIfAborted();
+      if (!resource) {
+        return;
+      }
+      const client = get(apiClient$)(artifactAccessContract);
+      await accept(
+        "invitationId" in recipient
+          ? client.updateInvitationRole({
+              params: {
+                artifactId: resource.artifactId,
+                invitationId: recipient.invitationId,
+              },
+              body: { role: recipient.role },
+              fetchOptions: { signal },
+            })
+          : client.updateShareRole({
+              params: {
+                artifactId: resource.artifactId,
+                userId: recipient.userId,
+              },
+              body: { role: recipient.role },
+              fetchOptions: { signal },
+            }),
+        [200],
+        signal,
+      );
+      signal.throwIfAborted();
+      set(reload$, (version) => {
+        return version + 1;
+      });
+    },
+  );
+}
+
+function createPeopleRemoval(
+  resource$: Computed<Promise<SharePeopleResource | null>>,
+  reload$: State<number>,
+) {
+  return throttleCommand(
+    command(
+      async (
+        { get, set },
+        recipient: ShareRecipientKey,
+        signal: AbortSignal,
+      ) => {
+        const resource = await get(resource$);
+        signal.throwIfAborted();
+        if (!resource) {
+          return;
+        }
+        const client = get(apiClient$)(artifactAccessContract);
+        await accept(
+          typeof recipient === "string"
+            ? client.removeShare({
+                params: { artifactId: resource.artifactId, userId: recipient },
+                fetchOptions: { signal },
+              })
+            : client.removeInvitation({
+                params: {
+                  artifactId: resource.artifactId,
+                  invitationId: recipient.invitationId,
+                },
+                fetchOptions: { signal },
+              }),
+          [200],
+          signal,
+        );
+        signal.throwIfAborted();
+        set(reload$, (value) => {
+          return value + 1;
+        });
+        toast.success(
+          i18n.t(($) => {
+            return $.artifacts.people.removed;
+          }),
+        );
+      },
+    ),
+    0,
+  );
 }
 
 export function createSharePeopleSignals(
@@ -152,6 +254,7 @@ export function createSharePeopleSignals(
   const search = createPeopleSearch(resource$);
   const inviteRole$ = state<ArtifactShareRole>("viewer");
   const { shares$, reload$, open$ } = createPeopleList(resource$);
+  const changeRole$ = createRoleChange(resource$, reload$);
   const share$ = throttleCommand(
     command(
       async (
@@ -159,6 +262,27 @@ export function createSharePeopleSignals(
         recipient: string | ShareRecipientInput,
         signal: AbortSignal,
       ) => {
+        const resource = await get(resource$);
+        signal.throwIfAborted();
+        if (!resource) {
+          return;
+        }
+        if (
+          typeof recipient !== "string" &&
+          !("email" in recipient) &&
+          recipient.role &&
+          resource.roles
+        ) {
+          await set(
+            changeRole$,
+            { ...recipient, role: recipient.role },
+            signal,
+          );
+          return;
+        }
+        if (typeof recipient !== "string" && "invitationId" in recipient) {
+          return;
+        }
         const body =
           typeof recipient === "string"
             ? (() => {
@@ -173,35 +297,6 @@ export function createSharePeopleSignals(
             : "userId" in recipient
               ? { userId: recipient.userId }
               : { email: artifactShareEmailSchema.parse(recipient.email) };
-        const resource = await get(resource$);
-        signal.throwIfAborted();
-        if (!resource) {
-          return;
-        }
-        if (
-          typeof recipient !== "string" &&
-          "userId" in recipient &&
-          resource.roles &&
-          recipient.role
-        ) {
-          await accept(
-            get(apiClient$)(artifactAccessContract).updateShareRole({
-              params: {
-                artifactId: resource.artifactId,
-                userId: recipient.userId,
-              },
-              body: { role: recipient.role },
-              fetchOptions: { signal },
-            }),
-            [200],
-            signal,
-          );
-          signal.throwIfAborted();
-          set(reload$, (v) => {
-            return v + 1;
-          });
-          return;
-        }
         await accept(
           get(apiClient$)(artifactAccessContract).addShare({
             params: { artifactId: resource.artifactId },
@@ -218,7 +313,7 @@ export function createSharePeopleSignals(
             },
             fetchOptions: { signal },
           }),
-          [200],
+          [200, 202],
           signal,
         );
         signal.throwIfAborted();
@@ -238,32 +333,6 @@ export function createSharePeopleSignals(
     ),
     0,
   );
-  const remove$ = throttleCommand(
-    command(async ({ get, set }, userId: string, signal: AbortSignal) => {
-      const resource = await get(resource$);
-      signal.throwIfAborted();
-      if (!resource) {
-        return;
-      }
-      await accept(
-        get(apiClient$)(artifactAccessContract).removeShare({
-          params: { artifactId: resource.artifactId, userId },
-          fetchOptions: { signal },
-        }),
-        [200],
-        signal,
-      );
-      signal.throwIfAborted();
-      set(reload$, (value) => {
-        return value + 1;
-      });
-      toast.success(
-        i18n.t(($) => {
-          return $.artifacts.people.removed;
-        }),
-      );
-    }),
-    0,
-  );
+  const remove$ = createPeopleRemoval(resource$, reload$);
   return { ...search, inviteRole$, shares$, share$, remove$, open$ };
 }

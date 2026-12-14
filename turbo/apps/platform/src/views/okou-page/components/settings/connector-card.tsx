@@ -9,7 +9,10 @@ import type { PlatformConnectorCatalogStatusItem } from "../../../../signals/con
 import { surfaceVariants, cn } from "@okouai/ui";
 import { builtinConnectorCurrentConnectionStatus } from "../../../../signals/okou-page/settings/connectors.ts";
 import { ConnectorPermissionRow } from "./connector-permission-row.tsx";
-import { ConnectorEntryCard } from "./connector-entry-card.tsx";
+import {
+  ConnectorCardAction,
+  ConnectorEntryCard,
+} from "./connector-entry-card.tsx";
 import { ConnectorIcon } from "./connector-icons.tsx";
 import {
   launchConnectorConnect,
@@ -370,8 +373,7 @@ function AccountsConnectorCard({
       interactive={canActivate}
       action={
         canManage || canConnect ? (
-          <button
-            type="button"
+          <ConnectorCardAction
             aria-label={
               canManage
                 ? t(
@@ -387,7 +389,6 @@ function AccountsConnectorCard({
                     { connector: connector.label },
                   )
             }
-            className="absolute inset-0 z-10 rounded-[inherit] border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             disabled={blocked}
             onClick={activate}
           />

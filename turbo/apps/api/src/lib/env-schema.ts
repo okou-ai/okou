@@ -116,8 +116,6 @@ function serviceEnvSchema() {
       email().optional(),
     CRON_SECRET: string().min(1),
     BILLING_FEEDBACK_WEBHOOK_SECRET: string().min(32).optional(),
-    MARKETING_REWARDS_SETTLEMENT_SECRET: string().min(32).optional(),
-    MARKETING_REWARDS_PROJECTION_SECRET: string().min(32).optional(),
     // Emergency kill switch for retired Workflow attachment package deletion.
     WORKFLOW_ATTACHMENT_CLEANUP_ENABLED: zEnum(["true", "false"]).default(
       "true",
@@ -206,7 +204,6 @@ function billingAndMessagingEnvSchema() {
     OKOU_PRICE_CREDIT_SINGLE: string().min(1).optional(),
     OKOU_PRICE_PLAN_GRANT_PRO: string().min(1).optional(),
     OKOU_PRICE_PLAN_GRANT_TEAM: string().min(1).optional(),
-    ATOM_GRANT_PRICE: string().min(1).optional(),
     OKOU_PRICE_PRO: priceIdsSchema,
     OKOU_PRICE_TEAM: priceIdsSchema,
     OKOU_PRICE_USAGE_PACK_PLAN_PRO: priceIdsSchema,

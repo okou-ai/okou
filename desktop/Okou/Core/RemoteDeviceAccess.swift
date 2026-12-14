@@ -82,6 +82,7 @@ public enum ServiceAccessOption: String, CaseIterable, Sendable {
 }
 
 extension ServicePolicy.Service {
+  public static let all = Self(rawValue: "all")
   public static let mac = Self(rawValue: "mac")
   public static let resources = Self(rawValue: "resources")
 }
@@ -148,6 +149,7 @@ public struct RemoteDeviceAccessState: Equatable, Sendable {
   public let accessExpiresAt: Date?
   public let ownerAccess: Bool
   public let services: [ServicePolicy]?
+  public let batchAccess: Bool
 
   public init(
     deviceId: String,
@@ -155,10 +157,12 @@ public struct RemoteDeviceAccessState: Equatable, Sendable {
     accessAllowed: Bool,
     accessExpiresAt: Date?,
     ownerAccess: Bool = false,
-    services: [ServicePolicy]? = nil
+    services: [ServicePolicy]? = nil,
+    batchAccess: Bool = false
   ) {
     self.ownerAccess = ownerAccess
     self.services = services
+    self.batchAccess = batchAccess
     self.deviceId = deviceId
     self.displayName = displayName
     self.accessAllowed = accessAllowed
@@ -184,7 +188,7 @@ public struct RemoteDeviceAccessState: Equatable, Sendable {
       })
     else { return nil }
     var services = device.services
-    if device.unifiedAccess == true, let policy = services?.first {
+    if device.batchAccess != true, device.unifiedAccess == true, let policy = services?.first {
       services = [ServicePolicy(service: .mac, action: policy.action, expiresAt: policy.expiresAt)]
     } else if let resource = device.resourcePolicy {
       services?.append(
@@ -198,11 +202,26 @@ public struct RemoteDeviceAccessState: Equatable, Sendable {
       accessAllowed: device.accessAllowed,
       accessExpiresAt: device.accessExpiresAt.flatMap(Self.parseISO8601),
       ownerAccess: device.ownerAccess == true,
-      services: services
+      services: services,
+      batchAccess: device.batchAccess == true
     )
   }
 
+  public func batchLabel(at now: Date) -> String {
+    let policies = services ?? []
+    guard let first = policies.first else { return "Unavailable" }
+    let active = policies.filter { $0.phase(at: now).isOpen }
+    if active.isEmpty && policies.allSatisfy({ ($0.action == .deny) == (first.action == .deny) }) {
+      return first.label(at: now)
+    }
+    if active.count == policies.count && active.allSatisfy({ $0.expiresAt == first.expiresAt }) {
+      return first.label(at: now)
+    }
+    return "Custom · \(active.count) of \(policies.count) allowed"
+  }
+
   public func serviceSummary(at now: Date) -> String {
+    if batchAccess { return "Agent access · \(batchLabel(at: now))" }
     if let policy = services?.first, policy.service == .mac {
       return "\(policy.title) · \(policy.label(at: now))"
     }

@@ -115,7 +115,7 @@ test("browser-automatic-recovery-043 Exhausted service errors expose manual reco
       expect.objectContaining({
         context: expect.objectContaining({
           contexts: expect.objectContaining({
-            browser_recovery: { outcome: "exhausted" },
+            browser_recovery: { outcome: "exhausted", phase: "acquisition" },
             browser_http: { status: 500, code: "LAST_SERVICE_OUTAGE" },
           }),
         }),

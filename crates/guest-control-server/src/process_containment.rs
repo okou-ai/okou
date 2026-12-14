@@ -298,13 +298,22 @@ impl ExecProcessContainment {
         mode: ProcessContainmentMode,
         role: ExecProcessRole,
     ) -> Result<Self, ProcessContainmentError> {
+        Self::create_with_cpu_weight(sequence, mode, role, None)
+    }
+
+    pub(crate) fn create_with_cpu_weight(
+        sequence: u32,
+        mode: ProcessContainmentMode,
+        role: ExecProcessRole,
+        cpu_weight: Option<u64>,
+    ) -> Result<Self, ProcessContainmentError> {
         if use_test_noop_backend(mode) {
             return Ok(Self {
                 backend: ContainmentBackend::TestNoop,
             });
         }
 
-        CgroupGuard::create(sequence, role).map(|guard| Self {
+        CgroupGuard::create(sequence, role, cpu_weight).map(|guard| Self {
             backend: ContainmentBackend::Cgroup(guard),
         })
     }
@@ -470,9 +479,19 @@ fn verify_exec_process_containment_empty_in(
 }
 
 impl CgroupGuard {
-    fn create(sequence: u32, role: ExecProcessRole) -> Result<Self, ProcessContainmentError> {
+    fn create(
+        sequence: u32,
+        role: ExecProcessRole,
+        cpu_weight: Option<u64>,
+    ) -> Result<Self, ProcessContainmentError> {
         let policy = workload_resource_policy(role)?;
-        Self::create_in(Path::new(EXEC_CGROUP_BASE_PATH), sequence, role, policy)
+        Self::create_in(
+            Path::new(EXEC_CGROUP_BASE_PATH),
+            sequence,
+            role,
+            policy,
+            cpu_weight,
+        )
     }
 
     fn create_in(
@@ -480,6 +499,7 @@ impl CgroupGuard {
         sequence: u32,
         role: ExecProcessRole,
         policy: WorkloadResourcePolicy,
+        cpu_weight: Option<u64>,
     ) -> Result<Self, ProcessContainmentError> {
         let trusted_control = role == ExecProcessRole::Agent;
         let started = Instant::now();
@@ -509,6 +529,7 @@ impl CgroupGuard {
                     &workload_path,
                     trusted_control,
                     policy,
+                    cpu_weight,
                 )?;
 
                 let (workload_placement_path, tools_path) = if trusted_control {
@@ -866,6 +887,7 @@ fn configure_resource_policy(
     workload_path: &Path,
     trusted_control: bool,
     policy: WorkloadResourcePolicy,
+    cpu_weight: Option<u64>,
 ) -> Result<(), ProcessContainmentError> {
     write_cgroup_value(
         workload_path,
@@ -929,6 +951,13 @@ fn configure_resource_policy(
             MEMORY_MIN_FILE,
             &policy.runtime_memory_min_bytes.to_string(),
             "preserve runtime ancestor memory protection",
+        )?;
+    } else if let Some(weight) = cpu_weight {
+        write_cgroup_value(
+            group_path,
+            CPU_WEIGHT_FILE,
+            &weight.to_string(),
+            "configure operation CPU weight",
         )?;
     }
     Ok(())

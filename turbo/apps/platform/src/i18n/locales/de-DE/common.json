@@ -660,6 +660,7 @@
       "label": "Mit Personen teilen",
       "noAccounts": "Keine passenden Mitglieder. Gib eine vollständige E-Mail-Adresse zum Einladen ein.",
       "owner": "Inhaber",
+      "pendingInvitation": "Einladung ausstehend",
       "placeholder": "Name oder E-Mail-Adresse",
       "remove": "Zugriff für {{email}} entfernen",
       "removeAccess": "Zugriff entfernen",
@@ -838,6 +839,9 @@
       "deviceCreated": "Gerät hinzugefügt",
       "deviceDeleted": "Gerät gelöscht",
       "deviceRenamed": "Gerät umbenannt",
+      "nodeAdded": "Node hinzugefügt",
+      "nodeRemoved": "Node entfernt",
+      "nodeShared": "Node geteilt",
       "operationCompleted": "Remote-Vorgang abgeschlossen",
       "permissionChanged": "Berechtigung aktualisiert",
       "requestCompleted": "Konnektor-Anfrage abgeschlossen",
@@ -855,12 +859,10 @@
       "vnc": "VNC"
     },
     "dates": {
-      "dayWithZone": "{{day}} · {{zone}}",
       "today": "Heute, {{date}}",
       "yesterday": "Gestern, {{date}}"
     },
     "deletedMarker": "Gelöscht",
-    "description": "Überprüfen Sie Ihre Aktivitäten für Konnektoren und Remote-Geräte.",
     "detail": {
       "access": "Zugriff",
       "accessAllowed": "Zugelassen",
@@ -870,9 +872,9 @@
       "authMethod": "Auth-Methode",
       "changedFields": "Geänderte Felder",
       "close": "Ereignisdetails schließen",
-      "connectionSubtitle": "{{kind}}-Verbindung",
       "conversation": "Unterhaltung",
       "copyEventId": "Ereignis-ID kopieren",
+      "copyRequestId": "Anfrage-ID kopieren",
       "copyRunId": "Ausführungs-ID kopieren",
       "copySessionId": "Sitzungs-ID kopieren",
       "eventId": "Ereignis-ID",
@@ -886,11 +888,13 @@
       "permissions": "Berechtigungen",
       "reason": "Grund",
       "request": "Anfrage",
+      "requestId": "Anfrage-ID",
       "resource": "Ressource",
       "run": "Ausführung",
       "scopeNotice": "Es wird nur Ihre Aktivität in diesem Arbeitsbereich angezeigt.",
       "sessionId": "Sitzungs-ID",
-      "status": "Status"
+      "status": "Status",
+      "technicalDetails": "Technische Details"
     },
     "eventTitles": {
       "accountAccessAllowed": "Kontozugriff erlaubt",
@@ -901,6 +905,8 @@
       "deviceAccessRevoked": "Gerätezugriff widerrufen",
       "operationBlocked": "Remote-Vorgang blockiert",
       "operationFailed": "Remote-Vorgang fehlgeschlagen",
+      "permissionGranted": "Berechtigung erteilt",
+      "permissionsGranted": "{{total}} Berechtigungen erteilt",
       "requestBlocked": "Konnektor-Anfrage blockiert",
       "requestFailed": "Konnektor-Anfrage fehlgeschlagen"
     },
@@ -916,23 +922,15 @@
       "allResults": "Alle Ergebnisse",
       "anyTime": "Beliebiger Zeitraum",
       "clearRunFilter": "Ausführungsfilter entfernen",
-      "clearSearch": "Suche löschen",
       "clearThreadFilter": "Unterhaltungsfilter entfernen",
       "deletedResourceOption": "{{name}} (Gelöscht)",
       "refresh": "Verlauf aktualisieren",
       "runChip": "Ausführung {{id}}",
-      "searchAriaLabel": "Audit-Verlauf durchsuchen",
-      "searchPlaceholder": "Ressourcen, Ereignisse oder IDs suchen",
+      "showFilters": "Filter",
       "threadChip": "Unterhaltung {{id}}",
       "typeAriaLabel": "Audit-Typ"
     },
     "inspectEventAriaLabel": "{{event}} auf {{resource}}",
-    "journey": {
-      "backgroundRun": "Ausführung {{id}}",
-      "otherChanges": "Weitere Änderungen",
-      "recordsOnPage_one": "{{count}} Eintrag auf dieser Seite",
-      "recordsOnPage_other": "{{count}} Einträge auf dieser Seite"
-    },
     "outcomes": {
       "denied": "Abgelehnt",
       "failure": "Fehlgeschlagen",
@@ -951,15 +949,6 @@
       "default": "Standard",
       "deny": "ablehnen"
     },
-    "scope": {
-      "currentWorkspace": "Ihre Aktivität in diesem Arbeitsbereich",
-      "inWorkspace": "Ihre Aktivität in {{workspace}}"
-    },
-    "scopeBadges": {
-      "connector": "Konnektor",
-      "mixed": "Konnektor + Remote-Gerät",
-      "remoteDevice": "Remote-Gerät"
-    },
     "states": {
       "clearFilters": "Filter zurücksetzen",
       "emptyDescription": "Ihre Aktivitäten für Konnektoren und Remote-Geräte erscheinen hier.",
@@ -970,15 +959,9 @@
       "errorTitle": "Aktivität konnte nicht geladen werden",
       "loadingFooter": "Aktivität wird geladen…",
       "loadingHeader": "Ihre Aktivität",
-      "noResultsDescription": "Probieren Sie eine andere Suche oder setzen Sie die Filter zurück.",
       "noResultsTitle": "Keine passende Aktivität",
       "tryAgain": "Erneut versuchen",
       "viewConnectors": "Konnektoren ansehen"
-    },
-    "summary": {
-      "permissionAllowed": "Berechtigung erteilt",
-      "permissionDefault": "Standardzugriff wiederhergestellt",
-      "permissionDenied": "Berechtigung verweigert"
     },
     "tabs": {
       "all": "Alle Aktivitäten",
@@ -991,7 +974,7 @@
       "last30Days": "Letzte 30 Tage",
       "last7Days": "Letzte 7 Tage"
     },
-    "title": "Audit-Verlauf"
+    "title": "Aktivitätsverlauf"
   },
   "auth": {
     "documentTitles": {
@@ -2050,7 +2033,6 @@
         "tabDiscover": "Entdecken"
       },
       "find": "Integrationen suchen...",
-      "findConnections": "Konnektoren oder Geräte suchen",
       "title": "Integrationen"
     },
     "documentTitle": "Chat",
@@ -2464,7 +2446,7 @@
       "animation": "Animationen hinzufügen",
       "notes": "Sprechernotizen hinzufügen",
       "video": "In Video umwandeln",
-      "videoPrompt": "Erstelle aus dieser PPTX ein Video mit gesprochenem Kommentar. Verwende dafür die von mir angegebene Sprache. Falls ich keine angegeben habe, verwende die Sprache unseres bisherigen Gesprächs. Suche in den Sprechernotizen und in diesem Chat nach einem geeigneten Vortragstext. Wenn du einen findest, nutze ihn als Kommentar und stimme jede Folie darauf ab. Andernfalls frag mich, ob du einen Text für jede Folie schreiben sollst. Erstelle das Video erst, wenn ich den neuen Text freigegeben habe."
+      "videoPrompt": "Erstelle aus dieser PPTX ein Video mit gesprochenem Kommentar. Erstelle Untertitel nur, wenn ich ausdrücklich darum bitte. Verwende dafür die von mir angegebene Sprache. Falls ich keine angegeben habe, verwende die Sprache unseres bisherigen Gesprächs. Suche in den Sprechernotizen und in diesem Chat nach einem geeigneten Vortragstext. Wenn du einen findest, nutze ihn als Kommentar und stimme jede Folie darauf ab. Andernfalls frag mich, ob du einen Text für jede Folie schreiben sollst. Erstelle das Video erst, wenn ich den neuen Text freigegeben habe."
     },
     "promptDocumentTitle": "Prompt",
     "queue": {
@@ -2544,6 +2526,17 @@
         "minutesShort_other": "{{count}} min",
         "secondsShort_one": "{{count}} s",
         "secondsShort_other": "{{count}} s"
+      },
+      "estimate": {
+        "credits": "{{credits}} Credits",
+        "details": "Aufgabendetails",
+        "duration": "Ca. {{duration}}",
+        "elapsed": "Verstrichene Zeit",
+        "minutes": "{{range}} min",
+        "takingLonger": "Das ist diesmal umfangreich, wir arbeiten sorgfältig daran. Bitte noch einen Moment Geduld.",
+        "title": "Aufwandsschätzung",
+        "totalCredits": "Geschätzte Credits",
+        "totalTime": "Geschätzte Gesamtdauer"
       },
       "expandWorkHistory": "Arbeitsverlauf ausklappen",
       "fastModelName": "{{model}} Fast",
@@ -3018,9 +3011,6 @@
       "open": "Workflow öffnen {{title}}"
     },
     "workspace": {
-      "allowAccessPrompt": "Erlaube den Zugriff für 1 Stunde, um Ordner zu durchsuchen.",
-      "allowForOneHour": "Für 1 Stunde erlauben",
-      "allowingAccess": "Wird erlaubt…",
       "back": "Zurück",
       "browseFailed": "Ordner konnten nicht geladen werden.",
       "browseTimeout": "Zeitüberschreitung beim Lesen der Ordner.",
@@ -3035,6 +3025,7 @@
       "pathPlaceholder": "~/Downloads/project",
       "permissionDenied": "Zugriff auf diesen Ordner verweigert.",
       "retry": "Erneut versuchen",
+      "searchComputers": "Computer suchen…",
       "updateDesktopToBrowse": "Aktualisiere Okou Desktop, um Ordner zu durchsuchen.",
       "upOneLevel": "Übergeordneter Ordner"
     }
@@ -3046,6 +3037,8 @@
     "memberSettingsDescription": "Wähle aus, welche {{connector}}-Konten Okou in deinen Chats verwenden darf.",
     "permissions": "Berechtigungen",
     "permissionsDescription": "Diese Regeln gelten für diesen Connector in allen deinen Chats und Konten.",
+    "sidebarAccounts_one": "{{count}} Konto",
+    "sidebarAccounts_other": "{{count}} Konten",
     "totalAccounts": "{{value}} Konten"
   },
   "connectors": {
@@ -5146,8 +5139,9 @@
     "moveTitle": "Move chat",
     "moveTo": "Nach {{name}} verschieben",
     "name": "Project name",
-    "new": "New Project",
-    "noMatches": "No projects found",
+    "new": "Neues Projekt",
+    "noMatches": "Keine Projekte gefunden",
+    "noProject": "Kein Projekt",
     "openExistingProject": "Projekt öffnen",
     "openHome": "Neuer Chat in {{name}}",
     "options": "Options for {{name}}",
@@ -5161,7 +5155,10 @@
     "saveError": "Could not save Project",
     "saving": "Saving…",
     "search": "Search projects…",
+    "searchLocation": "Projekte, Geräte oder Ordner suchen",
     "selectFolder": "Ordner auswählen",
+    "selectNamedFolder": "„{{name}}“ auswählen",
+    "selectProject": "Projekt auswählen",
     "showPath": "Vollständigen Pfad anzeigen",
     "threadsChanged": "The threads in this Project have changed. Review the updated list and confirm again.",
     "toggle": "Show or hide chats in {{name}}",
@@ -5264,7 +5261,9 @@
     "accessScope": "Der Widerruf sperrt neue Zugriffe in allen Chats. Bestehende WebRTC-Verbindungen können offen bleiben.",
     "accessUntil": "bis {{time}}",
     "agentAccess": "Agentenberechtigungen",
+    "allowDuration": "{{duration}} erlauben",
     "allowOneHour": "Für 1 Stunde erlauben",
+    "allServices": "Alle Dienste",
     "alwaysAllowed": "Immer erlaubt",
     "approval": "Zugriff auf ein Remote-Gerät",
     "approvalTitle": "Zugriff auf {{device}} erlauben?",
@@ -5283,6 +5282,7 @@
     "empty": "Noch keine Remote-Geräte.",
     "fair": "Mittel",
     "fast": "Gut",
+    "fileAccessWarning": "Auch bei deaktiviertem Dateizugriff können Befehle Dateien lesen und schreiben.",
     "find": "Geräte suchen",
     "ios": "iOS",
     "lastSeen": "Zuletzt gesehen {{time}}",
@@ -5292,6 +5292,7 @@
     "macAccessScope": "In allen deinen Chats kann der Agent Befehle ausführen, auf Dateien und das Netzwerk zugreifen, diesen Mac steuern und die Ressourcennutzung anzeigen.",
     "manage": "Geräte verwalten",
     "managedHelp": "Diese Rechte gelten für deinen Agenten in allen Chats. Übertragungen erfordern Befehle und Dateien. Befehle können lokale Daten und das Netzwerk nutzen.",
+    "minutesLeft": "Noch {{minutes}} Min.",
     "moreOptions": "Weitere Optionen für {{name}}",
     "name": "Gerätename",
     "noConnections": "Keine Verbindungen",
@@ -5302,10 +5303,12 @@
     "online": "Online",
     "onlyMe": "Nur ich",
     "policy": "Zugriff für {{device}}, {{status}}",
+    "quickAccess": "Agentenzugriff",
     "rename": "Umbenennen",
     "renameDevice": "Gerät umbenennen",
     "retry": "Erneut versuchen",
     "revocationPending": "Widerruf ausstehend. Versuche es erneut, um die Trennung zu bestätigen.",
+    "revoke": "Zugriff entziehen",
     "save": "Speichern",
     "saveFailed": "Die Änderung am Gerät konnte nicht gespeichert werden.",
     "serviceCount": "{{allowed}}/{{total}} erlaubt",
@@ -5320,7 +5323,7 @@
     "shared": "Geteilt",
     "shareDevice": "Computer teilen",
     "sharedWithMe": "Mit mir geteilt",
-    "sharingHelp": "Mitglieder können ihren Agenten erlauben, Befehle auszuführen, auf Dateien zuzugreifen und alle von diesem Computer erreichbaren TCP-Ports weiterzuleiten. Nur du verwaltest die Freigabe. Mitglieder können eine lokale Shell öffnen und bestehende Terminals ansehen, übernehmen oder beenden. Der Widerruf sperrt neue Zugriffe in allen Chats. Bestehende WebRTC-Verbindungen können offen bleiben.",
+    "sharingHelp": "Mitglieder können den Desktop über VNC sehen und steuern. Mitglieder können ihren Agenten erlauben, Befehle auszuführen, auf Dateien zuzugreifen und alle von diesem Computer erreichbaren TCP-Ports weiterzuleiten. Nur du verwaltest die Freigabe. Mitglieder können eine lokale Shell öffnen und bestehende Terminals ansehen, übernehmen oder beenden. Der Widerruf sperrt neue Zugriffe in allen Chats. Bestehende WebRTC-Verbindungen können offen bleiben.",
     "slow": "Hohe Latenz",
     "specificMembers": "Bestimmte Mitglieder",
     "title": "Remote-Geräte",
@@ -5337,6 +5340,7 @@
       "unavailable": "Ressourcen nicht verfügbar",
       "upload": "↑ Upload"
     },
+    "vnc": "VNC",
     "wholeOrganization": "Gesamte Organisation"
   },
   "runErrors": {
@@ -6234,19 +6238,18 @@
     }
   },
   "webTerminal": {
+    "choose": "Terminal wählen",
     "connecting": "Verbindung wird hergestellt…",
-    "control": "Sie haben die Kontrolle",
     "create": "Neues Terminal",
     "denied": "Zugriff verweigert.",
     "disconnected": "Verbindung getrennt. Vor erneuter Eingabe Ergebnis prüfen.",
     "end": "Für alle beenden",
-    "hint": "Terminal wählen oder erstellen. Die Shell läuft nach dem Verlassen weiter.",
-    "leave": "Verlassen",
-    "refresh": "Aktualisieren",
+    "numbered": "Terminal {{number}}",
+    "options": "Terminaloptionen",
     "retry": "Neu verbinden",
     "take": "Übernehmen",
     "title": "Terminal",
-    "unavailable": "Öffnen fehlgeschlagen. Liste aktualisieren oder ungenutztes Terminal beenden.",
+    "unavailable": "Wähle ein anderes Terminal oder beende eine ungenutzte Sitzung.",
     "watching": "Zuschauen"
   },
   "workflows": {

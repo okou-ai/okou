@@ -123,6 +123,7 @@ import {
   chatThreadComputerUseHostContract as OriginalChatThreadComputerUseHostContract,
   chatThreadConnectorSelectionContract as OriginalChatThreadConnectorSelectionContract,
   chatThreadDraftContract as OriginalChatThreadDraftContract,
+  chatThreadEstimatesContract as OriginalChatThreadEstimatesContract,
   chatThreadEventsContract as OriginalChatThreadEventsContract,
   chatThreadMarkAllReadContract as OriginalChatThreadMarkAllReadContract,
   chatThreadMarkReadContract as OriginalChatThreadMarkReadContract,
@@ -146,6 +147,7 @@ import {
   chatThreadComputerUseHostContract,
   chatThreadConnectorSelectionContract,
   chatThreadDraftContract,
+  chatThreadEstimatesContract,
   chatThreadEventsContract,
   chatThreadMarkAllReadContract,
   chatThreadMarkReadContract,
@@ -508,10 +510,6 @@ import { marketingEventsContract as OriginalMarketingEventsContract } from "../c
 import { marketingEventsContract } from "./marketing-events";
 import { marketingHandoffsContract as OriginalMarketingHandoffsContract } from "../contracts/marketing-handoffs";
 import { marketingHandoffsContract } from "./marketing-handoffs";
-import { marketingRewardNotificationContract as OriginalMarketingRewardNotificationContract } from "../contracts/marketing-reward-notification";
-import { marketingRewardNotificationContract } from "./marketing-reward-notification";
-import { marketingRewardSettlementContract as OriginalMarketingRewardSettlementContract } from "../contracts/marketing-reward-settlement";
-import { marketingRewardSettlementContract } from "./marketing-reward-settlement";
 import { mcpProjectChatSearchContract as OriginalMcpProjectChatSearchContract } from "../contracts/mcp-chat-search";
 import { mcpProjectChatSearchContract } from "./mcp-chat-search";
 import { mcpThreadSnapshotContract as OriginalMcpThreadSnapshotContract } from "../contracts/mcp-chat-snapshots";
@@ -878,6 +876,7 @@ export const clientDescriptorContracts: readonly (readonly [
     OriginalChatThreadConnectorSelectionContract,
   ],
   [chatThreadDraftContract, OriginalChatThreadDraftContract],
+  [chatThreadEstimatesContract, OriginalChatThreadEstimatesContract],
   [chatThreadEventsContract, OriginalChatThreadEventsContract],
   [chatThreadMarkAllReadContract, OriginalChatThreadMarkAllReadContract],
   [chatThreadMarkReadContract, OriginalChatThreadMarkReadContract],
@@ -1215,14 +1214,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [mailContract, OriginalMailContract],
   [marketingEventsContract, OriginalMarketingEventsContract],
   [marketingHandoffsContract, OriginalMarketingHandoffsContract],
-  [
-    marketingRewardNotificationContract,
-    OriginalMarketingRewardNotificationContract,
-  ],
-  [
-    marketingRewardSettlementContract,
-    OriginalMarketingRewardSettlementContract,
-  ],
   [mcpProjectChatSearchContract, OriginalMcpProjectChatSearchContract],
   [mcpThreadSnapshotContract, OriginalMcpThreadSnapshotContract],
   [mcpChatCommandContract, OriginalMcpChatCommandContract],

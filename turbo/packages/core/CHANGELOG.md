@@ -17,6 +17,58 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.959.1](https://github.com/okou-ai/okou/compare/core-v8.959.0...core-v8.959.1) (2026-12-14)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.36.0
+
+## [8.959.0](https://github.com/okou-ai/okou/compare/core-v8.958.1...core-v8.959.0) (2026-12-14)
+
+
+### Features
+
+* **app:** choose projects above the composer and collapse queued automations ([#56188](https://github.com/okou-ai/okou/issues/56188)) ([ecf72bf](https://github.com/okou-ai/okou/commit/ecf72bf7d24a22cc3df90e598858bc13b352588d))
+* **app:** show an estimated duration while an okou auto artifact run works ([#55714](https://github.com/okou-ai/okou/issues/55714)) ([372239c](https://github.com/okou-ai/okou/commit/372239cdaaa877b52b08f787cae5f532bc501483))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.35.0
+
+## [8.958.1](https://github.com/okou-ai/okou/compare/core-v8.958.0...core-v8.958.1) (2026-12-14)
+
+
+### Refactoring
+
+* remove composer image model picker feature switch ([#56178](https://github.com/okou-ai/okou/issues/56178)) ([172ac45](https://github.com/okou-ai/okou/commit/172ac459bc259e5c4546952983c233860b9054cf))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.34.1
+
+## [8.958.0](https://github.com/okou-ai/okou/compare/core-v8.957.2...core-v8.958.0) (2026-12-14)
+
+
+### Features
+
+* open remote terminals and desktops in sidebars ([#56152](https://github.com/okou-ai/okou/issues/56152)) ([aff001a](https://github.com/okou-ai/okou/commit/aff001a376087cd7da56138b48c3c5e56d5ec00a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.34.0
+
 ## [8.957.2](https://github.com/okou-ai/okou/compare/core-v8.957.1...core-v8.957.2) (2026-12-14)
 
 

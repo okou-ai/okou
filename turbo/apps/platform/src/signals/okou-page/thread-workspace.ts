@@ -11,14 +11,11 @@ import {
   browseNodeDirectories$,
   type NodeTunnelOutcome,
 } from "../node-tunnel-transport.ts";
-import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
-import { updateRemoteDeviceAccess$ } from "../remote-devices.ts";
 import { resetSignal } from "../utils.ts";
 
 export type DesktopFolderPickerStep = "closed" | "devices" | "folders" | "path";
 
 export type WorkspaceDirectoryBrowseErrorCode =
-  | "access-required"
   | "offline"
   | "unsupported"
   | "permission-denied"
@@ -56,15 +53,11 @@ export interface DesktopFolderBrowserSignals {
   readonly setStep$: Command<void, [DesktopFolderPickerStep]>;
   readonly selectDevice$: Command<
     Promise<void>,
-    [string, string | null, boolean, AbortSignal]
+    [string, string | null, AbortSignal]
   >;
   readonly browseDirectory$: Command<
     Promise<void>,
     [string, string | null, AbortSignal]
-  >;
-  readonly allowAccessAndBrowse$: Command<
-    Promise<void>,
-    [RemoteDeviceDirectoryItem, string, string | null, AbortSignal]
   >;
   readonly openPathInput$: Command<void, [string]>;
   readonly setPathDraft$: Command<void, [string]>;
@@ -75,7 +68,7 @@ function mapStartBrowseErrorCode(
   code: string | undefined,
 ): WorkspaceDirectoryBrowseErrorCode {
   if (status === 403 || code === "REMOTE_DEVICE_ACCESS_REQUIRED") {
-    return "access-required";
+    return "permission-denied";
   }
   if (code === "HOST_OFFLINE") {
     return "offline";
@@ -196,37 +189,10 @@ export function createDesktopFolderBrowserSignals(): DesktopFolderBrowserSignals
       { set },
       connectionId: string,
       initialPath: string | null,
-      accessAllowed: boolean,
       parentSignal: AbortSignal,
     ): Promise<void> => {
       set(selectedConnectionState$, connectionId);
       set(stepState$, "folders");
-      if (!accessAllowed) {
-        set(resetBrowseSignal$);
-        set(browseState$, { status: "idle" });
-        return;
-      }
-      await set(browseDirectory$, connectionId, initialPath, parentSignal);
-    },
-  );
-
-  const allowAccessAndBrowse$ = command(
-    async (
-      { set },
-      device: RemoteDeviceDirectoryItem,
-      connectionId: string,
-      initialPath: string | null,
-      parentSignal: AbortSignal,
-    ): Promise<void> => {
-      await set(
-        updateRemoteDeviceAccess$,
-        device.id,
-        device.services
-          ? { service: "fs", action: "allow", expiresIn: "1h" }
-          : { mode: "for", hours: 1 },
-        parentSignal,
-      );
-      parentSignal.throwIfAborted();
       await set(browseDirectory$, connectionId, initialPath, parentSignal);
     },
   );
@@ -259,7 +225,6 @@ export function createDesktopFolderBrowserSignals(): DesktopFolderBrowserSignals
     }),
     selectDevice$,
     browseDirectory$,
-    allowAccessAndBrowse$,
     openPathInput$: command(({ set }, initialPath: string) => {
       set(resetBrowseSignal$);
       set(pathDraftState$, initialPath);

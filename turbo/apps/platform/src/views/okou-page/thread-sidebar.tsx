@@ -1,5 +1,6 @@
 import { ConnectionsPanel } from "./connections-panel.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
+import { RemoteTerminal } from "./remote-terminal.tsx";
 import { RemoteDesktop } from "./remote-desktop.tsx";
 import type { UIEvent as ReactUIEvent } from "react";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -531,19 +532,33 @@ function ThreadMailBatchPanel({
   return <MailDraftBatchPanel signals={signals} onClose={onClose} />;
 }
 
-function ThreadDesktopPanel({
+function ThreadRemotePanel({
   thread,
   target,
 }: {
   readonly thread: ChatPanelSignals;
-  readonly target: Extract<ThreadSidebarTarget, { type: "desktop" }>;
+  readonly target: Extract<
+    ThreadSidebarTarget,
+    { type: "desktop" | "terminal" }
+  >;
 }) {
   const close = useSet(thread.sidebar.close$);
+  if (target.type === "terminal") {
+    return (
+      <RemoteTerminal
+        connectionId={target.connectionId}
+        name={target.name}
+        signals={thread.sidebar.terminal}
+        onClose={close}
+        popout
+      />
+    );
+  }
   return (
     <RemoteDesktop
       connectionId={target.connectionId}
       name={target.name}
-      signals={target.signals}
+      signals={thread.sidebar.desktop}
       onClose={close}
       popout
     />
@@ -565,12 +580,18 @@ function ThreadBrowserSessionPanel({
   );
 }
 
-function ThreadConnections({ thread }: { readonly thread: ChatPanelSignals }) {
+function ThreadConnections({
+  thread,
+  remote,
+}: {
+  readonly thread: ChatPanelSignals;
+  readonly remote: boolean;
+}) {
   const { t } = useTranslation();
   const close = useSet(thread.sidebar.close$);
   const session = useGet(authenticatedSessionKey$);
   const title = t(($) => {
-    return $.remoteDevices.connections;
+    return remote ? $.connectors.catalog.remoteAccess : $.chat.connectors.title;
   });
   return (
     <aside
@@ -578,7 +599,7 @@ function ThreadConnections({ thread }: { readonly thread: ChatPanelSignals }) {
       className="flex h-full w-full min-h-0 min-w-0 flex-col bg-card"
     >
       <ThreadSidebarHeader title={title} onClose={close} />
-      <ConnectionsPanel key={session} thread={thread} />
+      <ConnectionsPanel key={session} thread={thread} remote={remote} />
     </aside>
   );
 }
@@ -612,8 +633,15 @@ export function ThreadSidebarSlot({
         />
       );
     }
-    case "connections": {
-      return <ThreadConnections key={thread.threadId} thread={thread} />;
+    case "connectors":
+    case "remote-access": {
+      return (
+        <ThreadConnections
+          key={`${thread.threadId}:${target.type}`}
+          thread={thread}
+          remote={target.type === "remote-access"}
+        />
+      );
     }
     case "automations": {
       // Rendered by ChatThreadSidebarPane: the automations body lives in
@@ -639,10 +667,11 @@ export function ThreadSidebarSlot({
         />
       );
     }
+    case "terminal":
     case "desktop": {
       return (
-        <ThreadDesktopPanel
-          key={target.connectionId}
+        <ThreadRemotePanel
+          key={target.type + target.connectionId}
           thread={thread}
           target={target}
         />

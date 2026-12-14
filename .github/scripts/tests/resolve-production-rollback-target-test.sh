@@ -86,6 +86,13 @@ case "${1:-}" in
     ;;
   merge-base)
     case "${3:-}" in
+      "facefeedfacefeedfacefeedfacefeedfacefeed")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_WORKFLOW_TASK_FACT_READER_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_WORKFLOW_TASK_FACT_READER_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
       "${MOCK_CONNECTOR_IDENTITY_PREPARATION_COMMIT-c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3}")
         [ "${MOCK_CONNECTOR_IDENTITY_PREPARATION_VALID:-1}" = "1" ]
         ;;
@@ -652,6 +659,9 @@ case "${1:-}" in
       "6666666666666666666666666666666666666666")
         [ "${MOCK_STRIPE_PORTAL_FLOOR_VALID:-1}" = "1" ]
         ;;
+      "ab56ab56ab56ab56ab56ab56ab56ab56ab56ab56")
+        [ "${MOCK_STRIPE_REWARDS_FLOOR_VALID:-1}" = "1" ]
+        ;;
       "7777777777777777777777777777777777777777")
         [ "${MOCK_CHAT_EVENT_SCHEMA_HEADER_FLOOR_VALID:-1}" = "1" ]
         ;;
@@ -818,6 +828,9 @@ case "${1:-}" in
       *packages/core/src/official-workflow-artifact.ts*)
         printf '%s\n' "${MOCK_OFFICIAL_WORKFLOW_ARTIFACT_READER_COMMIT-bcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbc}"
         ;;
+      *rollback-floors/workflow-task-fact-reader-api*)
+        printf '%s\n' "${MOCK_WORKFLOW_TASK_FACT_READER_COMMIT-facefeedfacefeedfacefeedfacefeedfacefeed}"
+        ;;
       *rollback-floors/content-bundle-archive-reader*)
         printf '%s\n' "${MOCK_CONTENT_BUNDLE_ARCHIVE_READER_COMMIT-7272727272727272727272727272727272727272}"
         ;;
@@ -859,6 +872,9 @@ case "${1:-}" in
         ;;
       *stripe-portal-purpose-only*)
         printf '%s\n' "${MOCK_STRIPE_PORTAL_COMMIT-6666666666666666666666666666666666666666}"
+        ;;
+      *stripe-only-external-rewards*)
+        printf '%s\n' "${MOCK_STRIPE_REWARDS_COMMIT-ab56ab56ab56ab56ab56ab56ab56ab56ab56ab56}"
         ;;
       *chat-event-schema-header-retired*)
         printf '%s\n' '7777777777777777777777777777777777777777'
@@ -1488,6 +1504,15 @@ queue_rejection "Rollback target cannot preserve sole Marketing reward ownership
 queue_rejection "Rollback target predates chat indicator change signals" '^(curl|ssh) ' '' '' \
   MOCK_CHAT_INDICATORS_CHANGED_PUBLISHER_TARGET_VALID=0
 
+# Job-only API readers must be rejected before contacting providers or hosts.
+for workflow_task_reader_case in \
+  "MOCK_WORKFLOW_TASK_FACT_READER_COMMIT=|Cannot resolve the merged Workflow task-fact reader on main" \
+  "MOCK_WORKFLOW_TASK_FACT_READER_COMMIT=invalid|Cannot resolve the merged Workflow task-fact reader on main" \
+  "MOCK_WORKFLOW_TASK_FACT_READER_ON_MAIN=0|Workflow task-fact reader rollback floor is not on main" \
+  "MOCK_WORKFLOW_TASK_FACT_READER_TARGET_VALID=0|Rollback target predates the Workflow task-fact reader"; do
+  queue_rejection "${workflow_task_reader_case#*|}" '^(curl|ssh) ' '' '' "${workflow_task_reader_case%%|*}"
+done
+
 # Representative git-show API floor loader error matrix (missing/malformed/off-main/old-target).
 # The template reader case below also covers an empty floor file.
 for home_cache_case in \
@@ -1685,6 +1710,7 @@ grep -Fxq "git merge-base --is-ancestor fd5104417a0cf41116ce9cb9c1aeb2fa3b5e14da
 grep -Fxq "git merge-base --is-ancestor 45b537a596a153a91b76c3bc7223187840f52775 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the video generation retirement floor"
 grep -Fxq "git merge-base --is-ancestor 5555555555555555555555555555555555555555 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the chat thread snapshot JSONB drop floor"
 grep -Fxq "git merge-base --is-ancestor 6666666666666666666666666666666666666666 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the Stripe Portal purpose-only floor"
+grep -Fxq "git merge-base --is-ancestor ab56ab56ab56ab56ab56ab56ab56ab56ab56ab56 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the Stripe-only external reward floor"
 grep -Fxq "git merge-base --is-ancestor 8888888888888888888888888888888888888888 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the retired preference column drop floor"
 grep -Fxq "git merge-base --is-ancestor 1212121212121212121212121212121212121212 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the retired integration agent table drop floor"
 grep -Fxq "git merge-base --is-ancestor eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the video model column drop floor"
@@ -1855,6 +1881,12 @@ queue_rejection "Rollback target predates the video generation retirement" \
 queue_rejection "Rollback target predates the Stripe Portal purpose-only cutover" \
   '^(curl|ssh|git (show|rev-list)) ' '' '' \
   MOCK_STRIPE_PORTAL_FLOOR_VALID=0
+queue_rejection "Rollback target predates the Stripe-only external reward cutover" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_STRIPE_REWARDS_FLOOR_VALID=0
+queue_rejection "Cannot resolve the merged Stripe-only external reward cutover" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_STRIPE_REWARDS_COMMIT=
 queue_rejection "Rollback target predates the Chat Event schema header retirement" \
   '^(curl|ssh|git (show|rev-list)) ' '' '' \
   MOCK_CHAT_EVENT_SCHEMA_HEADER_FLOOR_VALID=0

@@ -9,7 +9,10 @@ import android.content.Context
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.os.LocaleList
+import androidx.appcompat.R as AppCompatR
 import androidx.test.core.app.ApplicationProvider
+import com.clerk.ui.R as ClerkUiR
+import com.google.android.gms.base.R as PlayServicesBaseR
 import java.util.Locale
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
@@ -52,6 +55,69 @@ class LocalizedResourcesTest {
             assertEquals(tag, settings, resources.getString(R.string.settings))
             assertEquals(tag, system, resources.getString(R.string.appearance_system))
             assertEquals(tag, "Okou", resources.getString(R.string.app_name))
+        }
+
+        // Verify androidResources.localeFilters retains third-party library translations for
+        // supported locales (including zh-rCN/zh-rTW/zh-rHK, pt-rBR, and values-in) while pruning
+        // unsupported library-only locales back to English.
+        val englishNavigateUp =
+            resourcesFor("en-US").getString(AppCompatR.string.abc_action_bar_up_description)
+        val englishPlayEnable =
+            resourcesFor("en-US")
+                .getString(PlayServicesBaseR.string.common_google_play_services_enable_button)
+        val englishClerkSignUp = resourcesFor("en-US").getString(ClerkUiR.string.clerk_sign_up)
+
+        val simplifiedUp =
+            resourcesFor("zh-CN").getString(AppCompatR.string.abc_action_bar_up_description)
+        val traditionalUp =
+            resourcesFor("zh-TW").getString(AppCompatR.string.abc_action_bar_up_description)
+        assertTrue(simplifiedUp.isNotBlank() && simplifiedUp != englishNavigateUp)
+        assertTrue(traditionalUp.isNotBlank() && traditionalUp != englishNavigateUp)
+        assertTrue(simplifiedUp != traditionalUp)
+        assertEquals(
+            simplifiedUp,
+            resourcesFor("zh-Hans").getString(AppCompatR.string.abc_action_bar_up_description),
+        )
+        assertEquals(
+            traditionalUp,
+            resourcesFor("zh-Hant").getString(AppCompatR.string.abc_action_bar_up_description),
+        )
+        assertEquals(
+            traditionalUp,
+            resourcesFor("zh-HK").getString(AppCompatR.string.abc_action_bar_up_description),
+        )
+        assertTrue(
+            resourcesFor("zh-CN").getString(ClerkUiR.string.clerk_sign_up) != englishClerkSignUp,
+        )
+        assertTrue(
+            resourcesFor("zh-Hans").getString(ClerkUiR.string.clerk_sign_up) != englishClerkSignUp,
+        )
+
+        for (tag in listOf("pt-BR", "id-ID", "zh-CN", "zh-TW", "zh-HK")) {
+            val playEnable =
+                resourcesFor(tag)
+                    .getString(PlayServicesBaseR.string.common_google_play_services_enable_button)
+            assertTrue(tag, playEnable.isNotBlank() && playEnable != englishPlayEnable)
+        }
+        for (prunedTag in listOf("ru-RU", "ar-SA")) {
+            val pruned = resourcesFor(prunedTag)
+            assertEquals(
+                prunedTag,
+                englishNavigateUp,
+                pruned.getString(AppCompatR.string.abc_action_bar_up_description),
+            )
+            assertEquals(
+                prunedTag,
+                englishPlayEnable,
+                pruned.getString(
+                    PlayServicesBaseR.string.common_google_play_services_enable_button,
+                ),
+            )
+            assertEquals(
+                prunedTag,
+                englishClerkSignUp,
+                pruned.getString(ClerkUiR.string.clerk_sign_up),
+            )
         }
     }
 

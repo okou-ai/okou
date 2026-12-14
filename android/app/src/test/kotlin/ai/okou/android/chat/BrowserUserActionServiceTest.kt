@@ -279,7 +279,7 @@ class BrowserUserActionServiceTest {
 
                         storage.enqueue(MockResponse().setResponseCode(204))
                         model.submit(browserInputRequest)
-                        settled { it.followup == BrowserFollowup.Sent }
+                        settled { it.followup == FollowupState.Sent }
                         val uploaded = checkNotNull(storage.takeRequest(5, TimeUnit.SECONDS))
                         assertEquals("PUT", uploaded.method)
                         assertArrayEquals(bytes, uploaded.body.readByteArray())

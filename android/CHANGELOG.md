@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.140.1](https://github.com/okou-ai/okou/compare/android-v0.140.0...android-v0.140.1) (2026-12-14)
+
+
+### Refactoring
+
+* **android:** finish followup migration and share workspace switches and overlay auth ([#56197](https://github.com/okou-ai/okou/issues/56197)) ([a8e049a](https://github.com/okou-ai/okou/commit/a8e049a9f8b9acd94a46e591ca360aad50a7a5ca))
+
+
+### Performance Improvements
+
+* **android:** reduce direct-distribution release apk size ([#56209](https://github.com/okou-ai/okou/issues/56209)) ([92cbc89](https://github.com/okou-ai/okou/commit/92cbc893e972c6a635ded6945acb821b9ab8fa16))
+
+## [0.140.0](https://github.com/okou-ai/okou/compare/android-v0.139.1...android-v0.140.0) (2026-12-14)
+
+
+### Features
+
+* batch mac access changes while enforcing individual service grants ([#56187](https://github.com/okou-ai/okou/issues/56187)) ([20081dc](https://github.com/okou-ai/okou/commit/20081dcd4b965dadbd0cfeb4237125c000637617))
+
+## [0.139.1](https://github.com/okou-ai/okou/compare/android-v0.139.0...android-v0.139.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **android:** preserve 404 confirmation when background detail checks overlap history deletion ([#56166](https://github.com/okou-ai/okou/issues/56166)) ([76502a8](https://github.com/okou-ai/okou/commit/76502a8e2bfcfd8fb3504697ba61f37dd034e1cc))
+
+## [0.139.0](https://github.com/okou-ai/okou/compare/android-v0.138.0...android-v0.139.0) (2026-12-14)
+
+
+### Features
+
+* **android:** migrate chat composer to text field state and receive content ([#56106](https://github.com/okou-ai/okou/issues/56106)) ([a708ad2](https://github.com/okou-ai/okou/commit/a708ad2d192da39c64d04d5cccb7fe4ef91d2f79))
+* **android:** prefetch and cache artifact link access ([#56133](https://github.com/okou-ai/okou/issues/56133)) ([9763dd7](https://github.com/okou-ai/okou/commit/9763dd7b85ae6183c86186fb908e3c4173e28c33))
+* open remote terminals and desktops in sidebars ([#56152](https://github.com/okou-ai/okou/issues/56152)) ([aff001a](https://github.com/okou-ai/okou/commit/aff001a376087cd7da56138b48c3c5e56d5ec00a))
+
 ## [0.138.0](https://github.com/okou-ai/okou/compare/android-v0.137.0...android-v0.138.0) (2026-12-13)
 
 

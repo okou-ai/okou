@@ -52,7 +52,7 @@ members = [
 edition = "2024"
 
 [workspace.dependencies]
-sysinfo = { version = "0.37", default-features = false, features = ["system", "network", "disk"] }
+sysinfo = { version = "0.39", default-features = false, features = ["system", "network", "disk"] }
 # Internal crates
 ably-subscriber = { path = "ably-subscriber" }
 api-contracts = { path = "api-contracts" }
@@ -113,7 +113,6 @@ futures-util = { version = "0.3", default-features = false }
 getrandom = { version = "0.4", default-features = false }
 hex = { version = "0.4", default-features = false }
 hmac = { version = "0.13.0", default-features = false }
-httparse = { version = "1", default-features = false }
 http-body = { version = "1", default-features = false }
 httpmock = { version = "0.9", default-features = false }
 hyper = { version = "1", default-features = false }
@@ -132,12 +131,14 @@ rmpv = { version = "1", default-features = false }
 roxmltree = { version = "0.21", default-features = false }
 rustix = { version = "1", default-features = false }
 rustls = { version = "0.23", default-features = false }
+semver = { version = "1", default-features = false, features = ["std"] }
 sentry = { version = "0.49", default-features = false }
 serde = { version = "1", default-features = false }
 serde_json = { version = "1", default-features = false }
 serde_path_to_error = { version = "0.1", default-features = false }
 serde_yaml_ng = { version = "0.10", default-features = false }
 sha2 = { version = "0.11", default-features = false }
+sigstore-verify = { version = "0.18", default-features = false, features = ["rustls", "aws-lc-rs"] }
 subtle = { version = "2.6", default-features = false }
 tar = { version = "0.4", default-features = false }
 tempfile = { version = "3", default-features = false }
@@ -159,7 +160,7 @@ unicode-normalization = { version = "0.1", default-features = false }
 ureq = { version = "3", default-features = false }
 url = { version = "2", default-features = false }
 uuid = { version = "1", default-features = false }
-vt100 = { version = "0.16", default-features = false }
+vt100 = { version = "0.17", default-features = false, features = ["std"] }
 webpki-roots = { version = "1", default-features = false }
 which = { version = "8", default-features = false }
 webrtc = { version = "0.17.3", default-features = false }

@@ -2,11 +2,7 @@ import { gmailLabelAppliedEventConfigSchema } from "@okouai/api-contracts/contra
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import { and, eq, sql } from "drizzle-orm";
 
-import { command } from "ccstate";
-import {
-  readWorkflowAutomationConnectorAccount$,
-  workflowAutomationConnectorSelectionSql,
-} from "./workflow-automation-account.service";
+import { workflowAutomationConnectorSelectionSql } from "./workflow-automation-account.service";
 
 export function gmailAutomationResolvedLabelInvalidationWrite(
   connectorId: string,
@@ -45,24 +41,6 @@ export function gmailAutomationProjectionConfig(
       )
     : automation.eventConfig;
 }
-
-export const readGmailAutomationConnectorId$ = command(
-  async (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly workflowId: string;
-    },
-    signal: AbortSignal,
-  ): Promise<string | null> => {
-    return await set(
-      readWorkflowAutomationConnectorAccount$,
-      { ...args, connectorSlug: "gmail" },
-      signal,
-    );
-  },
-);
 
 /** SQL only; the caller executes this with its own local write. */
 export function gmailSelectedAccountCondition(args: {

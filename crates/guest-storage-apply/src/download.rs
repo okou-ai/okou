@@ -72,6 +72,10 @@ impl<'input> DownloadTask<'input> {
         self.inline_archive = Some(archive);
     }
 
+    pub(crate) fn is_decoded_files(&self) -> bool {
+        self.files.is_some()
+    }
+
     fn log_progress(&self) -> bool {
         // Packed decoded requests keep batch progress and per-mount result
         // metrics. Avoid synchronous stderr and system-log writes for the
@@ -128,7 +132,7 @@ impl<'input> DownloadTask<'input> {
         }
     }
 
-    fn prepare(self) -> Result<PreparedDownloadTask<'input>, DownloadError> {
+    fn prepare_target(&self) -> Result<PathBuf, DownloadError> {
         fs::create_dir_all(&self.mount_path).map_err(|e| {
             DownloadError::writing_target(
                 format!(
@@ -138,7 +142,7 @@ impl<'input> DownloadTask<'input> {
                 e,
             )
         })?;
-        let effective_mount_path = Path::new(&self.mount_path).canonicalize().map_err(|e| {
+        Path::new(&self.mount_path).canonicalize().map_err(|e| {
             DownloadError::writing_target(
                 format!(
                     "{} target preparation failed: failed to resolve directory {}",
@@ -146,8 +150,11 @@ impl<'input> DownloadTask<'input> {
                 ),
                 e,
             )
-        })?;
+        })
+    }
 
+    fn prepare(self) -> Result<PreparedDownloadTask<'input>, DownloadError> {
+        let effective_mount_path = self.prepare_target()?;
         Ok(PreparedDownloadTask {
             task: self,
             effective_mount_path,
@@ -505,11 +512,58 @@ fn paired_inflater(pending: &VecDeque<PendingDownload<'_>>) -> Option<usize> {
     small.then_some(artifact.id)
 }
 
+/// Result of preparing a pure decoded batch where a later mount's ancestor may
+/// be a dangling symlink repaired by an earlier mount in the same batch.
+pub(crate) enum PreparedBatch<'input> {
+    Ready(Vec<PreparedDownloadTask<'input>>),
+    DeferredOnDanglingSymlink {
+        ready: Vec<PreparedDownloadTask<'input>>,
+        remaining: Vec<DownloadTask<'input>>,
+    },
+}
+
 /// Prepare download targets before any archive worker can start.
 pub(crate) fn prepare_download_tasks(
     tasks: Vec<DownloadTask<'_>>,
 ) -> Result<Vec<PreparedDownloadTask<'_>>, DownloadError> {
     tasks.into_iter().map(DownloadTask::prepare).collect()
+}
+
+/// Prepare pure decoded targets in order, deferring on the first dangling-symlink
+/// ancestor when at least one earlier mount is already prepared to materialize first.
+pub(crate) fn prepare_download_tasks_allowing_dangling_repair(
+    tasks: Vec<DownloadTask<'_>>,
+) -> Result<PreparedBatch<'_>, DownloadError> {
+    let mut ready = Vec::with_capacity(tasks.len());
+    let mut iter = tasks.into_iter();
+    while let Some(task) = iter.next() {
+        match task.prepare_target() {
+            Ok(effective_mount_path) => {
+                ready.push(PreparedDownloadTask {
+                    task,
+                    effective_mount_path,
+                    source_ready: None,
+                });
+            }
+            Err(error) => {
+                if !ready.is_empty() && has_dangling_symlink_ancestor(Path::new(&task.mount_path)) {
+                    let mut remaining = Vec::with_capacity(1 + iter.len());
+                    remaining.push(task);
+                    remaining.extend(iter);
+                    return Ok(PreparedBatch::DeferredOnDanglingSymlink { ready, remaining });
+                }
+                return Err(error);
+            }
+        }
+    }
+    Ok(PreparedBatch::Ready(ready))
+}
+
+fn has_dangling_symlink_ancestor(path: &Path) -> bool {
+    path.ancestors().any(|ancestor| {
+        fs::symlink_metadata(ancestor).is_ok_and(|meta| meta.file_type().is_symlink())
+            && fs::metadata(ancestor).is_err_and(|err| err.kind() == std::io::ErrorKind::NotFound)
+    })
 }
 
 /// Download all prepared tasks in parallel using std::thread.

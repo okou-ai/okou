@@ -8,6 +8,7 @@ import {
 } from "../../lib/api/domains/artifact-shares";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 import { createDownloadFileCommand } from "../web/download-file";
+import { createArtifactSharingCommands } from "./sharing";
 import {
   createArtifactFavoriteCommand,
   createArtifactFavoritesCommand,
@@ -55,7 +56,9 @@ function printStatus(status: ArtifactShareStatus, json: boolean | undefined) {
 }
 
 export const artifactCommand = new Command("artifact")
-  .description("Manage artifact visibility, downloads, and personal favorites")
+  .description(
+    "Manage artifact sharing, visibility, downloads, and personal favorites",
+  )
   .argument("<artifact>", "Owned /artifacts/<reference> path or artifact URL")
   .addOption(
     new Option(
@@ -79,6 +82,10 @@ export const artifactCommand = new Command("artifact")
     `
 Examples:
   Read visibility:    okou artifact /artifacts/abc123def4.pdf --json
+  Invite by email:    okou artifact invite /artifacts/abc123def4.mp4 --email person@example.com
+  List recipients:    okou artifact shares /artifacts/abc123def4.mp4 --json
+  Change access:      okou artifact role /artifacts/abc123def4.mp4 --user <user-id> --role editor
+  Revoke invitation:  okou artifact revoke /artifacts/abc123def4.mp4 --invitation <invitation-id>
   Favorite:           okou artifact favorite /artifacts/abc123def4.pdf
   List favorites:     okou artifact favorites --json
   Remove favorite:    okou artifact unfavorite <catalog-artifact-id>
@@ -101,6 +108,9 @@ Notes:
   - Downloads use artifact:read for owned, organization-shared, or public references under their current access policy; raw file IDs use file:read
   - Hosted sites download all pages and assets into --out as a directory, preserving the authorized publication
   - Download parameters match okou web download-file; see okou artifact download -h
+  - Email invitations grant access only to the recipient; they do not add workspace members
+  - Unregistered recipients claim invitations by signing in with the verified invited email
+  - A processed invitation does not confirm email delivery
   - Visibility capabilities are issued to new runs
   - Only the owner in the original organization can manage an artifact's visibility
   - Change visibility only when the user requests it; uploads, generation, and hosting retain their existing privacy
@@ -120,3 +130,7 @@ Notes:
       printStatus(status, options.json);
     }),
   );
+
+for (const command of createArtifactSharingCommands()) {
+  artifactCommand.addCommand(command);
+}

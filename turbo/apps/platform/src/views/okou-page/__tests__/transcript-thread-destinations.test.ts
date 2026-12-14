@@ -64,3 +64,11 @@ test("chat-thread-link-002 Links in a reply retain both the view query and the c
     screen.findByLabelText("Open chat Notes"),
   ).resolves.toHaveAttribute("href", second);
 });
+
+test("a bare chat thread URL followed by CJK punctuation renders as a chat link without swallowing the note", async () => {
+  const fullUrl = `https://app.okou.ai${target}`;
+  await readTranscript(context, "localhost", `详见：${fullUrl}（上下文）`);
+  const link = await screen.findByLabelText(`Open chat ${fullUrl}`);
+  expect(link).toHaveAttribute("href", target);
+  expect(link.closest("p")?.textContent).toContain("（上下文）");
+});

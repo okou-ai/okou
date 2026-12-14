@@ -254,7 +254,6 @@ BASE_REPO_VARS_JSON="$(jq -cn '{
   MICROSOFT_TEAMS_BOT_APP_ID: "github-teams-bot-app-id",
   MICROSOFT_TEAMS_APP_TENANT_ID: "github-teams-app-tenant-id",
   OKOU_PRICE_PRO: "price_test_pro",
-  ATOM_GRANT_PRICE: "price_test_atom_grant",
   GMAIL_PUBSUB_TOPIC_NAME: "projects/github/topics/gmail",
   GMAIL_PUBSUB_PUSH_AUDIENCE: "https://api.github.test/api/webhooks/gmail",
   GMAIL_PUBSUB_PUSH_SERVICE_ACCOUNT_EMAIL: "gmail-push@github.test",
@@ -477,11 +476,11 @@ integration_repo_secrets="$(
   jq -c 'with_entries(
     .key |= (if startswith("GITHUB_APP_") then "OKOU_" + . else . end)
     | .value = "github-conflicting-integration"
-  ) + {MARKETING_REWARDS_SETTLEMENT_SECRET: "github-legacy-settlement-secret"}' <<< "$integration_doppler_json"
+  )' <<< "$integration_doppler_json"
 )"
 integration_repo_vars="$(
   jq -c --arg issuer "$integration_mcp_issuer" '
-    del(.MARKETING_REWARDS_SETTLEMENT_SECRET) + {
+    {
       WHATSAPP_ALLOWED_COUNTRY_PREFIXES: "+1,+49",
       MCP_OAUTH_ISSUER: $issuer,
       MCP_RESOURCE_URL: "https://wrong-resource.example.test/mcp"
@@ -514,7 +513,6 @@ for integration_app in api web; do
       assert_env_value "$integration_env_file" "$integration_key" "$integration_value"
     done <<< "$integration_rows"
     assert_github_app_source_keys_absent "$integration_env_file"
-    assert_env_value "$integration_env_file" MARKETING_REWARDS_SETTLEMENT_SECRET "github-legacy-settlement-secret"
     assert_env_value "$integration_env_file" WHATSAPP_ALLOWED_COUNTRY_PREFIXES "+1,+49"
     assert_api_backend_url_canonical "$integration_env_file" "$integration_api_url"
     assert_env_value "$integration_env_file" MCP_RESOURCE_URL "$integration_api_origin/mcp"
@@ -532,7 +530,6 @@ for integration_app in api web; do
     assert_env_absent_value "$integration_env_file" "doppler-axiom-usage-query-token"
     assert_env_key_absent "$integration_env_file" BILLING_FEEDBACK_WEBHOOK_SECRET
     assert_env_absent_value "$integration_env_file" "doppler-billing-feedback-secret"
-    assert_env_key_absent "$integration_env_file" MARKETING_REWARDS_SETTLEMENT_SECRET
     assert_env_key_absent "$integration_env_file" WHATSAPP_ALLOWED_COUNTRY_PREFIXES
     assert_api_backend_url_absent "$integration_env_file"
     assert_env_key_absent "$integration_env_file" MCP_RESOURCE_URL
@@ -581,7 +578,6 @@ assert_debug_canonical "$success_env_file"
 assert_github_app_empty_outputs "$success_env_file"
 assert_github_app_source_keys_absent "$success_env_file"
 
-assert_env_value "$success_env_file" MARKETING_REWARDS_SETTLEMENT_SECRET ""
 assert_env_value "$success_env_file" R2_STATIC_BUCKET_NAME "static-releases"
 assert_env_value "$success_env_file" R2_STATIC_ACCESS_KEY_ID "static-release-key"
 assert_env_value "$success_env_file" R2_STATIC_SECRET_ACCESS_KEY "static-release-secret"
@@ -630,7 +626,6 @@ assert_env_value "$success_env_file" FEISHU_CALLBACK_BASE_URL "https://pr-123-ap
 assert_env_value "$success_env_file" FINICITY_WEBHOOK_BASE_URL "https://pr-123-api-backend.okou.test"
 assert_env_value "$success_env_file" GIT_COMMIT_SHA "$EXPECTED_BUILD_COMMIT_SHA"
 assert_env_value "$success_env_file" OKOU_PRICE_PRO "price_test_pro"
-assert_env_value "$success_env_file" ATOM_GRANT_PRICE "price_test_atom_grant"
 assert_env_value "$success_env_file" OKOU_PRICE_PLAN_GRANT_PRO ""
 assert_env_value "$success_env_file" OKOU_PRICE_PLAN_GRANT_TEAM ""
 assert_env_value "$success_env_file" OKOU_PRICE_CREDIT_SINGLE ""

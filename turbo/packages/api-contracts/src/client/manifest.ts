@@ -157,6 +157,7 @@ export const clientDescriptorManifest = [
       "chatThreadComputerUseHostContract",
       "chatThreadConnectorSelectionContract",
       "chatThreadDraftContract",
+      "chatThreadEstimatesContract",
       "chatThreadEventsContract",
       "chatThreadMarkAllReadContract",
       "chatThreadMarkReadContract",
@@ -527,14 +528,6 @@ export const clientDescriptorManifest = [
   {
     module: "marketing-handoffs",
     contracts: ["marketingHandoffsContract"],
-  },
-  {
-    module: "marketing-reward-notification",
-    contracts: ["marketingRewardNotificationContract"],
-  },
-  {
-    module: "marketing-reward-settlement",
-    contracts: ["marketingRewardSettlementContract"],
   },
   {
     module: "mcp-chat-search",

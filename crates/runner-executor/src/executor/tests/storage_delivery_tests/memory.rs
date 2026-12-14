@@ -244,7 +244,20 @@ async fn mixed_decoded_mounts_preserve_the_canonical_manifest_boundary() {
         let expected = if overflow == 0 {
             serde_json::to_value(&manifest).unwrap()
         } else {
-            expected_manifest_with_each_mount_starting_a_batch(&manifest)
+            let mut value = serde_json::to_value(&manifest).unwrap();
+            for (idx, mount) in value["storageMounts"]
+                .as_array_mut()
+                .unwrap()
+                .iter_mut()
+                .enumerate()
+            {
+                mount["archiveUrl"] = serde_json::json!(if idx == 0 {
+                    storage_files::PACKED_BATCH_START_URL
+                } else {
+                    storage_files::PACKED_BATCH_FILE_URL
+                });
+            }
+            value
         };
         let result = apply_with_telemetry(&fixture, &sandbox, manifest, &files).await;
         fixture.shutdown().await;

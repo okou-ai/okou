@@ -195,3 +195,30 @@ test("Document previews retain literal footnote syntax when the switch is disabl
     within(report).getByText(/\[\^cohort\]: Cohorts are grouped/),
   ).toBeInTheDocument();
 });
+
+test("Bare URLs stop before footnote references and adjacent CJK notes", async () => {
+  const docUrl = "https://example.com/doc";
+  const noteUrl = "https://example.com/fn";
+  await setupPage({
+    context,
+    path: completedMarkdownReply(
+      context,
+      `参考 ${docUrl}[^1]（详情）\n\n[^1]: ${noteUrl}（脚注）`,
+    ),
+    featureSwitches: { [FeatureSwitchKey.MarkdownFootnotes]: true },
+  });
+  const docLink = await findNamedLink(docUrl);
+  expect(docLink).toHaveAttribute("href", docUrl);
+  const paragraph = docLink.closest("p");
+  expect(paragraph).toBeInTheDocument();
+  const reference = paragraph?.querySelector<HTMLAnchorElement>("sup > a");
+  if (!reference) {
+    throw new Error("Missing footnote reference after bare URL");
+  }
+  const target = footnoteTarget(reference);
+  expect(target).toBeInTheDocument();
+  const noteLink = await findNamedLink(noteUrl);
+  expect(noteLink).toHaveAttribute("href", noteUrl);
+  expect(target).toContainElement(noteLink);
+  expect(target).toHaveTextContent(`${noteUrl}（脚注）`);
+});

@@ -57,9 +57,6 @@ export function runAuditCommand(promise: Promise<unknown>): void {
 export function useAuditResourceLine(event: AuditEvent): {
   readonly primary: string;
   readonly line: string;
-  readonly kindLabel: string | null;
-  readonly secondary: string | null;
-  readonly deleted: boolean;
 } {
   const { t } = useTranslation();
   const resolved = resolveEventPrimaryResource(
@@ -90,18 +87,18 @@ export function useAuditResourceLine(event: AuditEvent): {
   return {
     primary: resolved.name,
     line: parts.join(" · "),
-    kindLabel,
-    secondary: resolved.secondary,
-    deleted: resolved.deleted,
   };
 }
 
-export function AuditResourceIcon({ event }: { readonly event: AuditEvent }) {
+export function useAuditConnector(event: AuditEvent) {
   const metadata = useLoadable(auditConnectorMetadata$);
-  const connector =
-    metadata.state === "hasData" && event.connectorSlug
-      ? metadata.data.get(event.connectorSlug)
-      : undefined;
+  return metadata.state === "hasData" && event.connectorSlug
+    ? metadata.data.get(event.connectorSlug)
+    : undefined;
+}
+
+export function AuditResourceIcon({ event }: { readonly event: AuditEvent }) {
+  const connector = useAuditConnector(event);
   const resource = useAuditResourceLine(event);
   const Icon = (() => {
     if (event.type === "connector") {

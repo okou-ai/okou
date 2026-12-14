@@ -660,6 +660,7 @@
       "label": "लोगों के साथ साझा करें",
       "noAccounts": "कोई सदस्य नहीं मिला। आमंत्रित करने के लिए पूरा ईमेल दर्ज करें।",
       "owner": "स्वामी",
+      "pendingInvitation": "आमंत्रण लंबित है",
       "placeholder": "नाम या ईमेल पता",
       "remove": "{{email}} का ऐक्सेस हटाएँ",
       "removeAccess": "ऐक्सेस हटाएँ",
@@ -838,6 +839,9 @@
       "deviceCreated": "डिवाइस जोड़ा गया",
       "deviceDeleted": "डिवाइस हटाया गया",
       "deviceRenamed": "डिवाइस का नाम बदला गया",
+      "nodeAdded": "नोड जोड़ा गया",
+      "nodeRemoved": "नोड हटाया गया",
+      "nodeShared": "नोड शेयर किया गया",
       "operationCompleted": "रिमोट ऑपरेशन पूरा हुआ",
       "permissionChanged": "अनुमति अपडेट की गई",
       "requestCompleted": "कनेक्टर अनुरोध पूरा हुआ",
@@ -855,12 +859,10 @@
       "vnc": "VNC"
     },
     "dates": {
-      "dayWithZone": "{{day}} · {{zone}}",
       "today": "आज, {{date}}",
       "yesterday": "कल, {{date}}"
     },
     "deletedMarker": "हटाया गया",
-    "description": "अपने कनेक्टर और रिमोट डिवाइस की गतिविधि देखें।",
     "detail": {
       "access": "पहुँच",
       "accessAllowed": "अनुमत",
@@ -870,9 +872,9 @@
       "authMethod": "प्रमाणीकरण विधि",
       "changedFields": "बदले गए फ़ील्ड",
       "close": "ईवेंट विवरण बंद करें",
-      "connectionSubtitle": "{{kind}} कनेक्शन",
       "conversation": "बातचीत",
       "copyEventId": "ईवेंट ID कॉपी करें",
+      "copyRequestId": "अनुरोध आईडी कॉपी करें",
       "copyRunId": "रन ID कॉपी करें",
       "copySessionId": "सत्र ID कॉपी करें",
       "eventId": "ईवेंट ID",
@@ -886,11 +888,13 @@
       "permissions": "अनुमतियाँ",
       "reason": "कारण",
       "request": "अनुरोध",
+      "requestId": "अनुरोध आईडी",
       "resource": "संसाधन",
       "run": "रन",
       "scopeNotice": "इस कार्यक्षेत्र में केवल आपकी गतिविधि दिखाई जाती है।",
       "sessionId": "सत्र ID",
-      "status": "स्थिति"
+      "status": "स्थिति",
+      "technicalDetails": "तकनीकी विवरण"
     },
     "eventTitles": {
       "accountAccessAllowed": "खाता पहुँच अनुमत",
@@ -901,6 +905,8 @@
       "deviceAccessRevoked": "डिवाइस पहुँच रद्द",
       "operationBlocked": "रिमोट ऑपरेशन अवरुद्ध",
       "operationFailed": "रिमोट ऑपरेशन विफल",
+      "permissionGranted": "अनुमति दी गई",
+      "permissionsGranted": "{{total}} अनुमतियाँ दी गईं",
       "requestBlocked": "कनेक्टर अनुरोध अवरुद्ध",
       "requestFailed": "कनेक्टर अनुरोध विफल"
     },
@@ -916,23 +922,15 @@
       "allResults": "सभी परिणाम",
       "anyTime": "कभी भी",
       "clearRunFilter": "रन फ़िल्टर हटाएँ",
-      "clearSearch": "खोज साफ़ करें",
       "clearThreadFilter": "बातचीत फ़िल्टर हटाएँ",
       "deletedResourceOption": "{{name}} (हटाया गया)",
       "refresh": "इतिहास रीफ़्रेश करें",
       "runChip": "रन {{id}}",
-      "searchAriaLabel": "ऑडिट इतिहास खोजें",
-      "searchPlaceholder": "संसाधन, ईवेंट या ID खोजें",
+      "showFilters": "फ़िल्टर",
       "threadChip": "बातचीत {{id}}",
       "typeAriaLabel": "ऑडिट प्रकार"
     },
     "inspectEventAriaLabel": "{{resource}} पर {{event}}",
-    "journey": {
-      "backgroundRun": "रन {{id}}",
-      "otherChanges": "अन्य बदलाव",
-      "recordsOnPage_one": "इस पेज पर {{count}} रिकॉर्ड",
-      "recordsOnPage_other": "इस पेज पर {{count}} रिकॉर्ड"
-    },
     "outcomes": {
       "denied": "अस्वीकृत",
       "failure": "विफल",
@@ -951,15 +949,6 @@
       "default": "डिफ़ॉल्ट",
       "deny": "अस्वीकार करें"
     },
-    "scope": {
-      "currentWorkspace": "इस कार्यक्षेत्र में आपकी गतिविधि",
-      "inWorkspace": "{{workspace}} में आपकी गतिविधि"
-    },
-    "scopeBadges": {
-      "connector": "कनेक्टर",
-      "mixed": "कनेक्टर + रिमोट डिवाइस",
-      "remoteDevice": "रिमोट डिवाइस"
-    },
     "states": {
       "clearFilters": "फ़िल्टर साफ़ करें",
       "emptyDescription": "आपके कनेक्टर और रिमोट डिवाइस की गतिविधि यहाँ दिखाई देगी।",
@@ -970,15 +959,9 @@
       "errorTitle": "गतिविधि लोड नहीं हो सकी",
       "loadingFooter": "गतिविधि लोड हो रही है…",
       "loadingHeader": "आपकी गतिविधि",
-      "noResultsDescription": "कोई अन्य खोज आज़माएँ या अपने फ़िल्टर साफ़ करें।",
       "noResultsTitle": "कोई मिलती गतिविधि नहीं",
       "tryAgain": "फिर प्रयास करें",
       "viewConnectors": "कनेक्टर्स देखें"
-    },
-    "summary": {
-      "permissionAllowed": "अनुमति दी गई",
-      "permissionDefault": "डिफ़ॉल्ट ऐक्सेस बहाल",
-      "permissionDenied": "अनुमति अस्वीकृत"
     },
     "tabs": {
       "all": "सभी गतिविधियाँ",
@@ -991,7 +974,7 @@
       "last30Days": "पिछले 30 दिन",
       "last7Days": "पिछले 7 दिन"
     },
-    "title": "ऑडिट इतिहास"
+    "title": "गतिविधि का इतिहास"
   },
   "auth": {
     "documentTitles": {
@@ -2050,7 +2033,6 @@
         "tabDiscover": "खोजें"
       },
       "find": "कनेक्टर ढूंढें...",
-      "findConnections": "कनेक्टर या डिवाइस खोजें",
       "title": "कनेक्टर्स"
     },
     "documentTitle": "चैट",
@@ -2464,7 +2446,7 @@
       "animation": "ऐनिमेशन जोड़ें",
       "notes": "प्रस्तुतकर्ता के नोट जोड़ें",
       "video": "वीडियो में बदलें",
-      "videoPrompt": "इस PPTX से आवाज़ में समझाते हुए एक प्रेज़ेंटेशन वीडियो बनाएँ। इसके लिए मैंने जो भाषा बताई है, उसका इस्तेमाल करें। अगर मैंने कोई भाषा नहीं बताई है, तो अब तक की हमारी बातचीत की भाषा का इस्तेमाल करें। पहले प्रस्तुतकर्ता के नोट और इस चैट में कोई उपयुक्त स्क्रिप्ट खोजें। अगर मिले, तो उसी के अनुसार बोलें और हर स्लाइड को आवाज़ के साथ तालमेल में दिखाएँ। अगर न मिले, तो पहले मुझसे पूछें कि क्या आप हर स्लाइड के लिए स्क्रिप्ट लिखें। स्क्रिप्ट पर मेरी मंज़ूरी मिलने के बाद ही वीडियो बनाएँ।"
+      "videoPrompt": "इस PPTX से आवाज़ में समझाते हुए एक प्रेज़ेंटेशन वीडियो बनाएँ। सबटाइटल तभी बनाएँ जब मैं स्पष्ट रूप से ऐसा करने को कहूँ। इसके लिए मैंने जो भाषा बताई है, उसका इस्तेमाल करें। अगर मैंने कोई भाषा नहीं बताई है, तो अब तक की हमारी बातचीत की भाषा का इस्तेमाल करें। पहले प्रस्तुतकर्ता के नोट और इस चैट में कोई उपयुक्त स्क्रिप्ट खोजें। अगर मिले, तो उसी के अनुसार बोलें और हर स्लाइड को आवाज़ के साथ तालमेल में दिखाएँ। अगर न मिले, तो पहले मुझसे पूछें कि क्या आप हर स्लाइड के लिए स्क्रिप्ट लिखें। स्क्रिप्ट पर मेरी मंज़ूरी मिलने के बाद ही वीडियो बनाएँ।"
     },
     "promptDocumentTitle": "प्रॉम्प्ट",
     "queue": {
@@ -2544,6 +2526,17 @@
         "minutesShort_other": "{{count}} मि॰",
         "secondsShort_one": "{{count}} से॰",
         "secondsShort_other": "{{count}} से॰"
+      },
+      "estimate": {
+        "credits": "{{credits}} क्रेडिट",
+        "details": "कार्य का विवरण",
+        "duration": "लगभग {{duration}}",
+        "elapsed": "बीता समय",
+        "minutes": "{{range}} मि॰",
+        "takingLonger": "इस बार काफ़ी सामग्री है, हम इसे ध्यान से निखार रहे हैं। थोड़ा और इंतज़ार करें",
+        "title": "कार्य का अनुमान",
+        "totalCredits": "अनुमानित क्रेडिट",
+        "totalTime": "अनुमानित कुल समय"
       },
       "expandWorkHistory": "कार्य इतिहास का विस्तार करें",
       "fastModelName": "{{model}} Fast",
@@ -3018,9 +3011,6 @@
       "open": "वर्कफ़्लो {{title}} खोलें"
     },
     "workspace": {
-      "allowAccessPrompt": "फ़ोल्डर ब्राउज़ करने के लिए 1 घंटे की एक्सेस अनुमति दें।",
-      "allowForOneHour": "1 घंटे के लिए अनुमति दें",
-      "allowingAccess": "अनुमति दी जा रही है…",
       "back": "वापस",
       "browseFailed": "फ़ोल्डर लोड नहीं हो सके।",
       "browseTimeout": "फ़ोल्डर पढ़ने में समय समाप्त हो गया।",
@@ -3035,6 +3025,7 @@
       "pathPlaceholder": "~/Downloads/project",
       "permissionDenied": "इस फ़ोल्डर की अनुमति नहीं है।",
       "retry": "पुनः प्रयास करें",
+      "searchComputers": "कंप्यूटर खोजें…",
       "updateDesktopToBrowse": "फ़ोल्डर ब्राउज़ करने के लिए Okou Desktop अपडेट करें।",
       "upOneLevel": "पैरेंट फ़ोल्डर"
     }
@@ -3046,6 +3037,8 @@
     "memberSettingsDescription": "चुनें कि Okou आपकी चैट में किन {{connector}} खातों का उपयोग कर सकता है।",
     "permissions": "अनुमतियाँ",
     "permissionsDescription": "ये नियम आपकी सभी चैट और खातों में इस कनेक्टर पर लागू होते हैं।",
+    "sidebarAccounts_one": "{{count}} खाता",
+    "sidebarAccounts_other": "{{count}} खाते",
     "totalAccounts": "{{value}} खाते"
   },
   "connectors": {
@@ -5146,8 +5139,9 @@
     "moveTitle": "Move chat",
     "moveTo": "{{name}} में ले जाएँ",
     "name": "Project name",
-    "new": "New Project",
-    "noMatches": "No projects found",
+    "new": "नया प्रोजेक्ट",
+    "noMatches": "कोई प्रोजेक्ट नहीं मिला",
+    "noProject": "कोई प्रोजेक्ट नहीं",
     "openExistingProject": "प्रोजेक्ट खोलें",
     "openHome": "{{name}} में नई चैट",
     "options": "Options for {{name}}",
@@ -5161,7 +5155,10 @@
     "saveError": "Could not save Project",
     "saving": "Saving…",
     "search": "Search projects…",
+    "searchLocation": "प्रोजेक्ट, डिवाइस या फ़ोल्डर खोजें",
     "selectFolder": "फ़ोल्डर चुनें",
+    "selectNamedFolder": "“{{name}}” चुनें",
+    "selectProject": "प्रोजेक्ट चुनें",
     "showPath": "पूरा पाथ दिखाएँ",
     "threadsChanged": "The threads in this Project have changed. Review the updated list and confirm again.",
     "toggle": "Show or hide chats in {{name}}",
@@ -5264,7 +5261,9 @@
     "accessScope": "अनुमति हटाने से सभी चैट में नई पहुँच रुकती है। मौजूदा WebRTC कनेक्शन खुले रह सकते हैं।",
     "accessUntil": "{{time}} तक",
     "agentAccess": "एजेंट की अनुमतियाँ",
+    "allowDuration": "{{duration}} अनुमति दें",
     "allowOneHour": "1 घंटे के लिए अनुमति दें",
+    "allServices": "सभी सेवाएँ",
     "alwaysAllowed": "हमेशा अनुमति है",
     "approval": "रिमोट डिवाइस की पहुँच",
     "approvalTitle": "क्या {{device}} की पहुँच दें?",
@@ -5283,6 +5282,7 @@
     "empty": "अभी कोई रिमोट डिवाइस नहीं है।",
     "fair": "ठीक",
     "fast": "अच्छा",
+    "fileAccessWarning": "फ़ाइल ऐक्सेस बंद होने पर भी कमांड फ़ाइलें पढ़ और लिख सकती हैं।",
     "find": "डिवाइस खोजें",
     "ios": "iOS",
     "lastSeen": "पिछली बार ऑनलाइन {{time}}",
@@ -5292,6 +5292,7 @@
     "macAccessScope": "आपकी सभी चैट में एजेंट कमांड चला सकता है, फ़ाइलों और नेटवर्क को ऐक्सेस कर सकता है, इस Mac को नियंत्रित कर सकता है और संसाधनों का उपयोग देख सकता है।",
     "manage": "डिवाइस प्रबंधित करें",
     "managedHelp": "ये अनुमतियाँ आपकी सभी चैट में आपके एजेंट पर लागू हैं। फ़ाइल ट्रांसफ़र के लिए कमांड और फ़ाइलें दोनों चाहिए। कमांड स्थानीय डेटा और नेटवर्क तक पहुँच सकते हैं।",
+    "minutesLeft": "{{minutes}} मिनट बाकी",
     "moreOptions": "{{name}} के लिए और विकल्प",
     "name": "डिवाइस का नाम",
     "noConnections": "कोई कनेक्शन नहीं",
@@ -5302,10 +5303,12 @@
     "online": "ऑनलाइन",
     "onlyMe": "सिर्फ़ मैं",
     "policy": "{{device}} की पहुँच, {{status}}",
+    "quickAccess": "एजेंट की पहुँच",
     "rename": "नाम बदलें",
     "renameDevice": "डिवाइस का नाम बदलें",
     "retry": "फिर से कोशिश करें",
     "revocationPending": "अनुमति रद्द होने की पुष्टि बाकी है। कनेक्शन बंद होने की पुष्टि के लिए फिर से प्रयास करें।",
+    "revoke": "पहुँच रद्द करें",
     "save": "सेव करें",
     "saveFailed": "डिवाइस में बदलाव सेव नहीं हो सका।",
     "serviceCount": "{{allowed}}/{{total}} की अनुमति",
@@ -5320,7 +5323,7 @@
     "shared": "साझा किया गया",
     "shareDevice": "कंप्यूटर साझा करें",
     "sharedWithMe": "मेरे साथ साझा किया गया",
-    "sharingHelp": "सदस्य अपने एजेंट को कमांड चलाने, फ़ाइलें खोलने और इस कंप्यूटर की पहुँच में आने वाला कोई भी TCP पोर्ट फ़ॉरवर्ड करने की अनुमति दे सकते हैं। केवल आप साझाकरण प्रबंधित कर सकते हैं। सदस्य स्थानीय शेल खोल सकते हैं और मौजूदा टर्मिनल देख सकते हैं, नियंत्रण ले सकते हैं या उन्हें बंद कर सकते हैं। अनुमति हटाने से सभी चैट में नई पहुँच रुकती है। मौजूदा WebRTC कनेक्शन खुले रह सकते हैं।",
+    "sharingHelp": "सदस्य VNC के ज़रिए डेस्कटॉप देख और नियंत्रित कर सकते हैं। सदस्य अपने एजेंट को कमांड चलाने, फ़ाइलें खोलने और इस कंप्यूटर की पहुँच में आने वाला कोई भी TCP पोर्ट फ़ॉरवर्ड करने की अनुमति दे सकते हैं। केवल आप साझाकरण प्रबंधित कर सकते हैं। सदस्य स्थानीय शेल खोल सकते हैं और मौजूदा टर्मिनल देख सकते हैं, नियंत्रण ले सकते हैं या उन्हें बंद कर सकते हैं। अनुमति हटाने से सभी चैट में नई पहुँच रुकती है। मौजूदा WebRTC कनेक्शन खुले रह सकते हैं।",
     "slow": "ज़्यादा देरी",
     "specificMembers": "चुनिंदा सदस्य",
     "title": "रिमोट डिवाइस",
@@ -5337,6 +5340,7 @@
       "unavailable": "संसाधन उपलब्ध नहीं हैं",
       "upload": "↑ अपलोड"
     },
+    "vnc": "VNC",
     "wholeOrganization": "पूरा संगठन"
   },
   "runErrors": {
@@ -6234,19 +6238,18 @@
     }
   },
   "webTerminal": {
+    "choose": "टर्मिनल चुनें",
     "connecting": "कनेक्ट हो रहा है…",
-    "control": "आपके पास नियंत्रण है",
     "create": "नया टर्मिनल",
     "denied": "पहुँच अस्वीकृत।",
     "disconnected": "कनेक्शन टूट गया। कमांड दोहराने से पहले नतीजा देखें।",
     "end": "सबके लिए बंद करें",
-    "hint": "टर्मिनल चुनें या बनाएँ। बाहर जाने पर भी शेल चलता रहेगा।",
-    "leave": "बाहर जाएँ",
-    "refresh": "रीफ़्रेश करें",
+    "numbered": "टर्मिनल {{number}}",
+    "options": "टर्मिनल विकल्प",
     "retry": "फिर जुड़ें",
     "take": "नियंत्रण लें",
     "title": "टर्मिनल",
-    "unavailable": "खोल नहीं सके। रीफ़्रेश करें या खाली सत्र बंद करें।",
+    "unavailable": "दूसरा टर्मिनल चुनें या अप्रयुक्त सत्र बंद करें।",
     "watching": "देख रहे हैं"
   },
   "workflows": {

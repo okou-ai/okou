@@ -14,7 +14,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -46,6 +48,8 @@ class SessionConnectorAuthorizationInvalidationTest : SessionModelTestFixture() 
                 val directory = checkNotNull(ready.connectors)
                 val transcript = checkNotNull(ready.connectorConversation).authorization
                 val mail = checkNotNull(ready.mailDrafts?.authorization)
+                assertSame(transcript, mail)
+                assertNotSame(directory, transcript)
                 val revision = directory.chatOptions.state.value.revision
                 for ((index, authorization) in listOf(transcript, mail).withIndex()) {
                     val slug = if (index == 0) CONNECTOR_CALENDAR else "gmail"

@@ -16,8 +16,10 @@ import {
 } from "drizzle-orm";
 import { boolean, object, string } from "zod";
 import { parseRawRows } from "../../lib/db-raw-rows";
+import { pgBooleanDecoder } from "../../lib/db-structured-result";
 import {
   artifactShareRoleSchema,
+  type ArtifactEmailInvitation,
   type ArtifactAccessKind,
   type ArtifactShareAccount,
   type ArtifactShareRole,
@@ -32,7 +34,10 @@ import {
   imageArtifacts,
   presentationArtifacts,
 } from "@okouai/db/schema/artifact";
-import { artifactShares } from "@okouai/db/schema/artifact-share";
+import {
+  artifactEmailInvitations,
+  artifactShares,
+} from "@okouai/db/schema/artifact-share";
 import {
   hostedDeployments,
   hostedSites,
@@ -783,13 +788,16 @@ export const listArtifactShares$ = command(
     { get, set },
     args: OwnedArtifactOwner,
     signal: AbortSignal,
-  ): Promise<ArtifactUserShareEntry[] | null> => {
+  ): Promise<{
+    shares: ArtifactUserShareEntry[];
+    invitations: ArtifactEmailInvitation[];
+  } | null> => {
     const resolved = await set(resolveOwnedArtifactAccessTarget$, args, signal);
     if (!resolved || resolved.targetKind === "legacy-html-deployment") {
       return null;
     }
     if (resolved.currentVisibility === "public") {
-      return [];
+      return { shares: [], invitations: [] };
     }
     const userShares = await get(db$)
       .select({
@@ -814,14 +822,53 @@ export const listArtifactShares$ = command(
       }),
       signal,
     );
-    return userShares.map((share) => {
-      return {
-        userId: share.userId,
-        email: share.email,
-        role: share.role,
-        name: names.get(share.userId) ?? null,
-      };
-    });
+    const workspaceMembers = new Set<string>();
+    if (
+      resolved.currentVisibility === "organization" &&
+      resolved.audienceRole === "editor"
+    ) {
+      const ids = userShares.map((share) => {
+        return share.userId;
+      });
+      for (let offset = 0; offset < ids.length; offset += 100) {
+        const memberships = await get(
+          clerk$,
+        ).organizations.getOrganizationMembershipList(
+          {
+            organizationId: resolved.orgId,
+            userId: ids.slice(offset, offset + 100),
+            limit: 100,
+          },
+          undefined,
+          signal,
+        );
+        signal.throwIfAborted();
+        for (const member of memberships.data) {
+          if (
+            member.organization.id === resolved.orgId &&
+            member.publicUserData
+          ) {
+            workspaceMembers.add(member.publicUserData.userId);
+          }
+        }
+      }
+    }
+    return {
+      shares: userShares.map((share) => {
+        return {
+          userId: share.userId,
+          email: share.email,
+          role: share.role,
+          name: names.get(share.userId) ?? null,
+          hasWorkspaceEditorAccess: workspaceMembers.has(share.userId),
+        };
+      }),
+      invitations: await set(
+        listArtifactEmailInvitations$,
+        { artifactId: resolved.artifactId, orgId: resolved.orgId },
+        signal,
+      ),
+    };
   },
 );
 
@@ -897,26 +944,78 @@ function invitationGrantsQuery(
     ne(artifacts.visibility, "public"),
     args.expectedPolicy && matchesChannelSharingPolicy(args.expectedPolicy),
   );
+  // Match the claim path's write order: consume pending invitations before publishing grants.
   return sql`WITH recipients AS (
       SELECT * FROM jsonb_to_recordset(${JSON.stringify(recipients)}::jsonb)
         AS r(user_id text, email text)
+    ), cleared AS (
+      DELETE FROM ${artifactEmailInvitations} AS pending
+      USING ${artifacts}, recipients r
+      WHERE pending.artifact_id = ${artifacts.id}
+        AND pending.org_id = ${artifacts.orgId}
+        AND pending.email = r.email
+        AND ${allowed}
+      RETURNING pending.email, pending.role
     ), granted AS (
       INSERT INTO ${artifactShares} (user_id, org_id, artifact_id, email, role)
-      SELECT r.user_id, ${artifacts.orgId}, ${artifacts.id}, r.email, ${args.role ?? "viewer"}
+      SELECT r.user_id, ${artifacts.orgId}, ${artifacts.id}, r.email,
+        coalesce(${args.role ?? null}::varchar, cleared.role, 'viewer')
       FROM ${artifacts} CROSS JOIN recipients r
+      LEFT JOIN cleared ON cleared.email = r.email
       WHERE ${allowed}
       ORDER BY r.user_id
       ON CONFLICT (user_id, org_id, artifact_id) DO UPDATE
-        SET email = EXCLUDED.email, role = coalesce(${args.role ?? null}::varchar, ${artifactShares.role})
+        SET email = EXCLUDED.email, role = coalesce(${args.role ?? null}::varchar,
+          CASE WHEN ${artifactShares.role} = 'editor' OR EXCLUDED.role = 'editor'
+            THEN 'editor' ELSE 'viewer' END)
       RETURNING user_id, email, role, (xmax = 0) AS inserted
     )
     SELECT user_id, email, role, inserted FROM granted`;
 }
 
+const artifactInvitationContext$ = command(
+  async (
+    { get, set },
+    resolved: Exclude<
+      ResolvedArtifactAccessTarget,
+      { targetKind: "legacy-html-deployment" }
+    >,
+    signal: AbortSignal,
+  ) => {
+    let resourceUrl: string;
+    if (resolved.targetKind === "site") {
+      resourceUrl = `${hostedLinkOrigin("current", resolved.publicSlug)}/`;
+    } else {
+      const file = await set(privateArtifactRecord$, resolved.fileId, signal);
+      signal.throwIfAborted();
+      if (
+        !file ||
+        file.userId !== resolved.userId ||
+        file.orgId !== resolved.orgId ||
+        !file.isReady
+      ) {
+        return null;
+      }
+      resourceUrl = await set(
+        resolvePrivateArtifactUrl$,
+        { id: file.id, filename: file.filename },
+        signal,
+      );
+    }
+
+    const inviter = await findClerkUser(get(clerk$), resolved.userId, signal);
+    const inviterName =
+      [inviter?.firstName, inviter?.lastName].filter(Boolean).join(" ") ||
+      "An Okou user";
+
+    return { resourceUrl, inviterName };
+  },
+);
+
 /** Resolve the owner and invitation link once, then grant access and return emails to fire-and-forget. */
 export const addArtifactShares$ = command(
   async (
-    { get, set },
+    { set },
     args: OwnedArtifactOwner &
       ShareOptions & { readonly recipients: readonly ArtifactShareAccount[] },
     signal: AbortSignal,
@@ -939,31 +1038,15 @@ export const addArtifactShares$ = command(
       } as const;
     }
 
-    let resourceUrl: string;
-    if (resolved.targetKind === "site") {
-      resourceUrl = `${hostedLinkOrigin("current", resolved.publicSlug)}/`;
-    } else {
-      const file = await set(privateArtifactRecord$, resolved.fileId, signal);
-      signal.throwIfAborted();
-      if (
-        !file ||
-        file.userId !== resolved.userId ||
-        file.orgId !== resolved.orgId ||
-        !file.isReady
-      ) {
-        return { status: "not_found" as const };
-      }
-      resourceUrl = await set(
-        resolvePrivateArtifactUrl$,
-        { id: file.id, filename: file.filename },
-        signal,
-      );
+    const invitationContext = await set(
+      artifactInvitationContext$,
+      resolved,
+      signal,
+    );
+    if (!invitationContext) {
+      return { status: "not_found" as const };
     }
-
-    const inviter = await findClerkUser(get(clerk$), resolved.userId, signal);
-    const inviterName =
-      [inviter?.firstName, inviter?.lastName].filter(Boolean).join(" ") ||
-      "An Okou user";
+    const { resourceUrl, inviterName } = invitationContext;
 
     const recipients = deduplicateShareRecipients(args.recipients);
     const grants = parseRawRows(
@@ -1036,6 +1119,176 @@ export const addArtifactShare$ = command(
       },
       invitation: result.invitations[0] ?? null,
     };
+  },
+);
+
+export const addArtifactEmailInvitation$ = command(
+  async (
+    { set },
+    args: OwnedArtifactOwner & {
+      readonly email: string;
+      readonly role?: ArtifactShareRole;
+    },
+    signal: AbortSignal,
+  ) => {
+    const resolved = await set(resolveOwnedArtifactAccessTarget$, args, signal);
+    if (
+      !resolved ||
+      resolved.targetKind === "legacy-html-deployment" ||
+      resolved.currentVisibility === "public"
+    ) {
+      return null;
+    }
+    const context = await set(artifactInvitationContext$, resolved, signal);
+    if (!context) {
+      return null;
+    }
+    const db = set(writeDb$);
+    const [invitation] = await db
+      .insert(artifactEmailInvitations)
+      .select(
+        db
+          .select({
+            id: sql`${artifactEmailInvitations.id.default}`
+              .mapWith(artifactEmailInvitations.id)
+              .as("id"),
+            orgId: artifacts.orgId,
+            artifactId: artifacts.id,
+            email: sql`${args.email}::text`
+              .mapWith(artifactEmailInvitations.email)
+              .as("email"),
+            role: sql`${args.role ?? "viewer"}::varchar`
+              .mapWith(artifactEmailInvitations.role)
+              .as("role"),
+            createdAt: sql`${artifactEmailInvitations.createdAt.default}`
+              .mapWith(artifactEmailInvitations.createdAt)
+              .as("created_at"),
+          })
+          .from(artifacts)
+          .where(
+            and(
+              eq(artifacts.id, resolved.artifactId),
+              eq(artifacts.orgId, args.orgId),
+              eq(artifacts.authorUserId, args.userId),
+              isNull(artifacts.deletedAt),
+              ne(artifacts.visibility, "public"),
+            ),
+          ),
+      )
+      .onConflictDoUpdate({
+        target: [
+          artifactEmailInvitations.artifactId,
+          artifactEmailInvitations.email,
+        ],
+        set: {
+          role: sql`coalesce(${args.role ?? null}::varchar, ${artifactEmailInvitations.role})`,
+        },
+      })
+      .returning({
+        id: artifactEmailInvitations.id,
+        email: artifactEmailInvitations.email,
+        role: artifactEmailInvitations.role,
+        inserted: sql`(xmax = 0)`.mapWith(pgBooleanDecoder),
+      });
+    signal.throwIfAborted();
+    if (!invitation) {
+      return null;
+    }
+    return {
+      invitation: {
+        invitationId: invitation.id,
+        email: invitation.email,
+        role: invitation.role,
+      },
+      email: invitation.inserted
+        ? buildArtifactInvitationEmail({
+            target: resolved,
+            email: invitation.email,
+            role: invitation.role,
+            ...context,
+          })
+        : null,
+    };
+  },
+);
+
+const listArtifactEmailInvitations$ = command(
+  async (
+    { get },
+    args: { artifactId: string; orgId: string },
+    signal: AbortSignal,
+  ): Promise<ArtifactEmailInvitation[]> => {
+    const rows = await get(db$)
+      .select({
+        invitationId: artifactEmailInvitations.id,
+        email: artifactEmailInvitations.email,
+        role: artifactEmailInvitations.role,
+      })
+      .from(artifactEmailInvitations)
+      .where(
+        and(
+          eq(artifactEmailInvitations.artifactId, args.artifactId),
+          eq(artifactEmailInvitations.orgId, args.orgId),
+        ),
+      )
+      .orderBy(
+        asc(artifactEmailInvitations.createdAt),
+        asc(artifactEmailInvitations.id),
+      );
+    signal.throwIfAborted();
+    return rows;
+  },
+);
+
+export const changeArtifactEmailInvitation$ = command(
+  async (
+    { set },
+    args: OwnedArtifactOwner & {
+      readonly invitationId: string;
+      readonly role?: ArtifactShareRole;
+    },
+    signal: AbortSignal,
+  ) => {
+    const resolved = await set(resolveOwnedArtifactAccessTarget$, args, signal);
+    if (
+      !resolved ||
+      resolved.targetKind === "legacy-html-deployment" ||
+      resolved.currentVisibility === "public"
+    ) {
+      return null;
+    }
+    const db = set(writeDb$);
+    const condition = and(
+      eq(artifactEmailInvitations.id, args.invitationId),
+      eq(artifactEmailInvitations.artifactId, resolved.artifactId),
+      eq(artifactEmailInvitations.orgId, args.orgId),
+      exists(
+        db
+          .select({ id: artifacts.id })
+          .from(artifacts)
+          .where(
+            and(
+              eq(artifacts.id, resolved.artifactId),
+              eq(artifacts.orgId, args.orgId),
+              eq(artifacts.authorUserId, args.userId),
+              isNull(artifacts.deletedAt),
+              ne(artifacts.visibility, "public"),
+            ),
+          ),
+      ),
+    );
+    const [changed] = args.role
+      ? await db
+          .update(artifactEmailInvitations)
+          .set({ role: args.role })
+          .where(condition)
+          .returning({ role: artifactEmailInvitations.role })
+      : await db
+          .delete(artifactEmailInvitations)
+          .where(condition)
+          .returning({ role: artifactEmailInvitations.role });
+    signal.throwIfAborted();
+    return changed ?? null;
   },
 );
 

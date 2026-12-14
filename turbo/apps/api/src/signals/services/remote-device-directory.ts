@@ -108,6 +108,8 @@ const sharedDevices$ = command(
         displayName: computerUseHosts.displayName,
         lastSeenAt: computerUseHosts.lastSeenAt,
         capabilities: computerUseHosts.supportedCapabilities,
+        sessionId: computerUseHosts.sessionId,
+        appVersion: computerUseHosts.appVersion,
         grant: remoteMemberGrants,
       })
       .from(computerUseHosts)
@@ -144,6 +146,7 @@ const sharedDevices$ = command(
           id: host.id,
           displayName: host.displayName,
           sharedWithMe: true,
+          ...(!runActive ? browserFeatures(host.capabilities) : {}),
           managed: true,
           services,
           accessAllowed: services.some((policy) => {
@@ -156,7 +159,10 @@ const sharedDevices$ = command(
               displayName: host.displayName,
               kind: "desktop",
               lastSeenAt: host.lastSeenAt.toISOString(),
-              supportsRemoteDesktop: false,
+              supportsRemoteDesktop:
+                !runActive &&
+                host.capabilities.includes(NODE_TUNNEL_CAPABILITY) &&
+                screenSharing(host.sessionId, host.appVersion),
               ...terminalFeatures(host.capabilities, runActive),
               sshDependencyIds: [],
             },
@@ -185,33 +191,46 @@ function terminalFeatures(
     : {};
 }
 
-function ownerFeatures(capabilities: readonly string[] | undefined) {
+function browserFeatures(capabilities: readonly string[] | undefined) {
   if (!capabilities?.includes(NODE_TUNNEL_CAPABILITY)) {
     return {};
   }
-  const supportsResources = capabilities.includes(NODE_RESOURCES_CAPABILITY);
-  // Earlier shareable nodes reject the owner bit on managed relays.
-  if (!supportsResources && capabilities.includes(REMOTE_SHARE_CAPABILITY)) {
-    return {};
-  }
-  return { ownerAccess: true, supportsResources };
+  return {
+    ownerAccess: true,
+    supportsResources: capabilities.includes(NODE_RESOURCES_CAPABILITY),
+  };
+}
+
+function commonPolicy(services: readonly RemoteServicePolicy[]) {
+  const first = services[0];
+  return first &&
+    services.every((policy) => {
+      return (
+        policy.action === first.action && policy.expiresAt === first.expiresAt
+      );
+    })
+    ? first
+    : undefined;
 }
 
 function directoryAccess(
   services: RemoteServicePolicy[] | undefined,
-  unified: boolean,
+  batch: boolean,
 ) {
   if (!services) {
     return {};
   }
-  const policy = unified ? services[0] : undefined;
+  const uniform = batch && commonPolicy(services);
   return {
     services,
-    ...(policy ? { unifiedAccess: true } : {}),
+    ...(batch && services.length ? { batchAccess: true } : {}),
+    // Old Web, Desktop and Runner clients read the first policy as the whole
+    // device. Retire this projection after client floors and Runner drain.
+    ...(uniform ? { unifiedAccess: true } : {}),
     accessAllowed: services.some((item) => {
       return item.action === "allow";
     }),
-    accessExpiresAt: policy?.expiresAt ?? null,
+    accessExpiresAt: uniform ? uniform.expiresAt : null,
   };
 }
 
@@ -243,14 +262,13 @@ function directoryDevice(
     supported === true && screenSharing(row.sessionId, row.appVersion);
   const node = row.sessionId && isNodeHostSessionId(row.sessionId);
   const managed = node && row.capabilities?.includes(REMOTE_SHARE_CAPABILITY);
-  const features = ownerFeatures(row.capabilities);
-  const unified = node === false;
+  const features = browserFeatures(row.capabilities);
+  const batch = node === false;
   const services =
     kind === "desktop"
       ? supported
         ? servicePolicies(supportsRemoteDesktop, saved ?? [], row, nowDate(), {
             resources: features.supportsResources,
-            unified,
           })
         : []
       : undefined;
@@ -261,7 +279,7 @@ function directoryDevice(
     ...(includeSharing && (managed || share)
       ? { sharing: audience(share ?? null) }
       : {}),
-    ...directoryAccess(services, unified),
+    ...directoryAccess(services, batch),
     connections: [
       {
         id: row.id,

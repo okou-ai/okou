@@ -464,6 +464,7 @@ const publishBrowserMetadata$ = command(
       readonly input: BrowserInput;
       readonly profile: Profile;
       readonly window: Window;
+      readonly notify: boolean;
     },
     signal: AbortSignal,
   ): Promise<Result<Metadata>> => {
@@ -484,6 +485,9 @@ const publishBrowserMetadata$ = command(
     signal.throwIfAborted();
     if (!meta) {
       return unavailable();
+    }
+    if (!args.notify) {
+      return { kind: "ok", value: meta };
     }
     await publishBrowserSessionChangedSafely(owner.userId, {
       threadId: owner.chatThreadId,
@@ -825,6 +829,7 @@ const connectBrowser$ = command(
       readonly input: BrowserInput;
       readonly profile: Profile;
       readonly window: Window | null;
+      readonly previousName?: string;
       readonly initial: boolean;
     },
     signal: AbortSignal,
@@ -876,9 +881,15 @@ const connectBrowser$ = command(
       return resolved;
     }
     const window = resolved.value;
+    // Pure active-window reuse only extends the lease (like browserLease); only
+    // new bindings, explicit viewer opens, or name changes need realtime fanout.
+    const notify =
+      args.window === null ||
+      Boolean(input.viewer) ||
+      (input.name !== undefined && input.name !== args.previousName);
     const meta = await set(
       publishBrowserMetadata$,
-      { owner, input, profile, window },
+      { owner, input, profile, window, notify },
       signal,
     );
     signal.throwIfAborted();
@@ -936,6 +947,7 @@ function browserOpen(
               input: ctx.input,
               profile: current.profile,
               window: current.window,
+              previousName: current.browser?.name,
               initial: false,
             },
             signal,
@@ -988,6 +1000,7 @@ function browserOpen(
                 view?.profile.instanceId === profile.instanceId
                   ? view.window
                   : null,
+              previousName: view?.browser?.name,
             },
             signal,
           );

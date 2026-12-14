@@ -676,6 +676,7 @@
       "label": "Partager avec des personnes",
       "noAccounts": "Aucun membre correspondant. Saisissez une adresse e-mail complète pour inviter.",
       "owner": "Propriétaire",
+      "pendingInvitation": "Invitation en attente",
       "placeholder": "Nom ou adresse e-mail",
       "remove": "Retirer l’accès de {{email}}",
       "removeAccess": "Retirer l’accès",
@@ -855,6 +856,9 @@
       "deviceCreated": "Appareil ajouté",
       "deviceDeleted": "Appareil supprimé",
       "deviceRenamed": "Appareil renommé",
+      "nodeAdded": "Nœud ajouté",
+      "nodeRemoved": "Nœud supprimé",
+      "nodeShared": "Nœud partagé",
       "operationCompleted": "Opération distante terminée",
       "permissionChanged": "Autorisation mise à jour",
       "requestCompleted": "Requête de connecteur terminée",
@@ -872,12 +876,10 @@
       "vnc": "VNC"
     },
     "dates": {
-      "dayWithZone": "{{day}} · {{zone}}",
       "today": "Aujourd’hui, {{date}}",
       "yesterday": "Hier, {{date}}"
     },
     "deletedMarker": "Supprimé",
-    "description": "Consultez l’activité de vos connecteurs et appareils distants.",
     "detail": {
       "access": "Accès",
       "accessAllowed": "Autorisé",
@@ -887,9 +889,9 @@
       "authMethod": "Authentification",
       "changedFields": "Champs modifiés",
       "close": "Fermer les détails de l’événement",
-      "connectionSubtitle": "Connexion {{kind}}",
       "conversation": "Conversation",
       "copyEventId": "Copier l’ID d’événement",
+      "copyRequestId": "Copier l’ID de requête",
       "copyRunId": "Copier l’ID d’exécution",
       "copySessionId": "Copier l’ID de session",
       "eventId": "ID d’événement",
@@ -903,11 +905,13 @@
       "permissions": "Autorisations",
       "reason": "Motif",
       "request": "Requête",
+      "requestId": "ID de requête",
       "resource": "Ressource",
       "run": "Exécution",
       "scopeNotice": "Seule votre activité dans cet espace de travail est affichée.",
       "sessionId": "ID de session",
-      "status": "Statut"
+      "status": "Statut",
+      "technicalDetails": "Détails techniques"
     },
     "eventTitles": {
       "accountAccessAllowed": "Accès au compte autorisé",
@@ -918,6 +922,8 @@
       "deviceAccessRevoked": "Accès à l’appareil révoqué",
       "operationBlocked": "Opération distante bloquée",
       "operationFailed": "Échec de l’opération distante",
+      "permissionGranted": "Autorisation accordée",
+      "permissionsGranted": "{{total}} autorisations accordées",
       "requestBlocked": "Requête de connecteur bloquée",
       "requestFailed": "Échec de la requête de connecteur"
     },
@@ -933,24 +939,15 @@
       "allResults": "Tous les résultats",
       "anyTime": "Toute période",
       "clearRunFilter": "Effacer le filtre d’exécution",
-      "clearSearch": "Effacer la recherche",
       "clearThreadFilter": "Effacer le filtre de conversation",
       "deletedResourceOption": "{{name}} (Supprimé)",
       "refresh": "Actualiser l’historique",
       "runChip": "Exécution {{id}}",
-      "searchAriaLabel": "Rechercher dans l’historique d’audit",
-      "searchPlaceholder": "Rechercher des ressources, événements ou ID",
+      "showFilters": "Filtres",
       "threadChip": "Conversation {{id}}",
       "typeAriaLabel": "Type d’audit"
     },
     "inspectEventAriaLabel": "{{event}} sur {{resource}}",
-    "journey": {
-      "backgroundRun": "Exécution {{id}}",
-      "otherChanges": "Autres modifications",
-      "recordsOnPage_one": "{{count}} événement sur cette page",
-      "recordsOnPage_many": "",
-      "recordsOnPage_other": "{{count}} événements sur cette page"
-    },
     "outcomes": {
       "denied": "Refusé",
       "failure": "Échec",
@@ -969,15 +966,6 @@
       "default": "par défaut",
       "deny": "refuser"
     },
-    "scope": {
-      "currentWorkspace": "Votre activité dans cet espace de travail",
-      "inWorkspace": "Votre activité dans {{workspace}}"
-    },
-    "scopeBadges": {
-      "connector": "Connecteur",
-      "mixed": "Connecteur + appareil distant",
-      "remoteDevice": "Appareil distant"
-    },
     "states": {
       "clearFilters": "Effacer les filtres",
       "emptyDescription": "L’activité de vos connecteurs et appareils distants apparaîtra ici.",
@@ -988,15 +976,9 @@
       "errorTitle": "Impossible de charger l’activité",
       "loadingFooter": "Chargement de l’activité…",
       "loadingHeader": "Votre activité",
-      "noResultsDescription": "Essayez une autre recherche ou effacez vos filtres.",
       "noResultsTitle": "Aucune activité correspondante",
       "tryAgain": "Réessayer",
       "viewConnectors": "Voir les connecteurs"
-    },
-    "summary": {
-      "permissionAllowed": "Autorisation accordée",
-      "permissionDefault": "Accès par défaut rétabli",
-      "permissionDenied": "Autorisation refusée"
     },
     "tabs": {
       "all": "Toute l’activité",
@@ -1009,7 +991,7 @@
       "last30Days": "30 derniers jours",
       "last7Days": "7 derniers jours"
     },
-    "title": "Historique d’audit"
+    "title": "Historique des activités"
   },
   "auth": {
     "documentTitles": {
@@ -2083,7 +2065,6 @@
         "tabDiscover": "Découvrir"
       },
       "find": "Rechercher des connecteurs...",
-      "findConnections": "Rechercher des connecteurs ou des appareils",
       "title": "Connecteurs"
     },
     "documentTitle": "Discussion",
@@ -2513,7 +2494,7 @@
       "animation": "Ajouter des animations",
       "notes": "Ajouter des notes de présentation",
       "video": "Convertir en vidéo",
-      "videoPrompt": "Transforme ce PPTX en vidéo avec voix off. Utilise la langue que j’ai indiquée pour la narration ou, à défaut, celle de nos échanges jusqu’ici. Cherche un script adapté dans les notes de présentation et dans cette conversation. Si tu en trouves un, utilise-le pour la voix off et synchronise chaque diapositive avec la narration. Sinon, demande-moi si je souhaite que tu rédiges un script diapositive par diapositive et attends que je le valide avant de créer la vidéo."
+      "videoPrompt": "Transforme ce PPTX en vidéo avec voix off. Ne génère des sous-titres que si je te le demande explicitement. Utilise la langue que j’ai indiquée pour la narration ou, à défaut, celle de nos échanges jusqu’ici. Cherche un script adapté dans les notes de présentation et dans cette conversation. Si tu en trouves un, utilise-le pour la voix off et synchronise chaque diapositive avec la narration. Sinon, demande-moi si je souhaite que tu rédiges un script diapositive par diapositive et attends que je le valide avant de créer la vidéo."
     },
     "promptDocumentTitle": "Prompt",
     "queue": {
@@ -2597,6 +2578,17 @@
         "secondsShort_one": "{{count}} s",
         "secondsShort_many": "{{count}} s",
         "secondsShort_other": "{{count}} s"
+      },
+      "estimate": {
+        "credits": "{{credits}} crédits",
+        "details": "Détails de la tâche",
+        "duration": "Env. {{duration}}",
+        "elapsed": "Temps écoulé",
+        "minutes": "{{range}} min",
+        "takingLonger": "Il y a beaucoup de contenu cette fois, nous le peaufinons avec soin. Merci de votre patience.",
+        "title": "Estimation de la tâche",
+        "totalCredits": "Crédits estimés",
+        "totalTime": "Durée totale estimée"
       },
       "expandWorkHistory": "Développer l'historique du travail",
       "fastModelName": "{{model}} Fast",
@@ -3076,9 +3068,6 @@
       "open": "Ouvrir le workflow {{title}}"
     },
     "workspace": {
-      "allowAccessPrompt": "Autorisez l’accès pendant 1 heure pour parcourir les dossiers.",
-      "allowForOneHour": "Autoriser pendant 1 heure",
-      "allowingAccess": "Autorisation…",
       "back": "Retour",
       "browseFailed": "Impossible de charger les dossiers.",
       "browseTimeout": "Délai dépassé lors de la lecture des dossiers.",
@@ -3093,6 +3082,7 @@
       "pathPlaceholder": "~/Downloads/project",
       "permissionDenied": "Accès refusé à ce dossier.",
       "retry": "Réessayer",
+      "searchComputers": "Rechercher un ordinateur…",
       "updateDesktopToBrowse": "Mettez à jour Okou Desktop pour parcourir les dossiers.",
       "upOneLevel": "Dossier parent"
     }
@@ -3104,6 +3094,9 @@
     "memberSettingsDescription": "Choisissez les comptes {{connector}} qu’Okou peut utiliser dans vos conversations.",
     "permissions": "Autorisations",
     "permissionsDescription": "Ces règles s’appliquent à ce connecteur dans toutes vos discussions et tous vos comptes.",
+    "sidebarAccounts_one": "{{count}} compte",
+    "sidebarAccounts_many": "{{count}} comptes",
+    "sidebarAccounts_other": "{{count}} comptes",
     "totalAccounts": "{{value}} comptes"
   },
   "connectors": {
@@ -5215,8 +5208,9 @@
     "moveTitle": "Move chat",
     "moveTo": "Déplacer vers {{name}}",
     "name": "Project name",
-    "new": "New Project",
-    "noMatches": "No projects found",
+    "new": "Nouveau projet",
+    "noMatches": "Aucun projet trouvé",
+    "noProject": "Aucun projet",
     "openExistingProject": "Ouvrir le projet",
     "openHome": "Nouvelle discussion dans {{name}}",
     "options": "Options for {{name}}",
@@ -5230,7 +5224,10 @@
     "saveError": "Could not save Project",
     "saving": "Saving…",
     "search": "Search projects…",
+    "searchLocation": "Rechercher un projet, un appareil ou un dossier",
     "selectFolder": "Sélectionner le dossier",
+    "selectNamedFolder": "Sélectionner « {{name}} »",
+    "selectProject": "Choisir un projet",
     "showPath": "Afficher le chemin complet",
     "threadsChanged": "The threads in this Project have changed. Review the updated list and confirm again.",
     "toggle": "Show or hide chats in {{name}}",
@@ -5336,7 +5333,9 @@
     "accessScope": "La révocation bloque les nouveaux accès dans tous les chats. Les connexions WebRTC en cours peuvent rester ouvertes.",
     "accessUntil": "jusqu’au {{time}}",
     "agentAccess": "Autorisations de l’agent",
+    "allowDuration": "Autoriser {{duration}}",
     "allowOneHour": "Autoriser pendant 1 heure",
+    "allServices": "Tous les services",
     "alwaysAllowed": "Toujours autorisé",
     "approval": "Accès à un appareil distant",
     "approvalTitle": "Autoriser l’accès à {{device}} ?",
@@ -5355,6 +5354,7 @@
     "empty": "Aucun appareil distant pour le moment.",
     "fair": "Moyen",
     "fast": "Bon",
+    "fileAccessWarning": "Même si l’accès aux fichiers est désactivé, les commandes peuvent toujours lire et écrire des fichiers.",
     "find": "Rechercher des appareils",
     "ios": "iOS",
     "lastSeen": "Dernière connexion {{time}}",
@@ -5364,6 +5364,7 @@
     "macAccessScope": "Dans toutes vos discussions, l’agent peut exécuter des commandes, accéder aux fichiers et au réseau, contrôler ce Mac et consulter l’utilisation des ressources.",
     "manage": "Gérer les appareils",
     "managedHelp": "Ces autorisations concernent votre agent dans toutes vos discussions. Les transferts exigent les commandes et les fichiers. Les commandes peuvent accéder aux données locales et au réseau.",
+    "minutesLeft": "Encore {{minutes}} min",
     "moreOptions": "Plus d’options pour {{name}}",
     "name": "Nom de l’appareil",
     "noConnections": "Aucune connexion",
@@ -5374,10 +5375,12 @@
     "online": "En ligne",
     "onlyMe": "Moi uniquement",
     "policy": "Accès à {{device}}, {{status}}",
+    "quickAccess": "Accès de l’agent",
     "rename": "Renommer",
     "renameDevice": "Renommer l’appareil",
     "retry": "Réessayer",
     "revocationPending": "Révocation en attente. Réessayez pour confirmer la fermeture des connexions.",
+    "revoke": "Révoquer l’accès",
     "save": "Enregistrer",
     "saveFailed": "Impossible d’enregistrer la modification de l’appareil.",
     "serviceCount": "{{allowed}}/{{total}} autorisés",
@@ -5392,7 +5395,7 @@
     "shared": "Partagé",
     "shareDevice": "Partager l’ordinateur",
     "sharedWithMe": "Partagé avec moi",
-    "sharingHelp": "Les membres peuvent autoriser leurs agents à exécuter des commandes, accéder aux fichiers et rediriger tout port TCP accessible depuis cet ordinateur. Vous seul gérez le partage. Les membres peuvent ouvrir un shell local et consulter, contrôler ou fermer les terminaux existants. La révocation bloque les nouveaux accès dans tous les chats. Les connexions WebRTC en cours peuvent rester ouvertes.",
+    "sharingHelp": "Les membres peuvent voir et contrôler le bureau via VNC. Les membres peuvent autoriser leurs agents à exécuter des commandes, accéder aux fichiers et rediriger tout port TCP accessible depuis cet ordinateur. Vous seul gérez le partage. Les membres peuvent ouvrir un shell local et consulter, contrôler ou fermer les terminaux existants. La révocation bloque les nouveaux accès dans tous les chats. Les connexions WebRTC en cours peuvent rester ouvertes.",
     "slow": "Latence élevée",
     "specificMembers": "Membres spécifiques",
     "title": "Appareils distants",
@@ -5409,6 +5412,7 @@
       "unavailable": "Ressources indisponibles",
       "upload": "↑ Envoi"
     },
+    "vnc": "VNC",
     "wholeOrganization": "Toute l’organisation"
   },
   "runErrors": {
@@ -6313,19 +6317,18 @@
     }
   },
   "webTerminal": {
+    "choose": "Choisir un terminal",
     "connecting": "Connexion…",
-    "control": "Vous avez la main",
     "create": "Nouveau terminal",
     "denied": "Accès refusé.",
     "disconnected": "Déconnexion. Vérifiez le résultat avant de répéter une commande.",
     "end": "Fermer pour tous",
-    "hint": "Choisissez ou créez un terminal. Le shell reste actif après votre départ.",
-    "leave": "Quitter",
-    "refresh": "Actualiser",
+    "numbered": "Terminal {{number}}",
+    "options": "Options du terminal",
     "retry": "Reconnecter",
     "take": "Prendre la main",
     "title": "Terminal",
-    "unavailable": "Ouverture impossible. Actualisez ou fermez un terminal inutilisé.",
+    "unavailable": "Choisissez un autre terminal ou fermez une session inutilisée.",
     "watching": "Observation"
   },
   "workflows": {

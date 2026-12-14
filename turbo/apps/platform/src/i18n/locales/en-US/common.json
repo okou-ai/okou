@@ -660,6 +660,7 @@
       "label": "Share with people",
       "noAccounts": "No workspace matches. Enter a full email to invite.",
       "owner": "Owner",
+      "pendingInvitation": "Invitation pending",
       "placeholder": "Name or email address",
       "remove": "Remove access for {{email}}",
       "removeAccess": "Remove access",
@@ -838,6 +839,9 @@
       "deviceCreated": "Device added",
       "deviceDeleted": "Device deleted",
       "deviceRenamed": "Device renamed",
+      "nodeAdded": "Node added",
+      "nodeRemoved": "Node removed",
+      "nodeShared": "Node shared",
       "operationCompleted": "Remote operation completed",
       "permissionChanged": "Permission updated",
       "requestCompleted": "Connector request completed",
@@ -855,12 +859,10 @@
       "vnc": "VNC"
     },
     "dates": {
-      "dayWithZone": "{{day}} · {{zone}}",
       "today": "Today, {{date}}",
       "yesterday": "Yesterday, {{date}}"
     },
     "deletedMarker": "Deleted",
-    "description": "Review your connector and remote device activity.",
     "detail": {
       "access": "Access",
       "accessAllowed": "Allowed",
@@ -870,9 +872,9 @@
       "authMethod": "Auth method",
       "changedFields": "Changed fields",
       "close": "Close event details",
-      "connectionSubtitle": "{{kind}} connection",
       "conversation": "Conversation",
       "copyEventId": "Copy event ID",
+      "copyRequestId": "Copy request ID",
       "copyRunId": "Copy run ID",
       "copySessionId": "Copy session ID",
       "eventId": "Event ID",
@@ -886,11 +888,13 @@
       "permissions": "Permissions",
       "reason": "Reason",
       "request": "Request",
+      "requestId": "Request ID",
       "resource": "Resource",
       "run": "Run",
       "scopeNotice": "Only your activity in this workspace is shown.",
       "sessionId": "Session ID",
-      "status": "Status"
+      "status": "Status",
+      "technicalDetails": "Technical details"
     },
     "eventTitles": {
       "accountAccessAllowed": "Account access allowed",
@@ -901,6 +905,8 @@
       "deviceAccessRevoked": "Device access revoked",
       "operationBlocked": "Remote operation blocked",
       "operationFailed": "Remote operation failed",
+      "permissionGranted": "Permission granted",
+      "permissionsGranted": "{{total}} permissions granted",
       "requestBlocked": "Connector request blocked",
       "requestFailed": "Connector request failed"
     },
@@ -916,23 +922,15 @@
       "allResults": "All results",
       "anyTime": "Any time",
       "clearRunFilter": "Clear run filter",
-      "clearSearch": "Clear search",
       "clearThreadFilter": "Clear conversation filter",
       "deletedResourceOption": "{{name}} (Deleted)",
       "refresh": "Refresh history",
       "runChip": "Run {{id}}",
-      "searchAriaLabel": "Search audit history",
-      "searchPlaceholder": "Search resources, events, or IDs",
+      "showFilters": "Filters",
       "threadChip": "Conversation {{id}}",
       "typeAriaLabel": "Audit type"
     },
     "inspectEventAriaLabel": "{{event}} on {{resource}}",
-    "journey": {
-      "backgroundRun": "Run {{id}}",
-      "otherChanges": "Other changes",
-      "recordsOnPage_one": "{{count}} record on this page",
-      "recordsOnPage_other": "{{count}} records on this page"
-    },
     "outcomes": {
       "denied": "Denied",
       "failure": "Failed",
@@ -951,15 +949,6 @@
       "default": "default",
       "deny": "deny"
     },
-    "scope": {
-      "currentWorkspace": "Your activity in this workspace",
-      "inWorkspace": "Your activity in {{workspace}}"
-    },
-    "scopeBadges": {
-      "connector": "Connector",
-      "mixed": "Connector + remote device",
-      "remoteDevice": "Remote device"
-    },
     "states": {
       "clearFilters": "Clear filters",
       "emptyDescription": "Your connector and remote device activity will appear here.",
@@ -970,15 +959,9 @@
       "errorTitle": "Couldn’t load activity",
       "loadingFooter": "Loading activity…",
       "loadingHeader": "Your activity",
-      "noResultsDescription": "Try a different search or clear your filters.",
       "noResultsTitle": "No matching activity",
       "tryAgain": "Try again",
       "viewConnectors": "View connectors"
-    },
-    "summary": {
-      "permissionAllowed": "Permission allowed",
-      "permissionDefault": "Default access restored",
-      "permissionDenied": "Permission denied"
     },
     "tabs": {
       "all": "All activity",
@@ -991,7 +974,7 @@
       "last30Days": "Last 30 days",
       "last7Days": "Last 7 days"
     },
-    "title": "Audit history"
+    "title": "Activity history"
   },
   "auth": {
     "documentTitles": {
@@ -2050,7 +2033,6 @@
         "tabDiscover": "Discover"
       },
       "find": "Find connectors...",
-      "findConnections": "Search connectors or devices",
       "title": "Connectors"
     },
     "documentTitle": "Chat",
@@ -2464,7 +2446,7 @@
       "animation": "Add animations",
       "notes": "Add speaker notes",
       "video": "Convert to video",
-      "videoPrompt": "Turn this PPTX into a narrated video. Use the language I specified for narration or, if I didn’t specify one, the language of our conversation so far. Check the speaker notes and this chat for a usable script. If you find one, use it for the narration and sync each slide to it. Otherwise, ask if I want you to write a slide-by-slide script and wait for me to approve it before making the video."
+      "videoPrompt": "Turn this PPTX into a narrated video. Do not generate subtitles or captions unless I explicitly ask for them. Use the language I specified for narration or, if I didn’t specify one, the language of our conversation so far. Check the speaker notes and this chat for a usable script. If you find one, use it for the narration and sync each slide to it. Otherwise, ask if I want you to write a slide-by-slide script and wait for me to approve it before making the video."
     },
     "promptDocumentTitle": "Prompt",
     "queue": {
@@ -2544,6 +2526,17 @@
         "minutesShort_other": "{{count}} min",
         "secondsShort_one": "{{count}} sec",
         "secondsShort_other": "{{count}} sec"
+      },
+      "estimate": {
+        "credits": "{{credits}} credits",
+        "details": "Task details",
+        "duration": "Est. {{duration}}",
+        "elapsed": "Elapsed",
+        "minutes": "{{range}} min",
+        "takingLonger": "This one has a lot in it, and we're polishing it carefully. Thanks for your patience.",
+        "title": "Task estimate",
+        "totalCredits": "Estimated credits",
+        "totalTime": "Estimated total time"
       },
       "expandWorkHistory": "Expand work history",
       "fastModelName": "{{model}} Fast",
@@ -3018,9 +3011,6 @@
       "open": "Open workflow {{title}}"
     },
     "workspace": {
-      "allowAccessPrompt": "Allow access for 1 hour to browse folders.",
-      "allowForOneHour": "Allow for 1 hour",
-      "allowingAccess": "Allowing…",
       "back": "Back",
       "browseFailed": "Couldn’t load folders.",
       "browseTimeout": "Timed out reading folders.",
@@ -3035,6 +3025,7 @@
       "pathPlaceholder": "~/Downloads/project",
       "permissionDenied": "Permission denied for this folder.",
       "retry": "Retry",
+      "searchComputers": "Search computers…",
       "updateDesktopToBrowse": "Update Okou Desktop to browse folders.",
       "upOneLevel": "Parent folder"
     }
@@ -3046,6 +3037,8 @@
     "memberSettingsDescription": "Choose which {{connector}} accounts Okou can use across your chats.",
     "permissions": "Permissions",
     "permissionsDescription": "These rules apply to this connector across your chats and accounts.",
+    "sidebarAccounts_one": "{{count}} Account",
+    "sidebarAccounts_other": "{{count}} Accounts",
     "totalAccounts": "{{value}} accounts"
   },
   "connectors": {
@@ -5146,6 +5139,7 @@
     "name": "Project name",
     "new": "New Project",
     "noMatches": "No projects found",
+    "noProject": "No project",
     "openExistingProject": "Open project",
     "openHome": "New chat in {{name}}",
     "options": "Options for {{name}}",
@@ -5159,7 +5153,10 @@
     "saveError": "Could not save Project",
     "saving": "Saving…",
     "search": "Search projects…",
+    "searchLocation": "Search projects, devices or folders",
     "selectFolder": "Select folder",
+    "selectNamedFolder": "Select “{{name}}”",
+    "selectProject": "Select project",
     "showPath": "Show full path",
     "threadsChanged": "The threads in this Project have changed. Review the updated list and confirm again.",
     "toggle": "Show or hide chats in {{name}}",
@@ -5262,7 +5259,9 @@
     "accessScope": "Revocation blocks new access across chats. Existing WebRTC connections may stay open.",
     "accessUntil": "until {{time}}",
     "agentAccess": "Agent permissions",
+    "allowDuration": "Allow {{duration}}",
     "allowOneHour": "Allow for 1 hour",
+    "allServices": "All services",
     "alwaysAllowed": "Always allowed",
     "approval": "Remote device access",
     "approvalTitle": "Allow access to {{device}}?",
@@ -5281,6 +5280,7 @@
     "empty": "No remote devices yet.",
     "fair": "Fair",
     "fast": "Good",
+    "fileAccessWarning": "Commands can still read and write files when file access is off.",
     "find": "Search devices",
     "ios": "iOS",
     "lastSeen": "Last seen {{time}}",
@@ -5290,6 +5290,7 @@
     "macAccessScope": "Across all your chats, the agent can run commands, access files and the network, control this Mac and view resource usage.",
     "manage": "Manage devices",
     "managedHelp": "These permissions apply to your agent across your chats. File transfers require both commands and files. Commands can access local data and the network.",
+    "minutesLeft": "{{minutes}}m left",
     "moreOptions": "More options for {{name}}",
     "name": "Device name",
     "noConnections": "No connections",
@@ -5300,10 +5301,12 @@
     "online": "Online",
     "onlyMe": "Only me",
     "policy": "Access for {{device}}, {{status}}",
+    "quickAccess": "Agent access",
     "rename": "Rename",
     "renameDevice": "Rename device",
     "retry": "Retry",
     "revocationPending": "Revocation pending. Retry to confirm that the connections have closed.",
+    "revoke": "Revoke access",
     "save": "Save",
     "saveFailed": "Could not save the device change.",
     "serviceCount": "{{allowed}}/{{total}} allowed",
@@ -5318,7 +5321,7 @@
     "shared": "Shared",
     "shareDevice": "Share computer",
     "sharedWithMe": "Shared with me",
-    "sharingHelp": "Members can authorize their own agents to run commands, access files and forward any TCP port this computer can reach. Only you can manage sharing. Members can open a local shell and view, take over or end existing terminals. Revocation blocks new access across chats. Existing WebRTC connections may stay open.",
+    "sharingHelp": "Members can view and control the desktop via VNC. Members can authorize their own agents to run commands, access files and forward any TCP port this computer can reach. Only you can manage sharing. Members can open a local shell and view, take over or end existing terminals. Revocation blocks new access across chats. Existing WebRTC connections may stay open.",
     "slow": "High latency",
     "specificMembers": "Specific members",
     "title": "Remote devices",
@@ -5335,6 +5338,7 @@
       "unavailable": "Resources unavailable",
       "upload": "↑ Upload"
     },
+    "vnc": "VNC",
     "wholeOrganization": "Entire organization"
   },
   "runErrors": {
@@ -6232,19 +6236,18 @@
     }
   },
   "webTerminal": {
+    "choose": "Choose a terminal",
     "connecting": "Connecting…",
-    "control": "You have control",
     "create": "New terminal",
     "denied": "Access denied.",
     "disconnected": "Disconnected. Reconnect to check the session before repeating a command.",
     "end": "End for everyone",
-    "hint": "Select a terminal or start a new one. Leaving keeps the shell running.",
-    "leave": "Leave",
-    "refresh": "Refresh",
+    "numbered": "Terminal {{number}}",
+    "options": "Terminal options",
     "retry": "Reconnect",
     "take": "Take control",
     "title": "Terminal",
-    "unavailable": "Cannot open this terminal. Refresh the list or end an unused session.",
+    "unavailable": "Cannot open this terminal. Choose another or end an unused session.",
     "watching": "Watching"
   },
   "workflows": {

@@ -38,9 +38,12 @@ type Traffic = {
 export type ResourceSample = Infer<typeof snapshot> & {
   readonly traffic: readonly Traffic[];
 };
-const current$ = state<
-  { id: string; sample: ResourceSample | null | undefined } | undefined
->(undefined);
+function createViewer() {
+  return state<
+    { id: string; sample: ResourceSample | null | undefined } | undefined
+  >(undefined);
+}
+const current$ = createViewer();
 
 export const nodeResources$ = computed((get) => {
   return get(current$);
@@ -109,7 +112,7 @@ const readResources$ = command(
   async (
     { get, set },
     id: string,
-    mode: "summary" | "preview",
+    mode: "summary" | ReturnType<typeof createViewer>,
     signal: AbortSignal,
   ) => {
     const issued = await accept(
@@ -170,7 +173,7 @@ const readResources$ = command(
         if (get(summaries$).has(id)) {
           set(updateSummary$, id, value);
         }
-        set(current$, {
+        set(mode, {
           id,
           sample: {
             ...value,
@@ -249,47 +252,57 @@ export const mountResourceSummary$ = onRef(
   }),
 );
 
-const resetViewer$ = resetSignal();
-export const mountResources$ = onRef(
-  command(({ get, set }, element: HTMLElement, parent: AbortSignal) => {
-    const id = element.dataset.connectionId;
-    if (!id) {
-      return;
-    }
-    const follow = () => {
-      const signal = set(resetViewer$, parent);
-      set(current$, { id, sample: undefined });
-      if (document.hidden) {
+export function createResourceMonitor(viewer$ = createViewer()) {
+  const resetViewer$ = resetSignal();
+  const mountResources$ = onRef(
+    command(({ get, set }, element: HTMLElement, parent: AbortSignal) => {
+      const id = element.dataset.connectionId;
+      if (!id) {
         return;
       }
-      setLoop(
-        async () => {
-          const [read] = await Promise.allSettled([
-            set(readResources$, id, "preview", signal),
-          ]);
-          signal.throwIfAborted();
-          if (get(summaries$).has(id)) {
-            set(updateSummary$, id, null);
-          }
-          set(current$, { id, sample: null });
-          return read.status === "fulfilled" && !read.value;
-        },
-        5000,
-        signal,
-      );
-    };
-    parent.addEventListener(
-      "abort",
-      () => {
-        if (get(current$)?.id === id) {
-          set(current$, undefined);
+      const follow = () => {
+        const signal = set(resetViewer$, parent);
+        set(viewer$, { id, sample: undefined });
+        if (document.hidden) {
+          return;
         }
-      },
-      { once: true },
-    );
-    document.addEventListener("visibilitychange", onDomEventFn(follow), {
-      signal: parent,
-    });
-    follow();
-  }),
-);
+        setLoop(
+          async () => {
+            const [read] = await Promise.allSettled([
+              set(readResources$, id, viewer$, signal),
+            ]);
+            signal.throwIfAborted();
+            if (get(summaries$).has(id)) {
+              set(updateSummary$, id, null);
+            }
+            set(viewer$, { id, sample: null });
+            return read.status === "fulfilled" && !read.value;
+          },
+          5000,
+          signal,
+        );
+      };
+      parent.addEventListener(
+        "abort",
+        () => {
+          if (get(viewer$)?.id === id) {
+            set(viewer$, undefined);
+          }
+        },
+        { once: true },
+      );
+      document.addEventListener("visibilitychange", onDomEventFn(follow), {
+        signal: parent,
+      });
+      follow();
+    }),
+  );
+
+  return {
+    mountResources$,
+    sample$: computed((get) => {
+      return get(viewer$)?.sample;
+    }),
+  };
+}
+export const { mountResources$ } = createResourceMonitor(current$);

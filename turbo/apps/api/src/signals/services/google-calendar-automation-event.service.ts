@@ -1,20 +1,15 @@
-import { automationWorkflowJoinCondition } from "./workflow-visibility";
 import { logger } from "../../lib/log";
 import {
   googleCalendarEventSnapshots,
   googleCalendarProcessedEvents,
   googleCalendarWatchStates,
 } from "@okouai/db/schema/google-calendar-event";
-import {
-  workflows,
-  workflowUserAutomationThreads,
-} from "@okouai/db/schema/workflow";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import { command } from "ccstate";
-import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { uuid, type infer as zInfer } from "zod";
-import { now, nowDate } from "../../lib/time";
+import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import { settle } from "../utils";
 import { resolveGoogleCalendarAccess$ } from "./automation-connector-access.service";
@@ -22,7 +17,10 @@ import {
   AutomationEventSourceTiming,
   type AutomationEventRunTiming,
 } from "./automation-event-source-timing.service";
-import { workflowAutomationColumns } from "./autonomy-budget-schema.service";
+import {
+  loadGoogleEventAutomationRows$,
+  resolveEventAutomationThread$,
+} from "./google-pubsub.service";
 import type { AutomationRow } from "./workflow-automation-enqueue.service";
 import { runWorkflowAutomationNow$ } from "./workflow-automation-run.service";
 import { GoogleCalendarSourceTransitionChangedError } from "./workflow-google-calendar-queue.service";
@@ -31,9 +29,7 @@ import {
   googleCalendarAccountProjectionStatement,
 } from "./google-calendar-automation-account.service";
 import { workflowAutomationBoundConnectorEligibleSql } from "./workflow-automation-account.service";
-import { workflowAutomationCanFire$ } from "./workflow-automation-access.service";
 import type { WorkflowAutomationContext } from "./workflow-automation-context.service";
-import { ensureWorkflowUserAutomationThread$ } from "./workflow-user-automation-thread.service";
 import {
   WATCH_RENEWAL_WINDOW_MS,
   type EnsureGoogleCalendarWatchResult,
@@ -44,13 +40,14 @@ import {
   listCalendarEvents,
   parseGoogleDate,
   eventSnapshotValue,
-  upsertCalendarEventSnapshots$,
+  saveCalendarSyncProgress$,
   calendarWatchActionRequiredEpisode,
   googleCalendarWatchTargetType,
   hasEnabledGoogleCalendarConsumer$,
   ensureGoogleCalendarWatchForUser$,
   reconcileGoogleCalendarWatchState$,
   repairGoogleCalendarAutomationProjections$,
+  loadEnabledGoogleCalendarTargets$,
   parseGoogleCalendarEventAutomationConfig,
 } from "./google-calendar-automation-watch.service";
 
@@ -304,6 +301,12 @@ function calendarEventChangeForSnapshot(args: {
   };
 }
 
+const CALENDAR_CHANGE_EVENT_TYPE = {
+  created: "google-calendar-event-created",
+  updated: "google-calendar-event-updated",
+  cancelled: "google-calendar-event-cancelled",
+} as const satisfies Record<GoogleCalendarChangeType, string>;
+
 const baselineCalendarWatchState$ = command(
   async (
     { set },
@@ -313,7 +316,6 @@ const baselineCalendarWatchState$ = command(
     },
     signal: AbortSignal,
   ): Promise<EnsureGoogleCalendarWatchResult> => {
-    const db = set(writeDb$);
     const baseline = await listCalendarEvents(
       {
         accessToken: args.accessToken,
@@ -332,111 +334,38 @@ const baselineCalendarWatchState$ = command(
             : baseline.message,
       };
     }
-    const currentTime = nowDate();
     await set(
-      upsertCalendarEventSnapshots$,
+      saveCalendarSyncProgress$,
       {
         watchStateId: args.state.id,
         events: baseline.events,
-        currentTime,
+        syncToken: baseline.nextSyncToken,
       },
       signal,
     );
-    await db
-      .update(googleCalendarWatchStates)
-      .set({
-        syncToken: baseline.nextSyncToken,
-        needsRewatch: false,
-        updatedAt: currentTime,
-      })
-      .where(
-        and(
-          eq(googleCalendarWatchStates.id, args.state.id),
-          isNull(googleCalendarWatchStates.actionRequiredReason),
-          isNull(googleCalendarWatchStates.actionRequiredAt),
-        ),
-      );
-    signal.throwIfAborted();
     return { kind: "ok" };
   },
 );
 
-const loadMissingGoogleCalendarWatchTargets$ = command(
-  async ({
-    set,
-  }): Promise<
-    readonly {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly connectorId: string;
-      readonly calendarId: string;
-    }[]
-  > => {
-    const db = set(writeDb$);
-    const consumers = await db
-      .select({
-        orgId: workflowAutomations.orgId,
-        userId: workflowAutomations.ownerUserId,
-        connectorId: workflowAutomations.eventConnectorId,
-        eventType: workflowAutomations.eventType,
-        eventConfig: workflowAutomations.eventConfig,
-      })
-      .from(workflowAutomations)
-      .where(
-        and(
-          eq(workflowAutomations.enabled, true),
-          eq(workflowAutomations.kind, "event"),
-          isNotNull(workflowAutomations.eventConnectorId),
-          inArray(workflowAutomations.eventType, [
-            ...GOOGLE_CALENDAR_EVENT_TYPES,
-          ]),
-        ),
-      );
-    const states = await db
+const loadMissingGoogleCalendarWatchTargets$ = command(async ({ set }) => {
+  const [targets, states] = await Promise.all([
+    set(loadEnabledGoogleCalendarTargets$, {}),
+    set(writeDb$)
       .select({
         connectorId: googleCalendarWatchStates.connectorId,
         calendarId: googleCalendarWatchStates.calendarId,
       })
-      .from(googleCalendarWatchStates);
-    const existingKeys = new Set(
-      states.map((state) => {
-        return `${state.connectorId}\n${state.calendarId}`;
-      }),
-    );
-    const missing = new Map<
-      string,
-      {
-        readonly orgId: string;
-        readonly userId: string;
-        readonly connectorId: string;
-        readonly calendarId: string;
-      }
-    >();
-    for (const consumer of consumers) {
-      if (consumer.connectorId === null) {
-        continue;
-      }
-      const config = parseGoogleCalendarEventAutomationConfig({
-        eventType: consumer.eventType,
-        eventConfig: consumer.eventConfig,
-      });
-      if (!config) {
-        continue;
-      }
-      const watchKey = `${consumer.connectorId}\n${config.calendarId}`;
-      if (existingKeys.has(watchKey)) {
-        continue;
-      }
-      missing.set(watchKey, {
-        orgId: consumer.orgId,
-        userId: consumer.userId,
-        connectorId: consumer.connectorId,
-        calendarId: config.calendarId,
-      });
-    }
-    return [...missing.values()];
-  },
-);
+      .from(googleCalendarWatchStates),
+  ]);
+  const existingKeys = new Set(
+    states.map((state) => {
+      return `${state.connectorId}\n${state.calendarId}`;
+    }),
+  );
+  return targets.filter((target) => {
+    return !existingKeys.has(`${target.connectorId}\n${target.calendarId}`);
+  });
+});
 
 function decodeCalendarWebhookHeaders(headers: Headers):
   | GoogleCalendarWebhookNotification
@@ -542,32 +471,10 @@ const loadGoogleCalendarEventAutomations$ = command(
     },
     signal: AbortSignal,
   ): Promise<GoogleCalendarEventAutomationRow[]> => {
-    const db = set(writeDb$);
-    const automationRows = await db
-      .select({
-        automation: workflowAutomationColumns(),
-        workflowName: workflows.name,
-        workflowDisplayName: workflows.displayName,
-        chatThreadId: workflowUserAutomationThreads.chatThreadId,
-      })
-      .from(workflowAutomations)
-      .innerJoin(workflows, automationWorkflowJoinCondition())
-      .leftJoin(
-        workflowUserAutomationThreads,
-        and(
-          eq(workflowUserAutomationThreads.orgId, workflowAutomations.orgId),
-          eq(
-            workflowUserAutomationThreads.userId,
-            workflowAutomations.ownerUserId,
-          ),
-          eq(
-            workflowUserAutomationThreads.workflowId,
-            workflowAutomations.workflowId,
-          ),
-        ),
-      )
-      .where(
-        and(
+    const automationRows = await set(
+      loadGoogleEventAutomationRows$,
+      {
+        where: and(
           eq(workflowAutomations.orgId, args.state.orgId),
           eq(workflowAutomations.ownerUserId, args.state.userId),
           eq(workflowAutomations.eventConnectorId, args.state.connectorId),
@@ -575,13 +482,12 @@ const loadGoogleCalendarEventAutomations$ = command(
           eq(workflowAutomations.kind, "event"),
           workflowAutomationBoundConnectorEligibleSql("google-calendar"),
           inArray(workflowAutomations.eventType, [
-            "google-calendar-event-created",
-            "google-calendar-event-updated",
-            "google-calendar-event-cancelled",
+            ...GOOGLE_CALENDAR_EVENT_TYPES,
           ]),
         ),
-      );
-    signal.throwIfAborted();
+      },
+      signal,
+    );
     const currentTime = nowDate();
     const automations: GoogleCalendarEventAutomationRow[] = [];
     for (const row of automationRows) {
@@ -589,31 +495,14 @@ const loadGoogleCalendarEventAutomations$ = command(
       if (!config || config.calendarId !== args.state.calendarId) {
         continue;
       }
-      const canFire = await set(
-        workflowAutomationCanFire$,
-        {
-          automation: row.automation,
-        },
+      const chatThreadId = await set(
+        resolveEventAutomationThread$,
+        { row, currentTime },
         signal,
       );
-      signal.throwIfAborted();
-      if (!canFire) {
+      if (chatThreadId === null) {
         continue;
       }
-      const chatThreadId =
-        row.chatThreadId ??
-        (await set(
-          ensureWorkflowUserAutomationThread$,
-          {
-            orgId: row.automation.orgId,
-            userId: row.automation.ownerUserId,
-            workflowId: row.automation.workflowId,
-            workflowTitle: row.workflowDisplayName ?? row.workflowName,
-            currentTime,
-          },
-          signal,
-        ));
-      signal.throwIfAborted();
       automations.push({
         automation: row.automation,
         workflowName: row.workflowName,
@@ -632,12 +521,7 @@ function googleCalendarTriggerContext(args: {
 }): WorkflowAutomationContext {
   return {
     workflowName: args.workflowName,
-    eventType:
-      args.event.changeType === "created"
-        ? "google-calendar-event-created"
-        : args.event.changeType === "updated"
-          ? "google-calendar-event-updated"
-          : "google-calendar-event-cancelled",
+    eventType: CALENDAR_CHANGE_EVENT_TYPE[args.event.changeType],
     event: {
       automationId: args.automationId,
       eventChangeKey: args.eventChangeKey,
@@ -782,18 +666,12 @@ const dispatchGoogleCalendarAutomationEvent$ = command(
       }
   > => {
     const db = set(writeDb$);
-    const processedId = await (async () => {
-      const startedAt = performance.now();
-      return await (async () => {
+    const processedId = await args.timing.measure(
+      "api_dispatch_pre_create_agent_automation_event_record_processed_event",
+      async () => {
         return await set(insertGoogleCalendarProcessedEvent$, args, signal);
-      })().finally(() => {
-        args.timing.recordDuration(
-          "api_dispatch_pre_create_agent_automation_event_record_processed_event",
-          performance.now() - startedAt,
-          now(),
-        );
-      });
-    })();
+      },
+    );
     signal.throwIfAborted();
     if (!processedId) {
       return "duplicate";
@@ -811,19 +689,12 @@ const dispatchGoogleCalendarAutomationEvent$ = command(
       signal,
     );
     signal.throwIfAborted();
-    if (result === "superseded") {
-      await db
-        .delete(googleCalendarProcessedEvents)
-        .where(eq(googleCalendarProcessedEvents.id, processedId));
-      signal.throwIfAborted();
-      return "superseded";
-    }
     if (result !== "ok") {
       await db
         .delete(googleCalendarProcessedEvents)
         .where(eq(googleCalendarProcessedEvents.id, processedId));
       signal.throwIfAborted();
-      return { kind: "run_error" };
+      return result === "superseded" ? "superseded" : { kind: "run_error" };
     }
     return "dispatched";
   },
@@ -833,13 +704,9 @@ function googleCalendarAutomationMatchesChange(
   automation: GoogleCalendarEventAutomationRow,
   changeType: GoogleCalendarChangeType,
 ): boolean {
-  if (changeType === "created") {
-    return automation.automation.eventType === "google-calendar-event-created";
-  }
-  if (changeType === "updated") {
-    return automation.automation.eventType === "google-calendar-event-updated";
-  }
-  return automation.automation.eventType === "google-calendar-event-cancelled";
+  return (
+    automation.automation.eventType === CALENDAR_CHANGE_EVENT_TYPE[changeType]
+  );
 }
 
 const dispatchCalendarEventChanges$ = command(
@@ -917,10 +784,9 @@ const dispatchGoogleCalendarChanges$ = command(
     },
     signal: AbortSignal,
   ): Promise<GoogleCalendarDispatchStateResult> => {
-    const db = set(writeDb$);
-    const snapshotMap = await (async () => {
-      const startedAt = now();
-      const result = await (async () => {
+    const snapshotMap = await args.sourceTiming.measure(
+      "api_dispatch_pre_create_agent_automation_event_load_external_events",
+      async () => {
         return await set(
           loadCalendarEventSnapshotMap$,
           {
@@ -929,13 +795,8 @@ const dispatchGoogleCalendarChanges$ = command(
           },
           signal,
         );
-      })();
-      args.sourceTiming.recordElapsed(
-        "api_dispatch_pre_create_agent_automation_event_load_external_events",
-        startedAt,
-      );
-      return result;
-    })();
+      },
+    );
     signal.throwIfAborted();
     const calendarEventChanges = args.changes.events
       .map((event) => {
@@ -947,23 +808,16 @@ const dispatchGoogleCalendarChanges$ = command(
       .filter((change): change is CalendarEventChange => {
         return change !== null;
       });
-    const automations = await (async () => {
-      const startedAt = now();
-      const result = await (async () => {
+    const automations = await args.sourceTiming.measure(
+      "api_dispatch_pre_create_agent_automation_event_load_automations",
+      async () => {
         return await set(
           loadGoogleCalendarEventAutomations$,
-          {
-            state: args.state,
-          },
+          { state: args.state },
           signal,
         );
-      })();
-      args.sourceTiming.recordElapsed(
-        "api_dispatch_pre_create_agent_automation_event_load_automations",
-        startedAt,
-      );
-      return result;
-    })();
+      },
+    );
     signal.throwIfAborted();
     const result = await set(
       dispatchCalendarEventChanges$,
@@ -980,31 +834,15 @@ const dispatchGoogleCalendarChanges$ = command(
     if (result.kind !== "ok") {
       return result;
     }
-    const currentTime = nowDate();
     await set(
-      upsertCalendarEventSnapshots$,
+      saveCalendarSyncProgress$,
       {
         watchStateId: args.state.id,
         events: args.changes.events,
-        currentTime,
+        syncToken: args.changes.nextSyncToken,
       },
       signal,
     );
-    await db
-      .update(googleCalendarWatchStates)
-      .set({
-        syncToken: args.changes.nextSyncToken,
-        needsRewatch: false,
-        updatedAt: currentTime,
-      })
-      .where(
-        and(
-          eq(googleCalendarWatchStates.id, args.state.id),
-          isNull(googleCalendarWatchStates.actionRequiredReason),
-          isNull(googleCalendarWatchStates.actionRequiredAt),
-        ),
-      );
-    signal.throwIfAborted();
     return result;
   },
 );
@@ -1092,9 +930,9 @@ const dispatchGoogleCalendarWatchState$ = command(
       });
       return { kind: "ok", dispatched: 0, duplicates: 0 };
     }
-    const access = await (async () => {
-      const startedAt = now();
-      const result = await (async () => {
+    const access = await args.sourceTiming.measure(
+      "api_dispatch_pre_create_agent_automation_event_load_source_state",
+      async () => {
         return await set(
           resolveGoogleCalendarAccess$,
           {
@@ -1104,13 +942,8 @@ const dispatchGoogleCalendarWatchState$ = command(
           },
           signal,
         );
-      })();
-      args.sourceTiming.recordElapsed(
-        "api_dispatch_pre_create_agent_automation_event_load_source_state",
-        startedAt,
-      );
-      return result;
-    })();
+      },
+    );
     signal.throwIfAborted();
     if (access.kind !== "ok") {
       return { kind: "ok", dispatched: 0, duplicates: 0 };
@@ -1127,21 +960,16 @@ const dispatchGoogleCalendarWatchState$ = command(
       signal.throwIfAborted();
       return { kind: "ok", dispatched: 0, duplicates: 0 };
     }
-    const changes = await (async () => {
-      const startedAt = now();
-      const result = await (async () => {
+    const changes = await args.sourceTiming.measure(
+      "api_dispatch_pre_create_agent_automation_event_load_external_events",
+      async () => {
         return await set(
           prepareCalendarNotificationChanges$,
           baselineInput,
           signal,
         );
-      })();
-      args.sourceTiming.recordElapsed(
-        "api_dispatch_pre_create_agent_automation_event_load_external_events",
-        startedAt,
-      );
-      return result;
-    })();
+      },
+    );
     signal.throwIfAborted();
     if (changes === null) {
       return { kind: "ok", dispatched: 0, duplicates: 0 };
@@ -1169,26 +997,12 @@ const hasCurrentGoogleCalendarWatchConsumer$ = command(
     },
     signal: AbortSignal,
   ): Promise<boolean> => {
-    const hasConsumer = await (async () => {
-      const startedAt = now();
-      const result = await (async () => {
-        return await set(
-          hasEnabledGoogleCalendarConsumer$,
-          {
-            orgId: args.state.orgId,
-            userId: args.state.userId,
-            connectorId: args.state.connectorId,
-            calendarId: args.state.calendarId,
-          },
-          signal,
-        );
-      })();
-      args.sourceTiming.recordElapsed(
-        "api_dispatch_pre_create_agent_automation_event_load_automations",
-        startedAt,
-      );
-      return result;
-    })();
+    const hasConsumer = await args.sourceTiming.measure(
+      "api_dispatch_pre_create_agent_automation_event_load_automations",
+      async () => {
+        return await set(hasEnabledGoogleCalendarConsumer$, args.state, signal);
+      },
+    );
     signal.throwIfAborted();
     if (hasConsumer) {
       return true;
@@ -1198,16 +1012,7 @@ const hasCurrentGoogleCalendarWatchConsumer$ = command(
       userId: args.state.userId,
     });
     signal.throwIfAborted();
-    return await set(
-      hasEnabledGoogleCalendarConsumer$,
-      {
-        orgId: args.state.orgId,
-        userId: args.state.userId,
-        connectorId: args.state.connectorId,
-        calendarId: args.state.calendarId,
-      },
-      signal,
-    );
+    return await set(hasEnabledGoogleCalendarConsumer$, args.state, signal);
   },
 );
 
@@ -1229,23 +1034,16 @@ export const dispatchGoogleCalendarWebhook$ = command(
       "google_calendar",
       args.apiStartTime,
     );
-    const state = await (async () => {
-      const startedAt = now();
-      const result = await (async () => {
+    const state = await sourceTiming.measure(
+      "api_dispatch_pre_create_agent_automation_event_load_source_state",
+      async () => {
         return await set(
           loadCalendarWatchStateForNotification$,
-          {
-            notification,
-          },
+          { notification },
           signal,
         );
-      })();
-      sourceTiming.recordElapsed(
-        "api_dispatch_pre_create_agent_automation_event_load_source_state",
-        startedAt,
-      );
-      return result;
-    })();
+      },
+    );
     signal.throwIfAborted();
     if (!state) {
       return { kind: "unauthorized" };

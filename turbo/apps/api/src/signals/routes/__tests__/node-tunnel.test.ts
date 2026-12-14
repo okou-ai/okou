@@ -106,12 +106,36 @@ describe("node tunnel routes", () => {
       remoteDevicesApi.setServiceAccess({
         headers,
         params,
+        body: { service: "fs", action: "deny" },
+      }),
+      [204],
+    );
+    expect(revoked).toStrictEqual([fileGrant.grant.pipeId]);
+    await accept(delegate("svc:fs"), [403]);
+    await accept(delegate("tcp", "svc:fs"), [403]);
+    await accept(
+      remoteDevicesApi.setServiceAccess({
+        headers,
+        params,
+        body: { service: "all", action: "allow", expiresIn: "2h" },
+      }),
+      [204],
+    );
+    await accept(delegate("svc:fs"), [403]);
+    const another = await accept(delegate("tcp"), [200]);
+    const anotherId = object({ grant: object({ pipeId: string() }) }).parse(
+      decodeSegment(another.body.ticket.split(".")[1]),
+    ).grant.pipeId;
+    await accept(
+      remoteDevicesApi.setServiceAccess({
+        headers,
+        params,
         body: { service: "mac", action: "deny" },
       }),
       [204],
     );
     expect(revoked.sort()).toStrictEqual(
-      [grant.pipeId, fileGrant.grant.pipeId].sort(),
+      [grant.pipeId, fileGrant.grant.pipeId, anotherId].sort(),
     );
     await accept(delegate("tcp"), [403]);
     await accept(delegate("svc:fs"), [403]);
@@ -444,7 +468,7 @@ describe("node tunnel routes", () => {
     expect(offline.pipe.body.error.code).toBe("HOST_OFFLINE");
   });
 
-  it("applies one Mac deadline to files and desktop and rejects stale single-service grants", async () => {
+  it("keeps independent Mac deadlines after a batch grant", async () => {
     const owner = member();
     const { hostId: connectionId } = await createComputerUseBddApi(
       context,
@@ -457,7 +481,10 @@ describe("node tunnel routes", () => {
         return d.id === connectionId;
       });
     };
-    expect((await policies())?.unifiedAccess).toBeTruthy();
+    await expect(policies()).resolves.toMatchObject({
+      batchAccess: true,
+      unifiedAccess: true,
+    });
     expect(
       (await policies())?.services?.map(({ action }) => {
         return action;
@@ -473,7 +500,7 @@ describe("node tunnel routes", () => {
         params,
         body: { service: "desktop", action: "allow", expiresIn: "always" },
       }),
-      [404],
+      [204],
     );
     const fileTicket = () => {
       return nodeTunnelApi.createTicket({
@@ -485,7 +512,7 @@ describe("node tunnel routes", () => {
       remoteDevicesApi.setServiceAccess({
         headers,
         params,
-        body: { service: "mac", action: "allow", expiresIn: "1h" },
+        body: { service: "all", action: "allow", expiresIn: "2h" },
       }),
       [204],
     );
@@ -523,7 +550,28 @@ describe("node tunnel routes", () => {
     expect(decodeSegment(file.body.ticket.split(".")[1])).toMatchObject({
       scope: ["svc:meta", "svc:fs"],
     });
+    await accept(
+      remoteDevicesApi.setServiceAccess({
+        headers,
+        params,
+        body: { service: "fs", action: "allow", expiresIn: "1h" },
+      }),
+      [204],
+    );
+    expect((await policies())?.unifiedAccess).toBeUndefined();
     await withMockNowForTest(now() + 3_601_000, async () => {
+      expect((await policies())?.services).toStrictEqual(
+        expect.arrayContaining([
+          { service: "fs", action: "ask", expiresAt: null },
+          {
+            service: "desktop",
+            action: "allow",
+            expiresAt: allowed?.accessExpiresAt,
+          },
+        ]),
+      );
+    });
+    await withMockNowForTest(now() + 7_201_000, async () => {
       expect((await policies())?.services).toStrictEqual(
         expect.arrayContaining([
           { service: "fs", action: "ask", expiresAt: null },

@@ -1,3 +1,8 @@
+import { projectsContract } from "@okouai/api-contracts/contracts/projects";
+import { projectRoutes } from "../projects";
+import { v7 } from "uuid";
+import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
+import { auditEventsRoutes } from "../audit-events";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
 import { publicChatActor } from "./helpers/public-chat-actor";
@@ -807,6 +812,60 @@ describe("Native Computer Use session authentication", () => {
     return register.body.hostId;
   }
 
+  it("keeps Node additions, shares and removals in the owner's history only", async () => {
+    const { owner, oauthHeaders } = standaloneOwner();
+    const recipient = {
+      ...createBddApi(context).user({ orgRole: "org:member" }),
+      orgId: owner.orgId,
+    };
+    const deviceId = await registerShareableNode(oauthHeaders);
+    const devices = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDevicesContract,
+    );
+    const audit = setupApp({ context, routes: auditEventsRoutes })(
+      auditEventsContract,
+    );
+    const headers = sessionHeaders;
+    const params = { deviceId };
+    const history = async () => {
+      const result = await accept(
+        audit.list({ headers, query: { deviceId } }),
+        [200],
+      );
+      return result.body.events.map((event) => {
+        return [event.action, event.details.displayName];
+      });
+    };
+    for (const actor of [owner, recipient]) {
+      await updateFeatureSwitchesForUser(context, actor, {
+        [FeatureSwitchKey.AuditEvents]: true,
+      });
+    }
+    setProviderAuthority(recipient, "sess_" + recipient.userId);
+    setAuthToken(owner, "sess_" + owner.userId);
+    const share = () => {
+      return accept(
+        devices.setSharing({
+          headers,
+          params,
+          body: { scope: "members", userIds: [recipient.userId] },
+        }),
+        [204],
+      );
+    };
+    await share();
+    await share();
+    signInDesktop(recipient);
+    await expect(history()).resolves.toStrictEqual([]);
+    signInDesktop(owner);
+    await accept(devices.delete({ headers, params, body: undefined }), [204]);
+    await expect(history()).resolves.toStrictEqual([
+      ["connection.node_removed", "Shared Linux"],
+      ["connection.node_shared", "Shared Linux"],
+      ["connection.node_added", "Shared Linux"],
+    ]);
+  });
+
   it(
     "inspects a node's audience and live status without granting access to the Run",
     { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
@@ -1037,7 +1096,7 @@ describe("Native Computer Use session authentication", () => {
     await expect(read()).resolves.toMatchObject({ accessAllowed: false });
   });
 
-  it("respects unified Mac denial on the installed iOS approval route", async () => {
+  it("protects custom Mac permissions from device-wide approvals on installed iOS", async () => {
     const owner = createBddApi(context).user({ orgRole: "org:admin" });
     signInDesktop(owner);
     const registered = await accept(
@@ -1054,6 +1113,35 @@ describe("Native Computer Use session authentication", () => {
       devices.setServiceAccess({
         headers: sessionHeaders,
         params: { deviceId },
+        body: { service: "fs", action: "ask" },
+      }),
+      [204],
+    );
+    await accept(devices.approveConnection(approval), [404]);
+    const ios = await accept(
+      devices.list({ headers: sessionHeaders, extraHeaders: installedIOS }),
+      [200],
+    );
+    expect(ios.body.devices).not.toContainEqual(
+      expect.objectContaining({ id: deviceId }),
+    );
+    const current = await accept(
+      devices.list({ headers: sessionHeaders }),
+      [200],
+    );
+    expect(current.body.devices).toContainEqual(
+      expect.objectContaining({
+        id: deviceId,
+        services: expect.arrayContaining([
+          expect.objectContaining({ service: "fs", action: "ask" }),
+          expect.objectContaining({ service: "exec", action: "allow" }),
+        ]),
+      }),
+    );
+    await accept(
+      devices.setServiceAccess({
+        headers: sessionHeaders,
+        params: { deviceId },
         body: { service: "mac", action: "deny" },
       }),
       [204],
@@ -1064,7 +1152,56 @@ describe("Native Computer Use session authentication", () => {
       list.body.devices.find((item) => {
         return item.id === deviceId;
       }),
-    ).toMatchObject({ accessAllowed: false, unifiedAccess: true });
+    ).toMatchObject({ accessAllowed: false, batchAccess: true });
+  });
+
+  it("binds a folder to a private project only while the node is shared with the member", async () => {
+    const { owner, oauthHeaders } = standaloneOwner();
+    const connectionId = await registerShareableNode(oauthHeaders);
+    const recipient = createBddApi(context).user({
+      orgId: owner.orgId,
+      orgRole: "org:member",
+    });
+    const devices = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDevicesContract,
+    );
+    const projects = setupApp({ context, routes: projectRoutes })(
+      projectsContract,
+    );
+    const bind = (path: string) => {
+      const id = v7({ msecs: nowDate().getTime() });
+      return projects.create({
+        headers: sessionHeaders,
+        body: { id, eventId: id, name: "Dev", path, connectionId },
+      });
+    };
+    signInDesktop(recipient);
+    await accept(bind("/dev"), [404]);
+    setAuthToken(owner, "sess_" + owner.userId);
+    await accept(
+      devices.setSharing({
+        headers: sessionHeaders,
+        params: { deviceId: connectionId },
+        body: { scope: "members", userIds: [recipient.userId] },
+      }),
+      [204],
+    );
+    signInDesktop(recipient);
+    expect((await accept(bind("/dev"), [201])).body).toMatchObject({
+      connectionId,
+      path: "/dev",
+    });
+    signInDesktop(owner);
+    await accept(
+      devices.setSharing({
+        headers: sessionHeaders,
+        params: { deviceId: connectionId },
+        body: { scope: "private" },
+      }),
+      [204],
+    );
+    signInDesktop(recipient);
+    await accept(bind("/another"), [404]);
   });
 
   it("shares an enrolled node without inheriting grants and waits for per-service relay revocation", async () => {
@@ -1073,6 +1210,23 @@ describe("Native Computer Use session authentication", () => {
       ...createBddApi(context).user({ orgRole: "org:member" }),
       orgId: owner.orgId,
     };
+    const connectionId = await registerShareableNode(oauthHeaders);
+    const chat = await publicChatActor(context, {
+      actor: recipient,
+      skipPersonalModel: true,
+    });
+    await chat.requestSendEvent(
+      recipient,
+      { prompt: "Browse files", model: null, clientEventId: randomUUID() },
+      [201],
+    );
+    const execution = await createRunsApi(context).nextReceivedExecution(
+      chat.runnerGroup,
+    );
+    chat.rememberExecution(execution.runId, execution.sandboxToken);
+    const agentHeaders = {
+      authorization: "Bearer " + okouTokenFromExecution(execution),
+    };
     const headers = sessionHeaders;
     const node = setupApp({ context, routes: nodeTunnelRoutes })(
       nodeTunnelContract,
@@ -1080,7 +1234,6 @@ describe("Native Computer Use session authentication", () => {
     const devices = setupApp({ context, routes: remoteDevicesRoutes })(
       remoteDevicesContract,
     );
-    const connectionId = await registerShareableNode(oauthHeaders);
     context.mocks.ably.presenceGet.mockResolvedValue({
       items: [{ clientId: "node" }],
     });
@@ -1107,9 +1260,9 @@ describe("Native Computer Use session authentication", () => {
         [204],
       );
     };
-    const ticket = () => {
+    const ticket = (auth: { authorization: string } = headers) => {
       return node.createTicket({
-        headers,
+        headers: auth,
         body: { connectionId, services: ["svc:fs"] },
       });
     };
@@ -1121,7 +1274,11 @@ describe("Native Computer Use session authentication", () => {
     const terminal = () => {
       return node.openTerminal({ headers, body: { connectionId } });
     };
+    const desktop = () => {
+      return node.openDesktop({ headers, body: { connectionId } });
+    };
     await accept(terminal(), [404]);
+    await accept(desktop(), [404]);
     setAuthToken(owner, "sess_" + owner.userId);
     await accept(
       devices.setSharing({
@@ -1134,7 +1291,15 @@ describe("Native Computer Use session authentication", () => {
     signInDesktop(recipient);
     await expect(list()).resolves.toMatchObject({
       sharedWithMe: true,
-      connections: [expect.objectContaining({ supportsTerminal: true })],
+      ownerAccess: true,
+      supportsResources: true,
+      accessAllowed: false,
+      connections: [
+        expect.objectContaining({
+          supportsTerminal: true,
+          supportsRemoteDesktop: true,
+        }),
+      ],
       services: expect.arrayContaining([
         { service: "fs", action: "ask", expiresAt: null },
       ]),
@@ -1179,13 +1344,14 @@ describe("Native Computer Use session authentication", () => {
       }),
       [403],
     );
-    await accept(ticket(), [403]);
+    await accept(ticket(agentHeaders), [403]);
+    await accept(ticket(), [200]);
     await accept(
       node.createTicket({
         headers,
         body: { connectionId, services: ["svc:resources"] },
       }),
-      [403],
+      [200],
     );
     await accept(
       devices.setServiceAccess({
@@ -1195,14 +1361,39 @@ describe("Native Computer Use session authentication", () => {
       }),
       [404],
     );
+    const screen = (await accept(desktop(), [200])).body;
+    expect(screen.grant.sub).toBe(owner.orgId + ":" + recipient.userId);
+    const desktopClaims: unknown = JSON.parse(
+      Buffer.from(
+        screen.authorization.ticket.split(".")[1] ?? "",
+        "base64url",
+      ).toString(),
+    );
+    expect(desktopClaims).toMatchObject({
+      owner: true,
+      aud: connectionId,
+      scope: ["svc:vnc"],
+      link: `relay:${screen.grant.sub}:${screen.grant.port}`,
+    });
+    await accept(
+      node.openDesktop({ headers: agentHeaders, body: { connectionId } }),
+      [403],
+    );
+    const browserPipe = await accept(
+      node.createPipe({
+        headers,
+        body: { connectionId, services: ["svc:fs"] },
+      }),
+      [200],
+    );
     await allow();
-    expect((await accept(ticket(), [200])).body).toMatchObject({
+    expect((await accept(ticket(agentHeaders), [200])).body).toMatchObject({
       managed: true,
       localPort: null,
     });
     const pipe = await accept(
       node.createPipe({
-        headers,
+        headers: agentHeaders,
         body: { connectionId, services: ["svc:fs"] },
       }),
       [200],
@@ -1226,7 +1417,8 @@ describe("Native Computer Use session authentication", () => {
       });
     };
     await accept(revoke(), [503]);
-    await accept(ticket(), [403]);
+    await accept(ticket(agentHeaders), [403]);
+    await accept(ticket(), [200]);
     available = true;
     await accept(revoke(), [204]);
     expect(closed).toStrictEqual([pipe.body.pipeId, pipe.body.pipeId]);
@@ -1272,12 +1464,15 @@ describe("Native Computer Use session authentication", () => {
       devices.setSharing({ headers, params, body: { scope: "private" } }),
       [204],
     );
+    expect(closed).toContain(browserPipe.body.pipeId);
     expect(closed).toContain(another.body.pipeId);
     expect(closed).toContain(view.grant.pipeId);
+    expect(closed).toContain(screen.grant.pipeId);
     expect(closed).not.toContain(ownerPipe.body.pipeId);
     signInDesktop(recipient);
     await accept(ticket(), [404]);
     await accept(terminal(), [404]);
+    await accept(desktop(), [404]);
     signInDesktop(owner);
     await accept(
       devices.setSharing({ headers, params, body: { scope: "organization" } }),
@@ -1312,7 +1507,8 @@ describe("Native Computer Use session authentication", () => {
       [204],
     );
     signInDesktop(recipient);
-    await accept(ticket(), [403]);
+    await accept(ticket(agentHeaders), [403]);
+    await accept(ticket(), [200]);
     expect((await list())?.services).toContainEqual({
       service: "fs",
       action: "ask",

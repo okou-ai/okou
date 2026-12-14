@@ -659,6 +659,38 @@ fn terminal_executor_notices_use_existing_failure_reasons_and_safe_messages() {
             None,
         ),
         (
+            "Error 404, Message: Requested entity was not found., Status: NOT_FOUND, Details: []",
+            Some(FailureReason::ProviderBadRequest),
+        ),
+        (
+            "Error 404, Message: Requested entity was not found., Status: 404 Not Found, Details: []",
+            Some(FailureReason::ProviderBadRequest),
+        ),
+        (
+            "Error 404, Message: Requested entity was not found., Status: , Details: []",
+            Some(FailureReason::ProviderBadRequest),
+        ),
+        (
+            "Error 404, Message: Requested entity was not found., Status: INTERNAL, Details: []",
+            None,
+        ),
+        (
+            "Error 404, Message: models/gemini-4-neon is not found for API version v1beta., Status: NOT_FOUND, Details: []",
+            None,
+        ),
+        (
+            "Error 404, Message: Requested entity was not found: projects/foo, Status: NOT_FOUND, Details: []",
+            None,
+        ),
+        (
+            "Error 400, Message: Requested entity was not found., Status: INVALID_ARGUMENT, Details: []",
+            None,
+        ),
+        (
+            "Error 403, Message: Requested entity was not found., Status: PERMISSION_DENIED, Details: []",
+            None,
+        ),
+        (
             "Error 400, Message: Invalid field RESOURCE_EXHAUSTED, Status: INVALID_ARGUMENT, Details: []",
             None,
         ),
@@ -2249,6 +2281,75 @@ fn multiline_http_codeassist_and_high_traffic_notices_fail_and_redact() {
             expected_reason: Some(FailureReason::ContextWindowExceeded),
             expected_message: "Antigravity exceeded the model context window",
         },
+        // Live agy 1.5.30 codeassistclient and genai canonical opaque 404 vs non-opaque 404.
+        Case {
+            chunks: &["\n⚠ NOT_FOUND (code 404): Requested entity was not found.\n"],
+            expected_partial: None,
+            expected_reason: Some(FailureReason::ProviderBadRequest),
+            expected_message: "Antigravity's model provider rejected the request",
+        },
+        Case {
+            chunks: &[
+                "Partial answer.\n",
+                "⚠ NOT_FOUND (code 404): ",
+                "Requested entity was not found.\n",
+            ],
+            expected_partial: Some("Partial answer."),
+            expected_reason: Some(FailureReason::ProviderBadRequest),
+            expected_message: "Antigravity's model provider rejected the request",
+        },
+        Case {
+            chunks: &[
+                "\n⚠ agent executor error: generating and executing: Error 404, Message: Requested entity was not found., Status: NOT_FOUND, Details: [private-provider-detail]\n",
+            ],
+            expected_partial: None,
+            expected_reason: Some(FailureReason::ProviderBadRequest),
+            expected_message: "Antigravity's model provider rejected the request",
+        },
+        Case {
+            chunks: &["\n⚠ request failed (code 404): Requested entity was not found.\n"],
+            expected_partial: None,
+            expected_reason: Some(FailureReason::ProviderBadRequest),
+            expected_message: "Antigravity's model provider rejected the request",
+        },
+        Case {
+            chunks: &[
+                "\n⚠ NOT_FOUND (code 404): Requested entity was not found., Status: INTERNAL, Details: [private-provider-detail]\n",
+            ],
+            expected_partial: None,
+            expected_reason: None,
+            expected_message: "Antigravity reported an execution error",
+        },
+        Case {
+            chunks: &[
+                "\n⚠ request failed (code 404): Requested entity was not found., Status: NOT_FOUND, Details: [private-provider-detail]\n",
+            ],
+            expected_partial: None,
+            expected_reason: None,
+            expected_message: "Antigravity reported an execution error",
+        },
+        Case {
+            chunks: &[
+                "\n⚠ NOT_FOUND (code 404): models/gemini-4-neon is not found (private-provider-detail)\n",
+            ],
+            expected_partial: None,
+            expected_reason: None,
+            expected_message: "Antigravity reported an execution error",
+        },
+        Case {
+            chunks: &["\n⚠ INTERNAL (code 404): Requested entity was not found.\n"],
+            expected_partial: None,
+            expected_reason: None,
+            expected_message: "Antigravity reported an execution error",
+        },
+        Case {
+            chunks: &[
+                "\n⚠ request failed (code 404): HTML response: <html><body>404 Not Found\nUpstream error private-provider-detail</body></html>\n",
+            ],
+            expected_partial: None,
+            expected_reason: None,
+            expected_message: "Antigravity reported an execution error",
+        },
         // Live agy 1.5.24/1.5.25 codeassistclient 500/503/504/529 and non-JSON 502 HTML.
         Case {
             chunks: &[
@@ -2942,6 +3043,36 @@ fn pending_terminal_notice_and_orphaned_latch_preserve_safe_prose_and_classifica
             (
                 Some(FailureReason::ProviderStreamError),
                 "Antigravity's model provider reported a stream error",
+            )
+        );
+        assert_eq!(
+            latched.failure.disk_probe_policy(),
+            crate::error::CliDiskProbe::Never
+        );
+        assert!(
+            !latched
+                .failure
+                .disk_full_signal(&["No space left on device".to_string()])
+        );
+    }
+
+    // 6. Orphaned canonical opaque HTTP 404 notices latch as ProviderBadRequest
+    //    with CliDiskProbe::Never and ignore stderr disk text.
+    for notice in [
+        "\n⚠ NOT_FOUND (code 404): Requested entity was not found.\n",
+        "\n⚠ agent executor error: generating and executing: Error 404, Message: Requested entity was not found., Status: NOT_FOUND, Details: [private-detail]\n",
+    ] {
+        let mut projector = EventProjector::new(MODEL, None);
+        projector.begin_session(SESSION_ID.into());
+        projector.project_notification(&agent_text(notice)).unwrap();
+        let latched = projector
+            .latch_orphaned_terminal_notice()
+            .expect("opaque 404 notice must latch");
+        assert_eq!(
+            latched.failure.details(),
+            (
+                Some(FailureReason::ProviderBadRequest),
+                "Antigravity's model provider rejected the request",
             )
         );
         assert_eq!(

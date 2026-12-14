@@ -124,6 +124,7 @@ readonly AGENT_RUN_HEARTBEAT_DROP_PATH=turbo/packages/db/src/migrations/1259_dro
 readonly PERSONAL_SUBSCRIPTION_ACCOUNT_ONLY_PATH=turbo/packages/db/src/migrations/1260_personal_subscription_account_only.sql
 readonly CHAT_THREAD_SNAPSHOT_JSONB_DROP_PATH=turbo/packages/db/src/migrations/1261_drop_chat_thread_snapshot_jsonb.sql
 readonly STRIPE_PORTAL_PURPOSE_ONLY_PATH=.github/rollback-floors/stripe-portal-purpose-only
+readonly STRIPE_ONLY_REWARDS_PATH=.github/rollback-floors/stripe-only-external-rewards
 readonly CHAT_EVENT_SCHEMA_HEADER_RETIRED_PATH=.github/rollback-floors/chat-event-schema-header-retired
 readonly CHAT_EVENT_V8_PATH=.github/rollback-floors/chat-event-v8
 # #41860 always reads Agent instructions from the DB, without the retired
@@ -227,6 +228,7 @@ readonly WORKFLOW_BACKFILL_RUNTIME_RETIREMENT_PATH=turbo/packages/db/src/migrati
 readonly CLAIMED_WORKFLOW_ATTACHMENT_REMOVAL_PATH=turbo/packages/db/src/migrations/1677_drop_claimed_workflow_attachment_run_fk.sql
 readonly MEMORY_VERSION_RETIREMENT_FENCE_PATH=turbo/packages/db/src/migrations/1688_add_memory_version_retiring_at.sql
 readonly SSH_NEEDS_REBIND_INDEPENDENT_PATH=turbo/packages/db/src/runtime/ssh-connection.ts
+readonly WORKFLOW_TASK_FACT_READER_PATH=.github/rollback-floors/workflow-task-fact-reader-api
 
 fail() {
   echo "::error::$*" >&2
@@ -599,6 +601,16 @@ if [[ ! "$stripe_portal_purpose_only_commit" =~ ^[0-9a-f]{40}$ ]]; then
 fi
 if ! git merge-base --is-ancestor "$stripe_portal_purpose_only_commit" "$TARGET_COMMIT"; then
   fail "Rollback target predates the Stripe Portal purpose-only cutover: ${stripe_portal_purpose_only_commit}."
+fi
+
+# Earlier API artifacts reopen retired reward callbacks and invoice parsing.
+stripe_only_rewards_commit=$(git log --reverse --first-parent --diff-filter=A --format=%H \
+  origin/main -- "$STRIPE_ONLY_REWARDS_PATH" | sed -n '1p')
+if [[ ! "$stripe_only_rewards_commit" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Cannot resolve the merged Stripe-only external reward cutover on main."
+fi
+if ! git merge-base --is-ancestor "$stripe_only_rewards_commit" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the Stripe-only external reward cutover: ${stripe_only_rewards_commit}."
 fi
 
 # Header-free Chat Event clients stop sending X-Chat-Event-Schema-Version.
@@ -1436,6 +1448,20 @@ if ! git merge-base --is-ancestor "$template_guidance_bundle_writer_commit" orig
 fi
 if ! git merge-base --is-ancestor "$template_guidance_bundle_writer_commit" "$TARGET_COMMIT"; then
   fail "Rollback target predates anchor-free template diagnostics readers: ${template_guidance_bundle_writer_commit}."
+fi
+
+# Native Workflow writers no longer leave background-job anchors for old APIs.
+# Resolve the preparation on main, independently of the artifact being restored.
+workflow_task_fact_reader_commit=$(git log --reverse --first-parent --diff-filter=A --format=%H \
+  origin/main -- "$WORKFLOW_TASK_FACT_READER_PATH" | sed -n '1p')
+if [[ ! "$workflow_task_fact_reader_commit" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Cannot resolve the merged Workflow task-fact reader on main."
+fi
+if ! git merge-base --is-ancestor "$workflow_task_fact_reader_commit" origin/main; then
+  fail "Workflow task-fact reader rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$workflow_task_fact_reader_commit" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the Workflow task-fact reader: ${workflow_task_fact_reader_commit}."
 fi
 
 # Reference-only claims require the corrected archive reader. Keep the API

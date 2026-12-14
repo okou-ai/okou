@@ -43,14 +43,15 @@ describe("isFeatureEnabled", () => {
   );
   it.each([
     FeatureSwitchKey.ChannelAppDownloads,
+    FeatureSwitchKey.ComposerProjectPicker,
     FeatureSwitchKey.HideEmptyForYou,
     FeatureSwitchKey.ChatResponseFeedback,
-    FeatureSwitchKey.ComposerImageModelPicker,
     FeatureSwitchKey.MailBatchSend,
     FeatureSwitchKey.MailBounceStatus,
     FeatureSwitchKey.PresentationDeliveryActions,
     FeatureSwitchKey.ToolsSettingsCards,
     FeatureSwitchKey.MarkdownFootnotes,
+    FeatureSwitchKey.RunEstimate,
   ])("defaults %s to staff and honors Lab overrides", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
     for (const [context, enabled] of [

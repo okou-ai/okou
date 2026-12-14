@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.47](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.46...guest-storage-apply-v0.33.47) (2026-12-14)
+
+
+### Performance Improvements
+
+* **runner:** execute disjoint storage batches concurrently in guest ([#56139](https://github.com/okou-ai/okou/issues/56139)) ([783baac](https://github.com/okou-ai/okou/commit/783baac1eae2e05f0c332500afde8ebb9af819dd))
+
 ## [0.33.46](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.45...guest-storage-apply-v0.33.46) (2026-12-13)
 
 ## [0.33.45](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.44...guest-storage-apply-v0.33.45) (2026-12-13)
