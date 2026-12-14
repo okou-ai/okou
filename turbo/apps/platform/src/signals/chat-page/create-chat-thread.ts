@@ -1784,7 +1784,7 @@ function createChatThreadMessagePipeline({
   });
   const diagnostics = createLiveDiagnostics(projections.liveRunId$);
   const renderWindow = createChatRenderWindow({
-    syncDiagnostics$: diagnostics.sync$,
+    closeStaleDiagnostics$: diagnostics.closeIfStale$,
     allSemanticChatGroups$: projections.allSemanticChatGroups$,
     threadScrollPosition$: position.threadScrollPosition$,
     eventRenderResources$: resources.eventRenderResources$,
@@ -1859,11 +1859,7 @@ function createChatThreadMessagePipeline({
       effects.sidebar,
     ),
     ...lifecycle,
-    setup$: command(async ({ set }, signal: AbortSignal) => {
-      set(diagnostics.setup$, signal);
-      await set(lifecycle.setup$, signal);
-    }),
-    liveDiagnostics$: diagnostics.live$,
+    diagnostics,
     initialEventsReady$: initialEventsReadyView$,
     ...assistantErrorRecovery,
     ...projections,
@@ -1949,6 +1945,7 @@ interface RunTrackingDeps {
     MessageListSignals,
     | "setup$"
     | "catchUp$"
+    | "diagnostics"
     | "subscribeBrowserSessions$"
     | "sidebar"
     | "refreshArtifactPreviews$"
@@ -2082,7 +2079,7 @@ function scrollTargetStartIndex(
 }
 
 interface ChatRenderWindowOptions {
-  readonly syncDiagnostics$: Command<void, []>;
+  readonly closeStaleDiagnostics$: Command<void, [boolean]>;
   readonly allSemanticChatGroups$: Computed<ChatEventGroup[]>;
   readonly threadScrollPosition$: Computed<ThreadScrollPosition | null>;
   readonly eventRenderResources$: Computed<ChatEventRenderResources>;
@@ -2215,7 +2212,7 @@ function createEnsureVisibleEventTrees({
 }
 
 function createChatRenderWindow({
-  syncDiagnostics$,
+  closeStaleDiagnostics$,
   allSemanticChatGroups$,
   threadScrollPosition$,
   eventRenderResources$,
@@ -2281,9 +2278,9 @@ function createChatRenderWindow({
   const transcriptPages = createTranscriptPages(
     transcriptWindow,
     visibleRows$,
-    command(({ set }) => {
+    command(({ get, set }) => {
       set(syncVisibleRows$);
-      set(syncDiagnostics$);
+      set(closeStaleDiagnostics$, get(includesTail$));
     }),
     threadScrollPosition$,
   );
@@ -2406,6 +2403,13 @@ function createRunTracking({
 
   const subscribeChatThread$ = command(async ({ set }, signal: AbortSignal) => {
     L.debug("subscribeChatThread$ start", { threadId });
+    signal.addEventListener(
+      "abort",
+      () => {
+        set(messages.diagnostics.close$);
+      },
+      { once: true },
+    );
     set(messages.sidebar.artifactDetails.restartRequests$, signal);
     await set(messages.setup$, signal);
     signal.throwIfAborted();
@@ -2658,7 +2662,7 @@ function createThinkingIndicatorSignals() {
 
 function publicChatThreadEventSignals(events: MessageListSignals) {
   return {
-    liveDiagnostics$: events.liveDiagnostics$,
+    diagnostics: events.diagnostics,
     latestRunFinishCreatedAt$: events.latestRunFinishCreatedAt$,
     visibleRows$: events.visibleRows$,
     transcriptPages: events.transcriptPages,

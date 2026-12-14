@@ -1,4 +1,4 @@
-import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
+import type { createLiveDiagnostics } from "../agent-context.ts";
 import type { TranscriptPages } from "./chat-transcript-pages.ts";
 import type { ChatRunUsageSignals } from "./chat-run-usage.ts";
 import type { ChatRelationSignals } from "./chat-relations.ts";
@@ -54,7 +54,7 @@ export interface MessageListSignals {
   readonly sidebar: ThreadSidebarSignals;
   readonly latestRunId$: Computed<string | null>;
   readonly liveRunId$: Computed<string | null>;
-  readonly liveDiagnostics$: Computed<LiveRunDiagnostics | null>;
+  readonly diagnostics: ReturnType<typeof createLiveDiagnostics>;
   readonly latestRunFinishCreatedAt$: Computed<Promise<string | undefined>>;
   readonly transcriptPages: TranscriptPages;
   readonly visibleRows$: Computed<readonly ChatThreadRowSignals[]>;
@@ -162,7 +162,7 @@ export interface ChatPanelSignals {
     Promise<boolean>,
     [ChatClipboardPayload, AbortSignal]
   >;
-  readonly liveDiagnostics$: Computed<LiveRunDiagnostics | null>;
+  readonly diagnostics: ReturnType<typeof createLiveDiagnostics>;
 
   // -- Paged events (sole rendering path) ----------------------------------
   readonly latestRunFinishCreatedAt$: Computed<Promise<string | undefined>>;

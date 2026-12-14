@@ -313,11 +313,13 @@ test("long runs keep elapsed time accessible without repeating the expired estim
 });
 test("live work history expands inline even when diagnostics are unavailable", async () => {
   const run = crypto.randomUUID();
+  const gate = context.mocks.deferred<void>();
   let requestedRun: string | undefined;
   context.mocks.api(
     nodeTunnelContract.openAgentContext,
-    ({ respond, body }) => {
+    async ({ respond, body }) => {
       requestedRun = body.runId;
+      await gate.promise;
       return respond(403, {
         error: { code: "FORBIDDEN", message: "Unavailable" },
       });
@@ -332,9 +334,17 @@ test("live work history expands inline even when diagnostics are unavailable", a
     [run],
   );
   const pane = transcript(await screen.findByText("Checking totals"));
-  await waitFor(() => {
-    return expect(requestedRun).toBe(run);
-  });
+  const user = userEvent.setup({ delay: null });
+  const indicator = await findEnabledButton("Thinking...", pane);
+  await user.hover(indicator);
+  expect(requestedRun).toBeUndefined();
+  await user.click(indicator);
+  const panel = within(await screen.findByRole("dialog"));
+  expect(panel.getByText("Loading")).toBeInTheDocument();
+  gate.resolve();
+  await panel.findByText("Unavailable");
+  expect(requestedRun).toBe(run);
+  await user.keyboard("{Escape}");
   const open = await findEnabledButton("Expand work history", pane);
   open.focus();
   await userEvent.setup({ delay: null }).keyboard("{Enter}");
@@ -519,7 +529,49 @@ function mockLiveDiagnostics(diagnostics: LiveRunDiagnostics) {
   });
 }
 
-test("the first stream shows an estimated speed before usage settles", async () => {
+test.each(["close", "finish", "navigate"])(
+  "cancel a pending diagnostics request on %s",
+  async (action) => {
+    const run = crypto.randomUUID();
+    const started = context.mocks.deferred<AbortSignal>();
+    const gate = context.mocks.deferred<void>();
+    context.mocks.api(
+      nodeTunnelContract.openAgentContext,
+      async ({ request, respond }) => {
+        started.resolve(request.signal);
+        await gate.promise;
+        return respond(403, {
+          error: { code: "FORBIDDEN", message: "Unavailable" },
+        });
+      },
+    );
+    const service = await show(
+      [input(run, 1, "Review order"), output(run, 2, "Reading order")],
+      [run],
+    );
+    const pane = transcript(await screen.findByText("Reading order"));
+    const user = userEvent.setup({ delay: null });
+    await user.click(await findEnabledButton("Thinking...", pane));
+    const signal = await started.promise;
+    expect(signal.aborted).toBeFalsy();
+    if (action === "close") {
+      await user.keyboard("{Escape}");
+    } else if (action === "finish") {
+      service.completeRun();
+      await within(pane).findByText(/^Worked for /u);
+    } else {
+      window.history.pushState(null, "", "/");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    }
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    gate.resolve();
+    expect(signal.aborted).toBeTruthy();
+  },
+);
+
+test("estimated speed appears only inside the thinking popover", async () => {
   const run = crypto.randomUUID();
   mockLiveDiagnostics({
     liveRates: {
@@ -537,9 +589,11 @@ test("the first stream shows an estimated speed before usage settles", async () 
     [run],
   );
   const pane = transcript(await screen.findByText("Reading order"));
-  const speed = await within(pane).findByText("55.0 t/s");
+  const indicator = await findEnabledButton("Thinking...", pane);
   const user = userEvent.setup({ delay: null });
-  await user.click(speed);
+  await user.click(indicator);
+  await within(await screen.findByRole("dialog")).findByText("55.0 t/s");
+  expect(indicator).not.toHaveTextContent("t/s");
   await expect(
     screen.findByRole("img", { name: "Output speed" }),
   ).resolves.toBeVisible();
@@ -602,7 +656,7 @@ test("the thinking indicator shows live usage and releases it when the run finis
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   await user.click(indicator);
   const panel = within(await screen.findByRole("dialog"));
-  const total = panel.getByText("Total tokens");
+  const total = await panel.findByText("Total tokens");
   expect(total.parentElement).toHaveTextContent("360");
   expect(screen.getByText("Peak 72.0 t/s")).toBeVisible();
   expect(screen.getByText("Average TTFT").parentElement).toHaveTextContent(

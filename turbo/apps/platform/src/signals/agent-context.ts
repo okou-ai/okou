@@ -1,4 +1,3 @@
-import { pageSignal$ } from "./page-signal.ts";
 import {
   liveRunDiagnosticsSchema,
   type LiveRunDiagnostics,
@@ -12,7 +11,7 @@ import { openRelayTunnel } from "@okouai/core/node-tunnel/index";
 import { command, computed, state, type Computed } from "ccstate";
 import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
-import { resetSignal, setLoop } from "./utils.ts";
+import { createDeferredPromise, resetSignal, setLoop } from "./utils.ts";
 
 async function readContext(
   issued: { authorization: NodeTunnelTicket; grant: NodeTunnelPipeGrant },
@@ -60,44 +59,53 @@ async function readContext(
   });
 }
 
-// Only the current run owns a stream. A new run must never show a frame from
-// the previous one, even before the transcript has finished reconciling.
 export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
-  const active$ = state<string | null>(null);
-  const frame$ = state<LiveRunDiagnostics | null>(null);
-  const live$ = computed((get) => {
-    return get(liveRunId$) === get(active$) ? get(frame$) : null;
+  type Frame = LiveRunDiagnostics | null;
+  const session$ = state<{
+    runId: string;
+    frame: Frame | Promise<Frame>;
+  } | null>(null);
+  const frame$ = computed((get) => {
+    const session = get(session$);
+    return session?.runId === get(liveRunId$) ? session.frame : undefined;
   });
   const reset$ = resetSignal();
-  const setup$ = command(({ set }, owner: AbortSignal) => {
-    owner.addEventListener(
-      "abort",
-      () => {
-        set(reset$);
-        set(active$, null);
-        set(frame$, null);
-      },
-      { once: true },
-    );
+  const close$ = command(({ get, set }) => {
+    if (get(session$)) {
+      set(reset$);
+      set(session$, null);
+    }
   });
-  const sync$ = command(({ get, set }) => {
+  // A run can finish or leave the transcript window without a popover event.
+  const closeIfStale$ = command(({ get, set }, includesTail: boolean) => {
+    const session = get(session$);
+    if (session && (!includesTail || session.runId !== get(liveRunId$))) {
+      set(close$);
+    }
+  });
+  const openChange$ = command(({ get, set }, open: boolean) => {
     const runId = get(liveRunId$);
-    if (get(active$) === runId) {
+    if (!open || !runId) {
+      set(close$);
       return;
     }
-    const signal = set(reset$, get(pageSignal$));
-    set(active$, runId);
-    set(frame$, null);
-    if (!runId) {
+    if (get(session$)?.runId === runId) {
       return;
     }
+    const signal = set(reset$);
+    const first = createDeferredPromise<Frame>(signal);
+    set(session$, { runId, frame: first.promise });
+    const publish = (frame: Frame) => {
+      if (first.settled()) {
+        set(session$, { runId, frame });
+      } else {
+        first.resolve(frame);
+      }
+    };
     let misses = 0;
     setLoop(
       async () => {
         if (get(liveRunId$) !== runId) {
-          if (!signal.aborted) {
-            set(frame$, null);
-          }
           return true;
         }
         signal.throwIfAborted();
@@ -116,9 +124,9 @@ export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
             return response.status;
           }
           await readContext(response.body, signal, (value) => {
-            if (!signal.aborted) {
+            if (!signal.aborted && get(liveRunId$) === runId) {
               misses = 0;
-              set(frame$, value);
+              publish(value);
             }
           });
           return 200;
@@ -132,7 +140,7 @@ export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
           (outcome.status === "fulfilled" &&
             (outcome.value === 403 || outcome.value === 400))
         ) {
-          set(frame$, null);
+          publish(null);
           return true;
         }
         return false;
@@ -142,5 +150,5 @@ export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
       { testIntervalMs: 1500 },
     );
   });
-  return { live$, setup$, sync$ };
+  return { liveRunId$, frame$, openChange$, close$, closeIfStale$ };
 }

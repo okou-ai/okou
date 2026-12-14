@@ -3693,7 +3693,7 @@ function InlineThinkingRow({
 }) {
   const className = cn(
     CHAT_THREAD_RESPONSE_LINE_CLASS,
-    "group/thinking flex w-full items-center gap-0 py-0 text-start",
+    "flex w-full items-center gap-0 py-0 text-start",
   );
   const content = (
     <>
@@ -3710,10 +3710,7 @@ function InlineThinkingRow({
   return isQueued ? (
     <div className={className}>{content}</div>
   ) : (
-    <ThinkingUsageRow
-      className={className}
-      diagnostics$={thread.liveDiagnostics$}
-    >
+    <ThinkingUsageRow className={className} diagnostics={thread.diagnostics}>
       {content}
     </ThinkingUsageRow>
   );
